@@ -8,4 +8,7 @@ After=graphical-session.target
 [Service]
 Type=oneshot
 Slice=background.slice
+# Hourly "Starting"/"Finished" lines kept an idle phone's storage busy;
+# failures are still logged.
+LogLevelMax=notice
 ExecStart=busctl --user call org.marathonos.Weather /org/marathonos/Weather org.marathonos.Weather1 Refresh
