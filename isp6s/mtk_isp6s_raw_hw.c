@@ -3,6 +3,7 @@
  * MediaTek ISP 6s P1 raw pipe: hardware programming and interrupts.
  */
 
+#include <linux/bitfield.h>
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
 #include <linux/pm_runtime.h>
@@ -305,14 +306,21 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 		dma |= RAW_DMA_AAO;
 	}
 
-	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG));
+	/* Two pixels per cycle from the TG: SEP_R1 takes them, CRP_R3 crops for IMGO. */
+	raw_write(raw, SEP_CTL, 0x000f0000);
+	raw_write(raw, SEP_CROP, (w - 1) << 16);
+	raw_write(raw, SEP_VSIZE, h);
+	raw_write(raw, CRP_R3_X_POS, (w / 2 - 1) << 16);
+	raw_write(raw, CRP_R3_Y_POS, (h - 1) << 16);
+	fmt_sel |= FIELD_PREP(FMT_SEL_PIX_MODE, 1);
+
+	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3));
 	raw_write(raw, CAMCTL_EN2, DBG(dbg_en2, BIT(11) | BIT(13) |
 				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0)));
 	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, yuvnode->streaming ?
 				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C : 0));
-	/* SEL's reset value (0x040f2110) routes the raw path; keep it. */
-	if (dbg_sel >= 0)
-		raw_write(raw, CAMCTL_SEL, dbg_sel);
+	raw_write(raw, CAMCTL_SEL, DBG(dbg_sel, (0x040f2110 & ~(SEL_CRP_R3_SRC | SEL_FRONT_SRC)) |
+				       FIELD_PREP(SEL_FRONT_SRC, SEL_FRONT_SEP_R1)));
 	if (dbg_sel2 >= 0)
 		raw_write(raw, CAMCTL_SEL2, dbg_sel2);
 	raw_write(raw, CAMCTL_FMT_SEL, DBG(dbg_fmt, fmt_sel));
@@ -417,9 +425,14 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 
 	if (status & (INT_TG_ERR | INT_TG_GBERR | INT_DMA_ERR))
 		dev_err_ratelimited(raw->dev,
-				    "int 0x%08x tg 0x%08x imgo err 0x%08x yuvo err 0x%08x\n",
+				    "int 0x%08x tg 0x%08x imgo err 0x%08x yuvo err 0x%08x in: en %08x/%08x sel %08x fmt %08x sep %08x/%08x/%08x crp3 %08x/%08x\n",
 				    status, raw_read(raw, TG_INTER_ST),
-				    raw_read(raw, DMA_ERR_IMGO), raw_read(raw, DMA_ERR_YUVO));
+				    raw_read(raw, DMA_ERR_IMGO), raw_read(raw, DMA_ERR_YUVO),
+				    raw_read(raw, RAW_INNER + CAMCTL_EN), raw_read(raw, RAW_INNER + CAMCTL_EN3),
+				    raw_read(raw, RAW_INNER + CAMCTL_SEL), raw_read(raw, RAW_INNER + CAMCTL_FMT_SEL),
+				    raw_read(raw, RAW_INNER + SEP_CTL), raw_read(raw, RAW_INNER + SEP_CROP),
+				    raw_read(raw, RAW_INNER + SEP_VSIZE), raw_read(raw, RAW_INNER + CRP_R3_X_POS),
+				    raw_read(raw, RAW_INNER + CRP_R3_Y_POS));
 
 	return IRQ_HANDLED;
 }

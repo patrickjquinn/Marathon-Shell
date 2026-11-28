@@ -41,6 +41,9 @@
 #define CAMCTL_RAW_DCM_DIS		0x00b0
 
 #define CAMCTL_EN_TG			BIT(0)
+#define CAMCTL_EN_SEP			BIT(1)
+#define CAMCTL_EN_CRP_R3		BIT(19)
+#define CAMCTL_EN3_MRG_R3		BIT(17)
 #define CAMCTL_EN_BPC			BIT(2)
 #define CAMCTL_EN_OBC			BIT(3)
 #define CAMCTL_EN_DGN			BIT(5)
@@ -65,7 +68,13 @@
 #define RAW_DMA_CRZO			BIT(19)
 #define RAW_DMA_CRZBO			BIT(20)
 
-/* FMT_SEL: IMGO's format in [8:4] */
+/* SEL: CRP_R3 (IMGO crop) source in [13:12], front-end source in [11:9] */
+#define SEL_CRP_R3_SRC			GENMASK(13, 12)
+#define SEL_FRONT_SRC			GENMASK(11, 9)
+#define SEL_FRONT_SEP_R1		6
+
+/* FMT_SEL: IMGO's format in [8:4], front-end pixels per cycle - 1 in [11:10] */
+#define FMT_SEL_PIX_MODE		GENMASK(11, 10)
 #define FMT_SEL_IMGO_SHIFT		4
 #define FMT_SEL_IMGO_MASK		GENMASK(8, 4)
 #define IMGO_FMT_PACK10			9
@@ -103,6 +112,14 @@
 #define FBC_CTL2_FBC_CNT		GENMASK(24, 16)
 
 /* Processing modules */
+#define SEP_CTL				0x0380
+#define SEP_CROP			0x0384
+#define SEP_VSIZE			0x0388
+#define CRP_R3_X_POS			0x0c80
+#define CRP_R3_Y_POS			0x0c84
+#define MRG_R3_CTL			0x2740
+#define MRG_R3_CROP			0x2744
+#define MRG_R3_VSIZE			0x2748
 #define OBC_CTL				0x04c0
 #define OBC_OFFSET_R			0x051c
 #define OBC_OFFSET_GR			0x0520
