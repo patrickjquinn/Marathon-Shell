@@ -1,0 +1,454 @@
+/dts-v1/;
+/plugin/;
+&i2c5 {
+ #address-cells = <1>;
+ #size-cells = <0>;
+ camera-pmic@35 {
+  compatible = "dioo,dio8018";
+  reg = <0x35>;
+  reset-gpios = <&pio 7 1>;
+  regulators {
+   cam1_dvdd: ldo1 {
+    regulator-name = "cam1-dvdd";
+    regulator-min-microvolt = <1104000>;
+    regulator-max-microvolt = <1104000>;
+   };
+   cam0_dvdd: ldo2 {
+    regulator-name = "cam0-dvdd";
+    regulator-min-microvolt = <1104000>;
+    regulator-max-microvolt = <1104000>;
+   };
+   cam0_avdd: ldo3 {
+    regulator-name = "cam0-avdd";
+    regulator-min-microvolt = <2804000>;
+    regulator-max-microvolt = <2804000>;
+   };
+   cam1_avdd: ldo4 {
+    regulator-name = "cam1-avdd";
+    regulator-min-microvolt = <2900000>;
+    regulator-max-microvolt = <2900000>;
+   };
+   cam0_afvdd: ldo5 {
+    regulator-name = "cam0-afvdd";
+    regulator-min-microvolt = <2804000>;
+    regulator-max-microvolt = <2804000>;
+   };
+   cam2_afvdd: ldo6 {
+    regulator-name = "cam2-afvdd";
+    regulator-min-microvolt = <2804000>;
+    regulator-max-microvolt = <2804000>;
+   };
+   cam0_dovdd: ldo7 {
+    regulator-name = "cam0-dovdd";
+    regulator-min-microvolt = <1804000>;
+    regulator-max-microvolt = <1804000>;
+   };
+  };
+ };
+};
+&{/} {
+ cam2_avdd: regulator-cam2-avdd {
+  compatible = "regulator-fixed";
+  regulator-name = "cam2-avdd";
+  regulator-min-microvolt = <2800000>;
+  regulator-max-microvolt = <2800000>;
+  gpio = <&pio 59 0>;
+  enable-active-high;
+ };
+ cam2_dvdd: regulator-cam2-dvdd {
+  compatible = "regulator-fixed";
+  regulator-name = "cam2-dvdd";
+  regulator-min-microvolt = <1050000>;
+  regulator-max-microvolt = <1050000>;
+  gpio = <&pio 58 0>;
+  enable-active-high;
+ };
+ cam2_dovdd: regulator-cam2-dovdd {
+  compatible = "regulator-fixed";
+  regulator-name = "cam2-dovdd";
+  regulator-min-microvolt = <1800000>;
+  regulator-max-microvolt = <1800000>;
+  gpio = <&pio 60 0>;
+  enable-active-high;
+ };
+ cam0_pdn: regulator-cam0-pdn {
+  compatible = "regulator-fixed";
+  regulator-name = "cam0-pdn";
+  regulator-min-microvolt = <1800000>;
+  regulator-max-microvolt = <1800000>;
+  gpio = <&pio 27 0>;
+  enable-active-high;
+  vin-supply = <&cam0_dovdd>;
+ };
+ cam1_dovdd: regulator-cam1-dovdd {
+  compatible = "regulator-fixed";
+  regulator-name = "cam1-dovdd";
+  regulator-min-microvolt = <1800000>;
+  regulator-max-microvolt = <1800000>;
+  gpio = <&pio 160 0>;
+  enable-active-high;
+ };
+ cam1_pdn: regulator-cam1-pdn {
+  compatible = "regulator-fixed";
+  regulator-name = "cam1-pdn";
+  regulator-min-microvolt = <1800000>;
+  regulator-max-microvolt = <1800000>;
+  gpio = <&pio 26 0>;
+  enable-active-high;
+  vin-supply = <&cam1_dovdd>;
+ };
+ cam2_pdn: regulator-cam2-pdn {
+  compatible = "regulator-fixed";
+  regulator-name = "cam2-pdn";
+  regulator-min-microvolt = <1800000>;
+  regulator-max-microvolt = <1800000>;
+  gpio = <&pio 28 0>;
+  enable-active-high;
+  vin-supply = <&cam2_dovdd>;
+ };
+};
+&pio {
+ cam0_mclk_pins: cam0-mclk-pins {
+  pins-mclk {
+   pinmux = <(((37) << 8) | 1)>;
+   drive-strength = <4>;
+  };
+ };
+ cam1_mclk_pins: cam1-mclk-pins {
+  pins-mclk {
+   pinmux = <(((36) << 8) | 1)>;
+   drive-strength = <4>;
+  };
+ };
+ cam2_mclk_pins: cam2-mclk-pins {
+  pins-mclk {
+   pinmux = <(((38) << 8) | 1)>;
+   drive-strength = <4>;
+  };
+ };
+};
+&i2c7 {
+ #address-cells = <1>;
+ #size-cells = <0>;
+ camera@10 {
+  compatible = "sony,imx214";
+  reg = <0x10>;
+  pinctrl-names = "default";
+  pinctrl-0 = <&cam2_mclk_pins>;
+  clocks = <&vlpckgen 19>;
+  assigned-clocks = <&vlpckgen 19>;
+  assigned-clock-parents = <&topckgen 94>;
+  vdda-supply = <&cam2_avdd>;
+  vddd-supply = <&cam2_dvdd>;
+  vdddo-supply = <&cam2_pdn>;
+  enable-gpios = <&pio 33 0>;
+  orientation = <1>;
+  rotation = <90>;
+  port {
+   imx214_ep: endpoint {
+    data-lanes = <1 2 3 4>;
+    link-frequencies = /bits/ 64 <600000000>;
+   };
+  };
+ };
+};
+&i2c4 {
+ #address-cells = <1>;
+ #size-cells = <0>;
+ camera@1a {
+  compatible = "sony,imx616";
+  reg = <0x1a>;
+  pinctrl-names = "default";
+  pinctrl-0 = <&cam1_mclk_pins>;
+  clocks = <&vlpckgen 17>;
+  assigned-clocks = <&vlpckgen 17>;
+  assigned-clock-parents = <&topckgen 94>;
+  avdd-supply = <&cam1_avdd>;
+  dvdd-supply = <&cam1_dvdd>;
+  dovdd-supply = <&cam1_pdn>;
+  reset-gpios = <&pio 31 1>;
+  orientation = <0>;
+  rotation = <270>;
+  port {
+   imx616_ep: endpoint {
+    data-lanes = <1 2 3 4>;
+    link-frequencies = /bits/ 64 <426947368>;
+   };
+  };
+ };
+};
+&i2c8 {
+ #address-cells = <1>;
+ #size-cells = <0>;
+ camera@29 {
+  compatible = "sony,imx766";
+  reg = <0x29>;
+  pinctrl-names = "default";
+  pinctrl-0 = <&cam0_mclk_pins>;
+  clocks = <&vlpckgen 18>;
+  assigned-clocks = <&vlpckgen 18>;
+  assigned-clock-parents = <&topckgen 94>;
+  avdd-supply = <&cam0_avdd>;
+  dvdd-supply = <&cam0_dvdd>;
+  dovdd-supply = <&cam0_pdn>;
+  reset-gpios = <&pio 32 1>;
+  orientation = <1>;
+  rotation = <90>;
+  port {
+   imx766_ep: endpoint {
+    bus-type = <1>;
+    data-lanes = <1 2 3>;
+    link-frequencies = /bits/ 64 <1164000000>;
+   };
+  };
+ };
+};
+&{/soc} {
+ #address-cells = <2>;
+ #size-cells = <2>;
+ mipi_csi0: mipi-csi0@11c80000 {
+  compatible = "mediatek,mt6858-csi-rx";
+  reg = <0 0x11c80000 0 0x4000>;
+  power-domains = <&spm 14>;
+  phy-type = <10>;
+  num-lanes = <4>;
+  #phy-cells = <1>;
+  mediatek,csi-port = "0";
+  settle_delay_ck = <0x20>;
+  dphy_settle_delay_dt = <0x20>;
+ };
+ mipi_csi1: mipi-csi1@11c84000 {
+  compatible = "mediatek,mt6858-csi-rx";
+  reg = <0 0x11c84000 0 0x4000>;
+  power-domains = <&spm 14>;
+  phy-type = <11>;
+  num-lanes = <3>;
+  #phy-cells = <1>;
+  mediatek,csi-port = "1";
+  settle_delay_ck = <0x20>;
+  dphy_settle_delay_dt = <0x20>;
+ };
+ mipi_csi2: mipi-csi2@11c88000 {
+  compatible = "mediatek,mt6858-csi-rx";
+  reg = <0 0x11c88000 0 0x4000>;
+  power-domains = <&spm 14>;
+  phy-type = <10>;
+  num-lanes = <4>;
+  #phy-cells = <1>;
+  mediatek,csi-port = "2";
+  settle_delay_ck = <0x20>;
+  dphy_settle_delay_dt = <0x20>;
+ };
+ seninf-top@1a004000 {
+  compatible = "mediatek,mt6858-seninf-core";
+  reg = <0 0x1a004000 0 0x8000>;
+  reg-names = "base";
+  power-domains = <&spm 9>;
+  clocks = <&camsys 4>,
+    <&topckgen 25>,
+    <&topckgen 26>,
+    <&topckgen 27>,
+    <&topckgen 49>;
+  clock-names = "CAMSYS_SENINF_CGPDN", "TOP_MUX_SENINF",
+         "TOP_MUX_SENINF1", "TOP_MUX_SENINF2",
+         "TOP_CAMTM";
+  assigned-clocks = <&topckgen 48>,
+      <&topckgen 25>,
+      <&topckgen 26>,
+      <&topckgen 27>,
+      <&topckgen 49>;
+  assigned-clock-parents = <&topckgen 84>,
+      <&topckgen 84>,
+      <&topckgen 84>,
+      <&topckgen 84>,
+      <&topckgen 86>;
+  seninf-csi-port-0 {
+   compatible = "mediatek,mt6858-seninf";
+   mediatek,csi-port = "0";
+   phys = <&mipi_csi0 10>;
+   phy-names = "csi0";
+   ports {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    port@0 {
+     reg = <0>;
+     seninf0_imx616: endpoint {
+      data-lanes = <1 2 3 4>;
+      remote-endpoint = <&imx616_ep>;
+     };
+    };
+    port@1 {
+     #address-cells = <1>;
+     #size-cells = <0>;
+     reg = <1>;
+     seninf0_camsv2: endpoint@0 {
+      reg = <0>;
+      remote-endpoint = <&camsv2_seninf0>;
+     };
+     seninf0_cam1: endpoint@1 {
+      reg = <1>;
+      remote-endpoint = <&cam1_seninf0>;
+     };
+    };
+   };
+  };
+  seninf-csi-port-1 {
+   compatible = "mediatek,mt6858-seninf";
+   mediatek,csi-port = "1";
+   phys = <&mipi_csi1 11>;
+   phy-names = "csi1";
+   ports {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    port@0 {
+     reg = <0>;
+     seninf1_imx766: endpoint {
+      bus-type = <1>;
+      data-lanes = <1 2 3>;
+      remote-endpoint = <&imx766_ep>;
+     };
+    };
+    port@1 {
+     #address-cells = <1>;
+     #size-cells = <0>;
+     reg = <1>;
+     seninf1_camsv2: endpoint@0 {
+      reg = <0>;
+      remote-endpoint = <&camsv2_seninf1>;
+     };
+     seninf1_cam1: endpoint@1 {
+      reg = <1>;
+      remote-endpoint = <&cam1_seninf1>;
+     };
+    };
+   };
+  };
+  seninf-csi-port-2 {
+   compatible = "mediatek,mt6858-seninf";
+   mediatek,csi-port = "2";
+   phys = <&mipi_csi2 10>;
+   phy-names = "csi2";
+   ports {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    port@0 {
+     reg = <0>;
+     seninf2_imx214: endpoint {
+      data-lanes = <1 2 3 4>;
+      remote-endpoint = <&imx214_ep>;
+     };
+    };
+    port@1 {
+     #address-cells = <1>;
+     #size-cells = <0>;
+     reg = <1>;
+     seninf2_camsv2: endpoint@0 {
+      reg = <0>;
+      remote-endpoint = <&camsv2_seninf2>;
+     };
+     seninf2_cam1: endpoint@1 {
+      reg = <1>;
+      remote-endpoint = <&cam1_seninf2>;
+     };
+    };
+   };
+  };
+ };
+ camsv2@1a092000 {
+  compatible = "mediatek,mt6858-camsv";
+  reg = <0 0x1a092000 0 0x1000>;
+  reg-names = "camsv";
+  interrupts = <0 143 4 0>;
+  mediatek,cammux-id = <2>;
+  iommus = <&iommu_mm ((((7)) << 5) | (6))>;
+  power-domains = <&spm 9>;
+  clocks = <&camsys 2>,
+    <&camsys 3>,
+    <&camsys 5>,
+    <&camsys 0>,
+    <&camsys 8>,
+    <&topckgen 49>,
+    <&camsys 6>,
+    <&camsys 7>;
+  clock-names = "CAMSYS_CAM_CGPDN", "CAMSYS_CAMTG_CGPDN",
+         "CAMSYS_CAMSV_CGPDN", "CAMSYS_LARB_CGPDN",
+         "CAMSYS_MAIN_CAM2MM_GALS_CGPDN",
+         "TOPCKGEN_TOP_MUX_CAMTM", "CAMSYS_CAMSV2_CGPDN",
+         "CAMSYS_CAMSV3_CGPDN";
+  ports {
+   #address-cells = <1>;
+   #size-cells = <0>;
+   port@0 {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    reg = <0>;
+    camsv2_seninf0: endpoint@0 {
+     reg = <0>;
+     remote-endpoint = <&seninf0_camsv2>;
+    };
+    camsv2_seninf2: endpoint@1 {
+     reg = <1>;
+     remote-endpoint = <&seninf2_camsv2>;
+    };
+    camsv2_seninf1: endpoint@2 {
+     reg = <2>;
+     remote-endpoint = <&seninf1_camsv2>;
+    };
+   };
+  };
+ };
+ cam1@1a030000 {
+  compatible = "mediatek,mt6858-cam-raw";
+  reg = <0 0x1a030000 0 0x10000>;
+  interrupts = <0 136 4 0>;
+  iommus = <&iommu_mm ((((9)) << 5) | (0))>,
+    <&iommu_mm ((((9)) << 5) | (1))>,
+    <&iommu_mm ((((9)) << 5) | (2))>,
+    <&iommu_mm ((((9)) << 5) | (4))>,
+    <&iommu_mm ((((9)) << 5) | (8))>,
+    <&iommu_mm ((((9)) << 5) | (9))>,
+    <&iommu_mm ((((9)) << 5) | (10))>,
+    <&iommu_mm ((((9)) << 5) | (12))>,
+    <&iommu_mm ((((9)) << 5) | (15))>,
+    <&iommu_mm ((((9)) << 5) | (16))>;
+  power-domains = <&spm 10>;
+  clocks = <&camsys 2>,
+    <&camsys 3>,
+    <&camsys 8>,
+    <&camsys_rawa 1>,
+    <&camsys_rawa 2>,
+    <&topckgen 49>;
+  clock-names = "cam", "camtg", "gals", "raw-cam", "raw-camtg",
+         "camtm";
+  ports {
+   #address-cells = <1>;
+   #size-cells = <0>;
+   port@0 {
+    #address-cells = <1>;
+    #size-cells = <0>;
+    reg = <0>;
+    cam1_seninf0: endpoint@0 {
+     reg = <0>;
+     remote-endpoint = <&seninf0_cam1>;
+    };
+    cam1_seninf2: endpoint@1 {
+     reg = <1>;
+     remote-endpoint = <&seninf2_cam1>;
+    };
+    cam1_seninf1: endpoint@2 {
+     reg = <2>;
+     remote-endpoint = <&seninf1_cam1>;
+    };
+   };
+  };
+ };
+};
+&imx616_ep {
+ remote-endpoint = <&seninf0_imx616>;
+};
+&imx766_ep {
+ remote-endpoint = <&seninf1_imx766>;
+};
+&imx214_ep {
+ remote-endpoint = <&seninf2_imx214>;
+};

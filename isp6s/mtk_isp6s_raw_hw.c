@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * MediaTek ISP 6s P1 raw pipe: hardware programming and interrupts.
+ */
+
+#include <linux/interrupt.h>
+#include <linux/iopoll.h>
+#include <linux/pm_runtime.h>
+#include <linux/slab.h>
+
+#include "mtk_isp6s_raw.h"
+#include "mtk_isp6s_raw_regs.h"
+
+/* DMA FIFO thresholds and priorities, as the stock driver sets them */
+#define RAW_DMA_CON_VAL			0x80000100
+#define RAW_DMA_CON2_VAL		0x00800040
+#define RAW_DMA_CON3_VAL		0x00400020
+
+/* Bring-up overrides; -1 keeps the driver's value. Not for merging. */
+static int dbg_en = -1, dbg_en2 = -1, dbg_en3 = -1, dbg_sel = -1, dbg_sel2 = -1;
+static int dbg_fmt = -1, dbg_fmt2 = -1, dbg_misc = -1, dbg_tg = -1;
+module_param(dbg_en, int, 0644);
+module_param(dbg_en2, int, 0644);
+module_param(dbg_en3, int, 0644);
+module_param(dbg_sel, int, 0644);
+module_param(dbg_sel2, int, 0644);
+module_param(dbg_fmt, int, 0644);
+module_param(dbg_fmt2, int, 0644);
+module_param(dbg_misc, int, 0644);
+module_param(dbg_tg, int, 0644);
+#define DBG(v, def)	((v) >= 0 ? (u32)(v) : (def))
+static char *dbg_regs = "";
+module_param(dbg_regs, charp, 0644);
+static uint dbg_aao_x = 26 * 64, dbg_aao_y = 48;
+module_param(dbg_aao_x, uint, 0644);
+module_param(dbg_aao_y, uint, 0644);
+
+/* "off=val,off=val": raw writes after the configuration, for bring-up. */
+static void mtk_raw_dbg_regs(struct mtk_raw *raw)
+{
+	char *buf, *p, *tok;
+	u32 off, val;
+
+	buf = kstrdup(dbg_regs, GFP_KERNEL);
+	if (!buf)
+		return;
+	for (p = buf; (tok = strsep(&p, ",")); ) {
+		char *eq = strchr(tok, '=');
+
+		if (!eq)
+			continue;
+		*eq = 0;
+		if (kstrtou32(tok, 0, &off) || kstrtou32(eq + 1, 0, &val) ||
+		    off >= RAW_INNER || off & 3)
+			continue;
+		raw_write(raw, off, val);
+	}
+	kfree(buf);
+}
+
+#define RAW_INT_MASK	(INT_TG_ERR | INT_TG_GBERR | INT_SOF | INT_SW_PASS1_DON | \
+			 INT_DMA_ERR)
+
+/*
+ * Starting points for the YUV path: the IMX766's lowest-ISO demosaic
+ * settings and gamma curve from the stock tuning data, an identity colour
+ * matrix and BT.601 RGB to YUV.
+ */
+static const u32 mtk_raw_dm_default[24] = {
+	0x0002e0a6, 0x1430a63f, 0x01600600, 0x07fefb30, 0x0361124f, 0x00383021,
+	0x08421000, 0x41028000, 0x1e1e1e90, 0x559c6800, 0x3c84448c, 0x004b9486,
+	0x00323264, 0x00002626, 0x0000000f, 0x00000410, 0x00000018, 0x00000000,
+	0x00000000, 0x00000053, 0x00000210, 0x00000000, 0x00007894, 0x000000c0,
+};
+
+static const u32 mtk_raw_ggm_default[GGM_LUT_NUM] = {
+	0x00000000, 0x00401004, 0x00802008, 0x00c0300c, 0x01004010, 0x01405014,
+	0x01806018, 0x01c0701c, 0x02008020, 0x02609826, 0x02c0b02c, 0x0320c832,
+	0x0380e038, 0x03e0f83e, 0x04411044, 0x04a1284a, 0x05014050, 0x05816058,
+	0x06018060, 0x0681a068, 0x0701c070, 0x0781e078, 0x08020080, 0x08822088,
+	0x09024090, 0x09625896, 0x09c2709c, 0x0a4290a4, 0x0ac2b0ac, 0x0b22c8b2,
+	0x0b82e0b8, 0x0c0300c0, 0x0c8320c8, 0x0ce338ce, 0x0d4350d4, 0x0dc370dc,
+	0x0e4390e4, 0x0ea3a8ea, 0x0f03c0f0, 0x0f63d8f6, 0x0fc3f0fc, 0x10240902,
+	0x10842108, 0x10c4310c, 0x11044110, 0x11645916, 0x11c4711c, 0x12248922,
+	0x1284a128, 0x12c4b12c, 0x1304c130, 0x1364d936, 0x13c4f13c, 0x14050140,
+	0x14451144, 0x14852148, 0x14c5314c, 0x15054150, 0x15455154, 0x15a5695a,
+	0x16058160, 0x16459164, 0x1685a168, 0x16c5b16c, 0x1705c170, 0x1785e178,
+	0x18060180, 0x18862188, 0x19064190, 0x19866198, 0x1a0681a0, 0x1a86a1a8,
+	0x1b06c1b0, 0x1b86e1b8, 0x1c0701c0, 0x1c4711c4, 0x1cc731cc, 0x1d4751d4,
+	0x1dc771dc, 0x1e0781e0, 0x1e87a1e8, 0x1f07c1f0, 0x1f87e1f8, 0x20080200,
+	0x20882208, 0x20c8320c, 0x21485214, 0x21886218, 0x21c8721c, 0x22489224,
+	0x2288a228, 0x22c8b22c, 0x2308c230, 0x2348d234, 0x23c8f23c, 0x24090240,
+	0x24491244, 0x24c9324c, 0x25495254, 0x26098260, 0x2689a268, 0x2709c270,
+	0x2789e278, 0x280a0280, 0x288a2288, 0x290a4290, 0x298a6298, 0x2a0a82a0,
+	0x2a8aa2a8, 0x2acab2ac, 0x2b4ad2b4, 0x2b8ae2b8, 0x2c0b02c0, 0x2c4b12c4,
+	0x2c8b22c8, 0x2d0b42d0, 0x2d4b52d4, 0x2d8b62d8, 0x2dcb72dc, 0x2e4b92e4,
+	0x2e8ba2e8, 0x2ecbb2ec, 0x2f4bd2f4, 0x2f8be2f8, 0x300c0300, 0x304c1304,
+	0x308c2308, 0x30cc330c, 0x310c4310, 0x314c5314, 0x318c6318, 0x31cc731c,
+	0x320c8320, 0x324c9324, 0x328ca328, 0x330cc330, 0x334cd334, 0x338ce338,
+	0x340d0340, 0x344d1344, 0x348d2348, 0x34cd334c, 0x350d4350, 0x354d5354,
+	0x358d6358, 0x35cd735c, 0x360d8360, 0x364d9364, 0x368da368, 0x36cdb36c,
+	0x370dc370, 0x374dd374, 0x378de378, 0x37cdf37c, 0x380e0380, 0x384e1384,
+	0x388e2388, 0x38ce338c, 0x38ce338c, 0x390e4390, 0x394e5394, 0x398e6398,
+	0x398e6398, 0x39ce739c, 0x3a0e83a0, 0x3a4e93a4, 0x3a8ea3a8, 0x3aceb3ac,
+	0x3b0ec3b0, 0x3b4ed3b4, 0x3b8ee3b8, 0x3bcef3bc, 0x3c0f03c0, 0x3c4f13c4,
+	0x3c4f13c4, 0x3c8f23c8, 0x3ccf33cc, 0x3d0f43d0, 0x3d0f43d0, 0x3d4f53d4,
+	0x3d8f63d8, 0x3dcf73dc, 0x3e0f83e0, 0x3e4f93e4, 0x3e8fa3e8, 0x3e8fa3e8,
+	0x3ecfb3ec, 0x3ecfb3ec, 0x3f0fc3f0, 0x3f4fd3f4, 0x3f8fe3f8, 0x3fcff3fc,
+};
+
+static void mtk_raw_setup_yuv_modules(struct mtk_raw *raw)
+{
+	unsigned int i, r;
+
+	for (i = 0, r = DM_BASE; i < ARRAY_SIZE(mtk_raw_dm_default); i++, r += 4) {
+		if (r == DM_TILE_EDGE)
+			r += 4;
+		raw_write(raw, r, mtk_raw_dm_default[i]);
+	}
+
+	/* CCM: 13-bit signed Q9 pairs, identity */
+	raw_write(raw, CCM_CNV_1, 0x200);
+	raw_write(raw, CCM_CNV_1 + 0x4, 0);
+	raw_write(raw, CCM_CNV_1 + 0x8, 0x200 << 16);
+	raw_write(raw, CCM_CNV_1 + 0xc, 0);
+	raw_write(raw, CCM_CNV_1 + 0x10, 0);
+	raw_write(raw, CCM_CNV_1 + 0x14, 0x200);
+
+	for (i = 0; i < GGM_LUT_NUM; i++)
+		raw_write(raw, GGM_LUT + 4 * i, mtk_raw_ggm_default[i]);
+
+	/* G2C: 11-bit signed Q9, BT.601 full range */
+	raw_write(raw, G2C_CONV_0A, (301 << 16) | 153);
+	raw_write(raw, G2C_CONV_0A + 0x4, 58);
+	raw_write(raw, G2C_CONV_0A + 0x8, ((-170 & 0x7ff) << 16) | (-86 & 0x7ff));
+	raw_write(raw, G2C_CONV_0A + 0xc, 256);
+	raw_write(raw, G2C_CONV_0A + 0x10, ((-214 & 0x7ff) << 16) | 256);
+	raw_write(raw, G2C_CONV_0A + 0x14, -42 & 0x7ff);
+}
+
+struct mtk_raw_dma_port {
+	u32 dma;
+	u32 base;
+	u32 fbc;
+};
+
+static const struct mtk_raw_dma_port raw_ports[] = {
+	{ RAW_DMA_IMGO, DMA_IMGO, FBC_IMGO },
+	{ RAW_DMA_YUVO, DMA_YUVO, FBC_YUVO },
+	{ RAW_DMA_YUVBO, DMA_YUVBO, FBC_YUVBO },
+	{ RAW_DMA_AAO, DMA_AAO, FBC_AAO },
+};
+
+static const struct mtk_raw_dma_port *raw_port(u32 dma)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(raw_ports); i++)
+		if (raw_ports[i].dma == dma)
+			return &raw_ports[i];
+
+	return NULL;
+}
+
+int mtk_raw_reset(struct mtk_raw *raw)
+{
+	u32 val;
+	int ret;
+
+	raw_write(raw, CAMCTL_SW_CTL, 0);
+	raw_write(raw, CAMCTL_SW_CTL, SW_CTL_RST_TRIG);
+	ret = readl_poll_timeout_atomic(raw->regs + CAMCTL_SW_CTL, val,
+					val & SW_CTL_RST_ST, 10, 100000);
+	raw_write(raw, CAMCTL_SW_CTL, SW_CTL_SW_RST);
+	raw_write(raw, CAMCTL_SW_CTL, 0);
+	if (ret)
+		dev_err(raw->dev, "reset timed out, DMA_SOFT_RSTSTAT 0x%x\n",
+			raw_read(raw, DMA_SOFT_RSTSTAT));
+
+	return ret;
+}
+
+void mtk_raw_dump(struct mtk_raw *raw, const char *when)
+{
+	void __iomem *in = raw->regs + RAW_INNER;
+
+	dev_info(raw->dev,
+		 "%s: EN %08x/%08x/%08x DMA %08x SEL %08x/%08x FMT %08x/%08x MISC %08x TG %08x/%08x %08x/%08x INTER %08x\n",
+		 when, readl(in + CAMCTL_EN), readl(in + CAMCTL_EN2), readl(in + CAMCTL_EN3),
+		 readl(in + CAMCTL_DMA_EN), readl(in + CAMCTL_SEL), readl(in + CAMCTL_SEL2),
+		 readl(in + CAMCTL_FMT_SEL), readl(in + CAMCTL_FMT2_SEL), readl(in + CAMCTL_MISC),
+		 readl(in + TG_SEN_MODE), readl(in + TG_VF_CON), readl(in + TG_SEN_GRAB_PXL),
+		 readl(in + TG_SEN_GRAB_LIN), raw_read(raw, TG_INTER_ST));
+	dev_info(raw->dev,
+		 "%s: IMGO %08x x%x y%x s%x err %08x fbc %08x/%08x YUVO %08x err %08x fbc %08x/%08x rst %08x int3 %08x int4 %08x\n",
+		 when, readl(in + DMA_IMGO + DMA_BASE_ADDR), readl(in + DMA_IMGO + DMA_XSIZE),
+		 readl(in + DMA_IMGO + DMA_YSIZE), readl(in + DMA_IMGO + DMA_STRIDE),
+		 raw_read(raw, DMA_ERR_IMGO), raw_read(raw, FBC_IMGO), raw_read(raw, FBC_IMGO + 4),
+		 readl(in + DMA_YUVO + DMA_BASE_ADDR), raw_read(raw, DMA_ERR_YUVO),
+		 raw_read(raw, FBC_YUVO), raw_read(raw, FBC_YUVO + 4),
+		 raw_read(raw, DMA_SOFT_RSTSTAT), raw_read(raw, CAMCTL_INT3_STATUS),
+		 raw_read(raw, CAMCTL_INT4_STATUS));
+}
+
+static void mtk_raw_dma_setup(struct mtk_raw *raw, u32 dma, u32 xsize, u32 ysize,
+			      u32 stride)
+{
+	const struct mtk_raw_dma_port *p = raw_port(dma);
+
+	raw_write(raw, p->base + DMA_XSIZE, xsize - 1);
+	raw_write(raw, p->base + DMA_YSIZE, ysize - 1);
+	raw_write(raw, p->base + DMA_STRIDE, stride);
+	raw_write(raw, p->base + DMA_OFST_ADDR, 0);
+	raw_write(raw, p->base + DMA_CROP, 0);
+	raw_write(raw, p->base + DMA_CON, RAW_DMA_CON_VAL);
+	raw_write(raw, p->base + DMA_CON2, RAW_DMA_CON2_VAL);
+	raw_write(raw, p->base + DMA_CON3, RAW_DMA_CON3_VAL);
+	raw_write(raw, p->fbc + FBC_CTL1, 0);
+	raw_write(raw, p->fbc + FBC_CTL1, FBC_CTL1_EN | FBC_CTL1_MODE);
+}
+
+/* Hand the node's next buffer to the hardware; called with raw->lock held. */
+static void mtk_raw_node_queue_next(struct mtk_raw *raw, struct mtk_raw_video *node)
+{
+	struct mtk_raw_buffer *buf;
+	u32 inc = 0;
+
+	if (node->next)
+		return;
+
+	buf = list_first_entry_or_null(&node->queued, struct mtk_raw_buffer, list);
+	if (!buf)
+		return;
+	list_del(&buf->list);
+	node->next = buf;
+
+	if (node->desc->dma & RAW_DMA_IMGO) {
+		raw_write(raw, DMA_IMGO + DMA_BASE_ADDR, buf->daddr);
+		inc |= RAW_DMA_IMGO;
+	}
+	if (node->desc->dma & RAW_DMA_YUVO) {
+		raw_write(raw, DMA_YUVO + DMA_BASE_ADDR, buf->daddr);
+		raw_write(raw, DMA_YUVBO + DMA_BASE_ADDR, buf->daddr +
+			  node->pix.plane_fmt[0].bytesperline * node->pix.height);
+		inc |= RAW_DMA_YUVO | RAW_DMA_YUVBO;
+	}
+	if (node->desc->dma & RAW_DMA_AAO) {
+		raw_write(raw, DMA_AAO + DMA_BASE_ADDR, buf->daddr);
+		inc |= RAW_DMA_AAO;
+	}
+	raw_write(raw, CAMCTL_FBC_RCNT_INC, inc);
+}
+
+static void mtk_raw_setup_yuv(struct mtk_raw *raw, struct mtk_raw_video *node)
+{
+	u32 bpl = node->pix.plane_fmt[0].bytesperline;
+	u32 w = node->pix.width, h = node->pix.height;
+
+	mtk_raw_dma_setup(raw, RAW_DMA_YUVO, w, h, bpl);
+	mtk_raw_dma_setup(raw, RAW_DMA_YUVBO, w, h / 2, bpl);
+}
+
+int mtk_raw_hw_start(struct mtk_raw *raw)
+{
+	struct v4l2_subdev_state *state;
+	const struct v4l2_mbus_framefmt *sink;
+	struct mtk_raw_video *rawnode = &raw->nodes[MTK_RAW_NODE_RAW];
+	struct mtk_raw_video *yuvnode = &raw->nodes[MTK_RAW_NODE_YUV];
+	struct mtk_raw_video *statnode = &raw->nodes[MTK_RAW_NODE_STATS];
+	u32 w, h, dma = 0, fmt_sel = 0;
+	unsigned long flags;
+	int ret;
+
+	state = v4l2_subdev_lock_and_get_active_state(&raw->sd);
+	sink = v4l2_subdev_state_get_format(state, MTK_RAW_PAD_SINK);
+	w = sink->width;
+	h = sink->height;
+	v4l2_subdev_unlock_state(state);
+
+	ret = mtk_raw_reset(raw);
+	if (ret)
+		return ret;
+
+	raw_write(raw, CAMCTL_INT_EN, 0);
+	raw_write(raw, CQ_EN, 0);
+	raw_write(raw, DMA_FRAME_HEADER_EN1, 0);
+
+	raw_write(raw, TG_SEN_MODE, DBG(dbg_tg, TG_SEN_MODE_TIME_STP_EN | TG_SEN_MODE_DBL_DATA_BUS));
+	raw_write(raw, TG_SEN_GRAB_PXL, w << 16);
+	raw_write(raw, TG_SEN_GRAB_LIN, h << 16);
+
+	if (rawnode->streaming) {
+		mtk_raw_dma_setup(raw, RAW_DMA_IMGO, w * rawnode->fmt->bpp / 8, h,
+				  rawnode->pix.plane_fmt[0].bytesperline);
+		fmt_sel |= rawnode->fmt->imgo_fmt << FMT_SEL_IMGO_SHIFT;
+		dma |= RAW_DMA_IMGO;
+	}
+	if (yuvnode->streaming) {
+		mtk_raw_setup_yuv(raw, yuvnode);
+		mtk_raw_setup_yuv_modules(raw);
+		dma |= RAW_DMA_YUVO | RAW_DMA_YUVBO;
+	}
+	if (statnode->streaming) {
+		mtk_raw_dma_setup(raw, RAW_DMA_AAO, dbg_aao_x, dbg_aao_y, dbg_aao_x);
+		dma |= RAW_DMA_AAO;
+	}
+
+	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG));
+	raw_write(raw, CAMCTL_EN2, DBG(dbg_en2, BIT(11) | BIT(13) |
+				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0)));
+	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, yuvnode->streaming ?
+				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C : 0));
+	/* SEL's reset value (0x040f2110) routes the raw path; keep it. */
+	if (dbg_sel >= 0)
+		raw_write(raw, CAMCTL_SEL, dbg_sel);
+	if (dbg_sel2 >= 0)
+		raw_write(raw, CAMCTL_SEL2, dbg_sel2);
+	raw_write(raw, CAMCTL_FMT_SEL, DBG(dbg_fmt, fmt_sel));
+	if (dbg_fmt2 >= 0)
+		raw_write(raw, CAMCTL_FMT2_SEL, dbg_fmt2);
+	/* [23:16] LAST_PASS1_DONE_CTL: 0x12 on CAM_A (0x24 on CAM_B) */
+	raw_write(raw, CAMCTL_MISC, DBG(dbg_misc, 0x00120074));
+	/* As the stock driver sets them for a single-CQ pipe. */
+	raw_write(raw, CAMCTL_DB_EN0, 0xffffffff);
+	raw_write(raw, CAMCTL_DB_EN1, 0xffffffff);
+	raw_write(raw, CAMCTL_DB_EN2, 0xffffffff);
+	raw_write(raw, CAMCTL_DCM_DIS0, 0xffffffff);
+	raw_write(raw, CAMCTL_DCM_DIS1, 0xffffffff);
+	raw_write(raw, CAMCTL_DONE_SEL2, 0x40000000);
+	raw_write(raw, CAMCTL_RAW_DCM_DIS, 1);
+	raw_write(raw, CAMCTL_FBC_GROUP, dma);
+
+	spin_lock_irqsave(&raw->lock, flags);
+	raw->sequence = 0;
+	raw->irq_count = 0;
+	raw->frame_dma = dma;
+	if (rawnode->streaming)
+		mtk_raw_node_queue_next(raw, rawnode);
+	if (yuvnode->streaming)
+		mtk_raw_node_queue_next(raw, yuvnode);
+	if (statnode->streaming)
+		mtk_raw_node_queue_next(raw, statnode);
+	spin_unlock_irqrestore(&raw->lock, flags);
+
+	mtk_raw_dbg_regs(raw);
+
+	raw_write(raw, CAMCTL_INT_EN, RAW_INT_MASK);
+	raw_write(raw, CAMCTL_DMA_EN, dma);
+	raw_update(raw, TG_SEN_MODE, 0, TG_SEN_MODE_CMOS_EN);
+	raw_update(raw, TG_VF_CON, 0, TG_VF_CON_VFDATA_EN);
+	mtk_raw_dump(raw, "start");
+
+	return 0;
+}
+
+void mtk_raw_hw_stop(struct mtk_raw *raw)
+{
+	mtk_raw_dump(raw, "stop");
+	raw_update(raw, TG_VF_CON, TG_VF_CON_VFDATA_EN, 0);
+	raw_update(raw, TG_SEN_MODE, TG_SEN_MODE_CMOS_EN, 0);
+	raw_write(raw, CAMCTL_INT_EN, 0);
+	raw_write(raw, CAMCTL_DMA_EN, 0);
+	mtk_raw_reset(raw);
+}
+
+static void mtk_raw_node_frame_done(struct mtk_raw *raw, struct mtk_raw_video *node,
+				    u64 ts)
+{
+	struct mtk_raw_buffer *buf = node->active;
+
+	if (!buf)
+		return;
+	node->active = NULL;
+	buf->vb.sequence = raw->sequence;
+	buf->vb.vb2_buf.timestamp = ts;
+	vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
+}
+
+irqreturn_t mtk_raw_irq(int irq, void *data)
+{
+	struct mtk_raw *raw = data;
+	unsigned int i;
+	u32 status;
+	u64 ts;
+
+	status = raw_read(raw, CAMCTL_INT_STATUS);
+	if (!status)
+		return IRQ_NONE;
+
+	ts = ktime_get_ns();
+	if (raw->irq_count++ < 16)
+		dev_info(raw->dev, "irq %u seq %u status 0x%08x fbc %08x\n", raw->irq_count,
+			 raw->sequence, status, raw_read(raw, FBC_IMGO + 4));
+	spin_lock(&raw->lock);
+
+	if (status & INT_SW_PASS1_DON) {
+		for (i = 0; i <= MTK_RAW_NODE_STATS; i++)
+			mtk_raw_node_frame_done(raw, &raw->nodes[i], ts);
+		raw->sequence++;
+	}
+
+	if (status & INT_SOF) {
+		for (i = 0; i <= MTK_RAW_NODE_STATS; i++) {
+			struct mtk_raw_video *node = &raw->nodes[i];
+
+			if (!node->streaming)
+				continue;
+			if (!node->active) {
+				node->active = node->next;
+				node->next = NULL;
+			}
+			mtk_raw_node_queue_next(raw, node);
+		}
+	}
+
+	spin_unlock(&raw->lock);
+
+	if (status & (INT_TG_ERR | INT_TG_GBERR | INT_DMA_ERR))
+		dev_err_ratelimited(raw->dev,
+				    "int 0x%08x tg 0x%08x imgo err 0x%08x yuvo err 0x%08x\n",
+				    status, raw_read(raw, TG_INTER_ST),
+				    raw_read(raw, DMA_ERR_IMGO), raw_read(raw, DMA_ERR_YUVO));
+
+	return IRQ_HANDLED;
+}
