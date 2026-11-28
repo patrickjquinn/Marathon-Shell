@@ -23,8 +23,10 @@ namespace {
     // frame after a restart can be torn.
     constexpr int    kStillFrames = 2;
     constexpr size_t kPoolSize    = 6;
+    // 30 fps: the exposure stays under a frame, and dim scenes take gain.
+    constexpr int64_t kFrameDuration = 33333;
 
-    void             syncForCpu(int fd, bool start) {
+    void              syncForCpu(int fd, bool start) {
         dma_buf_sync sync{
             __u64((start ? DMA_BUF_SYNC_START : DMA_BUF_SYNC_END) | DMA_BUF_SYNC_READ)};
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
@@ -33,6 +35,11 @@ namespace {
     size_t mappedLength(const FrameBuffer *buffer) {
         const FrameBuffer::Plane &last = buffer->planes().back();
         return last.offset + last.length;
+    }
+
+    void limitFrameDuration(const Camera &camera, ControlList &list) {
+        if (camera.controls().count(&controls::FrameDurationLimits))
+            list.set(controls::FrameDurationLimits, {kFrameDuration, kFrameDuration});
     }
 
     // A photo's buffer, mapped, and the allocator that owns it.
@@ -282,6 +289,7 @@ bool CameraSession::startViewfinder() {
         ControlList  controls = m_sticky;
         controls.merge(m_controls, ControlList::MergePolicy::OverwriteExisting);
         m_controls = std::move(controls);
+        limitFrameDuration(*m_camera, m_controls);
     }
     for (const std::unique_ptr<Request> &request : m_requests) {
         request->reuse(Request::ReuseBuffers);
@@ -488,6 +496,7 @@ void CameraSession::takeStill(const QSize &size) {
     }
     // Reconfigured, the autofocus starts a new scan: the photo keeps the lens where it was.
     ControlList &first = m_stillRequests.front()->controls();
+    limitFrameDuration(*m_camera, first);
     {
         QMutexLocker locked(&m_controlLock);
         if (m_hasAutofocus && m_lensPosition >= 0) {
