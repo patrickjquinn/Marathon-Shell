@@ -4,9 +4,9 @@
 //! link on it opens in Pacific when the notification is tapped.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_io::Timer;
 
@@ -29,9 +29,10 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static SCREEN_ON: AtomicBool = AtomicBool::new(true);
 static ADAPTER_PRESENT: AtomicBool = AtomicBool::new(false);
 static WAKE: OnceLock<Sender<()>> = OnceLock::new();
-/// Failed tries in a row at what the adapter should be doing.
-static RETRIES: AtomicU32 = AtomicU32::new(0);
-const MAX_RETRIES: u32 = 6;
+/// The wait after the first failed try at what the adapter should be doing;
+/// each failure after it doubles the wait, up to `MAX_WAIT`.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+const MAX_WAIT: Duration = Duration::from_secs(60);
 /// Notifications whose tap opens a link, by id.
 static LINKS: Mutex<Option<HashMap<u32, String>>> = Mutex::new(None);
 
@@ -65,6 +66,7 @@ fn wake() {
 
 enum Event {
     Wake,
+    Retry,
     Rescan,
     Added(
         OwnedObjectPath,
@@ -72,6 +74,30 @@ enum Event {
     ),
     Removed(OwnedObjectPath, Vec<String>),
     Changed(HashMap<String, OwnedValue>),
+}
+
+/// Tries again after a failure, further apart each time, for as long as
+/// the adapter is not doing what it should.
+#[derive(Default)]
+struct Retry {
+    failures: u32,
+    due: Option<Instant>,
+}
+
+impl Retry {
+    fn ready(&self, now: Instant) -> bool {
+        self.due.is_none_or(|due| now >= due)
+    }
+
+    /// One more failure: the wait before the next try.
+    fn failed(&mut self, now: Instant) -> Duration {
+        let wait = FIRST_WAIT
+            .saturating_mul(1u32 << self.failures.min(16))
+            .min(MAX_WAIT);
+        self.failures = self.failures.saturating_add(1);
+        self.due = Some(now + wait);
+        wait
+    }
 }
 
 #[derive(Default)]
@@ -120,8 +146,10 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
     ) else {
         return log::warn("nfc", "cannot follow neard's signals");
     };
+    let (retry_tx, retries) = async_channel::bounded(1);
     let events = stream::once(Event::Rescan)
         .chain(wakes.map(|()| Event::Wake))
+        .or(retries.map(|()| Event::Retry))
         .or(owners.map(|_| Event::Rescan))
         .or(added.filter_map(|m| {
             let (path, ifaces) = m.ok()?.body().deserialize().ok()?;
@@ -138,9 +166,12 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
         }));
     let mut events = std::pin::pin!(events);
     let mut neard = Neard::default();
+    let mut retry = Retry::default();
     while let Some(event) = events.next().await {
         match event {
-            Event::Wake => {}
+            // The setting or the screen changed: try at once.
+            Event::Wake => retry = Retry::default(),
+            Event::Retry => {}
             Event::Rescan => neard = scan(&manager).await,
             Event::Added(path, ifaces) => {
                 if let Some(props) = ifaces.get(ADAPTER) {
@@ -176,7 +207,24 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
         if ADAPTER_PRESENT.swap(present, Ordering::Relaxed) != present {
             crate::power::state_changed();
         }
-        apply(&bus, &mut neard).await;
+        // A burst of events during a wait only updates what neard reports.
+        if !retry.ready(Instant::now()) {
+            continue;
+        }
+        match apply(&bus, &mut neard).await {
+            Ok(()) => retry = Retry::default(),
+            Err(e) => {
+                let wait = retry.failed(Instant::now());
+                if wait < MAX_WAIT || retry.failures == 1 {
+                    log::warn("nfc", format_args!("{e}; again in {}s", wait.as_secs()));
+                }
+                let retry_tx = retry_tx.clone();
+                io::spawn(async move {
+                    Timer::after(wait).await;
+                    retry_tx.try_send(()).ok();
+                });
+            }
+        }
     }
 }
 
@@ -218,15 +266,16 @@ fn text(props: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
 }
 
 /// Powered with the setting; polling with the screen on and no tag held.
-async fn apply(bus: &zbus::Connection, neard: &mut Neard) {
+/// An error means the adapter is not yet as it should be.
+async fn apply(bus: &zbus::Connection, neard: &mut Neard) -> Result<(), String> {
     let Some(path) = neard.adapter.clone() else {
-        return;
+        return Ok(());
     };
     let enabled = ENABLED.load(Ordering::Relaxed);
     let poll = enabled && SCREEN_ON.load(Ordering::Relaxed) && neard.tags.is_empty();
     let adapter = match zbus::Proxy::new(bus, NEARD, path.clone(), ADAPTER).await {
         Ok(a) => a,
-        Err(e) => return log::warn("nfc", format_args!("adapter: {e}")),
+        Err(e) => return Err(format!("adapter: {e}")),
     };
     if neard.powered != enabled {
         // neard can answer with an error when the adapter did come up (the
@@ -235,41 +284,28 @@ async fn apply(bus: &zbus::Connection, neard: &mut Neard) {
         if let Err(e) = adapter.set_property("Powered", enabled).await {
             let now: bool = adapter.get_property("Powered").await.unwrap_or(!enabled);
             if now != enabled {
-                log::warn("nfc", format_args!("Powered {enabled}: {e}"));
-                return retry_later();
+                return Err(format!("Powered {enabled}: {e}"));
             }
         }
         neard.powered = enabled;
         neard.polling &= enabled;
     }
-    if poll && !neard.polling {
-        match adapter.call_method("StartPollLoop", &("Initiator",)).await {
-            Ok(_) => neard.polling = true,
-            // Still busy coming up, right after power-on.
-            Err(e) => {
-                log::warn("nfc", format_args!("StartPollLoop: {e}"));
-                return retry_later();
-            }
-        }
-    } else if !poll && neard.polling && neard.powered {
-        match adapter.call_method("StopPollLoop", &()).await {
-            Ok(_) => neard.polling = false,
-            Err(e) => log::warn("nfc", format_args!("StopPollLoop: {e}")),
+    // A Polling signal can be older than the shell's last call, so after an
+    // error ("Resource busy" while the kernel already polls) neard's
+    // property is what counts.
+    let method = match (poll, neard.polling) {
+        (true, false) => adapter.call_method("StartPollLoop", &("Initiator",)).await,
+        (false, true) if neard.powered => adapter.call_method("StopPollLoop", &()).await,
+        _ => return Ok(()),
+    };
+    if let Err(e) = method {
+        let now: bool = adapter.get_property("Polling").await.unwrap_or(!poll);
+        if now != poll {
+            return Err(format!("polling {poll}: {e}"));
         }
     }
-    RETRIES.store(0, Ordering::Relaxed);
-}
-
-/// Tries again a second later, then two, four... for a few tries.
-fn retry_later() {
-    let tries = RETRIES.fetch_add(1, Ordering::Relaxed);
-    if tries >= MAX_RETRIES {
-        return;
-    }
-    io::spawn(async move {
-        Timer::after(Duration::from_secs(1 << tries)).await;
-        wake();
-    });
+    neard.polling = poll;
+    Ok(())
 }
 
 /// A record as a notification: a link, else its text.
@@ -344,5 +380,30 @@ async fn follow_taps(session: zbus::Connection) {
         if let Err(e) = opened {
             log::warn("nfc", format_args!("cannot open {link}: {e}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_back_off_and_never_stop() {
+        let mut retry = Retry::default();
+        let now = Instant::now();
+        assert!(retry.ready(now));
+        let waits: Vec<u64> = (0..10).map(|_| retry.failed(now).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60, 60]);
+        assert!(!retry.ready(now + Duration::from_secs(59)));
+        assert!(retry.ready(now + MAX_WAIT));
+    }
+
+    #[test]
+    fn events_inside_a_wait_do_not_retry() {
+        let mut retry = Retry::default();
+        let now = Instant::now();
+        retry.failed(now);
+        assert!(!retry.ready(now + Duration::from_millis(3)));
+        assert!(retry.ready(now + FIRST_WAIT));
     }
 }
