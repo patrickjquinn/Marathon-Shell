@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: CC0-1.0
+%YAML 1.1
+---
+# The Jolla Phone JP2601's main rear camera. Interim: the colour matrix is
+# the IMX708's 4640 K one from libcamera's Raspberry Pi tuning, standing
+# in for a Sony sensor until a ColorChecker fit for this one. The black
+# level and the gain model come from the sensor helper.
+version: 1
+algorithms:
+  - BlackLevel:
+  - Awb:
+  - Ccm:
+      ccms:
+        - ct: 4640
+          ccm: [ 1.530, -0.352, -0.178,
+                -0.283,  1.671, -0.388,
+                 0.017, -0.572,  1.555 ]
+  - Adjust:
+      saturation: 1.2
+  - Agc:
+...
