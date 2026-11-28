@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sat, 28 Nov 2026 19:37:11 +0000
-Subject: [PATCH] media: i2c: imx766: Fix the analogue gain range
+Subject: [PATCH 295/295] media: i2c: imx766: Fix the analogue gain range
 
 The IMX766 codes its analogue gain as 16384 / (16384 - code), up to
 64x at 16128, as MediaTek's imgsensor driver for it does
@@ -15,7 +15,7 @@ Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/media/i2c/imx766.c b/drivers/media/i2c/imx766.c
-index a0874b502..94d8f2173 100644
+index 3fa07b041..04ef1fd04 100644
 --- a/drivers/media/i2c/imx766.c
 +++ b/drivers/media/i2c/imx766.c
 @@ -48,9 +48,9 @@

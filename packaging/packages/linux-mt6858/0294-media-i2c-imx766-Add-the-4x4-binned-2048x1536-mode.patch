@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sat, 28 Nov 2026 19:26:37 +0000
-Subject: [PATCH] media: i2c: imx766: Add the 4x4 binned 2048x1536 mode
+Subject: [PATCH 294/295] media: i2c: imx766: Add the 4x4 binned 2048x1536 mode
 
 Add the 2048x1536 mode, the whole array binned 4x4 at 30 fps, with
 744 Msym/s per trio and a 1281.6 MHz pixel clock. Its registers are
@@ -14,11 +14,11 @@ mode.
 
 Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
 ---
- drivers/media/i2c/imx766.c | 267 ++++++++++++++++++++++++++++++++-----
- 1 file changed, 235 insertions(+), 32 deletions(-)
+ drivers/media/i2c/imx766.c | 273 ++++++++++++++++++++++++++++++++-----
+ 1 file changed, 241 insertions(+), 32 deletions(-)
 
 diff --git a/drivers/media/i2c/imx766.c b/drivers/media/i2c/imx766.c
-index 15702838c..a0874b502 100644
+index 15702838c..3fa07b041 100644
 --- a/drivers/media/i2c/imx766.c
 +++ b/drivers/media/i2c/imx766.c
 @@ -3,9 +3,9 @@
@@ -254,7 +254,20 @@ index 15702838c..a0874b502 100644
  static u32 imx766_get_format_code(struct imx766 *imx766)
  {
  	unsigned int i = (imx766->vflip->val ? 2 : 0) |
-@@ -1057,27 +1217,30 @@ static int imx766_init_controls(struct imx766 *imx766)
+@@ -1038,6 +1198,12 @@ static int imx766_set_ctrl(struct v4l2_ctrl *ctrl)
+ 		ret = cci_write(imx766->regmap, IMX766_REG_TEST_PATTERN,
+ 				ctrl->val, NULL);
+ 		break;
++	case V4L2_CID_LINK_FREQ:
++	case V4L2_CID_PIXEL_RATE:
++	case V4L2_CID_HBLANK:
++		/* The mode's registers set these when streaming starts. */
++		ret = 0;
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 		break;
+@@ -1057,27 +1223,30 @@ static int imx766_init_controls(struct imx766 *imx766)
  	struct v4l2_ctrl_handler *hdl = &imx766->ctrl_handler;
  	const struct imx766_mode *mode = imx766->mode;
  	struct v4l2_fwnode_device_properties props;
@@ -298,7 +311,7 @@ index 15702838c..a0874b502 100644
  
  	vblank = mode->vts - mode->height;
  	imx766->vblank = v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops,
-@@ -1208,18 +1371,45 @@ static int imx766_set_pad_format(struct v4l2_subdev *sd,
+@@ -1208,18 +1377,45 @@ static int imx766_set_pad_format(struct v4l2_subdev *sd,
  {
  	struct imx766 *imx766 = to_imx766(sd);
  	const struct imx766_mode *mode;
@@ -347,7 +360,7 @@ index 15702838c..a0874b502 100644
  }
  
  static int imx766_enum_mbus_code(struct v4l2_subdev *sd,
-@@ -1242,16 +1432,25 @@ static int imx766_enum_frame_size(struct v4l2_subdev *sd,
+@@ -1242,16 +1438,25 @@ static int imx766_enum_frame_size(struct v4l2_subdev *sd,
  {
  	struct imx766 *imx766 = to_imx766(sd);
  
@@ -380,7 +393,7 @@ index 15702838c..a0874b502 100644
  }
  
  static int imx766_get_selection(struct v4l2_subdev *sd,
-@@ -1360,7 +1559,6 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
+@@ -1360,7 +1565,6 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
  		.bus_type = V4L2_MBUS_CSI2_CPHY,
  	};
  	struct fwnode_handle *ep;
@@ -388,7 +401,7 @@ index 15702838c..a0874b502 100644
  	int ret;
  
  	ep = fwnode_graph_get_next_endpoint(dev_fwnode(imx766->dev), NULL);
-@@ -1384,7 +1582,12 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
+@@ -1384,7 +1588,12 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
  				       bus_cfg.nr_of_link_frequencies,
  				       imx766_link_freq_menu,
  				       ARRAY_SIZE(imx766_link_freq_menu),
