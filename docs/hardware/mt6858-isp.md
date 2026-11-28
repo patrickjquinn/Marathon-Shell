@@ -313,13 +313,62 @@ imx766 ─► seninf (csi port) ─► seninf cam-mux 0 ─► mtk-isp6s-raw-a [
 6. Upstream-ready patches: bindings, clock driver, the three drivers, the
    libcamera handler and IPA, each building and tested on the phone.
 
+### Where step 1 stands (2026-11-28)
+
+Four counted test boots on the r28isp kernel (patches 0300-0303) gave these results:
+
+- CAM_A powers on and off cleanly through genpd and clk.
+- larb16 is in MMU mode from the normal world on every port.
+- The media graph builds.
+- The TG grabs the IMX214's 4096x2304 stream at sensor rate, and its
+  measured frame size is exact.
+- The front end is programmed as the stock driver does it: SEP_R1 and
+  CRP_R3 enabled with their crops, two pixels per cycle, LAST_PASS1_DONE
+  and the double-buffer masks set. These values latch into the inner copy
+  at SOF.
+
+IMGO still writes nothing. Every frame raises CAMCTL DMA_ERR and
+`IMGO_ERR_STAT` reads 0x8280, with no IOMMU fault and no pass1-done.
+
+Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
+pipe's runtime suspend and reset the phone. Register state therefore comes
+only from dumps inside the driver while it holds power.
+
+Module enables recovered from the stock module classes:
+
+| Register | Bit | Module |
+| --- | --- | --- |
+| EN | 0 | TG |
+| EN | 1 | SEP_R1 |
+| EN | 2 | BPC |
+| EN | 4 | FUS |
+| EN | 9 | MRG_R7 |
+| EN | 11 | MRG_R5 |
+| EN | 12 | LCES |
+| EN | 19 | CRP_R3 (the IMGO crop) |
+| EN | 26 | SEP_R2 |
+| EN | 27 | SEP_R3 |
+| EN2 | 3 | CRP_R5 |
+| EN2 | 10 | QBIN_R5 |
+| EN2 | 14 | RSS |
+| EN2 | 15 | LMV |
+| EN2 | 16 | CRP_R1 |
+| EN2 | 19 | DM |
+| EN3 | 13 | CRP_R4 |
+| EN3 | 17 | MRG_R3 |
+| EN3 | 19 | MRG_R13 |
+
+Path selects:
+
+- SEL[13:12] picks CRP_R3's source: 0 takes the front-end select in
+  SEL[11:9] (6 = SEP_R1), 2 takes MRG_R3.
+- FMT_SEL[11:10] is the front end's pixels per cycle, minus one.
+
 ## Open questions
 
-- larb16/larb17/larb9/larb11 MMU enables from the normal world: expected to
-  work like larb13; proven at step 1.
-- The exact bit layout of CAMCTL_EN/EN2/EN3/DMA_EN and SEL/FMT_SEL: being
-  recovered from `libimageio_plat_drv.so` (each module class writes its own
-  enable bit).
+- Why IMGO raises a DMA error with the front end configured. Candidates:
+  the PAK_R1 packer setup, the MRG_R3 control word (its low half comes from
+  a capability query), and the per-frame CQ the stock driver always runs.
 - Where the AF statistics block sits (its manager class builds its
   register list at run time).
 - The statistics buffer layouts (AAO window record format, histogram bin
