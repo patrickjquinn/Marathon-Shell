@@ -200,6 +200,11 @@ in the stock kernel).
   CAMSV write faults; with only the map side, DMA lands in freed pages.
 - The kernel has no udmabuf, so libcamera's software ISP uses
   /dev/dma_heap/system, which the app sandbox binds.
+- The IMX766 has the stock driver's 4x4 binned 2048x1536 mode at 30 fps
+  (0294, 744 Msym/s per trio, listed in the overlay) for the viewfinder;
+  stills use the 2x2 binned 4096x3072 one. CAMSV allows cacheable
+  buffers (camera/0008): libcamera asks for them, and the software ISP's
+  statistics read them through the CPU cache.
 - Open in r22: CAM_MAIN's infra bus protection (MMSYS_STA_0 bits 30-31,
   STA_1 bits 9-10) is set again after the first stream and never released,
   while genpd still shows cam-main on. Its power-off probably fails after

@@ -11,11 +11,13 @@
 # (the GPUEB mailbox RX race, the SUBx bus protection status), then 0290
 # from jp2601/camera-r24 (camsys_main out of the unused-clock sweep), then
 # 0291 from jp2601/devfix-r25 (the STK3A5X illuminance scale), then 0292
-# from jp2601/devfix-ovl34 (34-bit OVL addresses and DMA mask)
+# from jp2601/devfix-ovl34 (34-bit OVL addresses and DMA mask), then 0294-0295
+# from jp2601/camera-binned (the IMX766's 2048x1536 binned mode and its
+# analogue gain range)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=26
+pkgrel=27
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -352,6 +354,8 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0290-clk-mediatek-mt6858-cam-Keep-the-unused-clock-sweep-off.patch
 	0291-iio-light-stk3310-Give-the-STK3A5X-its-own-illuminan.patch
 	0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
+	0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
+	0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -744,5 +748,7 @@ b40d3725c8383c45c1174181cf1d627834766200cd569a1d3861b3a3477374ccb50ce96500be189f
 8c7e58867a29e089e73fecaad362c687f388c2391a87adebcae9fad97f5d1ab88b8cfe45d1aa538d83512b32d14d7e9b9b0e6ec485a35e5ba23286d9a0a03084  0290-clk-mediatek-mt6858-cam-Keep-the-unused-clock-sweep-off.patch
 b1dd01777d0b470ebf321b887457ffea5e60b35c5247530fbf54d190100b51c6bf9ad17d1ddbf9863454e5a77ef1e8b898895542ac1ba8c16d44209a194924e5  0291-iio-light-stk3310-Give-the-STK3A5X-its-own-illuminan.patch
 9002bd68b0feeed46669395f148e59d033558a26e019fb01f4885ad37fea1a6b250cf338c72df9b983845b3f8f10b05bde28d3f47007692bc912d3cd9ee9e403  0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
+babc61e66959127e4752f5cd94eafa4f0a6fae2b33fda38bd592804ce61322507a1d0e3b3918119fe111858076019fabcf02f12608aed3d2f9a1f34d0de98292  0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
+185892b888105366980a81806198b0fd4c2ab305cce9d1dc9e77e3d9434360fd4d0607521618df7c5a793548f7c69c1037fedbc424ab30260af5892cd5f4f71a  0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
 bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "
