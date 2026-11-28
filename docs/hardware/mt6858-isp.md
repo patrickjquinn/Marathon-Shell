@@ -123,31 +123,39 @@ Top-level layout:
 | 0x4000-0x4fff | DMA engines: per port BASE_ADDR, OFST, DRS, XSIZE, YSIZE, STRIDE, CON, CON2, CON3 (IMGO 0x4820, RRZO 0x4900, AAO 0x44a0, AAHO 0x4430, AFO 0x4510, FLKO 0x4580, LTMSO 0x45f0, LCESHO 0x46d0, PDO 0x4260, TSFSO 0x43c0, LSCI 0x4390, …) |
 | 0x6000-0x7fff | LTM curve tables |
 
-Processing modules found so far, in pipeline order. The address is the
-module's first register; "n" is the number of registers the stock software
-programs.
+Processing modules, roughly in pipeline order. The address is the module's
+first register; "n" is the number of registers. Names and offsets come from
+the register dump table in `libcamdrv_twin.so` (about 600 named registers
+per pipe), the per-module classes in `libcam.isptuning.so` and the CQ
+module table.
 
 | Module | What it is | Offset | n |
 |---|---|---|---|
-| OBC_R1 | optical black (pedestal) subtraction | 0x04c0 | 28 |
-| BPC_R1 | bad pixel and crosstalk correction | 0x05c0 (unconfirmed) | 11 |
+| BPC_R1 | bad pixel and crosstalk correction | 0x03c0 | 52 |
+| OBC_R1 | optical black (pedestal) subtraction, WB pre-gain | 0x04c0 | 28 |
 | DGN_R1 | digital gain | 0x0580 | 5 |
+| LSC_R1 | lens shading (table read by LSCI) | 0x05c0 | 11 |
 | WB_R1 | white balance gains | 0x0600 | 3 |
+| LTM_R1 | local tone mapping | 0x0640 | 47 |
 | LCES_R1 | local contrast statistics | 0x0820 | 10 |
 | LTMS_R1 | local tone map statistics | 0x0960 | 10 |
 | AA_R1 (AWB part) | AWB statistics windows | 0x0a00 | 57 |
 | AA_R1 (AE part) | AE statistics and histograms | 0x0ae4 | 42 |
 | FLK_R1 | flicker statistics | 0x0c40 | 13 |
-| HLR_R1 | highlight recovery | 0x1080 | 19 |
-| RRZ_R1 | raw resizer (RRZO path) | 0x1100 | 15 |
-| FRZ_R1 | resizer for the statistics path | 0x1680 | |
-| SLK_R1 | lens shading by radial slope | 0x17c0 | |
+| PAK_R1, DBN_R1, BIN_R1 | packer, binning | 0x0cc0, 0x0d40, 0x0d80 | |
+| ZFUS_R1, HLR_R1 | zigzag-HDR fusion, highlight recovery | 0x1000, 0x1080 | 7, 19 |
+| RRZ_R1 | raw resizer (RRZO path, ≤ 4224 wide) | 0x1100 | 14 |
+| AF_R1 | AF statistics | 0x1380 | 64 |
+| FRZ_R1 | resizer for the statistics path | 0x1680 | 18 |
+| SLK_R1 | lens shading by radial slope | 0x17c0 | 12 |
 | DM_R1 | demosaic | 0x1800 | 26 |
-| CCM_R1 | colour correction matrix | 0x1880 | 9 |
-| GGM_R1 | gamma (192-entry LUT) | 0x18c0 | 193 |
-| G2C_R1 | RGB to YUV | 0x1c00 | 6 |
-| C42_R1, CRZ_R1 | 4:4:4 to 4:2:2, YUV crop and resize (CRZO) | 0x1c40, 0x1c80 | |
-| FUS_R1 | HDR frame fusion | 0x1e80 | 4 |
+| CCM_R1 | colour correction matrix (13-bit, Q9) | 0x1880 | 9 |
+| GGM_R1 | gamma: 192-entry LUT at 0x18c0, control at 0x1bc0 | 0x18c0 | 194 |
+| G2C_R1 | RGB to YUV (11-bit, Q9) | 0x1c00 | 6 |
+| C42_R1, CRSP_R1 | 4:4:4 to 4:2:2, chroma resampling | 0x1c40, 0x1c80 | |
+| FUS_R1 | HDR frame fusion | 0x1e80 | 26 |
+| CRZ_R1 | YUV crop and resize for CRZO (≤ 640 wide, no upscaling) | 0x28c0 | 14 |
+| CCM/GGM/G2C/C42 _R2, _R3 | two more YUV branches (CRZO_R2, RSS) | 0x2d40, 0x3a00 | |
 
 So P1 alone can produce demosaiced, colour-corrected, gamma-encoded YUV
 (YUVO at the TG size, CRZO resized) plus raw (IMGO pure or processed, RRZO
