@@ -13,9 +13,6 @@
 #include "mtk_isp6s_raw_regs.h"
 
 /* DMA FIFO thresholds and priorities, as the stock driver sets them */
-#define RAW_DMA_CON_VAL			0x80000100
-#define RAW_DMA_CON2_VAL		0x00800040
-#define RAW_DMA_CON3_VAL		0x00400020
 
 /* Bring-up overrides; -1 keeps the driver's value. Not for merging. */
 static int dbg_en = -1, dbg_en2 = -1, dbg_en3 = -1, dbg_sel = -1, dbg_sel2 = -1;
@@ -143,13 +140,15 @@ struct mtk_raw_dma_port {
 	u32 dma;
 	u32 base;
 	u32 fbc;
+	/* FIFO size and ultra/urgent thresholds: CON, CON2, CON3, DRS */
+	u32 con, con2, con3, drs;
 };
 
 static const struct mtk_raw_dma_port raw_ports[] = {
-	{ RAW_DMA_IMGO, DMA_IMGO, FBC_IMGO },
-	{ RAW_DMA_YUVO, DMA_YUVO, FBC_YUVO },
-	{ RAW_DMA_YUVBO, DMA_YUVBO, FBC_YUVBO },
-	{ RAW_DMA_AAO, DMA_AAO, FBC_AAO },
+	{ RAW_DMA_IMGO, DMA_IMGO, FBC_IMGO, 0x80000600, 0x0099004c, 0, 0x81330099 },
+	{ RAW_DMA_YUVO, DMA_YUVO, FBC_YUVO, 0x80000280, 0x00400020, 0, 0x80800040 },
+	{ RAW_DMA_YUVBO, DMA_YUVBO, FBC_YUVBO, 0x80000140, 0x00200010, 0, 0x80400020 },
+	{ RAW_DMA_AAO, DMA_AAO, FBC_AAO, 0x80000100, 0x0190000c, 0, 0x80330019 },
 };
 
 static const struct mtk_raw_dma_port *raw_port(u32 dma)
@@ -213,9 +212,10 @@ static void mtk_raw_dma_setup(struct mtk_raw *raw, u32 dma, u32 xsize, u32 ysize
 	raw_write(raw, p->base + DMA_STRIDE, stride);
 	raw_write(raw, p->base + DMA_OFST_ADDR, 0);
 	raw_write(raw, p->base + DMA_CROP, 0);
-	raw_write(raw, p->base + DMA_CON, RAW_DMA_CON_VAL);
-	raw_write(raw, p->base + DMA_CON2, RAW_DMA_CON2_VAL);
-	raw_write(raw, p->base + DMA_CON3, RAW_DMA_CON3_VAL);
+	raw_write(raw, p->base + DMA_CON, p->con);
+	raw_write(raw, p->base + DMA_CON2, p->con2);
+	raw_write(raw, p->base + DMA_CON3, p->con3);
+	raw_write(raw, p->base + DMA_DRS, p->drs);
 	raw_write(raw, p->fbc + FBC_CTL1, 0);
 	raw_write(raw, p->fbc + FBC_CTL1, FBC_CTL1_EN | FBC_CTL1_MODE);
 }
@@ -357,6 +357,9 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	raw_update(raw, TG_SEN_MODE, 0, TG_SEN_MODE_CMOS_EN);
 	raw_update(raw, TG_VF_CON, 0, TG_VF_CON_VFDATA_EN);
 	mtk_raw_dump(raw, "start");
+	for (int i = 0; i < raw->num_clks; i++)
+		dev_info(raw->dev, "clk %s %lu\n", raw->clks[i].id,
+			 clk_get_rate(raw->clks[i].clk));
 
 	return 0;
 }

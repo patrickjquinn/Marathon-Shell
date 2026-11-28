@@ -175,6 +175,7 @@
 #define DMA_FLKO			0x4580
 #define DMA_BASE_ADDR			0x00
 #define DMA_OFST_ADDR			0x04
+#define DMA_DRS				0x08
 #define DMA_XSIZE			0x0c
 #define DMA_YSIZE			0x10
 #define DMA_STRIDE			0x14
