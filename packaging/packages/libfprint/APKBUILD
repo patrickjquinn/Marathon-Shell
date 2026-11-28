@@ -1,0 +1,70 @@
+# Alpine's community/libfprint (1.94.9-r1) with the Goodix GF3956 driver
+# for the Jolla Phone (JP2601): libfprint finds spidev sensors by their
+# devicetree compatible (0001), and goodixmilan matches on the host (0002,
+# 0003). pkgrel stays above Alpine's rebuilds of 1.94.9 so apk takes this
+# one.
+# Contributor: Timo Teräs <timo.teras@iki.fi>
+# Contributor: Jakub Jirutka <jakub@jirutka.cz>
+maintainer="Patrick Quinn <patrick@jquinn.com>"
+pkgname=libfprint
+pkgver=1.94.9
+pkgrel=100
+pkgdesc="Library for fingerprint readers"
+url="https://fprint.freedesktop.org/"
+arch="all"
+license="LGPL-2.1-or-later"
+makedepends="
+	eudev-dev
+	glib-dev
+	gobject-introspection-dev
+	libgudev-dev
+	libgusb-dev
+	meson
+	openssl-dev
+	pixman-dev
+	"
+checkdepends="
+	py3-cairo
+	py3-gobject3
+	umockdev
+	"
+subpackages="$pkgname-dev $pkgname-udev"
+source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/libfprint-v$pkgver.tar.gz
+	hack-generate-rules-instead-of-hwdb.patch
+	0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
+	0002-goodixmilan-Add-a-feature-matcher-for-small-area-sen.patch
+	0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+	"
+builddir="$srcdir/$pkgname-v$pkgver"
+
+build() {
+	abuild-meson \
+		-Dgtk-examples=false \
+		-Ddoc=false \
+		-Dudev_hwdb=disabled \
+		-Dudev_rules=enabled \
+		-Dinstalled-tests=false \
+		output
+	meson compile -C output
+
+	# See comment in hack-generate-rules-instead-of-hwdb.patch.
+	HACK_GEN_RULES=1 ./output/libfprint/fprint-list-udev-hwdb > 60-fprint-autosuspend.rules
+}
+
+check() {
+	meson test -C output --print-errorlogs --no-stdsplit --timeout-multiplier 5
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install -C output --no-rebuild
+
+	install -Dm644 60-fprint-autosuspend.rules -t "$pkgdir"/usr/lib/udev/rules.d/
+}
+
+sha512sums="
+f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf9cd4ade0f8e70b68040d5bef4c8dbf5f7c2afc1802086397  libfprint-v1.94.9.tar.gz
+5997cb0e3bfc0f625a0803d2d59fa55ce34baf7aee7c4fb3d82c74ea680d916a4e1294bbaf97a4567053672f1115d51f2a8b887927af063e2750e6a0e40d8d64  hack-generate-rules-instead-of-hwdb.patch
+a8031f15baf8e0bce637cd67aee394df3e9371fd90dc0f3657c755a8c7ea9c9d3d96f51b15af6ff4387f5b5607c75ed1c1027287bd08a2b77749fa08b05df9ee  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
+b524ca8ce5a70f97f64c0cfb0e16427880f9a643bf3278d9172cec653857724e39c9872ce2b34b26cfcbeda25ac91e2083dc93fadd3887602779ee0ed8cb0e6f  0002-goodixmilan-Add-a-feature-matcher-for-small-area-sen.patch
+26dd9728023c1e73f34e15bb83c7429c9acf78696a16984520eda3ec6388bba87aa1edaba7b09cf5e35936b7a3205f630240e29b23e37db78ef423f64bbd97dc  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+"
