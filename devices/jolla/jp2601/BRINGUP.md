@@ -198,6 +198,10 @@ in the stock kernel).
   MM IOMMU's page table. mtk_iommu has to send it TYPE2_INV
   (SMC 0xbb00ffa7) after every map and unmap (0287). Without that, every
   CAMSV write faults; with only the map side, DMA lands in freed pages.
+- The raw pipes (P1, CAM_A/CAM_B) reach memory through larb16/larb17 and
+  the MM IOMMU's 0-4G region, as CAMSV does; CAM_SUBA/CAM_SUBB take the
+  camsys_rawa/rawb gates as subsys clocks, like CAM_MAIN takes camsys_main's
+  (0300-0303). docs/hardware/mt6858-isp.md maps the ISP.
 - The kernel has no udmabuf, so libcamera's software ISP uses
   /dev/dma_heap/system, which the app sandbox binds.
 - Open in r22: CAM_MAIN's infra bus protection (MMSYS_STA_0 bits 30-31,
