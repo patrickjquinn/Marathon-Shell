@@ -165,27 +165,95 @@ normal-world userspace, not in a TEE.
     the matcher.
   - Its code issues the raw-transfer ioctl.
   - Templates are plain files under `/data/vendor_de/0/fpdata/`.
-- **The exact part is unknown.** The blob supports the Milan, Chicago and
-  Dubai families; the chip-ID read will tell.
+- **The part** is a Goodix GF3956 (Milan family, "Dubai-A"), chip ID
+  0x02010502 at register 0x0000. The vendor library classes it as chip
+  type 46.
 - **libfprint:** it has no Goodix SPI driver. Its only SPI driver is
   `elanspi`, and `goodixmoc` is USB match-on-chip.
 
+What the sensor needs on the wire (found by running the vendor HAL
+unmodified on our Linux under a bring-up loader and logging its SPI
+traffic; the loader and its logs stay off the repo):
+
+- **SPI mode 3.** The stock node says mode 0, but every read returns
+  zeros except in mode 3.
+- **Register access:** a write is `F0 addrH addrL countH countL` then
+  big-endian 16-bit words; a read is `F0 addrH addrL`, then `F1` with the
+  data clocked out after one byte. Single-byte commands (`C0` idle, `C1`,
+  `A1`, `C2` image, `C8`, `CA`) set the operating mode.
+- **A write or command only latches on clocks after its last bit:** send
+  one extra byte. Without it every write is silently dropped.
+- **OTP** is read a byte at a time: `0x0100` = bank (`0xc300`, `0xc304`),
+  `0x0104` = index, `0x0102` = `0x0505`, `0x0106` = 1, data in the low
+  byte of `0x0108`.
+- **Frames** come from the FIFO at `0xaaaa`: 180 x 102 12-bit pixels,
+  four in every six bytes, then a CRC-32/MPEG-2 (big-endian halves, low
+  half first). A frame is one 27.5 KB transfer, so spidev needs
+  `bufsiz=65536`. The vendor library can XOR frames with a 32-bit LFSR
+  stream (taps 31, 30, 10, 0); this sensor's frames come through plain.
+- **Configuration:** before each mode change the stack writes registers
+  0x0022-0x012a as one 133-word block. Word 0 selects the mode: 0x2010
+  finger-detect base scan (`C1`, `A1`, then 12 zone levels at 0x00a2),
+  0x2000 navigation frame (`CA`, 3172 bytes), 0x0001 image frame (`C2`,
+  then the interrupt, then the FIFO), 0x2001 armed finger detect (`C1`,
+  then the interrupt). The high bytes of words 49-58 are per-device
+  offsets that the stack calibrates at runtime; they are not in the OTP.
+
 The path, all mainline:
 
-1. **DT and chip ID** (about a day). Enable `&spi1` with the pins above and
-   a fixed 3.3 V `vfp`. Add a `goodix,gf…` child that spidev binds (a
-   binding plus spidev's table, as for other userspace-driven parts),
-   then pulse reset and read the ID.
-2. **The protocol** (the bulk, 2–4 weeks). Recover the register map,
-   calibration and frame read from `libgf_ta.so` and the HAL's ioctl
-   sequence, then reproduce a raw frame on the AP.
-3. **A libfprint image driver over spidev** (about a week), with reset and
-   the interrupt from GPIO character devices. Matching then uses
-   libfprint's minutiae matcher, which may be weak on a small area sensor.
-   Measure FRR/FAR before Settings offers enrolment.
+1. **DT and chip ID** (linux-mt6858 r29): `goodix,gf3956` on
+   `&spi1`, bound by spidev's table, VFP always on, reset and IRQ named
+   `FP_RST_N` and `FP_INT` in `gpio-line-names`.
+2. **The protocol:** init, OTP, config modes and frame read are known
+   (above). Still open: the band calibration, and the finger-detect
+   threshold, which needs a session with a finger on the sensor.
+3. **A libfprint image driver over spidev**, with reset and the interrupt
+   from the GPIO character device; libfprint finds the spidev by its
+   devicetree compatible (a libfprint patch). Measure FRR/FAR before
+   Settings offers enrolment.
 
 Do not touch the TEEs (`microtrust,utos`, `trustonic,mobicore`): nothing
 on this path needs them.
+
+### Video codec
+
+MT6858 is the MT8189's die for multimedia, but its codecs are run
+differently:
+
+- **Hardware:** the decoder core (single, no LAT, no UFO; larb4 has ten
+  ports) and encoder sit in VDE0 and VEN0 under MM_INFRA, with the
+  vdecsys (0x1602f000) and vencsys (0x17000000) clock controllers. The AP
+  can read and write the codec blocks: no devapc fault.
+- **Android runs them from the VCP** (a RISC-V at 0x1ea00000 in MM_PROC):
+  the stock DT gives the codecs no registers or interrupts, and LK loads
+  the signed VCP image (`vcp_a`: `tinysys-vcp-RV55_A` and its `_dram`
+  part) every boot.
+- **The SCP route does not work.** The SCP (0x1c400000) boots under
+  TF-A's control: `MTK_SIP_TINYSYS_SCP_CONTROL` (SMC 0xc2000528) op 2
+  holds and op 3 releases it, and the AP's own reset and attribute
+  registers are masked. TF-A does not check the image, but the MT8189 SCP
+  firmware in linux-firmware traps on the MT6858's core (an unimplemented
+  custom CSR, 0x9e6) and has no MT6858 build.
+- **So the codecs go through the VCP** with the stock firmware, released
+  by `MTK_SIP_TINYSYS_VCP_CONTROL` (SMC 0xc200052c, ops 2/3 for the core,
+  5/6 for MMUP) after the kernel hands it its DRAM regions through the
+  core GPRs, as MediaTek's VCP remoteproc posting for the MT8196 does.
+- **LK leaves the VCP loaded and held.** After boot MM_PROC is on (SPM
+  0x1c001000 + 0xe78 reads c200224d), core 0 is in reset with PC and GPRs
+  zero, and its SRAM holds the `RV55_A` image. LK fills header words 1-7
+  with a region table whose entries, less 0xb8000000, fall in the no-map
+  `vcp@bec00000` reserve: the `_dram` part sits at 0xbee00000. So the
+  kernel attaches to the core rather than loading firmware.
+- **The VCP's mailboxes** (0x1ecfb000 + n * 0x1000, doorbells at +0x100
+  and +0x10c) follow the MT8196 layout. In each mailbox the send slots
+  come first, then the receive slots, in the order of the stock DT's
+  tables, each rounded up to two words; the doorbell bit is the slot's
+  word offset / 2. READY (IPI 5) lands in mailbox 1 at 0x80, bit 16.
+- **The VCP reaches DRAM through the MM IOMMU** (fake larb 21, port 2).
+  MT6858 uses one page table for every MM IOMMU region, so any MM IOMMU
+  master can map memory for it. The vendor kernel gives the VCP its
+  `vcp-mem-tbl` blocks (0x30d000 in all) as one IOVA range, packed with
+  address bits 32-35 in the low nibble.
 
 ## Cameras
 
