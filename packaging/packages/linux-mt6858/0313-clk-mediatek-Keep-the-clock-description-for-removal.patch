@@ -1,0 +1,78 @@
+From d7d63bdec33b6825960fff384b754adef56c0200 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 22:09:42 +0000
+Subject: [PATCH 313/317] clk: mediatek: Keep the clock description for removal
+
+The simple clock controllers' remove() looked their description up again
+with device_get_match_data(), but probe() may have found it from the
+platform_device_id instead, as for the controllers mtk-mmsys registers,
+and when a devicetree overlay that added a controller is removed, its
+compatible is reverted before the device goes. Either way remove()
+dereferenced NULL. Removing an overlay with a JP2601 vdecsys controller
+oopsed in __mtk_clk_simple_remove().
+
+Keep the description probe() used, with the clock data, as driver data.
+---
+ drivers/clk/mediatek/clk-mtk.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/mediatek/clk-mtk.c b/drivers/clk/mediatek/clk-mtk.c
+index 009d02255..7b03d7b55 100644
+--- a/drivers/clk/mediatek/clk-mtk.c
++++ b/drivers/clk/mediatek/clk-mtk.c
+@@ -463,11 +463,18 @@ void mtk_clk_unregister_dividers(const struct mtk_clk_divider *mcds, int num,
+ }
+ EXPORT_SYMBOL_GPL(mtk_clk_unregister_dividers);
+ 
++/* What remove() needs: the description may no longer be matchable then */
++struct mtk_clk_simple_data {
++	const struct mtk_clk_desc *mcd;
++	struct clk_hw_onecell_data *clk_data;
++};
++
+ static int __mtk_clk_simple_probe(struct platform_device *pdev,
+ 				  struct device_node *node)
+ {
+ 	const struct platform_device_id *id;
+ 	const struct mtk_clk_desc *mcd;
++	struct mtk_clk_simple_data *data;
+ 	struct clk_hw_onecell_data *clk_data;
+ 	void __iomem *base = NULL;
+ 	int num_clks, r;
+@@ -483,6 +490,10 @@ static int __mtk_clk_simple_probe(struct platform_device *pdev,
+ 			return -EINVAL;
+ 	}
+ 
++	data = devm_kzalloc(&pdev->dev, sizeof(*data), GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++
+ 	/* Composite and divider clocks needs us to pass iomem pointer */
+ 	if (mcd->composite_clks || mcd->divider_clks) {
+ 		if (!mcd->shared_io)
+@@ -579,7 +590,9 @@ static int __mtk_clk_simple_probe(struct platform_device *pdev,
+ 	if (r)
+ 		goto unregister_clks;
+ 
+-	platform_set_drvdata(pdev, clk_data);
++	data->mcd = mcd;
++	data->clk_data = clk_data;
++	platform_set_drvdata(pdev, data);
+ 
+ 	if (mcd->rst_desc) {
+ 		r = mtk_register_reset_controller_with_dev(&pdev->dev,
+@@ -630,8 +643,9 @@ static int __mtk_clk_simple_probe(struct platform_device *pdev,
+ static void __mtk_clk_simple_remove(struct platform_device *pdev,
+ 				   struct device_node *node)
+ {
+-	struct clk_hw_onecell_data *clk_data = platform_get_drvdata(pdev);
+-	const struct mtk_clk_desc *mcd = device_get_match_data(&pdev->dev);
++	struct mtk_clk_simple_data *data = platform_get_drvdata(pdev);
++	struct clk_hw_onecell_data *clk_data = data->clk_data;
++	const struct mtk_clk_desc *mcd = data->mcd;
+ 
+ 	of_clk_del_provider(node);
+ 	if (mcd->clks)
+-- 
+2.55.0
+

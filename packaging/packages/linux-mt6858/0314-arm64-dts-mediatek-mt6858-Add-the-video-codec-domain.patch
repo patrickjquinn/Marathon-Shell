@@ -1,0 +1,97 @@
+From 3de8951e7ae00cacbeffb6eab981243308d9ee69 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 22:41:53 +0000
+Subject: [PATCH 314/317] arm64: dts: mediatek: mt6858: Add the video codec
+ domains, clocks and larbs
+
+The video decoder and encoder sit in the VDE0 and VEN0 power domains,
+under MM_INFRA, with their clock controllers (vdecsys, vencsys) and SMI
+larbs (larb4 and larb7, both on the display SMI common) inside them.
+VDE0 and VEN0 only need their topckgen mux to power up, as in the stock
+power controller node. The decoder larb has no gate of its own and runs
+from the VDEC mux; the encoder larb has the vencsys LARB gate.
+
+Give the MM IOMMU both larbs. On the JP2601, both domains power up and
+down cleanly, every gate switches, and both larbs answer (larb4 reports
+ten ports) with the domains held from a test power controller.
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 49 +++++++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 750a9b5b7..7132eddfd 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -944,6 +944,39 @@ img_sub0_bus: syscon@1502f000 {
+ 			reg = <0 0x1502f000 0 0x1000>;
+ 		};
+ 
++		larb4: larb@1602e000 {
++			compatible = "mediatek,mt6858-smi-larb";
++			reg = <0 0x1602e000 0 0x1000>;
++			clocks = <&topckgen CLK_TOP_VDEC_SEL>,
++				 <&topckgen CLK_TOP_VDEC_SEL>;
++			clock-names = "apb", "smi";
++			mediatek,larb-id = <SMI_L4_ID>;
++			mediatek,smi = <&smi_disp_common>;
++			power-domains = <&spm MT6858_POWER_DOMAIN_VDE0>;
++		};
++
++		vdecsys: clock-controller@1602f000 {
++			compatible = "mediatek,mt6858-vdecsys", "syscon";
++			reg = <0 0x1602f000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
++		vencsys: clock-controller@17000000 {
++			compatible = "mediatek,mt6858-vencsys", "syscon";
++			reg = <0 0x17000000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
++		larb7: larb@17010000 {
++			compatible = "mediatek,mt6858-smi-larb";
++			reg = <0 0x17010000 0 0x1000>;
++			clocks = <&vencsys CLK_VEN_LARB>, <&vencsys CLK_VEN_LARB>;
++			clock-names = "apb", "smi";
++			mediatek,larb-id = <SMI_L7_ID>;
++			mediatek,smi = <&smi_disp_common>;
++			power-domains = <&spm MT6858_POWER_DOMAIN_VEN0>;
++		};
++
+ 		camsys: clock-controller@1a000000 {
+ 			compatible = "mediatek,mt6858-camsys-main", "syscon";
+ 			reg = <0 0x1a000000 0 0x1000>;
+@@ -1026,6 +1059,20 @@ power-domain@MT6858_POWER_DOMAIN_DIS0 {
+ 						#power-domain-cells = <0>;
+ 					};
+ 
++					power-domain@MT6858_POWER_DOMAIN_VDE0 {
++						reg = <MT6858_POWER_DOMAIN_VDE0>;
++						clocks = <&topckgen CLK_TOP_VDEC_SEL>;
++						clock-names = "vdec";
++						#power-domain-cells = <0>;
++					};
++
++					power-domain@MT6858_POWER_DOMAIN_VEN0 {
++						reg = <MT6858_POWER_DOMAIN_VEN0>;
++						clocks = <&topckgen CLK_TOP_VENC_SEL>;
++						clock-names = "venc";
++						#power-domain-cells = <0>;
++					};
++
+ 					power-domain@MT6858_POWER_DOMAIN_CAM_MAIN {
+ 						reg = <MT6858_POWER_DOMAIN_CAM_MAIN>;
+ 						clocks = <&topckgen CLK_TOP_CAM_SEL>,
+@@ -1166,7 +1213,7 @@ iommu_mm: iommu@1e802000 {
+ 			compatible = "mediatek,mt6858-iommu-mm";
+ 			reg = <0 0x1e802000 0 0x5000>;
+ 			interrupts = <GIC_SPI 278 IRQ_TYPE_LEVEL_HIGH 0>;
+-			mediatek,larbs = <&larb13>;
++			mediatek,larbs = <&larb4>, <&larb7>, <&larb13>;
+ 			clocks = <&topckgen CLK_TOP_MMINFRA_SEL>;
+ 			clock-names = "bclk";
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_MM_INFRA>;
+-- 
+2.55.0
+

@@ -1,0 +1,53 @@
+From 6895fa4d5b8622737ab1960315c57436e76a3efd Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 21:36:20 +0000
+Subject: [PATCH 311/317] dt-bindings: clock: mediatek: Add the MT6858 vdecsys
+ and vencsys clocks
+
+The MT6858's video decoder and encoder blocks have their own clock
+controllers at 0x1602f000 (vdecsys) and 0x17000000 (vencsys). Add their
+compatibles and gate IDs.
+---
+ .../bindings/clock/mediatek,mt8196-clock.yaml      |  2 ++
+ include/dt-bindings/clock/mediatek,mt6858-clock.h  | 14 ++++++++++++++
+ 2 files changed, 16 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml b/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
+index 2efed8f2f..f74843a0e 100644
+--- a/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
++++ b/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
+@@ -30,6 +30,8 @@ properties:
+           - mediatek,mt6858-imp-iic-wrap-s
+           - mediatek,mt6858-infracfg-ao
+           - mediatek,mt6858-pericfg-ao
++          - mediatek,mt6858-vdecsys
++          - mediatek,mt6858-vencsys
+           - mediatek,mt8196-imp-iic-wrap-c
+           - mediatek,mt8196-imp-iic-wrap-e
+           - mediatek,mt8196-imp-iic-wrap-n
+diff --git a/include/dt-bindings/clock/mediatek,mt6858-clock.h b/include/dt-bindings/clock/mediatek,mt6858-clock.h
+index c7e9f37a4..341c84cb9 100644
+--- a/include/dt-bindings/clock/mediatek,mt6858-clock.h
++++ b/include/dt-bindings/clock/mediatek,mt6858-clock.h
+@@ -320,4 +320,18 @@
+ #define CLK_CAM_M_CAM2MM_GALS			8
+ #define CLK_CAM_M_PDA				9
+ 
++/* VDECSYS */
++#define CLK_VDE_VDEC_CKEN			0
++#define CLK_VDE_VDEC_ACTIVE			1
++#define CLK_VDE_VDEC_CKEN_ENG			2
++#define CLK_VDE_LAT_CKEN			3
++#define CLK_VDE_LAT_ACTIVE			4
++#define CLK_VDE_LAT_CKEN_ENG			5
++
++/* VENCSYS */
++#define CLK_VEN_LARB				0
++#define CLK_VEN_VENC				1
++#define CLK_VEN_JPGENC				2
++#define CLK_VEN_GALS				3
++
+ #endif /* _DT_BINDINGS_CLK_MT6858_H */
+-- 
+2.55.0
+
