@@ -387,6 +387,44 @@ static void mtk_raw_node_frame_done(struct mtk_raw *raw, struct mtk_raw_video *n
 	vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
 }
 
+/* The DMA and module handshake debug ports, as the vendor kernel reads them. */
+static u32 raw_dbg_port(struct mtk_raw *raw, u32 reg, u32 sel)
+{
+	raw_write(raw, RAW_INNER + reg, sel);
+	return raw_read(raw, RAW_INNER + 0x00a4);
+}
+
+static void mtk_raw_dbg_dump(struct mtk_raw *raw)
+{
+	u32 req[7], rdy[7], d[12];
+	const u32 idx = 3;	/* IMGO */
+	u32 sel;
+	int i;
+
+	for (i = 0; i < 7; i++) {
+		req[i] = raw_dbg_port(raw, 0x00a0, 0x00040101 + i * 0x100);
+		rdy[i] = raw_dbg_port(raw, 0x00a0, 0x00041101 + i * 0x100);
+	}
+	raw_write(raw, RAW_INNER + 0x00a0, 0x2);
+	sel = 0x400 * idx + 0xb;
+	for (i = 0; i < 4; i++)
+		d[i] = raw_dbg_port(raw, 0x40b4, sel + i * 0x100);
+	sel = 0x100 + idx + 0x300;
+	d[4] = raw_dbg_port(raw, 0x40b4, sel + 0x80000);
+	d[5] = raw_dbg_port(raw, 0x40b4, sel + 0x90000);
+	d[6] = raw_dbg_port(raw, 0x40b4, sel);
+	d[7] = raw_dbg_port(raw, 0x40b4, sel + 0x10000);
+	sel = 0x200 + idx + 0x100;
+	for (i = 0; i < 4; i++)
+		d[8 + i] = raw_dbg_port(raw, 0x40b4, sel + i * 0x10000);
+	raw_write(raw, RAW_INNER + 0x00a0, 0x00040000);
+
+	for (i = 0; i < 7; i++)
+		dev_info(raw->dev, "dbg module group %d req %08x rdy %08x\n", i, req[i], rdy[i]);
+	dev_info(raw->dev, "dbg imgo checksum %08x lpix_tmp %08x lpix %08x data %08x smi %08x %08x %08x %08x fifo %08x %08x %08x %08x\n",
+		 d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11]);
+}
+
 irqreturn_t mtk_raw_irq(int irq, void *data)
 {
 	struct mtk_raw *raw = data;
@@ -402,6 +440,8 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 	if (raw->irq_count++ < 16)
 		dev_info(raw->dev, "irq %u seq %u status 0x%08x fbc %08x\n", raw->irq_count,
 			 raw->sequence, status, raw_read(raw, FBC_IMGO + 4));
+	if (raw->irq_count == 3 || raw->irq_count == 4)
+		mtk_raw_dbg_dump(raw);
 	spin_lock(&raw->lock);
 
 	if (status & INT_SW_PASS1_DON) {

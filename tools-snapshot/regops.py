@@ -5,7 +5,7 @@ import re, sys
 reg = None; ops = []
 out = []
 for line in open(sys.argv[1]):
-    m = re.search(r'mov w1, #(0x[0-9a-f]+)', line)
+    m = re.search(r'(?:mov w1, |add w1, w\d+, )#(0x[0-9a-f]+)$', line.split(';')[0].strip())
     if m:
         reg = int(m.group(1), 16); ops = []; continue
     if reg is None: continue
