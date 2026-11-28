@@ -1,0 +1,49 @@
+From 426ee263cd6259a01c55412dc1da8b6f5529fda3 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 21:28:23 +0000
+Subject: [PATCH 296/298] nfc: st-nci: Take the ST21NFCD's firmware trace
+ notifications
+
+The ST21NFCD sends its firmware traces as proprietary notifications on
+the opcode of its mode switch, several per polling cycle when its
+non-volatile settings enable them, as the stock Android settings do
+(STNFC_FW_DEBUG_ENABLED). The core logs each as an unsupported opcode.
+Take them on that opcode; nothing here reads them.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/nfc/st-nci/core.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/nfc/st-nci/core.c b/drivers/nfc/st-nci/core.c
+index 04e8e02ac..c4f4f1b12 100644
+--- a/drivers/nfc/st-nci/core.c
++++ b/drivers/nfc/st-nci/core.c
+@@ -128,6 +128,16 @@ static int st_nci_nfc_mode_rsp_packet(struct nci_dev *ndev,
+ 	return 0;
+ }
+ 
++/*
++ * The ST21NFCD reports its firmware traces, enabled in its non-volatile
++ * settings, as notifications on the same opcode: nothing here uses them.
++ */
++static int st_nci_fw_trace_ntf_packet(struct nci_dev *ndev,
++				      struct sk_buff *skb)
++{
++	return 0;
++}
++
+ static const struct nci_driver_ops st_nci_prop_ops[] = {
+ 	{
+ 		.opcode = nci_opcode_pack(NCI_GID_PROPRIETARY,
+@@ -138,6 +148,7 @@ static const struct nci_driver_ops st_nci_prop_ops[] = {
+ 		.opcode = nci_opcode_pack(NCI_GID_PROPRIETARY,
+ 					  ST_NCI_NFC_MODE_PROP),
+ 		.rsp = st_nci_nfc_mode_rsp_packet,
++		.ntf = st_nci_fw_trace_ntf_packet,
+ 	},
+ };
+ 
+-- 
+2.55.0
+
