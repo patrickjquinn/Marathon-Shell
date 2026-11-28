@@ -161,11 +161,25 @@ So P1 alone can produce demosaiced, colour-corrected, gamma-encoded YUV
 (YUVO at the TG size, CRZO resized) plus raw (IMGO pure or processed, RRZO
 resized) and the AE/AWB/AF/flicker statistics, in one pass, at sensor rate.
 
+Statistics: AAO carries the AE/AWB window grid, 26 bytes per window (28
+or 32 with the optional fields), one line per window row, so a W×H grid is
+W·26 bytes wide and H lines high; AAHO carries the histograms (23 040 bytes
+in the stock six-histogram mode); AFO the AF windows. The AWB block's
+registers start at 0x0a04 (enable, then window origin, size, pitch and count
+as 14-bit H/V pairs at 0x0a08-0x0a14, then thresholds and post-gains); the AE
+block follows from 0x0aec.
+
 The DIP (P2) has its own copy of most of these (OBC 0x2104, DGN 0x2300,
 WB 0x2380, HLR 0x23c0, DM 0x25c0, SLK 0x2640, LDNR 0x2680, G2C 0x2d40,
 CCM 0x3044, C2G 0x5084, LCE 0x5a08, DCE 0x6000, EE (sharpening) 0x6204,
 CNR (chroma noise) 0x63c4, NR3D 0x7004, YNR, …) and processes from memory,
-in tiles: its line buffers are narrower than a full-resolution frame, so
+in tiles. Its module set, from the stock tile driver's field names: OBC, BPC,
+LSC, WB, HLR, DGN, LTM, DM, LDNR (raw noise reduction), FLC, CCM, GGM, G2C,
+C42, CRSP, YNR and CNR (luma and chroma noise reduction), EE (sharpening),
+COLOR, LCE and DCE (local and dynamic contrast), NR3D (temporal noise
+reduction), MIX, SRZ/CRZ (resizers), PLNW, UFBC (compression), with IMGI,
+IMGBI, IMGCI, VIPI, DMGI, DEPI, LCEI inputs and IMG3O, CRZO, TIMGO, SMTO
+outputs. Its line buffers are narrower than a full-resolution frame, so
 each frame is split into vertical stripes whose registers come from a tile
 descriptor (TDRI) that the DIP reads by DMA. On the stock system the tile
 descriptors come from MediaTek's tile driver inside `libdpframework.so`.
