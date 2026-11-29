@@ -214,7 +214,7 @@
 		dovdd-supply = <&cam1_pdn>;
 		reset-gpios = <&pio 31 GPIO_ACTIVE_LOW>;
 		orientation = <0>;
-		rotation = <270>;
+		rotation = <90>;
 
 		port {
 			imx616_ep: endpoint {
