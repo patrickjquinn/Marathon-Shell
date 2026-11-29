@@ -205,9 +205,17 @@ traffic; the loader and its logs stay off the repo):
   scan (`A1`, 30 ms, read, then `C0`) does better than `C0` before the
   read after an idle gap; once that gave 30 bad reads in a row. No
   interrupt ends the base scan: none came within 300 ms. goodixmilan
-  reads during the scan and retries until all ten zones are in range. The
-  cause, perhaps the read's address phase while the scan runs, is still
-  open. With no finger, the zones read 0x111-0x197, which gives
+  reads during the scan and retries until all ten zones are in range.
+  The cause is still open. Our wire format is the stock stack's: commands
+  and the 3-byte `F0` address phase at 1 MHz, then `F1` and 0xff fill at
+  4.8 MHz, with CS released between transfers. The bring-up harness
+  padded the stock stack's commands and writes, but not the address phase.
+  The stock stack's `C1 A1 C0` and read got valid levels every time; the
+  same sequence sent back to back got none (0/30), so the stock stack's
+  pauses between transfers seem to matter. The bad reads are words from
+  the start of the last write (0x0022), as if the address phase were lost
+  and the read used the previous pointer. `milan-tool` with
+  `MILAN_ADDR_PAD=1` sends a byte after the address phase to test that. With no finger, the zones read 0x111-0x197, which gives
   thresholds (level / 2) of 0x88-0xcb.
 
 The path, all mainline:
@@ -309,13 +317,28 @@ differently:
 - **Ruled out (r29, 2026-11-29):** with `dapc=1` the devapc SMC returned
   0, then the release behaved as before: PC 0x3be at once, 0 from 10 ms,
   no READY, nothing written to the block, no fault.
-- **Next:** find out where the core goes after 0x3be. The stock
-  `vcp.ko`'s `vcp_dump_last_regs` and `vcp_do_tbufdump_RV55` read the
-  core's last PCs and its trace buffer from the `vcp_cfgreg_core0` /
-  `vcp_bus_debug` / `vcp_bus_tracker` blocks (0x1ec30000, 0x1ec51000,
-  0x1ec52000). Port that read into `vcpattach`, to run after the stall.
-  `vcp_set_clk`, the clk_set_parent step in `reset_vcp`, has not been
-  matched yet.
+- **Post-stall dump (ready, not yet run):** `vcpattach` now reads, after
+  the stall, what the stock `vcp_dump_last_regs` reads:
+  - core0 (0x1ec30000): RSTN at +0/+4, the clock and resource requests
+    at +0x20-0x2c, status, PC, LR and SP at +0x70/0x80/0x84/0x88, and
+    +0xd0-0xd8 (PC2 and the PC latch). Hart 1's copies are at +0x160-0x178.
+  - cfgreg (0x1ec24000): SYS_CTRL, SLP_PROT_EN and the DDREN/APSRC
+    controls.
+  - pwr_ctl (0x1ec37000): SLP_EN and PWR_STATUS.
+  - intc (0x1ec32000): status, enable and wake enable.
+  - The SRAM region table, loader and image headers.
+  It also reads the RV55 trace buffer (`vcp_do_tbufdump_RV55`): +0x8c
+  holds each hart's write index (bits 0-4, 8-12). For each of 32 entries,
+  write `sel * 0x10010 (+ 0x80080 for hart 1) | (+0x10 & 0xfff0ff0f)` to
+  +0x10, with sel = (index >> 2) & 7, then read the pair at +0xe0/+0xe4
+  + ((index * 8) & 0x18).
+- **`vcp_set_clk`:** before the release, the stock driver switches
+  `mmup-sel` to 26 MHz and back to `mmup-clk`, up to ten times, until
+  the frequency meter reads over 30 MHz. `vcpattach set_clk=1` does one
+  round trip through the clock framework (`CLK_TOP_TCK_26M_MX9_CK`, then
+  `CLK_TOP_MAINPLL_D3`, which LK selected). The stock DT's clock IDs
+  (0x3e, 0x74) don't line up with the mainline header, so the stock
+  `mmup-clk` parent is not confirmed.
 
 ## Cameras
 
