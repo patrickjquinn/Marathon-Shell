@@ -275,6 +275,9 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     # Satellite positioning (mt6858-platform depends on it), from this tree.
     PILOT_PKGS=marathon-gnssd build_if_missing "marathon-gnssd" 'marathon-gnssd-[0-9]*.apk' \
         "$LIB/build-pilot-apk.sh" "$APORTS_DIR/marathon-gnssd/APKBUILD"
+    # fprintd's, with the fingerprint sensor's goodixmilan driver.
+    APORT=libfprint build_if_missing "libfprint" 'libfprint-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/libfprint/APKBUILD"
 fi
 # marathon-shell's camera app builds against it (build-marathon-shell-apk.sh
 # installs it from mkosi.packages), on every device; the Q25's cameras also
