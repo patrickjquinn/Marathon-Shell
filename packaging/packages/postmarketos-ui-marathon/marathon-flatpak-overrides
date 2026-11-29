@@ -16,3 +16,8 @@ QT_QPA_PLATFORMTHEME=kde
 # KDE's platform theme only selects xdg-desktop-portal for native file dialogs
 # when this is explicit outside a Plasma session.
 PLASMA_INTEGRATION_USE_PORTAL=1
+# The toolkit choices the compositor gives the apps it launches, for apps
+# started any other way (D-Bus activation, a portal, a terminal).
+ELECTRON_OZONE_PLATFORM_HINT=wayland
+SDL_VIDEODRIVER=wayland
+QT_QUICK_CONTROLS_MOBILE=1

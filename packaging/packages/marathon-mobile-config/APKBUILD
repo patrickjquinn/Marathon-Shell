@@ -1,0 +1,45 @@
+# Maintainer: Patrick Quinn <patrick@jquinn.com>
+# postmarketOS's phone tweaks (postmarketos-base-ui, mobile-config-firefox),
+# taken for what Marathon runs: Flatpak apps, Firefox among them, and
+# NetworkManager.
+pkgname=marathon-mobile-config
+pkgver=1.0.0
+pkgrel=0
+_mcfver=5.5.2
+pkgdesc="Marathon OS mobile tweaks for Flatpak apps, Firefox and networking"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="Apache-2.0 AND MPL-2.0"
+options="!check"
+source="
+	https://gitlab.nura.eco/nura/mobile-config-firefox/-/archive/$_mcfver/mobile-config-firefox-$_mcfver.tar.gz
+	marathon-mobile.environment
+	50-marathon-wifi-mac.conf
+	marathon-firefox-systemconfig.conf
+	marathon-firefox-prefs.js
+	"
+builddir="$srcdir/mobile-config-firefox-$_mcfver"
+
+package() {
+	install -Dm644 "$srcdir/marathon-mobile.environment" \
+		"$pkgdir/usr/lib/environment.d/50-marathon-mobile.conf"
+	install -Dm644 "$srcdir/50-marathon-wifi-mac.conf" \
+		"$pkgdir/usr/lib/NetworkManager/conf.d/50-marathon-wifi-mac.conf"
+
+	# The Firefox Flatpak's systemconfig extension: upstream's Flatpak
+	# install, with Marathon's prefs beside it.
+	local ext=/usr/lib/marathon-mobile-config/firefox
+	make DESTDIR="$pkgdir" FLATPAK=1 FLATPAK_EXT_DIR="$ext" install
+	install -Dm644 "$srcdir/marathon-firefox-prefs.js" \
+		"$pkgdir/$ext/defaults/pref/marathon-prefs.js"
+	install -Dm644 "$srcdir/marathon-firefox-systemconfig.conf" \
+		"$pkgdir/usr/lib/tmpfiles.d/marathon-firefox-systemconfig.conf"
+}
+
+sha512sums="
+aa18cc2cf1aca458e524f60d14c6afbc5b170fbc9f269fd96d378257f3413d8478b90452d18b46b647d66a902dad8d0d735f84a91852ee989da21e94210d9dd2  mobile-config-firefox-5.5.2.tar.gz
+SKIP  marathon-mobile.environment
+SKIP  50-marathon-wifi-mac.conf
+SKIP  marathon-firefox-systemconfig.conf
+SKIP  marathon-firefox-prefs.js
+"

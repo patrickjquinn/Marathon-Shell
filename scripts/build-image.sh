@@ -285,6 +285,8 @@ APORT=libcamera build_if_missing "libcamera" 'libcamera-[0-9]*.apk' \
 APORT=umtp-responder \
 build_if_missing "umtp-responder"            'umtp-responder-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/umtp-responder/APKBUILD"
 build_if_missing "marathon-shell"            'marathon-shell-*.apk'           "$LIB/build-marathon-shell-apk.sh"            "$APORTS_DIR/marathon-shell/APKBUILD"
+APORT=marathon-mobile-config NO_DEPS=1 \
+build_if_missing "marathon-mobile-config"    'marathon-mobile-config-*.apk'   "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/marathon-mobile-config/APKBUILD"
 build_if_missing "postmarketos-ui-marathon"  'postmarketos-ui-marathon-*.apk' "$LIB/build-postmarketos-ui-marathon-apk.sh"  "$APORTS_DIR/postmarketos-ui-marathon/APKBUILD"
 
 # Device-specific Marathon overlay (pulls the upstream pmaports
