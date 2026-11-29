@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: CC0-1.0
+%YAML 1.1
+---
+# The Jolla Phone JP2601's front camera. The AWB colour gains per
+# light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
+# the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
+# D65) are the stock tuning's, which it shares across the three cameras.
+# Grey world picks the gains; the curve serves manual colour temperatures.
+version: 1
+algorithms:
+  - BlackLevel:
+  - Awb:
+      colourGains:
+        - ct: 2300
+          gains: [ 1.0273, 3.6211 ]
+        - ct: 2856
+          gains: [ 1.2871, 2.9434 ]
+        - ct: 4000
+          gains: [ 1.8301, 2.2266 ]
+        - ct: 5000
+          gains: [ 2.0039, 1.8203 ]
+        - ct: 6500
+          gains: [ 2.5039, 1.4883 ]
+  - Ccm:
+      ccms:
+        - ct: 2856
+          ccm: [  1.1523, -0.1719,  0.0195,
+                 -0.3320,  1.2754,  0.0566,
+                  0.0000, -0.8555,  1.8555 ]
+        - ct: 4000
+          ccm: [  1.6309, -0.5586, -0.0723,
+                 -0.2090,  1.3730, -0.1641,
+                  0.0879, -0.6582,  1.5703 ]
+        - ct: 6500
+          ccm: [  1.6953, -0.7090,  0.0137,
+                 -0.0488,  1.2188, -0.1699,
+                  0.1895, -1.0039,  1.8145 ]
+  # A little more saturation than the matrices alone give.
+  - Adjust:
+      saturation: 1.2
+  - Agc:
+...

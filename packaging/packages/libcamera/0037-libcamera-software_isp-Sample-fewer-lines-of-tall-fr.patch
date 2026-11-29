@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:05:51 +0000
+Subject: [PATCH 37/39] libcamera: software_isp: Sample fewer lines of tall
+ frames for statistics
+
+The statistics read every second line pair of the window, every fourth
+frame. On a 4096x3072 frame from uncached capture memory that took
+127 ms on the Jolla Phone JP2601, long enough to drop frames every time
+the statistics ran.
+
+Halve the sampled line pairs until there are at most 128 of them. The
+histogram, the colour sums and the focus contrast still come from
+about 100000 Bayer quads of a 12 Mpixel frame. On the Jolla Phone the
+statistics then take 17 ms, and the viewfinder runs at 30 fps.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ include/libcamera/internal/software_isp/swstats_cpu.h | 3 +++
+ src/libcamera/software_isp/swstats_cpu.cpp            | 9 +++++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 68b354ed..74b97474 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -90,6 +90,9 @@ private:
+ 	 */
+ 	static constexpr uint32_t kStatPerNumFrames = 4;
+ 
++	/* Line pairs sampled at most per frame, see setWindow() */
++	static constexpr unsigned int kMaxLinePairs = 128;
++
+ 	int setupStandardBayerOrder(BayerFormat::Order order);
+ 	/* Bayer 8 bpp unpacked */
+ 	void statsBGGR8Line0(const uint8_t *src[], unsigned int y, SwIspStats &stats);
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index a38c0290..46ea0500 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -648,6 +648,15 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+ 	window_.width = (window_.width > xShift_ ? window_.width - xShift_ : 0);
+ 	window_.width &= ~(patternSize_.width - 1);
+ 	window_.height &= ~(patternSize_.height - 1);
++
++	/*
++	 * Reading the frame is most of the cost, and many capture devices give
++	 * uncached buffers, so sample at most kMaxLinePairs line pairs of tall
++	 * windows: every 2nd pair, or every 4th, 8th, and so on.
++	 */
++	ySkipMask_ = 0x02;
++	while (window_.height / (ySkipMask_ + 2) > kMaxLinePairs)
++		ySkipMask_ = ySkipMask_ * 2 + 2;
+ }
+ 
+ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+-- 
+2.55.0
+

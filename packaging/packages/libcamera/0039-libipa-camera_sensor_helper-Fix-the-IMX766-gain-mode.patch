@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:37:33 +0000
+Subject: [PATCH 39/39] libipa: camera_sensor_helper: Fix the IMX766 gain model
+
+The IMX766 codes its analogue gain as 16384 / (16384 - code), as
+MediaTek's imgsensor driver for it computes it (gain2reg()), not as
+1024 / (1024 - code). Measured on the Jolla Phone JP2601, the raw
+frames scale with the 16384-based gain and barely move with codes
+the 1024-based model picks.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/libipa/camera_sensor_helper.cpp | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index d97a7442..e05b7bb5 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -765,7 +765,8 @@ public:
+ 	{
+ 		/* 64 at 10 bits, as in the stock MediaTek driver. */
+ 		blackLevel_ = 4096;
+-		gain_ = AnalogueGainLinear{ 0, 1024, -1, 1024 };
++		/* 16384 / (16384 - code), as the stock driver's gain2reg(). */
++		gain_ = AnalogueGainLinear{ 0, 16384, -1, 16384 };
+ 		exposureMargin_ = 48;
+ 	}
+ };
+-- 
+2.55.0
+
