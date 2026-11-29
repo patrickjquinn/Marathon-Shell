@@ -45,6 +45,7 @@
 #define CAMCTL_EN_TG			BIT(0)
 #define CAMCTL_EN_SEP			BIT(1)
 #define CAMCTL_EN_CRP_R3		BIT(19)
+#define CAMCTL_EN_TOP			BIT(20)	/* always set by stock CAM_TOP_CTRL */
 #define CAMCTL_EN3_MRG_R3		BIT(17)
 #define CAMCTL_EN_BPC			BIT(2)
 #define CAMCTL_EN_OBC			BIT(3)
@@ -74,14 +75,19 @@
 #define SEL_CRP_R3_SRC			GENMASK(13, 12)
 #define SEL_FRONT_SRC			GENMASK(11, 9)
 #define SEL_FRONT_SEP_R1		6
+#define SEL_CRP_R3_MRG_R3		2
+/* the rest of SEL as stock sets it for a pure-raw IMGO path */
+#define SEL_RAW_BASE			0x00070190
+/* FMT2_SEL for the same path; the reset value 0x0c000000 stalls IMGO */
+#define FMT2_SEL_RAW			0xfc000014
 
 /*
- * FMT_SEL: Bayer pixel ID in [1:0], IMGO's format in [8:4], front-end pixels
- * per cycle - 1 in [11:10], the TG's input format in [14:12]
+ * FMT_SEL: Bayer pixel ID in [1:0], IMGO's format in [8:4], the TG's input
+ * format in [14:12], the TG's pixels per cycle - 1 in [19:18]
  */
 #define FMT_SEL_PIX_ID			GENMASK(1, 0)
-#define FMT_SEL_PIX_MODE		GENMASK(11, 10)
 #define FMT_SEL_TG_FMT			GENMASK(14, 12)
+#define FMT_SEL_TG_PIX_MODE		GENMASK(19, 18)
 #define TG_FMT_RAW8			0
 #define TG_FMT_RAW10			1
 #define TG_FMT_RAW12			2
@@ -133,6 +139,7 @@
 #define SEP_VSIZE			0x0388
 /* CTL[15:0] of the separators and mergers, from the stock capability table */
 #define SEP_R1_CAP			0x208
+#define MRG_R3_CAP			0x8
 #define CRP_R3_X_POS			0x0c80
 #define CRP_R3_Y_POS			0x0c84
 #define MRG_R3_CTL			0x2740

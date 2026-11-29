@@ -359,26 +359,33 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 		dma |= RAW_DMA_AAO;
 	}
 
-	/* Two pixels per cycle from the TG: SEP_R1 takes them, CRP_R3 crops for IMGO. */
+	/*
+	 * Two pixels per cycle from the TG: SEP_R1 takes them, MRG_R3 merges them
+	 * back, CRP_R3 crops for IMGO. As the stock userspace configures it.
+	 */
 	raw_write(raw, SEP_CTL, 0x000f0000 | SEP_R1_CAP);
 	raw_write(raw, SEP_CROP, (w - 1) << 16);
 	raw_write(raw, SEP_VSIZE, h);
-	raw_write(raw, CRP_R3_X_POS, (w / 2 - 1) << 16);
+	raw_write(raw, MRG_R3_CTL, 0x001f0000 | MRG_R3_CAP);
+	raw_write(raw, MRG_R3_CROP, (w - 1) << 16);
+	raw_write(raw, MRG_R3_VSIZE, h);
+	raw_write(raw, CRP_R3_X_POS, (w - 1) << 16);
 	raw_write(raw, CRP_R3_Y_POS, (h - 1) << 16);
-	fmt_sel |= FIELD_PREP(FMT_SEL_PIX_MODE, 1);
+	fmt_sel |= FIELD_PREP(FMT_SEL_TG_PIX_MODE, 1);
 
-	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3));
+	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3 |
+				  CAMCTL_EN_TOP));
 	raw_write(raw, CAMCTL_EN2, DBG(dbg_en2, BIT(11) | BIT(13) |
 				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0)));
-	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, yuvnode->streaming ?
-				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C : 0));
-	raw_write(raw, CAMCTL_SEL, DBG(dbg_sel, (0x040f2110 & ~(SEL_CRP_R3_SRC | SEL_FRONT_SRC)) |
-				       FIELD_PREP(SEL_FRONT_SRC, SEL_FRONT_SEP_R1)));
+	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, CAMCTL_EN3_MRG_R3 | (yuvnode->streaming ?
+				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C : 0)));
+	raw_write(raw, CAMCTL_SEL, DBG(dbg_sel, SEL_RAW_BASE |
+				       FIELD_PREP(SEL_FRONT_SRC, SEL_FRONT_SEP_R1) |
+				       FIELD_PREP(SEL_CRP_R3_SRC, SEL_CRP_R3_MRG_R3)));
 	if (dbg_sel2 >= 0)
 		raw_write(raw, CAMCTL_SEL2, dbg_sel2);
 	raw_write(raw, CAMCTL_FMT_SEL, DBG(dbg_fmt, fmt_sel));
-	if (dbg_fmt2 >= 0)
-		raw_write(raw, CAMCTL_FMT2_SEL, dbg_fmt2);
+	raw_write(raw, CAMCTL_FMT2_SEL, DBG(dbg_fmt2, FMT2_SEL_RAW));
 	/* [23:16] LAST_PASS1_DONE_CTL: 0x12 on CAM_A (0x24 on CAM_B) */
 	raw_write(raw, CAMCTL_MISC, DBG(dbg_misc, 0x00120074));
 	/* As the stock driver sets them for a single-CQ pipe. */
