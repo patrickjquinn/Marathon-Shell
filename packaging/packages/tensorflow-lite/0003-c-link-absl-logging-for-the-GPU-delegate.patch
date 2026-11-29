@@ -1,0 +1,16 @@
+Link absl logging into the C library for the GPU delegate
+
+The GPU delegate uses absl LOG, so libtensorflowlite_c.so built with
+TFLITE_ENABLE_GPU left absl log_internal::LogMessage undefined and failed
+to load.
+
+--- a/tensorflow/lite/c/CMakeLists.txt	2026-11-29 22:45:39.722260202 +0000
++++ b/tensorflow/lite/c/CMakeLists.txt	2026-11-29 22:45:49.870302816 +0000
+@@ -90,3 +90,7 @@
+ target_link_libraries(tensorflowlite_c
+   tensorflow-lite
+ )
++if(TFLITE_ENABLE_GPU)
++  # The GPU delegate logs through absl, which nothing else here links.
++  target_link_libraries(tensorflowlite_c absl::log_internal_message)
++endif()
