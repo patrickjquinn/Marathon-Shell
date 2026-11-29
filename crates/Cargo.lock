@@ -3486,6 +3486,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "marathon-nn"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.9.0",
+]
+
+[[package]]
 name = "marathon-permissions"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,34 @@
+# Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
+# marathon-nn (crates/marathon-nn): on-device inference through LiteRT on
+# the CPU or the GPU, and marathon-nn-bench, which times a model on either
+# and checks the GPU's outputs against the CPU's. The library loads
+# libtensorflowlite_c at run time; the GPU path needs an OpenCL driver
+# (mesa-rusticl).
+# scripts/qemu/lib/build-pilot-apk.sh stages this repository's tree as the
+# source tarball, so the URL below is fetched only by a standalone abuild,
+# and it follows a branch.
+pkgname=marathon-nn
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="On-device neural-network inference on the CPU or GPU (LiteRT)"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0"
+depends="tensorflow-lite"
+makedepends="cargo"
+source="$pkgname-$pkgver.tar.gz::https://github.com/patrickjquinn/Marathon-Shell/archive/main.tar.gz"
+builddir="$srcdir/Marathon-Shell-main"
+# The tests run with the workspace's (crates/), on the build host.
+options="!check net"
+
+build() {
+	cargo build --manifest-path crates/Cargo.toml --release --locked -p marathon-nn
+}
+
+package() {
+	install -Dm755 crates/target/release/marathon-nn-bench "$pkgdir"/usr/bin/marathon-nn-bench
+}
+
+sha512sums="
+SKIP  marathon-nn-0.1.0.tar.gz
+"
