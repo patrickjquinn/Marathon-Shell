@@ -198,12 +198,17 @@ traffic; the loader and its logs stay off the repo):
   then the interrupt, then the FIFO), 0x2001 armed finger detect (`C1`,
   then the interrupt). The high bytes of words 49-58 are per-device
   offsets that the stack calibrates at runtime; they are not in the OTP.
-- **Finger-detect levels need a warm-up.** For about 1.5 s after reset
-  and init, 0x00a2 reads zeros or stale bus data (`2010 0014`,
-  `1900 050c`, `8000`). After that, every base scan gives valid levels
-  after 10 ms, whether or not `C0` comes before the read. No interrupt
-  ends the base scan: none came within 300 ms. With no finger, the ten
-  zones read 0x111-0x197, which gives thresholds (level / 2) of 0x88-0xcb.
+- **Finger-detect level reads are unreliable.** Over 5 x 150 base
+  scans, 0x00a2 read zeros or configuration-block words (`2010 0014`,
+  `1900 050c`, `0000 1984`) in 3-43% of reads, in runs of 1-8. It is not
+  a warm-up: bad runs come at any time after reset. Reading during the
+  scan (`A1`, 30 ms, read, then `C0`) does better than `C0` before the
+  read after an idle gap; once that gave 30 bad reads in a row. No
+  interrupt ends the base scan: none came within 300 ms. goodixmilan
+  reads during the scan and retries until all ten zones are in range. The
+  cause, perhaps the read's address phase while the scan runs, is still
+  open. With no finger, the zones read 0x111-0x197, which gives
+  thresholds (level / 2) of 0x88-0xcb.
 
 The path, all mainline:
 
@@ -217,6 +222,23 @@ The path, all mainline:
    from the GPIO character device; libfprint finds the spidev by its
    devicetree compatible (a libfprint patch). Measure FRR/FAR before
    Settings offers enrolment.
+
+**State on the phone (2026-11-29):** on r29, fprintd finds "Goodix GF3956
+Fingerprint Sensor" (13 enrol stages). Claim opens and calibrates it in
+about 1 s, 3 out of 3 times. It has not seen a finger yet.
+
+- **Kernel:** a finger session needs r29 (`marathon-r29.conf`, booted
+  once by the one-shot method). r26, the default, has no `goodix,gf3956`
+  node and no `FP_RST_N`/`FP_INT` line names, so libfprint cannot find
+  the sensor there; only the bring-up overlay and `milan-tool` with
+  `MILAN_FP_RST_N=136 MILAN_FP_INT=10` work on r26.
+- **Installed:** our libfprint (1.94.9 + 0001-0003) is in
+  `/usr/lib/libfprint-2.so.2.0.0`. The stock Alpine library is backed up
+  at `/root/drv/fp/libfprint-2.so.2.0.0.stock`. `spidev.conf`
+  (bufsiz=65536) is in `/usr/lib/modprobe.d/`.
+- **Running it:** `/root/drv/fp/fp-r29.sh` runs fprintd in the foreground
+  with debug output (log in `/root/drv/fp/fprintd.log`), then
+  `fprintd-list root` and `fprintd-verify root`.
 
 Do not touch the TEEs (`microtrust,utos`, `trustonic,mobicore`): nothing
 on this path needs them.
@@ -283,7 +305,10 @@ differently:
   a1 = 1 (`vcp_enable_dapc` makes the same call) and only then runs
   `reset_vcp`: GPRs at +0x44/+0x48, `vcp_set_clk`, then SMC 0xc200052c
   op 3. Our attach skipped 0xc200052e. `vcpattach dapc=1` makes that call
-  before the GPR writes. Try it on r29.
+  before the GPR writes.
+- **Ruled out (r29, 2026-11-29):** with `dapc=1` the devapc SMC returned
+  0, then the release behaved as before: PC 0x3be at once, 0 from 10 ms,
+  no READY, nothing written to the block, no fault.
 
 ## Cameras
 
