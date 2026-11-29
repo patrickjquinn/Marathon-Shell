@@ -24,7 +24,7 @@ while IFS='|' read -r v r; do
 			SAVE=1 FRAMES=3 sh p1matrix.sh $L-$n imx214 raw "${v:--}" > /tmp/o 2>&1
 			grep -q STREAMON /tmp/o || break
 		done
-		echo "### $n [$v] [$r]: $(grep '^==' /tmp/o | sed 's/.*size [0-9]*//' | cut -c1-60) | $(dmesg | grep -E 'irq [3-6] ' | sed 's/.*status 0x//;s/ fbc / /' | tr '\n' ' ') | $(dmesg | grep -m1 'dbg imgo' | sed 's/.*lpix_tmp/lpix_tmp/' | cut -c1-70)"
+		echo "### $n [$v] [$r]: $(grep '^==' /tmp/o | sed 's/.*size [0-9]*//' | cut -c1-60) | $(dmesg | grep -E 'irq [3-6] ' | sed 's/.*status 0x//;s/ fbc / /' | tr '\n' ' ') | $(grep -m1 'mid 1' /tmp/o | sed 's/.*mid/mid/' | cut -c1-200)"
 	done
 done < /root/isp/regs-variants.txt
 echo > $P/dbg_regs

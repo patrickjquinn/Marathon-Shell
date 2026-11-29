@@ -34,10 +34,12 @@
 #define CAMCTL_SW_CTL			0x007c
 #define CAMCTL_INT_EN			0x0100
 #define CAMCTL_INT_STATUS		0x0104
+#define CAMCTL_INT_STATUSX		0x0108	/* read without clearing */
 #define CAMCTL_INT2_EN			0x0110
 #define CAMCTL_INT2_STATUS		0x0114
 #define CAMCTL_INT3_STATUS		0x0124
 #define CAMCTL_INT4_STATUS		0x0134
+#define CAMCTL_INT5_STATUSX		0x0148	/* per-DMA warnings */
 #define CAMCTL_RAW_DCM_DIS		0x00b0
 
 #define CAMCTL_EN_TG			BIT(0)
@@ -73,12 +75,26 @@
 #define SEL_FRONT_SRC			GENMASK(11, 9)
 #define SEL_FRONT_SEP_R1		6
 
-/* FMT_SEL: IMGO's format in [8:4], front-end pixels per cycle - 1 in [11:10] */
+/*
+ * FMT_SEL: Bayer pixel ID in [1:0], IMGO's format in [8:4], front-end pixels
+ * per cycle - 1 in [11:10], the TG's input format in [14:12]
+ */
+#define FMT_SEL_PIX_ID			GENMASK(1, 0)
 #define FMT_SEL_PIX_MODE		GENMASK(11, 10)
+#define FMT_SEL_TG_FMT			GENMASK(14, 12)
+#define TG_FMT_RAW8			0
+#define TG_FMT_RAW10			1
+#define TG_FMT_RAW12			2
+#define PIX_ID_B			0
+#define PIX_ID_GB			1
+#define PIX_ID_GR			2
+#define PIX_ID_R			3
 #define FMT_SEL_IMGO_SHIFT		4
 #define FMT_SEL_IMGO_MASK		GENMASK(8, 4)
 #define IMGO_FMT_PACK10			9
 #define IMGO_FMT_PACK12			10
+#define IMGO_FMT_UNPAK10		13	/* 16 bits a sample */
+#define IMGO_FMT_UNPAK12		14
 
 #define SW_CTL_RST_TRIG			BIT(0)
 #define SW_CTL_RST_ST			BIT(1)
@@ -115,6 +131,8 @@
 #define SEP_CTL				0x0380
 #define SEP_CROP			0x0384
 #define SEP_VSIZE			0x0388
+/* CTL[15:0] of the separators and mergers, from the stock capability table */
+#define SEP_R1_CAP			0x208
 #define CRP_R3_X_POS			0x0c80
 #define CRP_R3_Y_POS			0x0c84
 #define MRG_R3_CTL			0x2740

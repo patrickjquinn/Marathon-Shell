@@ -47,3 +47,53 @@ Result: TG frames exact; IMGO lpix/data counters 0 and all module req/rdy 0 on e
 Ruled out: FIFO/DRS, SEL 0x04872710/0x00872710 + SEL2 0x2, MRG_R3, DONE_SEL 0x80000000, MISC[23:16] 0x01, TWIN 0, TG SEN_MODE b22/PATH_CFG 2<<20/DCIF b16/0x1f2c b5, SW_PASS1_DONE 0x100; SEL[2:0] must be 0 (3/2 = other TG / RAWI); VF_CON b1 stops the TG
 Stock CQ trigger (DMA_CQ0::TrigCQ): CTL_START 0x74 |= 1, poll 0x78 b0 (<=52 x 300us), then MISC b4 (DB_EN) cleared and set again. CQ0 config writes DONE_SEL 0x58 = 0x80000000, CQ THR0 CTL 0x210 (EN b0, MODE [5:4], DONE_SEL b8), base 0x214
 Open leads: (1) DB_EN toggle / CTL_START after config; (2) DMA STRIDE upper fields (bus size/format enable, camsv uses 0x08010000 for 16-bit), from DMAO_B::BusSizeCal; (3) camsys HALT_EN; (4) full CQ replay: CmdQMgr + mIspCQModuleInfo (libcamdrv_isp) per-frame descriptor list; (5) GetCapibility tables for SEP/MRG CTL low 16 bits
+--- 11-29 (successor agent) formats, from CamIOPipe::SrcFmtToHwVal_TG/_DMA/getOutPxlByteNFmt + configPipe (libimageio_plat_pipe)
+FMT_SEL (param +92): [1:0] Bayer pixel ID (PortInfo+12, 0 B,1 Gb,2 Gr,3 R), [8:4] IMGO fmt, [11:10] pixmode-1, [14:12] TG fmt, [27] CRZO fmt
+ TG fmt: BAYER8 0, BAYER10 1, BAYER12 2, YUV 3, BAYER14 4 (config rejects >=5 "unsupported TG format")
+ IMGO fmt: B8 8, B10 9, B12 0xa, B14 0xb (packed); unpacked 16-bit B8..B14 = 0xc..0xf; BAYER10_MIPI 0x10. 0..7 = not raw.
+ => boots #1-#7 ran TG fmt 0 (BAYER8) and IMGO fmt 0 with a RAW10 sensor. Fixed for #8 (TG 1, IMGO 0xd).
+FMT2_SEL (+96): [17:13], [12:8] YUV fmts, b26+b27 always set. FMT3_SEL (+100): [4:0] RAWI_R2 fmt, [12:8] second DMAI fmt
+CAM_TOP_CTRL object: +72 EN +76 EN2 +80 EN3 +84 FMT +88 FMT2 +92 FMT3 +96 SEL; _config also sets 0x1320 b30 (unknown module)
+TG configReg pixmode: 1 -> SEN_MODE b1=0,b13=0; 2 -> b1; 3 -> b13 (4-pix); also SEN_MODE b22, PATH_CFG[21:20]=2, 0x1f68 b16, 0x1f2c b5
+Debug ports sampled at SOF (boots #5-#7) are meaningless (counters restart per frame); #8 samples 4/13/22 ms after SOF 3 (hrtimer).
+Phone: /boot is mounted ro; remount rw for loader edits (kt-install.sh does the same), ro after.
+--- 11-29 boots #8/#9 (successor)
+#8: TG fmt 1 + IMGO fmt 0xd (FMT_SEL inner 0x14d3) -> still 0 frames. Mid-frame (4/13/22 ms after SOF): TG INTER_ST 0x0N0N0207/0203
+ (ISP3-style INTER_ST: b0 SYN_VF_DATA_EN, b1 OUT_RDY, b2 OUT_REQ, [13:8] CAM_CS, [23:16] frame cnt) -> TG pushes data with rdy=1.
+ TG FRMSIZE_ST 0x1f38 = 0x10000901 (4096 px x 2305). IMGO ERR_STAT ffff0000 mid-frame, ffff8280 at SOF (set at frame end).
+ INT_STATUSX 0x108 mid-frame 0x0080024f (b9 unknown, b14 HW_PASS1_DON never).
+Capability table (capibility::GetCapibility_drv, CAM_A/B, rst+44..): SEP_R1 CTL[15:0]=0x208, SEP_R2 0x148/0, SEP_R3 0x148,
+ MRG_R3 0x8, MRG_R12 0x8, MRG_R13 0x10/0x10, MRG_R4 0x110, MRG_R5 0x110, MRG_R7 0x118 (const table libimageio_plat_drv 0x44980..0x44a1f)
+ SEP_R1 CTL 0x000f0208 tested: no change.
+Userspace PIPE_CHECK::RdyReq_Dump: DBG_SET 0xa0 = [23:16]0x7c | [15:12]0 req/1 rdy | [11:8] group 1..7 | [7:0] 1; read 0xa4.
+ Kernel camera_isp.c's 0x0004xxxx encoding is stale. With 0x7c: still all 0 (outer and inner, mid-frame). Unexplained.
+PIPE_CHECK::_Front (normal TG path) requires: SEL[2:0] in {0,3}; SEL2 b11=b15=0 (DCIF off); EN b0; MISC b30=0 (cd mode off);
+ FMT_SEL b9=0 (stag off). _MAIN_CHECK: MISC b4 (DB_EN)=1, MISC[1:0]=0 (DB hold). DC_PIPECHK (DCIF path) wants MISC b30=1.
+Live-tested on #9 with dbg_regs (all no frames): MISC b30; 0x1320 b30; SEL b26=0, b6=1, [13:12]=1, front 0; MRG_R3 path with CTL 0x001f0008.
+ Inner TG: SEN_MODE 0x10003, VF 1, PATH_CFG 0, 0x1f14 0x1430, DCIF_CTL 0. Module has dbg_peek (mid-frame reads/writes) now.
+Phone /boot one-shot: "default marathon-r28isp.conf" + entry renamed +1 (systemd-boot strips the counter); restore r26 after boot_id changes.
+ (Deleting the default line picks the highest-version entry, r29.)
+#10: larb16 monitor (0x1a00f400 EN, 0x408 port 0=IMGO, 0x410 ACT=cycles, 0x414 REQ): REQ_CNT 0 over 9 ms -> IMGO never issues an SMI request.
+ So the SMI/larb16/IOMMU path is not the blocker: no pixel reaches IMGO. camsys CG 0x1a000000 = 0x0037fe3a (unmodelled gates off);
+ ungating all (CG_CLR=~0) mid-stream: no change. rawa CG = 0 (all on).
+ DMA_SOFT_RSTSTAT b18 = IMGO (stock DMAO_B::_enable bit map: IMGO DMA_EN b0, INT2_EN 0x110 b0, FH_EN1 0x40bc b18, 0x4014 b18).
+ Debug port 0xa0/0xa4: [23:16] >= 0x80 returns live-looking data (0x80:2400003d 0x88:24010004 0x90:2000003c 0xa8:00010203 ...);
+ [23:16] < 0x80 with low 0x0101 reads 0x6b00; low byte 0x19 reads 0x01010101. Map unknown.
+ Stock TG trio (PATH_CFG 0x200000, DCIF_CTL b16, 0x1f2c b5): SOF interrupt stops (status 0x00800000 only), still no frames.
+ NOTE p1matrix.sh resets every dbg_* param (incl. dbg_tg) to -1 per variant: pass them in the variant's first field.
+LEAD (for #11): PAK_R1 0x0cc0 (PAK_CONT) sits between CRP_R3 and IMGO; the driver never writes it. CAM_RAW_PIPE::dynamicPak sets
+ PAK_CONT[20:16] = output bits: CRP_R3 src (SEL[13:12])==1 -> 14; front (SEL[11:9]) 2..4 -> FMT2 b29 ? 16 : 22; 5 -> b29 ? 12 : 18;
+ 6 (SEP_R1) -> FMT2 b28 ? 12 : 14; front 0 with crp src 0 -> 14; else 12. Also FMT_SEL[8:4] = hw IMGO fmt (8..16).
+ Module map (regnames.txt): SEP 0x380 BPC 0x3c0 OBC 0x4c0 DGN 0x580 LSC 0x5c0 WB 0x600 LTM 0x640 PAK_R1 0xcc0 DBN 0xd40 BIN 0xd80
+ FBND 0xdc0 ZFUS 0x1000 HLR 0x1080 RRZ 0x1100 CRP_R1 0x1340 AF 0x1380 FRZ 0x1680 SLK 0x17c0 DM 0x1800 CCM 0x1880 GGM 0x1bc0
+ G2C 0x1c00 C42 0x1c40 CRSP 0x1c80 PAK_R3 0x1d00 PAK_R4 0x1d40 FUS 0x1e80 UFE 0x2780 CRZ 0x28c0 PAK_R5 0x2d00 FLC 0x2dc0 YUFE 0x2f40
+ Variants ready: isp-tools/regs-variants-t11.txt
+#11 result: PAK_R1 is NOT it. PAK_CONT inner reset = 0x000c0010 (Obit 12 + b4); writing 0x000e0000/0x000c0000/0x000a0000/0x00100000/0x00160000 -> no frames
+ (note: writes dropped b4; next time keep it: 0x000e0010).
+ CAM_FUS_R1_CTRL::_config: when FUS is off (normal mode) stock sets SEL b7 (CAMCTL_BPC_R2_SEL) and SEL2 b0 (CAMCTL_BPC_R3_SEL) = 1;
+ EN b4 = FUS. Tested SEL|0x80 + SEL2|1 (alone, with EN 0x00090007/EN2 0x2907, with the stock MRG_R3 path): no frames.
+ Stock TOP extras (0x80=0x100, 0x84=1, CQ_EN 0x200=0x12, 0x1320 b30): no frames. SEN_MODE b22 (dbg_tg=0x00410002): SOF IRQ stops.
+ Debug port [23:16]>=0x80 reads look live; nothing maps them yet.
+State of the unknown: TG outputs (OUT_REQ/OUT_RDY) but larb16 sees 0 IMGO requests; IMGO lpix 0; all module req/rdy 0 with
+ the stock 0x7c select. Remaining plan: derive the exact stock register image statically (emulate CamPathPass1::config +
+ CAM_*_CTRL::_config for a 1-sensor RAW10 2-pix preview) and diff it against ours register by register.

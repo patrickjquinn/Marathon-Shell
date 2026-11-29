@@ -6,6 +6,7 @@
 #include <linux/bitfield.h>
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
+#include <linux/media-bus-format.h>
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
 
@@ -26,6 +27,8 @@ module_param(dbg_fmt, int, 0644);
 module_param(dbg_fmt2, int, 0644);
 module_param(dbg_misc, int, 0644);
 module_param(dbg_tg, int, 0644);
+#define DBG_SYS_BASE	0x1a000000
+#define DBG_SYS_SIZE	0x80000
 #define DBG(v, def)	((v) >= 0 ? (u32)(v) : (def))
 static char *dbg_regs = "";
 module_param(dbg_regs, charp, 0644);
@@ -261,6 +264,55 @@ static void mtk_raw_setup_yuv(struct mtk_raw *raw, struct mtk_raw_video *node)
 	mtk_raw_dma_setup(raw, RAW_DMA_YUVBO, w, h / 2, bpl);
 }
 
+static enum hrtimer_restart mtk_raw_dbg_timer(struct hrtimer *t);
+
+/* The TG's input format and the Bayer order, from the sink's bus code */
+static u32 mtk_raw_fmt_sel_input(u32 code)
+{
+	u32 tg, id;
+
+	switch (code) {
+	case MEDIA_BUS_FMT_SBGGR8_1X8:
+	case MEDIA_BUS_FMT_SGBRG8_1X8:
+	case MEDIA_BUS_FMT_SGRBG8_1X8:
+	case MEDIA_BUS_FMT_SRGGB8_1X8:
+		tg = TG_FMT_RAW8;
+		break;
+	case MEDIA_BUS_FMT_SBGGR12_1X12:
+	case MEDIA_BUS_FMT_SGBRG12_1X12:
+	case MEDIA_BUS_FMT_SGRBG12_1X12:
+	case MEDIA_BUS_FMT_SRGGB12_1X12:
+		tg = TG_FMT_RAW12;
+		break;
+	default:
+		tg = TG_FMT_RAW10;
+		break;
+	}
+
+	switch (code) {
+	case MEDIA_BUS_FMT_SBGGR8_1X8:
+	case MEDIA_BUS_FMT_SBGGR10_1X10:
+	case MEDIA_BUS_FMT_SBGGR12_1X12:
+		id = PIX_ID_B;
+		break;
+	case MEDIA_BUS_FMT_SGBRG8_1X8:
+	case MEDIA_BUS_FMT_SGBRG10_1X10:
+	case MEDIA_BUS_FMT_SGBRG12_1X12:
+		id = PIX_ID_GB;
+		break;
+	case MEDIA_BUS_FMT_SGRBG8_1X8:
+	case MEDIA_BUS_FMT_SGRBG10_1X10:
+	case MEDIA_BUS_FMT_SGRBG12_1X12:
+		id = PIX_ID_GR;
+		break;
+	default:
+		id = PIX_ID_R;
+		break;
+	}
+
+	return FIELD_PREP(FMT_SEL_TG_FMT, tg) | FIELD_PREP(FMT_SEL_PIX_ID, id);
+}
+
 int mtk_raw_hw_start(struct mtk_raw *raw)
 {
 	struct v4l2_subdev_state *state;
@@ -268,7 +320,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	struct mtk_raw_video *rawnode = &raw->nodes[MTK_RAW_NODE_RAW];
 	struct mtk_raw_video *yuvnode = &raw->nodes[MTK_RAW_NODE_YUV];
 	struct mtk_raw_video *statnode = &raw->nodes[MTK_RAW_NODE_STATS];
-	u32 w, h, dma = 0, fmt_sel = 0;
+	u32 w, h, dma = 0, fmt_sel;
 	unsigned long flags;
 	int ret;
 
@@ -276,6 +328,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	sink = v4l2_subdev_state_get_format(state, MTK_RAW_PAD_SINK);
 	w = sink->width;
 	h = sink->height;
+	fmt_sel = mtk_raw_fmt_sel_input(sink->code);
 	v4l2_subdev_unlock_state(state);
 
 	ret = mtk_raw_reset(raw);
@@ -307,7 +360,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	}
 
 	/* Two pixels per cycle from the TG: SEP_R1 takes them, CRP_R3 crops for IMGO. */
-	raw_write(raw, SEP_CTL, 0x000f0000);
+	raw_write(raw, SEP_CTL, 0x000f0000 | SEP_R1_CAP);
 	raw_write(raw, SEP_CROP, (w - 1) << 16);
 	raw_write(raw, SEP_VSIZE, h);
 	raw_write(raw, CRP_R3_X_POS, (w / 2 - 1) << 16);
@@ -341,6 +394,9 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	spin_lock_irqsave(&raw->lock, flags);
 	raw->sequence = 0;
 	raw->irq_count = 0;
+	hrtimer_setup(&raw->dbg_timer, mtk_raw_dbg_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	if (!raw->dbg_sys)
+		raw->dbg_sys = ioremap(DBG_SYS_BASE, DBG_SYS_SIZE);
 	raw->frame_dma = dma;
 	if (rawnode->streaming)
 		mtk_raw_node_queue_next(raw, rawnode);
@@ -366,6 +422,11 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 
 void mtk_raw_hw_stop(struct mtk_raw *raw)
 {
+	hrtimer_cancel(&raw->dbg_timer);
+	if (raw->dbg_sys) {
+		iounmap(raw->dbg_sys);
+		raw->dbg_sys = NULL;
+	}
 	mtk_raw_dump(raw, "stop");
 	raw_update(raw, TG_VF_CON, TG_VF_CON_VFDATA_EN, 0);
 	raw_update(raw, TG_SEN_MODE, TG_SEN_MODE_CMOS_EN, 0);
@@ -401,9 +462,10 @@ static void mtk_raw_dbg_dump(struct mtk_raw *raw)
 	u32 sel;
 	int i;
 
+	/* As the stock userspace's RdyReq_Dump selects them: [23:16] 0x7c, [11:8] group */
 	for (i = 0; i < 7; i++) {
-		req[i] = raw_dbg_port(raw, 0x00a0, 0x00040101 + i * 0x100);
-		rdy[i] = raw_dbg_port(raw, 0x00a0, 0x00041101 + i * 0x100);
+		req[i] = raw_dbg_port(raw, 0x00a0, 0x007c0101 + i * 0x100);
+		rdy[i] = raw_dbg_port(raw, 0x00a0, 0x007c1101 + i * 0x100);
 	}
 	raw_write(raw, RAW_INNER + 0x00a0, 0x2);
 	sel = 0x400 * idx + 0xb;
@@ -425,6 +487,77 @@ static void mtk_raw_dbg_dump(struct mtk_raw *raw)
 		 d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11]);
 }
 
+/*
+ * dbg_peek "off=val,off,...": run mid-frame; "off=val" writes, a bare "off"
+ * reads and prints. Offsets below 0x10000 are from the pipe's base, inner
+ * copies included; 0x1a000000..0x1a07ffff are camsys physical addresses
+ * (only blocks that are powered while the pipe streams may be named).
+ */
+static char *dbg_peek = "";
+module_param(dbg_peek, charp, 0644);
+
+static void __iomem *mtk_raw_dbg_addr(struct mtk_raw *raw, u32 off)
+{
+	if (off & 3)
+		return NULL;
+	if (off < 0x10000)
+		return raw->regs + off;
+	if (raw->dbg_sys && off >= DBG_SYS_BASE && off < DBG_SYS_BASE + DBG_SYS_SIZE)
+		return raw->dbg_sys + off - DBG_SYS_BASE;
+	return NULL;
+}
+
+static void mtk_raw_dbg_peek(struct mtk_raw *raw)
+{
+	char line[512], *p = dbg_peek, *e;
+	void __iomem *a;
+	int n = 0;
+	u32 off, val;
+
+	while (*p && n < (int)sizeof(line) - 24) {
+		off = simple_strtoul(p, &e, 0);
+		a = mtk_raw_dbg_addr(raw, off);
+		if (e == p || !a)
+			break;
+		if (*e == '=') {
+			p = e + 1;
+			val = simple_strtoul(p, &e, 0);
+			if (e == p)
+				break;
+			writel(val, a);
+		} else {
+			n += scnprintf(line + n, sizeof(line) - n, " %x:%08x", off, readl(a));
+		}
+		p = *e == ',' ? e + 1 : e;
+		if (e == p && *p)
+			break;
+	}
+	if (n)
+		dev_info(raw->dev, "peek%s\n", line);
+}
+
+static enum hrtimer_restart mtk_raw_dbg_timer(struct hrtimer *t)
+{
+	struct mtk_raw *raw = container_of(t, struct mtk_raw, dbg_timer);
+	void __iomem *in = raw->regs + RAW_INNER;
+
+	dev_info(raw->dev,
+		 "mid %u: tg %08x int %08x int5 %08x in: dma %08x fmt %08x/%08x imgo x%x y%x s%x con %08x fbc %08x/%08x err %08x rst %08x\n",
+		 raw->dbg_samples, raw_read(raw, TG_INTER_ST), raw_read(raw, CAMCTL_INT_STATUSX),
+		 raw_read(raw, CAMCTL_INT5_STATUSX), readl(in + CAMCTL_DMA_EN),
+		 readl(in + CAMCTL_FMT_SEL), readl(in + CAMCTL_FMT2_SEL),
+		 readl(in + DMA_IMGO + DMA_XSIZE), readl(in + DMA_IMGO + DMA_YSIZE),
+		 readl(in + DMA_IMGO + DMA_STRIDE), readl(in + DMA_IMGO + DMA_CON),
+		 readl(in + FBC_IMGO + FBC_CTL1), readl(in + FBC_IMGO + FBC_CTL2),
+		 raw_read(raw, DMA_ERR_IMGO), raw_read(raw, DMA_SOFT_RSTSTAT));
+	mtk_raw_dbg_dump(raw);
+	mtk_raw_dbg_peek(raw);
+	if (++raw->dbg_samples >= 3)
+		return HRTIMER_NORESTART;
+	hrtimer_forward_now(t, ms_to_ktime(9));
+	return HRTIMER_RESTART;
+}
+
 irqreturn_t mtk_raw_irq(int irq, void *data)
 {
 	struct mtk_raw *raw = data;
@@ -440,8 +573,10 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 	if (raw->irq_count++ < 16)
 		dev_info(raw->dev, "irq %u seq %u status 0x%08x fbc %08x\n", raw->irq_count,
 			 raw->sequence, status, raw_read(raw, FBC_IMGO + 4));
-	if (raw->irq_count == 3 || raw->irq_count == 4)
-		mtk_raw_dbg_dump(raw);
+	if (raw->irq_count == 3 && (status & INT_SOF)) {
+		raw->dbg_samples = 0;
+		hrtimer_start(&raw->dbg_timer, ms_to_ktime(4), HRTIMER_MODE_REL);
+	}
 	spin_lock(&raw->lock);
 
 	if (status & INT_SW_PASS1_DON) {

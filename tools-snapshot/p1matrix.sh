@@ -36,7 +36,7 @@ for v in "$@"; do
 	dmesg -C
 	r=$(SAVE=${SAVE:-1} timeout 20 python3 $I cap "1a030000.cam1 $N" $b ${W}x$H ${FRAMES:-6} $D/$t 2>&1 | tail -4 | tr '\n' ' ')
 	echo "== $v: $r" | tee -a $D/log
-	dmesg | grep -E 'start:|stop:|irq [0-9]|int 0x|dbg |clk |reset|fault|iommu|smi|larb' | head -40 | tee -a $D/log
+	dmesg | grep -E 'start:|stop:|irq [0-9]|int 0x|dbg |mid [0-9]|clk |reset|fault|iommu|smi|larb' | head -60 | tee -a $D/log
 	sleep 1
 done
 for p in en en2 en3 sel sel2 fmt fmt2 misc tg; do echo -1 > $P/dbg_$p; done

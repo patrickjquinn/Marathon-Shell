@@ -6,6 +6,7 @@
 #define __MTK_ISP6S_RAW_H__
 
 #include <linux/clk.h>
+#include <linux/hrtimer.h>
 #include <linux/spinlock.h>
 #include <media/media-entity.h>
 #include <media/v4l2-device.h>
@@ -96,6 +97,9 @@ struct mtk_raw {
 	u32 sequence;
 	u32 frame_dma;			/* DMA ports of the running configuration */
 	u32 irq_count;
+	struct hrtimer dbg_timer;	/* bring-up: samples the debug ports mid-frame */
+	u32 dbg_samples;
+	void __iomem *dbg_sys;		/* bring-up: camsys window for dbg_peek */
 };
 
 static inline u32 raw_read(struct mtk_raw *raw, u32 reg)
