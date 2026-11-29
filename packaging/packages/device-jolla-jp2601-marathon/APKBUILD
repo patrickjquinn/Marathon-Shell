@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=28
+pkgrel=29
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -11,7 +11,7 @@ license="Apache-2.0"
 options="!check"
 makedepends="dconf"
 depends="device-jolla-jp2601 marathon-base-config marathon-shell marathon-carrier greetd
- plymouth marathon-plymouth-theme deckard deckard-images mesa-vulkan-panfrost linux-firmware-arm
+ plymouth marathon-plymouth-theme deckard deckard-images mesa-vulkan-panfrost mesa-rusticl opencl linux-firmware-arm
  jp2601-modem mt6858-platform jp2601-connsys-firmware alsa-ucm-conf neard neard-systemd
  mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer"
 source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf
