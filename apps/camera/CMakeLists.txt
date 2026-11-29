@@ -16,6 +16,8 @@ set(SOURCES
     src/CameraController.h
     src/CameraSession.cpp
     src/CameraSession.h
+    src/Level.cpp
+    src/Level.h
     src/Recorder.cpp
     src/Recorder.h
 )
