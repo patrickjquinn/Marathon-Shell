@@ -74,6 +74,43 @@ pub fn prepare(bytes: &[u8]) -> Result<String> {
     Ok(out)
 }
 
+/// A consent cookie Pacific sets before a site asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct PresetCookie {
+    /// The site (and its subdomains) the answer is for.
+    pub site: &'static str,
+    /// An address on the site, for the cookie store.
+    pub url: &'static str,
+    /// The cookie, as a `Set-Cookie` header gives it.
+    pub cookie: &'static str,
+}
+
+/// Consent given before the site asks. Without `SOCS`, `YouTube` sends a
+/// visitor to its consent page or asks in the page, and rejecting there
+/// ([`EXTRA_RULES_JS`]) loads the page again. The value is the one `YouTube`
+/// set for Pacific's "Reject all", with `YouTube`'s lifetime. A choice the
+/// person made is kept (`WebProfile.addCookieIfMissing`).
+pub const PRESET_COOKIES: &[PresetCookie] = &[PresetCookie {
+    site: "youtube.com",
+    url: "https://www.youtube.com/",
+    cookie: "SOCS=CAESNQgDEitib3FfaWRlbnRpdHlmcm9udGVuZHVpc2VydmVyXzIwMjYxMTI0LjEzX3AwGgJlbiACGgYIgLOo2AY; \
+             Domain=.youtube.com; Path=/; Max-Age=34128000; Secure; SameSite=Lax",
+}];
+
+/// The preset cookies for the sites whose shields are up (`shields_down`:
+/// the hosts with blocking off, where Pacific does not answer banners).
+pub fn preset_cookies(shields_down: &[String]) -> Vec<PresetCookie> {
+    PRESET_COOKIES
+        .iter()
+        .filter(|p| {
+            !shields_down.iter().any(|h| {
+                h == p.site || h.strip_suffix(p.site).is_some_and(|sub| sub.ends_with('.'))
+            })
+        })
+        .copied()
+        .collect()
+}
+
 /// Pacific's own answers to consent screens autoconsent's rules miss (seen
 /// on the Jolla Phone): Google's and `YouTube`'s in-page "Before you continue"
 /// dialog, and the BBC's banner. Each says "reject" and reports to
@@ -302,6 +339,17 @@ mod tests {
         assert!(out.contains("window.webkit.messageHandlers.shipConsent.postMessage"));
         assert_eq!(out.matches("postMessage").count(), 1);
         assert!(report_to_handler("no hook here").is_err());
+    }
+
+    #[test]
+    fn presets_skip_sites_with_shields_down() {
+        assert_eq!(preset_cookies(&[]), PRESET_COOKIES);
+        assert!(PRESET_COOKIES[0].cookie.starts_with("SOCS=CAESNQgDEit"));
+        assert!(PRESET_COOKIES[0].cookie.ends_with("Secure; SameSite=Lax"));
+        assert!(preset_cookies(&["youtube.com".into()]).is_empty());
+        assert!(preset_cookies(&["m.youtube.com".into()]).is_empty());
+        assert_eq!(preset_cookies(&["notyoutube.com".into()]), PRESET_COOKIES);
+        assert_eq!(preset_cookies(&["example.org".into()]), PRESET_COOKIES);
     }
 
     /// The real pinned build, when the copy fetch-data.sh fetched is

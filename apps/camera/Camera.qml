@@ -120,7 +120,7 @@ QtObject {
         required property CameraController controller
         property int mode: Camera.FlashOff
 
-        onModeChanged: controller.flashEnabled = mode === Camera.FlashOn || mode === Camera.FlashTorch
+        onModeChanged: controller.flashMode = mode
     }
 
     component ExposureControl: QtObject {
@@ -228,10 +228,12 @@ QtObject {
 
     // Photos and the viewfinder are the square in the middle of the frame.
     property bool square: false
+    property bool hardwareIsp: false
 
     readonly property CameraController controller: CameraController {
         cameraId: root.deviceId
         squarePhotos: root.square
+        hardwareIsp: root.hardwareIsp
         zoomLevel: root.digitalZoom
 
         onActiveChanged: {
@@ -288,6 +290,41 @@ QtObject {
 
     function unlock() {
         controller.unlockFocus();
+    }
+
+    // A point of the viewfinder as shown (0..1 each way: turned upright,
+    // mirrored for a front camera, zoomed) as a point of the camera's frame.
+    function frameAt(u, v) {
+        const shown = availableCameras.find(c => c.deviceId === controller.viewfinderCameraId);
+        const front = !!shown && shown.position === Camera.FrontFace;
+        const turn = front ? (360 - controller.viewfinderRotation) % 360 : controller.viewfinderRotation;
+        if (front)
+            u = 1 - u;
+        let x = u, y = v;
+        switch (turn) {
+        case 90:
+            [x, y] = [v, 1 - u];
+            break;
+        case 180:
+            [x, y] = [1 - u, 1 - v];
+            break;
+        case 270:
+            [x, y] = [1 - v, u];
+            break;
+        }
+        const z = controller.zoomLevel;
+        x = 0.5 + (x - 0.5) / z;
+        y = 0.5 + (y - 0.5) / z;
+        // A square viewfinder shows the middle of the frame's long side.
+        const r = viewfinder.resolution;
+        if (square && r.width > 0 && r.height > 0) {
+            const k = Math.min(r.width, r.height) / Math.max(r.width, r.height);
+            if (r.width > r.height)
+                x = (1 - k) / 2 + k * x;
+            else
+                y = (1 - k) / 2 + k * y;
+        }
+        return Qt.point(x, y);
     }
 
     function _applyState() {

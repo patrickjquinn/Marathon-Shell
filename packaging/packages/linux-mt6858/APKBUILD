@@ -9,11 +9,22 @@
 # CAM_MAIN's bus protection, the camera SMI path, the MM IOMMU and its
 # GenieZone hyp-MMU sync) from 0274, then 0288-0289 from jp2601/power-r23
 # (the GPUEB mailbox RX race, the SUBx bus protection status), then 0290
-# from jp2601/camera-r24 (camsys_main out of the unused-clock sweep)
+# from jp2601/camera-r24 (camsys_main out of the unused-clock sweep), then
+# 0291 from jp2601/devfix-r25 (the STK3A5X illuminance scale), then 0292
+# from jp2601/devfix-ovl34 (34-bit OVL addresses and DMA mask), then 0294-0295
+# from jp2601/camera-binned (the IMX766's 2048x1536 binned mode and its
+# analogue gain range), then 0296-0302 from jp2601/camera-af (the IMX214's
+# 4:3 modes, the DW9800W lens driver binding, the lens drivers, the
+# ultra-wide lens's I/O pull-up supply), then 0303-0305 from jp2601/devint
+# (the ST21NFCD's trace notifications, and the MD1 speech path of
+# jp2601/telephony), then git format-patch
+# 0596b5167..jp2601/drivers from 0310 (the fingerprint sensor's LDO,
+# binding, spidev ID and node; the video codec clocks, domains and larbs;
+# mtk clock removal fix)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=24
+pkgrel=30
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -348,6 +359,28 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0288-mailbox-mtk-gpueb-Clear-the-RX-state-before-passing-.patch
 	0289-pmdomain-mediatek-mt6858-Poll-the-SUBx-bus-protectio.patch
 	0290-clk-mediatek-mt6858-cam-Keep-the-unused-clock-sweep-off.patch
+	0291-iio-light-stk3310-Give-the-STK3A5X-its-own-illuminan.patch
+	0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
+	0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
+	0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
+	0296-media-i2c-imx214-Give-each-mode-its-line-length-and-.patch
+	0297-media-i2c-imx214-Report-each-mode-s-analogue-crop.patch
+	0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
+	0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
+	0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
+	0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+	0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
+	0303-nfc-st-nci-Take-the-ST21NFCD-s-firmware-trace-notifi.patch
+	0304-ASoC-mediatek-mt6858-Add-the-MD1-speech-path.patch
+	0305-ASoC-codecs-aw88081-Follow-the-stream-s-sample-rate-.patch
+	0310-regulator-mt6369-Add-the-fingerprint-sensor-LDO.patch
+	0311-dt-bindings-clock-mediatek-Add-the-MT6858-vdecsys-an.patch
+	0312-clk-mediatek-Add-the-MT6858-vdecsys-and-vencsys-cloc.patch
+	0313-clk-mediatek-Keep-the-clock-description-for-removal.patch
+	0314-arm64-dts-mediatek-mt6858-Add-the-video-codec-domain.patch
+	0315-dt-bindings-misc-Add-the-Goodix-GF3956-fingerprint-s.patch
+	0316-spi-spidev-Add-the-Goodix-GF3956-fingerprint-sensor.patch
+	0317-arm64-dts-mediatek-mt6858-jolla-jp2601-Add-the-finge.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -738,5 +771,27 @@ c90460d5ed2daad5c260e7f68d6601d369dd2192a3552fb6a7212ecd63b921832124d8e7c62e3e75
 9b49d027f0bc6eb0c558c4c5194e58e3099093cd5ae7a6ecdaca8d8fb079e27eefa6941a964456b132b91ccc361756ee291638256b84e218074a206b2410f4bd  0288-mailbox-mtk-gpueb-Clear-the-RX-state-before-passing-.patch
 b40d3725c8383c45c1174181cf1d627834766200cd569a1d3861b3a3477374ccb50ce96500be189fdd0f2cb15185525040142f7cd83112e64ced2540e1855a9e  0289-pmdomain-mediatek-mt6858-Poll-the-SUBx-bus-protectio.patch
 8c7e58867a29e089e73fecaad362c687f388c2391a87adebcae9fad97f5d1ab88b8cfe45d1aa538d83512b32d14d7e9b9b0e6ec485a35e5ba23286d9a0a03084  0290-clk-mediatek-mt6858-cam-Keep-the-unused-clock-sweep-off.patch
-1b57b13f8912bed14f0f0bc5ff65f8977e71649dd311c28fedb459248b1ac86d94543ae04bda8ec651cd28d9189925efca9f3ee3eeb39b3a0999fa09bcde9ae3  marathon.config
+b1dd01777d0b470ebf321b887457ffea5e60b35c5247530fbf54d190100b51c6bf9ad17d1ddbf9863454e5a77ef1e8b898895542ac1ba8c16d44209a194924e5  0291-iio-light-stk3310-Give-the-STK3A5X-its-own-illuminan.patch
+9002bd68b0feeed46669395f148e59d033558a26e019fb01f4885ad37fea1a6b250cf338c72df9b983845b3f8f10b05bde28d3f47007692bc912d3cd9ee9e403  0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
+17b30914abf3f35bde08fc1de2865451169ccfece4ac0fb1070a5e17751b32157a582f4364319c3bc45e4261980342e5e8e13b31bf6e5e473465298eda9e67ed  0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
+dbd2b504702a97376b059a759b136c58643a60d3a4445c5b28e60f878ecdef98319b629c68cd6f628dd45a8439ac8aa356d8c544b4e65a8ff633b18722564765  0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
+8d22021c0501769d6ea1a07514bf6c26b0cf7bf48ffd44860c38ec1380075ed8fdafe1f6ab6c9b946cf1bb4d6d3dc80ae532879f4eab485ac22e4625ed077cd2  0296-media-i2c-imx214-Give-each-mode-its-line-length-and-.patch
+2d43a661c08275040d81775d4e09b7fa01b76a80fe6650f15102af4a2809793f0133b4c038c990f808d8b485dc103b79abe8e7abc81865e62ce308449cc5dedc  0297-media-i2c-imx214-Report-each-mode-s-analogue-crop.patch
+f9e00c7d119a4cd31ae792d64ab5cc0d1a356330657cad74e0a33d4ea4b9774f72027f1097188e31ababb71398a0e3d1429f622269b25b840d543a344ecaeb38  0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
+db30c45fb0d22a6c6a6cacbfe49d26882797ccc36b00c374b4158b26fae0bec35cdd7127d409ef99bb47d2365fd6a681a329f1626409c68ac43d4d5027bbb363  0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
+3908c7d563b98e9b7fa2cc51f7d86c6fa16eea36ec4b3de0f6182705f2caba29b041ae913f2db12735a3bc7daa36de30b025c8880cf5a253e68476cdbb84a35f  0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
+2661ddf5fdb51ceb9a0aa4b36681a1cefaa615e92572f05499370007c7a6023b74a1214e32080f321e995e61fb121e7abb0bddec57346a274ee20be9132a4b6c  0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+fba6ade63d4b576cbe929be2adf890c2ec8b2b437501e2c2a5667bf1bfb3dff4fb0029ae58a1d6b8a0b97e8af5faa960416d327c6f89a33b5898c52383873de1  0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
+141224db14f8d605d233143df6f57b1fe987d12ed7d3c23e7804665a2721702c0485502d7d379be689fc2e945117d3c1973a2284621d4cb812a4f7c5abd2586a  0303-nfc-st-nci-Take-the-ST21NFCD-s-firmware-trace-notifi.patch
+47aa9ebeac78421fe3c812e4107985e5f9450486658563ffacaa1e31095d5b4f0d870b56f5a3841c73cbdf1c732900bb2f8ab3ebb54f2c385b70621bae40d21f  0304-ASoC-mediatek-mt6858-Add-the-MD1-speech-path.patch
+06e1199fa41b0aec858a6404515c9b5c5b2677f29f25a0fe5aeb71afed93f69f5318b4cef6e9746982018a137ea893006e08d9733d1fcddda828ebcd16da0a5b  0305-ASoC-codecs-aw88081-Follow-the-stream-s-sample-rate-.patch
+c55a37d25a092388aaa72c277880c482fb88915dfeae36976a128fa75523f41e1d1c52a04dcb07f0e7f9cef6a1c90d0915b19792935d4cfd66dc57017c13698b  0310-regulator-mt6369-Add-the-fingerprint-sensor-LDO.patch
+8fcc850bec61f2fae425cc72e2f5e6b8740bf76d6cdc3eb3e0aa45b60755a41ef7963c0bfa060cf4dcffdd87198304da2ae1875ce8c49be86f7a4b3f326d5095  0311-dt-bindings-clock-mediatek-Add-the-MT6858-vdecsys-an.patch
+3953b6b8ddbb7e17ce61813ec1d6d9dabf3413f1a8db0a92afd2550581cf44a0a6a5063ac4e4b5f195ee5dee34515829e8476bd8dbc1f6b7b33ed14c8ddf3107  0312-clk-mediatek-Add-the-MT6858-vdecsys-and-vencsys-cloc.patch
+56d8bb932f4f2703b23e2db8996a65522ad3895453f99dbd26614c91243d6e3c1baace8a993e541141b5124e8fae7ad2d6da1bf636759a61af153d161e9eb789  0313-clk-mediatek-Keep-the-clock-description-for-removal.patch
+bba3794b4d69e939f1a95dfbf7e06085b23332c17dc037d72763a507460c7d8c352decf516f604dc8391d6a5b9128e29b993165aa5112d8d2ed200975b77fa9a  0314-arm64-dts-mediatek-mt6858-Add-the-video-codec-domain.patch
+0645335614abb61ab4901072c07a55f6fafb095f01116c5c07c96130cee0dd14b186ccf0e7cfbbf884ac85ad022ea16a2baedd4f2f874bf19f0065c643a80a55  0315-dt-bindings-misc-Add-the-Goodix-GF3956-fingerprint-s.patch
+83261f0d71c4d896f6f5d8fa2bb19b00c8ae52ca1c55cf8ee62c41c1a1be7a91b2e4315fd1c49d301630b5680c653068eeb59cfd8f591968a81f0f7bd4ab1075  0316-spi-spidev-Add-the-Goodix-GF3956-fingerprint-sensor.patch
+1ede08d34fc07c378710f23924724f2b91159c80885482d52263d7e85b2f4cb40c84467a3dd617619065a3d21eaa48cc2985c271a98ce1c5fe575c4f6c1ec310  0317-arm64-dts-mediatek-mt6858-jolla-jp2601-Add-the-finge.patch
+bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "

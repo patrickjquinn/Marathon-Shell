@@ -26,14 +26,16 @@ Item {
     }
 
     // The idle timers' blank: Nightshade when due, else the screen goes off.
+    // The lock screen goes up first: a wake lights the panel on the last
+    // frame drawn, before the shell draws again.
     function idle(reason) {
+        SessionStore.showLock();
         if (!due()) {
             Display.turnScreenOff(reason);
             return;
         }
         Logger.info("Nightshade", "Shown in place of " + reason);
         step = Math.floor(Date.now() / 60000);
-        SessionStore.showLock();
         Display.nightshade = true;
     }
 

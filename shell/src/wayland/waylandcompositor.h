@@ -256,6 +256,9 @@ class WaylandCompositor : public QWaylandCompositor {
     // commit (the wlroots#1889-clean path for the mxsfb DSI panel).
     void setDisplayPowerState(bool on);
     bool initAtomicDisplay();
+    // Puts a black framebuffer on the CRTC's plane: a woken CRTC scans out
+    // its plane before the shell draws, so it must not hold the last app.
+    void showBlackFrame();
     // setCompositorActive(false) once the frame on screen is the one the
     // phone should wake to.
     void suspendCompositor();
@@ -269,6 +272,7 @@ class WaylandCompositor : public QWaylandCompositor {
     uint32_t                                m_crtcActivePropId    = 0;
     bool                                    m_atomicDisplayReady  = false;
     bool                                    m_atomicDisplayFailed = false;
+    uint32_t                                m_blackFb             = 0;
 
     QWaylandXdgShell                       *m_xdgShell           = nullptr;
     QWaylandWlShell                        *m_wlShell            = nullptr;

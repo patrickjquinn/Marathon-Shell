@@ -1,0 +1,207 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:43:24 +0000
+Subject: [PATCH 298/300] media: i2c: imx214: Add the 4208x3120 and binned
+ 2104x1560 modes
+
+The two modes cropped the array to 16:9 (4096x2304 and 1920x1080), so
+a 4:3 picture lost 26% of the sensor's field of view. Add the whole
+4208x3120 array and its 2x2 Bayer-binned 2104x1560, both at 30 fps.
+
+Their registers are the capture and preview modes of MediaTek's
+imgsensor driver for the IMX214 on the Jolla Phone JP2601. That driver
+runs the binned modes at 5008 clocks of a 320 or 387.2 MHz pixel clock;
+with the 480 MHz clock this driver derives from the 600 MHz link, the
+binned mode takes 6208 clocks, the stock driver's shortest binned line
+(5008 at 387.2 MHz). Both modes need only 40 lines of vertical blanking,
+as in the stock driver's 3160-line capture mode.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx214.c | 142 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 142 insertions(+)
+
+diff --git a/drivers/media/i2c/imx214.c b/drivers/media/i2c/imx214.c
+index c949a66a6..dad2cea65 100644
+--- a/drivers/media/i2c/imx214.c
++++ b/drivers/media/i2c/imx214.c
+@@ -43,6 +43,8 @@
+ 
+ /* HBLANK control - read only */
+ #define IMX214_PPL_DEFAULT		5008
++/* The stock binned modes' line time, 5008 clocks at 387.2 MHz */
++#define IMX214_PPL_BINNED		6208
+ 
+ /* Exposure control */
+ #define IMX214_REG_EXPOSURE		CCI_REG16(0x0202)
+@@ -272,6 +274,63 @@ struct imx214 {
+ 	struct gpio_desc *enable_gpio;
+ };
+ 
++/*
++ * The 4208x3120 and binned 2104x1560 modes are the capture and preview
++ * modes of MediaTek's imgsensor driver for the IMX214.
++ */
++static const struct cci_reg_sequence mode_4208x3120[] = {
++	{ IMX214_REG_HDR_MODE, IMX214_HDR_MODE_OFF },
++	{ IMX214_REG_HDR_RES_REDUCTION, IMX214_HDR_RES_REDU_THROUGH },
++	{ IMX214_REG_EXPOSURE_RATIO, 1 },
++	{ IMX214_REG_X_ADD_STA, 0 },
++	{ IMX214_REG_Y_ADD_STA, 0 },
++	{ IMX214_REG_X_ADD_END, 4207 },
++	{ IMX214_REG_Y_ADD_END, 3119 },
++	{ IMX214_REG_X_EVEN_INC, 1 },
++	{ IMX214_REG_X_ODD_INC, 1 },
++	{ IMX214_REG_Y_EVEN_INC, 1 },
++	{ IMX214_REG_Y_ODD_INC, 1 },
++	{ IMX214_REG_BINNING_MODE, IMX214_BINNING_NONE },
++	{ IMX214_REG_BINNING_TYPE, 0 },
++	{ IMX214_REG_BINNING_WEIGHTING, IMX214_BINNING_AVERAGE },
++	{ CCI_REG8(0x3000), 0x35 },
++	{ CCI_REG8(0x3054), 0x01 },
++	{ CCI_REG8(0x305C), 0x11 },
++
++	{ IMX214_REG_CSI_DATA_FORMAT, IMX214_CSI_DATA_FORMAT_RAW10 },
++	{ IMX214_REG_X_OUTPUT_SIZE, 4208 },
++	{ IMX214_REG_Y_OUTPUT_SIZE, 3120 },
++	{ IMX214_REG_SCALE_MODE, IMX214_SCALE_NONE },
++	{ IMX214_REG_SCALE_M, 2 },
++	{ IMX214_REG_DIG_CROP_X_OFFSET, 0 },
++	{ IMX214_REG_DIG_CROP_Y_OFFSET, 0 },
++	{ IMX214_REG_DIG_CROP_WIDTH, 4208 },
++	{ IMX214_REG_DIG_CROP_HEIGHT, 3120 },
++
++	{ CCI_REG8(0x3A03), 0x09 },
++	{ CCI_REG8(0x3A04), 0x20 },
++	{ CCI_REG8(0x3A05), 0x01 },
++
++	{ IMX214_REG_SING_DEF_CORR_EN, IMX214_SING_DEF_CORR_ON },
++	{ IMX214_REG_NML_NR_EN, IMX214_NML_NR_OFF },
++
++	{ CCI_REG8(0x30B4), 0x00 },
++
++	{ CCI_REG8(0x3A02), 0xFF },
++
++	{ CCI_REG8(0x3011), 0x00 },
++	{ IMX214_REG_STATS_OUT_EN, IMX214_STATS_OUT_ON },
++
++	{ IMX214_REG_SHORT_EXPOSURE, 500 },
++
++	{ CCI_REG8(0x4170), 0x00 },
++	{ CCI_REG8(0x4171), 0x10 },
++	{ CCI_REG8(0x4176), 0x00 },
++	{ CCI_REG8(0x4177), 0x3C },
++	{ CCI_REG8(0xAE20), 0x04 },
++	{ CCI_REG8(0xAE21), 0x5C },
++};
++
+ /*From imx214_mode_tbls.h*/
+ static const struct cci_reg_sequence mode_4096x2304[] = {
+ 	{ IMX214_REG_HDR_MODE, IMX214_HDR_MODE_OFF },
+@@ -379,6 +438,59 @@ static const struct cci_reg_sequence mode_1920x1080[] = {
+ 	{ CCI_REG8(0xAE21), 0x5C },
+ };
+ 
++static const struct cci_reg_sequence mode_2104x1560[] = {
++	{ IMX214_REG_HDR_MODE, IMX214_HDR_MODE_OFF },
++	{ IMX214_REG_HDR_RES_REDUCTION, IMX214_HDR_RES_REDU_THROUGH },
++	{ IMX214_REG_EXPOSURE_RATIO, 1 },
++	{ IMX214_REG_X_ADD_STA, 0 },
++	{ IMX214_REG_Y_ADD_STA, 0 },
++	{ IMX214_REG_X_ADD_END, 4207 },
++	{ IMX214_REG_Y_ADD_END, 3119 },
++	{ IMX214_REG_X_EVEN_INC, 1 },
++	{ IMX214_REG_X_ODD_INC, 1 },
++	{ IMX214_REG_Y_EVEN_INC, 1 },
++	{ IMX214_REG_Y_ODD_INC, 1 },
++	{ IMX214_REG_BINNING_MODE, IMX214_BINNING_ENABLE },
++	{ IMX214_REG_BINNING_TYPE, 0x22 },
++	{ IMX214_REG_BINNING_WEIGHTING, IMX214_BINNING_BAYER },
++	{ CCI_REG8(0x3000), 0x35 },
++	{ CCI_REG8(0x3054), 0x01 },
++	{ CCI_REG8(0x305C), 0x11 },
++
++	{ IMX214_REG_CSI_DATA_FORMAT, IMX214_CSI_DATA_FORMAT_RAW10 },
++	{ IMX214_REG_X_OUTPUT_SIZE, 2104 },
++	{ IMX214_REG_Y_OUTPUT_SIZE, 1560 },
++	{ IMX214_REG_SCALE_MODE, IMX214_SCALE_NONE },
++	{ IMX214_REG_SCALE_M, 2 },
++	{ IMX214_REG_DIG_CROP_X_OFFSET, 0 },
++	{ IMX214_REG_DIG_CROP_Y_OFFSET, 0 },
++	{ IMX214_REG_DIG_CROP_WIDTH, 2104 },
++	{ IMX214_REG_DIG_CROP_HEIGHT, 1560 },
++
++	{ CCI_REG8(0x3A03), 0x06 },
++	{ CCI_REG8(0x3A04), 0x68 },
++	{ CCI_REG8(0x3A05), 0x01 },
++
++	{ IMX214_REG_SING_DEF_CORR_EN, IMX214_SING_DEF_CORR_ON },
++	{ IMX214_REG_NML_NR_EN, IMX214_NML_NR_OFF },
++
++	{ CCI_REG8(0x30B4), 0x00 },
++
++	{ CCI_REG8(0x3A02), 0xFF },
++
++	{ CCI_REG8(0x3011), 0x00 },
++	{ IMX214_REG_STATS_OUT_EN, IMX214_STATS_OUT_ON },
++
++	{ IMX214_REG_SHORT_EXPOSURE, 500 },
++
++	{ CCI_REG8(0x4170), 0x00 },
++	{ CCI_REG8(0x4171), 0x10 },
++	{ CCI_REG8(0x4176), 0x00 },
++	{ CCI_REG8(0x4177), 0x3C },
++	{ CCI_REG8(0xAE20), 0x04 },
++	{ CCI_REG8(0xAE21), 0x5C },
++};
++
+ static const struct cci_reg_sequence mode_table_common[] = {
+ 	/* software reset */
+ 
+@@ -509,6 +621,21 @@ static const struct imx214_mode {
+ 	unsigned int num_of_regs;
+ 	const struct cci_reg_sequence *reg_table;
+ } imx214_modes[] = {
++	{
++		.width = 4208,
++		.height = 3120,
++		.crop = {
++			.left = IMX214_PIXEL_ARRAY_LEFT,
++			.top = IMX214_PIXEL_ARRAY_TOP,
++			.width = IMX214_PIXEL_ARRAY_WIDTH,
++			.height = IMX214_PIXEL_ARRAY_HEIGHT,
++		},
++		.ppl = IMX214_PPL_DEFAULT,
++		.vts_def = 3194,
++		.vblank_min = 40,
++		.num_of_regs = ARRAY_SIZE(mode_4208x3120),
++		.reg_table = mode_4208x3120,
++	},
+ 	{
+ 		.width = 4096,
+ 		.height = 2304,
+@@ -524,6 +651,21 @@ static const struct imx214_mode {
+ 		.num_of_regs = ARRAY_SIZE(mode_4096x2304),
+ 		.reg_table = mode_4096x2304,
+ 	},
++	{
++		.width = 2104,
++		.height = 1560,
++		.crop = {
++			.left = IMX214_PIXEL_ARRAY_LEFT,
++			.top = IMX214_PIXEL_ARRAY_TOP,
++			.width = IMX214_PIXEL_ARRAY_WIDTH,
++			.height = IMX214_PIXEL_ARRAY_HEIGHT,
++		},
++		.ppl = IMX214_PPL_BINNED,
++		.vts_def = 2578,
++		.vblank_min = 40,
++		.num_of_regs = ARRAY_SIZE(mode_2104x1560),
++		.reg_table = mode_2104x1560,
++	},
+ 	{
+ 		.width = 1920,
+ 		.height = 1080,
+-- 
+2.55.0
+

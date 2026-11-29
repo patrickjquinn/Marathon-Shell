@@ -1,0 +1,136 @@
+From 5316549cf9262292790be2d444e33e1bc2eef906 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 22:42:23 +0000
+Subject: [PATCH 317/317] arm64: dts: mediatek: mt6858-jolla-jp2601: Add the
+ fingerprint sensor
+
+The side key's GF3956 is on SPI1 (GPIO 62-65, function 2), with reset
+on GPIO 136 and its interrupt on EINT 10, powered from the MT6369's VFP
+LDO at 3.3 V. These match the stock devicetree; the SPI mode does not:
+the stock node says mode 0, but the sensor answers reads only in mode 3.
+
+libfprint drives the sensor through spidev, so VFP stays on and the
+reset and interrupt lines are named for it to request from the GPIO
+character device.
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts | 83 +++++++++++++++++++
+ 1 file changed, 83 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 6c5abf377..ee2240490 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1192,6 +1192,19 @@ mt6369_vcn33_2: vcn33-2 {
+ 			regulator-max-microvolt = <2800000>;
+ 			regulator-enable-ramp-delay = <680>;
+ 		};
++
++		/*
++		 * The fingerprint sensor's supply, 3.3 V as the stock driver
++		 * sets it. Its userspace driver cannot switch it, and the
++		 * sensor idles in sleep mode, so it stays on.
++		 */
++		mt6369_vfp: vfp {
++			regulator-name = "vfp";
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3300000>;
++			regulator-enable-ramp-delay = <680>;
++			regulator-always-on;
++		};
+ 	};
+ };
+ 
+@@ -1204,6 +1217,34 @@ &ovl_2l2 {
+ };
+ 
+ &pio {
++	/* Lines a userspace driver looks up by name */
++	gpio-line-names =
++		"", "", "", "", "", "", "", "",	/* 0 */
++		"", "", "FP_INT", "", "", "", "", "",	/* 8 */
++		"", "", "", "", "", "", "", "",	/* 16 */
++		"", "", "", "", "", "", "", "",	/* 24 */
++		"", "", "", "", "", "", "", "",	/* 32 */
++		"", "", "", "", "", "", "", "",	/* 40 */
++		"", "", "", "", "", "", "", "",	/* 48 */
++		"", "", "", "", "", "", "", "",	/* 56 */
++		"", "", "", "", "", "", "", "",	/* 64 */
++		"", "", "", "", "", "", "", "",	/* 72 */
++		"", "", "", "", "", "", "", "",	/* 80 */
++		"", "", "", "", "", "", "", "",	/* 88 */
++		"", "", "", "", "", "", "", "",	/* 96 */
++		"", "", "", "", "", "", "", "",	/* 104 */
++		"", "", "", "", "", "", "", "",	/* 112 */
++		"", "", "", "", "", "", "", "",	/* 120 */
++		"", "", "", "", "", "", "", "",	/* 128 */
++		"FP_RST_N", "", "", "", "", "", "", "",	/* 136 */
++		"", "", "", "", "", "", "", "",	/* 144 */
++		"", "", "", "", "", "", "", "",	/* 152 */
++		"", "", "", "", "", "", "", "",	/* 160 */
++		"", "", "", "", "", "", "", "",	/* 168 */
++		"", "", "", "", "", "", "", "",	/* 176 */
++		"", "", "", "", "", "", "", "",	/* 184 */
++		"", "", "", "", "";	/* 192 */
++
+ 	/* Gives the status LED's red channel to the AW2023, as the stock driver does */
+ 	status-led-red-hog {
+ 		gpio-hog;
+@@ -1335,6 +1376,27 @@ pins-bus {
+ 		};
+ 	};
+ 
++	fp_pins: fingerprint-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO10__FUNC_GPIO10>;
++			input-enable;
++			bias-disable;
++		};
++
++		pins-reset {
++			pinmux = <PINMUX_GPIO136__FUNC_GPIO136>;
++		};
++	};
++
++	spi1_pins: spi1-pins {
++		pins-spi {
++			pinmux = <PINMUX_GPIO62__FUNC_SPI1_CLK>,
++				 <PINMUX_GPIO63__FUNC_SPI1_CSB>,
++				 <PINMUX_GPIO64__FUNC_SPI1_MO>,
++				 <PINMUX_GPIO65__FUNC_SPI1_MI>;
++		};
++	};
++
+ 	spi2_pins: spi2-pins {
+ 		pins-spi {
+ 			pinmux = <PINMUX_GPIO66__FUNC_SPI2_CLK>,
+@@ -1413,6 +1475,27 @@ &pwm {
+ };
+ 
+ /* The accelerometer/gyroscope, on the SCP's SPI2 pads in their AP SPI2 mode */
++&spi1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&spi1_pins>;
++	mediatek,pad-select = <0>;
++	status = "okay";
++
++	fingerprint@0 {
++		compatible = "goodix,gf3956";
++		reg = <0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&fp_pins>;
++		spi-max-frequency = <4800000>;
++		/* The stock node says mode 0, but the sensor answers only in mode 3 */
++		spi-cpha;
++		spi-cpol;
++		interrupts-extended = <&pio 10 IRQ_TYPE_EDGE_RISING>;
++		reset-gpios = <&pio 136 GPIO_ACTIVE_LOW>;
++		vdd-supply = <&mt6369_vfp>;
++	};
++};
++
+ &spi2 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&spi2_pins>;
+-- 
+2.55.0
+

@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:43:51 +0000
+Subject: [PATCH 300/300] arm64: configs: mt6858: Enable the DW9714 and DW9719
+ lens drivers
+
+The Jolla Phone JP2601's rear cameras focus with a DW9800W (the IMX766
+module, the DW9719 driver's DW9800K) and a CN3927 that speaks the DW9714
+protocol (the IMX214 module).
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/configs/mt6858.config | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/configs/mt6858.config b/arch/arm64/configs/mt6858.config
+index b25d807ee..8577630b0 100644
+--- a/arch/arm64/configs/mt6858.config
++++ b/arch/arm64/configs/mt6858.config
+@@ -117,3 +117,5 @@ CONFIG_VIDEO_IMX214=m
+ CONFIG_TYPEC_TCPCI_MT6720=m
+ CONFIG_VIDEO_IMX616=m
+ CONFIG_VIDEO_IMX766=m
++CONFIG_VIDEO_DW9714=m
++CONFIG_VIDEO_DW9719=m
+-- 
+2.55.0
+

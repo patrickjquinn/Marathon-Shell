@@ -100,7 +100,7 @@ Page {
                     // carousel over Installed).
                     clip: true
                     width: parent.width
-                    height: Math.round(Math.min(page.width, page.height) * 0.72)
+                    height: Math.round(Math.min(page.width, page.height) * 0.46)
                     itemWidth: width
                     itemHeight: height
                     model: Reef.featuredModel

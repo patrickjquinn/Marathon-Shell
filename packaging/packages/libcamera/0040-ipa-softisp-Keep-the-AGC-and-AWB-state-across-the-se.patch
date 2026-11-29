@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:17:41 +0000
+Subject: [PATCH] ipa: softisp: Keep the AGC and AWB state across the sensor's
+ modes
+
+Applications switch from a binned or cropped viewfinder mode to a full
+resolution mode for a photo. The IPA kept its AGC and AWB state only
+when the sensor mode stayed the same, so the photo's first frames came
+from the default exposure and colour gains: on the Jolla Phone's
+ultrawide IMX214, whose viewfinder mode is a 1920x1080 crop and whose
+photo mode is 4096x2304, photos came out dark and green.
+
+Another mode of the same sensor sees the same light. Keep the AGC and
+AWB state whenever the bit depth and the Bayer pattern match, with the
+exposure converted from the old mode's line duration to the new one's.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/softisp/softisp.cpp | 31 ++++++++++++++++++++++++++++---
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 0fb4ebaf..56011476 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <chrono>
++#include <cmath>
+ #include <stdint.h>
+ #include <sys/mman.h>
+ 
+@@ -206,6 +207,17 @@ static bool sameSensorMode(const IPACameraSensorInfo &a, const IPACameraSensorIn
+ 	       a.maxFrameLength == b.maxFrameLength;
+ }
+ 
++/* Whether both modes give the same pixel values for the same light. */
++static bool sameReadout(const IPACameraSensorInfo &a, const IPACameraSensorInfo &b)
++{
++	return a.bitsPerPixel == b.bitsPerPixel && a.cfaPattern == b.cfaPattern;
++}
++
++static double lineDuration(const IPACameraSensorInfo &info)
++{
++	return static_cast<double>(info.minLineLength) / info.pixelRate;
++}
++
+ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaControls)
+ {
+ 	/*
+@@ -214,10 +226,21 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
+ 	 * and gain, and the scene is the same. Keep what the AGC and AWB found
+ 	 * then, so that the first frames are exposed and balanced right rather
+ 	 * than starting over from the defaults.
++	 *
++	 * Another mode of the sensor, such as a binned or cropped viewfinder
++	 * mode and a full resolution still mode, sees the same light: keep the
++	 * AGC and AWB state too, with the exposure converted to the new mode's
++	 * lines.
+ 	 */
+ 	const bool keepState = converging_ &&
+ 			       sameSensorMode(context_.sensorInfo, configInfo.sensorInfo);
+-	const auto agcState = context_.activeState.agc.automatic;
++	const bool keepScene = converging_ &&
++			       sameReadout(context_.sensorInfo, configInfo.sensorInfo);
++	auto agcState = context_.activeState.agc.automatic;
++	if (keepScene && !keepState)
++		agcState.exposure = std::lround(agcState.exposure *
++						lineDuration(context_.sensorInfo) /
++						lineDuration(configInfo.sensorInfo));
+ 	const auto awbState = context_.activeState.awb.automatic;
+ 	const auto afState = context_.activeState.af;
+ 
+@@ -242,8 +265,10 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
+ 			return ret;
+ 	}
+ 
+-	if (keepState) {
+-		LOG(IPASoftIsp, Debug) << "Same sensor mode, keeping the AGC, AWB and AF state";
++	if (keepScene) {
++		LOG(IPASoftIsp, Debug)
++			<< (keepState ? "Same sensor mode" : "Another sensor mode")
++			<< ", keeping the AGC and AWB state";
+ 		context_.activeState.agc.automatic = agcState;
+ 		context_.activeState.awb.automatic = awbState;
+ 	}
+-- 
+2.55.0
+

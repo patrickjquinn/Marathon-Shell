@@ -400,6 +400,18 @@ a light backdrop, white over a dark one (`BackdropProbe`, a GPU readback
 of the cluster's top and bottom pixel rows at most 4×/s, fading over the
 `hover` role).
 
+Around a centre notch (`DISPLAY_CUTOUT`) the clock and the modes
+(headphones, airplane, DnD, privacy switch, Bluetooth) sit left of it,
+the radios and the battery right; each side drops what does not fit.
+
+The battery is one glyph (`BatteryGlyph`): the fill is the level, a bolt
+is charging, and the fill's colour is the power mode. Battery saver is
+amber, `MColors.batterySaver` (= `MColors.warning`): a deliberate,
+user-approved exception to the neutrals-and-teal rule, because amber is
+the colour people already read as low-power mode. Performance is
+`MColors.batteryPerformance` (the accent), 15 % or less is
+`MColors.error`.
+
 ### 7.2 Top bar (`MTopBar`)
 
 Per-app chrome. Title in `XLarge` DemiBold; back chevron + optional

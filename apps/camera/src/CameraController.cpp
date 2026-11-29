@@ -1,12 +1,17 @@
 #include "CameraController.h"
 #include <algorithm>
 #include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QThreadPool>
+#include <QTimer>
 #include <QUrl>
-#include <QtEndian>
+#include <cmath>
 #include <turbojpeg.h>
 #include <utility>
 #include "SoftwareVideoOutput.h"
@@ -19,35 +24,53 @@ namespace {
         FrontFace
     };
 
-    // libcamera names a camera on a device tree by its sensor's node, whose
-    // orientation says which side it faces.
-    bool isDeviceTreeCamera(const QString &id) {
-        return id.startsWith("/base/");
+    // Qt 5 Camera's FlashMode values, which the QML takes.
+    constexpr int kFlashAuto  = 0;
+    constexpr int kFlashOn    = 2;
+    constexpr int kFlashTorch = 4;
+    // The flash lights this long before a photo, for the exposure to follow it.
+    constexpr int kFlashLead = 550;
+    // Auto flash fires when the exposure time times the gain passes this (µs):
+    // a frame's full 33 ms at 6x.
+    constexpr double kDarkExposure   = 33000.0 * 6;
+    const QString    kShell          = QStringLiteral("org.marathonos.Shell");
+    const QString    kFlashlightPath = QStringLiteral("/org/marathonos/Shell/Flashlight");
+    const QString    kFlashlight     = QStringLiteral("org.marathonos.Shell.Flashlight1");
+
+    // Digital zoom: past this the photo has too few pixels left.
+    constexpr qreal kMaxZoom = 5.0;
+    // Metering a point: the mid tone it aims for (linear), the most it moves
+    // the exposure, in stops, and how long it tries, in frames.
+    constexpr float kMidTone     = 0.18f;
+    constexpr float kMeterRange  = 2.5f;
+    constexpr int   kMeterFrames = 60;
+    constexpr int   kMeterEvery  = 3;
+
+    // The mean linear luminance of a sixth of the frame each way around a
+    // point, from a grid of samples.
+    float luminanceAround(const QImage &frame, const QPointF &point) {
+        const int w = std::max(1, frame.width() / 6), h = std::max(1, frame.height() / 6);
+        const int x0 = std::clamp(int(point.x() * frame.width()) - w / 2, 0, frame.width() - w);
+        const int y0 = std::clamp(int(point.y() * frame.height()) - h / 2, 0, frame.height() - h);
+        constexpr int steps = 16;
+        float         sum   = 0;
+        for (int j = 0; j < steps; ++j) {
+            const uchar *line = frame.constScanLine(y0 + j * (h - 1) / (steps - 1));
+            for (int i = 0; i < steps; ++i) {
+                const uchar *p = line + size_t(x0 + i * (w - 1) / (steps - 1)) * 4;
+                const float  y = (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.0f;
+                sum += std::pow(y, 2.2f);
+            }
+        }
+        return sum / (steps * steps);
     }
 
-    // A cell of the sensor's device tree node, -1 without one.
-    qint64 deviceTreeCell(const QString &id, const char *property) {
-        if (!isDeviceTreeCamera(id))
-            return -1;
-        QFile file("/sys/firmware/devicetree" + id + "/" + property);
-        if (!file.open(QIODevice::ReadOnly))
-            return -1;
-        const QByteArray value = file.read(4);
-        return value.size() == 4 ? qFromBigEndian<quint32>(value.constData()) : -1;
-    }
-
-    Position positionOf(const QString &id) {
-        switch (deviceTreeCell(id, "orientation")) {
-            case 0: return FrontFace;
-            case 1: return BackFace;
+    Position positionOf(const CameraInfo &camera) {
+        switch (camera.location) {
+            case libcamera::properties::LocationFront: return FrontFace;
+            case libcamera::properties::LocationBack: return BackFace;
             default: return UnspecifiedPosition;
         }
-    }
-
-    // How far its frames turn clockwise to stand upright on the screen.
-    int rotationOf(const QString &id) {
-        const qint64 rotation = deviceTreeCell(id, "rotation");
-        return rotation > 0 ? int(rotation % 360) : 0;
     }
 }
 
@@ -59,6 +82,18 @@ CameraController::CameraController(QObject *parent)
     connect(m_session, &CameraSession::discovered, this, &CameraController::onDiscovered);
     connect(m_session, &CameraSession::streamingChanged, this,
             &CameraController::onStreamingChanged);
+    connect(m_session, &CameraSession::viewfinderStarted, this,
+            [this](int stream, const StreamInfo &info) {
+                // Another camera starts from its own exposure.
+                if (info.cameraId != std::exchange(m_startedCameraId, info.cameraId)) {
+                    m_meterFrames = -1;
+                    m_meterEv     = 0;
+                    setExposureCompensation(0);
+                    setExposureLocked(false);
+                }
+                m_streams.insert(stream, info);
+                sendExposure();
+            });
     connect(m_session, &CameraSession::frameReady, this, &CameraController::onFrameReady);
     connect(m_session, &CameraSession::stillCaptured, this, &CameraController::onStillCaptured);
     connect(m_session, &CameraSession::stillFinished, this, &CameraController::onStillFinished);
@@ -75,6 +110,18 @@ CameraController::CameraController(QObject *parent)
     connect(m_session, &CameraSession::error, this, &CameraController::fail);
     m_thread.setObjectName("camera");
     m_thread.start();
+
+    const QDBusMessage ask = QDBusMessage::createMethodCall(kShell, kFlashlightPath, kFlashlight,
+                                                            QStringLiteral("IsAvailable"));
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(ask), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+        const QDBusPendingReply<bool> reply = *w;
+        w->deleteLater();
+        if (!reply.isValid() || !reply.value())
+            return;
+        m_flashAvailable = true;
+        emit flashAvailableChanged();
+    });
 }
 
 // The session closes the camera, finishing a recording, as its thread ends.
@@ -87,6 +134,9 @@ void CameraController::discover() {
     if (m_discovered || m_discovering)
         return;
     m_discovering = true;
+    // The software ISP still takes the cameras on kernels without the raw pipe.
+    if (m_hardwareIsp)
+        qputenv("LIBCAMERA_PIPELINES_MATCH_LIST", "mtk-isp6s,simple");
     QMetaObject::invokeMethod(m_session, &CameraSession::discover, Qt::QueuedConnection);
 }
 
@@ -144,13 +194,118 @@ void CameraController::onStreamingChanged(bool streaming) {
     if (m_active == streaming)
         return;
     m_active = streaming;
+    followTorch();
     emit activeChanged();
 }
 
+// A frame shows once its stream is known, with that stream's rotation, so a
+// camera's frames never show turned as another's.
 void CameraController::onFrameReady() {
-    const QImage frame = m_session->takeFrame();
-    if (m_videoSink && !frame.isNull())
+    int          stream = 0;
+    const QImage frame  = m_session->takeFrame(&stream);
+    if (frame.isNull())
+        return;
+    if (stream != m_shownStream) {
+        const auto it = m_streams.constFind(stream);
+        if (it == m_streams.cend())
+            return;
+        const StreamInfo info = *it;
+        m_streams.erase(m_streams.begin(), it);
+        m_shownStream      = stream;
+        const bool changed = info.cameraId != m_shown.cameraId ||
+            info.rotation != m_shown.rotation || info.autofocus != m_shown.autofocus ||
+            info.exposureValue != m_shown.exposureValue ||
+            info.exposureLock != m_shown.exposureLock;
+        m_shown = info;
+        if (changed)
+            emit viewfinderChanged();
+        if (m_videoSink)
+            m_videoSink->present(frame);
+        emit viewfinderRestarted();
+    } else if (m_videoSink) {
         m_videoSink->present(frame);
+    }
+    meter(frame);
+}
+
+void CameraController::meterAt(qreal x, qreal y) {
+    m_meterPoint  = QPointF(std::clamp(x, 0.0, 1.0), std::clamp(y, 0.0, 1.0));
+    m_meterEv     = 0;
+    m_meterFrames = 0;
+    setExposureLocked(false);
+    sendExposure();
+}
+
+void CameraController::meterWholeFrame() {
+    m_meterFrames = -1;
+    if (std::exchange(m_meterEv, 0.0f) != 0.0f)
+        sendExposure();
+}
+
+// Moves the exposure until the metered point is a mid tone, a few frames
+// at a time (the exposure takes that long to follow), then holds it.
+void CameraController::meter(const QImage &frame) {
+    if (m_meterFrames < 0 || !m_shown.exposureValue || m_exposureLocked)
+        return;
+    if (++m_meterFrames % kMeterEvery != 0)
+        return;
+    const float error = std::log2(kMidTone / std::max(luminanceAround(frame, m_meterPoint), 1e-4f));
+    m_meterEv         = std::clamp(m_meterEv + 0.6f * error, -kMeterRange, kMeterRange);
+    if (std::abs(error) < 0.15f || m_meterFrames >= kMeterFrames)
+        m_meterFrames = -1;
+    sendExposure();
+}
+
+void CameraController::sendExposure() {
+    const float ev     = m_meterEv + float(m_exposureCompensation);
+    const bool  locked = m_exposureLocked;
+    QMetaObject::invokeMethod(m_session, [session = m_session, ev, locked] {
+        session->setExposureValue(ev);
+        session->holdExposure(locked);
+    });
+}
+
+QString CameraController::viewfinderCameraId() const {
+    return m_shown.cameraId;
+}
+
+int CameraController::viewfinderRotation() const {
+    return m_shown.rotation;
+}
+
+bool CameraController::exposureSupported() const {
+    return m_shown.exposureValue;
+}
+
+qreal CameraController::exposureCompensation() const {
+    return m_exposureCompensation;
+}
+
+void CameraController::setExposureCompensation(qreal stops) {
+    stops = std::clamp(stops, -kMeterRange + 0.5, kMeterRange - 0.5);
+    if (qFuzzyCompare(1 + m_exposureCompensation, 1 + stops))
+        return;
+    m_exposureCompensation = stops;
+    sendExposure();
+    emit exposureCompensationChanged();
+}
+
+bool CameraController::exposureLockSupported() const {
+    return m_shown.exposureLock;
+}
+
+bool CameraController::exposureLocked() const {
+    return m_exposureLocked;
+}
+
+void CameraController::setExposureLocked(bool locked) {
+    if (m_exposureLocked == locked)
+        return;
+    m_exposureLocked = locked;
+    if (locked)
+        m_meterFrames = -1;
+    sendExposure();
+    emit exposureLockedChanged();
 }
 
 void CameraController::capturePhoto(const QString &path, int rotation) {
@@ -159,11 +314,21 @@ void CameraController::capturePhoto(const QString &path, int rotation) {
         return;
     }
     m_photoClock.start();
-    m_still = {path, rotation};
+    m_still     = {path, rotation};
+    m_stillZoom = m_zoomLevel;
     emit        takingStillChanged();
     const QSize size = m_photoResolution.isValid() ? m_photoResolution : m_viewfinderResolution;
-    QMetaObject::invokeMethod(
-        m_session, [session = m_session, size] { session->takeStill(size); }, Qt::QueuedConnection);
+    const auto  take = [session = m_session, size] { session->takeStill(size); };
+    // The flash lights first, and the exposure settles on it.
+    const bool flash = m_flashAvailable && m_flashMode != kFlashTorch &&
+        (m_flashMode == kFlashOn ||
+         (m_flashMode == kFlashAuto && m_session->exposure() > kDarkExposure));
+    if (!flash) {
+        QMetaObject::invokeMethod(m_session, take, Qt::QueuedConnection);
+        return;
+    }
+    setTorch(true);
+    QTimer::singleShot(kFlashLead, m_session, take);
 }
 
 void CameraController::onStillCaptured(const QImage &image) {
@@ -180,6 +345,7 @@ void CameraController::onStillCaptured(const QImage &image) {
 
 void CameraController::onStillFinished() {
     m_still = {};
+    followTorch();
     emit takingStillChanged();
 }
 
@@ -239,8 +405,7 @@ void CameraController::unlockFocus() {
 }
 
 bool CameraController::focusSupported() const {
-    const QString id = currentId();
-    return isDeviceTreeCamera(id) && QFile::exists("/sys/firmware/devicetree" + id + "/lens-focus");
+    return m_shown.autofocus;
 }
 
 CameraController::FocusState CameraController::focusState() const {
@@ -263,6 +428,8 @@ void CameraController::setVideoSink(QObject *sink) {
     if (m_videoSink == output)
         return;
     m_videoSink = output;
+    if (m_videoSink)
+        m_videoSink->setZoom(m_zoomLevel);
     emit videoSinkChanged();
 }
 
@@ -283,15 +450,15 @@ QVariantList CameraController::cameras() const {
     for (const CameraInfo &camera : m_cameras)
         list.append(QVariantMap{{"id", camera.id},
                                 {"description", camera.id},
-                                {"position", int(positionOf(camera.id))},
-                                {"rotation", rotationOf(camera.id)}});
+                                {"position", int(positionOf(camera))},
+                                {"rotation", camera.rotation}});
     return list;
 }
 
 // The first camera on the back, else the first.
 QString CameraController::defaultCameraId() const {
     for (const CameraInfo &camera : m_cameras) {
-        if (positionOf(camera.id) == BackFace)
+        if (positionOf(camera) == BackFace)
             return camera.id;
     }
     return m_cameras.isEmpty() ? QString() : m_cameras.first().id;
@@ -339,32 +506,57 @@ void CameraController::setViewfinderResolution(const QSize &size) {
     emit viewfinderResolutionChanged();
 }
 
-// libcamera's software ISP offers no ScalerCrop control: no zoom.
+// Digital: libcamera's software ISP has no ScalerCrop control. The viewfinder
+// shows the middle of the frame, and the photo keeps it.
 qreal CameraController::zoomLevel() const {
     return m_zoomLevel;
 }
 
 void CameraController::setZoomLevel(qreal level) {
-    Q_UNUSED(level)
+    level = std::clamp(level, 1.0, kMaxZoom);
+    if (qFuzzyCompare(m_zoomLevel, level))
+        return;
+    m_zoomLevel = level;
+    if (m_videoSink)
+        m_videoSink->setZoom(level);
+    emit zoomLevelChanged();
 }
 
 qreal CameraController::maxZoom() const {
-    return 1.0;
+    return kMaxZoom;
 }
 
-bool CameraController::flashEnabled() const {
-    return m_flashEnabled;
+int CameraController::flashMode() const {
+    return m_flashMode;
 }
 
-void CameraController::setFlashEnabled(bool enabled) {
-    if (m_flashEnabled == enabled)
+void CameraController::setFlashMode(int mode) {
+    if (m_flashMode == mode)
         return;
-    m_flashEnabled = enabled;
-    emit flashEnabledChanged();
+    m_flashMode = mode;
+    followTorch();
+    emit flashModeChanged();
 }
 
 bool CameraController::flashAvailable() const {
-    return false;
+    return m_flashAvailable;
+}
+
+void CameraController::setTorch(bool on) {
+    if (m_torchOn == on || !m_flashAvailable)
+        return;
+    m_torchOn         = on;
+    QDBusMessage call = QDBusMessage::createMethodCall(kShell, kFlashlightPath, kFlashlight,
+                                                       QStringLiteral("SetTorch"));
+    call << on;
+    QDBusConnection::sessionBus().asyncCall(call);
+}
+
+// The torch mode's light is on while the camera runs; a photo's flash lights
+// it only around the photo.
+void CameraController::followTorch() {
+    if (m_still.first.isEmpty())
+        setTorch(m_flashMode == kFlashTorch && m_active);
 }
 
 QVariantList CameraController::photoResolutions() const {
@@ -387,7 +579,8 @@ void CameraController::setPhotoResolution(const QSize &size) {
 // The photo as a JPEG stood upright: libjpeg-turbo turns the coded blocks
 // (lossless), far quicker than turning 12 million pixels before encoding. A
 // lossless turn needs whole 16-pixel blocks, so a few edge columns go.
-static QByteArray encodePhoto(const QImage &image, int rotation, bool square, QString *error) {
+static QByteArray encodePhoto(const QImage &image, int rotation, bool square, qreal zoom,
+                              QString *error) {
     int pixelFormat;
     switch (image.format()) {
         case QImage::Format_RGBA8888:
@@ -395,13 +588,14 @@ static QByteArray encodePhoto(const QImage &image, int rotation, bool square, QS
         case QImage::Format_ARGB32:
         case QImage::Format_RGB32: pixelFormat = TJPF_BGRX; break;
         default:
-            return encodePhoto(image.convertToFormat(QImage::Format_RGB32), rotation, square,
+            return encodePhoto(image.convertToFormat(QImage::Format_RGB32), rotation, square, zoom,
                                error);
     }
-    // Whole 16-pixel blocks, so the turn below is lossless; a square from the middle.
-    const int    side   = std::min(image.width(), image.height()) & ~15;
-    const int    width  = square ? side : image.width() & ~15;
-    const int    height = square ? side : image.height() & ~15;
+    // Whole 16-pixel blocks, so the turn below is lossless; a square from the
+    // middle; the zoom's middle of that.
+    const int    side   = int(std::min(image.width(), image.height()) / zoom) & ~15;
+    const int    width  = square ? side : int(image.width() / zoom) & ~15;
+    const int    height = square ? side : int(image.height() / zoom) & ~15;
     const uchar *top    = image.constBits() + (image.width() - width) / 2 * 4 +
         (image.height() - height) / 2 * image.bytesPerLine();
 
@@ -448,11 +642,13 @@ void CameraController::savePhoto(const QImage &image, const QString &fileName, i
     QPointer<CameraController> self(this);
     const qint64               exposedAfter = m_photoClock.elapsed();
     const bool                 square       = m_squarePhotos;
-    QThreadPool::globalInstance()->start([self, image, fileName, rotation, square, exposedAfter] {
+    const qreal                zoom         = m_stillZoom;
+    QThreadPool::globalInstance()->start([self, image, fileName, rotation, square, zoom,
+                                          exposedAfter] {
         QElapsedTimer clock;
         clock.start();
         QString          error;
-        const QByteArray jpeg = encodePhoto(image, rotation, square, &error);
+        const QByteArray jpeg = encodePhoto(image, rotation, square, zoom, &error);
         // Under another name until whole: the camera roll shows the folder.
         const QString part = fileName + ".part";
         QFile         file(part);

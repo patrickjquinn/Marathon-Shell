@@ -1,0 +1,35 @@
+From d7fe0622ad35873ba2a837c18e33a76a36168d85 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 22:42:07 +0000
+Subject: [PATCH 316/317] spi: spidev: Add the Goodix GF3956 fingerprint sensor
+
+The GF3956 is driven from userspace: libfprint reads its raw frames
+over spidev and matches them, as it does for other SPI fingerprint
+sensors. Let spidev bind it by its compatible.
+---
+ drivers/spi/spidev.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/spi/spidev.c b/drivers/spi/spidev.c
+index 15d2aaeb0..58f600a81 100644
+--- a/drivers/spi/spidev.c
++++ b/drivers/spi/spidev.c
+@@ -690,6 +690,7 @@ static const struct spi_device_id spidev_spi_ids[] = {
+ 	{ .name = /* dh */ "dhcom-board" },
+ 	{ .name = /* elgin */ "jg10309-01" },
+ 	{ .name = /* gocontroll */ "moduline-module-slot"},
++	{ .name = /* goodix */ "gf3956" },
+ 	{ .name = /* lineartechnology */ "ltc2488" },
+ 	{ .name = /* lwn */ "bk4" },
+ 	{ .name = /* lwn */ "bk4-spi" },
+@@ -724,6 +725,7 @@ static const struct of_device_id spidev_dt_ids[] = {
+ 	{ .compatible = "dh,dhcom-board", .data = &spidev_of_check },
+ 	{ .compatible = "elgin,jg10309-01", .data = &spidev_of_check },
+ 	{ .compatible = "gocontroll,moduline-module-slot", .data = &spidev_of_check},
++	{ .compatible = "goodix,gf3956", .data = &spidev_of_check },
+ 	{ .compatible = "lineartechnology,ltc2488", .data = &spidev_of_check },
+ 	{ .compatible = "lwn,bk4", .data = &spidev_of_check },
+ 	{ .compatible = "lwn,bk4-spi", .data = &spidev_of_check },
+-- 
+2.55.0
+

@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 11:47:30 +0000
+Subject: [PATCH 301/302] dt-bindings: media: i2c: dongwoon,dw9714: Add the I/O
+ pull-up supply
+
+A camera module can pull its I2C bus up to a supply of its own that is
+switched with the module, as the Jolla Phone JP2601's ultra-wide camera
+does: with only VDD on, the lens driver cannot be reached. Describe that
+supply, as asahi-kasei,ak7375 does.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../devicetree/bindings/media/i2c/dongwoon,dw9714.yaml         | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9714.yaml b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9714.yaml
+index 66229a3dc..8bdc09b74 100644
+--- a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9714.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9714.yaml
+@@ -27,6 +27,9 @@ properties:
+   vcc-supply:
+     description: VDD power supply
+ 
++  vio-supply:
++    description: I/O pull-up supply
++
+ required:
+   - compatible
+   - reg
+-- 
+2.55.0
+

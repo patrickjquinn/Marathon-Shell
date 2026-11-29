@@ -246,6 +246,42 @@ void WebProfile::allowCertificate(const QString &host, const QString &pem) {
     g_object_unref(certificate);
 }
 
+void WebProfile::addCookieIfMissing(const QUrl &url, const QString &cookie) {
+    const QByteArray uri    = url.toString(QUrl::FullyEncoded).toUtf8();
+    GUri            *origin = g_uri_parse(uri.constData(), G_URI_FLAGS_NONE, nullptr);
+    SoupCookie *parsed = origin ? soup_cookie_parse(cookie.toUtf8().constData(), origin) : nullptr;
+    if (origin)
+        g_uri_unref(origin);
+    if (!parsed) {
+        qWarning("WebProfile.addCookieIfMissing: not a cookie for %s", uri.constData());
+        return;
+    }
+    struct Call {
+        WebKitCookieManager *manager;
+        SoupCookie          *cookie;
+    };
+    WebKitCookieManager *manager = webkit_network_session_get_cookie_manager(session());
+    webkit_cookie_manager_get_cookies(
+        manager, uri.constData(), nullptr,
+        [](GObject *source, GAsyncResult *result, gpointer data) {
+            std::unique_ptr<Call> call(static_cast<Call *>(data));
+            GList *cookies = webkit_cookie_manager_get_cookies_finish(WEBKIT_COOKIE_MANAGER(source),
+                                                                      result, nullptr);
+            bool   present = false;
+            for (GList *c = cookies; c; c = c->next)
+                present = present ||
+                    g_strcmp0(soup_cookie_get_name(static_cast<SoupCookie *>(c->data)),
+                              soup_cookie_get_name(call->cookie)) == 0;
+            g_list_free_full(cookies, reinterpret_cast<GDestroyNotify>(soup_cookie_free));
+            if (!present)
+                webkit_cookie_manager_add_cookie(call->manager, call->cookie, nullptr, nullptr,
+                                                 nullptr);
+            soup_cookie_free(call->cookie);
+            g_object_unref(call->manager);
+        },
+        new Call{WEBKIT_COOKIE_MANAGER(g_object_ref(manager)), parsed});
+}
+
 WebKitUserContentFilterStore *WebProfile::filterStore() {
     if (!m_filterStore) {
         // The private profile's store is with the web cache: the compiled

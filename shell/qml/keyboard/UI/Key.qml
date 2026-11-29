@@ -30,6 +30,7 @@ Rectangle {
     // Where the finger is, in the key: the alternates are picked relative to it.
     property point pointer: Qt.point(width / 2, height / 2)
     property point holdPoint
+    property bool _sliding: false
 
     signal clicked
     signal pressAndHold
@@ -51,17 +52,17 @@ Rectangle {
 
     width: Math.round(60 * Constants.scaleFactor)
     height: Math.round(45 * Constants.scaleFactor)
-    // Letters without boxes, function keys on a faint
-    // rounded backdrop, the ambience highlight under a pressed key.
+    // Every key straight on the keyboard's plane, as BB10's; the ambience
+    // highlight under a pressed key. On e-paper function keys keep a grey
+    // the panel has, which sets them apart without a glyph colour.
     color: "transparent"
 
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(Silica.Theme.paddingSmall / 2)
         radius: Silica.Theme.paddingSmall
-        visible: key.pressed || key.isSpecial
-        // On e-paper a grey the panel has, not a dither between two.
-        color: key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : MColors.eink ? MColors.controlFill : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.08)
+        visible: key.pressed || (key.isSpecial && MColors.eink)
+        color: key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : MColors.controlFill
     }
 
     Item {
@@ -113,7 +114,7 @@ Rectangle {
         y: -height - Math.round(10 * Constants.scaleFactor)
         z: 1000
         radius: Silica.Theme.paddingMedium
-        color: Qt.rgba(0, 0, 0, 0.9)
+        color: MColors.keyboardPopup
 
         Text {
             text: key.displayText
@@ -152,7 +153,7 @@ Rectangle {
             width: alternatePopup.popupWidth
             height: key.height + 2 * alternatePopup.padding
             radius: Silica.Theme.paddingMedium
-            color: Qt.rgba(0, 0, 0, 0.9)
+            color: MColors.keyboardPopup
 
             Row {
                 anchors.centerIn: parent
@@ -191,6 +192,7 @@ Rectangle {
         key.pressed = true;
         key.longPressTriggered = false;
         key.selectedAlternate = -1;
+        key._sliding = false;
         if (SettingsManagerCpp.keyboardHapticStrength !== "off")
             HapticManager.light();
         longPressTimer.restart();
@@ -201,8 +203,9 @@ Rectangle {
         key.pointer = Qt.point(x, y);
         if (!key.showingAlternates)
             return;
-        if (key.selectedAlternate < 0 && Math.hypot(x - key.holdPoint.x, y - key.holdPoint.y) < Silica.Theme.startDragDistance)
+        if (!key._sliding && Math.hypot(x - key.holdPoint.x, y - key.holdPoint.y) < Silica.Theme.startDragDistance)
             return;
+        key._sliding = true;
         var i = Math.floor((x - alternatePopup.x - alternatePopup.padding) / key.width);
         key.selectedAlternate = Math.max(0, Math.min(key.alternateChars.length - 1, i));
     }
@@ -262,6 +265,8 @@ Rectangle {
                 if (SettingsManagerCpp.keyboardHapticStrength !== "off")
                     HapticManager.medium();
                 key.holdPoint = key.pointer;
+                // The hint on the key is what a hold types, unless the finger slides.
+                key.selectedAlternate = key.alternateChars.indexOf(key.alternateText);
                 key.showingAlternates = true;
             }
             key.pressAndHold();

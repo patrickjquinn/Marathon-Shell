@@ -322,6 +322,10 @@ void tst_ShellContract::ambienceChanged()
     ambience.insert(QStringLiteral("/desktop/jolla/theme/color_scheme"), QStringLiteral("darkonlight"));
     QMetaObject::invokeMethod(m_shell->object(), "setAmbience", Q_ARG(QVariantMap, ambience));
     QTRY_COMPARE(probe("Theme.highlightColor").value<QColor>(), QColor(Qt::red));
+    // The shell's first ambience is the app's own, not a change: the window
+    // does not fade for it.
+    QCOMPARE(probe("Shell.deferAmbience").toBool(), false);
+    QCOMPARE(root()->property("_windowOpacity").toReal(), 1.0);
     QTRY_COMPARE(probe("Theme.colorScheme").toInt(), 1); // Theme.DarkOnLight
     // rgba() applies to the new ambience colour.
     QCOMPARE(probe("Theme.rgba(Theme.highlightColor, 0.5)").value<QColor>().name(QColor::HexArgb),

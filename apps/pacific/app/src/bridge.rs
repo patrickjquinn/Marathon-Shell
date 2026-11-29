@@ -368,6 +368,12 @@ pub mod qobject {
         #[qinvokable]
         fn login_watcher(self: &Pacific) -> QString;
 
+        /// The consent cookies to set before their sites ask, for the sites
+        /// whose shields are up: `[{site, url, cookie}]` (pacific-core
+        /// `autoconsent::PRESET_COOKIES`).
+        #[qinvokable]
+        fn consent_cookies(self: &Pacific) -> QString;
+
         // ---- Home screen --------------------------------------------------
 
         /// Adds a launcher icon that opens `url` in Pacific. Answers with
@@ -1921,6 +1927,12 @@ impl qobject::Pacific {
 
     fn login_watcher(&self) -> QString {
         qs(passwords::WATCH_SUBMIT_JS)
+    }
+
+    fn consent_cookies(&self) -> QString {
+        let down: Vec<String> =
+            serde_json::from_str(&self.shields_down_sites.to_string()).unwrap_or_default();
+        qs(&to_json(&autoconsent::preset_cookies(&down)))
     }
 
     fn can_add_to_home_screen(&self) -> bool {

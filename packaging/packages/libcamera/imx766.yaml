@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: CC0-1.0
+%YAML 1.1
+---
+# The Jolla Phone JP2601's main rear camera. The AWB colour gains per
+# light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
+# the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
+# D65) are the stock tuning's, which it shares across the three cameras.
+# Grey world picks the gains; the curve serves manual colour temperatures.
+version: 1
+algorithms:
+  - BlackLevel:
+  - Awb:
+      colourGains:
+        - ct: 2300
+          gains: [ 0.8562, 3.7007 ]
+        - ct: 2856
+          gains: [ 1.0684, 3.0918 ]
+        - ct: 4000
+          gains: [ 1.3945, 2.4570 ]
+        - ct: 5000
+          gains: [ 1.6387, 1.9531 ]
+        - ct: 6500
+          gains: [ 1.8789, 1.7227 ]
+  - Ccm:
+      ccms:
+        - ct: 2856
+          ccm: [  1.1523, -0.1719,  0.0195,
+                 -0.3320,  1.2754,  0.0566,
+                  0.0000, -0.8555,  1.8555 ]
+        - ct: 4000
+          ccm: [  1.6309, -0.5586, -0.0723,
+                 -0.2090,  1.3730, -0.1641,
+                  0.0879, -0.6582,  1.5703 ]
+        - ct: 6500
+          ccm: [  1.6953, -0.7090,  0.0137,
+                 -0.0488,  1.2188, -0.1699,
+                  0.1895, -1.0039,  1.8145 ]
+  # A little more saturation than the matrices alone give.
+  - Adjust:
+      saturation: 1.2
+  - Agc:
+  # The DW9800W lens: 0 to 12 dioptres. The module's OTP calibration puts
+  # infinity at code 278 and 10 cm at 818 (MediaTek's 5 m and 10 cm
+  # calibration distances); the map starts 50 codes before infinity for
+  # the spread between modules and postures.
+  - Af:
+      coarse-step: 40
+      fine-step: 8
+      skip-frames: 2
+      map: [ 0.0, 217, 12.0, 928 ]
+...

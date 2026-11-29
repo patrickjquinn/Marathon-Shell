@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:05:51 +0000
+Subject: [PATCH 38/39] libcamera: v4l2_videodevice: Ask for cacheable MMAP
+ buffers
+
+Drivers allocate MMAP buffers from coherent memory by default, which
+the CPU maps uncached on Arm SoCs without I/O coherence. The software
+ISP reads every frame it processes, so its statistics run several
+times slower there.
+
+Set V4L2_MEMORY_FLAG_NON_COHERENT when requesting MMAP buffers. vb2
+then allocates cacheable memory and syncs the caches on QBUF and
+DQBUF, so the frame is coherent when libcamera dequeues it. Drivers
+that do not allow cache hints clear the flag and keep coherent memory.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/v4l2_videodevice.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/libcamera/v4l2_videodevice.cpp b/src/libcamera/v4l2_videodevice.cpp
+index 41dc5d0f..beef3eb8 100644
+--- a/src/libcamera/v4l2_videodevice.cpp
++++ b/src/libcamera/v4l2_videodevice.cpp
+@@ -1317,6 +1317,15 @@ int V4L2VideoDevice::requestBuffers(unsigned int count,
+ 	rb.type = bufferType_;
+ 	rb.memory = memoryType;
+ 
++	/*
++	 * Ask for cacheable memory: CPU reads of the default coherent memory
++	 * are uncached on many Arm SoCs, and the software ISP reads every
++	 * frame. The driver syncs the caches on QBUF and DQBUF, and ignores
++	 * the flag when it does not support it.
++	 */
++	if (memoryType == V4L2_MEMORY_MMAP)
++		rb.flags = V4L2_MEMORY_FLAG_NON_COHERENT;
++
+ 	ret = ioctl(VIDIOC_REQBUFS, &rb);
+ 	if (ret < 0) {
+ 		LOG(V4L2, Error)
+-- 
+2.55.0
+

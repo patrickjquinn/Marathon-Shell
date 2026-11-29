@@ -10,7 +10,7 @@
 pkgname=device-jolla-jp2601
 pkgdesc="Jolla Phone (2026)"
 pkgver=1
-pkgrel=4
+pkgrel=5
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="MIT"
 arch="aarch64"
@@ -28,6 +28,7 @@ source="
 	kernel-cmdline.conf
 	jp2601-mark-boot-successful
 	jp2601-mark-boot-successful.service
+	spidev.conf
 "
 
 build() {
@@ -40,6 +41,7 @@ package() {
 	# booted slot is marked successful in misc.
 	install -Dm755 "$srcdir/jp2601-mark-boot-successful" "$pkgdir/usr/libexec/marathon/jp2601-mark-boot-successful"
 	install -Dm644 "$srcdir/jp2601-mark-boot-successful.service" "$pkgdir/usr/lib/systemd/system/jp2601-mark-boot-successful.service"
+	install -Dm644 "$srcdir/spidev.conf" "$pkgdir/usr/lib/modprobe.d/spidev.conf"
 	install -d "$pkgdir/usr/lib/systemd/system/graphical.target.wants"
 	ln -s ../jp2601-mark-boot-successful.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/jp2601-mark-boot-successful.service"
 }
@@ -49,4 +51,5 @@ sha512sums="
 da99542d8783ac0b53ae2dbe94e9a867f34c90f6a6b98331a4969b8a57bb51c31ff6ea1344667337ca25c3e986bc4ce313e3d7d91a2b9541d8eb6547f3ab98bc  kernel-cmdline.conf
 086613bf243f4fd95785314a0f5b834b38c02c3edea88a1de531e12441b0c5be73eb9da55de68a78d64dccfaf520df26a1fcbf6af430f219e596e1c2723ad5df  jp2601-mark-boot-successful
 3459fcfe05b6c0237994817649512014e13ff038d753a14e1d0beff90d0a08ee458f41382b01eafe8770c81e79b9a32b5094d943f84fcb62d9d58adc0151ddf3  jp2601-mark-boot-successful.service
+5bb505cbd295da9f4e40e3fe07632aa83affd408377e212152976d275c7cbf43471300340504e230ce56078e75f9f57a9031d05b446759e62ea9a5d0cd19ea43  spidev.conf
 "
