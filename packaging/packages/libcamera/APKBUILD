@@ -6,8 +6,9 @@
 # (software ISP for its 14-bit unpacked RAW, the simple pipeline on
 # mtk-seninf, autofocus), the Jolla JP2601 sensor helpers (0035, 0036,
 # 0039), statistics that keep up with its 12 Mpixel frames (0037, 0038)
-# and exposure kept across its viewfinder and photo modes (0040);
-# each is written for upstream. 0013-0020 are
+# exposure kept across its viewfinder and photo modes (0040) and sensor
+# modes picked by the stream's aspect ratio (0041); each is written for
+# upstream. 0013-0020 are
 # Milan Zamazal's software ISP autofocus series v2, still in review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
 # otherwise takes the same version and wins. _git sorts above 0.8.0 and
@@ -87,6 +88,7 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0038-libcamera-v4l2_videodevice-Ask-for-cacheable-MMAP-bu.patch
 	0039-libipa-camera_sensor_helper-Fix-the-IMX766-gain-mode.patch
 	0040-ipa-softisp-Keep-the-AGC-and-AWB-state-across-the-se.patch
+	0041-pipeline-simple-Prefer-the-sensor-mode-with-the-stre.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -224,6 +226,7 @@ b347db2ac7d997259e5e395ba28d6406cd7fa0b74aff5fab91bb533e2187f5ad44a24411c68b9ee4
 1eaa7261380d7b1155893cb7acd8798791e381a38710ba4cfcb3453b562ad3f195895210ae37401aa8e3d00e7b245bdbb5e2aa6abb31df3c88a6b4585deafec8  0038-libcamera-v4l2_videodevice-Ask-for-cacheable-MMAP-bu.patch
 318e7d6518e92c04a6e2127d5521bc0778ae0b02afd03332c9d8619269f7dfa9c3e0496408f107fc183b99e0c460943e3b54c08ee7723227623f451be0293ec3  0039-libipa-camera_sensor_helper-Fix-the-IMX766-gain-mode.patch
 34a085db70229d2686ed3e1747972e642d440b3fead888c88707477ede252c18fd624b2aaf5f5e1f6cb362748b4aa8d776ad4d06a0b419be1b01eec4356b65d9  0040-ipa-softisp-Keep-the-AGC-and-AWB-state-across-the-se.patch
+4b906d391d64c56489d7d078edf49f8df94f50c863c6c1cb2dd5d63bb88253bec1b766b3068145d8e0fc9c78e66c226c105912748e7c8938dbdbd8d6511e3c9f  0041-pipeline-simple-Prefer-the-sensor-mode-with-the-stre.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 4d193bfb98c5f1662e798a632146e7e4a8c5f8aa9d8376c614615f8295b892c1d251442f17023557ec96093caf3e4a8b7546f7498d0d90a9e3ee77efee12719b  imx766.yaml
