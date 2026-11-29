@@ -339,6 +339,10 @@ Item {
                 registerScriptMessageHandler("shipLogin", "pacific");
                 addUserScript(Pacific.loginWatcher(), "pacific", WebView.DocumentEnd, true);
             }
+            // Back and forward load the page again: one restored in its
+            // suspended web process never drew (that process's connection
+            // to the view was gone), and the page left stayed up.
+            setSetting("enable-page-cache", false);
             setFeatureEnabled("HiddenPageDOMTimerThrottling", true);
             setFeatureEnabled("HiddenPageCSSAnimationSuspension", true);
         }
