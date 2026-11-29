@@ -18,7 +18,13 @@
 //! app the name is let go ([`release`]), so a call activates instead of
 //! waiting on a process that cannot answer. Only http(s), file and about
 //! URLs are accepted (at most 10 per call).
+//!
+//! The same connection is Pacific's MPRIS player, `org.mpris.MediaPlayer2.pacific`
+//! (a fixed name: WebKit's own player names carry a process id, which the
+//! app's bus proxy cannot grant). It shows the tab that last played sound,
+//! and its play and pause come back to that tab ([`media`]).
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use cxx_qt::CxxQtThread;
@@ -28,6 +34,8 @@ use crate::bridge::qobject::Pacific;
 
 pub const BUS_NAME: &str = "org.shipwright.pacific.ui";
 pub const OBJECT_PATH: &str = "/ui";
+pub const MPRIS_NAME: &str = "org.mpris.MediaPlayer2.pacific";
+const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
 
 /// The URLs from an openUrl call that Pacific will open.
 pub fn accepted(urls: &[String]) -> Vec<String> {
@@ -70,13 +78,190 @@ impl Ui {
     }
 }
 
+struct MprisRoot {
+    thread: CxxQtThread<Pacific>,
+}
+
+#[allow(
+    clippy::unused_self,
+    reason = "MPRIS properties are the object's, constant ones too"
+)]
+#[zbus::interface(name = "org.mpris.MediaPlayer2")]
+impl MprisRoot {
+    fn raise(&self) {
+        let _ = self.thread.queue(Pacific::raise_requested);
+    }
+    fn quit(&self) {}
+    #[zbus(property)]
+    fn can_quit(&self) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn can_raise(&self) -> bool {
+        true
+    }
+    #[zbus(property)]
+    fn has_track_list(&self) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn identity(&self) -> &'static str {
+        "Pacific"
+    }
+    #[zbus(property)]
+    fn desktop_entry(&self) -> &'static str {
+        "shipwright-pacific"
+    }
+    #[zbus(property)]
+    fn supported_uri_schemes(&self) -> Vec<String> {
+        Vec::new()
+    }
+    #[zbus(property)]
+    fn supported_mime_types(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+struct MprisPlayer {
+    thread: CxxQtThread<Pacific>,
+    status: String,
+    title: String,
+    site: String,
+}
+
+impl MprisPlayer {
+    fn control(&self, action: &'static str) {
+        let _ = self
+            .thread
+            .queue(move |q| q.media_control_requested(QString::from(action)));
+    }
+}
+
+#[allow(
+    clippy::unused_self,
+    reason = "MPRIS properties are the object's, constant ones too"
+)]
+#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
+impl MprisPlayer {
+    fn play(&self) {
+        self.control("play");
+    }
+    fn pause(&self) {
+        self.control("pause");
+    }
+    fn play_pause(&self) {
+        self.control(if self.status == "Playing" {
+            "pause"
+        } else {
+            "play"
+        });
+    }
+    fn stop(&self) {
+        self.control("pause");
+    }
+    fn next(&self) {}
+    fn previous(&self) {}
+    #[zbus(property)]
+    fn playback_status(&self) -> &str {
+        &self.status
+    }
+    #[zbus(property)]
+    fn metadata(&self) -> HashMap<String, zbus::zvariant::Value<'static>> {
+        HashMap::from([
+            (
+                "mpris:trackid".to_owned(),
+                zbus::zvariant::ObjectPath::from_static_str_unchecked(
+                    "/org/shipwright/pacific/page",
+                )
+                .into(),
+            ),
+            ("xesam:title".to_owned(), self.title.clone().into()),
+            ("xesam:artist".to_owned(), vec![self.site.clone()].into()),
+        ])
+    }
+    #[zbus(property)]
+    fn rate(&self) -> f64 {
+        1.0
+    }
+    #[zbus(property)]
+    fn minimum_rate(&self) -> f64 {
+        1.0
+    }
+    #[zbus(property)]
+    fn maximum_rate(&self) -> f64 {
+        1.0
+    }
+    #[zbus(property)]
+    fn volume(&self) -> f64 {
+        1.0
+    }
+    #[zbus(property)]
+    fn position(&self) -> i64 {
+        0
+    }
+    #[zbus(property)]
+    fn can_go_next(&self) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn can_go_previous(&self) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn can_play(&self) -> bool {
+        self.status != "Stopped"
+    }
+    #[zbus(property)]
+    fn can_pause(&self) -> bool {
+        self.status != "Stopped"
+    }
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        false
+    }
+    #[zbus(property)]
+    fn can_control(&self) -> bool {
+        true
+    }
+}
+
+/// What the MPRIS player shows: `status` is "Playing", "Paused" or
+/// "Stopped", `title` the page's and `site` its host.
+pub fn media(status: &str, title: &str, site: &str) {
+    let Some(c) = CONNECTION.get() else {
+        return;
+    };
+    let Ok(player) = c.object_server().interface::<_, MprisPlayer>(MPRIS_PATH) else {
+        return;
+    };
+    let mut p = player.get_mut();
+    if p.status == status && p.title == title && p.site == site {
+        return;
+    }
+    status.clone_into(&mut p.status);
+    title.clone_into(&mut p.title);
+    site.clone_into(&mut p.site);
+    let emitter = player.signal_emitter();
+    let sent = zbus::block_on(async {
+        p.playback_status_changed(emitter).await?;
+        p.can_play_changed(emitter).await?;
+        p.can_pause_changed(emitter).await?;
+        p.metadata_changed(emitter).await
+    });
+    if let Err(e) = sent {
+        log::warn!("{MPRIS_NAME}: {e}");
+    }
+}
+
 static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
 
 /// Lets go of the bus name (the interface stays served on the connection).
 pub fn release() {
     if let Some(c) = CONNECTION.get() {
-        if let Err(e) = c.release_name(BUS_NAME) {
-            log::warn!("cannot release {BUS_NAME}: {e}");
+        for name in [BUS_NAME, MPRIS_NAME] {
+            if let Err(e) = c.release_name(name) {
+                log::warn!("cannot release {name}: {e}");
+            }
         }
     }
 }
@@ -84,8 +269,10 @@ pub fn release() {
 /// Takes the bus name back after [`release`].
 pub fn reclaim() {
     if let Some(c) = CONNECTION.get() {
-        if let Err(e) = c.request_name(BUS_NAME) {
-            log::warn!("cannot take {BUS_NAME} back: {e}");
+        for name in [BUS_NAME, MPRIS_NAME] {
+            if let Err(e) = c.request_name(name) {
+                log::warn!("cannot take {name} back: {e}");
+            }
         }
     }
 }
@@ -98,7 +285,34 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
         .spawn(move || {
             let conn = zbus::blocking::connection::Builder::session()
                 .and_then(|b| b.name(BUS_NAME))
-                .and_then(|b| b.serve_at(OBJECT_PATH, Ui { thread }))
+                .and_then(|b| b.name(MPRIS_NAME))
+                .and_then(|b| {
+                    b.serve_at(
+                        OBJECT_PATH,
+                        Ui {
+                            thread: thread.clone(),
+                        },
+                    )
+                })
+                .and_then(|b| {
+                    b.serve_at(
+                        MPRIS_PATH,
+                        MprisRoot {
+                            thread: thread.clone(),
+                        },
+                    )
+                })
+                .and_then(|b| {
+                    b.serve_at(
+                        MPRIS_PATH,
+                        MprisPlayer {
+                            thread,
+                            status: "Stopped".to_owned(),
+                            title: String::new(),
+                            site: String::new(),
+                        },
+                    )
+                })
                 .and_then(zbus::blocking::connection::Builder::build);
             match conn {
                 Ok(c) => {

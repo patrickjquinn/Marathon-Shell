@@ -363,6 +363,9 @@ Item {
             }));
             if (!Logic.isReaderUrl(url))
                 Pacific.setPageTitle(String(url), title, tab.isPrivate);
+            // The media controls show the playing page's title.
+            if (tab.browser && tab.browser._mediaTab === tab)
+                tab.browser.audioChanged(null);
         }
         // The model's progress is for Pilot and the session, which need no
         // more than quarters: every tick (dozens a load) went through JSON,
@@ -384,7 +387,7 @@ Item {
                 audible: audioPlaying
             }));
             if (tab.browser)
-                tab.browser.audioChanged();
+                tab.browser.audioChanged(tab);
         }
 
         onLoadingChanged: function (request) {

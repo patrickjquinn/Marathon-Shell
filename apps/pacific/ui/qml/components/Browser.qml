@@ -392,6 +392,14 @@ Item {
         function onRaiseRequested() {
             browser.bringToFront();
         }
+        function onMediaControlRequested(action) {
+            var t = browser._mediaTab;
+            if (!t)
+                return;
+            // Play resumes what pause stopped, else the first media the page
+            // had started and paused itself.
+            t.webView.runJavaScriptInWorld(action === "play" ? "(function () { var ms = Array.from(document.querySelectorAll('audio, video')); var ours = ms.filter(function (m) { return m.dataset.pacificPaused }); (ours.length ? ours : ms.filter(function (m) { return m.paused && m.currentTime > 0 }).slice(0, 1)).forEach(function (m) { delete m.dataset.pacificPaused; m.play() }) })()" : "document.querySelectorAll('audio, video').forEach(function (m) { if (!m.paused) { m.dataset.pacificPaused = '1'; m.pause() } })", "pacific");
+        }
         function onNotice(text) {
             Notices.show(text);
         }
@@ -509,13 +517,25 @@ Item {
             return d.download.state === Download.InProgress;
         }));
     }
-    function audioChanged(): void {
-        var playing = false;
+    // The tab the shell's media controls show (MPRIS): the one whose sound
+    // started last, or another still playing once it stops.
+    property var _mediaTab: null
+    function audioChanged(changed: var): void {
+        var playing = null;
         for (var id in _views) {
             if (_views[id] && _views[id].webView.audioPlaying)
-                playing = true;
+                playing = _views[id];
         }
-        _hold("audio-playback", qsTr("Playing a page's sound"), playing);
+        _hold("audio-playback", qsTr("Playing a page's sound"), playing !== null);
+        if (changed && changed.webView.audioPlaying)
+            _mediaTab = changed;
+        else if (playing && !(_mediaTab && _mediaTab.webView.audioPlaying))
+            _mediaTab = playing;
+        var t = _mediaTab;
+        if (t)
+            Pacific.setMedia(t.webView.audioPlaying ? "Playing" : "Paused", t.webView.title, Logic.host(String(t.webView.url)));
+        else
+            Pacific.setMedia("Stopped", "", "");
     }
 
     function _track(download: var, isPrivate: var): var {
