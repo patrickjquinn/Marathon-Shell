@@ -2,14 +2,77 @@ import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 
-// The status area: battery left, clock (or lock glyph) centre,
+// The status area: battery left, clock (or lock glyph) centre, modes and
 // radios right. No background; small regular-weight text.
-// Around a centre camera cutout: clock left, radios then battery right, on
-// black, which hides the notch.
+// Around a centre camera cutout, on black, which hides the notch: the clock
+// and the modes left of it, the radios and the battery right; each side
+// drops what does not fit beside the notch.
 Item {
     id: statusBar
 
     readonly property bool aroundCutout: Constants.displayCutout.width > 0 && Constants.displayCutout.x < width / 2 && Constants.displayCutout.x + Constants.displayCutout.width > width / 2
+    readonly property real cutoutGap: Silica.Theme.paddingMedium
+    readonly property int iconSize: Silica.Theme.iconSizeExtraSmall
+
+    // The modes in force, in the order shown.
+    readonly property var modes: {
+        const shown = [];
+        if (AudioManagerCpp.output !== "")
+            shown.push({
+                "glyph": "headphones",
+                "label": AudioManagerCpp.output === "bluetooth" ? qsTr("Bluetooth headphones connected") : qsTr("Headphones connected")
+            });
+        if (SystemStatusStore.isAirplaneMode)
+            shown.push({
+                "glyph": "plane",
+                "label": qsTr("Airplane mode")
+            });
+        if (SystemStatusStore.isDndMode)
+            shown.push({
+                "glyph": "bell-slash",
+                "label": qsTr("Do not disturb")
+            });
+        // The privacy switch is cutting the microphones, cameras or location.
+        if (Privacy.blocked.length > 0)
+            shown.push({
+                "glyph": "shield-check",
+                "label": qsTr("Privacy switch on")
+            });
+        if (SystemStatusStore.isBluetoothOn)
+            shown.push({
+                "glyph": SystemStatusStore.isBluetoothConnected ? "bluetooth-connected" : "bluetooth",
+                "label": SystemStatusStore.isBluetoothConnected ? qsTr("Bluetooth connected") : qsTr("Bluetooth on")
+            });
+        return shown;
+    }
+    // Left of the notch, as many as fit between the clock and the notch.
+    readonly property var shownModes: {
+        if (!aroundCutout)
+            return modes;
+        const room = Constants.displayCutout.x - cutoutGap - modeIconGroup.x;
+        return modes.slice(0, Math.max(0, Math.floor((room + modeIconGroup.spacing) / (iconSize + modeIconGroup.spacing))));
+    }
+    // Right of the notch the radios give way, the wired link first, then the
+    // data type: signal and Wi-Fi stay.
+    readonly property real radioRoom: aroundCutout ? leftIconGroup.x - rightIconGroup.anchors.rightMargin - Constants.displayCutout.x - Constants.displayCutout.width - cutoutGap : Infinity
+    readonly property bool radioSignal: Modem.modemAvailable
+    readonly property bool radioWifi: Network.wifiAvailable && SystemStatusStore.isWifiOn
+    readonly property bool radioData: radioSignal && SystemStatusStore.dataType !== "" && SystemStatusStore.dataType !== "Unknown"
+    readonly property bool radioCable: SystemStatusStore.ethernetConnected
+    function radiosWidth(data, cable) {
+        const widths = [];
+        if (radioSignal)
+            widths.push(iconSize);
+        if (data)
+            widths.push(dataTypeMetrics.advanceWidth);
+        if (cable)
+            widths.push(iconSize);
+        if (radioWifi)
+            widths.push(iconSize);
+        return widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * rightIconGroup.spacing;
+    }
+    readonly property bool showCable: radioCable && radiosWidth(radioData, true) <= radioRoom
+    readonly property bool showDataType: radioData && radiosWidth(true, showCable) <= radioRoom
 
     height: Constants.statusBarHeight
 
@@ -35,20 +98,22 @@ Item {
             target: rightIconGroup
             anchors.right: leftIconGroup.left
         }
+        AnchorChanges {
+            target: modeIconGroup
+            anchors.right: undefined
+        }
         PropertyChanges {
             centerContent.anchors.leftMargin: Silica.Theme.horizontalPageMargin
             activityChipLoader.anchors.leftMargin: Silica.Theme.horizontalPageMargin
             leftIconGroup.anchors.rightMargin: Silica.Theme.horizontalPageMargin
             rightIconGroup.anchors.rightMargin: Silica.Theme.paddingMedium
+            // After the clock, its privacy dot or the activity chip in its place.
+            modeIconGroup.x: Math.max(centerContent.visible ? centerContent.x + centerContent.width : 0, privacyDot.visible ? privacyDot.x + privacyDot.width : 0, activityChipLoader.active ? activityChipLoader.x + activityChipLoader.width : 0) + Silica.Theme.paddingMedium
         }
     }
 
     // Ongoing-activity chip; replaces the clock while non-null.
     property Component activityChip: null
-
-    function batteryIcon(level, charging) {
-        return charging ? "battery-charging" : level < 0 ? "battery-empty" : level <= 10 ? "battery-warning" : level <= 25 ? "battery-low" : level <= 50 ? "battery-medium" : "battery-full";
-    }
 
     // Strength is carried by the glyph, never by opacity: dimmed icons fall
     // below 3:1 on the bar and the steps can't be told apart.
@@ -102,6 +167,13 @@ Item {
     }
 
     Tone {
+        id: modeTone
+
+        x: modeIconGroup.x
+        width: modeIconGroup.width
+    }
+
+    Tone {
         id: rightTone
 
         x: rightIconGroup.x
@@ -118,11 +190,25 @@ Item {
         spacing: Silica.Theme.paddingSmall
         z: 1
 
-        GlyphIcon {
-            name: statusBar.batteryIcon(SystemStatusStore.batteryLevel, SystemStatusStore.isPluggedIn)
-            Accessible.name: SystemStatusStore.batteryLevel < 0 ? qsTr("Battery level unavailable") : qsTr("Battery %1%").arg(SystemStatusStore.batteryLevel)
+        BatteryGlyph {
+            objectName: "batteryGlyph"
+            level: SystemStatusStore.batteryLevel
+            charging: SystemStatusStore.isPluggedIn
+            mode: Power.isPowerSaveMode ? "power-saver" : Power.powerProfile
+            Accessible.ignored: false
+            Accessible.name: {
+                const level = SystemStatusStore.batteryLevel < 0 ? qsTr("Battery level unavailable") : qsTr("Battery %1%").arg(SystemStatusStore.batteryLevel);
+                const states = [level];
+                if (SystemStatusStore.isPluggedIn)
+                    states.push(qsTr("charging"));
+                if (mode === "power-saver")
+                    states.push(qsTr("battery saver on"));
+                else if (mode === "performance")
+                    states.push(qsTr("performance mode on"));
+                return states.join(", ");
+            }
             color: leftTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
+            size: statusBar.iconSize
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -136,15 +222,6 @@ Item {
                     "tnum": 1
                 })
             renderType: Text.QtRendering
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        GlyphIcon {
-            name: Power.isPowerSaveMode ? "leaf" : "lightning"
-            Accessible.name: Power.isPowerSaveMode ? qsTr("Battery saver on") : qsTr("Performance mode on")
-            visible: Power.isPowerSaveMode || Power.powerProfile === "performance"
-            color: leftTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -308,6 +385,40 @@ Item {
     }
 
     Row {
+        id: modeIconGroup
+
+        objectName: "statusModes"
+        anchors.right: rightIconGroup.left
+        anchors.rightMargin: rightIconGroup.width > 0 ? spacing : 0
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Silica.Theme.paddingSmall
+        z: 1
+
+        Repeater {
+            model: statusBar.shownModes
+
+            GlyphIcon {
+                required property var modelData
+
+                name: modelData.glyph
+                Accessible.ignored: false
+                Accessible.name: modelData.label
+                color: modeTone.glyph
+                size: statusBar.iconSize
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
+
+    TextMetrics {
+        id: dataTypeMetrics
+
+        font.family: Silica.Theme.fontFamily
+        font.pixelSize: Silica.Theme.fontSizeTiny
+        text: SystemStatusStore.dataType
+    }
+
+    Row {
         id: rightIconGroup
 
         objectName: "statusRadios"
@@ -318,78 +429,35 @@ Item {
         z: 1
 
         GlyphIcon {
-            name: "headphones"
-            color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
-            anchors.verticalCenter: parent.verticalCenter
-            visible: AudioManagerCpp.output !== ""
-            Accessible.name: AudioManagerCpp.output === "bluetooth" ? qsTr("Bluetooth headphones connected") : qsTr("Headphones connected")
-        }
-
-        GlyphIcon {
-            name: "plane"
-            color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
-            anchors.verticalCenter: parent.verticalCenter
-            visible: SystemStatusStore.isAirplaneMode
-        }
-
-        GlyphIcon {
-            name: "bell-slash"
-            color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
-            anchors.verticalCenter: parent.verticalCenter
-            visible: SystemStatusStore.isDndMode
-        }
-
-        // The privacy switch is cutting the microphones, cameras or location.
-        GlyphIcon {
-            name: "shield-check"
-            color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
-            anchors.verticalCenter: parent.verticalCenter
-            visible: Privacy.blocked.length > 0
-        }
-
-        GlyphIcon {
-            name: SystemStatusStore.isBluetoothConnected ? "bluetooth-connected" : "bluetooth"
-            color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
-            anchors.verticalCenter: parent.verticalCenter
-            visible: SystemStatusStore.isBluetoothOn
-        }
-
-        GlyphIcon {
             name: statusBar.signalIcon(SystemStatusStore.cellularStrength)
             color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
+            size: statusBar.iconSize
             anchors.verticalCenter: parent.verticalCenter
-            visible: Modem.modemAvailable
+            visible: statusBar.radioSignal
         }
 
         Text {
             text: SystemStatusStore.dataType
             color: rightTone.glyph
-            font.family: Silica.Theme.fontFamily
-            font.pixelSize: Silica.Theme.fontSizeTiny
+            font: dataTypeMetrics.font
             anchors.verticalCenter: parent.verticalCenter
-            visible: Modem.modemAvailable && SystemStatusStore.dataType !== "" && SystemStatusStore.dataType !== "Unknown"
+            visible: statusBar.showDataType
         }
 
         GlyphIcon {
             name: "cable"
             color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
+            size: statusBar.iconSize
             anchors.verticalCenter: parent.verticalCenter
-            visible: SystemStatusStore.ethernetConnected
+            visible: statusBar.showCable
         }
 
         GlyphIcon {
             name: statusBar.wifiIcon(SystemStatusStore.isWifiOn, SystemStatusStore.wifiStrength, Network.wifiConnected, Network.connectivity)
             color: rightTone.glyph
-            size: Silica.Theme.iconSizeExtraSmall
+            size: statusBar.iconSize
             anchors.verticalCenter: parent.verticalCenter
-            visible: Network.wifiAvailable && SystemStatusStore.isWifiOn
+            visible: statusBar.radioWifi
         }
     }
 }

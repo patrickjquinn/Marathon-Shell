@@ -6,4 +6,5 @@ QtObject {
     property bool microphone: false
     property var cameraUsers: []
     property var microphoneUsers: []
+    property var blocked: []
 }
