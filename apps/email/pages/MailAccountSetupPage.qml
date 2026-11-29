@@ -19,7 +19,12 @@ Dialog {
 
     readonly property string email: emailField.text.trim()
     readonly property bool emailValid: Logic.emailValid(email)
-    readonly property bool canSubmit: !busy && emailValid && passwordField.text.length > 0
+    readonly property bool gmail: provider === "gmail"
+    readonly property bool outlook: Logic.outlookPersonal(email)
+    readonly property string password: gmail ? Logic.appPassword(passwordField.text) : passwordField.text
+    readonly property bool passwordValid: gmail ? password.length === 16 : password.length > 0
+    readonly property string outlookNote: page.mail.oauthProviders.indexOf("outlook") >= 0 ? qsTr("Outlook, Hotmail and Live accounts sign in with Microsoft. Go back and choose Microsoft.") : qsTr("Outlook, Hotmail and Live accounts don't take passwords here. Outlook sign-in is coming in an update.")
+    readonly property bool canSubmit: !busy && emailValid && !outlook && passwordValid
     readonly property bool hasServers: imapHostField.text.trim() !== "" && smtpHostField.text.trim() !== ""
 
     function applyPreset(id) {
@@ -51,7 +56,7 @@ Dialog {
         }
         const name = nameField.text.trim();
         const user = usernameField.text.trim();
-        busy = mail.addImapAccount(name || email, email, imapHostField.text.trim(), parseInt(imapPortField.text) || 0, imapEnc, smtpHostField.text.trim(), parseInt(smtpPortField.text) || 0, smtpEnc, user || email, passwordField.text);
+        busy = mail.addImapAccount(name || email, email, imapHostField.text.trim(), parseInt(imapPortField.text) || 0, imapEnc, smtpHostField.text.trim(), parseInt(smtpPortField.text) || 0, smtpEnc, user || email, password);
         if (!busy)
             lastError = qsTr("Couldn't start signing in. Close Mail and open it again, then try again.");
     }
@@ -63,12 +68,16 @@ Dialog {
             return;
         if (canSubmit)
             askForServers();
-        else
-            Notices.show(emailValid ? qsTr("Enter your password") : qsTr("Enter your email address"));
+        else if (!emailValid)
+            Notices.show(qsTr("Enter your email address"));
+        else if (!outlook)
+            Notices.show(gmail ? qsTr("Enter your 16-letter app password") : qsTr("Enter your password"));
     }
     onAccepted: submit()
     Component.onDestruction: if (busy)
         mail.cancelAccountSetup()
+    Component.onCompleted: if (provider !== "")
+        applyPreset(provider)
 
     Connections {
         target: page.mail
@@ -82,7 +91,7 @@ Dialog {
         function onAccountSetupFailed(reason) {
             page.busy = false;
             if (reason !== "cancelled")
-                page.lastError = Logic.setupFailureText(reason);
+                page.lastError = Logic.setupFailureText(reason, page.provider);
         }
     }
 
@@ -148,10 +157,48 @@ Dialog {
                 title: page.provider === "" || page.provider === "other" ? qsTr("Other (IMAP)") : providerBox.value
             }
             Label {
+                objectName: "intro"
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
+                bottomPadding: page.gmail ? Theme.paddingMedium : Theme.paddingLarge
+                text: page.gmail ? qsTr("Gmail needs an app password. To create one, turn on 2-Step Verification for your Google account.") : qsTr("If your provider uses two-step sign-in, create an app password on their website and use it here.")
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryColor
+            }
+            ListItem {
+                objectName: "appPasswordLink"
+                visible: page.gmail
+                contentHeight: Theme.itemSizeMedium
+                onClicked: Qt.openUrlExternally("https://myaccount.google.com/apppasswords")
+
+                Column {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("Create an app password")
+                        color: Theme.highlightColor
+                    }
+                    Label {
+                        width: parent.width
+                        text: "myaccount.google.com/apppasswords" // i18n: literal
+                        truncationMode: TruncationMode.Fade
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: Theme.secondaryColor
+                    }
+                }
+            }
+            Label {
+                objectName: "workspaceNote"
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                topPadding: Theme.paddingMedium
                 bottomPadding: Theme.paddingLarge
-                text: qsTr("If your provider uses two-step sign-in, create an app password on their website and use it here.")
+                visible: page.gmail
+                text: qsTr("Work and school Google accounts usually can't create app passwords. Their sign-in comes in an update.")
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryColor
@@ -164,7 +211,7 @@ Dialog {
                 currentIndex: Logic.providers.indexOf("other")
                 menu: ContextMenu {
                     Repeater {
-                        model: [qsTr("Fastmail"), qsTr("iCloud"), qsTr("Yahoo"), qsTr("Other")]
+                        model: [qsTr("Fastmail"), qsTr("Gmail"), qsTr("iCloud"), qsTr("Yahoo"), qsTr("Other")]
 
                         MenuItem {
                             required property string modelData
@@ -185,7 +232,7 @@ Dialog {
                 placeholderText: qsTr("you@example.com")
                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 errorHighlight: page.email !== "" && !page.emailValid && !activeFocus
-                description: errorHighlight ? qsTr("Enter a full email address, like name@example.com") : ""
+                description: errorHighlight ? qsTr("Enter a full email address, like name@example.com") : page.outlook ? page.outlookNote : ""
                 onTextChanged: {
                     const preset = Logic.presetForEmail(text);
                     if (preset !== "" && preset !== page.provider)
@@ -199,7 +246,9 @@ Dialog {
 
                 objectName: "passwordField"
                 width: parent.width
-                label: qsTr("Password")
+                label: page.gmail ? qsTr("App password") : qsTr("Password")
+                errorHighlight: page.gmail && text !== "" && !page.passwordValid && !activeFocus
+                description: page.gmail ? qsTr("16 letters. Spaces are fine.") : ""
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
                 EnterKey.onClicked: nameField.focus = true
             }
@@ -219,7 +268,7 @@ Dialog {
 
                 objectName: "serverSwitch"
                 text: qsTr("Server settings")
-                description: qsTr("Filled in for you for Fastmail, iCloud and Yahoo")
+                description: qsTr("Filled in for you for Fastmail, Gmail, iCloud and Yahoo")
             }
 
             Column {

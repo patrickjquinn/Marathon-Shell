@@ -453,15 +453,48 @@ TestCase {
 
     // Accounts
 
-    function test_oauthProvidersHiddenUntilConfigured() {
+    function test_providersWithoutClients() {
         const app = makeApp(false);
         const add = push(app, "AddAccountPage.qml", 2);
         compare(MailService.called("checkOAuthProviders").length, 1);
-        verify(!findChild(add, "provider-gmail"));
-        verify(findChild(add, "provider-imap"));
-        MailService.oauthProviders = ["gmail"];
-        tryVerify(() => findChild(add, "provider-gmail"));
-        verify(!findChild(add, "provider-outlook"));
+        const gmail = findChild(add, "provider-gmail");
+        compare(gmail.route, "appPassword");
+        compare(findChild(gmail, "routeNote").text, "With an app password");
+        const outlook = findChild(add, "provider-outlook");
+        compare(outlook.route, "later");
+        verify(!outlook.enabled);
+        verify(findChild(outlook, "routeNote").text.indexOf("coming in an update") >= 0);
+        verify(findChild(add, "provider-imap").enabled);
+        tap(gmail);
+        const setup = pushed(app, 3);
+        compare(setup.provider, "gmail");
+        compare(findChild(setup, "imapHostField").text, "imap.gmail.com");
+        compare(MailService.called("startOAuthLogin").length, 0);
+    }
+
+    function test_clientIdsTurnOnOAuth() {
+        const app = makeApp(false);
+        const add = push(app, "AddAccountPage.qml", 2);
+        MailService.oauthProviders = ["gmail", "outlook"];
+        const gmail = findChild(add, "provider-gmail");
+        const outlook = findChild(add, "provider-outlook");
+        compare(gmail.route, "oauth");
+        compare(outlook.route, "oauth");
+        verify(outlook.enabled);
+        verify(!findChild(gmail, "routeNote").visible);
+        verify(!findChild(outlook, "routeNote").visible);
+        tap(outlook);
+        compare(MailService.called("startOAuthLogin")[0].args, ["outlook"]);
+        compare(app.pageStack.depth, 2);
+    }
+
+    function test_gmailOfflineStillTakesAppPassword() {
+        MailService.online = false;
+        const app = makeApp(false);
+        const add = push(app, "AddAccountPage.qml", 2);
+        const gmail = findChild(add, "provider-gmail");
+        verify(gmail.enabled);
+        verify(!findChild(gmail, "offlineNote").visible);
     }
 
     function test_oauthNeedsNetwork() {
@@ -525,12 +558,55 @@ TestCase {
         const setup = push(app, "MailAccountSetupPage.qml", 2);
         findChild(setup, "emailField").text = "me@icloud.com";
         compare(setup.provider, "icloud");
-        compare(findChild(setup, "providerBox").currentIndex, 1);
+        compare(findChild(setup, "providerBox").currentIndex, 2);
         compare(findChild(setup, "dialogHeader").title, "iCloud");
         compare(findChild(setup, "imapHostField").text, "imap.mail.me.com");
         compare(findChild(setup, "smtpPortField").text, "587");
         compare(setup.smtpEnc, 2);
         verify(!findChild(setup, "serverSettings").visible);
+    }
+
+    function test_gmailAppPassword() {
+        const app = makeApp(false);
+        const setup = push(app, "MailAccountSetupPage.qml", 2);
+        verify(!findChild(setup, "appPasswordLink").visible);
+        findChild(setup, "emailField").text = "me@googlemail.com";
+        compare(setup.provider, "gmail");
+        compare(findChild(setup, "dialogHeader").title, "Gmail");
+        verify(findChild(setup, "appPasswordLink").visible);
+        verify(findChild(setup, "workspaceNote").visible);
+        verify(findChild(setup, "intro").text.indexOf("2-Step Verification") >= 0);
+        compare(findChild(setup, "passwordField").label, "App password");
+        verify(!findChild(setup, "serverSettings").visible);
+        findChild(setup, "passwordField").text = "abcd efgh ijkl mno";
+        verify(!setup.canSubmit);
+        findChild(setup, "passwordField").text = "abcd efgh ijkl mnop";
+        verify(setup.canAccept);
+        setup.accept();
+        compare(MailService.called("addImapAccount")[0].args, ["me@googlemail.com", "me@googlemail.com", "imap.gmail.com", 993, 1, "smtp.gmail.com", 465, 1, "me@googlemail.com", "abcdefghijklmnop"]);
+        MailService.accountSetupFailed("login");
+        compare(pushed(app, 2), setup);
+        compare(findChild(setup, "error").text, "Google didn't accept that app password. Check it, or create a new one.");
+    }
+
+    function test_outlookPersonalHasNoPasswordPath() {
+        const app = makeApp(false);
+        const setup = push(app, "MailAccountSetupPage.qml", 2);
+        setup.applyPreset("other");
+        findChild(setup, "imapHostField").text = "outlook.office365.com";
+        findChild(setup, "smtpHostField").text = "smtp.office365.com";
+        findChild(setup, "passwordField").text = "pw";
+        const email = findChild(setup, "emailField");
+        email.text = "me@hotmail.co.uk";
+        verify(!setup.canAccept);
+        verify(email.description.indexOf("coming in an update") >= 0);
+        MailService.oauthProviders = ["outlook"];
+        verify(email.description.indexOf("choose Microsoft") >= 0);
+        setup.acceptBlocked();
+        compare(MailService.called("addImapAccount").length, 0);
+        email.text = "me@contoso.com";
+        compare(email.description, "");
+        verify(setup.canAccept);
     }
 
     function test_imapNeedsServersForUnknownDomain() {

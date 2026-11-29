@@ -1,17 +1,21 @@
 .pragma library
 
 // Encryption values per QMF's imap4/smtp plugins: 0 none, 1 SSL, 2 STARTTLS.
+// Gmail's servers are the ones in marathon-maild's oauth.rs.
 const presets = {
+    "gmail": { imapHost: "imap.gmail.com", imapPort: 993, imapEnc: 1, smtpHost: "smtp.gmail.com", smtpPort: 465, smtpEnc: 1 },
     "fastmail": { imapHost: "imap.fastmail.com", imapPort: 993, imapEnc: 1, smtpHost: "smtp.fastmail.com", smtpPort: 465, smtpEnc: 1 },
     "icloud": { imapHost: "imap.mail.me.com", imapPort: 993, imapEnc: 1, smtpHost: "smtp.mail.me.com", smtpPort: 587, smtpEnc: 2 },
     "yahoo": { imapHost: "imap.mail.yahoo.com", imapPort: 993, imapEnc: 1, smtpHost: "smtp.mail.yahoo.com", smtpPort: 465, smtpEnc: 1 }
 };
 
-const providers = ["fastmail", "icloud", "yahoo", "other"];
+const providers = ["fastmail", "gmail", "icloud", "yahoo", "other"];
 
 const domainPresets = {
     "fastmail.com": "fastmail",
     "fastmail.fm": "fastmail",
+    "gmail.com": "gmail",
+    "googlemail.com": "gmail",
     "icloud.com": "icloud",
     "me.com": "icloud",
     "mac.com": "icloud",
@@ -26,6 +30,28 @@ const smtpPorts = { 0: 25, 1: 465, 2: 587 };
 function presetForEmail(email) {
     const domain = String(email).split("@")[1] || "";
     return domainPresets[domain.trim().toLowerCase()] || "";
+}
+
+// Outlook.com, Hotmail, Live and MSN take no passwords over IMAP; work and
+// school Microsoft 365 domains may.
+function outlookPersonal(email) {
+    const domain = String(email).split("@")[1] || "";
+    return /^(outlook|hotmail|live|msn)\.(com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(domain.trim().toLowerCase());
+}
+
+// Google and Microsoft sign in through the browser once maild has their
+// client; until then Gmail takes an app password and Outlook waits.
+function signInRoute(id, oauthProviders) {
+    if (id === "imap")
+        return "imap";
+    if (oauthProviders.indexOf(id) >= 0)
+        return "oauth";
+    return id === "gmail" ? "appPassword" : "later";
+}
+
+// Google shows app passwords in groups of four.
+function appPassword(text) {
+    return String(text).replace(/\s/g, "");
 }
 
 function emailValid(email) {
@@ -121,9 +147,11 @@ function sendFailureText(reason) {
     return qsTr("Not sent — couldn't reach the mail server. It'll stay in Outbox; pull down in Inbox to retry.");
 }
 
-function setupFailureText(reason) {
+function setupFailureText(reason, provider) {
     if (reason === "offline")
         return qsTr("You're offline. Connect to the internet, then sign in.");
+    if (reason === "login" && provider === "gmail")
+        return qsTr("Google didn't accept that app password. Check it, or create a new one.");
     if (reason === "login")
         return qsTr("The server didn't accept that email address and password. Many providers need an app password here.");
     if (reason === "certificate")
