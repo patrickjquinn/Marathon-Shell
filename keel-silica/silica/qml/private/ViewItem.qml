@@ -95,9 +95,11 @@ BackgroundItem {
         }
         var result
         if (menu.createObject !== undefined) {
+            // Kept until the menu or the item goes (Modified for Marathon):
+            // destroyed on close, it took with it the context of the
+            // remorse callbacks its items had started.
             result = menu.createObject(viewItem, properties || {})
             _menuItemCreated = true
-            result.closed.connect(function() { _menuItem.destroy() })
         } else {
             result = menu
             _menuItemCreated = false

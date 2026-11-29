@@ -26,6 +26,21 @@ ApplicationWindow {
                 y: 300
                 Label { text: "item" }
             }
+            ListItem {
+                id: menuRow
+                objectName: "menuRow"
+                y: 400
+                menu: Component {
+                    ContextMenu {
+                        MenuItem {
+                            objectName: "deleteItem"
+                            text: "Delete"
+                            onClicked: menuRow.remorseDelete(function() { root.log.push("deleted") }, 100)
+                        }
+                    }
+                }
+                Label { text: "row" }
+            }
         }
     }
 
@@ -36,6 +51,7 @@ ApplicationWindow {
         property Item page: root.pageStack.currentPage
         property Item popup: page ? findChild(page, "popup") : null
         property Item listItem: page ? findChild(page, "listItem") : null
+        property Item menuRow: page ? findChild(page, "menuRow") : null
 
         function init() { root.log = [] }
 
@@ -85,6 +101,19 @@ ApplicationWindow {
             // After the countdown the item swipes away (or shows the
             // first-time swipe hint) and then runs the action.
             tryVerify(function() { return called === 1 }, 6000)
+        }
+
+        // A menu made from a Component closes before its item's remorse
+        // runs; the callback still reaches the ids around it.
+        function test_menu_component_remorse_runs_after_close() {
+            var menu = menuRow.openMenu()
+            tryCompare(menuRow, "menuOpen", true)
+            var remove = findChild(menu, "deleteItem")
+            tryVerify(function() { return remove.visible && remove.height > 0 })
+            tryVerify(function() { return menu._expanded && !menu._displayHeightAnimating })
+            mouseClick(remove)
+            tryCompare(menuRow, "menuOpen", false)
+            tryVerify(function() { return root.log.indexOf("deleted") !== -1 }, 6000)
         }
 
         function test_singleton() {
