@@ -8,7 +8,7 @@
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=100
+pkgrel=101
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
@@ -66,5 +66,5 @@ f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf
 5997cb0e3bfc0f625a0803d2d59fa55ce34baf7aee7c4fb3d82c74ea680d916a4e1294bbaf97a4567053672f1115d51f2a8b887927af063e2750e6a0e40d8d64  hack-generate-rules-instead-of-hwdb.patch
 a8031f15baf8e0bce637cd67aee394df3e9371fd90dc0f3657c755a8c7ea9c9d3d96f51b15af6ff4387f5b5607c75ed1c1027287bd08a2b77749fa08b05df9ee  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
 b524ca8ce5a70f97f64c0cfb0e16427880f9a643bf3278d9172cec653857724e39c9872ce2b34b26cfcbeda25ac91e2083dc93fadd3887602779ee0ed8cb0e6f  0002-goodixmilan-Add-a-feature-matcher-for-small-area-sen.patch
-05818bd1743fcf49976ec055304981c97f30986e713ab87c430935e8fadb0f767590d91c23aafad851278e641effe76bffa4c7b6e88323949e9793faf0a9fb02  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+e08756b906c8aaca9ab831e185b015e2ccdf4878713216dcfbdc6d6c350958c16610ca9ed389127e1c55dc960cdc6685a12eb2433a41fafdd1b70e1121f833bb  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 "
