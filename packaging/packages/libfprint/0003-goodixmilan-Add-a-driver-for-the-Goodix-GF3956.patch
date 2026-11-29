@@ -1,4 +1,4 @@
-From 7f4d57006a21583380a982ae67906bb6fbfccb4a Mon Sep 17 00:00:00 2001
+From befcd9405cf92ecd93aeae5f2d69379ee87bd95c Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sat, 28 Nov 2026 23:22:49 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -19,15 +19,15 @@ one of them well enough.
 The configuration block values were observed on the SPI bus from the
 stock software stack.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c  | 337 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 337 ++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 +++++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 326 ++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 351 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  51 +++
- libfprint/drivers/goodixmilan/milan.c        | 278 +++++++++++++++
+ libfprint/drivers/goodixmilan/milan.c        | 277 +++++++++++++++
  libfprint/drivers/goodixmilan/milan.h        |  35 ++
  libfprint/meson.build                        |   3 +
  meson.build                                  |   3 +-
- 8 files changed, 1160 insertions(+), 1 deletion(-)
+ 8 files changed, 1184 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -514,10 +514,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..54a1142
+index 0000000..2a23ac3
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,326 @@
+@@ -0,0 +1,351 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -644,19 +644,46 @@ index 0000000..54a1142
 +#define SETTLE_US       300000
 +#define SCAN_US         10000
 +
-+/* Reads the finger-detect level of each zone */
-+static void
++/*
++ * Levels are 12-bit and well above zero with or without a finger. For
++ * about 1.5 s after setup the sensor returns zeros or stale bus data
++ * (0x2010, 0x0014 from the configuration block) instead, and no interrupt
++ * marks the end of that.
++ */
++#define LEVEL_MIN       0x0040
++#define LEVEL_MAX       0x0fff
++#define LEVEL_TRIES     30
++#define LEVEL_RETRY_US  100000
++
++/* Reads the finger-detect level of each zone, retrying until they are valid */
++static gboolean
 +read_levels (struct milan_sensor *s, uint16_t *levels)
 +{
 +  uint16_t raw[12];
++  int t, i;
 +
-+  set_mode (s, MILAN_MODE_FDT_BASE, s->thresholds);
-+  milan_cmd (&s->bus, 0xc1);
-+  milan_cmd (&s->bus, 0xa1);
-+  g_usleep (SCAN_US);
-+  milan_cmd (&s->bus, 0xc0);
-+  milan_read (&s->bus, 0x00a2, raw, G_N_ELEMENTS (raw));
-+  memcpy (levels, raw, MILAN_ZONES * sizeof (*levels));
++  for (t = 0; t < LEVEL_TRIES; t++)
++    {
++      gboolean ok = TRUE;
++
++      if (t)
++        g_usleep (LEVEL_RETRY_US);
++      set_mode (s, MILAN_MODE_FDT_BASE, s->thresholds);
++      milan_cmd (&s->bus, 0xc1);
++      milan_cmd (&s->bus, 0xa1);
++      g_usleep (SCAN_US);
++      milan_cmd (&s->bus, 0xc0);
++      milan_read (&s->bus, 0x00a2, raw, G_N_ELEMENTS (raw));
++      for (i = 0; i < MILAN_ZONES; i++)
++        ok &= raw[i] >= LEVEL_MIN && raw[i] <= LEVEL_MAX;
++      if (ok)
++        {
++          memcpy (levels, raw, MILAN_ZONES * sizeof (*levels));
++          return TRUE;
++        }
++      fp_dbg ("finger-detect levels not ready (try %d)", t + 1);
++    }
++  return FALSE;
 +}
 +
 +/* Takes one image frame; cancel_fd may be -1 */
@@ -698,17 +725,14 @@ index 0000000..54a1142
 +  int i, ret;
 +
 +  memset (s->thresholds, 0x80, sizeof (s->thresholds));
-+  read_levels (s, s->levels);
-+  for (i = 0; i < MILAN_ZONES; i++)
++  if (!read_levels (s, s->levels))
 +    {
-+      if (!s->levels[i])
-+        {
-+          g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
-+                       "Finger-detect zone %d reads no level", i);
-+          return FALSE;
-+        }
-+      s->thresholds[i] = MIN (s->levels[i] / 2, 0xff);
++      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                           "The finger-detect scan returns no levels");
++      return FALSE;
 +    }
++  for (i = 0; i < MILAN_ZONES; i++)
++    s->thresholds[i] = MIN (s->levels[i] / 2, 0xff);
 +
 +  s->background = g_new (uint16_t, MILAN_PIXELS);
 +  ret = read_image (s, s->background, -1);
@@ -781,7 +805,8 @@ index 0000000..54a1142
 +  uint16_t now[MILAN_ZONES];
 +  int i, n = 0;
 +
-+  read_levels (s, now);
++  if (!read_levels (s, now))
++    return 0;
 +  for (i = 0; i < MILAN_ZONES; i++)
 +    n += abs ((int) now[i] - s->levels[i]) > s->levels[i] * FINGER_SHIFT;
 +  return n;
@@ -903,17 +928,16 @@ index 0000000..a937731
 +                                 GError             **error);
 diff --git a/libfprint/drivers/goodixmilan/milan.c b/libfprint/drivers/goodixmilan/milan.c
 new file mode 100644
-index 0000000..9666608
+index 0000000..99d9fe4
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan.c
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,277 @@
 +// SPDX-License-Identifier: LGPL-2.1-or-later
 +/*
 + * Goodix Milan (GF3956) sensor access over spidev and the GPIO character
 + * device: the transport the libfprint driver is built on, written from the
 + * sensor's observed behaviour.
 + */
-+#define _GNU_SOURCE
 +#include <errno.h>
 +#include <fcntl.h>
 +#include <linux/gpio.h>
