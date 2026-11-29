@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:42:51 +0000
+Subject: [PATCH 297/300] media: i2c: imx214: Report each mode's analogue crop
+
+The crop rectangle took the mode's output size at the top left of the
+native array, but the 4096x2304 mode reads from (56, 408) of the active
+array and the 1920x1080 mode from (1144, 1020). Userspace works the
+field of view and binning out from this rectangle (libcamera's analogue
+crop), so report where each mode really reads, from its X/Y_ADD_STA
+registers, offset by the active array's position in the native one.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx214.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/imx214.c b/drivers/media/i2c/imx214.c
+index 80df77252..c949a66a6 100644
+--- a/drivers/media/i2c/imx214.c
++++ b/drivers/media/i2c/imx214.c
+@@ -496,6 +496,9 @@ static const struct imx214_mode {
+ 	u32 width;
+ 	u32 height;
+ 
++	/* Analogue crop, in the native pixel array */
++	struct v4l2_rect crop;
++
+ 	/* H-timing */
+ 	unsigned int ppl;
+ 
+@@ -509,6 +512,12 @@ static const struct imx214_mode {
+ 	{
+ 		.width = 4096,
+ 		.height = 2304,
++		.crop = {
++			.left = IMX214_PIXEL_ARRAY_LEFT + 56,
++			.top = IMX214_PIXEL_ARRAY_TOP + 408,
++			.width = 4096,
++			.height = 2304,
++		},
+ 		.ppl = IMX214_PPL_DEFAULT,
+ 		.vts_def = 3194,
+ 		.vblank_min = 890,
+@@ -518,6 +527,12 @@ static const struct imx214_mode {
+ 	{
+ 		.width = 1920,
+ 		.height = 1080,
++		.crop = {
++			.left = IMX214_PIXEL_ARRAY_LEFT + 1144,
++			.top = IMX214_PIXEL_ARRAY_TOP + 1020,
++			.width = 1920,
++			.height = 1080,
++		},
+ 		.ppl = IMX214_PPL_DEFAULT,
+ 		.vts_def = 3194,
+ 		.vblank_min = 890,
+@@ -688,8 +703,7 @@ static int imx214_set_format(struct v4l2_subdev *sd,
+ 	*__format = format->format;
+ 
+ 	__crop = v4l2_subdev_state_get_crop(sd_state, 0);
+-	__crop->width = mode->width;
+-	__crop->height = mode->height;
++	*__crop = mode->crop;
+ 
+ 	if (format->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
+ 		int exposure_max;
+-- 
+2.55.0
+
