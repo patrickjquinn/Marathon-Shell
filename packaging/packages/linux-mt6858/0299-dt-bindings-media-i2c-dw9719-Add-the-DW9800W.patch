@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:43:37 +0000
+Subject: [PATCH 299/300] dt-bindings: media: i2c: dw9719: Add the DW9800W
+
+The DW9800W drives the main rear camera's lens on the Jolla Phone
+JP2601. MediaTek's lens driver for it (DW9800WAF) powers it up exactly
+as the DW9800K is: shutdown off, ringing control on, SAC mode 1 in bits
+7:6 of register 6, the prescaler in register 7, and the 10-bit position
+at registers 3-4. Only the module's prescaler value differs, and that is
+the dongwoon,vcm-prescale property. Take the DW9800K as its fallback.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/media/i2c/dongwoon,dw9719.yaml        | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9719.yaml b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9719.yaml
+index 8e8d62436..11ab88cc6 100644
+--- a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9719.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9719.yaml
+@@ -17,11 +17,15 @@ description:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - dongwoon,dw9718s
+-      - dongwoon,dw9719
+-      - dongwoon,dw9761
+-      - dongwoon,dw9800k
++    oneOf:
++      - enum:
++          - dongwoon,dw9718s
++          - dongwoon,dw9719
++          - dongwoon,dw9761
++          - dongwoon,dw9800k
++      - items:
++          - const: dongwoon,dw9800w
++          - const: dongwoon,dw9800k
+ 
+   reg:
+     maxItems: 1
+-- 
+2.55.0
+

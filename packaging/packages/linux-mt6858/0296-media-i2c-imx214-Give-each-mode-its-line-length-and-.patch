@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:42:38 +0000
+Subject: [PATCH 296/300] media: i2c: imx214: Give each mode its line length
+ and minimum vblank
+
+The line length was a single 5008-clock constant written by the common
+table, and the minimum vertical blanking a single 890-line constant.
+Both are mode properties: a binned mode needs a longer line, and a
+full-height 4208x3120 mode needs far less than 890 lines of blanking to
+reach 30 fps (3120 + 890 lines is 24 fps).
+
+Move both into struct imx214_mode, write the line length with the mode
+and take hblank and the vblank range from the mode. The two existing
+modes keep 5008 and 890, so nothing changes for them.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx214.c | 31 +++++++++++++++++++++----------
+ 1 file changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/media/i2c/imx214.c b/drivers/media/i2c/imx214.c
+index 4f4fdfb30..80df77252 100644
+--- a/drivers/media/i2c/imx214.c
++++ b/drivers/media/i2c/imx214.c
+@@ -41,8 +41,6 @@
+ #define IMX214_REG_FRM_LENGTH_LINES	CCI_REG16(0x0340)
+ #define IMX214_VTS_MAX			0xffff
+ 
+-#define IMX214_VBLANK_MIN		890
+-
+ /* HBLANK control - read only */
+ #define IMX214_PPL_DEFAULT		5008
+ 
+@@ -394,7 +392,6 @@ static const struct cci_reg_sequence mode_table_common[] = {
+ 	/* basic config */
+ 	{ IMX214_REG_MASK_CORR_FRAMES, IMX214_CORR_FRAMES_MASK },
+ 	{ IMX214_REG_FAST_STANDBY_CTRL, 1 },
+-	{ IMX214_REG_LINE_LENGTH_PCK, IMX214_PPL_DEFAULT },
+ 	{ CCI_REG8(0x4550), 0x02 },
+ 	{ CCI_REG8(0x4601), 0x00 },
+ 	{ CCI_REG8(0x4642), 0x05 },
+@@ -499,8 +496,12 @@ static const struct imx214_mode {
+ 	u32 width;
+ 	u32 height;
+ 
++	/* H-timing */
++	unsigned int ppl;
++
+ 	/* V-timing */
+ 	unsigned int vts_def;
++	unsigned int vblank_min;
+ 
+ 	unsigned int num_of_regs;
+ 	const struct cci_reg_sequence *reg_table;
+@@ -508,14 +509,18 @@ static const struct imx214_mode {
+ 	{
+ 		.width = 4096,
+ 		.height = 2304,
++		.ppl = IMX214_PPL_DEFAULT,
+ 		.vts_def = 3194,
++		.vblank_min = 890,
+ 		.num_of_regs = ARRAY_SIZE(mode_4096x2304),
+ 		.reg_table = mode_4096x2304,
+ 	},
+ 	{
+ 		.width = 1920,
+ 		.height = 1080,
++		.ppl = IMX214_PPL_DEFAULT,
+ 		.vts_def = 3194,
++		.vblank_min = 890,
+ 		.num_of_regs = ARRAY_SIZE(mode_1920x1080),
+ 		.reg_table = mode_1920x1080,
+ 	},
+@@ -692,7 +697,7 @@ static int imx214_set_format(struct v4l2_subdev *sd,
+ 		int hblank;
+ 
+ 		/* Update blank limits */
+-		__v4l2_ctrl_modify_range(imx214->vblank, IMX214_VBLANK_MIN,
++		__v4l2_ctrl_modify_range(imx214->vblank, mode->vblank_min,
+ 					 IMX214_VTS_MAX - mode->height, 2,
+ 					 mode->vts_def - mode->height);
+ 
+@@ -705,11 +710,10 @@ static int imx214_set_format(struct v4l2_subdev *sd,
+ 					 exposure_def);
+ 
+ 		/*
+-		 * Currently PPL is fixed to IMX214_PPL_DEFAULT, so hblank
+-		 * depends on mode->width only, and is not changeable in any
+-		 * way other than changing the mode.
++		 * The line length is fixed per mode, so hblank is not
++		 * changeable in any way other than changing the mode.
+ 		 */
+-		hblank = IMX214_PPL_DEFAULT - mode->width;
++		hblank = mode->ppl - mode->width;
+ 		__v4l2_ctrl_modify_range(imx214->hblank, hblank, hblank, 1,
+ 					 hblank);
+ 	}
+@@ -1030,11 +1034,11 @@ static int imx214_ctrls_init(struct imx214 *imx214)
+ 
+ 	/* Initial vblank/hblank/exposure parameters based on current mode */
+ 	imx214->vblank = v4l2_ctrl_new_std(ctrl_hdlr, &imx214_ctrl_ops,
+-					   V4L2_CID_VBLANK, IMX214_VBLANK_MIN,
++					   V4L2_CID_VBLANK, mode->vblank_min,
+ 					   IMX214_VTS_MAX - mode->height, 2,
+ 					   mode->vts_def - mode->height);
+ 
+-	hblank = IMX214_PPL_DEFAULT - mode->width;
++	hblank = mode->ppl - mode->width;
+ 	imx214->hblank = v4l2_ctrl_new_std(ctrl_hdlr, &imx214_ctrl_ops,
+ 					   V4L2_CID_HBLANK, hblank, hblank,
+ 					   1, hblank);
+@@ -1165,6 +1169,13 @@ static int imx214_start_streaming(struct imx214 *imx214)
+ 		return ret;
+ 	}
+ 
++	ret = cci_write(imx214->regmap, IMX214_REG_LINE_LENGTH_PCK, mode->ppl,
++			NULL);
++	if (ret < 0) {
++		dev_err(imx214->dev, "could not set the line length %d\n", ret);
++		return ret;
++	}
++
+ 	usleep_range(10000, 10500);
+ 
+ 	cci_write(imx214->regmap, IMX214_REG_TEMP_SENSOR_CONTROL, 0x01, NULL);
+-- 
+2.55.0
+

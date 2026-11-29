@@ -13,11 +13,13 @@
 # 0291 from jp2601/devfix-r25 (the STK3A5X illuminance scale), then 0292
 # from jp2601/devfix-ovl34 (34-bit OVL addresses and DMA mask), then 0294-0295
 # from jp2601/camera-binned (the IMX766's 2048x1536 binned mode and its
-# analogue gain range)
+# analogue gain range), then 0296-0302 from jp2601/camera-af (the IMX214's
+# 4:3 modes, the DW9800W lens driver binding, the lens drivers, the
+# ultra-wide lens's I/O pull-up supply)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=27
+pkgrel=28
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -356,6 +358,13 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
 	0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
 	0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
+	0296-media-i2c-imx214-Give-each-mode-its-line-length-and-.patch
+	0297-media-i2c-imx214-Report-each-mode-s-analogue-crop.patch
+	0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
+	0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
+	0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
+	0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+	0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -750,5 +759,12 @@ b1dd01777d0b470ebf321b887457ffea5e60b35c5247530fbf54d190100b51c6bf9ad17d1ddbf986
 9002bd68b0feeed46669395f148e59d033558a26e019fb01f4885ad37fea1a6b250cf338c72df9b983845b3f8f10b05bde28d3f47007692bc912d3cd9ee9e403  0292-drm-mediatek-ovl-Address-34-bits-on-the-MT6858.patch
 17b30914abf3f35bde08fc1de2865451169ccfece4ac0fb1070a5e17751b32157a582f4364319c3bc45e4261980342e5e8e13b31bf6e5e473465298eda9e67ed  0294-media-i2c-imx766-Add-the-4x4-binned-2048x1536-mode.patch
 dbd2b504702a97376b059a759b136c58643a60d3a4445c5b28e60f878ecdef98319b629c68cd6f628dd45a8439ac8aa356d8c544b4e65a8ff633b18722564765  0295-media-i2c-imx766-Fix-the-analogue-gain-range.patch
+8d22021c0501769d6ea1a07514bf6c26b0cf7bf48ffd44860c38ec1380075ed8fdafe1f6ab6c9b946cf1bb4d6d3dc80ae532879f4eab485ac22e4625ed077cd2  0296-media-i2c-imx214-Give-each-mode-its-line-length-and-.patch
+2d43a661c08275040d81775d4e09b7fa01b76a80fe6650f15102af4a2809793f0133b4c038c990f808d8b485dc103b79abe8e7abc81865e62ce308449cc5dedc  0297-media-i2c-imx214-Report-each-mode-s-analogue-crop.patch
+f9e00c7d119a4cd31ae792d64ab5cc0d1a356330657cad74e0a33d4ea4b9774f72027f1097188e31ababb71398a0e3d1429f622269b25b840d543a344ecaeb38  0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
+db30c45fb0d22a6c6a6cacbfe49d26882797ccc36b00c374b4158b26fae0bec35cdd7127d409ef99bb47d2365fd6a681a329f1626409c68ac43d4d5027bbb363  0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
+3908c7d563b98e9b7fa2cc51f7d86c6fa16eea36ec4b3de0f6182705f2caba29b041ae913f2db12735a3bc7daa36de30b025c8880cf5a253e68476cdbb84a35f  0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
+2661ddf5fdb51ceb9a0aa4b36681a1cefaa615e92572f05499370007c7a6023b74a1214e32080f321e995e61fb121e7abb0bddec57346a274ee20be9132a4b6c  0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+fba6ade63d4b576cbe929be2adf890c2ec8b2b437501e2c2a5667bf1bfb3dff4fb0029ae58a1d6b8a0b97e8af5faa960416d327c6f89a33b5898c52383873de1  0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
 bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "

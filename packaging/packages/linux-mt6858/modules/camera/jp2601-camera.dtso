@@ -2,7 +2,8 @@
 /*
  * The JP2601's cameras, applied at runtime by jp2601-cam-dt: the DIO8018
  * camera PMIC and the module rails, the main rear IMX766 (CSI1, C-PHY),
- * the second rear IMX214 (CSI2) and the front IMX616 (CSI0), the CSI
+ * the second rear IMX214 (CSI2) and the front IMX616 (CSI0), the rear
+ * modules' lens actuators, the IMX766 module's calibration EEPROM, the CSI
  * PHYs, SENINF and CAMSV2 behind the MM IOMMU. Rails, pins and clocks are
  * the stock imgsensor tables'.
  */
@@ -92,6 +93,7 @@
 		enable-active-high;
 	};
 
+	/* also the module's I2C pull-up */
 	cam2_dovdd: regulator-cam2-dovdd {
 		compatible = "regulator-fixed";
 		regulator-name = "cam2-dovdd";
@@ -186,6 +188,7 @@
 		enable-gpios = <&pio 33 GPIO_ACTIVE_HIGH>;
 		orientation = <1>;
 		rotation = <90>;
+		lens-focus = <&cam2_lens>;
 
 		port {
 			imx214_ep: endpoint {
@@ -193,6 +196,14 @@
 				link-frequencies = /bits/ 64 <600000000>;
 			};
 		};
+	};
+
+	/* a CN3927, which speaks the DW9714's protocol */
+	cam2_lens: camera-lens@c {
+		compatible = "dongwoon,dw9714";
+		reg = <0x0c>;
+		vcc-supply = <&cam2_afvdd>;
+		vio-supply = <&cam2_dovdd>;
 	};
 };
 
@@ -246,6 +257,7 @@
 		orientation = <1>;
 		/* unflipped; the stock kernel flips its readout (0x0101 = 3) at 90 */
 		rotation = <270>;
+		lens-focus = <&cam0_lens>;
 
 		port {
 			imx766_ep: endpoint {
@@ -254,6 +266,21 @@
 				link-frequencies = /bits/ 64 <1164000000 744000000>;
 			};
 		};
+	};
+
+	cam0_lens: camera-lens@c {
+		compatible = "dongwoon,dw9800w", "dongwoon,dw9800k";
+		reg = <0x0c>;
+		vdd-supply = <&cam0_afvdd>;
+		/* the stock DW9800WAF driver's VCM_FREQ for this module */
+		dongwoon,vcm-prescale = <0x60>;
+	};
+
+	eeprom@50 {
+		compatible = "atmel,24c64";
+		reg = <0x50>;
+		vcc-supply = <&cam0_dovdd>;
+		read-only;
 	};
 };
 
