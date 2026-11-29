@@ -97,3 +97,35 @@ LEAD (for #11): PAK_R1 0x0cc0 (PAK_CONT) sits between CRP_R3 and IMGO; the drive
 State of the unknown: TG outputs (OUT_REQ/OUT_RDY) but larb16 sees 0 IMGO requests; IMGO lpix 0; all module req/rdy 0 with
  the stock 0x7c select. Remaining plan: derive the exact stock register image statically (emulate CamPathPass1::config +
  CAM_*_CTRL::_config for a 1-sensor RAW10 2-pix preview) and diff it against ours register by register.
+--- 11-29 (third agent) STOCK REGISTER IMAGE BY EMULATION (isp-tools/ispemu/)
+Unicorn emulator of the stock userspace: loader.py (APS2+RELR+JMPREL, Python libc/libc++ stubs, LSE needs UC_CPU_ARM64_MAX),
+ libc.py (real printf, so the HAL's own logs print with LOG=1), scenario.py (CamIOPipe::Create/init/configPipe(cfgOp=1)/start
+ with a fake IMemDrv, the ioctls from inc/camera_isp.h, ISP_DRV_CAM/IspDrvImp read/writeReg hooked into per-object images),
+ image.py (final image per object), mkreplay.py (phys image then CQ page 0 on top -> dbg_regs string), funcs.py (caller names).
+ venv: python3 -m venv X; X/bin/pip install unicorn capstone. Run: X/bin/python scenario.py VENDORDIR out.txt [UNPAK=1 LOG=1].
+PortInfo: +0 eImgFmt (BAYER10 0x2201, BAYER10_UNPAK 0x2213 -> hw 0xd), +12 pixID, +16 pixmode, +36 pureRaw, +40 pureRawPak,
+ +44/+48 w/h, +56 stride, +68/72 crop xy, +84/88 crop wh, +284 PortID (type | idx<<8 | inout<<16; TG_A 0, IMGO 6, RRZO 8),
+ +296 fps x10, +300 timestamp clk, +304 MIPI pixrate (Res_Meter needs it). CAMIO_Func: b0 bin_off, b26 twin_off, [38:32] FRZ ratio.
+Stock image, 4096x2304 RAW10 2-pix, IMGO only, twin/bin off (TG pixmode 2, Res_Meter: PixModeSEPI 2 -> SEPO 1):
+ EN 04186a03 EN2 3a053c08 EN3 00021000 SEL 00072d90 SEL2 3 FMT 00041090 (0x410d0 unpacked) FMT2 fc000014 FMT3 0 MISC 00120074
+ DB_EN 0x20/24/28 ffffff73 fe37d5cf 861ffa03, 0x30/34 ffffffff, DONE_SEL2 0x5c 40000000, RAW_DCM_DIS 0xb0 00020001, 0x1320 40000000
+ SEP_R1 000f0208/0fff0000/900, SEP_R2 0x1d80 000f0148/0fff0000/900, SEP_R3 0x1dc0 000f0000, MRG_R7 001f0118, MRG_R5 001f0110,
+ MRG_R4 001f0110, MRG_R3 001f0008, MRG_R12 001f0008 (+crop 0fff0000, vsize 900), CRP_R1/R3/R5/R6/R7/R8 X 0fff0000 Y 08ff0000,
+ QBIN_R4 0x880 30, QBIN_R5 0x11c0 10, BIN 0xd80 c02/0c090603, RRZ ctl 80 modeth 00502850 modectl 00018000.
+ TG (physical): SEN_MODE 00014003 (b14 from TG_GRAB_ERR_STATUS_CFG), VF_CON 0 (VF on via kernel ISP_VF_LOG ioctl, which also sets
+ DBG_SET 0xa0 = 0x00040000), PATH_CFG 0x1f10 00008000, 0x1f2c 20, 0x1f64 19, 0x1f74 0, 0x1f80 1.
+ => FMT_SEL[11:10] is the post-SEP pixel mode (0 = 1-pix); b18 ([19:18]?) carries the TG/SEP-input 2-pix mode. Our driver had [11:10]=1.
+ => CRP_R3 crop is full width (source MRG_R3, SEL[13:12]=2), EN b20 and EN2 b25 always set by CAM_TOP_CTRL::_config.
+--- 11-29 boots #12/#13: FIRST IMGO FRAMES (driver ee805d4 on feat/mt6858-isp-driver-wip)
+#12 replay of the stock image via dbg_regs (regs-variants-t12*.txt; dbg_regs is a charp, so max 1024 chars: drop zeros and FH spares):
+ full image -> frames. Bisected (t12b..g); each of these is REQUIRED (without it: DMA_ERR 0x800000, no frames):
+ EN b20 (CAM_TOP_CTRL sets it always), FMT2_SEL 0xfc000014 (reset 0x0c000000), CRP_R3 X full width (w-1)<<16,
+ SEL as stock (0x00072d90 with MRG_R3, or 0x00070d90 with SEP_R1 straight into CRP_R3; our old 0x040f0d10 fails).
+ NOT needed: SEL2, FMT_SEL[11:10]/b18, EN2 extras, TG extras, MRG_R4/5/7/12 and SEP_R2/R3 (if their EN bits are off;
+ SEP_R2 enabled in EN b26 needs its CTL/CROP/VSIZE). FBC_GROUP 0x60=3 not needed.
+ IMX214 colour bars (V4L2_CID_TEST_PATTERN 0x009f0903 = 1 on the imx214 subdev): row 1000, 512-px bars, exact 0/1023 levels.
+#13 clean module ee805d4, no overrides: ~30 fps, PASS1_DONE every frame, identical colour bars. Normal scene: mean 63
+ (black level 64), so the default exposure/gain is very low; set it for real images.
+Phone notes: ssh needs -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null (host key differs from the Q25's).
+ systemd-bless-boot renames the counted entry back to marathon-r28isp.conf after a good boot; re-add +1 each time.
+ The subdev numbers change per boot: find imx214 by /sys/class/video4linux/*/name.
