@@ -7,7 +7,8 @@
 # Usage: build-aport-apk.sh <pkgname>, or APORT=<pkgname> in the env.
 # NO_DEPS=1 installs only makedepends=, for meta-packages and aports whose
 # depends are other local packages. JOBS=<n> caps abuild's make jobs, which
-# default to every CPU.
+# default to every CPU. MARATHON_CCACHE_DIR=<dir> keeps a compiler cache
+# there (CI keeps it between runs).
 set -euo pipefail
 
 PKG="${1:-${APORT:?usage: $0 <pkgname> (or APORT=<pkgname>)}}"
@@ -31,6 +32,10 @@ if [ -n "${MARATHON_APK_WORK_DIR:-}" ]; then
     mkdir -p "$MARATHON_APK_WORK_DIR/tmp" "$MARATHON_APK_WORK_DIR/distfiles"
     WORK_MOUNT_ARGS=(-v "$MARATHON_APK_WORK_DIR:/work:z" -e TMPDIR=/work/tmp -e SRCDEST=/work/distfiles)
 fi
+if [ -n "${MARATHON_CCACHE_DIR:-}" ]; then
+    mkdir -p "$MARATHON_CCACHE_DIR"
+    WORK_MOUNT_ARGS+=(-v "$MARATHON_CCACHE_DIR:/ccache:z" -e CCACHE_DIR=/ccache -e USE_CCACHE=1)
+fi
 
 podman run --rm -i \
     "${WORK_MOUNT_ARGS[@]}" \
@@ -51,6 +56,10 @@ abuild-keygen -a -n -q
 KEY_PRIV=$(ls /root/.abuild/*.rsa | head -1)
 cp "${KEY_PRIV}.pub" /etc/apk/keys/
 printf 'PACKAGER_PRIVKEY=%s\nREPODEST=/root/packages\n' "$KEY_PRIV" > /etc/abuild.conf
+if [ -n "${USE_CCACHE:-}" ]; then
+    apk add --no-cache --quiet ccache
+    echo USE_CCACHE=1 >> /etc/abuild.conf
+fi
 
 # All of them: an aport may take sources from a sibling (linux-minimal-mp01
 # takes the MT6789 series from linux-zinwa-q25).
