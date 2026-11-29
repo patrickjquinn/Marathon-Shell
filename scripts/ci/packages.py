@@ -16,20 +16,23 @@ import json
 import subprocess
 import sys
 
-PILOT_SRC = ["crates", "apps/pilot", "apps/reef", "tools/keel-launcher"]
+LIB = "scripts/qemu/lib/"
+AP = [LIB + "build-aport-apk.sh"]
+PILOT_SRC = [LIB + "build-pilot-apk.sh", "crates", "apps/pilot", "apps/reef", "tools/keel-launcher"]
 
-# name: (labels, extra source paths, deps, heavy)
+# name: (labels, source paths beside their aports, deps, heavy)
 GROUPS = {
-    "wpewebkit": (["wpewebkit"], [], [], True),
-    "linux-mt6858": (["linux-mt6858"], [], [], True),
-    "keel-silica": (["keel-silica"], ["keel-silica"], [], False),
-    "libcamera": (["libcamera"], [], [], False),
-    "libjxl": (["libjxl0.11"], [], [], False),
-    "libfprint": (["libfprint"], [], [], False),
-    "deckard": (["deckard"], [], [], False),
-    "deckard-images": (["deckard-images"], [], [], False),
-    "llm-runtime": (["marathon-llm-runtime"], [], [], False),
-    "modemmanager": (["modemmanager-mtk-ccci"], [], [], False),
+    "wpewebkit": (["wpewebkit"], AP, [], True),
+    "linux-mt6858": (["linux-mt6858"], AP, [], True),
+    "keel-silica": (["keel-silica"], [LIB + "build-keel-silica-apk.sh", LIB + "require-clean.sh",
+                                      "keel-silica"], [], False),
+    "libcamera": (["libcamera"], AP, [], False),
+    "libjxl": (["libjxl0.11"], AP, [], False),
+    "libfprint": (["libfprint"], AP, [], False),
+    "deckard": (["deckard"], [LIB + "build-deckard-apk.sh", LIB + "require-clean.sh"], [], False),
+    "deckard-images": (["deckard-images"], AP, [], False),
+    "llm-runtime": (["marathon-llm-runtime"], AP, [], False),
+    "modemmanager": (["modemmanager-mtk-ccci"], AP, [], False),
     "shoal-pilotd": (["shoal-pilotd"], PILOT_SRC, [], False),
     "keel-mcp": (["keel-mcp"], PILOT_SRC, [], False),
     "marathon-gnssd": (["marathon-gnssd"], PILOT_SRC, [], False),
@@ -38,13 +41,17 @@ GROUPS = {
         "marathon-llm", "marathon-shipwright-apps", "device-jolla-jp2601", "marathon-carrier",
         "mt6858-platform", "jp2601-connsys-firmware", "jp2601-modem", "umtp-responder",
         "postmarketos-ui-marathon", "device-jolla-jp2601-marathon",
-    ], ["tools/devices", "devices"], [], False),
+    ], AP + [LIB + f"build-{b}-apk.sh" for b in (
+        "marathon-base-config", "marathon-plymouth-theme", "postmarketos-ui-marathon",
+        "device-marathon")] + ["tools/devices", "devices"], [], False),
     "marathon-shell": (["marathon-shell"], None, ["keel-silica", "libcamera"], False),
     "shipwright-reef": (["shipwright-reef"], PILOT_SRC, ["keel-silica"], False),
-    "pacific": (["pacific"], ["crates", "apps/pacific", "apps/keel-actions.service.in",
-                              "tools/keel-launcher"], ["wpewebkit", "libjxl", "keel-silica"], False),
+    "pacific": (["pacific"], [LIB + "build-pacific-apk.sh", "crates", "apps/pacific",
+                              "apps/keel-actions.service.in", "tools/keel-launcher"],
+                ["wpewebkit", "libjxl", "keel-silica"], False),
 }
-COMMON = ["scripts/build-image.sh", "scripts/qemu/lib"]
+# What every group builds through, beside its own builder.
+COMMON = ["scripts/build-image.sh", LIB + "setup-trees.sh", LIB + "check-host.sh"]
 
 
 def git_tree(path):
@@ -55,7 +62,8 @@ def git_tree(path):
 def source_paths(name):
     labels, paths, _, _ = GROUPS[name]
     if paths is None:
-        # The shell builds from the whole checkout but packaging/.
+        # The shell builds from the whole checkout but packaging/ (its
+        # builder among it).
         top = subprocess.run(["git", "ls-tree", "--name-only", "HEAD"], capture_output=True,
                              text=True, check=True).stdout.split()
         paths = [p for p in top if p not in (".github", "packaging")]
