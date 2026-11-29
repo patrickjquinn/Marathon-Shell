@@ -42,6 +42,8 @@ Item {
     // Locked with the screen on, a finger on the sensor unlocks: Security
     // listens until one matches, the PIN is needed, or this goes false.
     readonly property bool fingerprintListening: SessionStore.isLocked && Display.screenOn && Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
+    // A Marathon app's permission prompt or a portal's question is up.
+    readonly property bool promptActive: PermissionManager.promptActive || accessDialog.shown
 
     // Closes the topmost shell overlay; false when none was open.
     function closeOverlay() {
@@ -59,6 +61,9 @@ Item {
             overlayClosed = true;
         } else if (shareSheet.shown) {
             shareSheet.close(true);
+            overlayClosed = true;
+        } else if (appChooser.shown) {
+            appChooser.close(true);
             overlayClosed = true;
         } else if (filePicker.shown) {
             filePicker.cancel();
@@ -85,7 +90,7 @@ Item {
     }
 
     function handleBackKey() {
-        if (PermissionManager.promptActive) {
+        if (shell.promptActive) {
             denyPermissionPrompt();
             return;
         }
@@ -120,11 +125,16 @@ Item {
     function dismissPermissionPrompt() {
         if (PermissionManager.promptActive)
             PermissionManager.dismissAll();
+        if (accessDialog.shown)
+            accessDialog.dismiss();
     }
 
     // Back on a permission prompt is Deny; on Android's, Android's back.
     function denyPermissionPrompt() {
-        PermissionManager.respondToBack();
+        if (accessDialog.shown)
+            accessDialog.answer(false);
+        else
+            PermissionManager.respondToBack();
     }
 
     function handleHomeKey() {
@@ -854,7 +864,7 @@ Item {
 
             PropertyChanges {
                 navBar.visible: true
-                navBar.z: PermissionManager.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
+                navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
         }
@@ -1728,7 +1738,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        z: PermissionManager.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
+        z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
         isAppOpen: UIStore.appWindowOpen || UIStore.settingsOpen
         shadeOnly: SessionStore.isLocked && shell.state !== "pinEntry" && lockScreen.swipeProgress === 0
         keyboardVisible: virtualKeyboard.active
@@ -1751,7 +1761,7 @@ Item {
             HapticManager.light();
         }
         onSwipeLeft: {
-            if (PermissionManager.promptActive) {
+            if (shell.promptActive) {
                 shell.denyPermissionPrompt();
                 return;
             }
@@ -1796,7 +1806,7 @@ Item {
         }
         onSwipeBack: {
             Logger.info("NavBar", "Back gesture detected");
-            if (PermissionManager.promptActive) {
+            if (shell.promptActive) {
                 shell.denyPermissionPrompt();
                 return;
             }
@@ -2785,6 +2795,47 @@ Item {
         onDismissed: ShareService.cancel()
     }
 
+    // "Open with" (AppChooserPortal), in the share sheet; held while locked.
+    ShareSheet {
+        id: appChooser
+
+        property var waiting: null
+
+        objectName: "appChooserSheet"
+        onChosen: id => AppChooserPortal.choose(id)
+        onDismissed: AppChooserPortal.cancel()
+
+        Connections {
+            function onRequested(request) {
+                const shown = Object.assign({
+                    "title": qsTr("Open with")
+                }, request);
+                if (SessionStore.isLocked)
+                    appChooser.waiting = shown;
+                else
+                    appChooser.open(shown);
+            }
+
+            function onClosed() {
+                appChooser.waiting = null;
+                appChooser.close(false);
+            }
+
+            target: typeof AppChooserPortal !== "undefined" ? AppChooserPortal : null
+        }
+
+        Connections {
+            function onIsLockedChanged() {
+                if (!SessionStore.isLocked && appChooser.waiting) {
+                    appChooser.open(appChooser.waiting);
+                    appChooser.waiting = null;
+                }
+            }
+
+            target: SessionStore
+        }
+    }
+
     FilePickerSheet {
         id: filePicker
 
@@ -2838,6 +2889,33 @@ Item {
         id: permissionDialog
 
         z: Constants.zIndexModalOverlay + 50
+    }
+
+    Comp.AccessDialog {
+        id: accessDialog
+
+        z: Constants.zIndexModalOverlay + 50
+        onAnswered: (granted, choices) => AccessPortal.answer(granted, choices)
+        onDismissed: AccessPortal.dismiss()
+        onShownChanged: {
+            if (shown && UIStore.quickSettingsOpen)
+                UIStore.closeQuickSettings();
+            if (shown && virtualKeyboard.active)
+                virtualKeyboard.active = false;
+        }
+    }
+
+    Connections {
+        function onRequested(request) {
+            accessDialog.open(request);
+        }
+
+        function onClosed() {
+            accessDialog.close();
+        }
+
+        // Only with a session bus (main.cpp).
+        target: typeof AccessPortal !== "undefined" ? AccessPortal : null
     }
 
     // A permission prompt is a system modal and has to own input while it is

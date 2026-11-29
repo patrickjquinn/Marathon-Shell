@@ -5,12 +5,14 @@ import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import MarathonOS.Settings 1.0
 
-// Every app that asks for one permission, Marathon's and Android's in one list.
+// Every app that asks for one permission, Marathon's, Android's and the
+// Flatpaks the portal asked for it in one list.
 Page {
     id: page
 
     property string permission
     property var androidApps: []
+    property var portalApps: []
     // Bumped when Marathon's grants change, so the rows read them again.
     property int revision: 0
     readonly property var rows: {
@@ -32,7 +34,18 @@ Page {
                     fixed: !!a.fixed,
                     note: qsTr("Android app")
                 }));
-        return marathon.concat(android).sort((x, y) => x.name.localeCompare(y.name));
+        const names = {};
+        for (const app of AppInstaller.flatpakApps())
+            names[app.id] = app.name;
+        const flatpak = page.portalApps.map(a => ({
+                    id: a.appId,
+                    name: names[a.appId] || a.appId,
+                    portal: true,
+                    granted: a.granted,
+                    fixed: false,
+                    note: qsTr("Flatpak app")
+                }));
+        return marathon.concat(android, flatpak).sort((x, y) => x.name.localeCompare(y.name));
     }
 
     function loadAndroid() {
@@ -40,6 +53,10 @@ Page {
     }
 
     function toggle(row) {
+        if (row.portal) {
+            PortalPermissions.setPermission(row.id, permission, !row.granted);
+            return;
+        }
         if (row.android) {
             AndroidApps.setPermission(row.pkg, permission, !row.granted);
             return;
@@ -49,7 +66,19 @@ Page {
     }
 
     objectName: "permissionAppsPage"
-    Component.onCompleted: loadAndroid()
+    Component.onCompleted: {
+        loadAndroid();
+        PortalPermissions.load(permission);
+    }
+
+    Connections {
+        target: PortalPermissions
+
+        function onLoaded(permission, apps) {
+            if (permission === page.permission)
+                page.portalApps = apps;
+        }
+    }
 
     Connections {
         target: AndroidApps

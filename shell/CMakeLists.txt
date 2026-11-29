@@ -178,6 +178,7 @@ set(QML_FILES
     qml/components/IncomingCallOverlay.qml
     qml/components/VirtualKeyboard.qml
     qml/components/PermissionDialog.qml
+    qml/components/AccessDialog.qml
     qml/keyboard/Core/MarathonKeyboard.qml
     qml/keyboard/UI/Key.qml
     qml/keyboard/UI/PredictionBar.qml

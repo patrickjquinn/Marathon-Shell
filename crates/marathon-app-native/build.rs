@@ -28,6 +28,7 @@ fn main() {
         .file("src/notifications.rs")
         .file("src/permissions.rs")
         .file("src/pilot.rs")
+        .file("src/portal_permissions.rs")
         .file("src/pilot/photo.rs")
         .file("src/power.rs")
         .file("src/rt.rs")
