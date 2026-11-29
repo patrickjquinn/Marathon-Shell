@@ -198,6 +198,12 @@ traffic; the loader and its logs stay off the repo):
   then the interrupt, then the FIFO), 0x2001 armed finger detect (`C1`,
   then the interrupt). The high bytes of words 49-58 are per-device
   offsets that the stack calibrates at runtime; they are not in the OTP.
+- **Finger-detect levels need a warm-up.** For about 1.5 s after reset
+  and init, 0x00a2 reads zeros or stale bus data (`2010 0014`,
+  `1900 050c`, `8000`). After that, every base scan gives valid levels
+  after 10 ms, whether or not `C0` comes before the read. No interrupt
+  ends the base scan: none came within 300 ms. With no finger, the ten
+  zones read 0x111-0x197, which gives thresholds (level / 2) of 0x88-0xcb.
 
 The path, all mainline:
 
@@ -266,11 +272,18 @@ differently:
   protected. The core would then run its boot code from SRAM and stall on
   its first bus access. MMUP (op 6) is not it: the stock DT gives the VCP
   one core, and the vendor only releases MMUP when there are two.
-- **Next attach:** run the read-only `vcpdiag` first (MM_PROC control,
-  VLP protection status, MMUP mux in CLK_CFG_1 bits 16-18 and its pdn bit
-  23, FENC status, PLL FENC). If bits 8-10 are set, release with
-  `vcpattach clear_bp=1`, which clears them just before the SMC. If they
-  are clear, or the core still stalls, check the MMUP clock chain next.
+- **Ruled out (r26, read-only, 2026-11-29):** VLP_AXI_PROT_EN and its
+  status read 0, so the bus is not protected. MMUP's clock is running:
+  CLK_CFG_1 = 0x00060d06 (sel 6 = `mainpll_d3`, pdn bit 23 clear), FENC
+  bit 25 set, and mainpll is on (apmixed FENC 0xc8f; mmpll, bit 4, is
+  off, but MMUP does not use it).
+- **Lead: the VCP's devapc.** The stock `vcp.ko` enable path
+  (`vcp_enable_pm_clk`) enables the `mmup-sel`, `mmup-clk` and `mmup-26m`
+  clocks, resumes the power domain, then calls SMC 0xc200052e with
+  a1 = 1 (`vcp_enable_dapc` makes the same call) and only then runs
+  `reset_vcp`: GPRs at +0x44/+0x48, `vcp_set_clk`, then SMC 0xc200052c
+  op 3. Our attach skipped 0xc200052e. `vcpattach dapc=1` makes that call
+  before the GPR writes. Try it on r29.
 
 ## Cameras
 
