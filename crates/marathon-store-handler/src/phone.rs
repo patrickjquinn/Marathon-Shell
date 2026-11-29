@@ -70,7 +70,7 @@ pub struct App {
 
 const MAX_SCREENSHOTS: usize = 5;
 /// Changes when `flathub.json` does, so a cache from before is read again.
-const ROWS_FORMAT: u64 = 3;
+const ROWS_FORMAT: u64 = 4;
 const MAX_DESCRIPTION: usize = 4000;
 
 impl Component {
