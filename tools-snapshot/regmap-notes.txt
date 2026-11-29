@@ -169,3 +169,19 @@ AAO (#15, aaotest): no EPIPE this time; DMA 0x101, DMA_ERR (0x00800040) on frame
  tune.py STAT=AE,AWB (local only, not in the snapshot): ISP_MGR_AE_STAT_CONFIG::apply faults on an unmapped write. The stat
  windows come from the 3A HAL (ISP_AWB_CONFIG::AWBConfig / ISP_AE_CONFIG::AEConfig in libcam.hal3a.v3*); emulate those next.
  Phone after #15: r26, devint-up, cam-tool 3 cameras x 3/3 frames.
+--- 11-29 (fourth agent) AA (AWB/AE statistics) register map from the stock converters (ispemu/statcfg.py, HAL logs on)
+ISP_AWB_CONFIG::AWBConfig(AWB_STAT_CFG_T *in, AWBResultConfig_t *out) (libcam.hal3a.v3.awb) is a pure converter; out+8 = {addr,val}
+ x59 copied by ISP_MGR_AWB_STAT_CONFIG::configReg and written by apply() with updateEngine(AA_R1 = 6). Map (in[i] = u32 word i):
+ a00 AWB_STAT_EN = in[0]&1; a04 WIN_ORG = in[5] | in[6]<<16 (14-bit); a08 WIN_SIZE = in[1] | in[2]<<16; a0c WIN_PIT = in[3] | in[4]<<16;
+ a10 WIN_NUM = in[7] | in[8]<<16; a14 = 0x02000200 and a18 = 0x200 (fixed); a1c = in[0x21]; a20..a28 = in[0x18..0x1a];
+ a2c..a40 = in[9..0xe]; a44 = in[0xf] | in[0x10]<<16; a48 = in[0x11]; a4c = in[0x12] | in[0x13]<<16; a50..a5c = in[0x14..0x17];
+ a60 = in[0x25]; a64 = 0; a68 HDR_SUPPORT_EN; a6c STAT_MODE; a70/a74 in[0x1e..0x20]; a78..ac8 POSTGAIN/limits (in[0x28..0x51]);
+ acc/ad4 = 0x200 gains; adc = 0x00090200; ae4/ae8 AE_GAIN2 R,G / B. Thresholds' meaning still unnamed (logs name only the above).
+ISP_AE_CONFIG::AEConfig (libcam.hal3a.v3.ae): rejects BlockNumW/H not 120/90 and uses 120x90. Writes aec..b98 (HST windows, bins,
+ AE_STAT_EN b90/b94 = 1, b98 0x40000) and the DMAs: AAO XSIZE 0x44ac = 3840 (120 blocks x 32 B), YSIZE 0x44b0 = 90, STRIDE 0x44b4 =
+ 3840; AAHO 0x443c XSIZE 0x2400, YSIZE 1, STRIDE 0x2400. So AAO = 120x90 blocks of 32 bytes, plus a 9216-byte AE histogram (AAHO).
+Tuning engine ids (libcamdrv_tuning_mgr engineToStr): 1 OBC_R1 2 OBC_R2 3 BPC_R1 4 BPC_R2 5 LSC 6 AA 7 AF 8 FLK 9 PDE a FRZ b RRZ c WB
+ d DGN e TSFS f FBND 10 DM 11 FLC 12-14 CCM 15-17 GGM 18-1a G2C 1b RSS_R2 1c SLK 1d-1f BPCI 20 LCES 21 LTMS 22 LTM 23 LTMTC 24 HLR
+ 25 FUS 26 BPC_R3 27 OBC_R3. tuningEngine maps them to a software flag word; CAM_TUNING_CTRL::update (libimageio_plat_drv 0x144990)
+ turns the flags into CAMCTL EN bits - the AA EN bit is not decoded yet (bisect live: EN2 b0/b1/b2/b8 are RAW_PIPE cfg candidates).
+Signed chroma: libcam.isptuning has "NR3D_nr3d_uv_signed" (DIP NR3D) - consistent with P1 YUVO's chroma being signed for DIP.
