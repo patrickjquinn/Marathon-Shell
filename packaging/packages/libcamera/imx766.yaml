@@ -39,4 +39,13 @@ algorithms:
   - Adjust:
       saturation: 1.2
   - Agc:
+  # The DW9800W lens: 0 to 12 dioptres. The module's OTP calibration puts
+  # infinity at code 278 and 10 cm at 818 (MediaTek's 5 m and 10 cm
+  # calibration distances); the map starts 50 codes before infinity for
+  # the spread between modules and postures.
+  - Af:
+      coarse-step: 40
+      fine-step: 8
+      skip-frames: 2
+      map: [ 0.0, 217, 12.0, 928 ]
 ...

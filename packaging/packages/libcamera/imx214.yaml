@@ -39,4 +39,11 @@ algorithms:
   - Adjust:
       saturation: 1.2
   - Agc:
+  # The CN3927 lens: 0 to 6 dioptres. The module has no calibration;
+  # the stock camera assumes infinity at code 180 (5 m) and 480 at 30 cm.
+  - Af:
+      coarse-step: 40
+      fine-step: 8
+      skip-frames: 2
+      map: [ 0.0, 161, 6.0, 735 ]
 ...
