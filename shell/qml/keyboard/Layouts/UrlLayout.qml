@@ -16,6 +16,15 @@ Item {
     signal layoutSwitchClicked(string layout)
     signal dismissClicked
 
+    // Every row on one grid of ten key widths, so keys stand under each
+    // other, as on the letters' keyboard.
+    readonly property real gap: Math.round(1 * Constants.scaleFactor)
+    readonly property real unit: (width + gap) / 10
+
+    function unitsWide(count) {
+        return count * layout.unit - layout.gap;
+    }
+
     implicitHeight: layoutColumn.implicitHeight
 
     Column {
@@ -26,10 +35,10 @@ Item {
 
         Row {
             id: row1
-            readonly property real keyWidth: (width - spacing * 9) / 10
+            readonly property real keyWidth: layout.unitsWide(1)
 
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Repeater {
                 model: ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"]
@@ -49,16 +58,16 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(1 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
         Row {
             id: row2
-            readonly property real keyWidth: (width - spacing * 9) / 10
+            readonly property real keyWidth: layout.unitsWide(1)
 
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Repeater {
                 model: ["a", "s", "d", "f", "g", "h", "j", "k", "l", "/"]
@@ -79,17 +88,17 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(1 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
         Row {
             id: row3
-            readonly property real unitWidth: (width - spacing * 8) / 11.4
-            readonly property real sideKeyWidth: unitWidth * 1.7
+            readonly property real unitWidth: layout.unitsWide(1)
+            readonly property real sideKeyWidth: layout.unitsWide(1.5)
 
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Key {
                 width: row3.sideKeyWidth
@@ -129,19 +138,17 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(1 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
         Row {
             id: row4
-            readonly property real availableWidth: width - spacing * 7
-
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Key {
-                width: row4.availableWidth * 0.12
+                width: layout.unitsWide(1.5)
                 text: "123"
                 displayText: "123"
                 isSpecial: true
@@ -151,35 +158,36 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: layout.unitsWide(1)
                 text: "."
                 displayText: "."
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: layout.unitsWide(1)
                 text: ":"
                 displayText: ":"
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: layout.unitsWide(1)
                 text: "-"
                 displayText: "-"
             }
 
             Key {
-                width: row4.availableWidth * 0.30
+                width: layout.unitsWide(2)
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
+                isSpecial: true
                 onClicked: {
                     layout.spaceClicked();
                 }
             }
 
             Key {
-                width: row4.availableWidth * 0.12
+                width: layout.unitsWide(1)
                 text: ".com"  // i18n: literal
                 displayText: ".com"
                 isSpecial: true
@@ -189,7 +197,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.10
+                width: layout.unitsWide(1)
                 text: "www."  // i18n: literal
                 displayText: "www."
                 isSpecial: true
@@ -199,7 +207,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.12
+                width: layout.unitsWide(1.5)
                 iconName: "corner-down-left"
                 isSpecial: true
                 onClicked: {
