@@ -68,6 +68,9 @@ void CameraController::discover() {
     if (m_discovered || m_discovering)
         return;
     m_discovering = true;
+    // The software ISP still takes the cameras on kernels without the raw pipe.
+    if (m_hardwareIsp)
+        qputenv("LIBCAMERA_PIPELINES_MATCH_LIST", "mtk-isp6s,simple");
     QMetaObject::invokeMethod(m_session, &CameraSession::discover, Qt::QueuedConnection);
 }
 

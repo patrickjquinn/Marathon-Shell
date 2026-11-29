@@ -32,6 +32,28 @@ namespace {
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
     }
 
+    // BT.601 full range NV12 to RGBX, one pixel per step x step luma block.
+    void nv12ToRgbx(const uchar *src, unsigned int stride, int height, int step, QImage &dst) {
+        const uchar *chroma = src + size_t(stride) * size_t(height);
+        for (int y = 0; y < dst.height(); ++y) {
+            const int    sy   = y * step;
+            const uchar *luma = src + size_t(sy) * stride;
+            const uchar *uv   = chroma + size_t(sy / 2) * stride;
+            auto        *out  = reinterpret_cast<uchar *>(dst.scanLine(y));
+            for (int x = 0; x < dst.width(); ++x) {
+                const int sx = x * step;
+                const int l  = luma[sx] << 10;
+                const int u  = uv[sx & ~1] - 128;
+                const int v  = uv[sx | 1] - 128;
+                out[0]       = uchar(std::clamp((l + 1436 * v) >> 10, 0, 255));
+                out[1]       = uchar(std::clamp((l - 352 * u - 731 * v) >> 10, 0, 255));
+                out[2]       = uchar(std::clamp((l + 1815 * u) >> 10, 0, 255));
+                out[3]       = 255;
+                out += 4;
+            }
+        }
+    }
+
     size_t mappedLength(const FrameBuffer *buffer) {
         const FrameBuffer::Plane &last = buffer->planes().back();
         return last.offset + last.length;
@@ -237,7 +259,9 @@ bool CameraSession::configureViewfinder(const QSize &size) {
     stream.pixelFormat          = kFormat;
     if (size.isValid())
         stream.size = Size(size.width(), size.height());
-    if (config->validate() == CameraConfiguration::Invalid || stream.pixelFormat != kFormat) {
+    // A hardware ISP gives NV12 at the sensor's size: the viewfinder takes every other pixel.
+    if (config->validate() == CameraConfiguration::Invalid ||
+        (stream.pixelFormat != kFormat && stream.pixelFormat != formats::NV12)) {
         emit error(QStringLiteral("The camera cannot make %1x%2 RGB frames")
                        .arg(QString::number(size.width()), QString::number(size.height())));
         return false;
@@ -265,7 +289,8 @@ bool CameraSession::configureViewfinder(const QSize &size) {
         request->addBuffer(stream.stream(), buffer.get());
         m_requests.push_back(std::move(request));
     }
-    m_frameSize  = QSize(int(stream.size.width), int(stream.size.height));
+    m_nv12       = stream.pixelFormat == formats::NV12;
+    m_frameSize  = QSize(int(stream.size.width), int(stream.size.height)) / (m_nv12 ? 2 : 1);
     m_stride     = stream.stride;
     m_allocator  = std::move(allocator);
     m_config     = std::move(config);
@@ -392,7 +417,16 @@ void CameraSession::requestCompleted(Request *request) {
                                    buffer->planes().front().fd.get()};
         hold->data = mmap(nullptr, hold->length, PROT_READ, MAP_SHARED, hold->fd, 0);
         QImage image;
-        if (hold->data != MAP_FAILED) {
+        if (hold->data != MAP_FAILED && stream.pixelFormat == formats::NV12) {
+            syncForCpu(hold->fd, true);
+            image = QImage(int(stream.size.width), int(stream.size.height),
+                           QImage::Format_RGBX8888);
+            nv12ToRgbx(static_cast<const uchar *>(hold->data) + buffer->planes().front().offset,
+                       stream.stride, int(stream.size.height), 1, image);
+            syncForCpu(hold->fd, false);
+            munmap(hold->data, hold->length);
+            delete hold;
+        } else if (hold->data != MAP_FAILED) {
             syncForCpu(hold->fd, true);
             image = QImage(
                 static_cast<const uchar *>(hold->data) + buffer->planes().front().offset,
@@ -451,7 +485,9 @@ QImage CameraSession::copyFrame(const FrameBuffer *buffer) {
         frame = &spare;
     }
     syncForCpu(mapping.fd, true);
-    if (qsizetype(m_stride) == frame->bytesPerLine()) {
+    if (m_nv12) {
+        nv12ToRgbx(mapping.data, m_stride, m_frameSize.height() * 2, 2, *frame);
+    } else if (qsizetype(m_stride) == frame->bytesPerLine()) {
         memcpy(frame->bits(), mapping.data, size_t(m_stride) * size_t(m_frameSize.height()));
     } else {
         const size_t row = size_t(m_frameSize.width()) * 4;
@@ -479,7 +515,8 @@ void CameraSession::takeStill(const QSize &size) {
     stream.size                 = Size(size.width(), size.height());
     stream.bufferCount          = kStillFrames;
     auto allocator              = std::make_shared<FrameBufferAllocator>(m_camera);
-    if (config->validate() == CameraConfiguration::Invalid || stream.pixelFormat != kFormat ||
+    if (config->validate() == CameraConfiguration::Invalid ||
+        (stream.pixelFormat != kFormat && stream.pixelFormat != formats::NV12) ||
         m_camera->configure(config.get()) < 0 || allocator->allocate(stream.stream()) < 0) {
         emit error(QStringLiteral("Could not take a photo at %1x%2")
                        .arg(QString::number(size.width()), QString::number(size.height())));

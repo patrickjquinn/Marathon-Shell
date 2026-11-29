@@ -39,6 +39,7 @@ QtObject {
     property bool isRecording: false
     readonly property bool takingStill: false
     property bool squarePhotos: false
+    property bool hardwareIsp: false
     property var photos: []
     readonly property bool focusSupported: false
     property int focusState: CameraController.FocusUnlocked
