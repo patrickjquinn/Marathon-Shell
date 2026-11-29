@@ -15,7 +15,9 @@
 # from jp2601/camera-binned (the IMX766's 2048x1536 binned mode and its
 # analogue gain range), then 0296-0302 from jp2601/camera-af (the IMX214's
 # 4:3 modes, the DW9800W lens driver binding, the lens drivers, the
-# ultra-wide lens's I/O pull-up supply), then git format-patch
+# ultra-wide lens's I/O pull-up supply), then 0303-0305 from jp2601/devint
+# (the ST21NFCD's trace notifications, and the MD1 speech path of
+# jp2601/telephony), then git format-patch
 # 0596b5167..jp2601/drivers from 0310 (the fingerprint sensor's LDO,
 # binding, spidev ID and node; the video codec clocks, domains and larbs;
 # mtk clock removal fix)
@@ -368,6 +370,9 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
 	0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
 	0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
+	0303-nfc-st-nci-Take-the-ST21NFCD-s-firmware-trace-notifi.patch
+	0304-ASoC-mediatek-mt6858-Add-the-MD1-speech-path.patch
+	0305-ASoC-codecs-aw88081-Follow-the-stream-s-sample-rate-.patch
 	0310-regulator-mt6369-Add-the-fingerprint-sensor-LDO.patch
 	0311-dt-bindings-clock-mediatek-Add-the-MT6858-vdecsys-an.patch
 	0312-clk-mediatek-Add-the-MT6858-vdecsys-and-vencsys-cloc.patch
@@ -777,6 +782,9 @@ db30c45fb0d22a6c6a6cacbfe49d26882797ccc36b00c374b4158b26fae0bec35cdd7127d409ef99
 3908c7d563b98e9b7fa2cc51f7d86c6fa16eea36ec4b3de0f6182705f2caba29b041ae913f2db12735a3bc7daa36de30b025c8880cf5a253e68476cdbb84a35f  0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
 2661ddf5fdb51ceb9a0aa4b36681a1cefaa615e92572f05499370007c7a6023b74a1214e32080f321e995e61fb121e7abb0bddec57346a274ee20be9132a4b6c  0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
 fba6ade63d4b576cbe929be2adf890c2ec8b2b437501e2c2a5667bf1bfb3dff4fb0029ae58a1d6b8a0b97e8af5faa960416d327c6f89a33b5898c52383873de1  0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
+141224db14f8d605d233143df6f57b1fe987d12ed7d3c23e7804665a2721702c0485502d7d379be689fc2e945117d3c1973a2284621d4cb812a4f7c5abd2586a  0303-nfc-st-nci-Take-the-ST21NFCD-s-firmware-trace-notifi.patch
+47aa9ebeac78421fe3c812e4107985e5f9450486658563ffacaa1e31095d5b4f0d870b56f5a3841c73cbdf1c732900bb2f8ab3ebb54f2c385b70621bae40d21f  0304-ASoC-mediatek-mt6858-Add-the-MD1-speech-path.patch
+06e1199fa41b0aec858a6404515c9b5c5b2677f29f25a0fe5aeb71afed93f69f5318b4cef6e9746982018a137ea893006e08d9733d1fcddda828ebcd16da0a5b  0305-ASoC-codecs-aw88081-Follow-the-stream-s-sample-rate-.patch
 c55a37d25a092388aaa72c277880c482fb88915dfeae36976a128fa75523f41e1d1c52a04dcb07f0e7f9cef6a1c90d0915b19792935d4cfd66dc57017c13698b  0310-regulator-mt6369-Add-the-fingerprint-sensor-LDO.patch
 8fcc850bec61f2fae425cc72e2f5e6b8740bf76d6cdc3eb3e0aa45b60755a41ef7963c0bfa060cf4dcffdd87198304da2ae1875ce8c49be86f7a4b3f326d5095  0311-dt-bindings-clock-mediatek-Add-the-MT6858-vdecsys-an.patch
 3953b6b8ddbb7e17ce61813ec1d6d9dabf3413f1a8db0a92afd2550581cf44a0a6a5063ac4e4b5f195ee5dee34515829e8476bd8dbc1f6b7b33ed14c8ddf3107  0312-clk-mediatek-Add-the-MT6858-vdecsys-and-vencsys-cloc.patch
