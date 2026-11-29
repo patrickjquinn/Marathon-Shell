@@ -217,12 +217,15 @@ traffic; the loader and its logs stay off the repo):
   and the read used the previous pointer. `milan-tool` with
   `MILAN_ADDR_PAD=1` sends a byte after the address phase. On r29 that
   hypothesis failed: chip-ID reads were clean 240/240, while scanning and
-  idle, with or without the pad. Only the level register reads bad (4-31
-  of 60 valid that boot), and the pad makes it worse, so the scan result
-  itself is not ready. The stock stack's timing between transfers is the
-  remaining difference: timestamp the harness trace, or emulate the stock
-  HAL, to measure it. With no finger, the zones read 0x111-0x197, which gives
-  thresholds (level / 2) of 0x88-0xcb.
+  idle, with or without the pad. Only the level register reads bad.
+- **Fixed by copying the stock pauses.** The RE harness, with monotonic
+  timestamps on every transfer and `usleep`, shows the stock base scan:
+  `C0`, 1 ms, configuration write, `C1`, 1 ms, `A1`, 3 ms scan, `C0`, 1 ms,
+  then the `F0 00 a2` address and the read. It read 12/12 valid levels.
+  goodixmilan now does the same. Under fprintd on r29, 15 claims in a row
+  calibrated on their first level read (before: 4-31 valid of 60), and 15
+  enrol waits with no finger saw no false detect. With no finger, the
+  zones read 0x111-0x197, which gives thresholds (level / 2) of 0x88-0xcb.
 
 The path, all mainline:
 
@@ -399,15 +402,31 @@ differently:
   0x1_1000_0000 with `iommu_map` and writes only +0x44/+0x48, as the stock
   driver does. A real driver should reserve that IOVA (a reserved-memory
   node with `iommu-addresses`).
-- **The image's IOVA:** TF-A's mapping of 0x1_06c0_0000 goes through its own
-  IOMMU code. The vendor kernel's `mtk_iommu` also asks TF-A to set up
-  MM IOMMU banks 1-4 (`MTK_IOMMU_SECURE_CONTROL`, SMC 0xc2000514,
-  a1 = type << 24 | id << 16 | bank << 8 | cmd, so 0x400 for
-  SECURE_BANK_INIT of the MM IOMMU, and a4 = 0xb7d9fb00), and to restore
-  them after each power cycle. Mainline does neither. If the VCP faults
-  at 0x1_06cx_xxxx in bank 0, `vcpattach retry=1` maps that IOVA to the PA
-  that TF-A left at SRAM +0x48, then resets (op 2) and releases again.
-  `img_pa=` does the same before the first release.
+- **READY (r29, 2026-11-29).** `vcpattach dapc=1 set_clk=1` with the block at
+  0x1_1000_0000: 10 ms after the release, mailbox 3 raised two IPIs.
+  - IPI 25, `IPI_IN_LOGGER_CTRL_0`, at word 26: `LOG\x01`, then the
+    firmware's log ring in SRAM (0x31000-0x34008).
+  - IPI 26, `IPI_IN_VCP_READY_1`, at word 32, bit 16: 0x40000, the SRAM
+    size.
+
+  The log ring reads clk_init, the build commit ids, `vdec_service_init`,
+  `vdec_resource_init`, "5 tasks to run", "send ready IPI", then the vdec
+  and venc service entries. There was no IOMMU fault, so TF-A's mapping of
+  the image IOVA (0x1_06c0_0000) holds under mainline; mapping it again
+  from Linux is not needed. The only MPU complaint is region 9 being empty
+  ([0x2000_0000, 0x2000_0000)), which is harmless.
+  - IPI numbers are the vendor `vcp.h` enum (`IPI_IN_VCP_READY_0` = 5,
+    `_1` = 26, `IPI_OUT_VDEC_1` = 0 / `IPI_IN_VDEC_1` = 1, `IPI_OUT_VENC_0`
+    = 16 / `IPI_IN_VENC_0` = 17). The mailbox layout rule above places them.
+  - The AP must ack each IPI (write its bit to the mailbox's +0x10c). A
+    second release without acking mailbox 3 left hart 1 unable to send, and
+    the VCP watchdog fired 32 s later.
+  - `drv-bringup/vcpmbox` and `vcplog` read the mailboxes and the log ring
+    while `vcpattach` holds the power.
+- **Next:** a mainline remoteproc/rpmsg-style VCP driver that does this
+  attach (reserve IOVA 0x1_1000_0000 for the 0x30d000 block, GPRs, SMC op 3,
+  mailbox IRQs with acks). Then the decoder over IPI 0/1, with the vendor
+  `mtk-vcodec` `vdec_vcp_if.c` (GPL) as the protocol reference.
 
 ## Cameras
 
