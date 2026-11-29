@@ -93,6 +93,16 @@
 		enable-active-high;
 	};
 
+	/* also the module's I2C pull-up */
+	cam2_dovdd: regulator-cam2-dovdd {
+		compatible = "regulator-fixed";
+		regulator-name = "cam2-dovdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pio 60 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	/* the main rear module's PDN pin, which imx766 does not model */
 	cam0_pdn: regulator-cam0-pdn {
 		compatible = "regulator-fixed";
@@ -132,7 +142,7 @@
 		regulator-max-microvolt = <1800000>;
 		gpio = <&pio 28 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
-		vin-supply = <&reg_cam2_dovdd>;
+		vin-supply = <&cam2_dovdd>;
 	};
 };
 
@@ -193,6 +203,7 @@
 		compatible = "dongwoon,dw9714";
 		reg = <0x0c>;
 		vcc-supply = <&cam2_afvdd>;
+		vio-supply = <&cam2_dovdd>;
 	};
 };
 

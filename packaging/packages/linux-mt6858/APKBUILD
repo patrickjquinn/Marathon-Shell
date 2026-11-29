@@ -13,9 +13,9 @@
 # 0291 from jp2601/devfix-r25 (the STK3A5X illuminance scale), then 0292
 # from jp2601/devfix-ovl34 (34-bit OVL addresses and DMA mask), then 0294-0295
 # from jp2601/camera-binned (the IMX766's 2048x1536 binned mode and its
-# analogue gain range), then 0296-0301 from jp2601/camera-af (the IMX214's
+# analogue gain range), then 0296-0302 from jp2601/camera-af (the IMX214's
 # 4:3 modes, the DW9800W lens driver binding, the lens drivers, the
-# ultra-wide camera's I2C pull-up supply)
+# ultra-wide lens's I/O pull-up supply)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
@@ -363,7 +363,8 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
 	0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
 	0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
-	0301-arm64-dts-mediatek-mt6858-jolla-jp2601-Pull-up-the-u.patch
+	0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+	0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -763,6 +764,7 @@ dbd2b504702a97376b059a759b136c58643a60d3a4445c5b28e60f878ecdef98319b629c68cd6f62
 f9e00c7d119a4cd31ae792d64ab5cc0d1a356330657cad74e0a33d4ea4b9774f72027f1097188e31ababb71398a0e3d1429f622269b25b840d543a344ecaeb38  0298-media-i2c-imx214-Add-the-4208x3120-and-binned-2104x1.patch
 db30c45fb0d22a6c6a6cacbfe49d26882797ccc36b00c374b4158b26fae0bec35cdd7127d409ef99bb47d2365fd6a681a329f1626409c68ac43d4d5027bbb363  0299-dt-bindings-media-i2c-dw9719-Add-the-DW9800W.patch
 3908c7d563b98e9b7fa2cc51f7d86c6fa16eea36ec4b3de0f6182705f2caba29b041ae913f2db12735a3bc7daa36de30b025c8880cf5a253e68476cdbb84a35f  0300-arm64-configs-mt6858-Enable-the-DW9714-and-DW9719-le.patch
-47703f0851cf0afe187336fc3c82fe4a1e38b60fa34d4597a9d90dcda913015cf757168dbe2b514dc9cb71ae4d861ec5db614b46c2fa7cbbcb76133ed43fe7a8  0301-arm64-dts-mediatek-mt6858-jolla-jp2601-Pull-up-the-u.patch
+2661ddf5fdb51ceb9a0aa4b36681a1cefaa615e92572f05499370007c7a6023b74a1214e32080f321e995e61fb121e7abb0bddec57346a274ee20be9132a4b6c  0301-dt-bindings-media-i2c-dongwoon-dw9714-Add-the-I-O-pu.patch
+fba6ade63d4b576cbe929be2adf890c2ec8b2b437501e2c2a5667bf1bfb3dff4fb0029ae58a1d6b8a0b97e8af5faa960416d327c6f89a33b5898c52383873de1  0302-media-i2c-dw9714-Power-the-I-O-pull-up-supply.patch
 bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "
