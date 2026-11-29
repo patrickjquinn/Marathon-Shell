@@ -15,8 +15,9 @@ mkdir -p "$MKOSI_PKG_DIR"
 
 echo "+-- building deckard --+"
 
+mkdir -p "${DECKARD_BUILD_DIR:-${HOME}/.cache/marathon-build}"
 WORK_DIR="$(mktemp -d "${DECKARD_BUILD_DIR:-${HOME}/.cache/marathon-build}/deckard-build.XXXXXX")"
-trap 'podman unshare rm -rf "$WORK_DIR"' EXIT
+trap 'if [ "$(id -u)" = 0 ]; then rm -rf "$WORK_DIR"; else podman unshare rm -rf "$WORK_DIR"; fi' EXIT
 
 LOCAL_COMMIT=""
 if [ -n "${DECKARD_SRC:-}" ]; then

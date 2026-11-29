@@ -25,7 +25,7 @@ echo "+-- building $TARGET --+"
 echo "output: $MKOSI_PKG_DIR/$TARGET"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/keel-silica-build.XXXXXX")"
-trap 'podman unshare rm -rf "$WORK_DIR"' EXIT
+trap 'if [ "$(id -u)" = 0 ]; then rm -rf "$WORK_DIR"; else podman unshare rm -rf "$WORK_DIR"; fi' EXIT
 
 KEEL_SRC="${KEEL_SRC:-$(cd "$SCRIPT_DIR/../../.." && pwd)}"
 require_clean "$KEEL_SRC" keel-silica
