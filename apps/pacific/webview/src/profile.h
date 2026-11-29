@@ -132,6 +132,9 @@ class WebProfile : public QObject {
     // Lets a host's otherwise invalid certificate through, for this session
     // (after the user accepted WebView.certificateError).
     Q_INVOKABLE void allowCertificate(const QString &host, const QString &pem);
+    // Adds a cookie (as a Set-Cookie header gives it) for url, unless the
+    // store already has one of that name for url.
+    Q_INVOKABLE void addCookieIfMissing(const QUrl &url, const QString &cookie);
     // Compiles WebKit content-blocker JSON (Safari format) once into a DFA
     // shared by every WebProcess, stored under dataDirectory/content-filters;
     // every view of this profile applies all compiled filters. callback(ok, error)

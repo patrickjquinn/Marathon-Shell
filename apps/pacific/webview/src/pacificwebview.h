@@ -697,10 +697,17 @@ class PacificWebView : public QQuickItem {
     qreal       m_lastRatio         = 0;
     bool        m_nodeHasShmTexture = false; // render thread
     unsigned    m_wrappedTextureId  = 0;     // render thread: the GL texture the node shows
-    // PACIFIC_TRACE_LOAD: each navigation's commit, first frame after it
-    // (what the person first sees) and finish, in ms from its start.
+    // PACIFIC_TRACE_LOAD, or WEBKIT_DEBUG naming Loading (a manifest passes
+    // only WEBKIT_ names, and this engine is built without WebKit's own
+    // load log): every navigation asked for (by the page or through this
+    // view's API), each load event with its address and the web process
+    // ending, with the wall-clock time; commit, first frame after it (what
+    // the person first sees) and finish also in ms from the load's start.
+    // To stderr, which the runner's journal keeps.
     struct LoadTrace {
-        bool          enabled = qEnvironmentVariableIsSet("PACIFIC_TRACE_LOAD");
+        bool enabled = qEnvironmentVariableIsSet("PACIFIC_TRACE_LOAD") ||
+            qgetenv("WEBKIT_DEBUG").contains("Loading");
+        const void   *view = nullptr;
         QElapsedTimer clock;
         bool          committed = false;
         bool          painted   = false;
@@ -709,12 +716,17 @@ class PacificWebView : public QQuickItem {
                 return;
             clock.start();
             committed = painted = false;
-            qInfo("Pacific load: start %s", qPrintable(url.host()));
+            note("start %s", qPrintable(url.toString()));
         }
         void mark(const char *what) const {
             if (enabled && clock.isValid())
-                qInfo("Pacific load: %s %lld ms", what, static_cast<long long>(clock.elapsed()));
+                note("%s %lld ms", what, static_cast<long long>(clock.elapsed()));
         }
+        void event(const char *what, const QUrl &url) const {
+            if (enabled)
+                note("%s %s", what, qPrintable(url.toString()));
+        }
+        void note(const char *format, ...) const Q_ATTRIBUTE_FORMAT_PRINTF(2, 3);
     } m_loadTrace; // GUI thread
     bool m_active          = true;
     bool m_headless        = false;

@@ -12,6 +12,7 @@
 #include "viewbackend.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QLineF>
 #include <QFile>
@@ -38,6 +39,9 @@
 #include <QThreadPool>
 #include <QTimer>
 #include <QtQuick/qsgtexture_platform.h>
+
+#include <cstdarg>
+#include <cstdio>
 #include <qpa/qplatformnativeinterface.h>
 
 #include <algorithm>
@@ -196,6 +200,7 @@ struct PacificWebViewCallbacks {
     static void uriChanged(PacificWebView *self) {
         if (const gchar *uri = webkit_web_view_get_uri(self->m_webView))
             self->m_url = QUrl(QString::fromUtf8(uri));
+        self->m_loadTrace.event("uri", self->m_url);
         Q_EMIT self->urlChanged();
     }
 
@@ -218,7 +223,10 @@ struct PacificWebViewCallbacks {
                 self->setIcon(QUrl(), QString());
                 status = LoadRequest::Started;
                 break;
-            case WEBKIT_LOAD_REDIRECTED: status = LoadRequest::Redirected; break;
+            case WEBKIT_LOAD_REDIRECTED:
+                self->m_loadTrace.event("redirected", self->url());
+                status = LoadRequest::Redirected;
+                break;
             case WEBKIT_LOAD_COMMITTED:
                 self->updateSecurity();
                 // A new document: its viewport (page-info.js) sets the fit and
@@ -265,6 +273,7 @@ struct PacificWebViewCallbacks {
     static gboolean loadFailed(WebKitWebView *, WebKitLoadEvent, const gchar *uri, GError *error,
                                PacificWebView *self) {
         self->m_errorOccurred = true;
+        self->m_loadTrace.note("failed (%s) %s", error->message, uri);
         const bool cancelled =
             g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED);
         LoadRequest request(QUrl(QString::fromUtf8(uri)),
@@ -338,6 +347,13 @@ struct PacificWebViewCallbacks {
             WebKitURIRequest *uriRequest = webkit_navigation_action_get_request(action);
             const QUrl        url(
                 QString::fromUtf8(uriRequest ? webkit_uri_request_get_uri(uriRequest) : ""));
+            if (self->m_loadTrace.enabled)
+                self->m_loadTrace.note(
+                    "navigate%s type=%d gesture=%d redirect=%d %s",
+                    type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION ? " (new window)" : "",
+                    static_cast<int>(webkit_navigation_action_get_navigation_type(action)),
+                    webkit_navigation_action_is_user_gesture(action),
+                    webkit_navigation_action_is_redirect(action), qPrintable(url.toString()));
             if (!url.isEmpty() && !webKitLoads(url.scheme())) {
                 webkit_policy_decision_ignore(decision);
                 handOff(self, url, webkit_navigation_action_is_user_gesture(action));
@@ -427,6 +443,7 @@ struct PacificWebViewCallbacks {
                            PacificWebView *self) {
         self->m_terminated = true;
         self->setPageBlanked(false);
+        self->m_loadTrace.note("web process ended (%d)", static_cast<int>(reason));
         PacificWebView::TerminationReason r = PacificWebView::Crashed;
         if (reason == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT)
             r = PacificWebView::ExceededMemoryLimit;
@@ -554,8 +571,23 @@ struct PacificWebViewCallbacks {
     }
 };
 
+void PacificWebView::LoadTrace::note(const char *format, ...) const {
+    if (!enabled)
+        return;
+    char    line[1024];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    fprintf(stderr, "Pacific load %s view %p: %s\n",
+            qPrintable(QDateTime::currentDateTimeUtc().toString(QStringLiteral("HH:mm:ss.zzz"))),
+            view, line);
+    fflush(stderr);
+}
+
 PacificWebView::PacificWebView(QQuickItem *parent)
     : QQuickItem(parent) {
+    m_loadTrace.view = this;
     setFlag(ItemHasContents, true);
     setFlag(ItemIsFocusScope, false);
     setAcceptedMouseButtons(Qt::AllButtons);
@@ -1641,6 +1673,7 @@ void PacificWebView::setUrl(const QUrl &url) {
 }
 
 void PacificWebView::load(const QUrl &url) {
+    m_loadTrace.event("api load", url);
     m_url = url;
     m_html.clear();
     m_errorOccurred = false;
@@ -1740,6 +1773,7 @@ static bool strictHistory() {
 void PacificWebView::goBack() {
     if (!m_webView)
         return;
+    m_loadTrace.note("api back");
     WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(m_webView);
     if (strictHistory() && list) {
         if (WebKitBackForwardListItem *item = webkit_back_forward_list_get_back_item(list)) {
@@ -1753,6 +1787,7 @@ void PacificWebView::goBack() {
 void PacificWebView::goForward() {
     if (!m_webView)
         return;
+    m_loadTrace.note("api forward");
     WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(m_webView);
     if (strictHistory() && list) {
         if (WebKitBackForwardListItem *item = webkit_back_forward_list_get_forward_item(list)) {
@@ -1764,16 +1799,19 @@ void PacificWebView::goForward() {
 }
 
 void PacificWebView::reload() {
+    m_loadTrace.note("api reload");
     if (m_webView)
         webkit_web_view_reload(m_webView);
 }
 
 void PacificWebView::reloadBypassCache() {
+    m_loadTrace.note("api reload bypassing the cache");
     if (m_webView)
         webkit_web_view_reload_bypass_cache(m_webView);
 }
 
 void PacificWebView::stop() {
+    m_loadTrace.note("api stop");
     if (m_webView)
         webkit_web_view_stop_loading(m_webView);
 }
@@ -2405,6 +2443,7 @@ bool PacificWebView::restoreSessionState(const QString &base64) {
     g_bytes_unref(bytes);
     if (!state)
         return false;
+    m_loadTrace.note("api restore session state");
     webkit_web_view_restore_session_state(m_webView, state);
     webkit_web_view_session_state_unref(state);
     WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(m_webView);
@@ -3435,8 +3474,7 @@ void PacificWebView::webFrameArrived(QSize frameSize) {
     }
     if (m_loadTrace.committed && !m_loadTrace.painted && m_loadTrace.clock.isValid()) {
         m_loadTrace.painted = true;
-        qInfo("Pacific load: first frame %lld ms",
-              static_cast<long long>(m_loadTrace.clock.elapsed()));
+        m_loadTrace.mark("first frame");
     }
     m_catch.frame.start();
     m_lastFrameSize = frameSize;

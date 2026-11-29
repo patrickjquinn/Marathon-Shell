@@ -240,6 +240,7 @@ Methods:
 - `prefetchDns(host)`.
 - `download(url)`.
 - `allowCertificate(host, pem)`.
+- `addCookieIfMissing(url, cookie)`: adds `cookie` (as a `Set-Cookie` header gives it) for `url`, unless the store already has a cookie of that name for `url`.
 - `compileContentFilter(id, json, function(ok, error))`: WebKit content-blocker JSON (Safari format). It is compiled once into a DFA shared by all WebProcesses, kept in the profile's filter store, and applied to every view of the profile, current and future. This is the core's EasyList-class blocking.
 - `loadContentFilter(id, function(ok, error))` / `enableContentFilter(id, function(ok, error))`: applies a filter compiled earlier (this run or an earlier one) from the store, without compiling. `ok` is false when the store does not have it, so compile it again.
 - `disableContentFilter(id)`: stops applying a filter on every view of the profile, including views created later. It leaves `contentFilters`. The change takes effect on the next page load, so reload a page to unblock it now. The compiled filter stays in the store. A compile or enable still running for the same id is dropped when it finishes, so turning blocking off cannot be undone by a late load.

@@ -330,11 +330,19 @@ Item {
             if (tab.browser && tab.browser.settings.cookie_banners && Pacific.autoconsentScript.length > 0) {
                 registerScriptMessageHandler("shipConsent", "");
                 tab._installConsent();
+                // Answers given before the site asks (autoconsent.rs).
+                var presets = JSON.parse(Pacific.consentCookies());
+                for (var i = 0; i < presets.length; ++i)
+                    profile.addCookieIfMissing(presets[i].url, presets[i].cookie);
             }
             if (!tab.isPrivate && tab.browser && tab.browser.settings.keys_autofill) {
                 registerScriptMessageHandler("shipLogin", "pacific");
                 addUserScript(Pacific.loginWatcher(), "pacific", WebView.DocumentEnd, true);
             }
+            // Back and forward load the page again: one restored in its
+            // suspended web process never drew (that process's connection
+            // to the view was gone), and the page left stayed up.
+            setSetting("enable-page-cache", false);
             setFeatureEnabled("HiddenPageDOMTimerThrottling", true);
             setFeatureEnabled("HiddenPageCSSAnimationSuspension", true);
         }
@@ -444,9 +452,11 @@ Item {
                 tab._waking = false;
                 httpsTimer.stop();
                 var s = JSON.parse(Pacific.httpsFailed(tab.tabId));
+                // A link to a download ends its load so (no page failed).
+                var download = request.errorDomain === "WebKitPolicyError" && request.errorCode === 102;
                 if (s.action === "interstitial")
                     tab.interstitial = s;
-                else if (request.errorCode !== 302 && request.errorString !== "")
+                else if (request.errorCode !== 302 && request.errorString !== "" && !download)
                     tab.loadError = {
                         url: u,
                         error: request.errorString
