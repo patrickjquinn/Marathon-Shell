@@ -227,6 +227,11 @@ pub mod qobject {
         #[qinvokable]
         fn thawed(self: &Pacific);
 
+        /// The tab the MPRIS player shows: `status` "Playing", "Paused"
+        /// or "Stopped", with its page's title and host.
+        #[qinvokable]
+        fn set_media(self: &Pacific, status: &QString, title: &QString, site: &QString);
+
         /// The tab lifecycle decisions for `tabs_json`
         /// (`[{id, lastActive, foreground, pinned, audible, formDirty,
         /// live}]`), as JSON `[{action, tab}]`.
@@ -493,6 +498,11 @@ pub mod qobject {
         /// come to the front.
         #[qsignal]
         fn raise_requested(self: Pin<&mut Pacific>);
+
+        /// The shell's media controls (MPRIS) asked the tab playing sound
+        /// to "play" or "pause".
+        #[qsignal]
+        fn media_control_requested(self: Pin<&mut Pacific>, action: QString);
 
         #[qsignal]
         fn page_stats_changed(self: Pin<&mut Pacific>, tab: i64);
@@ -1480,6 +1490,10 @@ impl qobject::Pacific {
             let _ = c.profile.checkpoint();
         });
         crate::dbus::release();
+    }
+
+    fn set_media(&self, status: &QString, title: &QString, site: &QString) {
+        crate::dbus::media(&status.to_string(), &title.to_string(), &site.to_string());
     }
 
     fn thawed(&self) {
