@@ -1,18 +1,21 @@
-//! Files over Bluetooth (OBEX Object Push), through the session's obexd: an
-//! `Agent1` asks the person before each incoming file and saves the ones
-//! they accept by type, shown as notifications from "Bluetooth" with
-//! progress, Cancel and the result.
+//! Files over Bluetooth (OBEX Object Push), through the session's obexd. The
+//! share sheet's Bluetooth target sends them; an `Agent1` asks the person
+//! before each incoming file and saves the ones they accept by type. Both
+//! show as notifications from "Bluetooth", with progress, Cancel and the
+//! result.
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use async_channel::{Receiver, Sender};
 use cxx_qt_lib::QString;
 use futures_lite::{stream, StreamExt as _};
 use zbus::message::{Header, Type as MessageType};
+use zbus::proxy::MethodFlags;
 use zbus::{fdo, MatchRule, MessageStream};
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
@@ -41,6 +44,7 @@ enum Tap {
 static TAPS: Mutex<Vec<(u32, Tap)>> = Mutex::new(Vec::new());
 /// The incoming push waiting for an answer: obexd's `Cancel` ends it.
 static ASKING: Mutex<Option<Sender<String>>> = Mutex::new(None);
+static SENDS: AtomicU32 = AtomicU32::new(0);
 
 fn taps() -> std::sync::MutexGuard<'static, Vec<(u32, Tap)>> {
     TAPS.lock().unwrap_or_else(|_| std::process::abort())
@@ -300,6 +304,162 @@ fn percent(done: u64, total: u64) -> u32 {
     (done.min(total) * 100)
         .checked_div(total)
         .map_or(0, |p| u32::try_from(p).unwrap_or(100))
+}
+
+/// Sends `files` (name, descriptor) to the device at `address`. obexd reads
+/// each through a link named as the file, to this process's descriptor: the
+/// file the share sheet checked, whatever its path now holds.
+pub(crate) fn send(address: String, files: Vec<(String, OwnedFd)>) {
+    io::spawn(async move {
+        let (device, _) = device(&address).await;
+        let stage = std::env::var_os("XDG_RUNTIME_DIR")
+            .map_or_else(std::env::temp_dir, PathBuf::from)
+            .join(format!(
+                "marathon-obex/{}-{}",
+                std::process::id(),
+                SENDS.fetch_add(1, Ordering::Relaxed)
+            ));
+        push(&address, &device, &files, &stage).await;
+        if let Err(e) = std::fs::remove_dir_all(&stage) {
+            log::warn("obex", format_args!("{}: {e}", stage.display()));
+        }
+    });
+}
+
+async fn push(address: &str, device: &str, files: &[(String, OwnedFd)], stage: &Path) {
+    let mut notice = Notice::new();
+    let what = match files {
+        [(name, _)] => name.clone(),
+        _ => fl!("bluetooth-files", count = files.len()),
+    };
+    let sending = fl!("bluetooth-sending", device = device);
+    let failed = fl!("bluetooth-send-failed", device = device);
+    notice
+        .show(
+            &sending,
+            &what,
+            &["cancel", &fl!("bluetooth-cancel")],
+            Some(0),
+        )
+        .await;
+    let mut links = Vec::new();
+    for (i, (name, fd)) in files.iter().enumerate() {
+        let link = stage.join(i.to_string()).join(name);
+        let linked = std::fs::create_dir_all(link.parent().unwrap_or(stage)).and_then(|()| {
+            std::os::unix::fs::symlink(
+                format!("/proc/{}/fd/{}", std::process::id(), fd.as_raw_fd()),
+                &link,
+            )
+        });
+        if let Err(e) = linked {
+            log::warn("obex", format_args!("{}: {e}", link.display()));
+            return notice.finish(&failed, &what, None).await;
+        }
+        let size = fd
+            .try_clone()
+            .map(File::from)
+            .and_then(|f| f.metadata())
+            .map_or(0, |m| m.len());
+        links.push((link, size));
+    }
+    match transfer_all(address, &links, &mut notice, &sending, &what).await {
+        Ok(()) => {
+            notice
+                .finish(&fl!("bluetooth-sent", device = device), &what, None)
+                .await;
+        }
+        Err(None) => notice.close().await,
+        Err(Some(reason)) => notice.finish(&failed, &reason, None).await,
+    }
+}
+
+/// Every file over one session. `Err(None)` when the person cancelled,
+/// else why it failed.
+async fn transfer_all(
+    address: &str,
+    links: &[(PathBuf, u64)],
+    notice: &mut Notice,
+    sending: &str,
+    what: &str,
+) -> Result<(), Option<String>> {
+    let bus = io::session_bus().await.map_err(|e| Some(e.to_string()))?;
+    let client = zbus::Proxy::new(&bus, OBEX, "/org/bluez/obex", "org.bluez.obex.Client1")
+        .await
+        .map_err(|e| Some(e.to_string()))?;
+    // Only the session's obexd, which takes no other profile (packaging).
+    let session: OwnedObjectPath = client
+        .call_with_flags(
+            "CreateSession",
+            MethodFlags::NO_AUTO_START,
+            &(address, HashMap::from([("Target", Value::from("opp"))])),
+        )
+        .await
+        .map_err(|e| {
+            log::warn("obex", format_args!("connecting to {address}: {e}"));
+            Some(fl!("bluetooth-unreachable"))
+        })?
+        .ok_or(None)?;
+    let result = transfer_each(&bus, &session, links, notice, sending, what).await;
+    let removed: zbus::Result<()> = client.call("RemoveSession", &(&session,)).await;
+    if let Err(e) = removed {
+        log::warn("obex", format_args!("closing {}: {e}", session.as_str()));
+    }
+    result
+}
+
+async fn transfer_each(
+    bus: &zbus::Connection,
+    session: &OwnedObjectPath,
+    links: &[(PathBuf, u64)],
+    notice: &mut Notice,
+    sending: &str,
+    what: &str,
+) -> Result<(), Option<String>> {
+    let total: u64 = links.iter().map(|(_, size)| size).sum();
+    let mut signals = transfer_signals(bus)
+        .await
+        .map_err(|e| Some(e.to_string()))?;
+    let cancel_label = fl!("bluetooth-cancel");
+    let mut before = 0;
+    let mut shown = 0;
+    for (link, size) in links {
+        let reply = bus
+            .call_method(
+                Some(OBEX),
+                session.as_str(),
+                Some("org.bluez.obex.ObjectPush1"),
+                "SendFile",
+                &(link.to_string_lossy().as_ref(),),
+            )
+            .await
+            .map_err(|e| Some(e.to_string()))?;
+        let (transfer, _): (OwnedObjectPath, Props) = reply
+            .body()
+            .deserialize()
+            .map_err(|e| Some(e.to_string()))?;
+        loop {
+            match step(&mut signals, &notice.actions, transfer.as_str()).await {
+                Step::Progress(done) => {
+                    let now = percent(before + done, total);
+                    if now != shown {
+                        shown = now;
+                        notice
+                            .show(sending, what, &["cancel", &cancel_label], Some(now))
+                            .await;
+                    }
+                }
+                Step::Done => break,
+                Step::Failed => return Err(Some(fl!("bluetooth-declined"))),
+                Step::Gone => return Err(Some(fl!("bluetooth-unreachable"))),
+                Step::Cancel => {
+                    cancel(bus, transfer.as_str()).await;
+                    return Err(None);
+                }
+            }
+        }
+        before += size;
+    }
+    Ok(())
 }
 
 /// Where an incoming file goes: its type's folder, under a name nothing

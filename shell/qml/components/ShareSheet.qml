@@ -6,20 +6,30 @@ import Sailfish.Silica 1.0 as Silica
 
 // The share sheet (ShareService): what is shared, and the apps that take it.
 // A tap on one hands it over; a tap outside, a swipe down or back cancels.
+// Bluetooth turns the sheet into a picker of the paired devices that take
+// files; "Pair a device" opens Settings and keeps the share for when
+// pairing succeeds.
 Item {
     id: shareSheet
 
     property var request: null
     property bool shown: false
     property real dragOffset: 0
+    property bool pickingDevice: false
+    // The share waits in Settings for a device to pair.
+    property bool pairing: false
     readonly property var targets: request ? request.targets || [] : []
+    readonly property var devices: (BluetoothManagerCpp.pairedDevices || []).filter(d => d.objectPush)
 
     signal chosen(string targetId)
     signal dismissed
+    signal pairRequested
 
     function open(next) {
         request = next;
         dragOffset = 0;
+        pickingDevice = false;
+        pairing = false;
         shown = true;
     }
 
@@ -35,6 +45,8 @@ Item {
         if (!shown)
             return;
         shown = false;
+        if (cancelled)
+            pairing = false;
         dragOffset = 0;
         if (cancelled)
             dismissed();
@@ -43,6 +55,18 @@ Item {
     anchors.fill: parent
     z: 2900
     visible: shown || panel.y < height
+
+    Connections {
+        function onPairingSucceeded() {
+            if (!shareSheet.pairing)
+                return;
+            shareSheet.pairing = false;
+            shareSheet.dragOffset = 0;
+            shareSheet.shown = true;
+        }
+
+        target: shareSheet.pairing ? BluetoothManagerCpp : null
+    }
 
     Rectangle {
         objectName: "shareScrim"
@@ -125,7 +149,7 @@ Item {
 
             Silica.Label {
                 width: parent.width
-                text: shareSheet.request && shareSheet.request.title ? shareSheet.request.title : qsTr("Share")
+                text: shareSheet.pickingDevice ? qsTr("Send with Bluetooth") : shareSheet.request && shareSheet.request.title ? shareSheet.request.title : qsTr("Share")
                 color: Silica.Theme.highlightColor
                 font.pixelSize: Silica.Theme.fontSizeExtraLarge
                 wrapMode: Text.Wrap
@@ -177,7 +201,7 @@ Item {
             Silica.Label {
                 objectName: "shareNoTargets"
                 width: parent.width
-                visible: shareSheet.targets.length === 0
+                visible: !shareSheet.pickingDevice && shareSheet.targets.length === 0
                 text: qsTr("No app can take this")
                 color: Silica.Theme.secondaryColor
                 horizontalAlignment: Text.AlignHCenter
@@ -190,6 +214,7 @@ Item {
 
                 width: parent.width
                 columns: 4
+                visible: !shareSheet.pickingDevice
 
                 Repeater {
                     model: shareSheet.targets
@@ -204,6 +229,10 @@ Item {
                         height: targetColumn.implicitHeight + 2 * Silica.Theme.paddingMedium
                         Accessible.name: target.modelData.action ? target.modelData.action : target.modelData.name
                         onClicked: {
+                            if (target.modelData.id === "bluetooth") {
+                                shareSheet.pickingDevice = true;
+                                return;
+                            }
                             shareSheet.close(false);
                             shareSheet.chosen(target.modelData.id);
                         }
@@ -267,6 +296,104 @@ Item {
                         }
                     }
                 }
+            }
+
+            Column {
+                objectName: "shareDevices"
+                width: parent.width
+                visible: shareSheet.pickingDevice
+
+                DeviceRow {
+                    objectName: "shareBluetoothOn"
+                    glyph: "bluetooth"
+                    label: qsTr("Turn on Bluetooth")
+                    lit: true
+                    visible: !BluetoothManagerCpp.enabled
+                    onClicked: BluetoothManagerCpp.enabled = true
+                }
+
+                Repeater {
+                    model: BluetoothManagerCpp.enabled ? shareSheet.devices : []
+
+                    delegate: DeviceRow {
+                        required property var modelData
+
+                        objectName: "shareDevice-" + modelData.address
+                        glyph: modelData.icon || "bluetooth"
+                        label: modelData.alias || modelData.name || modelData.address
+                        detail: modelData.connected ? qsTr("Connected") : ""
+                        onClicked: {
+                            shareSheet.close(false);
+                            shareSheet.chosen("bluetooth:" + modelData.address);
+                        }
+                    }
+                }
+
+                DeviceRow {
+                    objectName: "sharePairDevice"
+                    glyph: "plus"
+                    label: qsTr("Pair a device")
+                    lit: true
+                    visible: BluetoothManagerCpp.enabled
+                    onClicked: {
+                        shareSheet.pairing = true;
+                        shareSheet.close(false);
+                        shareSheet.pairRequested();
+                    }
+                }
+            }
+        }
+    }
+
+    // A device as a BB10 row: its glyph in a disc, its name and state beside.
+    component DeviceRow: Silica.BackgroundItem {
+        id: row
+
+        property string glyph
+        property string label
+        property string detail
+        property bool lit: false
+
+        width: parent ? parent.width : 0
+        height: Silica.Theme.itemSizeMedium
+        Accessible.name: label
+
+        Rectangle {
+            id: disc
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: Silica.Theme.iconSizeMedium + Silica.Theme.paddingMedium
+            height: width
+            radius: width / 2
+            color: MColors.controlFill
+
+            GlyphIcon {
+                anchors.centerIn: parent
+                name: row.glyph
+                size: Silica.Theme.iconSizeSmallPlus
+                color: row.lit ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+            }
+        }
+
+        Column {
+            anchors.left: disc.right
+            anchors.leftMargin: Silica.Theme.paddingLarge
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+
+            Silica.Label {
+                width: parent.width
+                text: row.label
+                color: row.lit || row.highlighted ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+                truncationMode: Silica.TruncationMode.Fade
+            }
+
+            Silica.Label {
+                width: parent.width
+                text: row.detail
+                visible: text !== ""
+                color: Silica.Theme.secondaryColor
+                font.pixelSize: Silica.Theme.fontSizeExtraSmall
             }
         }
     }
