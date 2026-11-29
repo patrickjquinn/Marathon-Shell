@@ -47,6 +47,8 @@
 #include <qpa/qplatformnativeinterface.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
+#include <drm_fourcc.h>
+#include <sys/mman.h>
 #include <cstring>
 #include <wayland-server-core.h>
 
@@ -2508,6 +2510,9 @@ void WaylandCompositor::setDisplayPowerState(bool on) {
     if (!initAtomicDisplay())
         return;
 
+    if (!on)
+        showBlackFrame();
+
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     if (!req)
         return;
@@ -2526,6 +2531,83 @@ void WaylandCompositor::setDisplayPowerState(bool on) {
     }
     qInfo() << "[WaylandCompositor] display" << (on ? "ON" : "OFF")
             << "via CRTC ACTIVE atomic commit";
+}
+
+void WaylandCompositor::showBlackFrame() {
+    auto property = [this](uint32_t object, uint32_t type, const char *name, uint64_t *value) {
+        uint32_t                 id    = 0;
+        drmModeObjectProperties *props = drmModeObjectGetProperties(m_driFd, object, type);
+        for (uint32_t i = 0; props && i < props->count_props && !id; ++i) {
+            drmModePropertyRes *p = drmModeGetProperty(m_driFd, props->props[i]);
+            if (p && qstrcmp(p->name, name) == 0) {
+                id     = p->prop_id;
+                *value = props->prop_values[i];
+            }
+            drmModeFreeProperty(p);
+        }
+        drmModeFreeObjectProperties(props);
+        return id;
+    };
+
+    uint32_t         planeId = 0, fbPropId = 0, fbId = 0;
+    drmModePlaneRes *planes = drmModeGetPlaneResources(m_driFd);
+    for (uint32_t i = 0; planes && i < planes->count_planes && !planeId; ++i) {
+        uint64_t crtc = 0, type = 0, fb = 0;
+        if (property(planes->planes[i], DRM_MODE_OBJECT_PLANE, "CRTC_ID", &crtc) &&
+            crtc == m_crtcId && property(planes->planes[i], DRM_MODE_OBJECT_PLANE, "type", &type) &&
+            type == DRM_PLANE_TYPE_PRIMARY) {
+            planeId  = planes->planes[i];
+            fbPropId = property(planeId, DRM_MODE_OBJECT_PLANE, "FB_ID", &fb);
+            fbId     = static_cast<uint32_t>(fb);
+        }
+    }
+    drmModeFreePlaneResources(planes);
+    if (!planeId || !fbPropId || !fbId)
+        return;
+
+    if (!m_blackFb) {
+        drmModeFB *shown = drmModeGetFB(m_driFd, fbId);
+        if (!shown)
+            return;
+        const uint32_t width = shown->width, height = shown->height;
+        drmModeFreeFB(shown);
+        uint32_t handle = 0, pitch = 0;
+        uint64_t size = 0, offset = 0;
+        if (drmModeCreateDumbBuffer(m_driFd, width, height, 32, 0, &handle, &pitch, &size)) {
+            qWarning() << "[WaylandCompositor] no black framebuffer:" << strerror(errno);
+            return;
+        }
+        bool cleared = false;
+        if (!drmModeMapDumbBuffer(m_driFd, handle, &offset)) {
+            void *pixels = mmap(nullptr, size, PROT_WRITE, MAP_SHARED, m_driFd, offset);
+            if (pixels != MAP_FAILED) {
+                memset(pixels, 0, size);
+                munmap(pixels, size);
+                cleared = true;
+            }
+        }
+        const uint32_t handles[4] = {handle}, pitches[4] = {pitch}, offsets[4] = {};
+        if (!cleared ||
+            drmModeAddFB2(m_driFd, width, height, DRM_FORMAT_XRGB8888, handles, pitches, offsets,
+                          &m_blackFb, 0)) {
+            qWarning() << "[WaylandCompositor] no black framebuffer:" << strerror(errno);
+            m_blackFb = 0;
+        }
+        // The framebuffer holds its own reference to the buffer.
+        drmModeDestroyDumbBuffer(m_driFd, handle);
+        if (!m_blackFb)
+            return;
+    }
+
+    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    if (!req)
+        return;
+    drmModeAtomicAddProperty(req, planeId, fbPropId, m_blackFb);
+    const int ret = drmModeAtomicCommit(m_driFd, req, 0, nullptr);
+    drmModeAtomicFree(req);
+    if (ret != 0)
+        qWarning() << "[WaylandCompositor] black frame before display off failed:" << ret
+                   << strerror(-ret);
 }
 
 void WaylandCompositor::setOutputOrientation(const QString &orientation) {

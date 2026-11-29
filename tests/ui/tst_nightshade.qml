@@ -66,6 +66,17 @@ TestCase {
         compare(Display.offReasons, ["idle timer"]);
     }
 
+    // The panel wakes on the last frame drawn before it went off.
+    function test_theLockScreenIsUpBeforeTheIdleBlank() {
+        SettingsManagerCpp.nightshadeEnabled = false;
+        let lockedAtOff = false;
+        const watch = on => lockedAtOff = !on && SessionStore.showLockScreen;
+        Display.screenStateChanged.connect(watch);
+        nightshade.idle("idle timer");
+        Display.screenStateChanged.disconnect(watch);
+        verify(lockedAtOff, "the lock screen was up when the screen went off");
+    }
+
     function test_onTheChargerAtNightItShows() {
         nightshade.idle("idle timer");
         verify(Display.nightshade);
