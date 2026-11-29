@@ -28,6 +28,9 @@ use crate::graph::{
     SPEAKERPHONE_SETTING,
 };
 
+/// libpipewire reports a lost connection as this error on the core.
+const EPIPE: i32 = 32;
+
 pub struct Request {
     pub op: Op,
     /// Signalled once `PipeWire` has handled the write and sent its events.
@@ -277,7 +280,9 @@ fn session(
             let main_loop = main_loop.downgrade();
             move |id, _seq, res, message| {
                 crate::log(&format!("PipeWire error on {id}: {res} {message}"));
-                if id == pw::core::PW_ID_CORE {
+                // Only a broken connection ends the session; other errors on
+                // the core (a proxy for a removed global) are harmless.
+                if id == pw::core::PW_ID_CORE && res == -EPIPE {
                     if let Some(l) = main_loop.upgrade() {
                         l.quit();
                     }
