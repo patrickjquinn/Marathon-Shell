@@ -194,9 +194,11 @@ static const struct media_entity_operations mtk_raw_entity_ops = {
 };
 
 /*
- * The first node to stream starts SENINF and the pipe; every node streaming
- * then gets its DMA programmed. Nodes that start later join at that point
- * only if the pipe is still stopped.
+ * The first capture node to stream starts SENINF and the pipe; every node
+ * streaming then gets its DMA programmed, and a capture node that starts
+ * later gets -EBUSY. The meta nodes never start or stop the pipe: params
+ * buffers apply from the next frame whenever they come, and statistics flow
+ * only if the stats node streamed before the pipe started.
  */
 int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
 {
@@ -205,8 +207,10 @@ int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
 	mutex_lock(&raw->stream_lock);
 
 	if (!on) {
+		bool meta = node->desc->buf_type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+
 		node->streaming = false;
-		if (raw->running && !--raw->stream_count) {
+		if (!meta && raw->running && !--raw->stream_count) {
 			v4l2_subdev_call(raw->seninf, video, s_stream, 0);
 			disable_irq(raw->irq);
 			mtk_raw_hw_stop(raw);
@@ -217,15 +221,18 @@ int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
 		goto out;
 	}
 
+	if (node->desc->buf_type == V4L2_BUF_TYPE_META_CAPTURE ||
+	    node->desc->buf_type == V4L2_BUF_TYPE_META_OUTPUT) {
+		node->streaming = true;
+		goto out;
+	}
+
 	if (raw->running) {
 		ret = -EBUSY;
 		goto out;
 	}
 
 	node->streaming = true;
-	if (node->desc->buf_type == V4L2_BUF_TYPE_META_CAPTURE ||
-	    node->desc->buf_type == V4L2_BUF_TYPE_META_OUTPUT)
-		goto out;
 
 	if (!raw->seninf) {
 		ret = -ENOLINK;

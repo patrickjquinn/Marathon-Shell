@@ -47,6 +47,7 @@
 #define CAMCTL_EN_CRP_R3		BIT(19)
 #define CAMCTL_EN_TOP			BIT(20)	/* always set by stock CAM_TOP_CTRL */
 #define CAMCTL_EN_DYUV			(BIT(24) | BIT(25))
+#define CAMCTL_EN_AA			BIT(17)
 #define CAMCTL_EN3_MRG_R3		BIT(17)
 #define CAMCTL_EN_BPC			BIT(2)
 #define CAMCTL_EN_OBC			BIT(3)
@@ -56,6 +57,8 @@
 #define CAMCTL_EN2_HLR			BIT(7)
 #define CAMCTL_EN2_DM			BIT(19)
 #define CAMCTL_EN2_SLK			BIT(20)
+#define CAMCTL_EN2_QBN_R1		BIT(18)
+#define CAMCTL_EN2_CRP_R6		BIT(27)
 #define CAMCTL_EN3_CCM			BIT(5)
 #define CAMCTL_EN3_GGM			BIT(6)
 #define CAMCTL_EN3_G2C			BIT(7)
@@ -153,14 +156,40 @@
 #define MRG_R3_CAP			0x8
 #define CRP_R3_X_POS			0x0c80
 #define CRP_R3_Y_POS			0x0c84
+#define CRP_R6_X_POS			0x2640
+#define CRP_R6_Y_POS			0x2644
+/* AA: AWB and AE statistics, written out by AAO */
+#define AA_AWB_STAT_EN			0x0a00
+#define AA_AWB_WIN_ORG			0x0a04
+#define AA_AWB_WIN_SIZE			0x0a08
+#define AA_AWB_WIN_PIT			0x0a0c
+#define AA_AWB_WIN_NUM			0x0a10
+#define AA_AWB_PIXEL_CNT0		0x0a54
+#define AA_AWB_PIXEL_CNT1		0x0a58
+#define AA_AWB_PIXEL_CNT2		0x0a5c
+#define AA_AE_SE_STAT_EN		0x0b80
+#define AA_AE_STAT_EN			0x0b90
+#define AA_WIN_H			120
+#define AA_WIN_V			90
+#define AA_BLOCK_BYTES			32
 #define MRG_R3_CTL			0x2740
 #define MRG_R3_CROP			0x2744
 #define MRG_R3_VSIZE			0x2748
 #define OBC_CTL				0x04c0
+#define OBC_DBS				0x04c4
+#define OBC_GRAY_BLD_0			0x04c8
+#define OBC_GRAY_BLD_1			0x04cc
+#define OBC_WBG_RB			0x0504
+#define OBC_WBG_G			0x0508
+#define OBC_WBIG_RB			0x050c
+#define OBC_WBIG_G			0x0510
+#define OBC_OBG_RB			0x0514
+#define OBC_OBG_G			0x0518
 #define OBC_OFFSET_R			0x051c
 #define OBC_OFFSET_GR			0x0520
 #define OBC_OFFSET_GB			0x0524
 #define OBC_OFFSET_B			0x0528
+#define OBC_OFFSET_MASK			GENMASK(21, 0)
 #define DGN_BASE			0x0580
 #define WB_GAIN_1			0x0600
 #define WB_GAIN_2			0x0604

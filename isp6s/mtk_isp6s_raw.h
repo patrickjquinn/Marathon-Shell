@@ -41,10 +41,22 @@ struct mtk_raw_fmt {
 	bool nv21;
 };
 
+#define MTK_RAW_WB_GAIN_MAX	4095	/* Q9, just under 8.0 */
+#define MTK_RAW_BLC_MAX		1023	/* 12-bit; a quarter of the range */
+
+/* Pipe parameters set through the params node */
+struct mtk_raw_params {
+	u32 enabled;		/* BIT(MTK_ISP6S_PARAMS_*) */
+	u16 blc[4];		/* R, Gr, Gb, B black level, 12-bit */
+	u16 wb[4];		/* R, Gr, Gb, B gain, Q9 */
+};
+
 struct mtk_raw_buffer {
 	struct vb2_v4l2_buffer vb;
 	struct list_head list;
 	dma_addr_t daddr;
+	struct mtk_raw_params params;	/* params node: the parsed buffer */
+	u32 params_set;		/* params node: blocks the buffer carries */
 };
 
 struct mtk_raw_node_desc {
@@ -96,6 +108,7 @@ struct mtk_raw {
 	spinlock_t lock;		/* buffers and frame state */
 	u32 sequence;
 	u32 frame_dma;			/* DMA ports of the running configuration */
+	struct mtk_raw_params params;	/* the pipe's current parameters */
 	u32 irq_count;
 	struct hrtimer dbg_timer;	/* bring-up: samples the debug ports mid-frame */
 	u32 dbg_samples;

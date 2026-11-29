@@ -10,6 +10,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
 
+#include "mtk_isp6s_params.h"
 #include "mtk_isp6s_raw.h"
 #include "mtk_isp6s_raw_regs.h"
 
@@ -32,9 +33,6 @@ module_param(dbg_tg, int, 0644);
 #define DBG(v, def)	((v) >= 0 ? (u32)(v) : (def))
 static char *dbg_regs = "";
 module_param(dbg_regs, charp, 0644);
-static uint dbg_aao_x = 26 * 64, dbg_aao_y = 48;
-module_param(dbg_aao_x, uint, 0644);
-module_param(dbg_aao_y, uint, 0644);
 
 /* "off=val,off=val": raw writes after the configuration, for bring-up. */
 static void mtk_raw_dbg_regs(struct mtk_raw *raw)
@@ -235,6 +233,73 @@ static void mtk_raw_dma_setup(struct mtk_raw *raw, u32 dma, u32 xsize, u32 ysize
 	raw_write(raw, p->fbc + FBC_CTL1, FBC_CTL1_EN | FBC_CTL1_MODE);
 }
 
+/*
+ * Black level: OBC adds the (negative) offset and scales the remaining range
+ * back to 12 bits (OBG, Q9). Its own white balance pair (WBG/WBIG) stays at
+ * 1.0 as WB applies the gains. DBS and GRAY_BLD are the stock tuning values,
+ * the same for every sensor on the phone.
+ */
+static void mtk_raw_params_write(struct mtk_raw *raw)
+{
+	const struct mtk_raw_params *p = &raw->params;
+	u32 obg[4], en = 0;
+	unsigned int i;
+
+	if (p->enabled & BIT(MTK_ISP6S_PARAMS_BLC)) {
+		for (i = 0; i < 4; i++) {
+			u32 range = 4095 - p->blc[i];
+
+			obg[i] = (512 * 4095 + range / 2) / range;
+			raw_write(raw, OBC_OFFSET_R + 4 * i, -(s32)p->blc[i] & OBC_OFFSET_MASK);
+		}
+		raw_write(raw, OBC_DBS, 0x110);
+		raw_write(raw, OBC_GRAY_BLD_0, 0x64);
+		raw_write(raw, OBC_GRAY_BLD_1, 0x2ab10d00);
+		raw_write(raw, OBC_WBG_RB, 0x200 << 16 | 0x200);
+		raw_write(raw, OBC_WBG_G, 0x200);
+		raw_write(raw, OBC_WBIG_RB, 0x200 << 16 | 0x200);
+		raw_write(raw, OBC_WBIG_G, 0x200);
+		raw_write(raw, OBC_OBG_RB, obg[3] << 16 | obg[0]);
+		raw_write(raw, OBC_OBG_G, obg[2] << 16 | obg[1]);
+		en |= CAMCTL_EN_OBC;
+	}
+	if (p->enabled & BIT(MTK_ISP6S_PARAMS_WB)) {
+		raw_write(raw, WB_GAIN_1, p->wb[2] << 16 | p->wb[3]);
+		raw_write(raw, WB_GAIN_2, p->wb[0] << 16 | p->wb[1]);
+		en |= CAMCTL_EN_WB;
+	}
+	raw_update(raw, CAMCTL_EN, CAMCTL_EN_OBC | CAMCTL_EN_WB, en);
+}
+
+/*
+ * Take the next params buffer, if any, into the pipe: its blocks replace the
+ * current settings and take effect from the next frame. Called with raw->lock
+ * held.
+ */
+static void mtk_raw_params_next(struct mtk_raw *raw)
+{
+	struct mtk_raw_video *node = &raw->nodes[MTK_RAW_NODE_PARAMS];
+	struct mtk_raw_buffer *buf;
+
+	if (!node->streaming)
+		return;
+	buf = list_first_entry_or_null(&node->queued, struct mtk_raw_buffer, list);
+	if (!buf)
+		return;
+	list_del(&buf->list);
+
+	if (buf->params.enabled & BIT(MTK_ISP6S_PARAMS_BLC))
+		memcpy(raw->params.blc, buf->params.blc, sizeof(raw->params.blc));
+	if (buf->params.enabled & BIT(MTK_ISP6S_PARAMS_WB))
+		memcpy(raw->params.wb, buf->params.wb, sizeof(raw->params.wb));
+	raw->params.enabled = (raw->params.enabled & ~buf->params_set) | buf->params.enabled;
+	mtk_raw_params_write(raw);
+
+	buf->vb.sequence = raw->sequence;
+	buf->vb.vb2_buf.timestamp = ktime_get_ns();
+	vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
+}
+
 /* Hand the node's next buffer to the hardware; called with raw->lock held. */
 static void mtk_raw_node_queue_next(struct mtk_raw *raw, struct mtk_raw_video *node)
 {
@@ -265,6 +330,50 @@ static void mtk_raw_node_queue_next(struct mtk_raw *raw, struct mtk_raw_video *n
 		inc |= RAW_DMA_AAO;
 	}
 	raw_write(raw, CAMCTL_FBC_RCNT_INC, inc);
+}
+
+/*
+ * AA gathers AWB and AE statistics over AA_WIN_H x AA_WIN_V windows, centred,
+ * 4-pixel aligned across and 2 down; AAO writes AA_BLOCK_BYTES per window.
+ * AA takes its input through QBN_R1 and CRP_R6. The thresholds left at reset
+ * and the gains at 1.0 (0x200) are for userspace to tune.
+ */
+static const struct {
+	u16 reg;
+	u32 val;
+} mtk_raw_aa_default[] = {
+	{ 0x0a14, 0x02000200 }, { 0x0a18, 0x200 }, { 0x0acc, 0x200 },
+	{ 0x0ad4, 0x200 }, { 0x0adc, 0x00090200 }, { 0x0ae4, 0x02000200 },
+	{ 0x0ae8, 0x200 }, { 0x0aec, 0x0fff0fff }, { 0x0af0, 0xfff },
+	{ 0x0af4, 0x200 }, { 0x0afc, 0x200 }, { 0x0b04, 0x00090200 },
+	{ AA_AE_SE_STAT_EN, 0x7 }, { AA_AE_STAT_EN, 1 }, { 0x0b94, 1 },
+	{ 0x0b98, 0x40000 },
+};
+
+static void mtk_raw_setup_aa(struct mtk_raw *raw, u32 w, u32 h)
+{
+	u32 ww = (w / AA_WIN_H) & ~3, wh = (h / AA_WIN_V) & ~1;
+	u32 ox = ((w - ww * AA_WIN_H) / 2) & ~1, oy = ((h - wh * AA_WIN_V) / 2) & ~1;
+	u32 q = ww * wh / 4;
+	unsigned int i;
+
+	raw_write(raw, CRP_R6_X_POS, (w - 1) << 16);
+	raw_write(raw, CRP_R6_Y_POS, (h - 1) << 16);
+
+	raw_write(raw, AA_AWB_WIN_ORG, oy << 16 | ox);
+	raw_write(raw, AA_AWB_WIN_SIZE, wh << 16 | ww);
+	raw_write(raw, AA_AWB_WIN_PIT, wh << 16 | ww);
+	raw_write(raw, AA_AWB_WIN_NUM, AA_WIN_V << 16 | AA_WIN_H);
+	/* Reciprocals of the per-channel pixel counts, Q24, as stock checks them */
+	raw_write(raw, AA_AWB_PIXEL_CNT0, ((1 << 24) + q / 2) / q);
+	raw_write(raw, AA_AWB_PIXEL_CNT1, ((1 << 24) + q) / (2 * q));
+	raw_write(raw, AA_AWB_PIXEL_CNT2, ((1 << 24) + q / 2) / q);
+	for (i = 0; i < ARRAY_SIZE(mtk_raw_aa_default); i++)
+		raw_write(raw, mtk_raw_aa_default[i].reg, mtk_raw_aa_default[i].val);
+	raw_write(raw, AA_AWB_STAT_EN, 1);
+
+	mtk_raw_dma_setup(raw, RAW_DMA_AAO, AA_WIN_H * AA_BLOCK_BYTES, AA_WIN_V,
+			  AA_WIN_H * AA_BLOCK_BYTES);
 }
 
 static void mtk_raw_setup_yuv(struct mtk_raw *raw, struct mtk_raw_video *node)
@@ -389,7 +498,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 		dma |= RAW_DMA_YUVO | RAW_DMA_YUVBO;
 	}
 	if (statnode->streaming) {
-		mtk_raw_dma_setup(raw, RAW_DMA_AAO, dbg_aao_x, dbg_aao_y, dbg_aao_x);
+		mtk_raw_setup_aa(raw, w, h);
 		dma |= RAW_DMA_AAO;
 	}
 
@@ -408,9 +517,11 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	fmt_sel |= FIELD_PREP(FMT_SEL_TG_PIX_MODE, 1);
 
 	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3 |
-				  CAMCTL_EN_TOP | (yuvnode->streaming ? CAMCTL_EN_DYUV : 0)));
+				  CAMCTL_EN_TOP | (yuvnode->streaming ? CAMCTL_EN_DYUV : 0) |
+				  (statnode->streaming ? CAMCTL_EN_AA : 0)));
 	raw_write(raw, CAMCTL_EN2, DBG(dbg_en2, BIT(11) | BIT(13) |
-				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0)));
+				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0) |
+				   (statnode->streaming ? CAMCTL_EN2_QBN_R1 | CAMCTL_EN2_CRP_R6 : 0)));
 	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, CAMCTL_EN3_MRG_R3 | (yuvnode->streaming ?
 				   CAMCTL_EN3_CRSP | CAMCTL_EN3_DYUV | CAMCTL_EN3_TOP |
 				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C |
@@ -442,6 +553,8 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	if (!raw->dbg_sys)
 		raw->dbg_sys = ioremap(DBG_SYS_BASE, DBG_SYS_SIZE);
 	raw->frame_dma = dma;
+	memset(&raw->params, 0, sizeof(raw->params));
+	mtk_raw_params_next(raw);
 	if (rawnode->streaming)
 		mtk_raw_node_queue_next(raw, rawnode);
 	if (yuvnode->streaming)
@@ -630,6 +743,7 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 	}
 
 	if (status & INT_SOF) {
+		mtk_raw_params_next(raw);
 		for (i = 0; i <= MTK_RAW_NODE_STATS; i++) {
 			struct mtk_raw_video *node = &raw->nodes[i];
 

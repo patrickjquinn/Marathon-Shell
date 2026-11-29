@@ -4,15 +4,17 @@
  */
 
 #include <linux/pm_runtime.h>
+#include <linux/slab.h>
 #include <media/v4l2-ioctl.h>
+#include <media/v4l2-isp.h>
 #include <media/v4l2-mc.h>
 #include <media/videobuf2-dma-contig.h>
 
+#include "mtk_isp6s_params.h"
 #include "mtk_isp6s_raw.h"
 #include "mtk_isp6s_raw_regs.h"
 
 #define MTK_RAW_STATS_SIZE		(512 * 1024)
-#define MTK_RAW_PARAMS_SIZE		(64 * 1024)
 
 static const struct mtk_raw_fmt mtk_raw_fmts[] = {
 	{ V4L2_PIX_FMT_SBGGR16, MEDIA_BUS_FMT_SBGGR10_1X10, 16, IMGO_FMT_UNPAK10 },
@@ -227,6 +229,89 @@ static int mtk_raw_queue_setup(struct vb2_queue *q, unsigned int *nbufs,
 	return 0;
 }
 
+static int mtk_raw_params_wb_validate(struct device *dev,
+				      const struct v4l2_isp_block_header *block)
+{
+	const struct mtk_isp6s_params_wb *wb = (const void *)block;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(wb->gain); i++)
+		if (wb->gain[i] > MTK_RAW_WB_GAIN_MAX)
+			return -EINVAL;
+
+	return 0;
+}
+
+static int mtk_raw_params_blc_validate(struct device *dev,
+				       const struct v4l2_isp_block_header *block)
+{
+	const struct mtk_isp6s_params_blc *blc = (const void *)block;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(blc->level); i++)
+		if (blc->level[i] > MTK_RAW_BLC_MAX)
+			return -EINVAL;
+
+	return 0;
+}
+
+static const struct v4l2_isp_params_block_type_info mtk_raw_params_blocks[] = {
+	[MTK_ISP6S_PARAMS_BLC] = {
+		sizeof(struct mtk_isp6s_params_blc), mtk_raw_params_blc_validate,
+	},
+	[MTK_ISP6S_PARAMS_WB] = {
+		sizeof(struct mtk_isp6s_params_wb), mtk_raw_params_wb_validate,
+	},
+};
+
+/* Validate a params buffer and parse a kernel copy of it into buf->params. */
+static int mtk_raw_params_prepare(struct mtk_raw *raw, struct mtk_raw_buffer *buf)
+{
+	struct vb2_buffer *vb = &buf->vb.vb2_buf;
+	struct v4l2_isp_params_buffer *cfg;
+	void *vaddr = vb2_plane_vaddr(vb, 0);
+	size_t off = 0;
+	int ret;
+
+	ret = v4l2_isp_params_validate_buffer_size(raw->dev, vb,
+						   v4l2_isp_buffer_size(MTK_ISP6S_PARAMS_MAX_SIZE));
+	if (ret)
+		return ret;
+	if (!vaddr)
+		return -EINVAL;
+
+	cfg = kmemdup(vaddr, vb2_get_plane_payload(vb, 0), GFP_KERNEL);
+	if (!cfg)
+		return -ENOMEM;
+	ret = v4l2_isp_params_validate_buffer(raw->dev, vb, cfg, mtk_raw_params_blocks,
+					      ARRAY_SIZE(mtk_raw_params_blocks));
+	if (ret)
+		goto out;
+
+	buf->params_set = 0;
+	buf->params.enabled = 0;
+	while (off < cfg->data_size) {
+		const struct v4l2_isp_block_header *h = (const void *)&cfg->data[off];
+		u32 bit = BIT(h->type);
+
+		off += h->size;
+		buf->params_set |= bit;
+		if (h->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE)
+			continue;
+		buf->params.enabled |= bit;
+		if (h->type == MTK_ISP6S_PARAMS_BLC)
+			memcpy(buf->params.blc, ((const struct mtk_isp6s_params_blc *)h)->level,
+			       sizeof(buf->params.blc));
+		else
+			memcpy(buf->params.wb, ((const struct mtk_isp6s_params_wb *)h)->gain,
+			       sizeof(buf->params.wb));
+	}
+
+out:
+	kfree(cfg);
+	return ret;
+}
+
 static int mtk_raw_buf_prepare(struct vb2_buffer *vb)
 {
 	struct mtk_raw_video *node = vb2_get_drv_priv(vb->vb2_queue);
@@ -235,10 +320,11 @@ static int mtk_raw_buf_prepare(struct vb2_buffer *vb)
 	u32 size = node->desc->buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ?
 		   node->pix.plane_fmt[0].sizeimage : node->meta.buffersize;
 
+	if (V4L2_TYPE_IS_OUTPUT(vb->type))
+		return mtk_raw_params_prepare(node->raw, buf);
 	if (vb2_plane_size(vb, 0) < size)
 		return -EINVAL;
-	if (!V4L2_TYPE_IS_OUTPUT(vb->type))
-		vb2_set_plane_payload(vb, 0, size);
+	vb2_set_plane_payload(vb, 0, size);
 	buf->daddr = vb2_dma_contig_plane_dma_addr(vb, 0);
 
 	return 0;
@@ -358,7 +444,8 @@ static int mtk_raw_video_init(struct mtk_raw *raw, struct mtk_raw_video *node,
 		node->fmt = mtk_raw_find_fmt(node->pix.pixelformat, desc->pad == MTK_RAW_PAD_YUV);
 	} else {
 		node->meta.dataformat = V4L2_META_FMT_GENERIC_8;
-		node->meta.buffersize = out ? MTK_RAW_PARAMS_SIZE : MTK_RAW_STATS_SIZE;
+		node->meta.buffersize = out ? v4l2_isp_buffer_size(MTK_ISP6S_PARAMS_MAX_SIZE)
+					   : MTK_RAW_STATS_SIZE;
 	}
 
 	q->type = desc->buf_type;
