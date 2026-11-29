@@ -228,10 +228,12 @@ QtObject {
 
     // Photos and the viewfinder are the square in the middle of the frame.
     property bool square: false
+    property bool hardwareIsp: false
 
     readonly property CameraController controller: CameraController {
         cameraId: root.deviceId
         squarePhotos: root.square
+        hardwareIsp: root.hardwareIsp
         zoomLevel: root.digitalZoom
 
         onActiveChanged: {

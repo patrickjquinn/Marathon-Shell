@@ -406,6 +406,7 @@ FocusScope {
     Camera {
         id: camera
 
+        hardwareIsp: Settings.global.hardwareIsp
         square: captureMode === Camera.CaptureStillImage && Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 && !(Settings.mode.enableHighres && CameraConfigs.supportedHighresImageResolutions.length > 0)
 
         function lockAutoFocus() {
