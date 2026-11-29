@@ -286,6 +286,16 @@ async fn apply(bus: &zbus::Connection, neard: &mut Neard) -> Result<(), String> 
         Ok(a) => a,
         Err(e) => return Err(format!("adapter: {e}")),
     };
+    // neard refuses to power down an adapter while it polls.
+    if !enabled && neard.polling {
+        if let Err(e) = adapter.call_method("StopPollLoop", &()).await {
+            let now: bool = adapter.get_property("Polling").await.unwrap_or(true);
+            if now {
+                return Err(format!("polling false: {e}"));
+            }
+        }
+        neard.polling = false;
+    }
     if neard.powered != enabled {
         // neard can answer with an error when the adapter did come up (the
         // kernel complains about the secure element), and with "already
