@@ -254,6 +254,23 @@ differently:
   master can map memory for it. The vendor kernel gives the VCP its
   `vcp-mem-tbl` blocks (0x30d000 in all) as one IOVA range, packed with
   address bits 32-35 in the low nibble.
+- **First release (r29, 2026-11-29):** with the block mapped (IOVA
+  0x1ff400000) and GPR1-3 set, SMC op 3 returned 0 and cleared core 0's
+  reset bits. PC read 0x3b6 at once, then 0 from 10 ms on: no READY, no
+  doorbell, nothing written to the block, no IOMMU fault.
+- **Lead hypothesis: MM_PROC's VLP bus protection is still on.** The
+  vendor kernel powers the VCP's domain through runtime PM before the
+  release, which also drops that domain's protection (VLP_AXI_PROT_EN bit
+  8, then bits 9-10, at 0x1c00c210-0x21c). Our kernel never powers
+  MM_PROC_DORMANT; LK leaves it on, but maybe with the bus still
+  protected. The core would then run its boot code from SRAM and stall on
+  its first bus access. MMUP (op 6) is not it: the stock DT gives the VCP
+  one core, and the vendor only releases MMUP when there are two.
+- **Next attach:** run the read-only `vcpdiag` first (MM_PROC control,
+  VLP protection status, MMUP mux in CLK_CFG_1 bits 16-18 and its pdn bit
+  23, FENC status, PLL FENC). If bits 8-10 are set, release with
+  `vcpattach clear_bp=1`, which clears them just before the SMC. If they
+  are clear, or the core still stalls, check the MMUP clock chain next.
 
 ## Cameras
 
