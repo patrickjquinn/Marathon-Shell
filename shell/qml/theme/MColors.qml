@@ -72,6 +72,10 @@ QtObject {
     // NOT use it; surface state via neutrals + teal accent instead.
     readonly property color warning: eink ? "#000000" : "#F59E0B"
 
+    // The battery glyph's fill in battery saver and in performance mode.
+    readonly property color batterySaver: warning
+    readonly property color batteryPerformance: accent
+
     readonly property color background: bb10Black
     readonly property color surface: bb10Surface
     readonly property color elevated: bb10Elevated
