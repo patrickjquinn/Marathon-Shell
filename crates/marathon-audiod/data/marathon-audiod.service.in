@@ -3,10 +3,16 @@ Description=Marathon audio service (PipeWire levels and defaults)
 PartOf=graphical-session.target
 After=pipewire.service wireplumber.service
 Wants=wireplumber.service
+# The shell's volume and microphone indicator need it: never give up.
+StartLimitIntervalSec=0
 
 [Service]
 Type=dbus
 BusName=org.marathonos.Audio
 ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/marathon-audiod
-Restart=on-failure
-RestartSec=2
+# Not on-failure: as it exits its name goes first, and systemd counts a
+# Type=dbus service that loses its name as stopped cleanly.
+Restart=always
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=30
