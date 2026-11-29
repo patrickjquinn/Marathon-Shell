@@ -38,6 +38,7 @@ depends="
 	wireplumber
 	pulseaudio-utils
 	bluez
+	bluez-obexd
 	upower
 	iio-sensor-proxy
 	geoclue
@@ -71,6 +72,7 @@ source="
 	marathon-xwayland.service
 	marathon-x11.conf
 	marathon-wireplumber-cameras.conf
+	marathon-obex.conf
 	"
 options="!check pmb:drm pmb:systemd"
 install="$pkgname.post-install"
@@ -137,6 +139,14 @@ package() {
 	install -d "$pkgdir/usr/lib/systemd/user/pipewire.service.wants"
 	ln -sf ../wireplumber@.service \
 		"$pkgdir/usr/lib/systemd/user/pipewire.service.wants/wireplumber@video-capture.service"
+
+	# Files over Bluetooth: obexd for the session, Object Push only (see
+	# the drop-in). It starts with the session, as the shell never starts
+	# it over D-Bus: bluez-obexd's activation file would run every server.
+	install -Dm644 "$srcdir/marathon-obex.conf" \
+		"$pkgdir/usr/lib/systemd/user/obex.service.d/50-marathon.conf"
+	ln -sf ../obex.service \
+		"$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/obex.service"
 }
 sha512sums="
 SKIP  flathub.flatpakrepo
@@ -152,4 +162,5 @@ SKIP  marathon-xwayland.socket
 SKIP  marathon-xwayland.service
 SKIP  marathon-x11.conf
 SKIP  marathon-wireplumber-cameras.conf
+SKIP  marathon-obex.conf
 "
