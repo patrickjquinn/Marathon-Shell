@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=76
+pkgrel=78
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -11,7 +11,7 @@ depends="device-zinwa-q25 marathon-base-config marathon-shell greetd q25-gpu-ren
  q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware alsa-ucm-conf
  upower-q25 q25-modem q25-gnss-firmware marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer
  cryptsetup e2fsprogs plymouth marathon-plymouth-theme nftables alsa-utils pipewire-tools
- pipewire-filter-graph pipewire-filter-graph-builtin"
+ pipewire-filter-graph pipewire-filter-graph-builtin neard neard-systemd"
 install="$pkgname.post-install"
 # The private generic-G99 trial overlay also owned this same generated profile.
 replaces="device-mediatek-g99-marathon"
@@ -26,7 +26,8 @@ source="device-profile.conf q25-shell-session q25-shell-session.software greetd-
  q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-vconsole.conf q25-plymouth-keyboard.conf q25-plymouth.files q25-plymouth-newroot.hook
  q25-splash-handover q25-splash-handover.service q25-splash-greetd.conf q25-splash-plymouth-quit.conf q25-splash-plymouth-quit-wait.conf q25-splash-plymouth-start.conf
  q25-usb-recovery.nm.conf 90-q25-recovery-console.rules
- q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf 61-q25-charge-voltage.rules q25-deckard.modules-load.conf q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg marathon-deckard.tmpfiles 50-marathon-deckard.rules q25-geoclue.conf"
+ q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf 61-q25-charge-voltage.rules q25-deckard.modules-load.conf q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg marathon-deckard.tmpfiles 50-marathon-deckard.rules q25-geoclue.conf
+ neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/q25-shell-session" "$pkgdir/usr/libexec/marathon/q25-shell-session"
@@ -102,6 +103,12 @@ package() {
     install -Dm644 "$srcdir/q25-haptic.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-haptic.conf"
     install -Dm644 "$srcdir/q25-camera.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-camera.conf"
     install -Dm644 "$srcdir/q25-camera.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/q25-camera.conf"
+    # NFC: neard, started on D-Bus by the shell, which powers the adapter.
+    install -Dm644 "$srcdir/neard-hardening.conf" "$pkgdir/usr/lib/systemd/system/neard.service.d/50-marathon-hardening.conf"
+    install -Dm644 "$srcdir/org.neard.service" "$pkgdir/usr/share/dbus-1/system-services/org.neard.service"
+    install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
+    install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
+
     install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
     install -Dm644 "$srcdir/marathon-deckard.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-deckard.conf"
     install -Dm644 "$srcdir/50-marathon-deckard.rules" "$pkgdir/usr/share/polkit-1/rules.d/50-marathon-deckard.rules"
@@ -246,4 +253,8 @@ c3db79e24e64af63d8e4d5fbdb19d5dc747a73cb7b248c800379c2ed612f6a62fca00cda4d7e3694
 325686863ac8c5ea51c90afd308ebf0c1ca0dff50e1bd542c7959bbb61dbdb906c36625a1c20f84783bd6f5705903ea5e5522e0357eba133df475b8809f52ec3  q25-splash-plymouth-quit.conf
 c92a9422c1a2307be62d18c41d91b5e884c26e44c589387f834d64dc0d1c9fb7bc878e8deb616cbdc4bb3b0f19a94a6cb8ff06e4c2d2855be2f38ba39ca5f3a3  q25-splash-plymouth-quit-wait.conf
 67c79f7cb55b382310c1215dc6390384f3c46fb3ac604bec8753f1bdd7fab91a257804099e4d005dd5d90496d3b335b904af45f33718698442d3e1c74e4eb98b  q25-splash-plymouth-start.conf
+d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
+e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c957e43dcaf951390dc9347f798b71f938fc3692465511aa9a  org.neard.service
+75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
+5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
 "
