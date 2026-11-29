@@ -1,7 +1,8 @@
 //! Gmail and Outlook sign-in: OAuth 2 with PKCE through the browser and a
 //! loopback redirect, then access tokens from the stored refresh token.
 //! The client ids are the build's (or the environment's); without one the
-//! provider is not offered.
+//! provider is not offered. Google's token endpoint also takes the Desktop
+//! client's secret, which is public for installed apps.
 
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -12,8 +13,8 @@ use std::time::{Duration, Instant};
 use oauth2::basic::BasicClient;
 use oauth2::url::Url;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, CsrfToken, PkceCodeChallenge, RedirectUrl, RefreshToken,
-    Scope, TokenResponse, TokenUrl,
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl,
+    RefreshToken, Scope, TokenResponse, TokenUrl,
 };
 
 use crate::store::{Account, Server};
@@ -22,6 +23,8 @@ pub struct Provider {
     pub id: &'static str,
     client_env: &'static str,
     client_default: Option<&'static str>,
+    /// The environment key and build default; Microsoft has none.
+    secret: Option<(&'static str, Option<&'static str>)>,
     auth: &'static str,
     token: &'static str,
     userinfo: &'static str,
@@ -35,6 +38,10 @@ const PROVIDERS: [Provider; 2] = [
         id: "gmail",
         client_env: "MARATHON_OAUTH_GOOGLE_CLIENT_ID",
         client_default: option_env!("MARATHON_DEFAULT_GOOGLE_CLIENT_ID"),
+        secret: Some((
+            "MARATHON_OAUTH_GOOGLE_CLIENT_SECRET",
+            option_env!("MARATHON_DEFAULT_GOOGLE_CLIENT_SECRET"),
+        )),
         auth: "https://accounts.google.com/o/oauth2/v2/auth",
         token: "https://oauth2.googleapis.com/token",
         userinfo: "https://www.googleapis.com/oauth2/v3/userinfo",
@@ -49,6 +56,7 @@ const PROVIDERS: [Provider; 2] = [
         id: "outlook",
         client_env: "MARATHON_OAUTH_MICROSOFT_CLIENT_ID",
         client_default: option_env!("MARATHON_DEFAULT_MICROSOFT_CLIENT_ID"),
+        secret: None,
         auth: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
         token: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
         userinfo: "https://graph.microsoft.com/v1.0/me",
@@ -72,16 +80,36 @@ pub fn provider(name: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|p| p.id == id)
 }
 
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok()
+}
+
+fn setting(
+    env: impl Fn(&str) -> Option<String>,
+    key: &str,
+    default: Option<&str>,
+) -> Option<String> {
+    env(key)
+        .filter(|v| !v.is_empty())
+        .or_else(|| default.filter(|v| !v.is_empty()).map(str::to_owned))
+}
+
 impl Provider {
-    fn client_id(&self) -> Option<String> {
-        std::env::var(self.client_env)
-            .ok()
-            .filter(|v| !v.is_empty())
-            .or_else(|| {
-                self.client_default
-                    .filter(|v| !v.is_empty())
-                    .map(str::to_owned)
-            })
+    fn client(&self, env: impl Fn(&str) -> Option<String>) -> Option<BasicClient> {
+        let client = BasicClient::new(ClientId::new(setting(
+            &env,
+            self.client_env,
+            self.client_default,
+        )?));
+        Some(
+            match self
+                .secret
+                .and_then(|(key, default)| setting(&env, key, default))
+            {
+                Some(secret) => client.set_client_secret(ClientSecret::new(secret)),
+                None => client,
+            },
+        )
     }
 }
 
@@ -89,7 +117,7 @@ impl Provider {
 pub fn configured() -> Vec<String> {
     PROVIDERS
         .iter()
-        .filter(|p| p.client_id().is_some())
+        .filter(|p| p.client(env).is_some())
         .map(|p| p.id.to_owned())
         .collect()
 }
@@ -121,11 +149,10 @@ pub async fn access_token(provider: &str, account: i64, refresh: &str) -> Result
         }
     }
     let p = self::provider(provider).ok_or("unknown provider")?;
-    let id = p.client_id().ok_or("oauth_not_configured")?;
+    let client = p.client(env).ok_or("oauth_not_configured")?;
     let refresh = refresh.to_owned();
     let (token, lasts) = blocking::unblock(move || {
-        let client = BasicClient::new(ClientId::new(id))
-            .set_token_uri(TokenUrl::new(p.token.to_owned()).map_err(err)?);
+        let client = client.set_token_uri(TokenUrl::new(p.token.to_owned()).map_err(err)?);
         let reply = client
             .exchange_refresh_token(&RefreshToken::new(refresh))
             .request(&http)
@@ -156,7 +183,7 @@ pub fn sign_in(
     url: impl FnOnce(String),
     cancelled: &Arc<AtomicBool>,
 ) -> Result<SignIn, (&'static str, String)> {
-    let id = p.client_id().ok_or_else(|| {
+    let client = p.client(env).ok_or_else(|| {
         (
             "oauth_not_configured",
             format!("{} sign-in is not set up in this build", p.id),
@@ -166,7 +193,7 @@ pub fn sign_in(
     let port = server.server_addr().to_ip().map_or(0, |a| a.port());
     let redirect = format!("http://127.0.0.1:{port}/cb");
     let fail = |e: String| ("server", e);
-    let client = BasicClient::new(ClientId::new(id))
+    let client = client
         .set_auth_uri(AuthUrl::new(p.auth.to_owned()).map_err(|e| fail(e.to_string()))?)
         .set_token_uri(TokenUrl::new(p.token.to_owned()).map_err(|e| fail(e.to_string()))?)
         .set_redirect_uri(RedirectUrl::new(redirect).map_err(|e| fail(e.to_string()))?);
@@ -251,4 +278,57 @@ fn email(p: &Provider, access: &str) -> Option<String> {
     ["email", "mail", "userPrincipalName"]
         .iter()
         .find_map(|k| json[k].as_str().map(str::to_owned))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+
+    fn token_request(p: &Provider, env: impl Fn(&str) -> Option<String>) -> oauth2::HttpRequest {
+        let client = p
+            .client(env)
+            .unwrap()
+            .set_token_uri(TokenUrl::new(p.token.to_owned()).unwrap());
+        let captured = Mutex::new(None);
+        let send = |r: oauth2::HttpRequest| {
+            *captured.lock().unwrap() = Some(r);
+            Err::<oauth2::HttpResponse, _>(std::io::Error::other("offline"))
+        };
+        assert!(client
+            .exchange_refresh_token(&RefreshToken::new("r".into()))
+            .request(&send)
+            .is_err());
+        captured.into_inner().unwrap().unwrap()
+    }
+
+    fn sends_secret(r: &oauth2::HttpRequest) -> bool {
+        r.headers().contains_key("authorization")
+            || String::from_utf8_lossy(r.body()).contains("client_secret")
+    }
+
+    #[test]
+    fn a_client_id_in_the_environment_offers_the_provider() {
+        for p in &PROVIDERS {
+            if p.client_default.is_none() {
+                assert!(p.client(|_| None).is_none());
+                assert!(p.client(|_| Some(String::new())).is_none());
+            }
+            let on = |k: &str| (k == p.client_env).then(|| "id".to_owned());
+            assert_eq!(p.client(on).unwrap().client_id().as_str(), "id");
+        }
+    }
+
+    #[test]
+    fn only_google_gets_a_secret() {
+        let all = |k: &str| Some(format!("{k}-value"));
+        let gmail = provider("gmail").unwrap();
+        assert!(sends_secret(&token_request(gmail, all)));
+        let outlook = provider("outlook").unwrap();
+        assert!(!sends_secret(&token_request(outlook, all)));
+        if gmail.secret.and_then(|(_, d)| d).is_none() {
+            let id_only = |k: &str| (k == gmail.client_env).then(|| "id".to_owned());
+            assert!(!sends_secret(&token_request(gmail, id_only)));
+        }
+    }
 }
