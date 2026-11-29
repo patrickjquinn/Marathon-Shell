@@ -314,6 +314,9 @@ fn details(
 }
 
 fn paragraph(description: &mut String, text: &str) {
+    // AppStream collapses a paragraph's whitespace: its line breaks and
+    // indentation are the XML's, and kept they broke lines mid-sentence.
+    let text = &text.split_whitespace().collect::<Vec<_>>().join(" ");
     if description.len() + text.len() > MAX_DESCRIPTION {
         return;
     }
@@ -558,7 +561,8 @@ mod tests {
             <name xml:lang="de">Notizen</name>
             <summary>Write things down</summary>
             <description>
-              <p>Plain &amp; quick.</p>
+              <p>Plain &amp; quick,
+                 and short.</p>
               <p xml:lang="de">Schlicht.</p>
               <ul><li>Markdown</li><li>Sync</li></ul>
             </description>
@@ -582,7 +586,7 @@ mod tests {
                 id: "org.example.Notes".into(),
                 name: "Notes".into(),
                 summary: "Write things down".into(),
-                description: "Plain & quick.\n\n• Markdown\n• Sync".into(),
+                description: "Plain & quick, and short.\n\n• Markdown\n• Sync".into(),
                 categories: vec!["Office".into()],
                 developer: "Example".into(),
                 license: "GPL-3.0-or-later".into(),
