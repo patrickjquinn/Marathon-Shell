@@ -172,27 +172,348 @@ normal-world userspace, not in a TEE.
     the matcher.
   - Its code issues the raw-transfer ioctl.
   - Templates are plain files under `/data/vendor_de/0/fpdata/`.
-- **The exact part is unknown.** The blob supports the Milan, Chicago and
-  Dubai families; the chip-ID read will tell.
+- **The part** is a Goodix GF3956 (Milan family, "Dubai-A"), chip ID
+  0x02010502 at register 0x0000. The vendor library classes it as chip
+  type 46.
 - **libfprint:** it has no Goodix SPI driver. Its only SPI driver is
   `elanspi`, and `goodixmoc` is USB match-on-chip.
 
+What the sensor needs on the wire (found by running the vendor HAL
+unmodified on our Linux under a bring-up loader and logging its SPI
+traffic; the loader and its logs stay off the repo):
+
+- **SPI mode 3.** The stock node says mode 0, but every read returns
+  zeros except in mode 3.
+- **Register access:** a write is `F0 addrH addrL countH countL` then
+  big-endian 16-bit words; a read is `F0 addrH addrL`, then `F1` with the
+  data clocked out after one byte. Single-byte commands (`C0` idle, `C1`,
+  `A1`, `C2` image, `C8`, `CA`) set the operating mode.
+- **A write or command only latches on clocks after its last bit:** send
+  one extra byte. Without it every write is silently dropped.
+- **OTP** is read a byte at a time: `0x0100` = bank (`0xc300`, `0xc304`),
+  `0x0104` = index, `0x0102` = `0x0505`, `0x0106` = 1, data in the low
+  byte of `0x0108`.
+- **Frames** come from the FIFO at `0xaaaa`: 180 x 102 12-bit pixels,
+  four in every six bytes, then a CRC-32/MPEG-2 (big-endian halves, low
+  half first). A frame is one 27.5 KB transfer, so spidev needs
+  `bufsiz=65536`. The vendor library can XOR frames with a 32-bit LFSR
+  stream (taps 31, 30, 10, 0); this sensor's frames come through plain.
+- **Configuration:** before each mode change the stack writes registers
+  0x0022-0x012a as one 133-word block. Word 0 selects the mode: 0x2010
+  finger-detect base scan (`C1`, `A1`, then 12 zone levels at 0x00a2),
+  0x2000 navigation frame (`CA`, 3172 bytes), 0x0001 image frame (`C2`,
+  then the interrupt, then the FIFO), 0x2001 armed finger detect (`C1`,
+  then the interrupt). The high bytes of words 49-58 are per-device
+  offsets that the stack calibrates at runtime; they are not in the OTP.
+- **Finger-detect level reads are unreliable.** Over 5 x 150 base
+  scans, 0x00a2 read zeros or configuration-block words (`2010 0014`,
+  `1900 050c`, `0000 1984`) in 3-43% of reads, in runs of 1-8. It is not
+  a warm-up: bad runs come at any time after reset. Reading during the
+  scan (`A1`, 30 ms, read, then `C0`) does better than `C0` before the
+  read after an idle gap; once that gave 30 bad reads in a row. No
+  interrupt ends the base scan: none came within 300 ms. goodixmilan
+  reads during the scan and retries until all ten zones are in range.
+  The cause is still open. Our wire format is the stock stack's: commands
+  and the 3-byte `F0` address phase at 1 MHz, then `F1` and 0xff fill at
+  4.8 MHz, with CS released between transfers. The bring-up harness
+  padded the stock stack's commands and writes, but not the address phase.
+  The stock stack's `C1 A1 C0` and read got valid levels every time; the
+  same sequence sent back to back got none (0/30), so the stock stack's
+  pauses between transfers seem to matter. The bad reads are words from
+  the start of the last write (0x0022), as if the address phase were lost
+  and the read used the previous pointer. `milan-tool` with
+  `MILAN_ADDR_PAD=1` sends a byte after the address phase. On r29 that
+  hypothesis failed: chip-ID reads were clean 240/240, while scanning and
+  idle, with or without the pad. Only the level register reads bad.
+- **Fixed by copying the stock pauses.** The RE harness, with monotonic
+  timestamps on every transfer and `usleep`, shows the stock base scan:
+  `C0`, 1 ms, configuration write, `C1`, 1 ms, `A1`, 3 ms scan, `C0`, 1 ms,
+  then the `F0 00 a2` address and the read. It read 12/12 valid levels.
+  goodixmilan now does the same. Under fprintd on r29, 15 claims in a row
+  calibrated on their first level read (before: 4-31 valid of 60), and 15
+  enrol waits with no finger saw no false detect. With no finger, the
+  zones read 0x111-0x197, which gives thresholds (level / 2) of 0x88-0xcb.
+
 The path, all mainline:
 
-1. **DT and chip ID** (about a day). Enable `&spi1` with the pins above and
-   a fixed 3.3 V `vfp`. Add a `goodix,gf…` child that spidev binds (a
-   binding plus spidev's table, as for other userspace-driven parts),
-   then pulse reset and read the ID.
-2. **The protocol** (the bulk, 2–4 weeks). Recover the register map,
-   calibration and frame read from `libgf_ta.so` and the HAL's ioctl
-   sequence, then reproduce a raw frame on the AP.
-3. **A libfprint image driver over spidev** (about a week), with reset and
-   the interrupt from GPIO character devices. Matching then uses
-   libfprint's minutiae matcher, which may be weak on a small area sensor.
-   Measure FRR/FAR before Settings offers enrolment.
+1. **DT and chip ID** (linux-mt6858 r29): `goodix,gf3956` on
+   `&spi1`, bound by spidev's table, VFP always on, reset and IRQ named
+   `FP_RST_N` and `FP_INT` in `gpio-line-names`.
+2. **The protocol:** init, OTP, config modes and frame read are known
+   (above). Still open: the band calibration, and the finger-detect
+   threshold, which needs a session with a finger on the sensor.
+3. **A libfprint image driver over spidev**, with reset and the interrupt
+   from the GPIO character device; libfprint finds the spidev by its
+   devicetree compatible (a libfprint patch). Measure FRR/FAR before
+   Settings offers enrolment.
+
+**State on the phone (2026-11-29):** on r29, fprintd finds "Goodix GF3956
+Fingerprint Sensor" (13 enrol stages). Claim opens and calibrates it in
+about 1 s, 3 out of 3 times. It has not seen a finger yet.
+
+- **Kernel:** a finger session needs r29 (`marathon-r29.conf`, booted
+  once by the one-shot method). r26, the default, has no `goodix,gf3956`
+  node and no `FP_RST_N`/`FP_INT` line names, so libfprint cannot find
+  the sensor there; only the bring-up overlay and `milan-tool` with
+  `MILAN_FP_RST_N=136 MILAN_FP_INT=10` work on r26.
+- **Installed:** our libfprint (1.94.9 + 0001-0003) is in
+  `/usr/lib/libfprint-2.so.2.0.0`. The stock Alpine library is backed up
+  at `/root/drv/fp/libfprint-2.so.2.0.0.stock`. `spidev.conf`
+  (bufsiz=65536) is in `/usr/lib/modprobe.d/`.
+- **Running it:** `/root/drv/fp/fp-r29.sh` runs fprintd in the foreground
+  with debug output (log in `/root/drv/fp/fprintd.log`), then
+  `fprintd-list root` and `fprintd-verify root`.
 
 Do not touch the TEEs (`microtrust,utos`, `trustonic,mobicore`): nothing
 on this path needs them.
+
+### Video codec
+
+MT6858 is the MT8189's die for multimedia, but its codecs are run
+differently:
+
+- **Hardware:** the decoder core (single, no LAT, no UFO; larb4 has ten
+  ports) and encoder sit in VDE0 and VEN0 under MM_INFRA, with the
+  vdecsys (0x1602f000) and vencsys (0x17000000) clock controllers. The AP
+  can read and write the codec blocks: no devapc fault.
+- **Android runs them from the VCP** (a RISC-V at 0x1ea00000 in MM_PROC):
+  the stock DT gives the codecs no registers or interrupts, and LK loads
+  the signed VCP image (`vcp_a`: `tinysys-vcp-RV55_A` and its `_dram`
+  part) every boot.
+- **The SCP route does not work.** The SCP (0x1c400000) boots under
+  TF-A's control: `MTK_SIP_TINYSYS_SCP_CONTROL` (SMC 0xc2000528) op 2
+  holds and op 3 releases it, and the AP's own reset and attribute
+  registers are masked. TF-A does not check the image, but the MT8189 SCP
+  firmware in linux-firmware traps on the MT6858's core (an unimplemented
+  custom CSR, 0x9e6) and has no MT6858 build.
+- **So the codecs go through the VCP** with the stock firmware, released
+  by `MTK_SIP_TINYSYS_VCP_CONTROL` (SMC 0xc200052c, ops 2/3 for the core,
+  5/6 for MMUP) after the kernel hands it its DRAM regions through the
+  core GPRs, as MediaTek's VCP remoteproc posting for the MT8196 does.
+- **LK leaves the VCP loaded and held.** After boot MM_PROC is on (SPM
+  0x1c001000 + 0xe78 reads c200224d), core 0 is in reset with PC and GPRs
+  zero, and its SRAM holds the `RV55_A` image. LK fills header words 1-7
+  with a region table whose entries, less 0xb8000000, fall in the no-map
+  `vcp@bec00000` reserve: the `_dram` part sits at 0xbee00000. So the
+  kernel attaches to the core rather than loading firmware.
+- **The VCP's mailboxes** (0x1ecfb000 + n * 0x1000, doorbells at +0x100
+  and +0x10c) follow the MT8196 layout. In each mailbox the send slots
+  come first, then the receive slots, in the order of the stock DT's
+  tables, each rounded up to two words; the doorbell bit is the slot's
+  word offset / 2. READY (IPI 5) lands in mailbox 1 at 0x80, bit 16.
+- **The VCP reaches DRAM through the MM IOMMU** (fake larb 21, port 2).
+  MT6858 uses one page table for every MM IOMMU region, so any MM IOMMU
+  master can map memory for it. The vendor kernel gives the VCP its
+  `vcp-mem-tbl` blocks (0x30d000 in all) as one IOVA range, packed with
+  address bits 32-35 in the low nibble.
+- **First release (r29, 2026-11-29):** with the block mapped (IOVA
+  0x1ff400000) and GPR1-3 set, SMC op 3 returned 0 and cleared core 0's
+  reset bits. PC read 0x3b6 at once, then 0 from 10 ms on: no READY, no
+  doorbell, nothing written to the block, no IOMMU fault.
+- **Lead hypothesis: MM_PROC's VLP bus protection is still on.** The
+  vendor kernel powers the VCP's domain through runtime PM before the
+  release, which also drops that domain's protection (VLP_AXI_PROT_EN bit
+  8, then bits 9-10, at 0x1c00c210-0x21c). Our kernel never powers
+  MM_PROC_DORMANT; LK leaves it on, but maybe with the bus still
+  protected. The core would then run its boot code from SRAM and stall on
+  its first bus access. MMUP (op 6) is not it: the stock DT gives the VCP
+  one core, and the vendor only releases MMUP when there are two.
+- **Ruled out (r26, read-only, 2026-11-29):** VLP_AXI_PROT_EN and its
+  status read 0, so the bus is not protected. MMUP's clock is running:
+  CLK_CFG_1 = 0x00060d06 (sel 6 = `mainpll_d3`, pdn bit 23 clear), FENC
+  bit 25 set, and mainpll is on (apmixed FENC 0xc8f; mmpll, bit 4, is
+  off, but MMUP does not use it).
+- **Lead: the VCP's devapc.** The stock `vcp.ko` enable path
+  (`vcp_enable_pm_clk`) enables the `mmup-sel`, `mmup-clk` and `mmup-26m`
+  clocks, resumes the power domain, then calls SMC 0xc200052e with
+  a1 = 1 (`vcp_enable_dapc` makes the same call) and only then runs
+  `reset_vcp`: GPRs at +0x44/+0x48, `vcp_set_clk`, then SMC 0xc200052c
+  op 3. Our attach skipped 0xc200052e. `vcpattach dapc=1` makes that call
+  before the GPR writes.
+- **Ruled out (r29, 2026-11-29):** with `dapc=1` the devapc SMC returned
+  0, then the release behaved as before: PC 0x3be at once, 0 from 10 ms,
+  no READY, nothing written to the block, no fault.
+- **Post-stall dump (ready, not yet run):** `vcpattach` now reads, after
+  the stall, what the stock `vcp_dump_last_regs` reads:
+  - core0 (0x1ec30000): RSTN at +0/+4, the clock and resource requests
+    at +0x20-0x2c, status, PC, LR and SP at +0x70/0x80/0x84/0x88, and
+    +0xd0-0xd8 (PC2 and the PC latch). Hart 1's copies are at +0x160-0x178.
+  - cfgreg (0x1ec24000): SYS_CTRL, SLP_PROT_EN and the DDREN/APSRC
+    controls.
+  - pwr_ctl (0x1ec37000): SLP_EN and PWR_STATUS.
+  - intc (0x1ec32000): status, enable and wake enable.
+  - The SRAM region table, loader and image headers.
+  It also reads the RV55 trace buffer (`vcp_do_tbufdump_RV55`): +0x8c
+  holds each hart's write index (bits 0-4, 8-12). For each of 32 entries,
+  write `sel * 0x10010 (+ 0x80080 for hart 1) | (+0x10 & 0xfff0ff0f)` to
+  +0x10, with sel = (index >> 2) & 7, then read the pair at +0xe0/+0xe4
+  + ((index * 8) & 0x18).
+- **`vcp_set_clk`:** before the release, the stock driver switches
+  `mmup-sel` to 26 MHz and back to `mmup-clk`, up to ten times, until
+  the frequency meter reads over 30 MHz. `vcpattach set_clk=1` does one
+  round trip through the clock framework (`CLK_TOP_TCK_26M_MX9_CK`, then
+  `CLK_TOP_MAINPLL_D3`, which LK selected). The stock DT's clock IDs
+  (0x3e, 0x74) don't line up with the mainline header, so the stock
+  `mmup-clk` parent is not confirmed.
+- **The core does run (r29, 2026-11-29, `dapc=1 set_clk=1`).** The mux
+  re-latch worked (728 MHz), and both SMCs returned 0. PC read 0x3b2 and
+  then 0 as before, but the RV55 trace buffer holds 32 branches per hart
+  from all over the image. A second read 100 ms later
+  (`drv-bringup/vcptbuf`) found the index frozen at 0, so the core has
+  stopped. The trace could still be left over from an earlier attach,
+  since warm reboots may keep it; next time, record the index before the
+  release.
+  - The SRAM is the `tinysys-vcp-RV55_A` part of `vcp_a`, laid out flat:
+    VCP address = partition offset - 0x200. Branch targets in the trace
+    match that layout, and no other offset fits. The ISA has custom
+    opcodes (0x0b/0x2b, and 0x67 with funct3 != 0) and MPU CSRs
+    0x9c0/0x9e0-0x9ff; llvm-objdump with `+m,+a,+f,+c` decodes the rest.
+  - Hart 1 stopped in `MPU_setting` (0x139b2): a loop over 11 regions
+    from a table at SRAM 0x28a4c (16-byte entries) that writes CSR pairs
+    0x9eN/0x9fN. Its last branch is the return from the 11th region, just
+    before `csrw 0x9c0` turns the MPU on. Hart 0 stopped at 0x5c86, right
+    after entering a critical section, inside the logger. So the most
+    likely end is a fault when the MPU comes on: the vector at 0 would
+    explain PC 0.
+  - The firmware reads its DRAM block from 0x1eca5040 (address, with
+    address bits 32-35 in the low nibble) and 0x1eca5044 (size), and
+    logs "ERROR dram_addr:(%llx/%x) dram_size:%x" if the block wraps
+    (0x13e84). That is the `vcp_cfgreg_sec` block, not the core0 GPRs
+    (0x1ec30044/48) that vcpattach writes. The boot code (0x2aa) also
+    turns SRAM word 0, which LK patches, into remap values at
+    0x1eca506c/0x7c.
+- **What TF-A does on the release** (bl31 in `tee_a`, loaded at
+  0x48800000; `MTK_SIP_KERNEL_VCP_CONTROL` handler at 0x488397d4). Op 3
+  with a2 = 1, which the stock `reset_vcp(0)` sends:
+  1. It copies the image from its DRAM copy into SRAM again.
+  2. It maps that DRAM copy at a fixed IOVA from its own table (VCP entry:
+     0x1_06c0_0000, up to 0xe00000) and writes the region table in the SRAM
+     header, with the physical base at SRAM +0x48.
+  3. It sets 0x1eca5080 = 0xdd and 0x1eca5088 = 1, and copies core0 GPR
+     +0x44/+0x48 into 0x1eca5040/44.
+  4. It sets 0x1eca5004 = 1, then writes core0 RSTN = 1.
+
+  So the GPR path is the right one: the stock `vcp.ko` never writes
+  `vcp_cfgreg_sec` beyond mapping its first word, and 0x1eca5040 needs no
+  AP read.
+- **Root cause of the MPU stop: the shared block's IOVA.** The firmware
+  turns the 36-bit address in 0x1eca5040 into its own 32-bit view through
+  a table in SRAM (0x21be8, 16-byte entries of 128 MB windows):
+  - 0x0_1000_0000-0x0_1fff_ffff maps 1:1.
+  - 0x1_1000_0000-0x1_6fff_ffff maps to 0x2000_0000-0x7fff_ffff.
+
+  Anything else logs "err ap_addr" and returns 0. `vcpattach`'s block was
+  at 0x1_ff40_0000 (top-down from the 4-8G region), so MPU regions 8-10
+  were built from 0 (0x13e84). `MPU_setting` then enables them, which is
+  where hart 1 stopped. `vcpattach` now maps the block a second time at
+  0x1_1000_0000 with `iommu_map` and writes only +0x44/+0x48, as the stock
+  driver does. A real driver should reserve that IOVA (a reserved-memory
+  node with `iommu-addresses`).
+- **READY (r29, 2026-11-29).** `vcpattach dapc=1 set_clk=1` with the block at
+  0x1_1000_0000: 10 ms after the release, mailbox 3 raised two IPIs.
+  - IPI 25, `IPI_IN_LOGGER_CTRL_0`, at word 26: `LOG\x01`, then the
+    firmware's log ring in SRAM (0x31000-0x34008).
+  - IPI 26, `IPI_IN_VCP_READY_1`, at word 32, bit 16: 0x40000, the SRAM
+    size.
+
+  The log ring reads clk_init, the build commit ids, `vdec_service_init`,
+  `vdec_resource_init`, "5 tasks to run", "send ready IPI", then the vdec
+  and venc service entries. There was no IOMMU fault, so TF-A's mapping of
+  the image IOVA (0x1_06c0_0000) holds under mainline; mapping it again
+  from Linux is not needed. The only MPU complaint is region 9 being empty
+  ([0x2000_0000, 0x2000_0000)), which is harmless.
+  - IPI numbers are the vendor `vcp.h` enum (`IPI_IN_VCP_READY_0` = 5,
+    `_1` = 26, `IPI_OUT_VDEC_1` = 0 / `IPI_IN_VDEC_1` = 1, `IPI_OUT_VENC_0`
+    = 16 / `IPI_IN_VENC_0` = 17). The mailbox layout rule above places them.
+  - The AP must ack each IPI (write its bit to the mailbox's +0x10c). A
+    second release without acking mailbox 3 left hart 1 unable to send, and
+    the VCP watchdog fired 32 s later.
+  - `drv-bringup/vcpmbox` and `vcplog` read the mailboxes and the log ring
+    while `vcpattach` holds the power.
+- **Next:** a mainline remoteproc/rpmsg-style VCP driver that does this
+  attach (reserve IOVA 0x1_1000_0000 for the 0x30d000 block, GPRs, SMC op 3,
+  mailbox IRQs with acks). Then the decoder over IPI 0/1, with the vendor
+  `mtk-vcodec` `vdec_vcp_if.c` (GPL) as the protocol reference.
+- **The VCP driver (r29 out-of-tree, 2026-11-29).** `drivers/remoteproc/mtk_vcp.c`
+  (drv-ksrc) attaches as a remoteproc: devapc SMC, MMUP re-latch, GPRs,
+  release, then waits for READY. It talks through mainline's
+  `mtk-vcp-mailbox` (MT8196; the MT6858 mailboxes are register-compatible, so
+  the nodes use the MT8196 fallback compatible), one channel per mailbox. The
+  IPI table is the stock DT's send/recv tables, laid out by the rule above. The
+  mailbox driver acks every signal after the client's callback.
+  - Result: attached, the firmware log (SRAM ring, from the LOGGER_CTRL INIT
+    message: m[2] ring, m[4] write index, m[5] size) streams into dmesg, and no
+    watchdog after 45 s.
+  - vdec round trip works. `AP_IPIMSG_DEC_QUERY_CAP` (0xa100) on IPI 0, with
+    share_obj id 1 (`IPI_VDEC_COMMON`, from the stock `mtk-vcodec-dec.ko`).
+    The firmware first asks for its shared memory (`VCU_IPIMSG_DEC_MEM_ALLOC`
+    0xc005, type 8 = SHM). We answer 0xd005 with the VDEC block's IOVA in
+    va/pa/iova plus the packed IOVAs of VDEC_PROP and VDEC_LOG. Then
+    QUERY_CAP_DONE (0xb100) comes back with the data address in the firmware's
+    view: block at IOVA 0x1_6fc0_0000 shows as 0x7fc0_0000, so VCP
+    0x2000_0000-0x7fff_ffff = IOVA 0x1_1000_0000-0x1_6fff_ffff as the remap
+    table says. The firmware log names the layout: vsi 0x37050 bytes, formats
+    at +0x37050 (128 x 16), frame sizes at +0x37850 (128 x 40).
+  - **The firmware's DRAM writes never reach Linux's pages (2026-11-29).**
+    The shared block came from `dma_alloc_coherent` at IOVA 0x1_6fc0_0000,
+    mapped in the MM IOMMU's bank-0 table with the GenieZone TYPE2_INV
+    sync. The whole block was filled with 0xa5, and after two QUERY_CAP
+    round trips not one byte had changed. No IOMMU fault was logged.
+  - Likely cause: the VCP's port (fake larb 21, port 2) bypasses the IOMMU.
+    TF-A owns per-port 2-bit MMU-enable fields at 0x1e820000/0x1e821000
+    (`VCP_GCE_MMU`, `B_MMU_EN` = 3 << 14 in the vendor `vcp_reg.h`). It sets
+    them in 0x4882c478 (type 0/1, port, bank << 6, value < 4), called with
+    fixed ports 0x43 and 0x47-0x4e. Mainline never asks for this. The
+    firmware's 36-bit addresses are then **physical**.
+  - **Where the firmware may have written.** Two tests, on r29, boot_ids
+    46d829fc... and 6ce9e4c9.... Both used a block at 0x1_6fc0_0000-
+    0x1_6ff0_cfff, which is System RAM. Known targets: the vsi area
+    0x1_6fc0_0000-0x1_6fc3_704f, the formats table 0x1_6fc3_7050-
+    0x1_6fc3_784f and the frame sizes 0x1_6fc3_7850-0x1_6fc3_8c4f. If the
+    port bypasses the IOMMU, those writes hit live Linux pages; both boots
+    have since been rebooted. Earlier `vcpattach` runs used 0x1_1000_0000
+    and 0x1_ff40_0000.
+  - **Containment rule: no VCP release until its writes are contained.**
+    r30's DT has a 32 MiB no-map carve-out at PA 0x1_1000_0000 (inside the
+    firmware's window), and `mtk_vcp` hands the firmware only that: the
+    shared block at its start and a genpool for the services' working
+    buffers. With PA = the firmware's address, stray writes can only land
+    in reserved memory. The other route, still open, is to find the TF-A
+    SMC that sets the VCP port's MMU enable (look at the
+    `MTK_SIP_KERNEL_IOMMU_CONTROL`, 0x514, handler).
+  - Check under r30 that the firmware image's own DRAM part really is the
+    no-map `vcp@bec00000` reserve (0xbee00000) and not PA 0x1_06c0_0000.
+    That PA is System RAM, and TF-A's "IOVA" for the image is 0x1_06c0_0000.
+  - **The core cannot be stopped or released twice.** After `mtk_vcp`'s stop
+    (SMC op 2), RSTN still read 0x0000ff01. A second op 2 and op 3 both
+    returned -1. The stock driver halts the firmware first (VCP_SET_HALT,
+    then it waits for the core status to read gated + halted). Until that
+    handshake exists, the driver must never stop or re-release the core.
+    It sets `suppress_bind_attrs`, and stop only warns.
+  - Lesson: a probe module read 0x1e820000 (`VCP_GCE_MMU`), the MM IOMMU's
+    bank-0 fault registers and 0x1eca5040 without holding their power, and
+    one of those reads hung the bus and wedged the phone. Read only blocks
+    your module has powered and clocked, and nothing in mminfra, the IOMMU
+    or cfg_sec.
+- **Series on drv-ksrc `jp2601/drivers` (4745e1c2c..08c9f1deb, not yet
+  built).** It has the mailbox binding (MT8196 fallback), the VCP binding,
+  `remoteproc/mtk_vcp.c`, the DT (mailboxes, the MM_PROC_DORMANT domain
+  under MM_INFRA, the VCP, the JP2601 carve-out) and the config. Then
+  vcodec: `common/mtk_vcodec_fw_vcp.c` (fw type VCP, "mediatek,vcp"
+  phandle) and `decoder/vdec_vcp_if.c` + `vdec_vcp_ipi.h` (the firmware
+  ABI; vsi offsets asserted against the stock module: `dec` at 0xe78,
+  64-frame lists). It also adds an `mt6858-vcodec-dec` stateful pdata
+  (H.264 to MM21 until the caps tables can be read). The decoder node is
+  not in the DT yet. The bring-up overlay
+  `drv-bringup/vcodec/jp2601-vcp-dec.dtso` shows it: larb4 ports 0-9, VDE0,
+  the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`.
+- Decode test tooling is ready: `drv-bringup/vdectest` (a static V4L2
+  stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
+  (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and
+  `cmp.py` (MM21 detile + per-frame max error).
+- Stock vendor modules matching the firmware are in
+  `~/q25-build/jolla/ref/6.12.38-4k/` (`mtk-vcodec-dec.ko`, `vcp.ko`, ...):
+  check struct layouts and IPI numbers against them, not only the GPL source.
 
 ## Cameras
 

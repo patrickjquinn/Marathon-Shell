@@ -1,0 +1,144 @@
+From 05a00cadc572377ff7fb2ca1d1b3b91b5b6e2cf2 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 21:58:34 +0000
+Subject: [PATCH 1/3] fp-context: Find spidev devices by their devicetree
+ compatible
+
+SPI sensors on devicetree systems have no ACPI ID in their sysfs path.
+The kernel binds them to spidev by compatible, and udev exports the SPI
+device's compatibles as OF_COMPATIBLE_N/OF_COMPATIBLE_<n>, so let an id
+table entry name a compatible instead and match it against those. Such
+entries need no udev rule to bind spidev.
+---
+ libfprint/fp-context.c                    | 37 ++++++++++++++++++++---
+ libfprint/fpi-device.h                    |  7 +++--
+ libfprint/fprint-list-supported-devices.c |  8 +++--
+ libfprint/fprint-list-udev-rules.c        |  6 ++--
+ 4 files changed, 48 insertions(+), 10 deletions(-)
+
+diff --git a/libfprint/fp-context.c b/libfprint/fp-context.c
+index 70d4062..4e6b8f7 100644
+--- a/libfprint/fp-context.c
++++ b/libfprint/fp-context.c
+@@ -409,6 +409,38 @@ fp_context_new (void)
+   return g_object_new (FP_TYPE_CONTEXT, NULL);
+ }
+ 
++#ifdef HAVE_UDEV
++/* By ACPI ID in the sysfs path, or by the SPI device's devicetree compatible */
++static gboolean
++spidev_matches (GUdevDevice *spidev, const FpIdEntry *entry)
++{
++  const gchar *sysfs = g_udev_device_get_sysfs_path (spidev);
++  g_autoptr(GUdevDevice) spi = NULL;
++  gint i, n;
++
++  if (entry->spi_acpi_id)
++    return sysfs && strstr (sysfs, entry->spi_acpi_id);
++
++  if (!entry->spi_of_compatible)
++    return FALSE;
++
++  spi = g_udev_device_get_parent_with_subsystem (spidev, "spi", NULL);
++  if (!spi)
++    return FALSE;
++
++  n = g_udev_device_get_property_as_int (spi, "OF_COMPATIBLE_N");
++  for (i = 0; i < n; i++)
++    {
++      g_autofree gchar *key = g_strdup_printf ("OF_COMPATIBLE_%d", i);
++
++      if (g_strcmp0 (g_udev_device_get_property (spi, key), entry->spi_of_compatible) == 0)
++        return TRUE;
++    }
++
++  return FALSE;
++}
++#endif
++
+ /**
+  * fp_context_enumerate:
+  * @context: a #FpContext
+@@ -498,10 +530,7 @@ fp_context_enumerate (FpContext *context)
+               {
+                 for (matched_spidev = spidev_devices; matched_spidev; matched_spidev = matched_spidev->next)
+                   {
+-                    const gchar * sysfs = g_udev_device_get_sysfs_path (matched_spidev->data);
+-                    if (!sysfs)
+-                      continue;
+-                    if (strstr (sysfs, entry->spi_acpi_id))
++                    if (spidev_matches (matched_spidev->data, entry))
+                       break;
+                   }
+                 /* If match was not found exit */
+diff --git a/libfprint/fpi-device.h b/libfprint/fpi-device.h
+index ab154bc..89987ca 100644
+--- a/libfprint/fpi-device.h
++++ b/libfprint/fpi-device.h
+@@ -40,8 +40,10 @@ typedef enum {
+  * FpIdEntry:
+  *
+  * An entry in the table of supported hardware. For USB devices, the product ID
+- * and vendor ID should be provided. The optional @driver_data field defaults
+- * to 0 and can be used as a simple flag for device quirks.
++ * and vendor ID should be provided. An spidev device is found by its ACPI ID
++ * in @spi_acpi_id or, on devicetree systems, by its compatible in
++ * @spi_of_compatible. The optional @driver_data field defaults to 0 and can
++ * be used as a simple flag for device quirks.
+  */
+ typedef struct _FpIdEntry FpIdEntry;
+ 
+@@ -64,6 +66,7 @@ struct _FpIdEntry
+         guint pid;
+         guint vid;
+       } hid_id;
++      const gchar              *spi_of_compatible;
+     };
+   };
+   guint64 driver_data;
+diff --git a/libfprint/fprint-list-supported-devices.c b/libfprint/fprint-list-supported-devices.c
+index 1b02c0b..390f0f9 100644
+--- a/libfprint/fprint-list-supported-devices.c
++++ b/libfprint/fprint-list-supported-devices.c
+@@ -73,7 +73,9 @@ insert_drivers (GList **usb_list, GList **spi_list)
+               if ((entry->udev_types & FPI_DEVICE_UDEV_SUBTYPE_SPIDEV) == 0)
+                 continue;
+ 
+-              key = g_strdup_printf ("SPI:%s:%04x:%04x", entry->spi_acpi_id, entry->hid_id.vid, entry->hid_id.pid);
++              key = g_strdup_printf ("SPI:%s:%04x:%04x",
++                                     entry->spi_acpi_id ? entry->spi_acpi_id : entry->spi_of_compatible,
++                                     entry->hid_id.vid, entry->hid_id.pid);
+ 
+               if (g_hash_table_lookup (printed, key) != NULL)
+                 {
+@@ -88,7 +90,9 @@ insert_drivers (GList **usb_list, GList **spi_list)
+                                             g_strdup_printf ("%s | %04x:%04x | %s\n", entry->spi_acpi_id, entry->hid_id.vid, entry->hid_id.pid, cls->full_name));
+               else
+                 *spi_list = g_list_prepend (*spi_list,
+-                                            g_strdup_printf ("%s | - | %s\n", entry->spi_acpi_id, cls->full_name));
++                                            g_strdup_printf ("%s | - | %s\n",
++                                                             entry->spi_acpi_id ? entry->spi_acpi_id : entry->spi_of_compatible,
++                                                             cls->full_name));
+             }
+           break;
+ 
+diff --git a/libfprint/fprint-list-udev-rules.c b/libfprint/fprint-list-udev-rules.c
+index 45761da..3a621f3 100644
+--- a/libfprint/fprint-list-udev-rules.c
++++ b/libfprint/fprint-list-udev-rules.c
+@@ -37,8 +37,10 @@ print_driver (const FpDeviceClass *cls)
+ 
+   for (entry = cls->id_table; entry->udev_types != 0; entry++)
+     {
+-      /* We only add rules for spidev right now. */
+-      if ((entry->udev_types & FPI_DEVICE_UDEV_SUBTYPE_SPIDEV) == 0)
++      /* We only add rules for spidev right now. Devicetree devices
++       * are bound to spidev by their compatible in the kernel. */
++      if ((entry->udev_types & FPI_DEVICE_UDEV_SUBTYPE_SPIDEV) == 0 ||
++          !entry->spi_acpi_id)
+         continue;
+ 
+       if (g_hash_table_lookup (printed, entry->spi_acpi_id) != NULL)
+-- 
+2.55.0
+

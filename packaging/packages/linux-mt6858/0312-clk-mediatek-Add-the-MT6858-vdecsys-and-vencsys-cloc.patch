@@ -1,0 +1,155 @@
+From 28342fcd8ad538df2243e5225f0dbb7a40f2afe9 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 21:36:21 +0000
+Subject: [PATCH 312/317] clk: mediatek: Add the MT6858 vdecsys and vencsys
+ clocks
+
+The video decoder's gates (VDEC_CKEN, VDEC_ACTIVE, VDEC_CKEN_ENG at 0x0
+and the LAT_CKEN, LAT_ACTIVE, LAT_CKEN_ENG group at 0x200) and the video
+encoder's (LARB, VENC, JPGENC, GALS) are set/clear gates with inverted
+status, as in MediaTek's GPLv2 MT6858 clock tables and as on the MT8189.
+On the JP2601 only LAT_CKEN of the LAT group sticks: the decoder is a
+single core.
+
+Their registers are only reachable while VDE0 or VEN0 is powered, and
+both domains are off when the unused-clock sweep runs, so the gates are
+marked CLK_IGNORE_UNUSED like the camsys ones; the codec and SMI larb
+drivers power the domain before they switch a gate.
+---
+ drivers/clk/mediatek/Kconfig             |  8 +++
+ drivers/clk/mediatek/Makefile            |  1 +
+ drivers/clk/mediatek/clk-mt6858-vcodec.c | 91 ++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)
+ create mode 100644 drivers/clk/mediatek/clk-mt6858-vcodec.c
+
+diff --git a/drivers/clk/mediatek/Kconfig b/drivers/clk/mediatek/Kconfig
+index ab2754a88..96e924892 100644
+--- a/drivers/clk/mediatek/Kconfig
++++ b/drivers/clk/mediatek/Kconfig
+@@ -508,6 +508,14 @@ config COMMON_CLK_MT6858_IMP_IIC_WRAP
+ 	help
+ 	  This driver supports the MediaTek MT6858 I2C controller clocks.
+ 
++config COMMON_CLK_MT6858_VCODEC
++	tristate "Clock driver for MediaTek MT6858 vdecsys and vencsys"
++	depends on COMMON_CLK_MT6858
++	default COMMON_CLK_MT6858
++	help
++	  This driver supports the MediaTek MT6858 video decoder and encoder
++	  clocks.
++
+ config COMMON_CLK_MT8135
+ 	tristate "Clock driver for MediaTek MT8135"
+ 	depends on (ARCH_MEDIATEK && ARM) || COMPILE_TEST
+diff --git a/drivers/clk/mediatek/Makefile b/drivers/clk/mediatek/Makefile
+index 422642820..701cba0a2 100644
+--- a/drivers/clk/mediatek/Makefile
++++ b/drivers/clk/mediatek/Makefile
+@@ -36,6 +36,7 @@ obj-$(CONFIG_COMMON_CLK_MT6858) += clk-mt6858-apmixedsys.o clk-mt6858-topckgen.o
+ obj-$(CONFIG_COMMON_CLK_MT6858_MMSYS) += clk-mt6858-mm.o
+ obj-$(CONFIG_COMMON_CLK_MT6858_CAMSYS) += clk-mt6858-cam.o
+ obj-$(CONFIG_COMMON_CLK_MT6858_IMP_IIC_WRAP) += clk-mt6858-imp_iic_wrap.o
++obj-$(CONFIG_COMMON_CLK_MT6858_VCODEC) += clk-mt6858-vcodec.o
+ obj-$(CONFIG_COMMON_CLK_MT6797) += clk-mt6797.o
+ obj-$(CONFIG_COMMON_CLK_MT6797_IMGSYS) += clk-mt6797-img.o
+ obj-$(CONFIG_COMMON_CLK_MT6797_MMSYS) += clk-mt6797-mm.o
+diff --git a/drivers/clk/mediatek/clk-mt6858-vcodec.c b/drivers/clk/mediatek/clk-mt6858-vcodec.c
+new file mode 100644
+index 000000000..c1355dd70
+--- /dev/null
++++ b/drivers/clk/mediatek/clk-mt6858-vcodec.c
+@@ -0,0 +1,91 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MT6858 vdecsys and vencsys clocks; the gates come from the clock tables
++ * of MediaTek's GPLv2 MT6858 clock driver.
++ */
++#include <dt-bindings/clock/mediatek,mt6858-clock.h>
++
++#include <linux/clk-provider.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++
++#include "clk-gate.h"
++#include "clk-mtk.h"
++
++static const struct mtk_gate_regs vde0_cg_regs = {
++	.set_ofs = 0x0,
++	.clr_ofs = 0x4,
++	.sta_ofs = 0x0,
++};
++
++static const struct mtk_gate_regs vde1_cg_regs = {
++	.set_ofs = 0x200,
++	.clr_ofs = 0x204,
++	.sta_ofs = 0x200,
++};
++
++static const struct mtk_gate_regs ven_cg_regs = {
++	.set_ofs = 0x4,
++	.clr_ofs = 0x8,
++	.sta_ofs = 0x0,
++};
++
++/*
++ * The gate registers are only reachable while VDE0 or VEN0 is on, and both
++ * are off at the unused-clock sweep, so keep the sweep away from them. The
++ * codec and SMI drivers power the domain before switching a gate.
++ */
++#define GATE_VDE(_id, _name, _regs, _shift)				\
++	GATE_MTK_FLAGS(_id, _name, "top_vdec_ck", _regs, _shift,	\
++		       &mtk_clk_gate_ops_setclr_inv, CLK_IGNORE_UNUSED)
++
++#define GATE_VEN(_id, _name, _shift)					\
++	GATE_MTK_FLAGS(_id, _name, "top_venc_ck", &ven_cg_regs, _shift,	\
++		       &mtk_clk_gate_ops_setclr_inv, CLK_IGNORE_UNUSED)
++
++static const struct mtk_gate vde_clks[] = {
++	GATE_VDE(CLK_VDE_VDEC_CKEN, "vde_vdec_cken", &vde0_cg_regs, 0),
++	GATE_VDE(CLK_VDE_VDEC_ACTIVE, "vde_vdec_active", &vde0_cg_regs, 4),
++	GATE_VDE(CLK_VDE_VDEC_CKEN_ENG, "vde_vdec_cken_eng", &vde0_cg_regs, 8),
++	GATE_VDE(CLK_VDE_LAT_CKEN, "vde_lat_cken", &vde1_cg_regs, 0),
++	GATE_VDE(CLK_VDE_LAT_ACTIVE, "vde_lat_active", &vde1_cg_regs, 4),
++	GATE_VDE(CLK_VDE_LAT_CKEN_ENG, "vde_lat_cken_eng", &vde1_cg_regs, 8),
++};
++
++static const struct mtk_gate ven_clks[] = {
++	GATE_VEN(CLK_VEN_LARB, "ven_larb", 0),
++	GATE_VEN(CLK_VEN_VENC, "ven_venc", 4),
++	GATE_VEN(CLK_VEN_JPGENC, "ven_jpgenc", 8),
++	GATE_VEN(CLK_VEN_GALS, "ven_gals", 28),
++};
++
++static const struct mtk_clk_desc vde_desc = {
++	.clks = vde_clks,
++	.num_clks = ARRAY_SIZE(vde_clks),
++};
++
++static const struct mtk_clk_desc ven_desc = {
++	.clks = ven_clks,
++	.num_clks = ARRAY_SIZE(ven_clks),
++};
++
++static const struct of_device_id of_match_clk_mt6858_vcodec[] = {
++	{ .compatible = "mediatek,mt6858-vdecsys", .data = &vde_desc },
++	{ .compatible = "mediatek,mt6858-vencsys", .data = &ven_desc },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, of_match_clk_mt6858_vcodec);
++
++static struct platform_driver clk_mt6858_vcodec_drv = {
++	.probe = mtk_clk_simple_probe,
++	.remove = mtk_clk_simple_remove,
++	.driver = {
++		.name = "clk-mt6858-vcodec",
++		.of_match_table = of_match_clk_mt6858_vcodec,
++	},
++};
++module_platform_driver(clk_mt6858_vcodec_drv);
++
++MODULE_DESCRIPTION("MediaTek MT6858 vdecsys and vencsys clock driver");
++MODULE_LICENSE("GPL");
+-- 
+2.55.0
+
