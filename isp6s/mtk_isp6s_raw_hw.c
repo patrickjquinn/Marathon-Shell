@@ -274,10 +274,10 @@ static void mtk_raw_params_write(struct mtk_raw *raw)
 
 /*
  * Take the next params buffer, if any, into the pipe: its blocks replace the
- * current settings and take effect from the next frame. Called with raw->lock
- * held.
+ * current settings from frame @frame on, the sequence the buffer returns with.
+ * Called with raw->lock held.
  */
-static void mtk_raw_params_next(struct mtk_raw *raw)
+static void mtk_raw_params_next(struct mtk_raw *raw, u32 frame)
 {
 	struct mtk_raw_video *node = &raw->nodes[MTK_RAW_NODE_PARAMS];
 	struct mtk_raw_buffer *buf;
@@ -296,7 +296,7 @@ static void mtk_raw_params_next(struct mtk_raw *raw)
 	raw->params.enabled = (raw->params.enabled & ~buf->params_set) | buf->params.enabled;
 	mtk_raw_params_write(raw);
 
-	buf->vb.sequence = raw->sequence;
+	buf->vb.sequence = frame;
 	buf->vb.vb2_buf.timestamp = ktime_get_ns();
 	vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_DONE);
 }
@@ -555,7 +555,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 		raw->dbg_sys = ioremap(DBG_SYS_BASE, DBG_SYS_SIZE);
 	raw->frame_dma = dma;
 	memset(&raw->params, 0, sizeof(raw->params));
-	mtk_raw_params_next(raw);
+	mtk_raw_params_next(raw, 0);
 	if (rawnode->streaming)
 		mtk_raw_node_queue_next(raw, rawnode);
 	if (yuvnode->streaming)
@@ -750,7 +750,8 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 		};
 
 		v4l2_event_queue(raw->sd.devnode, &ev);
-		mtk_raw_params_next(raw);
+		/* Written now, the registers latch at the next frame's start. */
+		mtk_raw_params_next(raw, raw->sequence + 1);
 		for (i = 0; i <= MTK_RAW_NODE_STATS; i++) {
 			struct mtk_raw_video *node = &raw->nodes[i];
 
