@@ -121,6 +121,7 @@ class CameraSession : public QObject {
     std::map<const libcamera::FrameBuffer *, Mapping> m_mappings;
     QSize                                             m_frameSize;
     unsigned int                                      m_stride = 0;
+    bool                                              m_nv12   = false;
     std::atomic<bool>                                 m_streaming{false};
     QElapsedTimer                                     m_startClock;
     bool                                              m_firstFrame = false;
