@@ -27,6 +27,9 @@ namespace {
     // less than this from one frame to the next, or after this many frames.
     constexpr double kSettleChange = 0.04;
     constexpr int    kSettleFrames = 12;
+    // Or after this long from the start (ms): a slow sensor (the IMX214 runs at
+    // 11 to 15 fps) would hold the old camera's frame for a second.
+    constexpr qint64 kSettleTime = 450;
     // 30 fps: the exposure stays under a frame, and dim scenes take gain.
     constexpr int64_t kFrameDuration = 33333;
 
@@ -543,7 +546,7 @@ void CameraSession::requestCompleted(Request *request) {
 // A camera just opened starts from its default exposure and colour, and
 // takes some frames to find the scene's: until its exposure and colour gains
 // hold still (or for at most kSettleFrames), its frames are not shown, and
-// the viewfinder keeps the last camera's.
+// the viewfinder keeps the last camera's. kSettleTime bounds the wait.
 bool CameraSession::settled(const ControlList &metadata) {
     if (m_settleFrames < 0)
         return true;
@@ -560,7 +563,7 @@ bool CameraSession::settled(const ControlList &metadata) {
     m_settleExposure = exposure;
     if (gains)
         m_settleGains = {(*gains)[0], (*gains)[1]};
-    if (!steady && ++m_settleFrames < kSettleFrames)
+    if (!steady && ++m_settleFrames < kSettleFrames && m_startClock.elapsed() < kSettleTime)
         return false;
     qWarning() << "[CameraSession] Settled after" << m_settleFrames << "frames,"
                << m_startClock.elapsed() << "ms";
