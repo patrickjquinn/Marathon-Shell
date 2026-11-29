@@ -11,7 +11,7 @@ while IFS='|' read -r v r; do
 	n=$((n + 1))
 	echo "$r" > $P/dbg_regs
 	for a in 1 2 3 4; do
-		SAVE=1 FRAMES=3 sh p1matrix.sh $L-$n imx214 raw "${v:--}" > /tmp/o 2>&1
+		SAVE=1 FRAMES=3 sh p1matrix.sh $L-$n imx214 ${NODE:-raw} "${v:--}" > /tmp/o 2>&1
 		grep -q STREAMON /tmp/o || break
 	done
 	echo "### $n [$v] [$r]: $(grep '^==' /tmp/o | sed 's/.*size [0-9]*//' | cut -c1-60) | $(dmesg | grep -E 'irq [3-6] ' | sed 's/.*status 0x//;s/ fbc / /' | tr '\n' ' ') | $(grep -m1 'mid 1' /tmp/o | sed 's/.*mid/mid/' | cut -c1-200)"

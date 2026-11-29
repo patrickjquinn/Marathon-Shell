@@ -185,13 +185,34 @@ if __name__ == '__main__':
         imgo = portinfo(0x2213, W, H, 6, 1, stride=W * 2, pure=1, pak=0)
     else:
         imgo = portinfo(0x2201, W, H, 6, 1, stride=W * 10 // 8, pure=1, pak=1)
+    outs = []
+    for o in os.environ.get('OUTS', 'imgo').split(','):
+        if o == 'imgo': outs.append(imgo)
+        elif o == 'yuvo':   # NV12 full size; 0x3a = YUVO
+            outs.append(portinfo(int(os.environ.get('YFMT', '0x11'), 0), W, H, 0x3a, 1, stride=W))
+        elif o.startswith('crzo'):   # crzo:WxH, 0x3d = CRZO_R1 (scale down only)
+            cw, ch = map(int, o.split(':')[1].split('x'))
+            q = portinfo(0x10, cw, ch, 0x3d, 1, stride=cw)
+            E.w32(q + 84, W); E.w32(q + 88, H); outs.append(q)
+        elif o.startswith('rrzo'):
+            cw, ch = map(int, o.split(':')[1].split('x'))
+            q = portinfo(0x2201, cw, ch, 8, 1, stride=cw * 10 // 8, pak=1)
+            E.w32(q + 84, W); E.w32(q + 88, H); outs.append(q)
     pipe = run('create', sym('_ZN9NSImageio7NSIspio9CamIOPipe6CreateEPKaR7E_INPUTPKNS0_8PortInfoENS0_10ICamIOPipe9E_CQ_MODEE'),
                nm, einput, tg, 0)
     f, a = vcall(pipe, 24); run('init', f, *a)
     infunc = E.malloc(16); E.w64(infunc, 1 | (1 << 26) | (100 << 32))
     outfunc = E.malloc(16)
-    f, a = vcall(pipe, 128, vec([tg]), vec([imgo]), infunc, outfunc, 1, 1); run('configPipe', f, *a)
+    f, a = vcall(pipe, 128, vec([tg]), vec(outs), infunc, outfunc, 1, 1); run('configPipe', f, *a)
+    stt = None
+    if os.environ.get('STT'):   # statistics pipe: comma list of port indices (AAO etc.)
+        sp = [portinfo(0x2201, W, H, int(x, 0), 1) for x in os.environ['STT'].split(',')]
+        stt = run('stt create', sym('_ZN9NSImageio7NSIspio9STTIOPipe6CreateEPKaRK7E_INPUT'), nm, einput)
+        f, a = vcall(stt, 24); run('stt init', f, *a)
+        f, a = vcall(stt, 128, vec([]), vec(sp), infunc, outfunc, 1, 1); run('stt configPipe', f, *a)
     f, a = vcall(pipe, 40); run('start', f, *a)
+    if stt:
+        f, a = vcall(stt, 40); run('stt start', f, *a)
 
     # ---- dump
     def label(o):

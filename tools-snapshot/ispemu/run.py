@@ -13,7 +13,7 @@ LIBS = ['libimageio_plat_pipe.so', 'libimageio_plat_drv.so', 'libcamdrv_isp.so',
 
 
 def boot(vdir):
-    E = Emu(); libc.install(E)
+    E = Emu(); libc.install(E); libc.install_string(E)
     for i, n in enumerate(LIBS):
         E.load(os.path.join(vdir, n), 0x10000000 * (i + 1))
     E.relocate()

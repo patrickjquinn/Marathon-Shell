@@ -165,3 +165,54 @@ def install_logging(E, sink=print):
         return 0
     E.impl['__android_log_print'] = logp
     E.impl['mtkcam_testLog'] = lambda E: 1
+
+
+# libc++ std::string (long form only when we write it): {cap|1, size, data} or short {size<<1, chars}
+def str_get(E, p):
+    b0 = E.uc.mem_read(p, 1)[0]
+    if b0 & 1:
+        return bytes(E.uc.mem_read(E.r64(p + 16), E.r64(p + 8)))
+    return bytes(E.uc.mem_read(p + 1, b0 >> 1))
+
+
+def str_set(E, p, s):
+    d = E.malloc(len(s) + 16)
+    E.uc.mem_write(d, s + b'\0')
+    E.w64(p, (len(s) + 16) | 1); E.w64(p + 8, len(s)); E.w64(p + 16, d)
+
+
+def install_string(E):
+    I = E.impl
+    from unicorn.arm64_const import UC_ARM64_REG_X8
+    def sret(E): return E.uc.reg_read(UC_ARM64_REG_X8)
+    def to_string(fmt, signed=True, bits=32):
+        def f(E):
+            v = E.x(0) & ((1 << bits) - 1)
+            if signed and v >> (bits - 1): v -= 1 << bits
+            str_set(E, sret(E), (fmt % v).encode()); return sret(E)
+        return f
+    I['_ZNSt3__19to_stringEi'] = to_string('%d'); I['_ZNSt3__19to_stringEj'] = to_string('%d', False)
+    I['_ZNSt3__19to_stringEl'] = to_string('%d', True, 64); I['_ZNSt3__19to_stringEm'] = to_string('%d', False, 64)
+    def insert(E):   # insert(size_type pos, const char* s, size_type n)
+        p, pos, s, n = E.x(0), E.x(1), E.x(2), E.x(3)
+        cur = str_get(E, p); add = bytes(E.uc.mem_read(s, n)) if n else b''
+        str_set(E, p, cur[:pos] + add + cur[pos:]); return p
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm'] = insert
+    def append_n(E):
+        p = E.x(0); str_set(E, p, str_get(E, p) + bytes(E.uc.mem_read(E.x(1), E.x(2))) if E.x(2) else str_get(E, p)); return p
+    def append_c(E):
+        p = E.x(0); str_set(E, p, str_get(E, p) + E.cstr(E.x(1), 4096).encode()); return p
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm'] = append_n
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKc'] = append_c
+    def init_n(E):   # __init(const char*, size_type)
+        p = E.x(0); str_set(E, p, bytes(E.uc.mem_read(E.x(1), E.x(2))) if E.x(2) else b''); return p
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcm'] = init_n
+    def assign_c(E):
+        p = E.x(0); str_set(E, p, E.cstr(E.x(1), 4096).encode()); return p
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc'] = assign_c
+    def copy_ctor(E):
+        p = E.x(0); str_set(E, p, str_get(E, E.x(1))); return p
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC1ERKS5_'] = copy_ctor
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2ERKS5_'] = copy_ctor
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev'] = lambda E: 0
+    I['_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev'] = lambda E: 0

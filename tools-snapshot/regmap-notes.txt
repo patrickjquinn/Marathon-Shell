@@ -129,3 +129,16 @@ Stock image, 4096x2304 RAW10 2-pix, IMGO only, twin/bin off (TG pixmode 2, Res_M
 Phone notes: ssh needs -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null (host key differs from the Q25's).
  systemd-bless-boot renames the counted entry back to marathon-r28isp.conf after a good boot; re-add +1 each time.
  The subdev numbers change per boot: find imx214 by /sys/class/video4linux/*/name.
+--- 11-29 boot #14: YUVO (M3 start)
+Emulator: OUTS=imgo,yuvo (YUVO port idx 0x3a, CRZO_R1 0x3d, CRZO_R2 0x3f, RSSO_R2 0x49; YUV eImgFmt 0x10 NV16 -> hw 1,
+ 0x11 NV21 -> hw 3, 0x14 YUY2 -> hw 0; NV12 is not a YUVO format, so swap U/V in G2C for NV12). STT=0xc runs STTIOPipe (AAO = 0xc,
+ on CQ10). AAO sizes come from the 3A HAL per frame, not from configPipe.
+Stock NV21 YUVO image (w5): EN 07186a03 (b24/b25 DYUV, b26 SEP_R2), EN2 3a0d3c08 (+b19 DM), EN3 79eb31ff, FMT2 fc006014 ([17:13]=3),
+ DMA_EN 0x31, CRSP_R1 0x1c80.. 80000002/09001000/01040004/0fff0000/08ff0000, CRP_R4 0x2b80, MRG_R13 0x2bc0 001f0010, MRG_R14 0x2c00,
+ C42 R1 0x1c40 / R2 0x2d80 / R3 0x3e00 CON1 1 CON2 f (physical), DM_TILE_EDGE 0x1838 f, YUVO 0x49ec fff/8ff/1000, YUVBO 0x4a5c fff/8ff/1000 (!full height).
+#14 (regs-variants-t14.txt, NODE=yuv vtest): the driver as-is gives no YUV frames. All 3 replay variants (EN 0x3180003 + stock EN2/EN3 or
+ reduced EN3 0x410b31ff / 0xa21ff + FMT2 fc006014 + CRSP/CRP/MRG/C42 regs) DO deliver NV12 frames (14155776 B) every frame.
+ But with colour bars the content is flat: Y ~150-170 across all bars, U/V constant (V 228 or 24). So the YUV DMA path works, but the
+ processing chain feeds a constant. Next suspects: an enabled EN3 module with zero config (its tuning comes from 3A/P1 tuning: LTM, LCE,
+ GGM R2/R3...), the DM input pixel mode, the DYUV b24/b25 sources. Emulate setP1TuneCfg, or bisect EN3 bits live.
+AAO: aaotest.sh gave EPIPE at STREAMON (link or format validation, so it never reached the HW); untested.
