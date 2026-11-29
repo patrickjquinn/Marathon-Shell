@@ -166,3 +166,6 @@ Why #14 was flat: the driver wrote DM sequentially (shifted from 1834: DSB got 0
  int module params: values >= 0x80000000 are negative and DBG() treats them as unset: use dbg_regs for FMT2 etc.
 AAO (#15, aaotest): no EPIPE this time; DMA 0x101, DMA_ERR (0x00800040) on frame 1, then no PASS1_DONE. AAO needs the AA
  stat config (ISP_MGR_AWB_STAT_CONFIG/AE_STAT_CONFIG regs + EN bit) - next: get them from tune.py-style emulation.
+ tune.py STAT=AE,AWB (local only, not in the snapshot): ISP_MGR_AE_STAT_CONFIG::apply faults on an unmapped write. The stat
+ windows come from the 3A HAL (ISP_AWB_CONFIG::AWBConfig / ISP_AE_CONFIG::AEConfig in libcam.hal3a.v3*); emulate those next.
+ Phone after #15: r26, devint-up, cam-tool 3 cameras x 3/3 frames.
