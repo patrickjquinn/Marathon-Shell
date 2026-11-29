@@ -15,6 +15,13 @@ the USB NCM gadget. The first Marathon image (below) has not run yet.
 - Build: `make O=<build> defconfig mt6858.config`, then `make Image dtbs`.
 - The series is SoC work first, with one board patch on top. It belongs in
   the per-SoC kernel package (`linux-mt6858`), not in this directory.
+- Test kernels: `scripts/jolla-test-kernel/stage.sh` turns the package's
+  apks into a bundle, and `kt-install.sh` on the phone adds it as a
+  counted (+1) entry beside the daily one. Each module tree's
+  `.build-id-stamp` must equal the kernel's `uname -v`, or
+  `jp2601-modules-match` keeps the old tree at boot and new modules (r29's
+  spidev ID, for one) never load. The image holds `# SMP ...` as well as
+  `#1 SMP ...`, so take the line with a build number.
 
 | Commit | What |
 |---|---|
