@@ -488,7 +488,9 @@ static int mtk_raw_video_init(struct mtk_raw *raw, struct mtk_raw_video *node,
 					    MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
 	else
 		ret = media_create_pad_link(&raw->sd.entity, desc->pad, &vdev->entity, 0,
-					    MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE);
+					    MEDIA_LNK_FL_ENABLED |
+					    (desc->buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE ?
+					     0 : MEDIA_LNK_FL_IMMUTABLE));
 	if (ret)
 		goto err_vdev;
 

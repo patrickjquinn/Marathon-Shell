@@ -193,63 +193,39 @@ static const struct media_entity_operations mtk_raw_entity_ops = {
 	.get_fwnode_pad = v4l2_subdev_get_fwnode_pad_1_to_1,
 };
 
-/*
- * The first capture node to stream starts SENINF and the pipe; every node
- * streaming then gets its DMA programmed, and a capture node that starts
- * later gets -EBUSY. The meta nodes never start or stop the pipe: params
- * buffers apply from the next frame whenever they come, and statistics flow
- * only if the stats node streamed before the pipe started.
- */
-int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
+static bool mtk_raw_is_capture(const struct mtk_raw_video *node)
 {
-	int ret = 0;
+	return node->desc->buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+}
 
-	mutex_lock(&raw->stream_lock);
+/* Every capture node with an enabled link is streaming. */
+static bool mtk_raw_all_streaming(struct mtk_raw *raw)
+{
+	for (unsigned int i = 0; i < MTK_RAW_NUM_NODES; i++) {
+		struct mtk_raw_video *node = &raw->nodes[i];
 
-	if (!on) {
-		bool meta = node->desc->buf_type != V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-
-		node->streaming = false;
-		if (!meta && raw->running && !--raw->stream_count) {
-			v4l2_subdev_call(raw->seninf, video, s_stream, 0);
-			disable_irq(raw->irq);
-			mtk_raw_hw_stop(raw);
-			video_device_pipeline_stop(&node->vdev);
-			raw->running = false;
-			pm_runtime_put_autosuspend(raw->dev);
-		}
-		goto out;
+		if (mtk_raw_is_capture(node) && !node->streaming &&
+		    media_pad_remote_pad_first(&node->pad))
+			return false;
 	}
 
-	if (node->desc->buf_type == V4L2_BUF_TYPE_META_CAPTURE ||
-	    node->desc->buf_type == V4L2_BUF_TYPE_META_OUTPUT) {
-		node->streaming = true;
-		goto out;
-	}
+	return true;
+}
 
-	if (raw->running) {
-		ret = -EBUSY;
-		goto out;
-	}
+static int mtk_raw_start(struct mtk_raw *raw)
+{
+	int ret;
 
-	node->streaming = true;
-
-	if (!raw->seninf) {
-		ret = -ENOLINK;
-		goto err_node;
-	}
+	if (!raw->seninf)
+		return -ENOLINK;
 
 	ret = pm_runtime_resume_and_get(raw->dev);
 	if (ret)
-		goto err_node;
-
-	ret = video_device_pipeline_start(&node->vdev, &raw->pipe);
-	if (ret)
-		goto err_pm;
+		return ret;
 
 	ret = mtk_raw_hw_start(raw);
 	if (ret)
-		goto err_pipe;
+		goto err_pm;
 	enable_irq(raw->irq);
 
 	ret = v4l2_subdev_call(raw->seninf, video, s_stream, 1);
@@ -257,18 +233,75 @@ int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
 		goto err_hw;
 
 	raw->running = true;
-	raw->stream_count = 1;
-	goto out;
+	return 0;
 
 err_hw:
 	disable_irq(raw->irq);
 	mtk_raw_hw_stop(raw);
-err_pipe:
-	video_device_pipeline_stop(&node->vdev);
 err_pm:
 	pm_runtime_put_autosuspend(raw->dev);
-err_node:
-	node->streaming = false;
+	return ret;
+}
+
+static void mtk_raw_stop(struct mtk_raw *raw)
+{
+	v4l2_subdev_call(raw->seninf, video, s_stream, 0);
+	disable_irq(raw->irq);
+	mtk_raw_hw_stop(raw);
+	raw->running = false;
+	pm_runtime_put_autosuspend(raw->dev);
+}
+
+/*
+ * The pipe starts when the last capture node with an enabled link streams,
+ * so the raw and YUV outputs run together when both links are enabled. The
+ * first capture node to stop stops the pipe. The meta nodes never start or
+ * stop it: params buffers apply from the next frame whenever they come, and
+ * statistics flow only if the stats node streamed before the pipe started.
+ */
+int mtk_raw_stream(struct mtk_raw *raw, struct mtk_raw_video *node, bool on)
+{
+	int ret = 0;
+
+	mutex_lock(&raw->stream_lock);
+
+	if (!mtk_raw_is_capture(node)) {
+		node->streaming = on;
+		goto out;
+	}
+
+	if (!on) {
+		if (!node->streaming)
+			goto out;
+		node->streaming = false;
+		if (raw->running)
+			mtk_raw_stop(raw);
+		video_device_pipeline_stop(&node->vdev);
+		goto out;
+	}
+
+	if (raw->running) {
+		ret = -EBUSY;
+		goto out;
+	}
+	if (!media_pad_remote_pad_first(&node->pad)) {
+		ret = -ENOLINK;
+		goto out;
+	}
+
+	ret = video_device_pipeline_start(&node->vdev, &raw->pipe);
+	if (ret)
+		goto out;
+	node->streaming = true;
+
+	if (!mtk_raw_all_streaming(raw))
+		goto out;
+
+	ret = mtk_raw_start(raw);
+	if (ret) {
+		node->streaming = false;
+		video_device_pipeline_stop(&node->vdev);
+	}
 out:
 	mutex_unlock(&raw->stream_lock);
 	return ret;

@@ -102,7 +102,6 @@ struct mtk_raw {
 	struct mtk_raw_video nodes[MTK_RAW_NUM_NODES];
 
 	struct mutex stream_lock;	/* hardware start and stop */
-	unsigned int stream_count;
 	bool running;
 
 	spinlock_t lock;		/* buffers and frame state */
