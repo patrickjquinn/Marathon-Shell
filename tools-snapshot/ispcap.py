@@ -164,6 +164,40 @@ def main():
                 fcntl.ioctl(vd, VIDIOC_QBUF, b)
         finally:
             fcntl.ioctl(vd, VIDIOC_STREAMOFF, C.c_int(T))
+    elif cmd == 'params':   # params ENTITY SECONDS blc=a,b,c,d wb=r,gr,gb,b: requeue one params buffer
+        e = find(ents, sys.argv[2]); secs = float(sys.argv[3])
+        data = b''
+        for kv in sys.argv[4:]:
+            k, v = kv.split('='); vals = [int(x, 0) for x in v.split(',')]
+            typ = {'blc': 0, 'wb': 1}[k]
+            data += struct.pack('<HHI4H', typ, 2, 16, *vals)   # FL_BLOCK_ENABLE
+        blob = struct.pack('<II', 0, len(data)) + data
+        vd = os.open(devnode(e), os.O_RDWR | os.O_NONBLOCK)
+        T = 14
+        rb = reqbufs(); rb.count, rb.type, rb.memory = 2, T, 1
+        fcntl.ioctl(vd, VIDIOC_REQBUFS, rb)
+        maps = []
+        for i in range(rb.count):
+            b = v4l2_buffer(); b.index, b.type, b.memory = i, T, 1
+            fcntl.ioctl(vd, VIDIOC_QUERYBUF, b)
+            m = mmap.mmap(vd, b.length, offset=C.cast(b.planes, C.c_void_p).value or 0)
+            m[:len(blob)] = blob; maps.append(m)
+            b.bytesused = len(blob)
+            fcntl.ioctl(vd, VIDIOC_QBUF, b)
+        fcntl.ioctl(vd, VIDIOC_STREAMON, C.c_int(T))
+        print('params streaming', len(blob), flush=True)
+        end = time.time() + secs; n = 0
+        try:
+            while time.time() < end:
+                r, _, _ = select.select([], [vd], [], 1)
+                if not r: continue
+                b = v4l2_buffer(); b.type, b.memory = T, 1
+                fcntl.ioctl(vd, VIDIOC_DQBUF, b); n += 1
+                b.bytesused = len(blob)
+                fcntl.ioctl(vd, VIDIOC_QBUF, b)
+        finally:
+            fcntl.ioctl(vd, VIDIOC_STREAMOFF, C.c_int(T))
+        print('params applied', n)
     elif cmd == 'cap':
         e = find(ents, sys.argv[2]); w, h = map(int, sys.argv[4].split('x')); n = int(sys.argv[5])
         vd = os.open(devnode(e), os.O_RDWR | os.O_NONBLOCK)

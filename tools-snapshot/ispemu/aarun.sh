@@ -1,0 +1,5 @@
+#!/bin/sh
+# aarun.sh "extra overrides": AA_CHECK on the stock image + EN b17, AAO DMA on, our minimal AA config
+D=/home/patrickquinn/q25-build/isp-scratch/vendor/mt6858
+AA="0x4=0x071e6a03,0x14=0x131,0x0a00=1,0x0a04=0x00480008,0x0a08=0x00180022,0x0a0c=0x00180022,0x0a10=0x005a0078,0x0aec=0x0fff0fff,0x0af0=0xfff,0x0af4=0x200,0x0afc=0x200,0x0b04=0x00090200,0x0b90=1,0x0b94=1,0x0b98=0x40000,0x44ac=3839,0x44b0=89,0x44b4=3840"
+../ispemu-venv/bin/python aachk.py $D "$AA,$1" 2>&1 | grep -v RuntimeWarning | grep LOG | sed 's/.*line\([0-9]*\)\] ERROR: \[0x0\]:/E\1 /; s/^ *LOG //' | grep -v '^ (AA_CHECK)'

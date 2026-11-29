@@ -204,3 +204,35 @@ Integration: deckard-camera vs the ISP. deckard-camera (user unit, starts with /
  device exclusively (MediaDevice::lock() while a camera is acquired) and deckard-camera must fail politely when the lock is held.
  (a) is the right end state; (b) is the minimum so raw link writes cannot break a running ISP stream.
  Next for AAO: emulate the stock per-frame 3A CQ for the statistics thread (STTIOPipe enque + DMA_CQ10 descriptors) and replay it.
+--- 11-29 (fifth agent) AAO: STOCK AA_CHECK AS AN ORACLE (ispemu/aachk.py, aarun.sh)
+Correction: the "AAO DMA inner copy 0x84a0 stays 0" reading was the wrong address. Inner = +0x8000 for every register,
+ so AAO's inner copy is 0xc4a0.. (0x84a0 is the inner copy of 0x04a0, not a DMA).
+aachk.py runs PIPE_CHECK::AA_CHECK (libimageio_plat_drv 0x19a470, isp_function_cam.pipechk.cpp) over the stock configPipe
+ image (OUTS=imgo,yuvo STT=0xc) with overrides; it reads through IspDrvImp::readInnerReg (hooked). Its own errors name
+ what AA needs. Results:
+ - EN b17 = AA ("DO NOT enable AAO without enable AA"). Never tried before (the bisect only walked EN2).
+ - "AA is enabled, MUST enable AAO/AAO_FBC/CRP": DMA_EN b8, FBC_AAO 0xe38 != 0, EN2 b27 (CRP_R6, crop at 0x2640/0x2644
+   = (w-1)<<16, (h-1)<<16). EN2 b18 (QBN_R1) too, else "disable QBN_R1?". Our driver had neither b18 nor b27.
+ - AA input: SEP_R2 when EN b26, else CRP_R5 (EN2 b3, crop 0x540/0x544) else SEP_R1. CRP_R5 enabled with zero crop -> error.
+ - AE: b80 (SE stat) bit 1 must be set for >12-bit ("se must be enabled"); stock 7.
+ - Windows: h size/pitch 4-aligned, v 2-aligned, w*h <= 4096 px; win num <= 120x90 (well, the AE converter insists on 120x90).
+   AWB pixel-count reciprocals a54/a58/a5c (24-bit): n = winw*winh, q = n/4: cnt0 = cnt2 = (2^24 + n/8)/q, cnt1 = (2^24+q)/(2q).
+ - AAO XSIZE/YSIZE are size-1 (check prints cur = reg+1); 120 x 32 B x 90 rows confirmed by the check.
+ Clean config (no errors): EN |= b17, EN2 |= b18|b27, CRP_R6 full crop, a04 0x00480080 (org 128,72), a08/a0c 0x00180020 (32x24),
+ a10 0x005a0078, a14 02000200, a18 200, a54 15555, a58 aaab, a5c 15555, acc/ad4 200, adc 00090200, ae4 02000200, ae8 200,
+ aec 0fff0fff, af0 fff, af4 200, afc 200, b04 00090200, b80 7, b90 1, b94 1, b98 40000, AAO 3839/89/3840.
+ AWB field widths (AWBConfig with all-ones input): a04-a0c 14-bit pairs, a10 8-bit pair, a1c-a40 22-bit, a44/a4c 12-bit pairs,
+ a48/a50 12-bit, a54-a5c 24-bit, a60 12-bit, a64-a6c 1-bit, a70 13-bit pair, a74 13-bit, a78 10-bit pair, a7c-ac8 14-bit pairs,
+ ae4 16-bit pair, ae8 16-bit.
+ STT_SEL_CTRL::_config: CAMCTL_SEL [21:19] and b25 are the stat taps (stock 0). Stock STT also sets FBC_AAO 0xc800 (SUB_EN),
+ FH_EN1 0x40bc b10 and 0x4014 b10 for AAO, DMA_EN/INT2_EN b8, and runs AAO through CQ10 (0x288, CTL_START b10).
+ Driver change (isp-build, uncommitted until proven): mtk_raw_setup_aa() + EN/EN2 bits when the stats node streams.
+ Test: isp-tools/aa17.sh (mod, mod2 with TP, noaa, noqbn, nocrp6).
+WB and OBC for the IPA (libcam.isptuning, ISP_MGR_WB/OBC::apply_P1 + Paramctrl inlined packing; caminfo AWB gain +340 R/+344 G/+348 B, 512 = 1.0):
+ WB (EN b7): 0x600 WB_GAIN_1 = Gb<<16 | B, 0x604 WB_GAIN_2 = R<<16 | Gr (16-bit fields, Q9). 0x608 HLC.
+ OBC (EN b3): 0x51c..0x528 OFFSET R/GR/GB/B = 22-bit signed, added (IMX214 NVRAM: 0x3fff00 = -256 = black 64 at 10 bit,
+  so 12-bit units). 0x504 WBG_RB = B<<16 | R (13-bit), 0x508 WBG_G = G: OBC applies the AWB gain before the offset and
+  0x50c/0x510 WBIG = 2^19/gain + 1 (10-bit from bit 1, R low / B high) undoes it; 0x514/0x518 OBG (12-bit pairs) =
+  range restore ~ 512 * range / (range - black) per channel. OBC_DBS 0x4c4 0x110, GRAY_BLD 0x4c8 0x64, 0x4cc 0x2ab10d00 (NVRAM).
+Prior art: the Android mtkisp7 IPA (external/libcamera android17-release src/ipa/mtkisp7) only wraps MTK's closed 3A HAL
+ (mtk::hal3a::IHal3A); no algorithms to borrow. Our IPA follows rkisp1: libipa AgcMeanLuminance + AwbGrey on AAO.
