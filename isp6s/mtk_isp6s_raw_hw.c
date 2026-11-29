@@ -63,15 +63,28 @@ static void mtk_raw_dbg_regs(struct mtk_raw *raw)
 			 INT_DMA_ERR)
 
 /*
- * Starting points for the YUV path: the IMX766's lowest-ISO demosaic
- * settings and gamma curve from the stock tuning data, an identity colour
- * matrix and BT.601 RGB to YUV.
+ * Starting points for the YUV path, as the stock tuning code writes them for
+ * the lowest ISO with the shading link (SLK) off: demosaic and gamma from the
+ * stock tuning data, an identity colour matrix and BT.601 RGB to YUV.
+ * DM_INTP_CRS bit 30 bypasses the demosaic; stock sets it only with DM off.
  */
-static const u32 mtk_raw_dm_default[24] = {
-	0x0002e0a6, 0x1430a63f, 0x01600600, 0x07fefb30, 0x0361124f, 0x00383021,
-	0x08421000, 0x41028000, 0x1e1e1e90, 0x559c6800, 0x3c84448c, 0x004b9486,
-	0x00323264, 0x00002626, 0x0000000f, 0x00000410, 0x00000018, 0x00000000,
-	0x00000000, 0x00000053, 0x00000210, 0x00000000, 0x00007894, 0x000000c0,
+static const struct {
+	u16 reg;
+	u32 val;
+} mtk_raw_yuv_tuning[] = {
+	{ 0x1800, 0x0002e0a6 }, { 0x1804, 0x1430a63f }, { 0x1808, 0x01600600 },
+	{ 0x180c, 0x07fefb30 }, { 0x1810, 0x0361124f }, { 0x1814, 0x00383020 },
+	{ 0x1818, 0x08421000 }, { 0x181c, 0x41028000 }, { 0x1820, 0x1e1e1e90 },
+	{ 0x1824, 0x559c6800 }, { 0x1828, 0x3c84448c }, { 0x182c, 0x004b9486 },
+	{ 0x1830, 0x00323264 }, { 0x1834, 0x00000000 }, { DM_TILE_EDGE, 0xf },
+	{ 0x183c, 0x00002626 }, { 0x1840, 0x0000000f }, { 0x1844, 0x00000410 },
+	{ 0x1848, 0x00000018 }, { 0x1854, 0x00000053 }, { 0x1858, 0x00000210 },
+	{ 0x185c, 0x00000000 }, { 0x1860, 0x00007894 }, { 0x1864, 0x000000c0 },
+	/* CCM: 13-bit signed Q9 pairs */
+	{ CCM_CNV_1, 0x200 }, { CCM_CNV_1 + 0x4, 0 }, { CCM_CNV_1 + 0x8, 0x200 << 16 },
+	{ CCM_CNV_1 + 0xc, 0 }, { CCM_CNV_1 + 0x10, 0 }, { CCM_CNV_1 + 0x14, 0x200 },
+	{ CCM_CTRL, 0x40 }, { CCM_CFC_CTRL1, 0x0fdf0020 }, { CCM_CFC_CTRL2, 0x1ce729ce },
+	{ GGM_CTRL, 0x000f07ff },
 };
 
 static const u32 mtk_raw_ggm_default[GGM_LUT_NUM] = {
@@ -109,34 +122,33 @@ static const u32 mtk_raw_ggm_default[GGM_LUT_NUM] = {
 	0x3ecfb3ec, 0x3ecfb3ec, 0x3f0fc3f0, 0x3f4fd3f4, 0x3f8fe3f8, 0x3fcff3fc,
 };
 
-static void mtk_raw_setup_yuv_modules(struct mtk_raw *raw)
+/*
+ * G2C rows: 11-bit signed Q9, BT.601 full range. The U and V offsets
+ * (CONV_1B/2B [25:16]) stay 0: YUVO's chroma is two's complement and
+ * saturates at +-127, so an offset of 128 cannot be applied here.
+ */
+#define G2C_ROW(r, g, b)	{ (((g) & 0x7ff) << 16) | ((r) & 0x7ff), (b) & 0x7ff }
+
+static const u32 mtk_raw_g2c[3][2] = {
+	G2C_ROW(153, 301, 58), G2C_ROW(-86, -170, 256), G2C_ROW(256, -214, -42),
+};
+
+static void mtk_raw_setup_yuv_modules(struct mtk_raw *raw, bool nv21)
 {
-	unsigned int i, r;
+	unsigned int i, row;
 
-	for (i = 0, r = DM_BASE; i < ARRAY_SIZE(mtk_raw_dm_default); i++, r += 4) {
-		if (r == DM_TILE_EDGE)
-			r += 4;
-		raw_write(raw, r, mtk_raw_dm_default[i]);
-	}
-
-	/* CCM: 13-bit signed Q9 pairs, identity */
-	raw_write(raw, CCM_CNV_1, 0x200);
-	raw_write(raw, CCM_CNV_1 + 0x4, 0);
-	raw_write(raw, CCM_CNV_1 + 0x8, 0x200 << 16);
-	raw_write(raw, CCM_CNV_1 + 0xc, 0);
-	raw_write(raw, CCM_CNV_1 + 0x10, 0);
-	raw_write(raw, CCM_CNV_1 + 0x14, 0x200);
-
+	for (i = 0; i < ARRAY_SIZE(mtk_raw_yuv_tuning); i++)
+		raw_write(raw, mtk_raw_yuv_tuning[i].reg, mtk_raw_yuv_tuning[i].val);
+	/* The gamma LUT is SRAM that the double buffer never copies: write it live */
 	for (i = 0; i < GGM_LUT_NUM; i++)
-		raw_write(raw, GGM_LUT + 4 * i, mtk_raw_ggm_default[i]);
+		raw_write(raw, RAW_INNER + GGM_LUT + 4 * i, mtk_raw_ggm_default[i]);
 
-	/* G2C: 11-bit signed Q9, BT.601 full range */
-	raw_write(raw, G2C_CONV_0A, (301 << 16) | 153);
-	raw_write(raw, G2C_CONV_0A + 0x4, 58);
-	raw_write(raw, G2C_CONV_0A + 0x8, ((-170 & 0x7ff) << 16) | (-86 & 0x7ff));
-	raw_write(raw, G2C_CONV_0A + 0xc, 256);
-	raw_write(raw, G2C_CONV_0A + 0x10, ((-214 & 0x7ff) << 16) | 256);
-	raw_write(raw, G2C_CONV_0A + 0x14, -42 & 0x7ff);
+	/* YUVO writes row 1 first: swap the chroma rows for NV21 */
+	for (i = 0; i < 3; i++) {
+		row = !nv21 || !i ? i : 3 - i;
+		raw_write(raw, G2C_CONV_0A + 8 * i, mtk_raw_g2c[row][0]);
+		raw_write(raw, G2C_CONV_0A + 8 * i + 4, mtk_raw_g2c[row][1]);
+	}
 }
 
 struct mtk_raw_dma_port {
@@ -262,6 +274,29 @@ static void mtk_raw_setup_yuv(struct mtk_raw *raw, struct mtk_raw_video *node)
 
 	mtk_raw_dma_setup(raw, RAW_DMA_YUVO, w, h, bpl);
 	mtk_raw_dma_setup(raw, RAW_DMA_YUVBO, w, h / 2, bpl);
+
+	/* MRG_R13/R14 merge the two-pixel stream for CRP_R4, C42 and CRSP */
+	raw_write(raw, MRG_R13_CTL, 0x001f0000 | MRG_R13_CAP);
+	raw_write(raw, MRG_R13_CROP, (w - 1) << 16);
+	raw_write(raw, MRG_R13_VSIZE, h);
+	raw_write(raw, MRG_R14_CTL, 0x001f0000 | MRG_R13_CAP);
+	raw_write(raw, MRG_R14_CROP, (w - 1) << 16);
+	raw_write(raw, MRG_R14_VSIZE, h);
+	raw_write(raw, CRP_R4_X_POS, (w - 1) << 16);
+	raw_write(raw, CRP_R4_Y_POS, (h - 1) << 16);
+	raw_write(raw, C42_CON1, 1);
+	raw_write(raw, C42_CON2, 0xf);
+	raw_write(raw, C42_R2_CON1, 1);
+	raw_write(raw, C42_R2_CON2, 0xf);
+	raw_write(raw, C42_R3_CON1, 1);
+	raw_write(raw, C42_R3_CON2, 0xf);
+	raw_write(raw, CRSP_CTRL, 0x80000002);
+	raw_write(raw, CRSP_OUT_IMG, h << 16 | w);
+	raw_write(raw, CRSP_STEP_OFST, 0x01040004);
+	raw_write(raw, CRSP_CROP_X, (w - 1) << 16);
+	raw_write(raw, CRSP_CROP_Y, (h - 1) << 16);
+
+	mtk_raw_setup_yuv_modules(raw, node->fmt->nv21);
 }
 
 static enum hrtimer_restart mtk_raw_dbg_timer(struct hrtimer *t);
@@ -351,7 +386,6 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	}
 	if (yuvnode->streaming) {
 		mtk_raw_setup_yuv(raw, yuvnode);
-		mtk_raw_setup_yuv_modules(raw);
 		dma |= RAW_DMA_YUVO | RAW_DMA_YUVBO;
 	}
 	if (statnode->streaming) {
@@ -374,18 +408,21 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	fmt_sel |= FIELD_PREP(FMT_SEL_TG_PIX_MODE, 1);
 
 	raw_write(raw, CAMCTL_EN, DBG(dbg_en, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3 |
-				  CAMCTL_EN_TOP));
+				  CAMCTL_EN_TOP | (yuvnode->streaming ? CAMCTL_EN_DYUV : 0)));
 	raw_write(raw, CAMCTL_EN2, DBG(dbg_en2, BIT(11) | BIT(13) |
 				   (yuvnode->streaming ? CAMCTL_EN2_DM : 0)));
 	raw_write(raw, CAMCTL_EN3, DBG(dbg_en3, CAMCTL_EN3_MRG_R3 | (yuvnode->streaming ?
-				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C : 0)));
+				   CAMCTL_EN3_CRSP | CAMCTL_EN3_DYUV | CAMCTL_EN3_TOP |
+				   CAMCTL_EN3_CCM | CAMCTL_EN3_GGM | CAMCTL_EN3_G2C |
+				   CAMCTL_EN3_C42 | CAMCTL_EN3_CRP_R4 | CAMCTL_EN3_MRG_R13 : 0)));
 	raw_write(raw, CAMCTL_SEL, DBG(dbg_sel, SEL_RAW_BASE |
 				       FIELD_PREP(SEL_FRONT_SRC, SEL_FRONT_SEP_R1) |
 				       FIELD_PREP(SEL_CRP_R3_SRC, SEL_CRP_R3_MRG_R3)));
 	if (dbg_sel2 >= 0)
 		raw_write(raw, CAMCTL_SEL2, dbg_sel2);
 	raw_write(raw, CAMCTL_FMT_SEL, DBG(dbg_fmt, fmt_sel));
-	raw_write(raw, CAMCTL_FMT2_SEL, DBG(dbg_fmt2, FMT2_SEL_RAW));
+	raw_write(raw, CAMCTL_FMT2_SEL, DBG(dbg_fmt2, FMT2_SEL_RAW | (yuvnode->streaming ?
+				    FIELD_PREP(FMT2_SEL_YUVO_FMT, YUVO_FMT_420_2P) : 0)));
 	/* [23:16] LAST_PASS1_DONE_CTL: 0x12 on CAM_A (0x24 on CAM_B) */
 	raw_write(raw, CAMCTL_MISC, DBG(dbg_misc, 0x00120074));
 	/* As the stock driver sets them for a single-CQ pipe. */

@@ -46,6 +46,7 @@
 #define CAMCTL_EN_SEP			BIT(1)
 #define CAMCTL_EN_CRP_R3		BIT(19)
 #define CAMCTL_EN_TOP			BIT(20)	/* always set by stock CAM_TOP_CTRL */
+#define CAMCTL_EN_DYUV			(BIT(24) | BIT(25))
 #define CAMCTL_EN3_MRG_R3		BIT(17)
 #define CAMCTL_EN_BPC			BIT(2)
 #define CAMCTL_EN_OBC			BIT(3)
@@ -58,6 +59,13 @@
 #define CAMCTL_EN3_CCM			BIT(5)
 #define CAMCTL_EN3_GGM			BIT(6)
 #define CAMCTL_EN3_G2C			BIT(7)
+/* the rest of the YUVO path, as stock CAM_DYUV_PIPE and friends enable it */
+#define CAMCTL_EN3_CRSP			BIT(0)
+#define CAMCTL_EN3_DYUV			BIT(1)
+#define CAMCTL_EN3_TOP			GENMASK(4, 2)
+#define CAMCTL_EN3_C42			BIT(8)
+#define CAMCTL_EN3_CRP_R4		BIT(13)
+#define CAMCTL_EN3_MRG_R13		BIT(19)
 
 /* CAMCTL_DMA_EN and CAMCTL_FBC_RCNT_INC bits */
 #define RAW_DMA_IMGO			BIT(0)
@@ -80,6 +88,9 @@
 #define SEL_RAW_BASE			0x00070190
 /* FMT2_SEL for the same path; the reset value 0x0c000000 stalls IMGO */
 #define FMT2_SEL_RAW			0xfc000014
+/* YUVO's format in [17:13]: 3 is 2-plane 4:2:0, G2C row 1 first */
+#define FMT2_SEL_YUVO_FMT		GENMASK(17, 13)
+#define YUVO_FMT_420_2P			3
 
 /*
  * FMT_SEL: Bayer pixel ID in [1:0], IMGO's format in [8:4], the TG's input
@@ -161,15 +172,34 @@
 #define RRZ_VERT_STEP			0x1110
 #define DM_BASE				0x1800
 #define DM_TILE_EDGE			0x1838
-#define DM_NUM				26
 #define CCM_CNV_1			0x1880
 #define CCM_CTRL			0x1898
+#define CCM_CFC_CTRL1			0x189c
+#define CCM_CFC_CTRL2			0x18a0
 #define GGM_LUT				0x18c0
 #define GGM_LUT_NUM			192
 #define GGM_CTRL			0x1bc0
 #define G2C_CONV_0A			0x1c00
 #define C42_CON1			0x1c40
+#define C42_CON2			0x1c44
 #define CRSP_CTRL			0x1c80
+#define CRSP_OUT_IMG			0x1c84
+#define CRSP_STEP_OFST			0x1c88
+#define CRSP_CROP_X			0x1c8c
+#define CRSP_CROP_Y			0x1c90
+#define CRP_R4_X_POS			0x2b80
+#define CRP_R4_Y_POS			0x2b84
+#define MRG_R13_CTL			0x2bc0
+#define MRG_R13_CROP			0x2bc4
+#define MRG_R13_VSIZE			0x2bc8
+#define MRG_R14_CTL			0x2c00
+#define MRG_R14_CROP			0x2c04
+#define MRG_R14_VSIZE			0x2c08
+#define MRG_R13_CAP			0x10
+#define C42_R2_CON1			0x2d80
+#define C42_R2_CON2			0x2d84
+#define C42_R3_CON1			0x3e00
+#define C42_R3_CON2			0x3e04
 
 /* TG */
 #define TG_SEN_MODE			0x1f00
