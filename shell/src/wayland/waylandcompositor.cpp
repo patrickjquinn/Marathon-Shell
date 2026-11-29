@@ -187,6 +187,16 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
                 g_outputName = QByteArrayLiteral("Marathon-1");
             wl_display_add_client_created_listener(static_cast<wl_display *>(display()),
                                                    &g_clientCreated);
+            m_popupGrabLogger = wl_display_add_protocol_logger(
+                static_cast<wl_display *>(display()),
+                [](void *data, wl_protocol_logger_type type,
+                   const wl_protocol_logger_message *message) {
+                    if (type == WL_PROTOCOL_LOGGER_REQUEST &&
+                        qstrcmp(message->message->name, "grab") == 0 &&
+                        qstrcmp(wl_resource_get_class(message->resource), "xdg_popup") == 0)
+                        static_cast<WaylandCompositor *>(data)->notePopupGrab(message->resource);
+                },
+                this);
             if (m_output) {
                 QWaylandOutputPrivate::get(m_output)->init(static_cast<wl_display *>(display()), 4);
                 m_outputV4 = true;
@@ -557,6 +567,8 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
 }
 
 WaylandCompositor::~WaylandCompositor() {
+    if (m_popupGrabLogger)
+        wl_protocol_logger_destroy(m_popupGrabLogger);
     wl_display_set_global_filter(static_cast<wl_display *>(display()), nullptr, nullptr);
     // keyBegin/keyEnd, not keys(): the latter allocates an entire QList
     // just to walk it once, in a destructor.
@@ -1793,6 +1805,16 @@ void WaylandCompositor::handleActivation(QWaylandSurface *surface, QObject *laun
 
 QWaylandSurface *WaylandCompositor::coverSurface(const QString &appId) const {
     return m_covers.value(appId).data();
+}
+
+// QtWayland accepts xdg_popup.grab and keeps nothing of it. The grab comes
+// after get_popup, so the popup is tracked by then.
+void WaylandCompositor::notePopupGrab(wl_resource *popupResource) {
+    for (TrackedPopup &entry : m_popups) {
+        if (entry.popup &&
+            QWaylandXdgPopupPrivate::get(entry.popup)->resource()->handle == popupResource)
+            entry.grabbed = true;
+    }
 }
 
 void WaylandCompositor::handleXdgPopupCreated(QWaylandXdgPopup   *popup,
@@ -3062,9 +3084,12 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                        m_popups.end());
 
         // QtWayland accepts xdg_popup.grab but does not implement its outside
-        // press behavior. Dismiss the topmost popup before the press can fall
-        // through to the app below it. Presses inside the popup keep flowing to
-        // its QWaylandQuickItem normally.
+        // press behavior. Dismiss the topmost grabbing popup before the press
+        // can fall through to the app below it. Presses inside the popup keep
+        // flowing to its QWaylandQuickItem normally. A popup without a grab,
+        // such as GTK's text-selection handle, stays the app's to hide: its
+        // app shows it again at once, so dismissing it took every press,
+        // the shell's gestures too.
         if ((type == QEvent::TouchBegin || type == QEvent::MouseButtonPress) &&
             !m_popups.isEmpty()) {
             QPointF scenePosition;
@@ -3076,6 +3101,8 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                 scenePosition = static_cast<QMouseEvent *>(event)->scenePosition();
             }
             for (auto it = m_popups.crbegin(); it != m_popups.crend(); ++it) {
+                if (!it->grabbed)
+                    continue;
                 QWaylandXdgPopup *popup        = it->popup.data();
                 QWaylandSurface  *popupSurface = it->surface.data();
                 QWaylandView     *view = popupSurface ? popupSurface->primaryView() : nullptr;

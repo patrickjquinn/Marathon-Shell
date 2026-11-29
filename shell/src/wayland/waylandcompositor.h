@@ -322,8 +322,12 @@ class WaylandCompositor : public QWaylandCompositor {
     struct TrackedPopup {
         QPointer<QWaylandXdgPopup> popup;
         QPointer<QWaylandSurface>  surface;
+        // The client asked for xdg_popup.grab: a press outside dismisses it.
+        bool grabbed = false;
     };
     QList<TrackedPopup>          m_popups;
+    struct wl_protocol_logger   *m_popupGrabLogger = nullptr;
+    void                         notePopupGrab(struct wl_resource *popupResource);
     QSize                        appConfigureSize(QWaylandSurface *surface) const;
     qreal                        configureScale(QWaylandSurface *surface) const;
     bool                         laysOutForDesktop(const QString &appId) const;
