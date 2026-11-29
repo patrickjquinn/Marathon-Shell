@@ -291,7 +291,7 @@ fn main() -> ExitCode {
 
     // The name is taken once the graph is known, so the first GetAll after
     // activation sees the real levels.
-    let result = pw::run(
+    let Err(e) = pw::run(
         incoming,
         move |s| {
             snapshots.send(s).ok();
@@ -303,12 +303,6 @@ fn main() -> ExitCode {
             }
         },
     );
-    match result {
-        // The connection to PipeWire went away; systemd restarts us.
-        Ok(()) => ExitCode::FAILURE,
-        Err(e) => {
-            log(&format!("PipeWire: {e}"));
-            ExitCode::FAILURE
-        }
-    }
+    log(&format!("PipeWire: {e}"));
+    ExitCode::FAILURE
 }

@@ -4,8 +4,10 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::convert::Infallible;
 use std::io::Cursor;
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use pipewire as pw;
 use pw::device::{Device, DeviceListener};
@@ -64,7 +66,7 @@ struct State {
     known: bool,
     ready: Option<Box<dyn FnOnce()>>,
     published: Option<Snapshot>,
-    publish: Box<dyn Fn(Snapshot)>,
+    publish: Rc<dyn Fn(Snapshot)>,
 }
 
 /// A level is `mute` and `channelVolumes` together, as `WirePlumber`'s mixer
@@ -174,26 +176,80 @@ fn update_node(node: &mut Node, props: &DictRef) {
 
 type Shared = Rc<RefCell<State>>;
 
-/// Runs until the connection to `PipeWire` is lost. `publish` gets every
-/// changed [`Snapshot`]; `ready` is called once the initial graph is known.
+/// The first wait before reconnecting to `PipeWire`, doubled after each
+/// connection that fails before its graph is known.
+const RETRY_FIRST: Duration = Duration::from_millis(250);
+const RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// Serves the graph for as long as the process lives. `publish` gets every
+/// changed [`Snapshot`]; `ready` is called once the first graph is known.
+/// When the connection to `PipeWire` is lost (it restarts, and `WirePlumber`
+/// with it) this reconnects, waiting longer after each failed attempt; the
+/// last snapshot stands until the new graph is known. Returns only if the
+/// loop itself cannot be set up.
 pub fn run(
     requests: pw::channel::Receiver<Request>,
     publish: impl Fn(Snapshot) + 'static,
     ready: impl FnOnce() + 'static,
-) -> Result<(), pw::Error> {
+) -> Result<Infallible, pw::Error> {
     let main_loop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&main_loop, None)?;
+    let publish: Rc<dyn Fn(Snapshot)> = Rc::new(publish);
+    let mut ready: Option<Box<dyn FnOnce()>> = Some(Box::new(ready));
+    let current: Rc<RefCell<Weak<RefCell<State>>>> = Rc::default();
+
+    // Between connections a request is dropped: its caller hears that
+    // PipeWire is gone.
+    let _requests = requests.attach(main_loop.loop_(), {
+        let current = Rc::clone(&current);
+        move |request: Request| {
+            if let Some(state) = current.borrow().upgrade() {
+                state.borrow_mut().apply(request);
+            }
+        }
+    });
+    let retry = main_loop.loop_().add_timer({
+        let main_loop = main_loop.downgrade();
+        move |_| {
+            if let Some(l) = main_loop.upgrade() {
+                l.quit();
+            }
+        }
+    });
+
+    let mut delay = RETRY_FIRST;
+    loop {
+        match session(&main_loop, &context, &current, &publish, &mut ready) {
+            Ok(true) => delay = RETRY_FIRST,
+            Ok(false) => {}
+            Err(e) => crate::log(&format!("connecting to PipeWire: {e}")),
+        }
+        retry.update_timer(Some(delay), None).into_result()?;
+        main_loop.run();
+        delay = (delay * 2).min(RETRY_MAX);
+    }
+}
+
+/// One connection, until it is lost; whether its graph came to be known.
+fn session(
+    main_loop: &pw::main_loop::MainLoopRc,
+    context: &pw::context::ContextRc,
+    current: &RefCell<Weak<RefCell<State>>>,
+    publish: &Rc<dyn Fn(Snapshot)>,
+    ready: &mut Option<Box<dyn FnOnce()>>,
+) -> Result<bool, pw::Error> {
     let core = context.connect_rc(None)?;
     let registry = core.get_registry_rc()?;
-    let state = Rc::new(RefCell::new(State::new(
-        core.clone(),
-        Box::new(publish),
-        Box::new(ready),
-    )));
-
     // Two round trips: the first lists the globals, the second their info
     // and params; then the routes those announce.
     let initial = core.sync(0)?;
+    let state = Rc::new(RefCell::new(State::new(
+        core.clone(),
+        Rc::clone(publish),
+        ready.take(),
+    )));
+    *current.borrow_mut() = Rc::downgrade(&state);
+
     let _core_listener = core
         .add_listener_local()
         .done({
@@ -247,17 +303,10 @@ pub fn run(
         })
         .register();
 
-    let _requests = requests.attach(main_loop.loop_(), {
-        let state = Rc::downgrade(&state);
-        move |request: Request| {
-            if let Some(state) = state.upgrade() {
-                state.borrow_mut().apply(request);
-            }
-        }
-    });
-
     main_loop.run();
-    Ok(())
+    let mut s = state.borrow_mut();
+    *ready = s.ready.take();
+    Ok(s.known)
 }
 
 fn bind(
@@ -368,8 +417,8 @@ fn bind(
 impl State {
     fn new(
         core: pw::core::CoreRc,
-        publish: Box<dyn Fn(Snapshot)>,
-        ready: Box<dyn FnOnce()>,
+        publish: Rc<dyn Fn(Snapshot)>,
+        ready: Option<Box<dyn FnOnce()>>,
     ) -> Self {
         Self {
             graph: Graph::default(),
@@ -382,15 +431,20 @@ impl State {
             pending: Vec::new(),
             settled: None,
             known: false,
-            ready: Some(ready),
+            ready,
             published: None,
             publish,
         }
     }
 
     fn changed(&mut self) {
+        // A graph still being listed has no levels yet: after a reconnect
+        // the last one's stand until then.
+        if !self.known {
+            return;
+        }
         // Only on a whole graph: a route still being listed reads as none.
-        if self.known && self.route_enums.is_empty() {
+        if self.route_enums.is_empty() {
             for write in self.graph.fold_device_level() {
                 self.execute(&write);
             }
