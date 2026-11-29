@@ -1,0 +1,49 @@
+ISP6s P1 (CAM_A 0x1a030000) register facts recovered (static analysis, vendor kernel GPL headers)
+CAMCTL_EN  0x04: BPC b2, OBC b3, FUS b4, DGN b5, LSC b6, WB b7, LTM b8, LCES b12, LTMS b15; RAW_PIPE sets b2, b16(from cfg)
+CAMCTL_EN2 0x08: BPC_R2? b4, HLR b7, DM b19, SLK b20; RAW_PIPE sets b0,b2, b1,b8 from cfg
+CAMCTL_EN3 0x0c: CCM R1 b5/R2 b21/R3 b27; GGM R1 b6/R2 b22/R3 b28; G2C R1 b7/R2 b23/R3 b29
+DMA_EN 0x14: IMGO0 UFEO1 RRZO2 UFGO3 YUVO4 YUVBO5 YUVCO6 TSFSO7 AAO8 AAHO9 AFO10 PDO11 FLKO12 LCESO13 LCESHO14 LTMSO15 LMVO16 RSSO17 RSSO_R2 18 CRZO19 CRZBO20 CRZO_R2 21
+DMA2_EN 0x18: RAWI_R2 0 UFDI_R2 1 BPCI 2 LSCI 3 PDI 4 BPCI_R2 5 RAWI_R3 6 BPCI_R3 7 CQI_R1 8 CQI_R2 9
+FMT_SEL 0x48: bit27 CRZO fmt; FMT2_SEL 0x4c: [17:13] YUVO fmt (1-plane must be 0; 2-plane (f|2)==3)
+FBC_RCNT_INC 0x64: per-DMA bit (IMGO b0, ...), enqueue = write BASE_ADDR then RCNT_INC
+SW_CTL 0x7c: RST_TRIG b0, RST_ST b1, SW_RST b2 (seq 0,1,poll b1,4,0)
+TG 0x1f00: SEN_MODE(b0 CMOS_EN, b1 DBL_DATA_BUS, b13 DBL1, b16 TIME_STP, b17,b18,b22 ?), VF_CON 0x1f04 (b0 VFDATA_EN, b1 SINGLE), GRAB_PXL 0x1f08, GRAB_LIN 0x1f0c, PATH_CFG 0x1f10 ([21:20]=2 set by vendor), INTER_ST 0x1f3c, 0x1f68 b16 set
+FBC CTL1: FBC_NUM[7:0] RESET b8 DB_EN b9 MODE b11 LOCK b12 SUB_EN b14 EN b15 VALID_NUM[23:16]; CTL2: RCNT[7:0] WCNT[15:8] FBC_CNT[24:16] DROP[31:25]
+DMA ports 0x70 apart: +0 BASE +4 OFST +8 DRS +c XSIZE +10 YSIZE +14 STRIDE +18 CON +1c CON2 +20 CON3 +24 CROP +2c FH_BASE
+ IMGO 4820 UFEO 4890 RRZO 4900 UFGO 4970 YUVO 49e0 YUVBO 4a50 YUVCO 4ac0 CRZO 4b30 CRZBO 4ba0 CRZO_R2 4c10 ... RSSO_R2 4cf0
+ PDO 4260 TSFSO 43c0 AAHO 4430 AAO 44a0 AFO 4510 FLKO 4580 LTMSO 45f0 LCESO 4660 LCESHO 46d0 RSSO 4740 LMVO 47b0; inputs RAWI_R2 4200 PDI 4230 BPCI 42d0 LSCI 4390
+ ERR_STAT: IMGO 4068 RRZO 4070 YUVO 4078 CRZO 4084 AAO 4048 AAHO 4044 AFO 404c FLKO 4050; DMA_SOFT_RSTSTAT 4000; FRAME_HEADER_EN1 40bc
+Modules (from ISP_MGR ctors + CQ table): OBC 4c0(28) BPC? 5c0 DGN 580 WB 600 LCES 820 LTMS 960 AA(AWB) a00(57) AA(AE) ae4(42) FLK c40 HLR 1080 RRZ 1100 FRZ 1680 SLK 17c0 DM 1800(26) CCM 1880(9) GGM 18c0(193) G2C 1c00(6) C42? 1c40 CRZ 1c80 FUS 1e80
+CRZ: no upscaling, output width <= 640 (line buffer); RRZ is the main raw scaler
+NVRAM (imx766_mipi_raw_tuning.so): DM_xxxx 768B = 8 x 24 words; OBC 608; CCM 2256; GMA 3384; P1GGM 1684
+CamPathPass1Parameter+0x68 = CAMCTL_SEL image (Cam_path_sel):
+  Path_sel_YUV: clr b26,b18,b17,b8,b16; set b7; [21:19]=5; [5:4]=1; [2:0]=0|2 (pattern); [15:14]=2
+  Path_sel_RAW: [2:0] b1 from fmt; [5:4]=1; [11:9]=3; [13:12]=2; set b8,b16,b17,b18,b23; [21:19]=0; b26,b6 from args
+  +0x6c (SEL2?): [2:1]=1 in RAW
+CAM_TOP_CTRL::_config: EN2 |= b11|b13 always; SEL &= ~7; MISC 0x54: clr b31, [23:16]=x, b4 (DB_EN?), [3:2]=1, b5,b6 set; 0x80 low byte+b8; 0x84 b0
+CAM_TG_CTRL::_enable: CAMCTL_EN |= b0 (TG), TG_SEN_MODE |= CMOS_EN
+CAM_TOP_CTRL::_enable: 0x60 bits {1,2,3,4,13,15,17,18,19,21} (per-DMA FBC/enable group?), FBC CTL1 regs at e00..e98
+G2C (0x1c00, 6 regs): CONV_0A [10:0]=Y_R [26:16]=Y_G; CONV_0B [10:0]=Y_B(+ofs?); CONV_1A U_R,U_G; 1B U_B; 2A V_R,V_G; 2B V_B. 11-bit signed Q9: defaults 153,301,58 / -86,-170,256 / 256,-214,-42
+CCM (0x1880, 9 regs, NVRAM layout after a 4-word header): CNV_1 [12:0]=c00 [28:16]=c01; CNV_2 [12:0]=c02; CNV_3 c10,c11; CNV_4 c12; CNV_5 c20,c21; CNV_6 c22. 13-bit signed Q9 (row sum 512). IMX766 CCM_0000 row0 590,-88,10 row1 653,-170,29 row2 0,-438,950
+RRZ max out 0x1080 x 0x8c0 (4224 x 2240?); pipe size 0x2074; CRZ out <= 640 wide
+GGM LUT (0x18c0.., 192 regs): each = three 10-bit outputs [9:0],[19:10],[29:20] (B/G/R?), P1GGM NVRAM = 2 tables of 192 + params
+AA AWB (from ISP_AWB_CONFIG::AWBConfig {addr,val} pairs): a04 STAT_EN, a08 WIN_ORG ([13:0]H [29:16]V), a0c WIN_SIZE, a10 WIN_PIT, a14 WIN_NUM ([7:0]H [23:16]V), a18-a64 thresholds/limits (19), a68 HDR_SUPPORT_EN, a6c STAT_MODE, a70/a74 ?, a78.. POSTGAIN ..ae8
+AAO (from ISP_AE_CONFIG::AEConfig): XSIZE = BlockNumW * (26 + (cfg&2) + ((cfg&1)<<2)) bytes, YSIZE = BlockNumH, STRIDE = XSIZE. AAHO XSIZE 0x5a00 (23040 B) in some histogram mode. AE regs 0xaec-0xb98. AE_PIX_HST_CTL/SET, HST4/5 windows, HST_MAX_ROI
+--- 11-28 late: module enables from libimageio_plat_drv _config routines (regops.py)
+EN : b0 TG, b1 SEP_R1, b2 BPC, b4 FUS, b9 MRG_R7, b11 MRG_R5, b12 LCES, b13/b14 MRG_R4, b16 RAW_PIPE cfg, b19 CRP_R3, b24/b25 DYUV, b26 SEP_R2, b27 SEP_R3
+EN2: b0,b1,b2,b8 RAW_PIPE; b3 CRP_R5; b10 MRG_R5/QBIN_R5; b11 GSE+TOP; b12 CRP_R7; b13 TOP; b14 RSS; b15 LMV; b16 CRP_R1; b18/b27 CRP_R6; b19 DM; b28 CRP_R7; b29 CRP_R8
+EN3: b12 CRP_R8; b13 CRP_R4; b17 MRG_R3; b18/b20 TWIN; b19 MRG_R13; b25 RSS; DYUV sets many
+SEP_R1 0x380: CTL [15:0]=capability value, [19:16]=0xf, b31=0; CROP=(w-1)<<16|0 (pixels); VSIZE=h. FMT_SEL[11:10]=pixmode-1
+SEL[13:12] = CRP_R3 source: 0 -> SEL[11:9] front source (1..5 frontal modules, 6 SEP_R1, 7 SEP_R2); 1 -> cfg size; 2 -> MRG_R3 (reset value, stock RAW)
+CRP_R3 0xc80/0xc84: X=((w>>shift)-1)<<16, Y=(h-1)<<16; shift = FMT_SEL[23:22] (MRG_R3 src) / FMT2_SEL[5:4] (cfg) / pixmode (SEP_R1 src)
+MRG_R3 0x2740: CTL [15:0]=cap, [19:16]=0xf, b20=1, b24=0, b31=0; CROP 0x2744; VSIZE 0x2748=h; same layout MRG_R12 0x2ac0, MRG_R4 0x27c0, MRG_R7 0x740, MRG_R5 0x7c0, MRG_R13 0x2bc0/0x2c00
+--- 11-29 boots #5-#7 (see isp-scratch/boot2/b-t5..t7)
+Vendor GPL kernel: ~/q25-build/jolla-cam-mod/tanzanite/drivers/misc/mediatek/cameraisp/src/isp_6s (camera_isp.c, inc/cam_regs.h with bitfield unions FBC_CTRL_1/2, CAMCQ_CQ_CTL_, CAMCTL_START_, CAMCTL_TWIN_STATUS_)
+ - userspace writes registers directly through ioctl ISP_WRITE_REGISTER (camera_isp.c:3275), so direct MMIO is what stock does outside CQ
+ - ISP_ConfigDMAControl: MT6858 = IS_NEW_MMQOS_POLICY: IMGO CON 0x80000600 CON2 0x0099004C CON3 0 DRS 0x81330099 (applied); camsys main HALT1..4_EN/SEC_EN (0x1a000350..36c) = 1 (NOT applied: clock-controller region)
+ - debug port: DBG_SET 0xa0, DBG_PORT 0xa4, DMA_DEBUG_SEL 0x40b4 (ISP_DumpDebugData); IMGO idx 3; module req/rdy groups 0..6 via DBG_SET 0x00040101/0x00041101 + i*0x100 (implemented in driver)
+ - vendor DT camisp_legacy clocks include CLK_MMDVFS_CAM (VCP-controlled cam DVFS) and TOP_CAMTM_SEL
+Result: TG frames exact; IMGO lpix/data counters 0 and all module req/rdy 0 on every variant; DMA_ERR flag flips run to run (unreliable)
+Ruled out: FIFO/DRS, SEL 0x04872710/0x00872710 + SEL2 0x2, MRG_R3, DONE_SEL 0x80000000, MISC[23:16] 0x01, TWIN 0, TG SEN_MODE b22/PATH_CFG 2<<20/DCIF b16/0x1f2c b5, SW_PASS1_DONE 0x100; SEL[2:0] must be 0 (3/2 = other TG / RAWI); VF_CON b1 stops the TG
+Stock CQ trigger (DMA_CQ0::TrigCQ): CTL_START 0x74 |= 1, poll 0x78 b0 (<=52 x 300us), then MISC b4 (DB_EN) cleared and set again. CQ0 config writes DONE_SEL 0x58 = 0x80000000, CQ THR0 CTL 0x210 (EN b0, MODE [5:4], DONE_SEL b8), base 0x214
+Open leads: (1) DB_EN toggle / CTL_START after config; (2) DMA STRIDE upper fields (bus size/format enable, camsv uses 0x08010000 for 16-bit), from DMAO_B::BusSizeCal; (3) camsys HALT_EN; (4) full CQ replay: CmdQMgr + mIspCQModuleInfo (libcamdrv_isp) per-frame descriptor list; (5) GetCapibility tables for SEP/MRG CTL low 16 bits
