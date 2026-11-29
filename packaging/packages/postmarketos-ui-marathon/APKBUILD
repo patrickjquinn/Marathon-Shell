@@ -10,7 +10,7 @@
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=postmarketos-ui-marathon
 pkgver=1.0.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Marathon Shell — Qt 6 Wayland phone shell"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -52,6 +52,7 @@ depends="
 	xdg-desktop-portal-wlr
 	flatpak
 	p11-kit-server
+	p11-kit-trust
 	xwayland
 	xwayland-satellite
 	"
