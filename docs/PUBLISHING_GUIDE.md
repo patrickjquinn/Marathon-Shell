@@ -1,12 +1,11 @@
 # Marathon App Publishing Guide
 
-This guide walks you through publishing your app to the Marathon App Store.
+This guide walks you through publishing your app in Reef, Marathon's store.
 
 ## Prerequisites
 
 - Completed app following Marathon guidelines
 - A minisign key for code signing
-- Marathon Developer Account
 - App tested on real device
 
 ## Step 1: Prepare Your App
@@ -68,212 +67,70 @@ marathon-dev package ./my-app my-app.marathon --key ~/.minisign/minisign.key
 marathon-dev verify my-app.marathon
 ```
 
-## Step 4: Create Developer Account
+## Step 4: List your app in Reef
 
-1. Go to https://apps.marathonos.org
-2. Click "Developer Sign Up"
-3. Fill in your information:
-   - Name/Company name
-   - Email address
-   - Developer bio
-   - Upload your minisign public key (`minisign.pub`)
-4. Verify your email
-5. Accept developer agreement
+There is no developer portal or developer account yet. Reef, Marathon's
+store, lists apps from a signed catalogue in
+[patrickjquinn/marathon-updates](https://github.com/patrickjquinn/marathon-updates),
+described in [reef/marathon-catalogue.md](reef/marathon-catalogue.md).
 
-## Step 5: Submit Your App
+1. Host your signed `.marathon` package and its `.minisig` somewhere stable
+   (a GitHub release of your own repository works).
+2. Open an issue or pull request on marathon-updates with:
+   - your catalogue entry (`name`, `title`, `summary`, `description`,
+     `category`, `icon`, `screenshots`, `homepage`, `spdx`, `licence`,
+     `install`), following the catalogue document;
+   - your `minisign.pub`, for your first app;
+   - the devices you tested on.
+3. The maintainer checks the package, adds the entry, signs the catalogue
+   and publishes it. Phones pick it up the next time Reef refreshes.
 
-### 5.1 Upload Package
+Apps already on Flathub or F-Droid appear in Reef without a submission; a
+catalogue entry only adds Marathon-specific details, such as screenshots or
+a price.
 
-1. Log in to Developer Portal
-2. Click "Submit New App"
-3. Upload your `.marathon` package and its `.minisig`
-4. System will validate:
-   - Package structure
-   - minisign signature
-   - Manifest completeness
+## Step 5: Updates
 
-### 5.2 Fill in Store Listing
+1. Increase `version` in `manifest.json` (semantic versioning:
+   `MAJOR.MINOR.PATCH`).
+2. Test on a device, then package and sign again:
 
-- **App Name**: Display name in store
-- **Short Description**: 1-2 sentences (80 chars)
-- **Long Description**: Full description (500-4000 chars)
-- **Screenshots**: 3-5 screenshots (1080x1920 or 1920x1080)
-- **Category**: Primary category
-- **Tags**: Searchable keywords
-- **Privacy Policy URL**: If collecting user data
-- **Support URL/Email**: For user support
+   ```bash
+   marathon-dev package . my-app.marathon --key ~/.minisign/minisign.key
+   ```
 
-### 5.3 Pricing & Distribution
+3. Publish the new package and open an issue or pull request on
+   marathon-updates with the new version and its `install` details.
 
-- **Price**: Free or set price
-- **Countries**: Select distribution regions
-- **Age Rating**: Based on content
-- **License**: Open source license (if applicable)
+## Paid apps
 
-### 5.4 Submit for Review
+A catalogue entry can carry a one-off or subscription licence with your own
+`purchase_url` (see `licence` in the catalogue document). Marathon does not
+process payments or take a share; your app checks its own licence.
 
-1. Review all information
-2. Click "Submit for Review"
-3. Review process typically takes 2-5 business days
+## Guidelines
 
-## Step 6: Review Process
-
-### What We Check
-
-- **Functionality**: App works as described
-- **Performance**: Responsive and stable
-- **Security**: No malicious code or vulnerabilities
-- **Privacy**: Permissions used appropriately
-- **Content**: Appropriate for Marathon platform
-- **Design**: Follows UI guidelines
-
-### Possible Outcomes
-
-- **Approved**: App published to store
-- **Rejected**: Issues identified, resubmit after fixes
-- **Needs Info**: Clarification needed from developer
-
-## Step 7: App Updates
-
-### Update Your App
-
-1. Increment version in `manifest.json`
-2. Update changelog
-3. Test thoroughly
-4. Sign and package again
-5. Submit as app update
-
-### Update Submission
-
-```bash
-# Update your app
-cd my-app
-# Make changes...
-
-# Increment version in manifest.json
-# "version": "1.1.0"
-
-# Package and sign
-marathon-dev package . my-app.marathon --key ~/.minisign/minisign.key
-
-# Upload to developer portal
-# Select "Update Existing App"
-```
-
-### Version Numbering
-
-Use semantic versioning: `MAJOR.MINOR.PATCH`
-
-- **MAJOR**: Breaking changes
-- **MINOR**: New features, backwards compatible
-- **PATCH**: Bug fixes
-
-## App Store Guidelines
-
-### Do's
-
- Provide clear app description
- Use high-quality screenshots
- Request only necessary permissions
- Handle errors gracefully
- Support portrait and landscape
- Follow Marathon UI guidelines
- Provide user support
- Keep app updated
-
-### Don'ts
-
- Copy other apps
- Request unnecessary permissions
- Include hidden functionality
- Collect data without disclosure
- Show inappropriate content
- Spam keywords
- Use misleading screenshots
- Violate trademarks
-
-## Monetization
-
-### Free Apps
-
-- No cost to users
-- Can include optional donations
-- Must not require payment for core features
-
-### Paid Apps
-
-- Set one-time purchase price
-- Marathon handles payments
-- 70/30 revenue split (developer/platform)
-- Monthly payouts
-
-### In-App Purchases
-
-*Coming soon in Marathon OS 1.1*
-
-## Analytics & Feedback
-
-### Developer Dashboard
-
-Access at https://apps.marathonos.org/dashboard
-
-- Download statistics
-- User ratings and reviews
-- Crash reports
-- Revenue tracking
-
-### Responding to Reviews
-
-- Reply to user reviews
-- Address common issues
-- Thank users for feedback
-
-## App Promotion
-
-### Best Practices
-
-1. **Social Media**: Share on Twitter, Reddit, etc.
-2. **Demo Video**: Create walkthrough video
-3. **Blog Post**: Write about your app's development
-4. **Community**: Engage in Marathon forums
-5. **Updates**: Regular updates keep users interested
+- Request only the permissions you use, and say why in the description.
+- Use real screenshots of the app on a Marathon phone.
+- Follow the Marathon UI guidelines; support portrait, and landscape where it
+  makes sense.
+- No hidden functionality, undisclosed data collection, or trademark misuse.
 
 ## Troubleshooting
 
-### Package Validation Fails
+### Package validation fails
 
-- Check manifest.json syntax
-- Verify all required fields present
-- Ensure icon file exists
-- Check QML syntax with `qmllint`
+- Check `manifest.json` syntax and required fields.
+- Make sure the icon file exists.
+- Check QML with `qmllint`.
 
-### Signature Verification Fails
+### Signature verification fails
 
-- Ship `my-app.marathon.minisig` with the package
-- Re-sign after any change to the package
-- Make sure the key you signed with is the one you registered
+- Ship `my-app.marathon.minisig` with the package.
+- Sign again after any change to the package.
+- Sign with the key whose `minisign.pub` you submitted.
 
-### App Rejected
+## Help
 
-- Read rejection reason carefully
-- Fix issues mentioned
-- Re-test thoroughly
-- Resubmit with explanation of changes
-
-## Support
-
-### Developer Resources
-
-- **Documentation**: https://docs.marathonos.org
-- **API Reference**: https://docs.marathonos.org/api
-- **Sample Apps**: https://github.com/marathonos/example-apps
-- **Developer Forum**: https://forum.marathonos.org
-
-### Contact
-
-- **Email**: developers@marathonos.org
-- **Discord**: discord.gg/marathonos
-- **Issue Tracker**: github.com/marathonos/marathon-shell/issues
-
-Good luck with your app! 
-
+- Questions and bugs: [Marathon-Shell issues](https://github.com/patrickjquinn/Marathon-Shell/issues)
+- Store listings: [marathon-updates issues](https://github.com/patrickjquinn/marathon-updates/issues)
