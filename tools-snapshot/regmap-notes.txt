@@ -185,3 +185,15 @@ Tuning engine ids (libcamdrv_tuning_mgr engineToStr): 1 OBC_R1 2 OBC_R2 3 BPC_R1
  25 FUS 26 BPC_R3 27 OBC_R3. tuningEngine maps them to a software flag word; CAM_TUNING_CTRL::update (libimageio_plat_drv 0x144990)
  turns the flags into CAMCTL EN bits - the AA EN bit is not decoded yet (bisect live: EN2 b0/b1/b2/b8 are RAW_PIPE cfg candidates).
 Signed chroma: libcam.isptuning has "NR3D_nr3d_uv_signed" (DIP NR3D) - consistent with P1 YUVO's chroma being signed for DIP.
+--- 11-29 boot #16: BUILT MODULE VERIFIED (1e39cf1, no dbg_regs)
+YUVO NV12 4096x2304 ~16 fps (cap tool): IMX214 bars Y 252/224/178/150/105/77/31/2; chroma = exact signed s8 (U,V order = NV12);
+ XOR 0x80 on the chroma plane gives perfect bars (isp-scratch/boot16-yuvo-bars.png). libcamera handler (lc-isp, uncommitted)
+ now flips the chroma sign bit in bufferReady (MappedFrameBuffer + DMA_BUF_IOCTL_SYNC); compiles on the host, untested on device.
+Harness traps: alternate p1matrix yuv runs fail (no frame file) - retry; once /home is unlocked, deckard-camera (user unit
+ app.slice/deckard-camera.service) re-links seninf-1 -> cam1 in the background and STREAMON returns EPIPE: stop it for ISP tests.
+AAO: minimal AA config (a00=1, 120x90 windows 34x24 at 8,72; b90/b94=1, b98=0x40000) + AAO DMA 3840x90 still gives DMA_ERR
+ (INT 0x00800040) on frame 1 and stalls PASS1_DONE (IMGO too). Mid-frame: AA regs latch (inner 0x8a00=1, 0x8a10=005a0078,
+ 0x8b90=1) but the AAO DMA inner copy 0x84a0..0x84bc stays 0, and direct writes to it do not stick (unlike the GGM LUT);
+ outer holds base/xsize eff/ysize 59/stride f00/con. AAO ERR_STAT 0x4048 = ffff8280 at frame end. EN2 bits 0,1,2,5,6,8,9,17,21,
+ 22,23,24,26,30 each made no difference. Next: find what latches the statistics DMAs (CQ10/STT path: stock programs AAO through
+ DMA_CQ10 each frame; maybe a separate DB/load enable or CQ-only access), and try EN bits 10,17,18,21-23,28-31.
