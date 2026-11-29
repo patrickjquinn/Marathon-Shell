@@ -50,8 +50,8 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
-            color: "#666666"
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
         }
 
         Row {
@@ -77,9 +77,8 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: 1
-            color: MColors.border
-            opacity: 0.3
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
         }
 
         Row {
@@ -123,21 +122,21 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: 1
-            color: MColors.border
-            opacity: 0.3
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
         }
 
         Row {
             id: row4
 
-            property real availableWidth: width - spacing * 5
+            // The letters' space row: the same keys in the same places.
+            readonly property real unit: (width + spacing) / 10
 
             width: parent.width
             spacing: Math.round(1 * Constants.scaleFactor)
 
             Key {
-                width: row4.availableWidth * 0.12
+                width: 1.5 * row4.unit - row4.spacing
                 text: "ABC"  // i18n: not user-facing
                 //: Keyboard key that returns to the letter layout; use your script's first letters
                 displayText: qsTr("ABC")
@@ -146,14 +145,14 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: row4.unit - row4.spacing
                 text: ","
                 displayText: ","
                 onClicked: layout.keyClicked(",")
             }
 
             Key {
-                width: row4.availableWidth * 0.5
+                width: 4 * row4.unit - row4.spacing
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
@@ -162,7 +161,7 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: row4.unit - row4.spacing
                 text: "dismiss"  // i18n: not user-facing
                 iconName: "chevron-down"
                 isSpecial: true
@@ -170,14 +169,14 @@ Item {
             }
 
             Key {
-                width: row4.availableWidth * 0.08
+                width: row4.unit - row4.spacing
                 text: "."
                 displayText: "."
                 onClicked: layout.keyClicked(".")
             }
 
             Key {
-                width: row4.availableWidth * 0.14
+                width: 1.5 * row4.unit - row4.spacing
                 text: "enter"  // i18n: not user-facing
                 iconName: "corner-down-left"
                 isSpecial: true
