@@ -330,6 +330,10 @@ Item {
             if (tab.browser && tab.browser.settings.cookie_banners && Pacific.autoconsentScript.length > 0) {
                 registerScriptMessageHandler("shipConsent", "");
                 tab._installConsent();
+                // Answers given before the site asks (autoconsent.rs).
+                var presets = JSON.parse(Pacific.consentCookies());
+                for (var i = 0; i < presets.length; ++i)
+                    profile.addCookieIfMissing(presets[i].url, presets[i].cookie);
             }
             if (!tab.isPrivate && tab.browser && tab.browser.settings.keys_autofill) {
                 registerScriptMessageHandler("shipLogin", "pacific");

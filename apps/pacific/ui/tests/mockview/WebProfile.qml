@@ -59,6 +59,9 @@ QtObject {
     function allowCertificate(host, pem) {
         _record("allowCertificate", [host]);
     }
+    function addCookieIfMissing(url, cookie) {
+        _record("addCookieIfMissing", [String(url), cookie]);
+    }
     // The engine's filter store (kept across runs on the phone; a test can
     // empty it to act out a run killed before a compile finished).
     property var store: []
