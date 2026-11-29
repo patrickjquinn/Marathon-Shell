@@ -222,6 +222,34 @@ impl Session {
         Some(s)
     }
 
+    /// Kills `PipeWire` and `WirePlumber` and starts them again, as an
+    /// upgrade or `systemctl --user restart pipewire` does, leaving
+    /// marathon-audiod running; `between` runs while they are down.
+    fn restart_pipewire(&self, between: impl FnOnce()) {
+        // The bus, PipeWire, WirePlumber, marathon-audiod.
+        for mut child in self.children.borrow_mut().drain(1..3) {
+            child.kill().ok();
+            child.wait().ok();
+        }
+        between();
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/session");
+        self.spawn(
+            "pipewire",
+            &["-c", &data.join("pipewire.conf").display().to_string()],
+        );
+        self.spawn("wireplumber", &["-p", "marathon-test"]);
+        let mut children = self.children.borrow_mut();
+        let audiod = children.remove(1);
+        children.push(audiod);
+    }
+
+    fn owner(&self) -> String {
+        let dbus = zbus::block_on(zbus::fdo::DBusProxy::new(&self.bus)).unwrap();
+        zbus::block_on(dbus.get_name_owner("org.marathonos.Audio".try_into().unwrap()))
+            .unwrap()
+            .to_string()
+    }
+
     /// A proxy whose property cache follows `PropertiesChanged`, made once the
     /// service owns its name.
     fn audio(&self) -> Proxy<'_> {
@@ -520,4 +548,42 @@ fn media_volume_leaves_alarms_alone() {
     eventually("the alarm on its own role", || {
         session.linked_to("alarm-like").contains(&ALARM.to_owned())
     });
+}
+
+// PipeWire restarting (an upgrade, a crash, `systemctl --user restart
+// pipewire`) is not the end of marathon-audiod: it keeps its name and its
+// last levels, reconnects, and goes on serving the new graph.
+#[test]
+fn reconnects_when_pipewire_restarts() {
+    let Some(session) = Session::start("restart") else {
+        return;
+    };
+    let audio = session.audio();
+    assert_eq!(property::<String>(&audio, "DefaultSink"), "test-sink-a");
+    let owner = session.owner();
+    for round in 0..3 {
+        session.restart_pipewire(|| {
+            sleep(Duration::from_millis(500));
+            assert_eq!(session.owner(), owner, "round {round}: audiod went");
+            assert_eq!(property::<String>(&audio, "DefaultSink"), "test-sink-a");
+            assert!(
+                zbus::block_on(audio.call_method("SetVolume", &(0.5f64))).is_err(),
+                "round {round}: a write with PipeWire gone succeeded"
+            );
+        });
+        eventually("WirePlumber's default sink again", || {
+            session
+                .output("wpctl", &["inspect", "@DEFAULT_AUDIO_SINK@"])
+                .is_some()
+        });
+        let level = 0.25 + f64::from(round) * 0.1;
+        eventually("a write to reach the new graph", || {
+            zbus::block_on(audio.call_method("SetVolume", &(level))).is_ok()
+                && session.wpctl_volume("@DEFAULT_AUDIO_SINK@") == format!("Volume: {level:.2}")
+        });
+        eventually("Volume to follow", || {
+            close_to(property(&audio, "Volume"), level)
+        });
+        assert_eq!(session.owner(), owner);
+    }
 }
