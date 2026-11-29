@@ -21,6 +21,7 @@ pub mod logging;
 pub mod release_gate;
 pub mod rows;
 pub mod settings;
+pub mod tint;
 
 // The generated Keel Actions manifest (build.rs), enforced by the
 // Keel.Actions runtime.
