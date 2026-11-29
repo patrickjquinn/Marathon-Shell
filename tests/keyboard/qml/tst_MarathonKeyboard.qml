@@ -107,6 +107,19 @@ TestCase {
         verify(!keyboard.capsLock && !keyboard.shifted);
     }
 
+    // A search field asks for lowercase, so nothing shifts it on its own:
+    // a tapped shift is still for one letter, not a caps lock.
+    function test_shiftLastsOneLetterInALowercaseField() {
+        field.inputMethodHints = Qt.ImhPreferLowercase;
+        keyboard.inputContext.detectInputMode();
+        verify(!keyboard.inputContext.shouldAutoCapitalize);
+        keyboard.shifted = false;
+        keyboard.handleShift();
+        tap("car");
+        compare(field.text, "Car");
+        verify(!keyboard.shifted);
+    }
+
     function test_sentencePunctuationShifts() {
         type("hi");
         verify(!keyboard.shifted);

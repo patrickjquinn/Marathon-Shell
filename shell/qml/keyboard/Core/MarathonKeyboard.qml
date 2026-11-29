@@ -91,7 +91,7 @@ Rectangle {
         if (text === "," || (inputContextInstance.inputMode === "text" && !inputContextInstance.isWordText(text)))
             keyboard.currentWord = "";
 
-        if (keyboard.shifted && !keyboard.capsLock && inputContextInstance.shouldAutoCapitalize)
+        if (keyboard.shifted && !keyboard.capsLock)
             keyboard.shifted = false;
         updatePredictions();
     }
