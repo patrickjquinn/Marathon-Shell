@@ -129,6 +129,12 @@ impl Audio {
         lock(&self.snapshot).recording.clone()
     }
 
+    /// `(pid, app)` of every stream capturing video from a camera.
+    #[zbus(property)]
+    fn filming(&self) -> Vec<(u32, String)> {
+        lock(&self.snapshot).filming.clone()
+    }
+
     /// "wired" or "bluetooth" while the default sink is headphones, else "".
     #[zbus(property)]
     fn output(&self) -> String {
@@ -214,6 +220,9 @@ fn emit(conn: &zbus::Connection, old: &Snapshot, new: &Snapshot) -> zbus::Result
     }
     if old.recording != new.recording {
         zbus::block_on(audio.recording_changed(e))?;
+    }
+    if old.filming != new.filming {
+        zbus::block_on(audio.filming_changed(e))?;
     }
     Ok(())
 }

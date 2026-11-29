@@ -34,6 +34,7 @@ depends="
 	mobile-broadband-provider-info
 	pipewire
 	pipewire-pulse
+	pipewire-spa-libcamera
 	wireplumber
 	pulseaudio-utils
 	bluez
@@ -68,6 +69,7 @@ source="
 	marathon-xwayland.socket
 	marathon-xwayland.service
 	marathon-x11.conf
+	marathon-wireplumber-cameras.conf
 	"
 options="!check pmb:drm pmb:systemd"
 install="$pkgname.post-install"
@@ -126,6 +128,14 @@ package() {
 		"$pkgdir/usr/lib/systemd/user/graphical-session.target.wants/marathon-xwayland.socket"
 	install -Dm644 "$srcdir/marathon-x11.conf" \
 		"$pkgdir/usr/lib/tmpfiles.d/marathon-x11.conf"
+
+	# Cameras for Flatpaks, through PipeWire and the camera portal, in
+	# their own WirePlumber instance (see the conf file).
+	install -Dm644 "$srcdir/marathon-wireplumber-cameras.conf" \
+		"$pkgdir/usr/share/wireplumber/wireplumber.conf.d/63-marathon-cameras.conf"
+	install -d "$pkgdir/usr/lib/systemd/user/pipewire.service.wants"
+	ln -sf ../wireplumber@.service \
+		"$pkgdir/usr/lib/systemd/user/pipewire.service.wants/wireplumber@video-capture.service"
 }
 sha512sums="
 SKIP  flathub.flatpakrepo
@@ -140,4 +150,5 @@ SKIP  marathon-deckard-first-run.service
 SKIP  marathon-xwayland.socket
 SKIP  marathon-xwayland.service
 SKIP  marathon-x11.conf
+SKIP  marathon-wireplumber-cameras.conf
 "

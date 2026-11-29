@@ -6,6 +6,9 @@
 //! The camera's holders are all the user's, so /proc alone answers for it:
 //! inotify merges back-to-back closes, which left its count stuck above zero.
 //! PipeWire holds the microphone for its clients: marathon-audiod names them.
+//! `WirePlumber` holds the cameras libcamera lists whether or not anyone
+//! films, so a camera it holds is in use only while a `PipeWire` stream
+//! captures from it, and marathon-audiod names those clients too.
 //!
 //! Also the side privacy switch (`SW_MUTE_DEVICE`), where a device has one:
 //! on, it cuts what Settings has it cover. Microphones and cameras are cut
@@ -81,6 +84,10 @@ pub struct PrivacyRust {
     holding: Vec<String>,
     /// PipeWire's recording clients.
     recording: Vec<String>,
+    /// The cameras' holders, `WirePlumber` among them.
+    camera_holding: Vec<String>,
+    /// PipeWire's clients capturing from a camera.
+    filming: Vec<String>,
     switch_available: bool,
     switched: bool,
     covers: QString,
@@ -162,6 +169,26 @@ fn cut_devices(blocked: &[&str]) {
 /// PipeWire's recording streams, `(client pid, app)`, from marathon-audiod.
 pub fn recording(streams: &[(u32, String)]) {
     let Some(qt) = PRIVACY.get() else { return };
+    let names = stream_users(streams);
+    qt.queue(move |mut obj| {
+        obj.as_mut().rust_mut().recording = names;
+        obj.as_mut().publish();
+    })
+    .ok();
+}
+
+/// PipeWire's camera streams, `(client pid, app)`, from marathon-audiod.
+pub fn filming(streams: &[(u32, String)]) {
+    let Some(qt) = PRIVACY.get() else { return };
+    let names = stream_users(streams);
+    qt.queue(move |mut obj| {
+        obj.as_mut().rust_mut().filming = names;
+        obj.as_mut().publish();
+    })
+    .ok();
+}
+
+fn stream_users(streams: &[(u32, String)]) -> Vec<String> {
     let mut names: Vec<String> = streams
         .iter()
         .map(|(pid, app)| {
@@ -173,11 +200,31 @@ pub fn recording(streams: &[(u32, String)]) {
         .collect();
     names.sort();
     names.dedup();
-    qt.queue(move |mut obj| {
-        obj.as_mut().rust_mut().recording = names;
-        obj.as_mut().publish();
-    })
-    .ok();
+    names
+}
+
+/// A device's users: its holders, with `PipeWire`'s processes in `pipewire`
+/// replaced by the clients streaming through them. One of those holding it
+/// with no stream counts itself if `idle_counts`: `PipeWire` opens a
+/// microphone only to capture, but `WirePlumber` keeps cameras open.
+fn users(
+    holding: &[String],
+    streams: &[String],
+    pipewire: &[&str],
+    idle_counts: bool,
+) -> Vec<String> {
+    let through_pipewire = |n: &String| pipewire.contains(&n.as_str());
+    let mut users: Vec<String> = holding
+        .iter()
+        .filter(|n| !through_pipewire(n) || (idle_counts && streams.is_empty()))
+        .cloned()
+        .collect();
+    if holding.iter().any(through_pipewire) {
+        users.extend(streams.iter().cloned());
+    }
+    users.sort();
+    users.dedup();
+    users
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -249,7 +296,6 @@ pub fn name(pid: u32) -> String {
 }
 
 struct Seen {
-    camera: bool,
     microphone: bool,
     camera_users: Vec<String>,
     microphone_users: Vec<String>,
@@ -300,7 +346,6 @@ fn see(nodes: &[(Kind, PathBuf)], open: &HashMap<PathBuf, u32>) -> Seen {
             .any(|(k, p)| *k == kind && open.get(p).copied().unwrap_or(0) > 0)
     };
     Seen {
-        camera: !camera_users.is_empty(),
         microphone: !microphone_users.is_empty() || counted(Kind::Microphone),
         camera_users,
         microphone_users,
@@ -407,38 +452,33 @@ impl Privacy {
     }
 
     fn update(mut self: Pin<&mut Self>, seen: Seen) {
-        let camera_users = list(&seen.camera_users);
-        let changed = self.camera != seen.camera
-            || self.microphone != seen.microphone
-            || self.camera_users != camera_users;
+        let changed = self.microphone != seen.microphone;
         let mut rust = self.as_mut().rust_mut();
-        rust.camera = seen.camera;
         rust.microphone = seen.microphone;
-        rust.camera_users = camera_users;
         rust.holding = seen.microphone_users;
+        rust.camera_holding = seen.camera_users;
         if !self.as_mut().publish() && changed {
             self.changed();
         }
     }
 
-    /// The microphone's users, PipeWire's clients in its place; whether they changed.
+    /// The devices' users, PipeWire's clients in its place; whether they changed.
     fn publish(mut self: Pin<&mut Self>) -> bool {
-        let mut users: Vec<String> = self
-            .holding
-            .iter()
-            .filter(|n| *n != "pipewire" || self.recording.is_empty())
-            .cloned()
-            .collect();
-        if self.holding.iter().any(|n| n == "pipewire") {
-            users.extend(self.recording.iter().cloned());
-        }
-        users.sort();
-        users.dedup();
-        let users = list(&users);
-        if self.microphone_users == users {
+        let microphone_users = list(&users(&self.holding, &self.recording, &["pipewire"], true));
+        let camera = users(
+            &self.camera_holding,
+            &self.filming,
+            &["pipewire", "wireplumber"],
+            false,
+        );
+        let camera_users = list(&camera);
+        if self.microphone_users == microphone_users && self.camera_users == camera_users {
             return false;
         }
-        self.as_mut().rust_mut().microphone_users = users;
+        let mut rust = self.as_mut().rust_mut();
+        rust.camera = !camera.is_empty();
+        rust.microphone_users = microphone_users;
+        rust.camera_users = camera_users;
         self.changed();
         true
     }
@@ -488,7 +528,22 @@ mod tests {
         ];
         let open = HashMap::from([(camera, 1), (microphone, 1)]);
         let seen = see(&nodes, &open);
-        assert!(!seen.camera);
+        assert_eq!(seen.camera_users, Vec::<String>::new());
         assert!(seen.microphone);
+    }
+
+    #[test]
+    fn a_camera_wireplumber_holds_is_in_use_only_while_streamed() {
+        let wp = ["wireplumber".to_owned()];
+        let pipewire = ["pipewire", "wireplumber"];
+        assert_eq!(users(&wp, &[], &pipewire, false), Vec::<String>::new());
+        let firefox = ["org.mozilla.firefox".to_owned()];
+        assert_eq!(users(&wp, &firefox, &pipewire, false), firefox);
+        let camera = ["camera".to_owned()];
+        assert_eq!(users(&camera, &[], &pipewire, false), camera);
+        // The microphone: PipeWire holds a capture PCM only to record.
+        let pw = ["pipewire".to_owned()];
+        assert_eq!(users(&pw, &[], &["pipewire"], true), pw);
+        assert_eq!(users(&pw, &firefox, &["pipewire"], true), firefox);
     }
 }
