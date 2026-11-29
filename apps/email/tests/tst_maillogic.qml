@@ -31,8 +31,40 @@ TestCase {
         compare(Logic.presetForEmail("me@FastMail.com"), "fastmail");
         compare(Logic.presetForEmail("me@me.com"), "icloud");
         compare(Logic.presetForEmail("me@ymail.com"), "yahoo");
+        compare(Logic.presetForEmail("me@Gmail.com"), "gmail");
+        compare(Logic.presetForEmail("me@googlemail.com"), "gmail");
+        compare(Logic.presets.gmail, {
+            imapHost: "imap.gmail.com",
+            imapPort: 993,
+            imapEnc: 1,
+            smtpHost: "smtp.gmail.com",
+            smtpPort: 465,
+            smtpEnc: 1
+        });
         compare(Logic.presetForEmail("me@example.org"), "");
         compare(Logic.presetForEmail("me"), "");
+    }
+
+    function test_signInRoute() {
+        compare(Logic.signInRoute("imap", []), "imap");
+        compare(Logic.signInRoute("gmail", []), "appPassword");
+        compare(Logic.signInRoute("outlook", []), "later");
+        compare(Logic.signInRoute("gmail", ["gmail"]), "oauth");
+        compare(Logic.signInRoute("outlook", ["gmail"]), "later");
+        compare(Logic.signInRoute("outlook", ["gmail", "outlook"]), "oauth");
+        compare(Logic.signInRoute("imap", ["gmail", "outlook"]), "imap");
+    }
+
+    function test_outlookPersonal() {
+        for (const a of ["me@outlook.com", "me@Hotmail.com", "me@live.com", "me@msn.com", "me@hotmail.co.uk", "me@outlook.fr", "me@live.com.au"])
+            verify(Logic.outlookPersonal(a), a);
+        for (const a of ["me@contoso.com", "me@outlook.contoso.com", "me@gmail.com", "me", "me@livemail.com"])
+            verify(!Logic.outlookPersonal(a), a);
+    }
+
+    function test_appPassword() {
+        compare(Logic.appPassword("abcd efgh ijkl mnop"), "abcdefghijklmnop");
+        compare(Logic.appPassword(" abcdefghijklmnop\n"), "abcdefghijklmnop");
     }
 
     function test_replyPrefill() {
@@ -97,6 +129,8 @@ TestCase {
         verify(Logic.sendFailureText("server").indexOf("Outbox") >= 0);
         verify(Logic.setupFailureText("offline").indexOf("You're offline") === 0);
         verify(Logic.setupFailureText("login").indexOf("app password") >= 0);
+        verify(Logic.setupFailureText("login", "gmail").indexOf("Google") === 0);
+        verify(Logic.setupFailureText("offline", "gmail").indexOf("You're offline") === 0);
         verify(Logic.setupFailureText("x").indexOf("server settings") >= 0);
     }
 

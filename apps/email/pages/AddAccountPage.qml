@@ -78,7 +78,6 @@ Page {
             }
 
             Repeater {
-                // Google and Microsoft only when this build has their OAuth client.
                 model: [
                     {
                         id: "gmail",
@@ -92,36 +91,49 @@ Page {
                         id: "imap",
                         name: qsTr("Other (IMAP)")
                     }
-                ].filter(p => p.id === "imap" || page.mail.oauthProviders.indexOf(p.id) >= 0)
+                ]
 
                 ListItem {
                     id: provider
 
                     required property var modelData
-                    readonly property bool needsNetwork: modelData.id !== "imap" && !page.mail.online
+                    readonly property string route: Logic.signInRoute(modelData.id, page.mail.oauthProviders)
+                    readonly property bool needsNetwork: route === "oauth" && !page.mail.online
 
                     objectName: "provider-" + modelData.id
-                    contentHeight: Theme.itemSizeMedium
-                    enabled: !needsNetwork && !page.waiting
+                    contentHeight: Math.max(Theme.itemSizeMedium, details.height + 2 * Theme.paddingMedium)
+                    enabled: !needsNetwork && route !== "later" && !page.waiting
                     onClicked: {
-                        if (modelData.id === "imap")
-                            pageStack.push(Qt.resolvedUrl("MailAccountSetupPage.qml"), {
-                                app: page.app
-                            });
-                        else
+                        if (route === "oauth")
                             page.signIn(modelData.id);
+                        else
+                            pageStack.push(Qt.resolvedUrl("MailAccountSetupPage.qml"), {
+                                app: page.app,
+                                provider: route === "appPassword" ? modelData.id : ""
+                            });
                     }
 
                     Column {
+                        id: details
+
                         x: Theme.horizontalPageMargin
                         width: parent.width - 2 * Theme.horizontalPageMargin
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: provider.enabled ? 1 : Theme.opacityLow
 
                         Label {
                             width: parent.width
+                            opacity: provider.enabled ? 1 : Theme.opacityLow
                             text: provider.modelData.name
                             color: provider.highlighted ? Theme.highlightColor : Theme.primaryColor
+                        }
+                        Label {
+                            objectName: "routeNote"
+                            width: parent.width
+                            visible: text !== "" && !provider.needsNetwork
+                            text: provider.route === "appPassword" ? qsTr("With an app password") : provider.route === "later" ? qsTr("Outlook sign-in is coming in an update. Work or school accounts can try Other (IMAP).") : ""
+                            wrapMode: Text.Wrap
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            color: Theme.secondaryColor
                         }
                         Label {
                             objectName: "offlineNote"
