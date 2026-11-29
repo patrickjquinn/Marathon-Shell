@@ -215,7 +215,13 @@ traffic; the loader and its logs stay off the repo):
   pauses between transfers seem to matter. The bad reads are words from
   the start of the last write (0x0022), as if the address phase were lost
   and the read used the previous pointer. `milan-tool` with
-  `MILAN_ADDR_PAD=1` sends a byte after the address phase to test that. With no finger, the zones read 0x111-0x197, which gives
+  `MILAN_ADDR_PAD=1` sends a byte after the address phase. On r29 that
+  hypothesis failed: chip-ID reads were clean 240/240, while scanning and
+  idle, with or without the pad. Only the level register reads bad (4-31
+  of 60 valid that boot), and the pad makes it worse, so the scan result
+  itself is not ready. The stock stack's timing between transfers is the
+  remaining difference: timestamp the harness trace, or emulate the stock
+  HAL, to measure it. With no finger, the zones read 0x111-0x197, which gives
   thresholds (level / 2) of 0x88-0xcb.
 
 The path, all mainline:
@@ -339,6 +345,38 @@ differently:
   `CLK_TOP_MAINPLL_D3`, which LK selected). The stock DT's clock IDs
   (0x3e, 0x74) don't line up with the mainline header, so the stock
   `mmup-clk` parent is not confirmed.
+- **The core does run (r29, 2026-11-29, `dapc=1 set_clk=1`).** The mux
+  re-latch worked (728 MHz), and both SMCs returned 0. PC read 0x3b2 and
+  then 0 as before, but the RV55 trace buffer holds 32 branches per hart
+  from all over the image. A second read 100 ms later
+  (`drv-bringup/vcptbuf`) found the index frozen at 0, so the core has
+  stopped. The trace could still be left over from an earlier attach,
+  since warm reboots may keep it; next time, record the index before the
+  release.
+  - The SRAM is the `tinysys-vcp-RV55_A` part of `vcp_a`, laid out flat:
+    VCP address = partition offset - 0x200. Branch targets in the trace
+    match that layout, and no other offset fits. The ISA has custom
+    opcodes (0x0b/0x2b, and 0x67 with funct3 != 0) and MPU CSRs
+    0x9c0/0x9e0-0x9ff; llvm-objdump with `+m,+a,+f,+c` decodes the rest.
+  - Hart 1 stopped in `MPU_setting` (0x139b2): a loop over 11 regions
+    from a table at SRAM 0x28a4c (16-byte entries) that writes CSR pairs
+    0x9eN/0x9fN. Its last branch is the return from the 11th region, just
+    before `csrw 0x9c0` turns the MPU on. Hart 0 stopped at 0x5c86, right
+    after entering a critical section, inside the logger. So the most
+    likely end is a fault when the MPU comes on: the vector at 0 would
+    explain PC 0.
+  - The firmware reads its DRAM block from 0x1eca5040 (address, with
+    address bits 32-35 in the low nibble) and 0x1eca5044 (size), and
+    logs "ERROR dram_addr:(%llx/%x) dram_size:%x" if the block wraps
+    (0x13e84). That is the `vcp_cfgreg_sec` block, not the core0 GPRs
+    (0x1ec30044/48) that vcpattach writes. The boot code (0x2aa) also
+    turns SRAM word 0, which LK patches, into remap values at
+    0x1eca506c/0x7c.
+- **Next VCP slot:** record the trace index before the release. After
+  the stall, read 0x1eca5040/44/6c/7c, to see whether the GPR writes
+  reach the firmware's DRAM registers, and the MPU table at SRAM
+  0x28a40-0x28af0. Also see whether the logger (0x13544) writes to an
+  SRAM ring that the AP can read.
 
 ## Cameras
 
