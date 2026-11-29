@@ -244,13 +244,14 @@
 		dovdd-supply = <&cam0_pdn>;
 		reset-gpios = <&pio 32 GPIO_ACTIVE_LOW>;
 		orientation = <1>;
-		rotation = <90>;
+		/* unflipped; the stock kernel flips its readout (0x0101 = 3) at 90 */
+		rotation = <270>;
 
 		port {
 			imx766_ep: endpoint {
 				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
 				data-lanes = <1 2 3>;
-				link-frequencies = /bits/ 64 <1164000000>;
+				link-frequencies = /bits/ 64 <1164000000 744000000>;
 			};
 		};
 	};

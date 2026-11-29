@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:37:11 +0000
+Subject: [PATCH 295/295] media: i2c: imx766: Fix the analogue gain range
+
+The IMX766 codes its analogue gain as 16384 / (16384 - code), up to
+64x at 16128, as MediaTek's imgsensor driver for it does
+(gain2reg()), not as 1024 / (1024 - code). The range stopped at 960,
+which is 1.06x: on the Jolla Phone the raw frames came out the same
+at every gain libcamera asked for.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx766.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/imx766.c b/drivers/media/i2c/imx766.c
+index 3fa07b041..04ef1fd04 100644
+--- a/drivers/media/i2c/imx766.c
++++ b/drivers/media/i2c/imx766.c
+@@ -48,9 +48,9 @@
+ #define IMX766_EXPOSURE_MARGIN		48
+ 
+ #define IMX766_REG_AGAIN		CCI_REG16(0x0204)
+-/* Analogue gain is 1024 / (1024 - code), 1x to 16x */
++/* Analogue gain is 16384 / (16384 - code), 1x to 64x */
+ #define IMX766_AGAIN_MIN		0
+-#define IMX766_AGAIN_MAX		960
++#define IMX766_AGAIN_MAX		16128
+ #define IMX766_AGAIN_DEFAULT		0
+ 
+ #define IMX766_REG_DGAIN		CCI_REG16(0x020e)
+-- 
+2.55.0
+

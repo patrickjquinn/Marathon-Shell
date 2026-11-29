@@ -1,0 +1,420 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:26:37 +0000
+Subject: [PATCH 294/295] media: i2c: imx766: Add the 4x4 binned 2048x1536 mode
+
+Add the 2048x1536 mode, the whole array binned 4x4 at 30 fps, with
+744 Msym/s per trio and a 1281.6 MHz pixel clock. Its registers are
+those of the stock MediaTek driver's custom1 mode for the Jolla Phone
+JP2601. A viewfinder needs a quarter of the 4096x3072 mode's data.
+
+The mode is offered only when the board lists its link frequency,
+and the link frequency, pixel rate and blanking controls follow the
+mode.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx766.c | 273 ++++++++++++++++++++++++++++++++-----
+ 1 file changed, 241 insertions(+), 32 deletions(-)
+
+diff --git a/drivers/media/i2c/imx766.c b/drivers/media/i2c/imx766.c
+index 15702838c..3fa07b041 100644
+--- a/drivers/media/i2c/imx766.c
++++ b/drivers/media/i2c/imx766.c
+@@ -3,9 +3,9 @@
+  * Sony IMX766 image sensor driver
+  *
+  * The register settings are taken from MediaTek's GPLv2 imgsensor driver
+- * (imx766_mipi_raw) as shipped for the Jolla Phone JP2601. Only the 2x2
+- * binned 4096x3072 mode over three C-PHY trios is supported; the full
+- * 8192x6144 quad Bayer readout needs remosaicing.
++ * (imx766_mipi_raw) as shipped for the Jolla Phone JP2601: the 2x2 binned
++ * 4096x3072 mode and the 4x4 binned 2048x1536 one, both 30 fps over three
++ * C-PHY trios. The full 8192x6144 quad Bayer readout needs remosaicing.
+  */
+ 
+ #include <linux/clk.h>
+@@ -23,9 +23,12 @@
+ 
+ #define IMX766_MCLK_FREQ		(24 * HZ_PER_MHZ)
+ /* OP PLL: 24 MHz / 3 * 291 / 2 = 1164 Msym/s per trio */
+-#define IMX766_LINK_FREQ		1164000000ULL
+-/* VT pixel clock of the stock mode, as LINE_LENGTH_PCK counts it */
+-#define IMX766_PIXEL_RATE		1507200000ULL
++#define IMX766_LINK_FREQ_4096		1164000000ULL
++/* OP PLL: 24 MHz / 3 * 372 / 4 = 744 Msym/s per trio */
++#define IMX766_LINK_FREQ_2048		744000000ULL
++/* VT pixel clocks, as LINE_LENGTH_PCK counts them: 24 MHz / 4 * mpy / 5 * 4 */
++#define IMX766_PIXEL_RATE_4096		1507200000ULL
++#define IMX766_PIXEL_RATE_2048		1281600000ULL
+ #define IMX766_DATA_LANES		3
+ 
+ #define IMX766_REG_CHIP_ID		CCI_REG16(0x0016)
+@@ -63,7 +66,8 @@
+ #define to_imx766(_sd)			container_of(_sd, struct imx766, sd)
+ 
+ static const s64 imx766_link_freq_menu[] = {
+-	IMX766_LINK_FREQ,
++	IMX766_LINK_FREQ_4096,
++	IMX766_LINK_FREQ_2048,
+ };
+ 
+ /* Bayer order for the four flip states, no flip first */
+@@ -91,6 +95,8 @@ struct imx766_mode {
+ 	u32 height;
+ 	u32 hts;
+ 	u32 vts;
++	unsigned int link_freq_index;
++	u64 pixel_rate;
+ 	const struct cci_reg_sequence *regs;
+ 	unsigned int num_regs;
+ };
+@@ -106,12 +112,16 @@ struct imx766 {
+ 	struct media_pad pad;
+ 
+ 	struct v4l2_ctrl_handler ctrl_handler;
++	struct v4l2_ctrl *link_freq;
++	struct v4l2_ctrl *pixel_rate;
++	struct v4l2_ctrl *hblank;
+ 	struct v4l2_ctrl *vblank;
+ 	struct v4l2_ctrl *exposure;
+ 	struct v4l2_ctrl *hflip;
+ 	struct v4l2_ctrl *vflip;
+ 
+ 	const struct imx766_mode *mode;
++	unsigned long link_freq_bitmap;
+ };
+ 
+ static const struct cci_reg_sequence imx766_init_regs[] = {
+@@ -971,17 +981,167 @@ static const struct cci_reg_sequence imx766_4096x3072_regs[] = {
+ 	{ CCI_REG8(0x3911), 0x00 },
+ };
+ 
++static const struct cci_reg_sequence imx766_2048x1536_regs[] = {
++	{ CCI_REG8(0x0112), 0x0a },
++	{ CCI_REG8(0x0113), 0x0a },
++	{ CCI_REG8(0x0114), 0x02 },
++	{ CCI_REG8(0x0342), 0x22 },
++	{ CCI_REG8(0x0343), 0x70 },
++	{ CCI_REG8(0x0340), 0x12 },
++	{ CCI_REG8(0x0341), 0xec },
++	{ CCI_REG8(0x0344), 0x00 },
++	{ CCI_REG8(0x0345), 0x00 },
++	{ CCI_REG8(0x0346), 0x00 },
++	{ CCI_REG8(0x0347), 0x00 },
++	{ CCI_REG8(0x0348), 0x1f },
++	{ CCI_REG8(0x0349), 0xff },
++	{ CCI_REG8(0x034a), 0x17 },
++	{ CCI_REG8(0x034b), 0xff },
++	{ CCI_REG8(0x0900), 0x01 },
++	{ CCI_REG8(0x0901), 0x44 },
++	{ CCI_REG8(0x0902), 0x08 },
++	{ CCI_REG8(0x3005), 0x03 },
++	{ CCI_REG8(0x3120), 0x04 },
++	{ CCI_REG8(0x3121), 0x00 },
++	{ CCI_REG8(0x3200), 0x43 },
++	{ CCI_REG8(0x3201), 0x43 },
++	{ CCI_REG8(0x32d6), 0x00 },
++	{ CCI_REG8(0x0408), 0x00 },
++	{ CCI_REG8(0x0409), 0x00 },
++	{ CCI_REG8(0x040a), 0x00 },
++	{ CCI_REG8(0x040b), 0x00 },
++	{ CCI_REG8(0x040c), 0x08 },
++	{ CCI_REG8(0x040d), 0x00 },
++	{ CCI_REG8(0x040e), 0x06 },
++	{ CCI_REG8(0x040f), 0x00 },
++	{ CCI_REG8(0x034c), 0x08 },
++	{ CCI_REG8(0x034d), 0x00 },
++	{ CCI_REG8(0x034e), 0x06 },
++	{ CCI_REG8(0x034f), 0x00 },
++	{ CCI_REG8(0x0301), 0x05 },
++	{ CCI_REG8(0x0303), 0x04 },
++	{ CCI_REG8(0x0305), 0x04 },
++	{ CCI_REG8(0x0306), 0x01 },
++	{ CCI_REG8(0x0307), 0x0b },
++	{ CCI_REG8(0x030b), 0x04 },
++	{ CCI_REG8(0x030d), 0x03 },
++	{ CCI_REG8(0x030e), 0x01 },
++	{ CCI_REG8(0x030f), 0x74 },
++	{ CCI_REG8(0x30cb), 0x00 },
++	{ CCI_REG8(0x30cc), 0x04 },
++	{ CCI_REG8(0x30cd), 0x00 },
++	{ CCI_REG8(0x30ce), 0x01 },
++	{ CCI_REG8(0x30cf), 0x80 },
++	{ CCI_REG8(0x319c), 0x01 },
++	{ CCI_REG8(0x3800), 0x01 },
++	{ CCI_REG8(0x3801), 0x01 },
++	{ CCI_REG8(0x3802), 0x02 },
++	{ CCI_REG8(0x3847), 0x03 },
++	{ CCI_REG8(0x38b0), 0x00 },
++	{ CCI_REG8(0x38b1), 0x64 },
++	{ CCI_REG8(0x38b2), 0x00 },
++	{ CCI_REG8(0x38b3), 0x64 },
++	{ CCI_REG8(0x38c4), 0x00 },
++	{ CCI_REG8(0x38c5), 0x64 },
++	{ CCI_REG8(0x4c3a), 0x02 },
++	{ CCI_REG8(0x4c3b), 0xd2 },
++	{ CCI_REG8(0x4c68), 0x04 },
++	{ CCI_REG8(0x4c69), 0x7e },
++	{ CCI_REG8(0x4cf8), 0x07 },
++	{ CCI_REG8(0x4cf9), 0x9e },
++	{ CCI_REG8(0x4db8), 0x08 },
++	{ CCI_REG8(0x4db9), 0x98 },
++	{ CCI_REG8(0x0202), 0x12 },
++	{ CCI_REG8(0x0203), 0xbc },
++	{ CCI_REG8(0x0224), 0x01 },
++	{ CCI_REG8(0x0225), 0xf4 },
++	{ CCI_REG8(0x313a), 0x01 },
++	{ CCI_REG8(0x313b), 0xf4 },
++	{ CCI_REG8(0x3803), 0x00 },
++	{ CCI_REG8(0x3804), 0x17 },
++	{ CCI_REG8(0x3805), 0xc0 },
++	{ CCI_REG8(0x0204), 0x00 },
++	{ CCI_REG8(0x0205), 0x00 },
++	{ CCI_REG8(0x020e), 0x01 },
++	{ CCI_REG8(0x020f), 0x00 },
++	{ CCI_REG8(0x0216), 0x00 },
++	{ CCI_REG8(0x0217), 0x00 },
++	{ CCI_REG8(0x0218), 0x01 },
++	{ CCI_REG8(0x0219), 0x00 },
++	{ CCI_REG8(0x313c), 0x00 },
++	{ CCI_REG8(0x313d), 0x00 },
++	{ CCI_REG8(0x313e), 0x01 },
++	{ CCI_REG8(0x313f), 0x00 },
++	{ CCI_REG8(0x0860), 0x01 },
++	{ CCI_REG8(0x0861), 0x2d },
++	{ CCI_REG8(0x0862), 0x01 },
++	{ CCI_REG8(0x0863), 0x2d },
++	{ CCI_REG8(0x30b4), 0x01 },
++	{ CCI_REG8(0x3066), 0x00 },
++	{ CCI_REG8(0x3067), 0x30 },
++	{ CCI_REG8(0x3068), 0x00 },
++	{ CCI_REG8(0x3069), 0x31 },
++	{ CCI_REG8(0x33d0), 0x00 },
++	{ CCI_REG8(0x33d1), 0x00 },
++	{ CCI_REG8(0x33d4), 0x01 },
++	{ CCI_REG8(0x33dc), 0x0a },
++	{ CCI_REG8(0x33dd), 0x0a },
++	{ CCI_REG8(0x33de), 0x0a },
++	{ CCI_REG8(0x33df), 0x0a },
++	{ CCI_REG8(0x3070), 0x01 },
++	{ CCI_REG8(0x3077), 0x01 },
++	{ CCI_REG8(0x3078), 0x30 },
++	{ CCI_REG8(0x3079), 0x01 },
++	{ CCI_REG8(0x307a), 0x31 },
++	{ CCI_REG8(0x307b), 0x01 },
++	{ CCI_REG8(0x3080), 0x02 },
++	{ CCI_REG8(0x3087), 0x02 },
++	{ CCI_REG8(0x3088), 0x30 },
++	{ CCI_REG8(0x3089), 0x02 },
++	{ CCI_REG8(0x308a), 0x31 },
++	{ CCI_REG8(0x308b), 0x02 },
++	{ CCI_REG8(0x3901), 0x2b },
++	{ CCI_REG8(0x3902), 0x00 },
++	{ CCI_REG8(0x3903), 0x12 },
++	{ CCI_REG8(0x3905), 0x2b },
++	{ CCI_REG8(0x3906), 0x01 },
++	{ CCI_REG8(0x3907), 0x12 },
++	{ CCI_REG8(0x3909), 0x2b },
++	{ CCI_REG8(0x390a), 0x02 },
++	{ CCI_REG8(0x390b), 0x12 },
++	{ CCI_REG8(0x3911), 0x00 },
++};
++
+ static const struct imx766_mode imx766_modes[] = {
+ 	{
+ 		.width = 4096,
+ 		.height = 3072,
+ 		.hts = 15616,
+ 		.vts = 3216,
++		.link_freq_index = 0,
++		.pixel_rate = IMX766_PIXEL_RATE_4096,
+ 		.regs = imx766_4096x3072_regs,
+ 		.num_regs = ARRAY_SIZE(imx766_4096x3072_regs),
+ 	},
++	{
++		.width = 2048,
++		.height = 1536,
++		.hts = 8816,
++		.vts = 4844,
++		.link_freq_index = 1,
++		.pixel_rate = IMX766_PIXEL_RATE_2048,
++		.regs = imx766_2048x1536_regs,
++		.num_regs = ARRAY_SIZE(imx766_2048x1536_regs),
++	},
+ };
+ 
++/* A mode is offered only when the board lists its link frequency. */
++static bool imx766_mode_usable(struct imx766 *imx766,
++			       const struct imx766_mode *mode)
++{
++	return test_bit(mode->link_freq_index, &imx766->link_freq_bitmap);
++}
++
+ static u32 imx766_get_format_code(struct imx766 *imx766)
+ {
+ 	unsigned int i = (imx766->vflip->val ? 2 : 0) |
+@@ -1038,6 +1198,12 @@ static int imx766_set_ctrl(struct v4l2_ctrl *ctrl)
+ 		ret = cci_write(imx766->regmap, IMX766_REG_TEST_PATTERN,
+ 				ctrl->val, NULL);
+ 		break;
++	case V4L2_CID_LINK_FREQ:
++	case V4L2_CID_PIXEL_RATE:
++	case V4L2_CID_HBLANK:
++		/* The mode's registers set these when streaming starts. */
++		ret = 0;
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 		break;
+@@ -1057,27 +1223,30 @@ static int imx766_init_controls(struct imx766 *imx766)
+ 	struct v4l2_ctrl_handler *hdl = &imx766->ctrl_handler;
+ 	const struct imx766_mode *mode = imx766->mode;
+ 	struct v4l2_fwnode_device_properties props;
+-	struct v4l2_ctrl *ctrl;
+ 	s64 hblank, vblank;
+ 	int ret;
+ 
+ 	v4l2_ctrl_handler_init(hdl, 12);
+ 
+-	ctrl = v4l2_ctrl_new_int_menu(hdl, &imx766_ctrl_ops, V4L2_CID_LINK_FREQ,
+-				      ARRAY_SIZE(imx766_link_freq_menu) - 1, 0,
+-				      imx766_link_freq_menu);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	imx766->link_freq =
++		v4l2_ctrl_new_int_menu(hdl, &imx766_ctrl_ops, V4L2_CID_LINK_FREQ,
++				       ARRAY_SIZE(imx766_link_freq_menu) - 1,
++				       mode->link_freq_index,
++				       imx766_link_freq_menu);
++	if (imx766->link_freq)
++		imx766->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
+-	v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops, V4L2_CID_PIXEL_RATE,
+-			  IMX766_PIXEL_RATE, IMX766_PIXEL_RATE, 1,
+-			  IMX766_PIXEL_RATE);
++	imx766->pixel_rate =
++		v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops, V4L2_CID_PIXEL_RATE,
++				  IMX766_PIXEL_RATE_2048, IMX766_PIXEL_RATE_4096,
++				  1, mode->pixel_rate);
+ 
+ 	hblank = mode->hts - mode->width;
+-	ctrl = v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops, V4L2_CID_HBLANK,
+-				 hblank, hblank, 1, hblank);
+-	if (ctrl)
+-		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	imx766->hblank = v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops,
++					   V4L2_CID_HBLANK, hblank, hblank, 1,
++					   hblank);
++	if (imx766->hblank)
++		imx766->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 
+ 	vblank = mode->vts - mode->height;
+ 	imx766->vblank = v4l2_ctrl_new_std(hdl, &imx766_ctrl_ops,
+@@ -1208,18 +1377,45 @@ static int imx766_set_pad_format(struct v4l2_subdev *sd,
+ {
+ 	struct imx766 *imx766 = to_imx766(sd);
+ 	const struct imx766_mode *mode;
++	s64 hblank, vblank;
++	int ret;
+ 
+ 	mode = v4l2_find_nearest_size(imx766_modes, ARRAY_SIZE(imx766_modes),
+ 				      width, height, fmt->format.width,
+ 				      fmt->format.height);
++	if (!imx766_mode_usable(imx766, mode))
++		mode = &imx766_modes[0];
+ 
+ 	imx766_update_pad_format(imx766, mode, &fmt->format);
+ 	*v4l2_subdev_state_get_format(state, 0) = fmt->format;
+ 
+-	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE)
+-		imx766->mode = mode;
++	if (fmt->which != V4L2_SUBDEV_FORMAT_ACTIVE || mode == imx766->mode)
++		return 0;
+ 
+-	return 0;
++	imx766->mode = mode;
++
++	ret = __v4l2_ctrl_s_ctrl(imx766->link_freq, mode->link_freq_index);
++	if (ret)
++		return ret;
++
++	ret = __v4l2_ctrl_s_ctrl_int64(imx766->pixel_rate, mode->pixel_rate);
++	if (ret)
++		return ret;
++
++	hblank = mode->hts - mode->width;
++	ret = __v4l2_ctrl_modify_range(imx766->hblank, hblank, hblank, 1,
++				       hblank);
++	if (ret)
++		return ret;
++
++	vblank = mode->vts - mode->height;
++	ret = __v4l2_ctrl_modify_range(imx766->vblank, vblank,
++				       IMX766_VTS_MAX - mode->height, 1,
++				       vblank);
++	if (ret)
++		return ret;
++
++	return __v4l2_ctrl_s_ctrl(imx766->vblank, vblank);
+ }
+ 
+ static int imx766_enum_mbus_code(struct v4l2_subdev *sd,
+@@ -1242,16 +1438,25 @@ static int imx766_enum_frame_size(struct v4l2_subdev *sd,
+ {
+ 	struct imx766 *imx766 = to_imx766(sd);
+ 
+-	if (fse->index >= ARRAY_SIZE(imx766_modes) ||
+-	    fse->code != imx766_get_format_code(imx766))
++	unsigned int i, n = 0;
++
++	if (fse->code != imx766_get_format_code(imx766))
+ 		return -EINVAL;
+ 
+-	fse->min_width = imx766_modes[fse->index].width;
+-	fse->max_width = fse->min_width;
+-	fse->min_height = imx766_modes[fse->index].height;
+-	fse->max_height = fse->min_height;
++	for (i = 0; i < ARRAY_SIZE(imx766_modes); i++) {
++		if (!imx766_mode_usable(imx766, &imx766_modes[i]))
++			continue;
++		if (n++ < fse->index)
++			continue;
+ 
+-	return 0;
++		fse->min_width = imx766_modes[i].width;
++		fse->max_width = fse->min_width;
++		fse->min_height = imx766_modes[i].height;
++		fse->max_height = fse->min_height;
++		return 0;
++	}
++
++	return -EINVAL;
+ }
+ 
+ static int imx766_get_selection(struct v4l2_subdev *sd,
+@@ -1360,7 +1565,6 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
+ 		.bus_type = V4L2_MBUS_CSI2_CPHY,
+ 	};
+ 	struct fwnode_handle *ep;
+-	unsigned long freq_bitmap;
+ 	int ret;
+ 
+ 	ep = fwnode_graph_get_next_endpoint(dev_fwnode(imx766->dev), NULL);
+@@ -1384,7 +1588,12 @@ static int imx766_check_hwcfg(struct imx766 *imx766)
+ 				       bus_cfg.nr_of_link_frequencies,
+ 				       imx766_link_freq_menu,
+ 				       ARRAY_SIZE(imx766_link_freq_menu),
+-				       &freq_bitmap);
++				       &imx766->link_freq_bitmap);
++	if (!ret && !imx766_mode_usable(imx766, &imx766_modes[0])) {
++		dev_err(imx766->dev, "link frequency %llu is not listed\n",
++			IMX766_LINK_FREQ_4096);
++		ret = -EINVAL;
++	}
+ out:
+ 	v4l2_fwnode_endpoint_free(&bus_cfg);
+ 	return ret;
+-- 
+2.55.0
+

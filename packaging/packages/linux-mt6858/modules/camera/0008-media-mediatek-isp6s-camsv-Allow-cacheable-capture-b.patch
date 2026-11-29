@@ -1,0 +1,34 @@
+From 058827aea4bc646cf632c1e90433310790a2ab92 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:05:03 +0000
+Subject: [PATCH] media: mediatek: isp6s: camsv: Allow cacheable capture
+ buffers
+
+The capture buffers come from dma-contig's coherent memory, which the
+CPU maps uncached on Arm SoCs without I/O coherence. The software ISP
+in libcamera reads every frame for its statistics; on the Jolla Phone
+it took 127 ms per 4096x3072 frame.
+
+Let userspace ask for non-coherent buffers with
+V4L2_MEMORY_FLAG_NON_COHERENT, as the rkisp1 driver does: vb2 then
+syncs the caches on QBUF and DQBUF.
+---
+ camsv/mtk_camsv_video.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/camsv/mtk_camsv_video.c b/camsv/mtk_camsv_video.c
+index 1e42c30..4f26e17 100644
+--- a/camsv/mtk_camsv_video.c
++++ b/camsv/mtk_camsv_video.c
+@@ -719,6 +719,8 @@ int mtk_isp6s_camsv_video_register(struct mtk_cam_dev *cam)
+ 	vbq->dev = dev;
+ 	vbq->ops = &mtk_cam_vb2_ops;
+ 	vbq->mem_ops = &vb2_dma_contig_memops;
++	/* Userspace reading the frames may ask for cacheable buffers. */
++	vbq->allow_cache_hints = 1;
+ 	vbq->buf_struct_size = sizeof(struct mtk_cam_dev_buffer);
+ 	/*
+ 	 * TODO: The hardware supports SOF interrupts, switch to a SOF
+-- 
+2.55.0
+
