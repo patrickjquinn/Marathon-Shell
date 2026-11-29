@@ -86,6 +86,11 @@ def install(E):
         E.uc.mem_write(a(0), b'\1'); return 0
     I['__cxa_guard_acquire'] = guard_acq; I['__cxa_guard_release'] = guard_rel
     I['__cxa_guard_abort'] = lambda E: 0
+    def call_once(E):   # std::__call_once(flag, arg, fn): tail-call fn(arg) the first time
+        if E.r64(a(0)) == 2**64 - 1: return 0
+        E.w64(a(0), 2**64 - 1); fn = a(2)
+        E.uc.reg_write(UC_ARM64_REG_X0, a(1)); E.uc.reg_write(UC_ARM64_REG_PC, fn)
+    I['_ZNSt3__111__call_onceERVmPvPFvS2_E'] = call_once
     I['__cxa_atexit'] = I['__cxa_finalize'] = I['atexit'] = lambda E: 0
     def chk_fail(E): raise RuntimeError('__stack_chk_fail')
     I['__stack_chk_fail'] = chk_fail

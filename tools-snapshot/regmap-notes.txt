@@ -142,3 +142,27 @@ Stock NV21 YUVO image (w5): EN 07186a03 (b24/b25 DYUV, b26 SEP_R2), EN2 3a0d3c08
  processing chain feeds a constant. Next suspects: an enabled EN3 module with zero config (its tuning comes from 3A/P1 tuning: LTM, LCE,
  GGM R2/R3...), the DM input pixel mode, the DYUV b24/b25 sources. Emulate setP1TuneCfg, or bisect EN3 bits live.
 AAO: aaotest.sh gave EPIPE at STREAMON (link or format validation, so it never reached the HW); untested.
+--- 11-29 (fourth agent) boot #15: PROCESSED YUVO WORKS (colour bars demosaiced, BT.601 Y within 3 codes)
+Tuning emulator: ispemu/tune.py loads libcam.isptuning.so alone (mapSensorDevToIdx overridden, std::__call_once in libc.py),
+ calls ISP_MGR_<M>::getInstance(1), optional put<ISP_NVRAM_<M>_T>(sub, PUT_<M>=nvram.bin), apply_P1(sub, caminfo, fakeTM, 0);
+ fake TuningMgr vfunc +40 = updateEngine(module, en), +96 = tuningMgrWriteRegs({addr,val}[], n). Defaults are all 0 except
+ G2C (stock BT.601: 012d0099/3a/075607aa/100/072a0100/7d6) and CCM_CTRL 0x40, CFC 0fdf0020/1ce729ce, GGM_CTRL 000f07ff.
+ NVRAM: DM_xxxx = 8 x 24 words (1800..1830, 183c..1848, 2 spare, 1854..1864; 1834 DSB computed); P1GGM = 2 x 192 LUT words
+ (+ params); GGM/CCM put copy raw register words. G2C has no NVRAM. ISP_MGR_DM::apply_P1: SL_CTL(1814) b0 cleared when SLK off;
+ DSB(1834) [10]/[9:5]/[4:0] set only with a binning flag; 1800 |= b30 ONLY WHEN DM IS DISABLED (b30 = demosaic bypass).
+ CAMCTL ISP_MGR object: +52 EN, +60 EN2, +68 EN3. EN3 from CAM_DYUV_PIPE: CCM 5/21/27, GGM 6/22/28, G2C 7/23/29, C42 8/24/30,
+ b16, b1; TOP b2-4; CRSP b0; CRP_R4 b13; CRP_R8 b12; MRG_R3 b17; MRG_R13 b19 (R1 = YUVO path).
+Why #14 was flat: the driver wrote DM sequentially (shifted from 1834: DSB got 0x2626), never wrote GGM_CTRL/CCM_CTRL/CFC, and
+ GGM_LUT (0x18c0..) is SRAM the double buffer never copies: inner 0x98c0.. held garbage while outer read back fine (dbg_peek).
+ Writing the inner copy sticks. Driver now writes the LUT to RAW_INNER+GGM_LUT.
+#15 results (driver + dbg_regs): with 1800 b30 set the output is the raw Bayer value on all three channels (Y = raw/4, chroma 0).
+ With b30 clear: bars Y 252/224/178/150/105/77/31/2 (ideal 255/226/179/150/105/76/29/0); /tmp scene frame shows real content.
+ Chroma: YUVO chroma is SIGNED two's complement, saturating at -128/+127 (luma coeffs in a chroma row -> 127; negative -> 0x80).
+ CONV_1B/2B [25:16] is a 10-bit signed offset in 10-bit units (0x200 = -128, 0x100 = +64); output = sat_s8(coef.RGB + ofs), so
+ no offset gives offset-binary. No sign bit found in C42_CON1 b1-b8, C42_CON2 b4-b8, CRSP_CTRL b2-b6, FMT2_SEL b18-b30, b12
+ (FMT2 b28 changes luma). Consumers must add 128 (XOR 0x80) to chroma for now. G2C row 1 is written first (NV12 = unswapped).
+ IMX214 test pattern is unreliable across streams (tp.sh before each run still misses ~half): check bars before reading results.
+ "Flat Y 143" = real dark scene (black level 64 not subtracted, gamma-lifted), not a pipeline fault.
+ int module params: values >= 0x80000000 are negative and DBG() treats them as unset: use dbg_regs for FMT2 etc.
+AAO (#15, aaotest): no EPIPE this time; DMA 0x101, DMA_ERR (0x00800040) on frame 1, then no PASS1_DONE. AAO needs the AA
+ stat config (ISP_MGR_AWB_STAT_CONFIG/AE_STAT_CONFIG regs + EN bit) - next: get them from tune.py-style emulation.

@@ -11,6 +11,7 @@ while IFS='|' read -r v r; do
 	n=$((n + 1))
 	echo "$r" > $P/dbg_regs
 	for a in 1 2 3 4; do
+		[ -n "$TP" ] && sh tp.sh $TP > /dev/null
 		SAVE=1 FRAMES=3 sh p1matrix.sh $L-$n imx214 ${NODE:-raw} "${v:--}" > /tmp/o 2>&1
 		grep -q STREAMON /tmp/o || break
 	done
