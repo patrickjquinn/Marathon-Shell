@@ -427,6 +427,86 @@ differently:
   attach (reserve IOVA 0x1_1000_0000 for the 0x30d000 block, GPRs, SMC op 3,
   mailbox IRQs with acks). Then the decoder over IPI 0/1, with the vendor
   `mtk-vcodec` `vdec_vcp_if.c` (GPL) as the protocol reference.
+- **The VCP driver (r29 out-of-tree, 2026-11-29).** `drivers/remoteproc/mtk_vcp.c`
+  (drv-ksrc) attaches as a remoteproc: devapc SMC, MMUP re-latch, GPRs,
+  release, then waits for READY. It talks through mainline's
+  `mtk-vcp-mailbox` (MT8196; the MT6858 mailboxes are register-compatible, so
+  the nodes use the MT8196 fallback compatible), one channel per mailbox. The
+  IPI table is the stock DT's send/recv tables, laid out by the rule above. The
+  mailbox driver acks every signal after the client's callback.
+  - Result: attached, the firmware log (SRAM ring, from the LOGGER_CTRL INIT
+    message: m[2] ring, m[4] write index, m[5] size) streams into dmesg, and no
+    watchdog after 45 s.
+  - vdec round trip works. `AP_IPIMSG_DEC_QUERY_CAP` (0xa100) on IPI 0, with
+    share_obj id 1 (`IPI_VDEC_COMMON`, from the stock `mtk-vcodec-dec.ko`).
+    The firmware first asks for its shared memory (`VCU_IPIMSG_DEC_MEM_ALLOC`
+    0xc005, type 8 = SHM). We answer 0xd005 with the VDEC block's IOVA in
+    va/pa/iova plus the packed IOVAs of VDEC_PROP and VDEC_LOG. Then
+    QUERY_CAP_DONE (0xb100) comes back with the data address in the firmware's
+    view: block at IOVA 0x1_6fc0_0000 shows as 0x7fc0_0000, so VCP
+    0x2000_0000-0x7fff_ffff = IOVA 0x1_1000_0000-0x1_6fff_ffff as the remap
+    table says. The firmware log names the layout: vsi 0x37050 bytes, formats
+    at +0x37050 (128 x 16), frame sizes at +0x37850 (128 x 40).
+  - **The firmware's DRAM writes never reach Linux's pages (2026-11-29).**
+    The shared block came from `dma_alloc_coherent` at IOVA 0x1_6fc0_0000,
+    mapped in the MM IOMMU's bank-0 table with the GenieZone TYPE2_INV
+    sync. The whole block was filled with 0xa5, and after two QUERY_CAP
+    round trips not one byte had changed. No IOMMU fault was logged.
+  - Likely cause: the VCP's port (fake larb 21, port 2) bypasses the IOMMU.
+    TF-A owns per-port 2-bit MMU-enable fields at 0x1e820000/0x1e821000
+    (`VCP_GCE_MMU`, `B_MMU_EN` = 3 << 14 in the vendor `vcp_reg.h`). It sets
+    them in 0x4882c478 (type 0/1, port, bank << 6, value < 4), called with
+    fixed ports 0x43 and 0x47-0x4e. Mainline never asks for this. The
+    firmware's 36-bit addresses are then **physical**.
+  - **Where the firmware may have written.** Two tests, on r29, boot_ids
+    46d829fc... and 6ce9e4c9.... Both used a block at 0x1_6fc0_0000-
+    0x1_6ff0_cfff, which is System RAM. Known targets: the vsi area
+    0x1_6fc0_0000-0x1_6fc3_704f, the formats table 0x1_6fc3_7050-
+    0x1_6fc3_784f and the frame sizes 0x1_6fc3_7850-0x1_6fc3_8c4f. If the
+    port bypasses the IOMMU, those writes hit live Linux pages; both boots
+    have since been rebooted. Earlier `vcpattach` runs used 0x1_1000_0000
+    and 0x1_ff40_0000.
+  - **Containment rule: no VCP release until its writes are contained.**
+    r30's DT has a 32 MiB no-map carve-out at PA 0x1_1000_0000 (inside the
+    firmware's window), and `mtk_vcp` hands the firmware only that: the
+    shared block at its start and a genpool for the services' working
+    buffers. With PA = the firmware's address, stray writes can only land
+    in reserved memory. The other route, still open, is to find the TF-A
+    SMC that sets the VCP port's MMU enable (look at the
+    `MTK_SIP_KERNEL_IOMMU_CONTROL`, 0x514, handler).
+  - Check under r30 that the firmware image's own DRAM part really is the
+    no-map `vcp@bec00000` reserve (0xbee00000) and not PA 0x1_06c0_0000.
+    That PA is System RAM, and TF-A's "IOVA" for the image is 0x1_06c0_0000.
+  - **The core cannot be stopped or released twice.** After `mtk_vcp`'s stop
+    (SMC op 2), RSTN still read 0x0000ff01. A second op 2 and op 3 both
+    returned -1. The stock driver halts the firmware first (VCP_SET_HALT,
+    then it waits for the core status to read gated + halted). Until that
+    handshake exists, the driver must never stop or re-release the core.
+    It sets `suppress_bind_attrs`, and stop only warns.
+  - Lesson: a probe module read 0x1e820000 (`VCP_GCE_MMU`), the MM IOMMU's
+    bank-0 fault registers and 0x1eca5040 without holding their power, and
+    one of those reads hung the bus and wedged the phone. Read only blocks
+    your module has powered and clocked, and nothing in mminfra, the IOMMU
+    or cfg_sec.
+- **Series on drv-ksrc `jp2601/drivers` (4745e1c2c..08c9f1deb, not yet
+  built).** It has the mailbox binding (MT8196 fallback), the VCP binding,
+  `remoteproc/mtk_vcp.c`, the DT (mailboxes, the MM_PROC_DORMANT domain
+  under MM_INFRA, the VCP, the JP2601 carve-out) and the config. Then
+  vcodec: `common/mtk_vcodec_fw_vcp.c` (fw type VCP, "mediatek,vcp"
+  phandle) and `decoder/vdec_vcp_if.c` + `vdec_vcp_ipi.h` (the firmware
+  ABI; vsi offsets asserted against the stock module: `dec` at 0xe78,
+  64-frame lists). It also adds an `mt6858-vcodec-dec` stateful pdata
+  (H.264 to MM21 until the caps tables can be read). The decoder node is
+  not in the DT yet. The bring-up overlay
+  `drv-bringup/vcodec/jp2601-vcp-dec.dtso` shows it: larb4 ports 0-9, VDE0,
+  the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`.
+- Decode test tooling is ready: `drv-bringup/vdectest` (a static V4L2
+  stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
+  (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and
+  `cmp.py` (MM21 detile + per-frame max error).
+- Stock vendor modules matching the firmware are in
+  `~/q25-build/jolla/ref/6.12.38-4k/` (`mtk-vcodec-dec.ko`, `vcp.ko`, ...):
+  check struct layouts and IPI numbers against them, not only the GPL source.
 
 ## Cameras
 
