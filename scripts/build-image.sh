@@ -259,8 +259,7 @@ if [ "$DEVICE" = minimal-mp01 ]; then
 fi
 # Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, the
 # carrier runtime its overlay depends on, and the radios: CONNSYS services
-# and firmware (jp2601-connsys-firmware's files come from
-# build-jolla-jp2601-image.sh), the modem stack and its ModemManager.
+# and firmware, the modem stack and its ModemManager.
 if [ "$DEVICE" = jolla-jp2601 ]; then
     # shellcheck source=/dev/null disable=SC2154 # _kernel comes from the APKBUILD
     kernel=$(set +u; . "$APORTS_DIR/device-jolla-jp2601/APKBUILD"; echo "$_kernel")

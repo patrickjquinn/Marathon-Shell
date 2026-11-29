@@ -1,24 +1,38 @@
 # MediaTek CONNSYS firmware for the Jolla Phone (2026) (MT6858 SOC7_0 with
 # the MT6631 A-die): the Bluetooth MCU and controller patches and the
-# conninfra/BT settings. They are proprietary and not committed: the image
-# build copies them from a stock /vendor/firmware dump
-# (JP2601_CONNSYS_FIRMWARE_DIR) into this directory. The Wi-Fi and GNSS RAM
-# code are not here: LK loads them from the connsys_* partitions.
+# conninfra/BT settings, from the phone's stock /vendor/firmware. They are
+# proprietary and redistributed unmodified (LICENSE.firmware). The Wi-Fi
+# and GNSS RAM code are not here: LK loads them from the connsys_*
+# partitions.
 pkgname=jp2601-connsys-firmware
 pkgver=20260923
-pkgrel=0
+pkgrel=1
 pkgdesc="Jolla Phone (2026) Bluetooth/CONNSYS firmware from the stock vendor partition"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
 license="custom:proprietary"
 options="!check !strip !tracedeps"
-source="soc7_0_ram_mcu_1_1_hdr.bin soc7_0_ram_mcu_1a_1_hdr.bin soc7_0_ram_mcu_1b_1_hdr.bin
+_fw="soc7_0_ram_mcu_1_1_hdr.bin soc7_0_ram_mcu_1a_1_hdr.bin soc7_0_ram_mcu_1b_1_hdr.bin
  soc7_0_ram_bt_1_1_hdr.bin soc7_0_ram_bt_1a_1_hdr.bin soc7_0_ram_bt_1b_1_hdr.bin
  BT_FW.cfg conninfra.cfg"
+source="$_fw LICENSE.firmware"
 
 package() {
 	local f
-	for f in $source; do
+	for f in $_fw; do
 		install -Dm644 "$srcdir/$f" "$pkgdir/usr/lib/firmware/$f"
 	done
+	install -Dm644 "$srcdir/LICENSE.firmware" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.firmware"
 }
+
+sha512sums="
+401c7e4899ae6e5cef65a93279a948c7832b70ca15c1330f49a9e1039f79e2d999610d0122849a41734a47c880d83fc8527790ff413fb53b07354f0ecb6cecdb  soc7_0_ram_mcu_1_1_hdr.bin
+f43b766add7a8410a1159c67e283f5c8ac95d6cae39bb4c7170a3094881cc5e632146de0663c65d0c31e5af225f6c2c98b36b01a35a6053d3bca0c9a250e7c91  soc7_0_ram_mcu_1a_1_hdr.bin
+ec9110308f5714c9a35a0556027b8758c9536c08a9d596c64c5731efa43a0cc38a0ad4390c9cffe44e01b64be9b3a93a42950ffa8075747b32366f53a71cbb8b  soc7_0_ram_mcu_1b_1_hdr.bin
+520ce3d586de5a27bfe1044afe5daeeaed98e30fc31216f85056d78f62e88ba59515e2a81381f4795271c898c9920dc9f071312d0f50baf04e61c3e36dac7b36  soc7_0_ram_bt_1_1_hdr.bin
+c186ad30a94f3196d1dc2450559fae172ae3d0df0ed9a34387b07b8e5961449b192b6c794d926d738a16ca21b4a6d404560573e4199515b334a90505744203ff  soc7_0_ram_bt_1a_1_hdr.bin
+c927c8bcc8ca18ffa98ac9d3d7648ae3d888ca6c90ba88333cca3e460bc45e0fb6e04091555e10f0a91345d870444836617fa401643b7c0c994efefc93ee42d5  soc7_0_ram_bt_1b_1_hdr.bin
+d0472c4f64c403e29fd39a8f3b11b3506e5fc347b1c045940dfe796d1a6c448d4bdea5d1f825d64214df0be355552f2344b03451dcab8b4d63cde80f24317845  BT_FW.cfg
+7397daafda4a9e26d5d5b63208e0ae6151ecb10c1c1881123b31541ef95e4a3eb400e2c5615e51e9474af81df287af8dd3cc5f434bc0d420b90f78e5905d9ca1  conninfra.cfg
+b4450d7200e98dc983a4a485fc3c14f9c3f18f75464f057cf72a8e7a6af8117906e96731c38e61b82052ae33aa3b6d186110abbd840753028912609af26e7b48  LICENSE.firmware
+"
