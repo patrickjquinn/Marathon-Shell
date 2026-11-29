@@ -4,7 +4,7 @@
 //! GTK's org.gnome.desktop.interface and KDE's org.kde.kdeglobals.*);
 //! `FileChooser` opens the shell's picker sheet (`FileChooser`, QML
 //! `FileChooserPortal`) for Flatpaks and Android's pickers through deckardd,
-//! one request at a time.
+//! one request at a time. Access is served here too, by [`access`].
 
 #![allow(
     clippy::unused_self,
@@ -27,7 +27,7 @@ use zbus::{
 };
 
 use crate::theme::{self, Color};
-use crate::{io, log};
+use crate::{access, io, log};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -707,6 +707,7 @@ impl cxx_qt::Initialize for FileChooser {
             let served = async {
                 bus.object_server().at(PATH, Settings).await?;
                 bus.object_server().at(PATH, Chooser).await?;
+                bus.object_server().at(PATH, access::Access).await?;
                 bus.request_name(NAME).await
             };
             if let Err(e) = served.await {

@@ -11,6 +11,7 @@ extern crate marathon_rt;
 
 pub(crate) use marathon_rt::{io, log};
 
+pub mod access;
 pub mod alarms;
 pub mod ambience;
 mod apn;

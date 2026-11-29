@@ -262,6 +262,12 @@ fn wm_class_of(text: &str) -> Option<&str> {
     None
 }
 
+/// The name and icon of the app `<id>.desktop` describes.
+pub(crate) fn name_and_icon(id: &str) -> Option<(String, String)> {
+    let app = read_app(&find(id)?, &mut Icons::new())?;
+    Some((app.name, app.icon))
+}
+
 fn phone_apps_path() -> QString {
     QString::from(cached_phone_apps().to_string_lossy().as_ref())
 }

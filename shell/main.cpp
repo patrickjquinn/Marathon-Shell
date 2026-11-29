@@ -79,6 +79,7 @@
 #include "marathon-shell-native/src/ambience.cxxqt.h"
 #include "marathon-shell-native/src/ngf.cxxqt.h"
 #include "marathon-shell-native/src/portal.cxxqt.h"
+#include "marathon-shell-native/src/access.cxxqt.h"
 #include "marathon-shell-native/src/file_model.cxxqt.h"
 #include "marathon-shell-native/src/bluetooth.cxxqt.h"
 #include "marathon-shell-native/src/gate.cxxqt.h"
@@ -1590,6 +1591,10 @@ int main(int argc, char *argv[]) {
                 compositor->releaseKeyboard();
         });
 #endif
+        // Before the file chooser, which takes the portal's name.
+        auto *access = new AccessPortal();
+        access->setParent(&app);
+        ctx->setContextProperty("AccessPortal", access);
         auto *fileChooser = new FileChooser();
         fileChooser->setParent(&app);
         ctx->setContextProperty("FileChooserPortal", fileChooser);
