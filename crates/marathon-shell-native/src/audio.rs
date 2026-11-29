@@ -254,7 +254,7 @@ impl cxx_qt::Initialize for Audio {
         if marathon {
             settings::with(|s| {
                 let profile = s.audio_profile().to_string();
-                with(move |obj| obj.apply_profile(&profile));
+                with(move |obj| obj.apply_profile(&profile, false));
             });
         }
     }
@@ -517,8 +517,10 @@ impl Audio {
         stop(Role::Alarm);
     }
 
-    /// The profile's mute, vibration and, when loud, level.
-    fn apply_profile(mut self: Pin<&mut Self>, profile: &str) {
+    /// The profile's mute, vibration and, when loud, level. A session that
+    /// starts in its profile keeps the vibration setting, which Quick
+    /// Settings and Sounds change without changing the profile.
+    fn apply_profile(mut self: Pin<&mut Self>, profile: &str, set_vibration: bool) {
         let (muted, vibration) = match profile {
             "silent" => (true, false),
             "vibrate" => (true, true),
@@ -526,7 +528,9 @@ impl Audio {
             _ => return,
         };
         self.as_mut().set_muted(muted);
-        settings::with(move |s| s.set_vibration_enabled(vibration));
+        if set_vibration {
+            settings::with(move |s| s.set_vibration_enabled(vibration));
+        }
         if profile == "loud" {
             self.set_volume(0.9);
         }
@@ -873,7 +877,7 @@ impl Audio1 {
         }
         let set = profile.clone();
         settings::with(move |s| s.set_audio_profile(&QString::from(&set)));
-        ipc::on_gui(&self.qt, move |obj| obj.apply_profile(&profile)).await
+        ipc::on_gui(&self.qt, move |obj| obj.apply_profile(&profile, true)).await
     }
 
     async fn play_ringtone(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
