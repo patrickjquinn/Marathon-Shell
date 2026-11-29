@@ -236,3 +236,18 @@ WB and OBC for the IPA (libcam.isptuning, ISP_MGR_WB/OBC::apply_P1 + Paramctrl i
   range restore ~ 512 * range / (range - black) per channel. OBC_DBS 0x4c4 0x110, GRAY_BLD 0x4c8 0x64, 0x4cc 0x2ab10d00 (NVRAM).
 Prior art: the Android mtkisp7 IPA (external/libcamera android17-release src/ipa/mtkisp7) only wraps MTK's closed 3A HAL
  (mtk::hal3a::IHal3A); no algorithms to borrow. Our IPA follows rkisp1: libipa AgcMeanLuminance + AwbGrey on AAO.
+--- 11-29 boot #17 (r28isp, module isp-build uncommitted -> committed after this): AAO WORKS, PARAMS WORK
+ aa17.sh: driver AA setup (EN b17, EN2 b18|b27, CRP_R6, 120x90 32x24 windows at 128,72) -> 4/4 AAO buffers + raw frames,
+ no DMA_ERR. noaa (EN b17 off) -> DMA_ERR 0x00800040, no frames. noqbn / nocrp6 also run (AA fed from SEP_R1), kept stock.
+ AAO record, 32 B per window, raster 120 x 90, row = 3840 B (record-interleaved; stock aaoSeparation14 splits it into planes):
+  +0 u16 R mean, +2 u16 R valid count << 6 (192 << 6 = 0x3000 when all pass); +4/+6 G; +8/+10 B. Means are 12-bit,
+   exactly 4 x the 10-bit raw window means (r = 1.000), G = Gr/Gb mean.
+  +12/+16/+20 u32 [23:0] R/G/B sums (192 x mean); +20 [31:24] flags (0xe0/0xf0 seen).
+  +24 u16 AE Y = (5R + 9G + 2B) / 16, 12-bit. +26 u16 overexposure count. +28 u16 192 (pixels per channel). +30 0x0c03.
+ AA taps after OBC and before WB: dark scene 256 per channel (64 at 10 bit); BLC 256 -> 0; WB x2 -> unchanged.
+ Params node (V4L2 ISP extensible buffer, mtk_isp6s_params.h): WB block R/Gr/Gb/B Q9 -> 0x600/0x604 + EN b7; BLC block
+ level 12-bit -> OBC offsets/OBG + EN b3. Real scene: WB B x2 -> mean U +42, R x2 -> V +42, G x2 -> U -28 V -35;
+ BLC 256 -> Y 0 on a scene at the black level. ispcap.py params ENTITY SECS blc=..|wb=.. drives it (DQBUF poll, not select).
+ Boot trap: marathon-boot-health.service reboots after ~5 min unless /home is unlocked; the first r28isp try was lost to it.
+ Unlock over USB (Wi-Fi only comes up after the unlock), then stop deckard-camera with
+ XDG_RUNTIME_DIR=/run/user/1000 runuser -u user -- systemctl --user stop deckard-camera.service.

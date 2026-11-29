@@ -189,10 +189,12 @@ def main():
         end = time.time() + secs; n = 0
         try:
             while time.time() < end:
-                r, _, _ = select.select([], [vd], [], 1)
-                if not r: continue
                 b = v4l2_buffer(); b.type, b.memory = T, 1
-                fcntl.ioctl(vd, VIDIOC_DQBUF, b); n += 1
+                try:
+                    fcntl.ioctl(vd, VIDIOC_DQBUF, b)
+                except BlockingIOError:
+                    time.sleep(0.01); continue
+                n += 1
                 b.bytesused = len(blob)
                 fcntl.ioctl(vd, VIDIOC_QBUF, b)
         finally:

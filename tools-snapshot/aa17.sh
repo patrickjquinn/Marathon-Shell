@@ -8,8 +8,7 @@ echo "0xc4a0,0xc4ac,0xc4b0,0xc4b4,0xc4b8,0x4048,0x0148,0x0e38,0x0e3c,0x8e38,0x80
 cd /root/isp
 run() { # name en en2 regs
 	echo $2 > $P/dbg_en; echo $3 > $P/dbg_en2
-	for s in seninf-0 seninf-1 seninf-2; do python3 ispcap.py link $s:1 1a030000.cam1:0 0 2>/dev/null; done
-	python3 ispcap.py link seninf-2:1 1a030000.cam1:0 1
+	: links and formats come from a p1matrix run first
 	sh aaotest.sh $L-$1 imx214 "$4" > /tmp/aa 2>&1
 	dmesg > a-$L-$1/dmesg.txt
 	nz=$(python3 -c "
@@ -33,7 +32,7 @@ for v in none "wb=512,512,512,1024" "wb=1024,512,512,512" "blc=256,256,256,256";
 	sleep 1
 	for a in 1 2 3; do
 		sh tp.sh 1 > /dev/null
-		SAVE=1 FRAMES=3 sh p1matrix.sh $L-p$n imx214 yuv - > /tmp/o 2>&1
+		SAVE=3 FRAMES=3 sh p1matrix.sh $L-p$n imx214 yuv - > /tmp/o 2>&1
 		grep -q STREAMON /tmp/o || break
 	done
 	wait
