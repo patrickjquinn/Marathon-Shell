@@ -27,4 +27,7 @@ exec sudo podman run --rm --privileged --network host \
             which curl patch make sudo distribution-gpg-keys \
             bubblewrap systemd-container squashfs-tools bc >/dev/null
         git config --global --add safe.directory "*"
+        # Nested containers use the host network: their bridge reached no mirror.
+        mkdir -p /etc/containers/containers.conf.d
+        printf "[containers]\nnetns = \"host\"\n" > /etc/containers/containers.conf.d/50-ci.conf
         '"$1"
