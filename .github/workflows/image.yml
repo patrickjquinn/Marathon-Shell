@@ -24,12 +24,18 @@ on:
         description: IMAGE_VERSION to bump from (empty for today's first, YYMMDD01)
         type: string
         default: ""
+  # Until this workflow is on main, which workflow_dispatch needs.
+  push:
+    branches: [ci/jolla-image]
+
+env:
+  DEVICE: ${{ inputs.device || 'jolla-jp2601' }}
 
 permissions:
   contents: write
 
 concurrency:
-  group: image-${{ inputs.device }}-${{ github.ref }}
+  group: image-${{ inputs.device || 'jolla-jp2601' }}-${{ github.ref }}
 
 defaults:
   run:
@@ -143,7 +149,7 @@ jobs:
             [ -z "'"$AFTER"'" ] || echo "'"$AFTER"'" > /mb/duranium/mkosi.version
             mkdir -p /mb/duranium/mkosi.packages
             cp /apks/*.apk /mb/duranium/mkosi.packages/
-            bash scripts/build-${{ inputs.device }}-image.sh --bump 2>&1 | tee /mb/build.log' ||
+            bash scripts/build-'"$DEVICE"'-image.sh --bump 2>&1 | tee /mb/build.log' ||
             exit 1
           if grep -E '^==> .*: (building|cache STALE)' "$RUNNER_TEMP/mb/build.log"; then
             echo "::warning::the image job built packages the store did not have"
