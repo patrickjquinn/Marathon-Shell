@@ -87,6 +87,14 @@ QtObject {
     // A control's resting fill.
     readonly property color controlFill: eink ? "#eeeeee" : Qt.rgba(1, 1, 1, 0.08)
     readonly property color border: borderGlass
+
+    // The on-screen keyboard: its keys lie straight on one opaque plane, the
+    // floor's black (a light ambience's own paper), with hairline frets
+    // between the rows as on BB10, and its popups one step up.
+    readonly property bool keyboardLight: !eink && Silica.Theme.colorScheme === Silica.Theme.DarkOnLight
+    readonly property color keyboardPlane: keyboardLight ? Qt.rgba(Silica.Theme.overlayBackgroundColor.r, Silica.Theme.overlayBackgroundColor.g, Silica.Theme.overlayBackgroundColor.b, 1) : background
+    readonly property color keyboardFret: eink ? "#666666" : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.12)
+    readonly property color keyboardPopup: keyboardLight ? "#ffffff" : elev3
     // Toasts, the HUD and other cards over whatever is behind them: dark
     // glass, or paper with an ink edge on e-paper, which can only dither it.
     readonly property color badge: eink ? background : Qt.rgba(0, 0, 0, 0.85)

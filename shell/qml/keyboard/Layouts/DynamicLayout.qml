@@ -123,7 +123,7 @@ Item {
                 Rectangle {
                     width: parent.width
                     height: 2
-                    color: "#666666"
+                    color: MColors.keyboardFret
                     visible: rowDelegate.index < (dynamicLayout.layoutData.rows.length - 1)
                 }
             }
@@ -132,7 +132,7 @@ Item {
         Rectangle {
             width: parent.width
             height: Math.round(2 * Constants.scaleFactor)
-            color: "#666666"
+            color: MColors.keyboardFret
         }
 
         Row {
