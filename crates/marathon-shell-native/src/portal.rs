@@ -443,15 +443,7 @@ fn pending() -> std::sync::MutexGuard<'static, Option<Pending>> {
 fn finish(response: u32, results: HashMap<String, OwnedValue>) {
     let Some(p) = pending().take() else { return };
     p.reply.try_send((response, results)).ok();
-    let handle = p.handle;
-    io::spawn(async move {
-        if let Ok(bus) = io::session_bus().await {
-            bus.object_server()
-                .remove::<Request, _>(handle.as_ref())
-                .await
-                .ok();
-        }
-    });
+    unexport(p.handle);
 }
 
 fn gone(handle: &ObjectPath<'_>) {
@@ -467,20 +459,51 @@ fn gone(handle: &ObjectPath<'_>) {
     }
 }
 
-fn owned(v: Value<'_>) -> OwnedValue {
+pub(crate) fn owned(v: Value<'_>) -> OwnedValue {
     OwnedValue::try_from(v).unwrap_or_else(|_| OwnedValue::from(false))
 }
 
-/// A Request: xdg-desktop-portal closes it when the app gives up.
+/// A Request: xdg-desktop-portal closes it when the app gives up, and
+/// `closed` hears of it.
 struct Request {
     handle: OwnedObjectPath,
+    closed: fn(&ObjectPath<'_>),
 }
 
 #[interface(name = "org.freedesktop.impl.portal.Request")]
 impl Request {
     fn close(&self) {
-        gone(&self.handle.as_ref());
+        (self.closed)(&self.handle.as_ref());
     }
+}
+
+/// Exports the Request a backend method answers at `handle`.
+pub(crate) async fn export(
+    handle: &OwnedObjectPath,
+    closed: fn(&ObjectPath<'_>),
+) -> fdo::Result<()> {
+    let request = Request {
+        handle: handle.clone(),
+        closed,
+    };
+    io::session_bus()
+        .await?
+        .object_server()
+        .at(handle.as_ref(), request)
+        .await?;
+    Ok(())
+}
+
+/// Takes the Request at `handle` down once it is answered.
+pub(crate) fn unexport(handle: OwnedObjectPath) {
+    io::spawn(async move {
+        if let Ok(bus) = io::session_bus().await {
+            bus.object_server()
+                .remove::<Request, _>(handle.as_ref())
+                .await
+                .ok();
+        }
+    });
 }
 
 struct Chooser;
@@ -600,15 +623,7 @@ impl Chooser {
 
         let (tx, rx) = async_channel::bounded(1);
         let handle = OwnedObjectPath::from(handle);
-        let bus = io::session_bus().await?;
-        bus.object_server()
-            .at(
-                handle.as_ref(),
-                Request {
-                    handle: handle.clone(),
-                },
-            )
-            .await?;
+        export(&handle, gone).await?;
         *pending() = Some(Pending {
             handle,
             mode,
