@@ -52,17 +52,17 @@ Rectangle {
 
     width: Math.round(60 * Constants.scaleFactor)
     height: Math.round(45 * Constants.scaleFactor)
-    // Letters without boxes, function keys on a faint
-    // rounded backdrop, the ambience highlight under a pressed key.
+    // Every key straight on the keyboard's plane, as BB10's; the ambience
+    // highlight under a pressed key. On e-paper function keys keep a grey
+    // the panel has, which sets them apart without a glyph colour.
     color: "transparent"
 
     Rectangle {
         anchors.fill: parent
         anchors.margins: Math.round(Silica.Theme.paddingSmall / 2)
         radius: Silica.Theme.paddingSmall
-        visible: key.pressed || key.isSpecial
-        // On e-paper a grey the panel has, not a dither between two.
-        color: key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : MColors.eink ? MColors.controlFill : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.08)
+        visible: key.pressed || (key.isSpecial && MColors.eink)
+        color: key.pressed ? Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity) : MColors.controlFill
     }
 
     Item {
@@ -114,7 +114,7 @@ Rectangle {
         y: -height - Math.round(10 * Constants.scaleFactor)
         z: 1000
         radius: Silica.Theme.paddingMedium
-        color: Qt.rgba(0, 0, 0, 0.9)
+        color: MColors.keyboardPopup
 
         Text {
             text: key.displayText
@@ -153,7 +153,7 @@ Rectangle {
             width: alternatePopup.popupWidth
             height: key.height + 2 * alternatePopup.padding
             radius: Silica.Theme.paddingMedium
-            color: Qt.rgba(0, 0, 0, 0.9)
+            color: MColors.keyboardPopup
 
             Row {
                 anchors.centerIn: parent

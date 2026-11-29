@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import "../UI"
 import MarathonOS.Shell 1.0
 import QtQuick
+import Sailfish.Silica 1.0 as Silica
 
 Item {
     id: layout
@@ -133,7 +134,7 @@ Item {
                 anchors.centerIn: parent
                 width: parent.width - 24
                 height: parent.height - 16
-                color: "#333333"
+                color: Silica.Theme.rgba(Silica.Theme.primaryColor, 0.08)
                 radius: 8
 
                 GlyphIcon {
@@ -141,7 +142,7 @@ Item {
 
                     name: "search"
                     size: 16
-                    color: "white"
+                    color: Silica.Theme.primaryColor
                     anchors.left: parent.left
                     anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
@@ -156,7 +157,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    color: "white"
+                    color: Silica.Theme.primaryColor
                     font.pixelSize: 16
                     text: layout.searchText
                     onTextChanged: layout.searchText = text
@@ -166,7 +167,7 @@ Item {
 
                     Text {
                         text: qsTr("Search emojis...")
-                        color: "#888888"
+                        color: Silica.Theme.secondaryColor
                         visible: parent.text.length === 0
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
@@ -176,7 +177,7 @@ Item {
                 GlyphIcon {
                     name: "x"
                     size: 16
-                    color: "white"
+                    color: Silica.Theme.primaryColor
                     anchors.right: parent.right
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter

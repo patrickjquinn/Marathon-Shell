@@ -51,7 +51,7 @@ Item {
         Rectangle {
             width: parent.width
             height: Math.round(2 * Constants.scaleFactor)
-            color: "#666666"
+            color: MColors.keyboardFret
         }
 
         Row {
@@ -78,8 +78,7 @@ Item {
         Rectangle {
             width: parent.width
             height: 1
-            color: MColors.border
-            opacity: 0.3
+            color: MColors.keyboardFret
         }
 
         Row {
@@ -124,8 +123,7 @@ Item {
         Rectangle {
             width: parent.width
             height: 1
-            color: MColors.border
-            opacity: 0.3
+            color: MColors.keyboardFret
         }
 
         Row {
