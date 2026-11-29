@@ -1,6 +1,7 @@
-//! `Bluetooth`: the adapter, its devices and the pairing agent. `BlueZ` is
-//! only read and driven from one actor on the I/O thread, its objects cached
-//! from `GetManagedObjects` and kept by their signals.
+//! `Bluetooth`: the adapter, its devices and the pairing agent; files go
+//! through obexd (`crate::obex`). `BlueZ` is only read and driven from one
+//! actor on the I/O thread, its objects cached from `GetManagedObjects` and
+//! kept by their signals.
 
 use crate::i18n::fl;
 use std::collections::HashMap;
@@ -235,6 +236,7 @@ impl cxx_qt::Initialize for Bluetooth {
                 qt: self.qt_thread(),
             },
         );
+        crate::obex::start();
     }
 }
 

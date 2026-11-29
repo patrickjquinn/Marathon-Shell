@@ -19,6 +19,18 @@ battery-critical-body = { $action ->
 ## Bluetooth, location and the modem
 
 bluetooth-unknown-device = Unknown Device
+bluetooth-app = Bluetooth
+bluetooth-open = Open
+bluetooth-cancel = Cancel
+bluetooth-accept = Accept file from { $device }?
+bluetooth-not-paired = Not paired
+bluetooth-accept-action = Accept
+bluetooth-decline = Decline
+bluetooth-receiving = Receiving from { $device }
+bluetooth-received = Received { $name }
+# $folder is where it was saved, as Pictures or Downloads.
+bluetooth-received-body = From { $device } · in { $folder }
+bluetooth-receive-failed = Didn't receive { $name }
 location-client-failed = Failed to create location client
 location-start-failed = Failed to start location updates
 modem-none = No modem available

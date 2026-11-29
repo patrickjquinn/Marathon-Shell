@@ -51,6 +51,7 @@ mod nfc;
 pub mod ngf;
 mod night_light;
 pub mod notifications;
+mod obex;
 mod pam;
 pub mod permissions;
 pub mod pilot;
