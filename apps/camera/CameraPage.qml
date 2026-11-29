@@ -36,7 +36,9 @@ Page {
 
     _opaqueBackground: true
 
-    allowedOrientations: captureView.inButtonLayout ? page.orientation : Orientation.All
+    // The viewfinder keeps upright as the phone turns (its controls' glyphs
+    // turn instead); the gallery turns.
+    allowedOrientations: captureModeActive && !switcherView.moving ? Orientation.Portrait : Orientation.All
     cutoutMode: CutoutMode.FullScreen
 
     Item {
@@ -66,6 +68,18 @@ Page {
 
         function resetZoom() {
             captureView.camera.digitalZoom = 1.0;
+        }
+
+        function openGallery() {
+            if (galleryLoader.source.toString() === "") {
+                galleryLoader.setSource(galleryView, {
+                    page: page
+                });
+            } else if (galleryLoader.item) {
+                galleryLoader.item._positionViewAtBeginning();
+            }
+            returnToCaptureModeTimeout.restart();
+            switcherView.currentIndex = 0;
         }
 
         function returnToCaptureMode() {
@@ -139,6 +153,8 @@ Page {
 
                 visible: switcherView.moving || captureView.active
 
+                onGalleryRequested: switcherView.openGallery()
+
                 onLoaded: {
                     if (galleryLoader.source.toString() === "") {
                         galleryLoader.setSource(galleryView, {
@@ -150,8 +166,11 @@ Page {
                 CameraRollHint {
                     z: 2
                 }
-                CameraModeHint {
-                    z: 2
+
+                Binding {
+                    target: captureView.viewfinder
+                    property: "frameSize"
+                    value: Qt.size(captureView.frameRect.width, captureView.frameRect.height)
                 }
 
                 Binding {

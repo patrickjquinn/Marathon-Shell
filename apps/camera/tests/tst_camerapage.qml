@@ -94,7 +94,7 @@ TestCase {
         const app = makeApp(data);
         const r = rect(app, findChild(app, "shutter"));
         mouseClick(app, r.x + r.width / 2, r.y + r.height / 2);
-        compare(app.camera.controller.photos.length, 1);
+        tryVerify(() => app.camera.controller.photos.length === 1);
     }
 
     function test_videoSwitchRecords_data() {
