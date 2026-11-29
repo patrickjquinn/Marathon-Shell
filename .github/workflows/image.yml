@@ -24,9 +24,6 @@ on:
         description: IMAGE_VERSION to bump from (empty for today's first, YYMMDD01)
         type: string
         default: ""
-  # Until this workflow is on main, which workflow_dispatch needs.
-  push:
-    branches: [ci/jolla-image]
 
 env:
   DEVICE: ${{ inputs.device || 'jolla-jp2601' }}
