@@ -1,0 +1,187 @@
+name: Image
+
+# Builds a device's release image candidate on hosted arm64 runners
+# (reports/CI image builds on GitHub Actions.md). Packages build in
+# parallel, one group per runner (scripts/ci/packages.py), and go to the
+# ci-packages draft release, keyed by their inputs, so a group that did not
+# change is not built again. The image job bakes from them and runs the
+# release gate. The image is a workflow artifact only: promoting it is a
+# human step after a device test.
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: Device to build
+        type: choice
+        options: [jolla-jp2601]
+        default: jolla-jp2601
+      rebuild:
+        description: Rebuild every package, ignoring the store
+        type: boolean
+        default: false
+      after:
+        description: IMAGE_VERSION to bump from (empty for today's first, YYMMDD01)
+        type: string
+        default: ""
+
+env:
+  DEVICE: ${{ inputs.device || 'jolla-jp2601' }}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: image-${{ inputs.device || 'jolla-jp2601' }}-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  store:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      wave1: ${{ steps.matrix.outputs.wave1 }}
+      wave2: ${{ steps.matrix.outputs.wave2 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Package store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ci-packages -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ci-packages -R "$GITHUB_REPOSITORY" --draft --title "CI package store" \
+              --notes "apks built by .github/workflows/image.yml, one tar per package group and input key. Never published."
+      - name: Matrix
+        id: matrix
+        run: |
+          echo "wave1=$(python3 scripts/ci/packages.py matrix 1)" >> "$GITHUB_OUTPUT"
+          echo "wave2=$(python3 scripts/ci/packages.py matrix 2)" >> "$GITHUB_OUTPUT"
+
+  packages-1:
+    needs: store
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.store.outputs.wave1) }}
+    name: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-package
+        with:
+          group: ${{ matrix.group }}
+          labels: ${{ matrix.labels }}
+          deps: ${{ matrix.deps }}
+          heavy: ${{ matrix.heavy }}
+          rebuild: ${{ inputs.rebuild }}
+
+  packages-2:
+    needs: [store, packages-1]
+    if: ${{ !cancelled() && needs.store.result == 'success' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.store.outputs.wave2) }}
+    name: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-package
+        with:
+          group: ${{ matrix.group }}
+          labels: ${{ matrix.labels }}
+          deps: ${{ matrix.deps }}
+          heavy: ${{ matrix.heavy }}
+          rebuild: ${{ inputs.rebuild }}
+
+  image:
+    needs: [packages-1, packages-2]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Fetch the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/dl"
+          for g in $(python3 scripts/ci/packages.py groups); do
+            a="$g-$(python3 scripts/ci/packages.py key "$g").tar"
+            gh release download ci-packages -p "$a" -D "$RUNNER_TEMP/dl" --clobber
+            tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"
+          done
+          rm -rf "$RUNNER_TEMP/dl"
+          ls -la "$RUNNER_TEMP/apks"
+
+      - name: Build the image
+        env:
+          CI_APKS_DIR: ${{ runner.temp }}/apks
+          AFTER: ${{ inputs.after }}
+        run: |
+          start=$(date +%s)
+          case $AFTER in ''|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "after: want YYMMDDNN" >&2; exit 1 ;; esac
+          scripts/ci/in-fedora.sh '
+            set -o pipefail
+            bash packaging/pipeline-patches/bootstrap.sh /mb
+            [ -z "'"$AFTER"'" ] || echo "'"$AFTER"'" > /mb/duranium/mkosi.version
+            mkdir -p /mb/duranium/mkosi.packages
+            cp /apks/*.apk /mb/duranium/mkosi.packages/
+            bash scripts/build-'"$DEVICE"'-image.sh --bump 2>&1 | tee /mb/build.log' ||
+            exit 1
+          if grep -E '^==> .*: (building|cache STALE)' "$RUNNER_TEMP/mb/build.log"; then
+            echo "::warning::the image job built packages the store did not have"
+          fi
+          echo "::notice::image built in $(( $(date +%s) - start ))s"
+
+      - name: Release gate
+        run: |
+          out="$RUNNER_TEMP/mb/jp2601"
+          sums=$(ls "$out"/*.SHA256SUMS)
+          name=$(basename "$sums" .SHA256SUMS)
+          version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          echo "::notice::image $name, IMAGE_VERSION $version"
+          { echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
+          sudo bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
+            linux-mt6858 libcamera marathon-shell pacific shipwright-reef keel-silica \
+            device-jolla-jp2601-marathon device-jolla-jp2601 libfprint jp2601-connsys-firmware \
+            mt6858-platform jp2601-modem marathon-carrier deckard shoal-pilotd wpewebkit \
+            marathon-base-config postmarketos-ui-marathon | tee -a "$RUNNER_TEMP/gate.txt"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}.ext4.zst
+          path: ${{ env.OUT }}/${{ env.NAME }}.ext4.zst
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}.userdata.img.zst
+          path: ${{ env.OUT }}/${{ env.NAME }}.userdata.img.zst
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}.SHA256SUMS
+          path: |
+            ${{ env.OUT }}/${{ env.NAME }}.SHA256SUMS
+            ${{ runner.temp }}/gate.txt

@@ -394,6 +394,8 @@ generated duranium tree under `~/.cache/marathon-build/`.
 
 Apache License 2.0. See [LICENSE](LICENSE). Some apps carry their own: Maps is GPL-3.0-or-later ([apps/maps/LICENSE.GPL-3.0-or-later](apps/maps/LICENSE.GPL-3.0-or-later)), and the Camera's capture, settings and gallery QML is BSD-3-Clause ([apps/camera/LICENSE.BSD-3-Clause](apps/camera/LICENSE.BSD-3-Clause)).
 
+The Jolla Phone's CONNSYS firmware in [packaging/packages/jp2601-connsys-firmware](packaging/packages/jp2601-connsys-firmware) is proprietary MediaTek/Jolla firmware, redistributed unmodified from the phone's stock vendor partition so its own radios work; see [LICENSE.firmware](packaging/packages/jp2601-connsys-firmware/LICENSE.firmware).
+
 ## Acknowledgments
 
 Inspired by BlackBerry 10 and Sailfish OS. Built on Qt 6, Keel and

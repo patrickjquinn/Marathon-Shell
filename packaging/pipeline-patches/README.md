@@ -80,6 +80,15 @@ There are 63 patches. **There is no 0011**: it vendored a loose
 
 `scripts/check-patch-numbers.sh` lists duplicate numbers and gaps.
 
+## mkosi patches
+
+`mkosi/*.patch` are upstream mkosi fixes that `bootstrap.sh` applies on top
+of the pinned mkosi commit (`dc801b00`). Drop one when the pin moves past it.
+
+| # | Subject | What it is for |
+|---|---------|----------------|
+| 0001 | postmarketos: install postmarketos-base-core | Upstream 6b6c198e. mkosi made `/usr/sbin` a directory before installing; `postmarketos-base-core` 80 ships it as a symlink to `bin`, so apk failed with "failed to commit usr/sbin: Is a directory". mkosi now installs base-core first and makes no directories of its own, so 0063's merge no longer has anything to do. |
+
 0052 preserves migrated home configuration and authorized keys. Regression checks
 run the generated seeder and real tmpfiles against existing/fresh homes:
 

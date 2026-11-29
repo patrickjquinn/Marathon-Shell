@@ -37,8 +37,9 @@ echo "+-- building $TARGET from $PACIFIC_SRC --+"
 # The cargo target directory runs to several GB: keep it off a RAM /tmp
 # (PACIFIC_BUILD_DIR moves it).
 mkdir -p "${PACIFIC_BUILD_DIR:-${HOME}/.cache/marathon-build}"
+mkdir -p "${PACIFIC_BUILD_DIR:-${HOME}/.cache/marathon-build}"
 WORK_DIR="$(mktemp -d "${PACIFIC_BUILD_DIR:-${HOME}/.cache/marathon-build}/pacific-build.XXXXXX")"
-trap 'podman unshare rm -rf "$WORK_DIR"' EXIT
+trap 'if [ "$(id -u)" = 0 ]; then rm -rf "$WORK_DIR"; else podman unshare rm -rf "$WORK_DIR"; fi' EXIT
 
 mkdir -p "$WORK_DIR/distfiles"
 tar -C "$PACIFIC_SRC" --exclude=crates/target --exclude=apps/pacific/app/target \

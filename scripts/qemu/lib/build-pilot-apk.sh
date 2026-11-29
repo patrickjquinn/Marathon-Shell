@@ -38,7 +38,7 @@ echo "+-- building $PILOT_PKGS from $PILOT_SRC --+"
 
 mkdir -p "${PILOT_BUILD_DIR:-${HOME}/.cache/marathon-build}"
 WORK_DIR="$(mktemp -d "${PILOT_BUILD_DIR:-${HOME}/.cache/marathon-build}/pilot-build.XXXXXX")"
-trap 'podman unshare rm -rf "$WORK_DIR"' EXIT
+trap 'if [ "$(id -u)" = 0 ]; then rm -rf "$WORK_DIR"; else podman unshare rm -rf "$WORK_DIR"; fi' EXIT
 
 mkdir -p "$WORK_DIR/tmp"
 tar -C "$PILOT_SRC" --exclude=crates/target --exclude=apps/pilot/target \

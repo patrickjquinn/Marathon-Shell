@@ -84,16 +84,22 @@ export MARATHON_TARGET_DEVICE="$DEVICE"
 #                   image. Use for fast iteration after a build.
 #   --bump          give the image a new IMAGE_VERSION (mkosi bump). An
 #                   OTA update has to be newer than what devices run.
+#   --packages-only build the apks (stage 3) and stop before the bake.
+#                   MARATHON_ONLY_PACKAGES="<label>..." builds only those
+#                   (the labels stage 3 prints), so CI can build packages
+#                   on separate runners.
 BOOT=0
 BOOT_ONLY=0
 VERIFY=0
 BUMP=0
+PACKAGES_ONLY=0
 for a in "$@"; do
     case "$a" in
         --boot)       BOOT=1 ;;
         --verify)     BOOT=1; VERIFY=1 ;;
         --boot-only)  BOOT_ONLY=1; BOOT=1 ;;
         --bump)       BUMP=1 ;;
+        --packages-only) PACKAGES_ONLY=1 ;;
         -h|--help)
             sed -n '2,/^set -euo pipefail/p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -132,6 +138,9 @@ fi
 # row).
 build_if_missing() {
     local label="$1" glob="$2" script="$3" aport_apkbuild="${4:-}"
+    if [ -n "${MARATHON_ONLY_PACKAGES:-}" ]; then
+        case " $MARATHON_ONLY_PACKAGES " in *" $label "*) ;; *) return 0 ;; esac
+    fi
     if [ "${FORCE_REBUILD:-0}" = "1" ]; then
         rm -f "$MKOSI_PKG_DIR"/$glob 2>/dev/null || true
     fi
@@ -259,8 +268,7 @@ if [ "$DEVICE" = minimal-mp01 ]; then
 fi
 # Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, the
 # carrier runtime its overlay depends on, and the radios: CONNSYS services
-# and firmware (jp2601-connsys-firmware's files come from
-# build-jolla-jp2601-image.sh), the modem stack and its ModemManager.
+# and firmware, the modem stack and its ModemManager.
 if [ "$DEVICE" = jolla-jp2601 ]; then
     # shellcheck source=/dev/null disable=SC2154 # _kernel comes from the APKBUILD
     kernel=$(set +u; . "$APORTS_DIR/device-jolla-jp2601/APKBUILD"; echo "$_kernel")
@@ -276,6 +284,9 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     # Satellite positioning (mt6858-platform depends on it), from this tree.
     PILOT_PKGS=marathon-gnssd build_if_missing "marathon-gnssd" 'marathon-gnssd-[0-9]*.apk' \
         "$LIB/build-pilot-apk.sh" "$APORTS_DIR/marathon-gnssd/APKBUILD"
+    # fprintd's, with the fingerprint sensor's goodixmilan driver.
+    APORT=libfprint build_if_missing "libfprint" 'libfprint-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/libfprint/APKBUILD"
 fi
 # marathon-shell's camera app builds against it (build-marathon-shell-apk.sh
 # installs it from mkosi.packages), on every device; the Q25's cameras also
@@ -308,6 +319,11 @@ if [ -d "$DEVICE_OVERLAY_APORT" ]; then
         "device-$MARATHON_TARGET_DEVICE-marathon-*.apk" \
         "$LIB/build-device-marathon-apk.sh" \
         "$DEVICE_OVERLAY_APORT/APKBUILD"
+fi
+
+if [ "$PACKAGES_ONLY" -eq 1 ]; then
+    echo "==> --packages-only: apks built, skipping the bake"
+    exit 0
 fi
 
 # A/B images update over the air (docs/OTA.md): sysupdate transfers for the

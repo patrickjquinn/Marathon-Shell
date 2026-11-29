@@ -1,0 +1,43 @@
+From 5dbb92eb2e06dbf66a977c1baac2e40fe756d1ba Mon Sep 17 00:00:00 2001
+From: Yu Watanabe <watanabe.yu+github@gmail.com>
+Date: Wed, 14 Oct 2026 13:44:03 +0000
+Subject: [PATCH] postmarketos: install postmarketos-base-core
+
+Then, drop unnecessary workaround for usr-merge.
+
+(cherry picked from commit 6b6c198e81858c87400b32024afc50586975c184,
+adapted to the file's name before the rename to nura.py)
+---
+ mkosi/distribution/postmarketos.py | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/mkosi/distribution/postmarketos.py b/mkosi/distribution/postmarketos.py
+index 985cbcc7..0a486d53 100644
+--- a/mkosi/distribution/postmarketos.py
++++ b/mkosi/distribution/postmarketos.py
+@@ -65,13 +65,15 @@ class Installer(DistributionInstaller, distribution=Distribution.postmarketos):
+ 
+     @classmethod
+     def install(cls, context: Context) -> None:
+-        # TODO: Create merged /usr manually for now until our upstream (Alpine Linux) supports it:
+-        # https://gitlab.alpinelinux.org/alpine/aports/-/merge_requests/85504
+-        for dir in ["lib", "bin", "sbin"]:
+-            (context.root / "usr" / dir).mkdir(parents=True, exist_ok=True)
+-            (context.root / dir).symlink_to(f"usr/{dir}")
+-
+-        cls.install_packages(context, ["postmarketos-baselayout", "postmarketos-release"], apivfs=False)
++        cls.install_packages(
++            context,
++            [
++                "postmarketos-base-core",
++                "postmarketos-baselayout",
++                "postmarketos-release",
++            ],
++            apivfs=False,
++        )
+ 
+     @classmethod
+     def repositories(cls, context: Context) -> Iterable[ApkRepository]:
+-- 
+2.55.0
+
