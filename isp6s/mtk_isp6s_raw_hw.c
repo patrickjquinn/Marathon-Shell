@@ -9,6 +9,7 @@
 #include <linux/media-bus-format.h>
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
+#include <media/v4l2-event.h>
 
 #include "mtk_isp6s_params.h"
 #include "mtk_isp6s_raw.h"
@@ -743,6 +744,12 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 	}
 
 	if (status & INT_SOF) {
+		struct v4l2_event ev = {
+			.type = V4L2_EVENT_FRAME_SYNC,
+			.u.frame_sync.frame_sequence = raw->sequence,
+		};
+
+		v4l2_event_queue(raw->sd.devnode, &ev);
 		mtk_raw_params_next(raw);
 		for (i = 0; i <= MTK_RAW_NODE_STATS; i++) {
 			struct mtk_raw_video *node = &raw->nodes[i];

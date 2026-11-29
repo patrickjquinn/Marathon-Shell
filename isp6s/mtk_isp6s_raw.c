@@ -15,6 +15,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <media/v4l2-async.h>
+#include <media/v4l2-event.h>
 #include <media/v4l2-mc.h>
 
 #include "mtk_isp6s_raw.h"
@@ -153,7 +154,22 @@ static const struct v4l2_subdev_pad_ops mtk_raw_pad_ops = {
 	.disable_streams = mtk_raw_disable_streams,
 };
 
+static int mtk_raw_subscribe_event(struct v4l2_subdev *sd, struct v4l2_fh *fh,
+				   struct v4l2_event_subscription *sub)
+{
+	if (sub->type != V4L2_EVENT_FRAME_SYNC)
+		return -EINVAL;
+
+	return v4l2_event_subscribe(fh, sub, 0, NULL);
+}
+
+static const struct v4l2_subdev_core_ops mtk_raw_core_ops = {
+	.subscribe_event = mtk_raw_subscribe_event,
+	.unsubscribe_event = v4l2_event_subdev_unsubscribe,
+};
+
 static const struct v4l2_subdev_ops mtk_raw_subdev_ops = {
+	.core = &mtk_raw_core_ops,
 	.pad = &mtk_raw_pad_ops,
 };
 
@@ -316,7 +332,7 @@ static int mtk_raw_v4l2_init(struct mtk_raw *raw)
 	sd->internal_ops = &mtk_raw_internal_ops;
 	sd->dev = raw->dev;
 	sd->owner = THIS_MODULE;
-	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
+	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
 	sd->entity.function = MEDIA_ENT_F_PROC_VIDEO_ISP;
 	sd->entity.ops = &mtk_raw_entity_ops;
 	/* SENINF picks its cam-mux by the engine's name: "cam1" is CAM_A. */
