@@ -108,6 +108,45 @@ struct Neard {
     tags: HashSet<OwnedObjectPath>,
 }
 
+impl Neard {
+    /// Follows what neard reports in `event`.
+    async fn take(&mut self, event: Event, manager: &ObjectManagerProxy<'_>) {
+        match event {
+            Event::Wake | Event::Retry => {}
+            Event::Rescan => *self = scan(manager).await,
+            Event::Added(path, ifaces) => {
+                if let Some(props) = ifaces.get(ADAPTER) {
+                    self.powered = flag(props, "Powered");
+                    self.polling = flag(props, "Polling");
+                    self.adapter = Some(path.clone());
+                }
+                if ifaces.contains_key(TAG) {
+                    self.tags.insert(path.clone());
+                }
+                if let Some(record) = ifaces.get(RECORD) {
+                    show(record).await;
+                }
+            }
+            Event::Removed(path, ifaces) => {
+                if ifaces.iter().any(|i| i == ADAPTER) {
+                    *self = Self::default();
+                }
+                if ifaces.iter().any(|i| i == TAG) {
+                    self.tags.remove(&path);
+                }
+            }
+            Event::Changed(changed) => {
+                if changed.contains_key("Powered") {
+                    self.powered = flag(&changed, "Powered");
+                }
+                if changed.contains_key("Polling") {
+                    self.polling = flag(&changed, "Polling");
+                }
+            }
+        }
+    }
+}
+
 async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
     let manager = async {
         ObjectManagerProxy::builder(&bus)
@@ -168,41 +207,11 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
     let mut neard = Neard::default();
     let mut retry = Retry::default();
     while let Some(event) = events.next().await {
-        match event {
-            // The setting or the screen changed: try at once.
-            Event::Wake => retry = Retry::default(),
-            Event::Retry => {}
-            Event::Rescan => neard = scan(&manager).await,
-            Event::Added(path, ifaces) => {
-                if let Some(props) = ifaces.get(ADAPTER) {
-                    neard.powered = flag(props, "Powered");
-                    neard.polling = flag(props, "Polling");
-                    neard.adapter = Some(path.clone());
-                }
-                if ifaces.contains_key(TAG) {
-                    neard.tags.insert(path.clone());
-                }
-                if let Some(record) = ifaces.get(RECORD) {
-                    show(record).await;
-                }
-            }
-            Event::Removed(path, ifaces) => {
-                if ifaces.iter().any(|i| i == ADAPTER) {
-                    neard = Neard::default();
-                }
-                if ifaces.iter().any(|i| i == TAG) {
-                    neard.tags.remove(&path);
-                }
-            }
-            Event::Changed(changed) => {
-                if changed.contains_key("Powered") {
-                    neard.powered = flag(&changed, "Powered");
-                }
-                if changed.contains_key("Polling") {
-                    neard.polling = flag(&changed, "Polling");
-                }
-            }
+        // The setting or the screen changed: try at once.
+        if matches!(event, Event::Wake) {
+            retry = Retry::default();
         }
+        neard.take(event, &manager).await;
         let present = neard.adapter.is_some();
         if ADAPTER_PRESENT.swap(present, Ordering::Relaxed) != present {
             crate::power::state_changed();
