@@ -675,6 +675,12 @@ impl Cache {
         {
             privacy::recording(&recording);
         }
+        if let Some(filming) = props
+            .get("Filming")
+            .and_then(|v| Vec::<(u32, String)>::try_from(v.try_clone().ok()?).ok())
+        {
+            privacy::filming(&filming);
+        }
         Report {
             available: true,
             default,
@@ -947,6 +953,7 @@ pub async fn call<B: serde::Serialize + DynamicType>(
 /// The service is gone: no sink, no streams.
 fn gone(cache: &mut Cache) -> Report {
     privacy::recording(&[]);
+    privacy::filming(&[]);
     *cache = Cache::default();
     Report {
         available: false,
