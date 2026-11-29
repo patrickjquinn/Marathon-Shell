@@ -5,6 +5,7 @@ fn main() {
         .file("src/access.rs")
         .file("src/alarms.rs")
         .file("src/ambience.rs")
+        .file("src/app_chooser.rs")
         .file("src/app_ids.rs")
         .file("src/apps.rs")
         .file("src/audio.rs")

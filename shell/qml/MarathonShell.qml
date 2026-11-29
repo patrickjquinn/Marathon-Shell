@@ -62,6 +62,9 @@ Item {
         } else if (shareSheet.shown) {
             shareSheet.close(true);
             overlayClosed = true;
+        } else if (appChooser.shown) {
+            appChooser.close(true);
+            overlayClosed = true;
         } else if (filePicker.shown) {
             filePicker.cancel();
             overlayClosed = true;
@@ -2790,6 +2793,47 @@ Item {
 
         onChosen: id => ShareService.choose(id)
         onDismissed: ShareService.cancel()
+    }
+
+    // "Open with" (AppChooserPortal), in the share sheet; held while locked.
+    ShareSheet {
+        id: appChooser
+
+        property var waiting: null
+
+        objectName: "appChooserSheet"
+        onChosen: id => AppChooserPortal.choose(id)
+        onDismissed: AppChooserPortal.cancel()
+
+        Connections {
+            function onRequested(request) {
+                const shown = Object.assign({
+                    "title": qsTr("Open with")
+                }, request);
+                if (SessionStore.isLocked)
+                    appChooser.waiting = shown;
+                else
+                    appChooser.open(shown);
+            }
+
+            function onClosed() {
+                appChooser.waiting = null;
+                appChooser.close(false);
+            }
+
+            target: typeof AppChooserPortal !== "undefined" ? AppChooserPortal : null
+        }
+
+        Connections {
+            function onIsLockedChanged() {
+                if (!SessionStore.isLocked && appChooser.waiting) {
+                    appChooser.open(appChooser.waiting);
+                    appChooser.waiting = null;
+                }
+            }
+
+            target: SessionStore
+        }
     }
 
     FilePickerSheet {

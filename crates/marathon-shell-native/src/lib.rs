@@ -15,6 +15,7 @@ pub mod access;
 pub mod alarms;
 pub mod ambience;
 mod apn;
+pub mod app_chooser;
 pub mod app_ids;
 pub mod apps;
 pub mod audio;
