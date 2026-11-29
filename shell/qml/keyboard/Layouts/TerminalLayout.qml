@@ -166,7 +166,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
@@ -199,7 +199,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
@@ -257,7 +257,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
@@ -356,7 +356,7 @@ Item {
 
         Rectangle {
             width: parent.width
-            height: Math.round(2 * Constants.scaleFactor)
+            height: Math.round(Constants.scaleFactor)
             color: MColors.keyboardFret
         }
 
