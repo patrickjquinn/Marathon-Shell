@@ -273,3 +273,28 @@ IMX766 near black even at "16x": r26's imx766 driver uses 1024/(1024-code) cappe
 AAO record check on IMX766 4096x3072 (windows 32x34): +2 count 17408 = 272<<6 matches q = 32*34/4. +28/+30 read 16656/4356
  here (192 / 0x0c03 on IMX214 4096x2304): their meaning differs per window size; the IPA doesn't use them.
 Kernel: ISP series 0300-0303 rebased onto r27 (feat/jolla-camera-binned) in wt-ispk; boot entry to be r27isp.
+CRZO (viewfinder-size YUV, <=640 wide) from the emulator: OUTS=imgo,yuvo,crzo:640x360 vs imgo,yuvo, configPipe only adds
+ FMT_SEL b27 (0x08041090), DMA_EN b19|b20 (CRZO, CRZBO: 0x00180031), FBC_GROUP 0x60 0x00180033, FBC CRZO 0xe80 / CRZBO 0xe88
+ = 0x8800, FH_EN1 0x40bc and 0x4014 |= 0x02000000, INT2 0x110 b19|b20, CRZO 0x4b3c xsize 0x27f / ysize 0x167 / stride 0x280,
+ CRZBO 0x4bac same, 0x4b80 = 3 (CRZO CON?). No CRZ module (0x28c0) or EN bit at configPipe: the CRZ ratio/enable come
+ per frame at enque (CamIOPipe::enque crop/scale info -> CAM_CRZ_CTRL); emulate the enque path next.
+ Images: scratchpad emu-yuvo.txt / emu-crzo.txt (regenerate: OUTS=... ispemu-venv/bin/python scenario.py vendor/mt6858 out).
+App integration (feat/camera-hw-isp-switch): main's CameraSession takes NV12 from the handler and converts every other
+ pixel for the viewfinder (4096x2304 -> 2048x1152 RGBX on the CPU); a CRZO viewfinder stream would remove that cost.
+--- 11-29 boot #20 (r27isp = r27 + ISP series 0300-0303; kernel branch feat/mt6858-isp-kernel-r27, staged ~/q25-build/kt-r27isp)
+Install: kt-install.sh r27isp DIR "title" "modprobe.blacklist=jp2601_cam_dt" (entry marathon-r27isp.conf), then isp27.sh LABEL
+ (stops deckard-camera, insmods mtk-isp6s-p1-join.ko + isp_dt overlay, runs lcisp.sh on cams 1-3). The r24-built out-of-tree
+ module loads on the r27 kernel.
+IMX214 (back, daylight): AGC converges to again 3.74 at 66 ms (Y mean 173); AWB settles R 1.94 / B 1.26 within ~20 frames
+ (isp-scratch/lc-r7/c1-f44.png). COLOURS WRONG: strong yellow/orange cast (mean U 51, V 216) and highlights wrap through
+ green/pink. Suspects: (1) nothing clips after the WB gains (values > 1023 wrap downstream; stock pairs WB with OBC
+ WBG/WBIG/clip, check the HLR/clip registers), (2) R/B mapping mismatch between AAO records and the WB registers for the
+ IMX214's Bayer order. Test next: params wb=512 (unity) on the same scene, and wb gains with the colour bars.
+IMX616 (front, indoors): pins at 16x/66 ms. IMX766: IPA aborts (std::clamp hi<lo) with the 1024 helper against r27's
+ 16128 max; lc-jolla mtk-isp6s-test = series + package 0039 (16384 helper) for the next bring-up apk build.
+Camera app switch (feat/camera-hw-isp-switch) + libcamera package (feat/libcamera-mtk-isp6s, 0040-0049 on #113) not yet
+ tested on the phone; app build dirs in mshell-dev: /src-ispcam, /build-ispcam (configured; build was stopped for memory).
+ Deploy route: replace /usr/share/marathon-apps/camera/MarathonApp/Camera/{libcamera.so,libcameraplugin.so} (back them up),
+ run the runner with LD_LIBRARY_PATH=/usr/lib/lc-isp/lib, dconf /apps/camera/hardwareIsp true.
+Next agent TODO: colour fix above; IMX766 run; app test; CRZO viewfinder via enque emulation; AWB thresholds; IMX766 twin
+ (emulate configPipe at 8192 wide with twin on); DIP stills and MFB via ispemu.
