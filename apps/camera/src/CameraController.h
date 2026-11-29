@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QPointer>
 #include <QSize>
+#include <QMap>
+#include <QPointF>
 #include <QThread>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -33,10 +35,27 @@ class CameraController : public QObject {
     Q_PROPERTY(QSize viewfinderResolution READ viewfinderResolution WRITE setViewfinderResolution
                    NOTIFY viewfinderResolutionChanged)
 
+    // The viewfinder and photos keep the middle 1/zoomLevel of the frame.
     Q_PROPERTY(qreal zoomLevel READ zoomLevel WRITE setZoomLevel NOTIFY zoomLevelChanged)
     Q_PROPERTY(qreal maxZoom READ maxZoom NOTIFY zoomRangeChanged)
 
-    Q_PROPERTY(bool flashEnabled READ flashEnabled WRITE setFlashEnabled NOTIFY flashEnabledChanged)
+    // The camera whose frames the viewfinder shows now, and the clockwise
+    // degrees that stand them upright; both change with the first frame of
+    // another camera, not when one is asked for.
+    Q_PROPERTY(QString viewfinderCameraId READ viewfinderCameraId NOTIFY viewfinderChanged)
+    Q_PROPERTY(int viewfinderRotation READ viewfinderRotation NOTIFY viewfinderChanged)
+    // Exposure compensation in stops, while the camera takes it.
+    Q_PROPERTY(bool exposureSupported READ exposureSupported NOTIFY viewfinderChanged)
+    Q_PROPERTY(qreal exposureCompensation READ exposureCompensation WRITE setExposureCompensation
+                   NOTIFY exposureCompensationChanged)
+    // The exposure stays where it is (AE lock).
+    Q_PROPERTY(bool exposureLockSupported READ exposureLockSupported NOTIFY viewfinderChanged)
+    Q_PROPERTY(bool exposureLocked READ exposureLocked WRITE setExposureLocked NOTIFY
+                   exposureLockedChanged)
+
+    // Qt 5 Camera's FlashMode: auto, off, on and torch light the shell's torch
+    // (Flashlight1): for a moment before a photo, or while the camera runs.
+    Q_PROPERTY(int flashMode READ flashMode WRITE setFlashMode NOTIFY flashModeChanged)
     Q_PROPERTY(bool flashAvailable READ flashAvailable NOTIFY flashAvailableChanged)
 
     Q_PROPERTY(QVariantList photoResolutions READ photoResolutions NOTIFY photoResolutionsChanged)
@@ -50,8 +69,8 @@ class CameraController : public QObject {
     Q_PROPERTY(bool squarePhotos MEMBER m_squarePhotos NOTIFY squarePhotosChanged)
     // The SoC's ISP instead of the software one; read once, at the first discover().
     Q_PROPERTY(bool hardwareIsp MEMBER m_hardwareIsp NOTIFY hardwareIspChanged)
-    // The camera has a focus motor (a lens-focus link in the device tree).
-    Q_PROPERTY(bool focusSupported READ focusSupported NOTIFY currentCameraIndexChanged)
+    // The camera focuses on request (libcamera's autofocus controls).
+    Q_PROPERTY(bool focusSupported READ focusSupported NOTIFY viewfinderChanged)
     Q_PROPERTY(FocusState focusState READ focusState NOTIFY focusStateChanged)
 
   public:
@@ -76,8 +95,8 @@ class CameraController : public QObject {
     void         setZoomLevel(qreal level);
     qreal        maxZoom() const;
 
-    bool         flashEnabled() const;
-    void         setFlashEnabled(bool enabled);
+    int          flashMode() const;
+    void         setFlashMode(int mode);
     bool         flashAvailable() const;
 
     QVariantList photoResolutions() const;
@@ -102,6 +121,10 @@ class CameraController : public QObject {
     Q_INVOKABLE void stopRecording();
     // A point of the frame, 0..1 each way: focus there and hold.
     Q_INVOKABLE void focusOnPoint(qreal x, qreal y);
+    // A point of the frame, 0..1 each way, that the exposure brings to a mid
+    // tone; or the whole frame again.
+    Q_INVOKABLE void meterAt(qreal x, qreal y);
+    Q_INVOKABLE void meterWholeFrame();
     // Back to continuous focus over the whole frame.
     Q_INVOKABLE void unlockFocus();
 
@@ -116,8 +139,22 @@ class CameraController : public QObject {
     bool       focusSupported() const;
     FocusState focusState() const;
 
+    QString    viewfinderCameraId() const;
+    int        viewfinderRotation() const;
+    bool       exposureSupported() const;
+    qreal      exposureCompensation() const;
+    void       setExposureCompensation(qreal stops);
+    bool       exposureLockSupported() const;
+    bool       exposureLocked() const;
+    void       setExposureLocked(bool locked);
+
   signals:
     void focusStateChanged();
+    void viewfinderChanged();
+    // The first frame of a new viewfinder start is up.
+    void viewfinderRestarted();
+    void exposureCompensationChanged();
+    void exposureLockedChanged();
     void videoSinkChanged();
     void readyChanged();
     void activeChanged();
@@ -126,7 +163,7 @@ class CameraController : public QObject {
     void viewfinderResolutionChanged();
     void zoomLevelChanged();
     void zoomRangeChanged();
-    void flashEnabledChanged();
+    void flashModeChanged();
     void flashAvailableChanged();
     void photoResolutionsChanged();
     void photoResolutionChanged();
@@ -145,6 +182,10 @@ class CameraController : public QObject {
     void    onDiscovered(const QList<CameraInfo> &cameras);
     void    onStreamingChanged(bool streaming);
     void    onFrameReady();
+    void    meter(const QImage &frame);
+    void    sendExposure();
+    void    setTorch(bool on);
+    void    followTorch();
     void    onStillCaptured(const QImage &image);
     void    onStillFinished();
     void    onRecordingFinished(const QString &path, bool saved);
@@ -165,15 +206,31 @@ class CameraController : public QObject {
     bool                          m_wantStreaming = false;
     bool                          m_active        = false;
 
-    qreal                         m_zoomLevel    = 1.0;
-    bool                          m_flashEnabled = false;
+    qreal                         m_zoomLevel = 1.0;
 
-    QSize                         m_photoResolution;
-    QSize                         m_viewfinderResolution;
+    // Each viewfinder start, by its number, until its frames show.
+    QMap<int, StreamInfo> m_streams;
+    int                   m_shownStream = 0;
+    StreamInfo            m_shown;
+    QString               m_startedCameraId;
+    qreal                 m_exposureCompensation = 0;
+    bool                  m_exposureLocked       = false;
+    // Metering a point: where, the stops it has asked for so far, and the
+    // frames it has looked at.
+    QPointF m_meterPoint;
+    float   m_meterEv        = 0;
+    int     m_meterFrames    = -1;
+    int     m_flashMode      = 1;
+    bool    m_flashAvailable = false;
+    bool    m_torchOn        = false;
+
+    QSize   m_photoResolution;
+    QSize   m_viewfinderResolution;
 
     // A photo being taken: its path and rotation.
     std::pair<QString, int> m_still;
     bool                    m_squarePhotos = false;
+    qreal                   m_stillZoom    = 1.0;
     bool                    m_hardwareIsp  = false;
     // From the shutter to the photo's frame.
     QElapsedTimer m_photoClock;

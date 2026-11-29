@@ -29,9 +29,10 @@ QtObject {
     readonly property var supportedHighresImageResolutions: []
     readonly property var supportedVideoResolutions: supportedViewfinderResolutions
     readonly property var supportedFlashModes: {
-        if (!ready || !_controller.flashAvailable)
+        // The torch LED is on the back.
+        if (!ready || !_controller.flashAvailable || camera.position === Camera.FrontFace)
             return [];
-        return camera.captureMode === Camera.CaptureVideo ? [Camera.FlashOff, Camera.FlashTorch] : [Camera.FlashOff, Camera.FlashOn];
+        return camera.captureMode === Camera.CaptureVideo ? [Camera.FlashOff, Camera.FlashTorch] : [Camera.FlashOff, Camera.FlashAuto, Camera.FlashOn];
     }
     // No focus control reaches libcamera's cameras through Qt Multimedia.
     // A camera with a focus motor focuses continuously, and on a tap.

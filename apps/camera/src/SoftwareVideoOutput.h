@@ -30,6 +30,9 @@ class SoftwareVideoOutput : public QQuickItem {
     bool frozen() const;
     void setFrozen(bool frozen);
 
+    // Shows the middle 1/zoom of the frame.
+    void setZoom(qreal zoom);
+
     // Shows an RGB frame; a null image clears the item.
     void   present(const QImage &frame);
     QImage frame() const;
@@ -46,5 +49,6 @@ class SoftwareVideoOutput : public QQuickItem {
     mutable QMutex    m_frameMutex;
     FillMode          m_fillMode     = PreserveAspectFit;
     bool              m_frameUpdated = false;
+    qreal             m_zoom         = 1.0;
     std::atomic<bool> m_frozen{false};
 };

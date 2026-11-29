@@ -10,6 +10,7 @@
 #include <QPointF>
 #include <QSize>
 #include <QString>
+#include <array>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -47,6 +48,17 @@ struct CameraInfo {
     qint64 pixels = 0;
 };
 
+// What a viewfinder stream shows, from its start on.
+struct StreamInfo {
+    QString cameraId;
+    // Clockwise degrees that stand its frames upright, as configured.
+    int  rotation  = 0;
+    bool autofocus = false;
+    // ExposureValue, and holding the exposure.
+    bool exposureValue = false;
+    bool exposureLock  = false;
+};
+
 // libcamera, driven from the thread this object lives on: everything that
 // waits for the camera (start, stop, configure) runs there. Frames arrive on
 // libcamera's own thread.
@@ -64,13 +76,20 @@ class CameraSession : public QObject {
     CameraSession();
     ~CameraSession() override;
 
-    // These four from any thread.
+    // These from any thread.
     void want(const Wanted &wanted);
     // A point of the frame, 0..1 each way: focus there once and hold.
     bool focusOn(const QPointF &point);
     void focusContinuously();
-    // The newest viewfinder frame, once; null if it was taken already.
-    QImage takeFrame();
+    // Exposure compensation in stops, on top of the automatic exposure.
+    void setExposureValue(float ev);
+    // Holds the exposure and gain where they are, or lets them follow the scene.
+    void holdExposure(bool hold);
+    // The viewfinder's last exposure time times its analogue gain, in µs.
+    double exposure() const;
+    // The newest viewfinder frame, once; null if it was taken already. stream:
+    // the viewfinderStarted() it belongs to.
+    QImage takeFrame(int *stream);
 
     // On the session's thread.
     void discover();
@@ -83,6 +102,8 @@ class CameraSession : public QObject {
 
   signals:
     void discovered(const QList<CameraInfo> &cameras);
+    // Before the stream's first frame.
+    void viewfinderStarted(int stream, const StreamInfo &info);
     void streamingChanged(bool streaming);
     void frameReady();
     // The photo's frame, mapped; the image holds its buffer.
@@ -113,6 +134,7 @@ class CameraSession : public QObject {
     void                                            finishRecording();
     void                                            requestCompleted(libcamera::Request *request);
     QImage                                          copyFrame(const libcamera::FrameBuffer *buffer);
+    bool                                            settled(const libcamera::ControlList &metadata);
     void                                            addControls(libcamera::Request *request);
 
     std::unique_ptr<libcamera::CameraManager>       m_manager;
@@ -126,16 +148,26 @@ class CameraSession : public QObject {
     std::vector<std::unique_ptr<libcamera::Request>>  m_requests;
     std::map<const libcamera::FrameBuffer *, Mapping> m_mappings;
     QSize                                             m_frameSize;
-    unsigned int                                      m_stride = 0;
-    bool                                              m_nv12   = false;
+    unsigned int                                      m_stride   = 0;
+    int                                               m_rotation = 0;
+    bool                                              m_nv12     = false;
     std::atomic<bool>                                 m_streaming{false};
-    QElapsedTimer                                     m_startClock;
-    bool                                              m_firstFrame = false;
+    // Counts viewfinder starts; frames carry the one they came from.
+    std::atomic<int> m_stream{0};
+    QElapsedTimer    m_startClock;
+    // A camera just opened: its frames until its exposure settles (-1: settled),
+    // and the last frame's exposure and red and blue gains.
+    int                   m_settleFrames = -1;
+    std::atomic<double>   m_exposure{0};
+    double                m_settleExposure = 0;
+    std::array<double, 2> m_settleGains{};
+    bool                  m_firstFrame = false;
 
     // Frames handed out are only reused once nobody holds them.
     std::vector<QImage> m_pool;
     QMutex              m_frameLock;
     QImage              m_frame;
+    int                 m_frameStream = 0;
     std::atomic<bool>   m_framePosted{false};
 
     QMutex              m_wantLock;
@@ -155,6 +187,8 @@ class CameraSession : public QObject {
     libcamera::Rectangle   m_scalerCrop;
     float                  m_lensPosition = -1;
     std::atomic<bool>      m_hasAutofocus{false};
+    std::atomic<bool>      m_hasExposureValue{false};
+    std::atomic<bool>      m_hasExposureModes{false};
     // The request carrying a focus trigger, until it completes; then the scan's end is awaited.
     libcamera::Request       *m_triggerRequest = nullptr;
     bool                      m_scanning       = false;

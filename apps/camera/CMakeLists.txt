@@ -28,12 +28,13 @@ add_marathon_app(${APP_NAME}
 )
 
 
+find_package(Qt6 REQUIRED COMPONENTS DBus)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TURBOJPEG REQUIRED IMPORTED_TARGET libturbojpeg)
 pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-1.0 gstreamer-app-1.0)
 pkg_check_modules(LIBCAMERA REQUIRED IMPORTED_TARGET libcamera)
 target_link_libraries(${APP_NAME} PRIVATE PkgConfig::TURBOJPEG PkgConfig::GSTREAMER
-    PkgConfig::LIBCAMERA)
+    PkgConfig::LIBCAMERA Qt6::DBus)
 # libcamera's headers take std::span.
 set_target_properties(${APP_NAME} PROPERTIES CXX_STANDARD 20)
 

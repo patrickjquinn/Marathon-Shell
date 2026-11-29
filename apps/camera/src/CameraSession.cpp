@@ -23,6 +23,10 @@ namespace {
     // frame after a restart can be torn.
     constexpr int    kStillFrames = 2;
     constexpr size_t kPoolSize    = 6;
+    // A new camera's frames show once the exposure and colour gains change
+    // less than this from one frame to the next, or after this many frames.
+    constexpr double kSettleChange = 0.04;
+    constexpr int    kSettleFrames = 12;
     // 30 fps: the exposure stays under a frame, and dim scenes take gain.
     constexpr int64_t kFrameDuration = 33333;
 
@@ -57,6 +61,20 @@ namespace {
     size_t mappedLength(const FrameBuffer *buffer) {
         const FrameBuffer::Plane &last = buffer->planes().back();
         return last.offset + last.length;
+    }
+
+    // Clockwise degrees that stand frames of this orientation upright; a
+    // mirrored one (which the sensor flips cannot give) as its rotation.
+    int degreesOf(Orientation orientation) {
+        switch (orientation) {
+            case Orientation::Rotate90:
+            case Orientation::Rotate90Mirror: return 90;
+            case Orientation::Rotate180:
+            case Orientation::Rotate180Mirror: return 180;
+            case Orientation::Rotate270:
+            case Orientation::Rotate270Mirror: return 270;
+            default: return 0;
+        }
     }
 
     void limitFrameDuration(const Camera &camera, ControlList &list) {
@@ -180,6 +198,12 @@ void CameraSession::reconcile() {
         return;
     if (!startManager() || (!m_camera && !open(wanted.cameraId)))
         return;
+    // In place of another camera: the viewfinder holds that one's last frame
+    // until this one's exposure settles.
+    if (other) {
+        m_settleFrames   = 0;
+        m_settleExposure = 0;
+    }
     if (reconfigure && !configureViewfinder(wanted.size))
         return;
     if (!m_configured) {
@@ -291,6 +315,7 @@ bool CameraSession::configureViewfinder(const QSize &size) {
     }
     m_nv12       = stream.pixelFormat == formats::NV12;
     m_frameSize  = QSize(int(stream.size.width), int(stream.size.height)) / (m_nv12 ? 2 : 1);
+    m_rotation   = degreesOf(config->orientation);
     m_stride     = stream.stride;
     m_allocator  = std::move(allocator);
     m_config     = std::move(config);
@@ -308,6 +333,14 @@ bool CameraSession::startViewfinder() {
         emit error(QStringLiteral("Could not start the camera: %1").arg(strerror(-ret)));
         return false;
     }
+    // The pipeline's controls as configured: the IPA adds the exposure ones then.
+    const ControlInfoMap &available = m_camera->controls();
+    m_hasExposureValue              = available.count(&controls::ExposureValue) > 0;
+    m_hasExposureModes              = available.count(&controls::ExposureTimeMode) > 0 &&
+        available.count(&controls::AnalogueGainMode) > 0;
+    emit viewfinderStarted(++m_stream,
+                           {QString::fromStdString(m_camera->id()), m_rotation, m_hasAutofocus,
+                            m_hasExposureValue, m_hasExposureModes});
     m_streaming = true;
     {
         QMutexLocker locked(&m_controlLock);
@@ -364,11 +397,38 @@ bool CameraSession::focusOn(const QPointF &point) {
     return true;
 }
 
+void CameraSession::setExposureValue(float ev) {
+    if (!m_hasExposureValue)
+        return;
+    QMutexLocker locked(&m_controlLock);
+    m_sticky.set(controls::ExposureValue, ev);
+    m_controls.set(controls::ExposureValue, ev);
+}
+
+void CameraSession::holdExposure(bool hold) {
+    if (!m_hasExposureModes)
+        return;
+    QMutexLocker  locked(&m_controlLock);
+    const int32_t time = hold ? controls::ExposureTimeModeManual : controls::ExposureTimeModeAuto;
+    const int32_t gain = hold ? controls::AnalogueGainModeManual : controls::AnalogueGainModeAuto;
+    m_sticky.set(controls::ExposureTimeMode, time);
+    m_sticky.set(controls::AnalogueGainMode, gain);
+    m_controls.set(controls::ExposureTimeMode, time);
+    m_controls.set(controls::AnalogueGainMode, gain);
+}
+
 void CameraSession::focusContinuously() {
     if (!m_hasAutofocus)
         return;
     QMutexLocker locked(&m_controlLock);
-    m_sticky.clear();
+    // The focus window goes; the exposure compensation and hold stay.
+    ControlList kept(controls::controls);
+    for (const unsigned int id : {controls::ExposureValue.id(), controls::ExposureTimeMode.id(),
+                                  controls::AnalogueGainMode.id()}) {
+        if (m_sticky.contains(id))
+            kept.set(id, m_sticky.get(id));
+    }
+    m_sticky = std::move(kept);
     m_sticky.set(controls::AfMode, controls::AfModeContinuous);
     m_sticky.set(controls::AfMetering, controls::AfMeteringAuto);
     m_controls.merge(m_sticky, ControlList::MergePolicy::OverwriteExisting);
@@ -376,9 +436,14 @@ void CameraSession::focusContinuously() {
     m_scanning       = false;
 }
 
-QImage CameraSession::takeFrame() {
+double CameraSession::exposure() const {
+    return m_exposure;
+}
+
+QImage CameraSession::takeFrame(int *stream) {
     m_framePosted = false;
     QMutexLocker locked(&m_frameLock);
+    *stream = m_frameStream;
     return std::exchange(m_frame, {});
 }
 
@@ -419,8 +484,8 @@ void CameraSession::requestCompleted(Request *request) {
         QImage image;
         if (hold->data != MAP_FAILED && stream.pixelFormat == formats::NV12) {
             syncForCpu(hold->fd, true);
-            image = QImage(int(stream.size.width), int(stream.size.height),
-                           QImage::Format_RGBX8888);
+            image =
+                QImage(int(stream.size.width), int(stream.size.height), QImage::Format_RGBX8888);
             nv12ToRgbx(static_cast<const uchar *>(hold->data) + buffer->planes().front().offset,
                        stream.stride, int(stream.size.height), 1, image);
             syncForCpu(hold->fd, false);
@@ -447,7 +512,11 @@ void CameraSession::requestCompleted(Request *request) {
         return;
     }
 
-    if (buffer->metadata().status == FrameMetadata::FrameSuccess) {
+    if (const auto time = metadata.get(controls::ExposureTime)) {
+        if (const auto gain = metadata.get(controls::AnalogueGain))
+            m_exposure = double(*time) * double(*gain);
+    }
+    if (buffer->metadata().status == FrameMetadata::FrameSuccess && settled(metadata)) {
         const QImage frame = copyFrame(buffer);
         if (std::exchange(m_firstFrame, false))
             qWarning() << "[CameraSession] First frame after" << m_startClock.elapsed() << "ms";
@@ -458,7 +527,8 @@ void CameraSession::requestCompleted(Request *request) {
         }
         {
             QMutexLocker locked(&m_frameLock);
-            m_frame = frame;
+            m_frame       = frame;
+            m_frameStream = m_stream;
         }
         if (!m_framePosted.exchange(true))
             emit frameReady();
@@ -468,6 +538,34 @@ void CameraSession::requestCompleted(Request *request) {
     request->reuse(Request::ReuseBuffers);
     addControls(request);
     m_camera->queueRequest(request);
+}
+
+// A camera just opened starts from its default exposure and colour, and
+// takes some frames to find the scene's: until its exposure and colour gains
+// hold still (or for at most kSettleFrames), its frames are not shown, and
+// the viewfinder keeps the last camera's.
+bool CameraSession::settled(const ControlList &metadata) {
+    if (m_settleFrames < 0)
+        return true;
+    const auto   gains    = metadata.get(controls::ColourGains);
+    const auto   time     = metadata.get(controls::ExposureTime);
+    const auto   gain     = metadata.get(controls::AnalogueGain);
+    const double exposure = time && gain ? double(*time) * double(*gain) : 0;
+    const auto   near     = [](double a, double b) {
+        return std::abs(a - b) <= kSettleChange * std::max(std::abs(a), std::abs(b));
+    };
+    const bool steady = (!gains && exposure == 0) ||
+        (gains && exposure > 0 && near(exposure, m_settleExposure) &&
+         near((*gains)[0], m_settleGains[0]) && near((*gains)[1], m_settleGains[1]));
+    m_settleExposure = exposure;
+    if (gains)
+        m_settleGains = {(*gains)[0], (*gains)[1]};
+    if (!steady && ++m_settleFrames < kSettleFrames)
+        return false;
+    qWarning() << "[CameraSession] Settled after" << m_settleFrames << "frames,"
+               << m_startClock.elapsed() << "ms";
+    m_settleFrames = -1;
+    return true;
 }
 
 QImage CameraSession::copyFrame(const FrameBuffer *buffer) {
@@ -536,6 +634,12 @@ void CameraSession::takeStill(const QSize &size) {
     limitFrameDuration(*m_camera, first);
     {
         QMutexLocker locked(&m_controlLock);
+        // The exposure compensation and hold, as the viewfinder had them.
+        for (const unsigned int id : {controls::ExposureValue.id(), controls::ExposureTimeMode.id(),
+                                      controls::AnalogueGainMode.id()}) {
+            if (m_sticky.contains(id))
+                first.set(id, m_sticky.get(id));
+        }
         if (m_hasAutofocus && m_lensPosition >= 0) {
             first.set(controls::AfMode, controls::AfModeManual);
             first.set(controls::LensPosition, m_lensPosition);

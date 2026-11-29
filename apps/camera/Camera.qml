@@ -120,7 +120,7 @@ QtObject {
         required property CameraController controller
         property int mode: Camera.FlashOff
 
-        onModeChanged: controller.flashEnabled = mode === Camera.FlashOn || mode === Camera.FlashTorch
+        onModeChanged: controller.flashMode = mode
     }
 
     component ExposureControl: QtObject {

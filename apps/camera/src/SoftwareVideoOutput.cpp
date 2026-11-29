@@ -38,6 +38,13 @@ void SoftwareVideoOutput::present(const QImage &frame) {
     update();
 }
 
+void SoftwareVideoOutput::setZoom(qreal zoom) {
+    if (qFuzzyCompare(m_zoom, zoom))
+        return;
+    m_zoom = zoom;
+    update();
+}
+
 QImage SoftwareVideoOutput::frame() const {
     QMutexLocker locker(&m_frameMutex);
     return m_currentFrame;
@@ -111,6 +118,11 @@ QSGNode *SoftwareVideoOutput::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeD
         qreal h = texSize.height() * scale;
 
         targetRect = QRectF((itemRect.width() - w) / 2.0, (itemRect.height() - h) / 2.0, w, h);
+    }
+
+    if (m_zoom > 1.0) {
+        const QSizeF kept = sourceRect.size() / m_zoom;
+        sourceRect = QRectF(sourceRect.center() - QPointF(kept.width(), kept.height()) / 2, kept);
     }
 
     node->setRect(targetRect);

@@ -32,7 +32,7 @@ QtObject {
     property size viewfinderResolution: Qt.size(-1, -1)
     property real zoomLevel: 1
     readonly property real maxZoom: 4
-    property bool flashEnabled: false
+    property int flashMode: 1
     readonly property bool flashAvailable: false
     readonly property var photoResolutions: [Qt.size(4000, 3000), Qt.size(1920, 1080)]
     property size photoResolution: Qt.size(-1, -1)
@@ -43,8 +43,15 @@ QtObject {
     property var photos: []
     readonly property bool focusSupported: false
     property int focusState: CameraController.FocusUnlocked
+    readonly property string viewfinderCameraId: active ? cameraId : ""
+    readonly property int viewfinderRotation: 90
+    readonly property bool exposureSupported: true
+    property real exposureCompensation: 0
+    readonly property bool exposureLockSupported: true
+    property bool exposureLocked: false
 
     signal readyChanged
+    signal viewfinderRestarted
     signal errorOccurred(string message)
     signal photoExposed
     signal photoSaved(string url)
@@ -76,6 +83,10 @@ QtObject {
         isRecording = false;
     }
     function focusOnPoint(x, y) {
+    }
+    function meterAt(x, y) {
+    }
+    function meterWholeFrame() {
     }
     function unlockFocus() {
         focusState = CameraController.FocusUnlocked;
