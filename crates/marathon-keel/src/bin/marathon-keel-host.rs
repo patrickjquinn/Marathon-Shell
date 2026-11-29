@@ -34,6 +34,9 @@ struct Args {
 /// keel-shell's close grace (PROTOCOL.md section 4).
 const GRACE: Duration = Duration::from_secs(3);
 
+/// How long the app's start waits for the shell's ambience.
+const AMBIENCE_WAIT: Duration = Duration::from_millis(500);
+
 /// The shell's per-app calls, as the runner serves them: what the shell
 /// shows of the app becomes the Keel host's Active and `CoverStatus`.
 struct Lifecycle1(Host);
@@ -129,6 +132,10 @@ fn main() -> ExitCode {
         }
     };
 
+    // Before the app starts: it reads the ambience from its environment.
+    // Started without it, the app drew its first frames in Keel's default
+    // colours and faded out and back in when the ambience came.
+    host.read_ambience_now(AMBIENCE_WAIT);
     host.follow_ambience();
 
     let Some((program, rest)) = args.command.split_first() else {

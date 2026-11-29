@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_io::Async;
 use futures_lite::StreamExt as _;
@@ -92,6 +93,17 @@ impl Host {
             }
         });
         Ok(host)
+    }
+
+    /// Reads the shell's ambience, waiting at most `within`, so that the
+    /// environment of an app started next carries it and the app's first
+    /// frame has its colours.
+    pub fn read_ambience_now(&self, within: Duration) {
+        if let Some(Some(ambience)) =
+            futures_lite::future::block_on(io::call_within(within, read_ambience()))
+        {
+            self.set_ambience(ambience);
+        }
     }
 
     /// Reads the shell's ambience and follows its changes. A pool spare
