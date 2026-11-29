@@ -1,7 +1,7 @@
 From abcb77b5d37eb061df54eb41563ac75181cbef5c Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:31:22 +0000
-Subject: [PATCH 8/8] ipa: mtk-isp6s: Parse the AAO window records
+Subject: [PATCH 47/49] ipa: mtk-isp6s: Parse the AAO window records
 
 The AAO record layout is now decoded from the hardware: per window, the
 12-bit R, G and B means at offsets 0, 4 and 8 and the 12-bit AE luma at

@@ -1,7 +1,7 @@
 From 21365d8321042e9805311fbf4ec46ba4fb49fe64 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:20:29 +0000
-Subject: [PATCH 7/8] pipeline: mtk-isp6s: Plumb the IPA module in
+Subject: [PATCH 46/49] pipeline: mtk-isp6s: Plumb the IPA module in
 
 Run the mtk-isp6s IPA for each camera. The handler allocates the AA
 statistics and parameters buffers on the pipe's stats and params meta

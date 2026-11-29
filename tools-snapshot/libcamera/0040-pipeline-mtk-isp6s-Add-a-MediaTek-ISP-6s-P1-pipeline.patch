@@ -1,7 +1,7 @@
 From 89bdb56c54d1c25a5ccb17165dd07ac7fbf3e99d Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 06:46:00 +0000
-Subject: [PATCH 1/8] pipeline: mtk-isp6s: Add a MediaTek ISP 6s P1 pipeline
+Subject: [PATCH 40/49] pipeline: mtk-isp6s: Add a MediaTek ISP 6s P1 pipeline
  handler
 
 Add a pipeline handler for the MediaTek ISP 6s P1 raw pipe found on the

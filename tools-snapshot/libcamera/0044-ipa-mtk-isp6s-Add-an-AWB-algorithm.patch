@@ -1,7 +1,7 @@
 From 3273457f116b73e65b20d6127c29deac8e499246 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:16:02 +0000
-Subject: [PATCH 5/8] ipa: mtk-isp6s: Add an AWB algorithm
+Subject: [PATCH 44/49] ipa: mtk-isp6s: Add an AWB algorithm
 
 Add an AWB algorithm built on the libipa AwbAlgorithm, grey world by
 default. It averages the R, G and B means of the AA windows and writes

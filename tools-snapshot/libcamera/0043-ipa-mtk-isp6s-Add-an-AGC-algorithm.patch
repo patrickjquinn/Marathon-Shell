@@ -1,7 +1,7 @@
 From b781315c1ef0ea7e1f668f4814839f59a3173db4 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:15:35 +0000
-Subject: [PATCH 4/8] ipa: mtk-isp6s: Add an AGC algorithm
+Subject: [PATCH 43/49] ipa: mtk-isp6s: Add an AGC algorithm
 
 Add an AGC algorithm built on the libipa AgcAlgorithm with the mean
 luminance implementation. It works on the luminance of the AA windows

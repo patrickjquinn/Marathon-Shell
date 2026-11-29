@@ -251,3 +251,25 @@ Prior art: the Android mtkisp7 IPA (external/libcamera android17-release src/ipa
  Boot trap: marathon-boot-health.service reboots after ~5 min unless /home is unlocked; the first r28isp try was lost to it.
  Unlock over USB (Wi-Fi only comes up after the unlock), then stop deckard-camera with
  XDG_RUNTIME_DIR=/run/user/1000 runuser -u user -- systemctl --user stop deckard-camera.service.
+--- 11-29 (sixth agent) boot #18/#19 (r28isp): FIRST LIBCAMERA HANDLER + IPA RUN, NV12+RAW JOIN
+Series: lc-jolla mtk-isp6s (pushed; patches in isp-build tools-snapshot/libcamera). Driver d0f5ce6: capture links mutable,
+ pipe starts at the last capture node with an enabled link (NV12+raw together), V4L2_EVENT_FRAME_SYNC on the subdev at SOF
+ (frame_sequence = the frame starting), params buffers return with the frame they latch on (SOF n write -> frame n+1).
+Handler fixes found on device: SENINF rejects the pipe link (set camtg fail -> EINVAL) until its sensor link is enabled;
+ each SENINF port links 4 source pads to cam1:0, so match() registered each camera 4x (dedupe by entity).
+Phone traps: no apk-tools on the image: extract the apk's usr/lib/lc-isp into /usr/lib/lc-isp explicitly. pmbootstrap needs a
+ sudo wrapper (sudo -A with /tmp/askpass.sh) first in PATH. mtk_isp6s_p1 can't be rmmod'ed once isp_dt has loaded the overlay
+ (refcount 1, no fd holders): a module swap needs a reboot. cam's capture count must be attached: -C45, not -C 45.
+ cam -F without '#' APPENDS every frame to one file (45 x 14 MB); slice with dd.
+Results (r26-based r28isp, join module): cam1 IMX214 (back, 4096x2304) 45/45 NV12 frames ~15-30 fps; cam2 IMX766 4096x3072 and
+ cam3 IMX616 3280x2464, 44 frames each. AGC drives exposure/gain via DelayedControls on the frame-start event. IMX214 grey-world
+ AWB converges in ~25 frames: ColourGains R 2.53 B 1.06 (CT ~11500 K, scene indoor/dim, gain 8 + 66 ms at the end).
+ NV12+raw: 10/10 frame pairs, same sequence, Y vs raw 64x64-block correlation 0.79 (isp-scratch/lc-join).
+ Params lead by a frame: request n's params latch from frame n-1 (handler queues them early); harmless for now.
+IMX766 near black even at "16x": r26's imx766 driver uses 1024/(1024-code) capped at 960 (= 1.06x real). The real model is
+ 16384/(16384-code) up to 16128 (64x), fixed in r27 (0295) and now in the libcamera helper (lc-isp 18f82ff0).
+ IMX616 stock table (imgsensor_isp6s.ko IMX616MIPI_sensorGainMapping, u16 {gain x64, code}): 1024/(1024-code), 72->114 ...
+ 4096 (64x) -> 1008. So the 1024 model is right for the IMX616; the driver's max 960 (16x) is conservative (stock goes to 1008).
+AAO record check on IMX766 4096x3072 (windows 32x34): +2 count 17408 = 272<<6 matches q = 32*34/4. +28/+30 read 16656/4356
+ here (192 / 0x0c03 on IMX214 4096x2304): their meaning differs per window size; the IPA doesn't use them.
+Kernel: ISP series 0300-0303 rebased onto r27 (feat/jolla-camera-binned) in wt-ispk; boot entry to be r27isp.

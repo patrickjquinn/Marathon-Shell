@@ -1,7 +1,7 @@
 From 01f5d51e32c85982598257541a12f18096879efe Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:16:47 +0000
-Subject: [PATCH 6/8] pipeline: mtk-isp6s: Stream one capture node at a time
+Subject: [PATCH 45/49] pipeline: mtk-isp6s: Stream one capture node at a time
 
 The raw pipe starts with the first capture node that streams, and a
 second capture node returns -EBUSY from STREAMON, so a configuration

@@ -1,7 +1,7 @@
 From bb11b38ac94e3ca87e5e8f709709a2e2a2ee1db0 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:11:51 +0000
-Subject: [PATCH 2/8] include: linux: Add the MediaTek ISP 6s P1 parameters
+Subject: [PATCH 41/49] include: linux: Add the MediaTek ISP 6s P1 parameters
  header
 
 Add a copy of the parameters uAPI of the MediaTek ISP 6s P1 raw pipe

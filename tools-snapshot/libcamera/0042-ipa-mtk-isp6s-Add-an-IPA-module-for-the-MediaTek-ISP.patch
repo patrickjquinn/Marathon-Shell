@@ -1,8 +1,8 @@
 From 5042dd438fe3a99357e867eac9466fed464b7ae8 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:14:57 +0000
-Subject: [PATCH 3/8] ipa: mtk-isp6s: Add an IPA module for the MediaTek ISP 6s
- P1
+Subject: [PATCH 42/49] ipa: mtk-isp6s: Add an IPA module for the MediaTek ISP
+ 6s P1
 
 Add an IPA module for the MediaTek ISP 6s P1 raw pipe with its mojom
 interface, a parameters writer built on the libipa V4L2Params helper, a
