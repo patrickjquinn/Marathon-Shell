@@ -372,11 +372,42 @@ differently:
     (0x1ec30044/48) that vcpattach writes. The boot code (0x2aa) also
     turns SRAM word 0, which LK patches, into remap values at
     0x1eca506c/0x7c.
-- **Next VCP slot:** record the trace index before the release. After
-  the stall, read 0x1eca5040/44/6c/7c, to see whether the GPR writes
-  reach the firmware's DRAM registers, and the MPU table at SRAM
-  0x28a40-0x28af0. Also see whether the logger (0x13544) writes to an
-  SRAM ring that the AP can read.
+- **What TF-A does on the release** (bl31 in `tee_a`, loaded at
+  0x48800000; `MTK_SIP_KERNEL_VCP_CONTROL` handler at 0x488397d4). Op 3
+  with a2 = 1, which the stock `reset_vcp(0)` sends:
+  1. It copies the image from its DRAM copy into SRAM again.
+  2. It maps that DRAM copy at a fixed IOVA from its own table (VCP entry:
+     0x1_06c0_0000, up to 0xe00000) and writes the region table in the SRAM
+     header, with the physical base at SRAM +0x48.
+  3. It sets 0x1eca5080 = 0xdd and 0x1eca5088 = 1, and copies core0 GPR
+     +0x44/+0x48 into 0x1eca5040/44.
+  4. It sets 0x1eca5004 = 1, then writes core0 RSTN = 1.
+
+  So the GPR path is the right one: the stock `vcp.ko` never writes
+  `vcp_cfgreg_sec` beyond mapping its first word, and 0x1eca5040 needs no
+  AP read.
+- **Root cause of the MPU stop: the shared block's IOVA.** The firmware
+  turns the 36-bit address in 0x1eca5040 into its own 32-bit view through
+  a table in SRAM (0x21be8, 16-byte entries of 128 MB windows):
+  - 0x0_1000_0000-0x0_1fff_ffff maps 1:1.
+  - 0x1_1000_0000-0x1_6fff_ffff maps to 0x2000_0000-0x7fff_ffff.
+
+  Anything else logs "err ap_addr" and returns 0. `vcpattach`'s block was
+  at 0x1_ff40_0000 (top-down from the 4-8G region), so MPU regions 8-10
+  were built from 0 (0x13e84). `MPU_setting` then enables them, which is
+  where hart 1 stopped. `vcpattach` now maps the block a second time at
+  0x1_1000_0000 with `iommu_map` and writes only +0x44/+0x48, as the stock
+  driver does. A real driver should reserve that IOVA (a reserved-memory
+  node with `iommu-addresses`).
+- **The image's IOVA:** TF-A's mapping of 0x1_06c0_0000 goes through its own
+  IOMMU code. The vendor kernel's `mtk_iommu` also asks TF-A to set up
+  MM IOMMU banks 1-4 (`MTK_IOMMU_SECURE_CONTROL`, SMC 0xc2000514,
+  a1 = type << 24 | id << 16 | bank << 8 | cmd, so 0x400 for
+  SECURE_BANK_INIT of the MM IOMMU, and a4 = 0xb7d9fb00), and to restore
+  them after each power cycle. Mainline does neither. If the VCP faults
+  at 0x1_06cx_xxxx in bank 0, `vcpattach retry=1` maps that IOVA to the PA
+  that TF-A left at SRAM +0x48, then resets (op 2) and releases again.
+  `img_pa=` does the same before the first release.
 
 ## Cameras
 
