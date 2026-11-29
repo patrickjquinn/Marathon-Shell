@@ -8,6 +8,7 @@ use std::io::Cursor;
 use std::rc::{Rc, Weak};
 
 use pipewire as pw;
+use pw::client::{Client as PwClient, ClientListener};
 use pw::device::{Device, DeviceListener};
 use pw::metadata::{Metadata as PwMetadata, MetadataListener};
 use pw::node::{Node as PwNode, NodeListener};
@@ -34,6 +35,7 @@ pub struct Request {
 fn wanted(media_class: &str) -> bool {
     media_class == "Stream/Output/Audio"
         || media_class == "Stream/Input/Audio"
+        || media_class == "Stream/Input/Video"
         || [Direction::Output, Direction::Input]
             .iter()
             .any(|d| d.media_classes().contains(&media_class))
@@ -53,6 +55,7 @@ struct State {
     core: pw::core::CoreRc,
     nodes: HashMap<u32, (PwNode, NodeListener)>,
     devices: HashMap<u32, (Device, DeviceListener)>,
+    clients: HashMap<u32, (PwClient, ClientListener)>,
     metadata: HashMap<u32, (Metadata, PwMetadata, MetadataListener)>,
     /// The Route param flags each device last announced; their serial bit
     /// flips whenever its routes change.
@@ -170,6 +173,7 @@ fn update_node(node: &mut Node, props: &DictRef) {
     node.profile_device = props
         .get("card.profile.device")
         .and_then(|v| v.parse().ok());
+    node.client = props.get("client.id").and_then(|v| v.parse().ok());
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -279,14 +283,15 @@ fn bind(
                     let state = Weak::clone(&weak);
                     // Props come only with the events that change them.
                     move |info| {
-                        if !info.change_mask().contains(pw::node::NodeChangeMask::PROPS) {
-                            return;
+                        let Some(state) = state.upgrade() else { return };
+                        let mut s = state.borrow_mut();
+                        let node = s.graph.nodes.entry(id).or_default();
+                        node.running = matches!(info.state(), pw::node::NodeState::Running);
+                        let changed = info.change_mask().contains(pw::node::NodeChangeMask::PROPS);
+                        if let Some(props) = info.props().filter(|_| changed) {
+                            update_node(node, props);
                         }
-                        if let (Some(state), Some(props)) = (state.upgrade(), info.props()) {
-                            let mut s = state.borrow_mut();
-                            update_node(s.graph.nodes.entry(id).or_default(), props);
-                            s.changed();
-                        }
+                        s.changed();
                     }
                 })
                 .param(move |_seq, kind, _index, _next, pod| {
@@ -338,6 +343,7 @@ fn bind(
                 .register();
             state.borrow_mut().devices.insert(id, (device, listener));
         }
+        ObjectType::Client => bind_client(registry, state, global),
         ObjectType::Metadata => {
             let which = match prop("metadata.name") {
                 Some("default") => Metadata::Default,
@@ -365,6 +371,35 @@ fn bind(
     }
 }
 
+/// A client, for the process and the Flatpak behind its streams.
+fn bind_client(
+    registry: &pw::registry::RegistryRc,
+    state: &Shared,
+    global: &pw::registry::GlobalObject<&DictRef>,
+) {
+    let id = global.id;
+    let weak = Rc::downgrade(state);
+    let Ok(client) = registry.bind::<PwClient, _>(global) else {
+        return;
+    };
+    let listener = client
+        .add_listener_local()
+        .info(move |info| {
+            let (Some(state), Some(props)) = (weak.upgrade(), info.props()) else {
+                return;
+            };
+            let mut s = state.borrow_mut();
+            let c = s.graph.clients.entry(id).or_default();
+            c.pid = props.get("pipewire.sec.pid").and_then(|v| v.parse().ok());
+            c.app_id = props
+                .get("pipewire.access.portal.app_id")
+                .map(str::to_owned);
+            s.changed();
+        })
+        .register();
+    state.borrow_mut().clients.insert(id, (client, listener));
+}
+
 impl State {
     fn new(
         core: pw::core::CoreRc,
@@ -376,6 +411,7 @@ impl State {
             core,
             nodes: HashMap::new(),
             devices: HashMap::new(),
+            clients: HashMap::new(),
             metadata: HashMap::new(),
             route_flags: HashMap::new(),
             route_enums: HashMap::new(),
@@ -507,6 +543,8 @@ impl State {
     fn remove(&mut self, id: u32) {
         self.nodes.remove(&id);
         self.devices.remove(&id);
+        self.clients.remove(&id);
+        self.graph.clients.remove(&id);
         self.route_flags.remove(&id);
         self.route_enums.remove(&id);
         self.graph.nodes.remove(&id);
