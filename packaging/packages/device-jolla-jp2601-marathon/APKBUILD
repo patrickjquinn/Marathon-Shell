@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=27
+pkgrel=28
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -12,7 +12,7 @@ options="!check"
 makedepends="dconf"
 depends="device-jolla-jp2601 marathon-base-config marathon-shell marathon-carrier greetd
  plymouth marathon-plymouth-theme deckard deckard-images mesa-vulkan-panfrost linux-firmware-arm
- jp2601-modem mt6858-platform jp2601-connsys-firmware alsa-ucm-conf neard
+ jp2601-modem mt6858-platform jp2601-connsys-firmware alsa-ucm-conf neard neard-systemd
  mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer"
 source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf
  jp2601-plymouth.files jp2601-plymouth-newroot.hook
@@ -23,7 +23,7 @@ source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-se
  eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu-awake.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl
  jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-logind.conf jp2601-upower.conf jp2601-user-sessions.service
  jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules
- neard.service org.neard.service neard-main.conf marathon-neard.conf
+ neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf
  jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules
  jp2601-camera.dconf dconf-profile-user
  jp2601-usb.modules-load.conf"
@@ -95,7 +95,7 @@ package() {
 	ln -s ../jp2601-usb-gadget.service "$pkgdir/usr/lib/systemd/system/usb-gadget.target.wants/jp2601-usb-gadget.service"
 
 	# NFC: neard, started on D-Bus by the shell, which powers the adapter.
-	install -Dm644 "$srcdir/neard.service" "$pkgdir/usr/lib/systemd/system/neard.service"
+	install -Dm644 "$srcdir/neard-hardening.conf" "$pkgdir/usr/lib/systemd/system/neard.service.d/50-marathon-hardening.conf"
 	install -Dm644 "$srcdir/org.neard.service" "$pkgdir/usr/share/dbus-1/system-services/org.neard.service"
 	install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
 	install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
@@ -156,7 +156,7 @@ b7afbdcb79d26c7f5a7d07287629b57c449c2232539254d035a35a8a7e56f3517d890b204de18369
 6642324e9bf3b36a956a5eeaed6712e1197398547a2df6f348b95876e486d2324616f7ccea13e8a68747598b608f41c35f8bf87ed8b4d23610d7bce526139b0f  jp2601-modules-match.service
 9d5b420c0011dd7509d8547d86beeafe385baf69a66cdde397998535a059fa4fbd5941dcd6c2555bb9e64d2b83d6f6933d626b7cf029ff3499736f4067c91592  jp2601-user-sessions.service
 b71706101fbb0d16d1cea9dfbfc94229811e7b06425e3573b2e06b222b4f48d58c773314faee9525dcc2f5e693acdcafe691654ec40bc3ab9850d803e301b366  99-jp2601-partitions.rules
-7b5d8110ff83ac8ecf6fc9a0a2a547d68fbb0f95ce60c58ed5641901643e9ce9c09165c838bbf81daa502a8589c3b7f7a1f6fa1d5cad8fe2f3807383f88619cb  neard.service
+d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
 e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c957e43dcaf951390dc9347f798b71f938fc3692465511aa9a  org.neard.service
 75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
 5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
