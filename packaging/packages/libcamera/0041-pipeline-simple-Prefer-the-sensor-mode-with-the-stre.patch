@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 10:13:54 +0000
+Subject: [PATCH] pipeline: simple: Prefer the sensor mode with the stream's
+ aspect ratio
+
+Among the pipeline configurations that can produce the requested
+streams without upscaling, validate() picks the smallest capture size.
+That smallest size can crop the sensor to another aspect ratio: on the
+Jolla Phone's IMX214, a 1440x1080 viewfinder got the 1920x1080 mode,
+a 16:9 crop of the array, rather than the 2104x1560 binned mode that
+covers it whole, and lost a quarter of the field of view.
+
+Pick the configuration whose capture aspect ratio is closest to that of
+the largest stream first, then the smallest capture size and the packed
+format as before. CameraSensor::getFormat() weighs the aspect ratio
+first in the same way.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/pipeline/simple/simple.cpp | 28 +++++++++++++++++++-----
+ 1 file changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 3beb25fe..c71d73f3 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <iterator>
+ #include <list>
+ #include <map>
+@@ -1269,9 +1270,11 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 	 */
+ 
+ 	/*
+-	 * Then pick, among the possible configuration for the pixel format,
+-	 * the smallest sensor resolution that can accommodate all streams
+-	 * without upscaling.
++	 * Then pick, among the possible configuration for the pixel format
++	 * that can accommodate all streams without upscaling, the one whose
++	 * capture aspect ratio is closest to the largest stream's, so that the
++	 * streams keep as much of the field of view as possible, and among
++	 * those the smallest sensor resolution.
+ 	 *
+ 	 * If both packed and unpacked Bayer capture formats are supported
+ 	 * prefer packed for lower memory usage and better software ISP
+@@ -1282,6 +1285,16 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 	 * formats this causes OOB array accesses in the software ISP, due to
+ 	 * some of the unused high bits being 1 in these corrupt frames.
+ 	 */
++	const Size &ratioSize = maxProcessedStreamSize.isNull()
++			      ? maxRawStreamSize : maxProcessedStreamSize;
++	auto ratioError = [&ratioSize](const Size &size) {
++		if (ratioSize.isNull() || size.isNull())
++			return 0.0;
++
++		return std::abs(static_cast<double>(size.width) / size.height -
++				static_cast<double>(ratioSize.width) / ratioSize.height);
++	};
++
+ 	const SimpleCameraData::Configuration *maxPipeConfig = nullptr;
+ 	pipeConfig_ = nullptr;
+ 
+@@ -1305,8 +1318,13 @@ CameraConfiguration::Status SimpleCameraConfiguration::validate()
+ 		    maxOutputSize.height >= maxProcessedStreamSize.height &&
+ 		    captureSize.width >= maxRawStreamSize.width &&
+ 		    captureSize.height >= maxRawStreamSize.height) {
+-			if (!pipeConfig_ || captureSize < pipeConfig_->captureSize ||
+-			    (captureSize <= pipeConfig_->captureSize && !curCfgPacked && newCfgPacked))
++			double newError = ratioError(captureSize);
++			double curError = pipeConfig_ ? ratioError(pipeConfig_->captureSize) : 0.0;
++
++			if (!pipeConfig_ || newError < curError ||
++			    (newError == curError &&
++			     (captureSize < pipeConfig_->captureSize ||
++			      (captureSize <= pipeConfig_->captureSize && !curCfgPacked && newCfgPacked))))
+ 				pipeConfig_ = pipeConfig;
+ 		}
+ 
+-- 
+2.55.0
+
