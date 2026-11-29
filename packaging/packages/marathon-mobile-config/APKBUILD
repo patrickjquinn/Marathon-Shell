@@ -12,12 +12,16 @@ license="Apache-2.0 AND MPL-2.0"
 options="!check"
 source="
 	https://gitlab.nura.eco/nura/mobile-config-firefox/-/archive/$_mcfver/mobile-config-firefox-$_mcfver.tar.gz
+	marathon-mobile.environment
 	marathon-firefox-systemconfig.conf
 	marathon-firefox-prefs.js
 	"
 builddir="$srcdir/mobile-config-firefox-$_mcfver"
 
 package() {
+	install -Dm644 "$srcdir/marathon-mobile.environment" \
+		"$pkgdir/usr/lib/environment.d/50-marathon-mobile.conf"
+
 	# The Firefox Flatpak's systemconfig extension: upstream's Flatpak
 	# install, with Marathon's prefs beside it.
 	local ext=/usr/lib/marathon-mobile-config/firefox
@@ -30,6 +34,7 @@ package() {
 
 sha512sums="
 aa18cc2cf1aca458e524f60d14c6afbc5b170fbc9f269fd96d378257f3413d8478b90452d18b46b647d66a902dad8d0d735f84a91852ee989da21e94210d9dd2  mobile-config-firefox-5.5.2.tar.gz
+SKIP  marathon-mobile.environment
 SKIP  marathon-firefox-systemconfig.conf
 SKIP  marathon-firefox-prefs.js
 "

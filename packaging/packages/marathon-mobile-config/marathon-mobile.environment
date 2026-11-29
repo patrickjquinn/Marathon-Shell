@@ -1,0 +1,5 @@
+# Apps the user manager starts (D-Bus activation, a portal opening a link)
+# get the toolkit choices the compositor gives the apps it launches.
+ELECTRON_OZONE_PLATFORM_HINT=wayland
+SDL_VIDEODRIVER=wayland
+QT_QUICK_CONTROLS_MOBILE=1
