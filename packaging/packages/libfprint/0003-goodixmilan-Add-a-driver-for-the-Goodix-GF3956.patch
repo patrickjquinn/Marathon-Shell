@@ -1,4 +1,4 @@
-From befcd9405cf92ecd93aeae5f2d69379ee87bd95c Mon Sep 17 00:00:00 2001
+From 3ab5458fbc606c6c36d1c6be6baa4f0683d6759f Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sat, 28 Nov 2026 23:22:49 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -21,13 +21,13 @@ stock software stack.
 ---
  libfprint/drivers/goodixmilan/goodixmilan.c  | 337 ++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 +++++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 351 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 349 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  51 +++
  libfprint/drivers/goodixmilan/milan.c        | 277 +++++++++++++++
  libfprint/drivers/goodixmilan/milan.h        |  35 ++
  libfprint/meson.build                        |   3 +
  meson.build                                  |   3 +-
- 8 files changed, 1184 insertions(+), 1 deletion(-)
+ 8 files changed, 1182 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -514,10 +514,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..2a23ac3
+index 0000000..9fcd38f
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,351 @@
+@@ -0,0 +1,349 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -643,19 +643,19 @@ index 0000000..2a23ac3
 + */
 +#define SETTLE_US       300000
 +#define SCAN_US         10000
++#define LEVEL_SCAN_US   30000
 +
 +/*
-+ * Levels are 12-bit and well above zero with or without a finger. For
-+ * about 1.5 s after setup the sensor returns zeros or stale bus data
-+ * (0x2010, 0x0014 from the configuration block) instead, and no interrupt
-+ * marks the end of that.
++ * Levels are 12-bit and well above zero with or without a finger. A read
++ * sometimes returns zeros or words of the configuration block instead
++ * (0x2010, 0x0014), in runs of a few reads, and no interrupt tells the
++ * reads apart.
 + */
 +#define LEVEL_MIN       0x0040
 +#define LEVEL_MAX       0x0fff
 +#define LEVEL_TRIES     30
-+#define LEVEL_RETRY_US  100000
 +
-+/* Reads the finger-detect level of each zone, retrying until they are valid */
++/* Reads the finger-detect level of each zone during a scan, retrying until valid */
 +static gboolean
 +read_levels (struct milan_sensor *s, uint16_t *levels)
 +{
@@ -666,14 +666,12 @@ index 0000000..2a23ac3
 +    {
 +      gboolean ok = TRUE;
 +
-+      if (t)
-+        g_usleep (LEVEL_RETRY_US);
 +      set_mode (s, MILAN_MODE_FDT_BASE, s->thresholds);
 +      milan_cmd (&s->bus, 0xc1);
 +      milan_cmd (&s->bus, 0xa1);
-+      g_usleep (SCAN_US);
-+      milan_cmd (&s->bus, 0xc0);
++      g_usleep (LEVEL_SCAN_US);
 +      milan_read (&s->bus, 0x00a2, raw, G_N_ELEMENTS (raw));
++      milan_cmd (&s->bus, 0xc0);
 +      for (i = 0; i < MILAN_ZONES; i++)
 +        ok &= raw[i] >= LEVEL_MIN && raw[i] <= LEVEL_MAX;
 +      if (ok)
