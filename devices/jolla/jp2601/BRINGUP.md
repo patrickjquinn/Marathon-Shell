@@ -309,6 +309,13 @@ differently:
 - **Ruled out (r29, 2026-11-29):** with `dapc=1` the devapc SMC returned
   0, then the release behaved as before: PC 0x3be at once, 0 from 10 ms,
   no READY, nothing written to the block, no fault.
+- **Next:** find out where the core goes after 0x3be. The stock
+  `vcp.ko`'s `vcp_dump_last_regs` and `vcp_do_tbufdump_RV55` read the
+  core's last PCs and its trace buffer from the `vcp_cfgreg_core0` /
+  `vcp_bus_debug` / `vcp_bus_tracker` blocks (0x1ec30000, 0x1ec51000,
+  0x1ec52000). Port that read into `vcpattach`, to run after the stall.
+  `vcp_set_clk`, the clk_set_parent step in `reset_vcp`, has not been
+  matched yet.
 
 ## Cameras
 
