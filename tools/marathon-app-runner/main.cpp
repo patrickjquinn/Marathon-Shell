@@ -58,6 +58,7 @@ T *exposeClient(QQmlContext *ctx, const char *name, bool singleton = true) {
 #endif
 
 #include "marathon-app-native/src/apps.cxxqt.h"
+#include "marathon-app-native/src/portal_permissions.cxxqt.h"
 #include "marathon-app-native/src/keel.cxxqt.h"
 #include "marathon-app-native/src/runner.cxxqt.h"
 #include "marathon-app-native/src/world_clock.cxxqt.h"
@@ -855,6 +856,11 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonType<marathon::platform::AndroidApps>(
         "MarathonOS.Settings", 1, 0, "AndroidApps", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::AndroidApps();
+        });
+    qmlRegisterSingletonType<marathon::platform::PortalPermissions>(
+        "MarathonOS.Settings", 1, 0, "PortalPermissions",
+        [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new marathon::platform::PortalPermissions();
         });
     qmlRegisterSingletonType<marathon::platform::MmsSettings>(
         "MarathonOS.Settings", 1, 0, "MmsSettings", [](QQmlEngine *, QJSEngine *) -> QObject * {

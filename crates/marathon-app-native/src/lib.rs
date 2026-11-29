@@ -41,6 +41,7 @@ pub mod network;
 pub mod notifications;
 pub mod permissions;
 pub mod pilot;
+pub mod portal_permissions;
 pub mod power;
 mod rt;
 pub mod runner;
