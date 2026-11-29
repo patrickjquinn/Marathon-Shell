@@ -21,7 +21,8 @@
 # is one.
 #
 # Arguments go to scripts/build-image.sh: --bump gives the image a new
-# IMAGE_VERSION, which an over-the-air update needs.
+# IMAGE_VERSION, which an over-the-air update needs; --packages-only builds
+# the packages and stops.
 #
 # Env:
 #   JP2601_CONNSYS_FIRMWARE_DIR  a stock /vendor/firmware dump whose
@@ -45,6 +46,7 @@ if [ -n "${JP2601_CONNSYS_FIRMWARE_DIR:-}" ]; then
 fi
 
 bash "$SCRIPT_DIR/build-image.sh" jolla-jp2601 "$@"
+case " $* " in *" --packages-only "*) exit 0 ;; esac
 
 DURANIUM_DIR="${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}/duranium"
 OUT_DIR="$DURANIUM_DIR/mkosi.output/jolla-jp2601_marathon_edge"
