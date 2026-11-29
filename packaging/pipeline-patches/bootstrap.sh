@@ -23,7 +23,8 @@ PINNED_COMMIT="394290c68276e07cc1de326e60d467ee603a920c"
 MKOSI_UPSTREAM="https://github.com/systemd/mkosi.git"
 # Last mkosi commit Marathon's pipeline was validated against (r180
 # image build, 2026-06-19). mkosi master moves fast and breaks our
-# config periodically; pin here.
+# config periodically; pin here. mkosi/*.patch are upstream fixes
+# applied on top of the pin.
 MKOSI_COMMIT="dc801b00a3c8b77c7ad0a5ea6dd684ea3c689546"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,14 +74,28 @@ if [ -d "$DURANIUM_DIR" ]; then
     esac
 fi
 SKIP_MKOSI=0
+NEWEST_MKOSI_PATCH="$(ls "$SCRIPT_DIR"/mkosi/*.patch | sort | tail -1)"
+NEWEST_MKOSI_SUBJECT="$(sed -n 's/^Subject: \[PATCH[^]]*\] //p' "$NEWEST_MKOSI_PATCH" | head -1)"
 if [ -d "$MKOSI_DIR" ]; then
-    if [ -x "$MKOSI_DIR/bin/mkosi" ]; then
-        echo "==> $MKOSI_DIR already present — skipping"
-        SKIP_MKOSI=1
-    else
+    MKOSI_SUBJECTS="$(git -C "$MKOSI_DIR" log --format=%s "$MKOSI_COMMIT"..HEAD 2>/dev/null || true)"
+    if [ ! -x "$MKOSI_DIR/bin/mkosi" ]; then
         echo "error: $MKOSI_DIR exists but has no bin/mkosi." >&2
         exit 1
     fi
+    case "$MKOSI_SUBJECTS" in
+        *"$NEWEST_MKOSI_SUBJECT"*)
+            echo "==> $MKOSI_DIR already present — skipping"
+            SKIP_MKOSI=1
+            ;;
+        *)
+            if [ -n "$MKOSI_SUBJECTS" ] || [ "$(git -C "$MKOSI_DIR" rev-parse HEAD)" != "$MKOSI_COMMIT" ]; then
+                echo "error: $MKOSI_DIR is not at $MKOSI_COMMIT and lacks mkosi/*.patch." >&2
+                echo "       Move or delete it, then re-run." >&2
+                exit 1
+            fi
+            SKIP_MKOSI=2
+            ;;
+    esac
 fi
 
 mkdir -p "$DEST_DIR"
@@ -111,6 +126,15 @@ cd "$MKOSI_DIR"
 echo "==> checking out pinned mkosi commit $MKOSI_COMMIT"
 git checkout "$MKOSI_COMMIT"
 fi
+if [ "$SKIP_MKOSI" != "1" ]; then
+cd "$MKOSI_DIR"
+if ! git config user.email >/dev/null 2>&1; then
+    git config user.email "marathon-bootstrap@localhost"
+    git config user.name  "Marathon Bootstrap"
+fi
+echo "==> applying $(ls "$SCRIPT_DIR"/mkosi/*.patch | wc -l) mkosi patches"
+git am "$SCRIPT_DIR"/mkosi/*.patch
+fi
 
 cd "$DEST_DIR"
 echo "==> next steps:"
@@ -119,4 +143,4 @@ echo "      and ensure ~/.ssh/id_ed25519.pub exists."
 echo "   2. Build per docs/BUILDING.md."
 echo "==> done."
 echo "   duranium tree:  $DURANIUM_DIR (at $PINNED_COMMIT + Marathon patches)"
-echo "   mkosi source:   $MKOSI_DIR (at $MKOSI_COMMIT)"
+echo "   mkosi source:   $MKOSI_DIR (at $MKOSI_COMMIT + mkosi/*.patch)"
