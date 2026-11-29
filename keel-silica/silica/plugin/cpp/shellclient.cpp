@@ -277,8 +277,11 @@ void ShellClient::onAmbienceChanged(const QVariantMap &ambience)
     const QVariantMap &current = m_ambiencePending ? m_pendingAmbience : m_ambience;
     if (ambience == current)
         return;
+    // The first one is the ambience the app started in (its environment
+    // has it), not another: fading the window for it flashed every launch.
+    const bool first = m_ambience.isEmpty() && !m_ambiencePending;
     // A window starts deferring in this signal's handler.
-    if (ambienceDiffers(ambience, current))
+    if (!first && ambienceDiffers(ambience, current))
         emit ambienceAboutToChange();
     if (m_deferAmbience) {
         m_pendingAmbience = ambience;

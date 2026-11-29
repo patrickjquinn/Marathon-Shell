@@ -189,6 +189,12 @@ pub mod qobject {
         #[cxx_name = "appRow"]
         fn app_row(self: &Reef, name: &QString) -> QMap_QString_QVariant;
 
+        /// The colour an app's cached icon mostly is, `#rrggbb`, or empty
+        /// for a grey icon or one not cached yet: the Featured banners'.
+        #[qinvokable]
+        #[cxx_name = "iconColor"]
+        fn icon_color(self: &Reef, path: &QString) -> QString;
+
         /// The rows of every app `query` finds, best first, at most
         /// `limit`, whatever the search page holds: Keel Actions' search.
         #[qinvokable]
@@ -925,6 +931,11 @@ impl qobject::Reef {
             out.append(QVariant::from(&to_map(&pairs)));
         }
         out
+    }
+
+    #[allow(clippy::unused_self, reason = "QML calls it on the Reef object")]
+    pub fn icon_color(&self, path: &QString) -> QString {
+        QString::from(crate::tint::icon_colour(&path.to_string()).as_str())
     }
 
     pub fn app_row(&self, name: &QString) -> QMap<QMapPair_QString_QVariant> {

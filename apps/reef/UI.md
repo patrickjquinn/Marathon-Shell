@@ -42,6 +42,9 @@ ui/
   cover/CoverPage.qml          what Reef is doing; refresh action
   components/PackageDelegate   a package row (ListItem, required properties): icon, title,
                                "New", publisher, summary, state
+  components/HeroCard          a featured app as the home page's banner, in the colour its
+                               icon mostly is (Reef.iconColor) with rings of it; a grey
+                               icon gets a grey banner
   components/FeaturedDelegate  a Featured tile: icon with the title under it
   components/CollectionRow     a collection: a section header and a row of tiles from
                                Reef.appRow, ending in SeeAllTile
@@ -91,6 +94,7 @@ The UI imports `Shipwright.Reef 1.0` and uses a singleton named `Reef`. The CXX-
 | `packageDetails(name)` | object | `{name, title, summary, description, category, version, installState, installedVersion, updateVersion, testedOn: [string], permissions: [string], sandboxed, licenceModel, licensed, purchaseUrl, spdx, sizeText, homepage, source, keelTier, publisher, iconPath, screenshotPaths: [string], added, updated, changelogJson, servicesJson, systemChangesJson}`. `servicesJson` and `systemChangesJson` are the catalogue's disclosures as JSON; `removable` is false for a package Reef shows as installed but did not install. `origin` is `reef`, `flathub` or `fdroid` and `installable` whether the store handler can install it. For an Android app, `notices` lists what stands between it and this phone and its anti-features (`block:sdk:<n>`, `warn:feature:<name>`, `warn:gms`, `anti:<name>`; `Texts.notice()` words them) and `abilities` its permissions (`perm:<android name>`; `Texts.ability()`). `sizeText` is pre-formatted because Keel v1 has no `Format`. `keelTier` is the catalogue's `keel_tier` (`A`, `B`, `none`, `not-applicable`) or empty. `screenshotPaths` holds only the screenshots already cached; `added` is `YYYY-MM-DD` or empty; `updated` is the newest changelog entry's day (else `added`); `changelogJson` is the catalogue's `changelog` as a JSON string, `[{version, date, notes: [string]}]` newest first (`JSON.parse` it; a list of maps does not fit the bridge's values); `updateVersion` is the version PackageKit would update to (empty unless `installState` is `update_available`), which a cached catalogue can lag behind |
 | `browse(kind, id)` | void | fills `browseModel`: `kind` `category` (that category's apps, by title), `collection` (in its order) or `all`; it follows refreshes until the next call |
 | `appRow(name)` | object | the `catalogueModel` row of one app, `{}` when it is not shown: the home page's collection tiles (bind through `Reef.revision`) |
+| `iconColor(path)` | string | the colour the cached icon at `path` mostly is, `#rrggbb` (`tint::dominant`: of its opaque, coloured pixels, the 30° hue most share), or empty for a grey icon or none: the Featured banners' |
 | `loadDetails(name)` | void | from the store index, fetches the app's details file (checked against the index's SHA-256, cached by hash) and merges it; `revision` changes when it is in. Nothing when the details are there (a `catalogue.json`, or a repository of up to 200 apps, whose details come with the index) |
 | `checkLicenceToken(token)` | string | `""` if `Licence::verify_any_app` accepts the token, otherwise the error text |
 | `licenceTokenApp(token)` | string | catalogue title (or app id) of a valid token |
