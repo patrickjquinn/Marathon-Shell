@@ -81,3 +81,4 @@ singleton UnifiedSearchService 1.0 UnifiedSearchService.qml
 singleton Platform 1.0 Platform.qml
 InputContext 1.0 InputContext.qml
 singleton Dictionary 1.0 Dictionary.qml
+singleton WaylandCompositorManager 1.0 WaylandCompositorManager.qml

@@ -138,7 +138,10 @@ NativeSurfaceItem {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: invalid size " + areaWidth + "x" + areaHeight);
             return;
         }
-        var expectedWidth = (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
+        // The scene's width now: Constants lags a rotation by a debounce, and
+        // the landscape width it still holds would skip the turn back.
+        var sceneWidth = surfaceItem.Window.contentItem ? surfaceItem.Window.contentItem.width : 0;
+        var expectedWidth = sceneWidth > 0 ? sceneWidth : (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
         var minWidth = Math.max(1, expectedWidth * 0.6);
         if (areaWidth < minWidth) {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: width " + areaWidth + " is below minimum (" + Math.round(minWidth) + "px) - waiting for layout completion");
