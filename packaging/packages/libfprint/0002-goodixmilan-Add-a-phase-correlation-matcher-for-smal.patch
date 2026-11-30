@@ -1,0 +1,283 @@
+From 08f044a11334d7f083695748042e8e5b2ca1fb15 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 30 Nov 2026 10:45:59 +0000
+Subject: [PATCH 2/3] goodixmilan: Add a phase-correlation matcher for
+ small-area sensors
+
+The GF3956 sees about 6.7 x 5 mm of finger: on a thumb, a patch of
+mostly parallel ridges with too few minutiae or corners for minutiae or
+keypoint matching. Compare prints by band-limited phase-only
+correlation instead (Ito et al., IEICE 2004): whiten both spectra, keep
+the ridge frequencies, and take the peak of their cross-correlation,
+which is sharp at the offset where two images show the same skin. The
+probe is tried at rotations of up to 20 degrees either way.
+---
+ libfprint/drivers/goodixmilan/milan-match.c | 217 ++++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-match.h |  31 +++
+ 2 files changed, 248 insertions(+)
+ create mode 100644 libfprint/drivers/goodixmilan/milan-match.c
+ create mode 100644 libfprint/drivers/goodixmilan/milan-match.h
+
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+new file mode 100644
+index 0000000..0998c04
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -0,0 +1,217 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: image matching
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * The sensor sees a few millimetres of mostly parallel ridges, with too
++ * few minutiae or corners for feature matching. Prints are compared by
++ * band-limited phase-only correlation instead (Ito et al., IEICE 2004):
++ * the whitened cross-spectrum of two images, kept to the ridge
++ * frequencies, has a sharp peak at their offset when they show the same
++ * skin. The probe is tried at a range of rotations.
++ */
++
++#include <complex.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "milan-match.h"
++
++#define FFT_H           128
++#define FFT_W           128
++#define FFT_N           (FFT_H * FFT_W)
++/* Ridge frequencies, in cycles per pixel; ridges here are 10-13 px apart */
++#define BAND_LO         0.04
++#define BAND_HI         0.22
++#define ROTATION_DEG    20
++#define ROTATION_STEP   4
++#define ROTATIONS       (2 * ROTATION_DEG / ROTATION_STEP + 1)
++
++typedef float complex cpx;
++
++struct milan_probe
++{
++  cpx spectra[ROTATIONS][FFT_N];
++};
++
++static int band_bins;
++static uint8_t band[FFT_N];
++static float window[MILAN_MATCH_H * MILAN_MATCH_W];
++
++static void
++init_tables (void)
++{
++  int x, y;
++
++  if (band_bins)
++    return;
++  for (y = 0; y < FFT_H; y++)
++    for (x = 0; x < FFT_W; x++)
++      {
++        double fy = (y < FFT_H / 2 ? y : y - FFT_H) / (double) FFT_H;
++        double fx = (x < FFT_W / 2 ? x : x - FFT_W) / (double) FFT_W;
++        double r = hypot (fx, fy);
++
++        band[y * FFT_W + x] = r > BAND_LO && r < BAND_HI;
++        band_bins += band[y * FFT_W + x];
++      }
++  for (y = 0; y < MILAN_MATCH_H; y++)
++    for (x = 0; x < MILAN_MATCH_W; x++)
++      window[y * MILAN_MATCH_W + x] =
++        (0.5 - 0.5 * cos (2 * M_PI * y / (MILAN_MATCH_H - 1))) *
++        (0.5 - 0.5 * cos (2 * M_PI * x / (MILAN_MATCH_W - 1)));
++}
++
++/* In-place radix-2 FFT of n points spaced stride apart; sign -1 forward */
++static void
++fft (cpx *a, int n, int stride, int sign)
++{
++  int i, j, len;
++
++  for (i = 1, j = 0; i < n; i++)
++    {
++      int bit = n >> 1;
++
++      for (; j & bit; bit >>= 1)
++        j ^= bit;
++      j ^= bit;
++      if (i < j)
++        {
++          cpx t = a[i * stride];
++
++          a[i * stride] = a[j * stride];
++          a[j * stride] = t;
++        }
++    }
++  for (len = 2; len <= n; len <<= 1)
++    {
++      cpx wl = cexpf (sign * 2 * (float) M_PI * I / len);
++
++      for (i = 0; i < n; i += len)
++        {
++          cpx w = 1;
++
++          for (j = 0; j < len / 2; j++)
++            {
++              cpx u = a[(i + j) * stride], v = a[(i + j + len / 2) * stride] * w;
++
++              a[(i + j) * stride] = u + v;
++              a[(i + j + len / 2) * stride] = u - v;
++              w *= wl;
++            }
++        }
++    }
++}
++
++static void
++fft2 (cpx *a, int sign)
++{
++  cpx col[FFT_H];
++  int i, j;
++
++  for (i = 0; i < FFT_H; i++)
++    fft (a + i * FFT_W, FFT_W, 1, sign);
++  for (i = 0; i < FFT_W; i++)
++    {
++      for (j = 0; j < FFT_H; j++)
++        col[j] = a[j * FFT_W + i];
++      fft (col, FFT_H, 1, sign);
++      for (j = 0; j < FFT_H; j++)
++        a[j * FFT_W + i] = col[j];
++    }
++}
++
++/* The image's spectrum, whitened and kept to the ridge band */
++static void
++spectrum (const float *img, cpx *out)
++{
++  int x, y, i;
++
++  memset (out, 0, sizeof (cpx) * FFT_N);
++  for (y = 0; y < MILAN_MATCH_H; y++)
++    for (x = 0; x < MILAN_MATCH_W && x < FFT_W; x++)
++      out[y * FFT_W + x] = (img[y * MILAN_MATCH_W + x] - 128) * window[y * MILAN_MATCH_W + x];
++  fft2 (out, -1);
++  for (i = 0; i < FFT_N; i++)
++    out[i] = band[i] ? out[i] / (cabsf (out[i]) + 1e-9f) : 0;
++}
++
++/* Bilinear rotation about the centre; outside the image is mid-grey */
++static void
++rotate (const uint8_t *in, float *out, double angle)
++{
++  double c = cos (angle), s = sin (angle);
++  int x, y;
++
++  for (y = 0; y < MILAN_MATCH_H; y++)
++    for (x = 0; x < MILAN_MATCH_W; x++)
++      {
++        double dx = x - MILAN_MATCH_W / 2.0, dy = y - MILAN_MATCH_H / 2.0;
++        double sx = c * dx - s * dy + MILAN_MATCH_W / 2.0;
++        double sy = s * dx + c * dy + MILAN_MATCH_H / 2.0;
++        int x0 = (int) floor (sx), y0 = (int) floor (sy);
++        double fx = sx - x0, fy = sy - y0;
++        const uint8_t *p = &in[y0 * MILAN_MATCH_W + x0];
++
++        if (x0 < 0 || y0 < 0 || x0 >= MILAN_MATCH_W - 1 || y0 >= MILAN_MATCH_H - 1)
++          out[y * MILAN_MATCH_W + x] = 128;
++        else
++          out[y * MILAN_MATCH_W + x] = p[0] * (1 - fx) * (1 - fy) + p[1] * fx * (1 - fy) +
++                                       p[MILAN_MATCH_W] * (1 - fx) * fy +
++                                       p[MILAN_MATCH_W + 1] * fx * fy;
++      }
++}
++
++struct milan_probe *
++milan_probe_new (const uint8_t *img)
++{
++  struct milan_probe *probe = malloc (sizeof (*probe));
++  float *rotated = malloc (sizeof (float) * MILAN_MATCH_W * MILAN_MATCH_H);
++  int r;
++
++  init_tables ();
++  for (r = 0; r < ROTATIONS; r++)
++    {
++      rotate (img, rotated, (r * ROTATION_STEP - ROTATION_DEG) * M_PI / 180);
++      spectrum (rotated, probe->spectra[r]);
++    }
++  free (rotated);
++  return probe;
++}
++
++void
++milan_probe_free (struct milan_probe *probe)
++{
++  free (probe);
++}
++
++int
++milan_probe_score (const struct milan_probe *probe, const uint8_t *img)
++{
++  cpx *stored = malloc (sizeof (cpx) * FFT_N), *cross = malloc (sizeof (cpx) * FFT_N);
++  float *pixels = malloc (sizeof (float) * MILAN_MATCH_W * MILAN_MATCH_H);
++  float best = 0;
++  int i, r;
++
++  for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
++    pixels[i] = img[i];
++  spectrum (pixels, stored);
++  for (r = 0; r < ROTATIONS; r++)
++    {
++      for (i = 0; i < FFT_N; i++)
++        cross[i] = stored[i] * conjf (probe->spectra[r][i]);
++      fft2 (cross, 1);
++      for (i = 0; i < FFT_N; i++)
++        best = fmaxf (best, crealf (cross[i]));
++    }
++  free (pixels);
++  free (cross);
++  free (stored);
++  return (int) lroundf (best * 100 / band_bins);
++}
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+new file mode 100644
+index 0000000..0fa23bf
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -0,0 +1,31 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: image matching
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++/* Ridge images are 8-bit, row-major, this size */
++#define MILAN_MATCH_W   132
++#define MILAN_MATCH_H   102
++
++struct milan_probe;
++
++/* Prepares an image to be compared against stored ones */
++struct milan_probe *milan_probe_new (const uint8_t *img);
++void milan_probe_free (struct milan_probe *probe);
++
++/*
++ * Scores how well a stored image shows the same finger as the probe: the
++ * highest band-limited phase-correlation peak over the probe's rotations,
++ * in percent of a perfect match.
++ */
++int milan_probe_score (const struct milan_probe *probe, const uint8_t *img);
+-- 
+2.55.0
+
