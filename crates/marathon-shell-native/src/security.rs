@@ -116,6 +116,22 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "fingerprintMismatch"]
         fn fingerprint_mismatch(self: Pin<&mut Self>, message: &QString);
+        /// fprintd's result for each touch of an enrolment, the touches
+        /// passed so far and how many it takes.
+        #[qsignal]
+        #[cxx_name = "fingerprintEnrollStatus"]
+        fn fingerprint_enroll_status(
+            self: Pin<&mut Self>,
+            result: &QString,
+            passed: i32,
+            stages: i32,
+        );
+        #[qsignal]
+        #[cxx_name = "fingerprintEnrolled"]
+        fn fingerprint_enrolled(self: Pin<&mut Self>, finger: &QString);
+        #[qsignal]
+        #[cxx_name = "fingerprintFailed"]
+        fn fingerprint_failed(self: Pin<&mut Self>, reason: &QString);
 
         #[qinvokable]
         #[cxx_name = "authenticatePassword"]
@@ -139,6 +155,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "cancelAuthentication"]
         fn cancel_authentication(self: Pin<&mut Security>);
+        /// Enrols `finger`, one of fprintd's names, once `pin` is the
+        /// owner's quick PIN; false for an unknown finger or while an
+        /// enrolment runs.
+        #[qinvokable]
+        #[cxx_name = "enrollFingerprint"]
+        fn start_enroll(self: Pin<&mut Security>, finger: &QString, pin: &QString) -> bool;
+        #[qinvokable]
+        #[cxx_name = "cancelFingerprintEnroll"]
+        fn cancel_enroll(self: Pin<&mut Security>);
         /// Changes the quick PIN after the system password.
         #[qinvokable]
         #[cxx_name = "setQuickPIN"]
@@ -766,6 +791,46 @@ impl Security {
             stop.try_send(()).ok();
         }
     }
+
+    fn start_enroll(mut self: Pin<&mut Self>, finger: &QString, pin: &QString) -> bool {
+        let finger = finger.to_string();
+        if !FINGERS.contains(&finger.as_str()) || self.stop_enroll.is_some() {
+            return false;
+        }
+        let (stop, stopped) = async_channel::bounded(1);
+        self.as_mut().rust_mut().stop_enroll = Some(stop);
+        let (qt, pin) = (self.qt_thread(), pin.to_string());
+        io::spawn(async move {
+            let outcome = enroll_fingerprint(&qt, &finger, pin, stopped).await;
+            let user = ipc::on_gui(&qt, |mut obj| {
+                obj.as_mut().rust_mut().stop_enroll = None;
+                obj.user.clone()
+            })
+            .await
+            .unwrap_or_default();
+            refresh_fingerprints(qt.clone(), user).await;
+            match outcome {
+                Ok(()) => {
+                    ipc::signal("Security", "FingerprintEnrolled", (finger.clone(),));
+                    qt.queue(move |obj| obj.fingerprint_enrolled(&QString::from(&finger)))
+                        .ok();
+                }
+                Err(reason) if reason.is_empty() => {}
+                Err(reason) => {
+                    ipc::signal("Security", "FingerprintFailed", (reason.clone(),));
+                    qt.queue(move |obj| obj.fingerprint_failed(&QString::from(&reason)))
+                        .ok();
+                }
+            }
+        });
+        true
+    }
+
+    fn cancel_enroll(mut self: Pin<&mut Self>) {
+        if let Some(stop) = self.as_mut().rust_mut().stop_enroll.take() {
+            stop.try_send(()).ok();
+        }
+    }
 }
 
 fn state(security: &Security) -> State {
@@ -983,45 +1048,19 @@ impl Security1 {
         if !FINGERS.contains(&finger.as_str()) {
             return Err(fdo::Error::InvalidArgs("Unknown finger".into()));
         }
-        let (stop, stopped) = async_channel::bounded(1);
-        let started = ipc::on_gui(&self.qt, move |mut obj| {
-            let idle = obj.stop_enroll.is_none();
-            if idle {
-                obj.as_mut().rust_mut().stop_enroll = Some(stop);
-            }
-            idle
+        let started = ipc::on_gui(&self.qt, move |obj| {
+            obj.start_enroll(&QString::from(&finger), &QString::from(&pin))
         })
         .await?;
         if !started {
             return Err(fdo::Error::LimitsExceeded("An enrolment is running".into()));
         }
-        let qt = self.qt.clone();
-        io::spawn(async move {
-            let outcome = enroll_fingerprint(&qt, &finger, pin, stopped).await;
-            let user = ipc::on_gui(&qt, |mut obj| {
-                obj.as_mut().rust_mut().stop_enroll = None;
-                obj.user.clone()
-            })
-            .await
-            .unwrap_or_default();
-            refresh_fingerprints(qt, user).await;
-            match outcome {
-                Ok(()) => ipc::signal("Security", "FingerprintEnrolled", (finger,)),
-                Err(reason) if reason.is_empty() => {}
-                Err(reason) => ipc::signal("Security", "FingerprintFailed", (reason,)),
-            }
-        });
         Ok(())
     }
 
     async fn cancel_fingerprint_enroll(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         ipc::admit(&h, "Security", &["system"]).await?;
-        ipc::on_gui(&self.qt, |mut obj| {
-            if let Some(stop) = obj.as_mut().rust_mut().stop_enroll.take() {
-                stop.try_send(()).ok();
-            }
-        })
-        .await
+        ipc::on_gui(&self.qt, Security::cancel_enroll).await
     }
 
     /// Deletes `finger`, or every finger when it is empty, once `pin` is the
@@ -1827,6 +1866,11 @@ async fn enroll_fingerprint(
             "FingerprintEnrollStatus",
             (result.clone(), passed, stages),
         );
+        let status = result.clone();
+        qt.queue(move |obj| {
+            obj.fingerprint_enroll_status(&QString::from(&status), passed, stages);
+        })
+        .ok();
         last = result;
     };
     drop(stdin.take());
