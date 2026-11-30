@@ -1,4 +1,4 @@
-From 3a470d48fc125a8aff3b24ac129f8740df0c11f7 Mon Sep 17 00:00:00 2001
+From 1a8921fc85116d194a06e4c34c20265c290dcc1c Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Mon, 30 Nov 2026 10:45:59 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -21,7 +21,9 @@ arms finger detection and waits for the interrupt and enough zones whose
 level a finger lowered; levels well above the no-finger ones mean they
 were taken with a finger on, as when the power key press that wakes the
 phone opens the sensor, and they are taken again. It then takes frames
-until one shows skin over most of the sensor, and turns it into a ridge
+until one shows skin over most of the sensor, keeps the one that shows
+the most, and takes it if skin covers at least a third of the sensor, as
+a thumb rolled onto its side or tip does; it turns that frame into a ridge
 image: background off, saturated pixels filled in, each column's and
 row's gain divided out, contrast normalised locally. An enrolled print
 keeps twenty touches' images; a touch verifies when it fits one of them
@@ -30,15 +32,15 @@ well enough.
 The configuration block values were observed on the SPI bus from the
 stock software stack.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c  | 296 ++++++++++++
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 296 +++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 +++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 478 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 486 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  53 ++
  libfprint/drivers/goodixmilan/milan.c        | 277 +++++++++++
  libfprint/drivers/goodixmilan/milan.h        |  35 ++
  libfprint/meson.build                        |   3 +
  meson.build                                  |   4 +-
- 8 files changed, 1273 insertions(+), 1 deletion(-)
+ 8 files changed, 1281 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -484,10 +486,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..1eaeb73
+index 0000000..3f47ec3
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,478 @@
+@@ -0,0 +1,486 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -511,8 +513,9 @@ index 0000000..1eaeb73
 +#define IMAGE_W         MILAN_ACTIVE_WIDTH
 +/* A finger lowers the frame by about 900; skin touches where it is lower by this */
 +#define CONTACT_LEVEL   300
-+/* A capture needs skin over this share of the active area */
-+#define MIN_CONTACT     0.8
++/* A capture needs skin over this share of the active area; frames stop at FULL_CONTACT */
++#define MIN_CONTACT     0.35
++#define FULL_CONTACT    0.8
 +#define LOCAL_RADIUS    6
 +
 +G_STATIC_ASSERT (IMAGE_W == MILAN_MATCH_W && IMAGE_H == MILAN_MATCH_H);
@@ -881,8 +884,10 @@ index 0000000..1eaeb73
 +                      GError             **error)
 +{
 +  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  g_autofree uint8_t *frame = g_new (uint8_t, MILAN_IMAGE_SIZE);
 +  uint16_t now[MILAN_ZONES];
 +  int fd = cancel_fd (cancellable), ret, covered = 0, raised, t;
++  double best = -1;
 +
 +  /*
 +   * Armed, the sensor interrupts when a zone passes its threshold. The
@@ -915,8 +920,8 @@ index 0000000..1eaeb73
 +      return FALSE;
 +    }
 +
-+  /* A thumb on the power key touches unevenly: take frames until one shows it whole */
-+  for (t = 0; t < FRAME_TRIES; t++)
++  /* A thumb on the power key touches unevenly: keep the frame that shows most of it */
++  for (t = 0; t < FRAME_TRIES && best < FULL_CONTACT; t++)
 +    {
 +      double contact;
 +
@@ -925,12 +930,17 @@ index 0000000..1eaeb73
 +      ret = read_image (s, px, -1);
 +      if (ret)
 +        continue;
-+      contact = milan_normalise (px, s->background, img);
++      contact = milan_normalise (px, s->background, frame);
 +      fp_dbg ("frame %d: contact %.2f", t, contact);
-+      if (contact >= MIN_CONTACT)
-+        return TRUE;
++      if (contact > best)
++        {
++          best = contact;
++          memcpy (img, frame, MILAN_IMAGE_SIZE);
++        }
 +    }
-+  if (ret)
++  if (best >= MIN_CONTACT)
++    return TRUE;
++  if (best < 0)
 +    g_set_error (error, FP_DEVICE_RETRY, FP_DEVICE_RETRY_GENERAL,
 +                 "Frame read failed: %s", g_strerror (-ret));
 +  else
