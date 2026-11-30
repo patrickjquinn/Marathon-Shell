@@ -176,6 +176,9 @@ Item {
                             return qsTr("After a restart, your passcode is asked for first.");
                         if (root.phase === "failed")
                             return root.failure;
+                        // The second half is touched with the grip that will unlock
+                        if (root.result === "enroll-stage-passed" && root.passed * 2 >= root.stages)
+                            return qsTr("Now hold the phone as you do to unlock, and touch the same way.");
                         if (root.result === "enroll-stage-passed")
                             return qsTr("Move your thumb a little each time.");
                         if (root.result === "enroll-finger-not-centered")

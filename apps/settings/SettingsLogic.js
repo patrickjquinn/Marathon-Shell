@@ -483,7 +483,7 @@ function fingerprintSummary(hasPin, enrolled) {
 
 // What to say after fprintd's latest enrolment result ("" before the first
 // touch): { title, detail, retry }. A swipe's second half takes in the
-// edges; a press sensor is touched as it will be to unlock.
+// edges; a press sensor's is touched with the grip that will unlock.
 function enrollGuidance(result, passed, stages, scanType) {
     const swipe = scanType === "swipe";
     const edges = stages > 0 && passed * 2 >= stages;
@@ -491,7 +491,7 @@ function enrollGuidance(result, passed, stages, scanType) {
     case "enroll-stage-passed":
         if (swipe)
             return { title: qsTr("Swipe again"), detail: edges ? qsTr("Now a little to each side, to take in the edges") : qsTr("Keep the same speed"), retry: false };
-        return { title: qsTr("Lift, then touch again"), detail: qsTr("Move your finger a little each time"), retry: false };
+        return { title: qsTr("Lift, then touch again"), detail: edges ? qsTr("Now hold the phone as you do to unlock, and touch the sensor the same way") : qsTr("Move your finger a little each time"), retry: false };
     case "enroll-retry-scan":
         return { title: qsTr("Didn't catch that"), detail: swipe ? qsTr("Swipe in one smooth movement") : qsTr("Hold still a moment longer"), retry: true };
     case "enroll-swipe-too-short":

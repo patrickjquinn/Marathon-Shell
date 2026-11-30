@@ -52,8 +52,10 @@ TestCase {
         compare(Logic.enrollGuidance("", 0, 10, "press").title, "Touch the sensor");
         compare(Logic.enrollGuidance("", 0, 10, "swipe").title, "Swipe your finger");
         compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").title, "Lift, then touch again");
-        // A press sensor is touched as it will be to unlock, to the end.
+        // A press sensor's second half is touched with the grip that will unlock.
         compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").title, "Lift, then touch again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").detail, "Move your finger a little each time");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").detail, "Now hold the phone as you do to unlock, and touch the sensor the same way");
         compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "swipe").title, "Swipe again");
         verify(!Logic.enrollGuidance("enroll-stage-passed", 1, 10, "press").retry);
         for (const result of ["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry"])
