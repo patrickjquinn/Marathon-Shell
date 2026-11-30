@@ -1441,6 +1441,24 @@ Item {
 
     Comp.ShellInitialization {
         id: shellInitialization
+
+        turner: sceneTurn
+    }
+
+    transform: Rotation {
+        origin.x: shell.width / 2
+        origin.y: shell.height / 2
+        angle: sceneTurn.liveAngle
+    }
+
+    // Beside the shell in the window's content item, so it can capture it.
+    Comp.SceneTurn {
+        id: sceneTurn
+
+        parent: shell.parent
+        source: shell
+        compositor: shell.compositor
+        ready: shell.state !== "app" || !dockCorners.surface || dockCorners.surface.bufferFits
     }
 
     // E-paper: no wallpaper. The panel cannot show a photo's tones while

@@ -154,6 +154,7 @@ set(QML_FILES
     qml/components/AppToast.qml
     qml/components/ShareSheet.qml
     qml/components/FilePickerSheet.qml
+    qml/components/SceneTurn.qml
     qml/components/ShellInitialization.qml
     qml/components/MarathonAlarmOverlay.qml
     qml/components/MarathonCellBroadcastOverlay.qml
