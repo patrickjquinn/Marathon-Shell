@@ -1,0 +1,57 @@
+From fc68ec7279bed2b6f6ae941d844bf08c957eed85 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:45:52 +0000
+Subject: [PATCH 124/126] call-at: hang up with ATH when +CHUP fails
+
+The last step of a hangup was +CHUP; if the modem refused it the call
+stayed up. ATH is the V.250 fallback every voice modem takes.
+---
+ src/mm-call-at.c | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/src/mm-call-at.c b/src/mm-call-at.c
+index 53e75d4..058427b 100644
+--- a/src/mm-call-at.c
++++ b/src/mm-call-at.c
+@@ -229,9 +229,9 @@ call_hangup_finish (MMBaseCall    *self,
+ }
+ 
+ static void
+-chup_ready (MMBaseModem  *modem,
+-            GAsyncResult *res,
+-            GTask        *task)
++ath_ready (MMBaseModem  *modem,
++           GAsyncResult *res,
++           GTask        *task)
+ {
+     GError *error = NULL;
+ 
+@@ -243,6 +243,25 @@ chup_ready (MMBaseModem  *modem,
+     g_object_unref (task);
+ }
+ 
++static void
++chup_ready (MMBaseModem  *modem,
++            GAsyncResult *res,
++            GTask        *task)
++{
++    GError *error = NULL;
++
++    mm_base_modem_at_command_finish (modem, res, &error);
++    if (error) {
++        /* A modem without +CHUP still takes ATH */
++        mm_obj_warn (g_task_get_source_object (task), "couldn't hang up with +CHUP: %s", error->message);
++        g_error_free (error);
++        mm_base_modem_at_command (modem, "H", 2, FALSE, (GAsyncReadyCallback) ath_ready, task);
++        return;
++    }
++    g_task_return_boolean (task, TRUE);
++    g_object_unref (task);
++}
++
+ static void
+ chup_fallback (GTask *task)
+ {
+-- 
+2.55.0
+

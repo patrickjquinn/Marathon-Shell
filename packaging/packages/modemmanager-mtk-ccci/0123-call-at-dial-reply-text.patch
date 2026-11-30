@@ -1,0 +1,54 @@
+From a082869d9b0ec2aed7201a73ad5aafe6fc5ea160 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:45:52 +0000
+Subject: [PATCH 123/126] call-at: text before the OK of ATD or ATA does not
+ fail the call
+
+A dial or answer that ends in OK went through: the modem placed or
+answered the call. Any text before the OK is a report no handler took,
+and taking it for a failure marked the call terminated while the modem
+carried on with it. Nothing then tracked the call, so it could neither
+be heard (the audio path follows the call's state) nor hung up.
+
+Log the text and go by the final result code.
+---
+ src/mm-call-at.c | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/src/mm-call-at.c b/src/mm-call-at.c
+index 5e6a0a2..53e75d4 100644
+--- a/src/mm-call-at.c
++++ b/src/mm-call-at.c
+@@ -71,10 +71,12 @@ call_start_ready (MMBaseModem *modem,
+ 
+     response = mm_base_modem_at_command_finish (modem, res, &error);
+ 
+-    /* check response for error */
++    /* The final result code decides. Text before it is a report that no
++     * handler took (the modem placed the call): failing here would leave
++     * the call up with nothing tracking it. */
+     if (response && response[0])
+-        error = g_error_new (MM_CORE_ERROR, MM_CORE_ERROR_FAILED,
+-                             "Couldn't start the call: Unhandled response '%s'", response);
++        mm_obj_warn (g_task_get_source_object (task),
++                     "ignoring unexpected text in the dial reply: '%s'", response);
+ 
+     if (error)
+         g_task_return_error (task, error);
+@@ -138,10 +140,10 @@ call_accept_ready (MMBaseModem  *modem,
+ 
+     response = mm_base_modem_at_command_finish (modem, res, &error);
+ 
+-    /* check response for error */
++    /* As for the dial reply: the call is answered */
+     if (response && response[0])
+-        g_set_error (&error, MM_CORE_ERROR, MM_CORE_ERROR_FAILED,
+-                     "Couldn't accept the call: Unhandled response '%s'", response);
++        mm_obj_warn (g_task_get_source_object (task),
++                     "ignoring unexpected text in the answer reply: '%s'", response);
+ 
+     if (error)
+         g_task_return_error (task, error);
+-- 
+2.55.0
+

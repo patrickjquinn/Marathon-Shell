@@ -235,6 +235,8 @@ enum Command {
     Modes(u32),
     Dial(String),
     Call(String, CallAction),
+    /// Ends every call the modem has, tracked or not.
+    HangupAll,
     Inhibit(bool),
 }
 
@@ -364,7 +366,10 @@ impl Modem {
     }
 
     fn hangup(mut self: Pin<&mut Self>) {
+        // With no call of ours the modem may still have one: end call ends it.
         let Some(call) = self.call.clone() else {
+            self.command(Command::HangupAll);
+            self.set_call_state("idle");
             return;
         };
         if self.call_state.to_string() == "incoming" {
@@ -1323,8 +1328,11 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                     props = properties(&bus, &path, CALL).await;
                 }
                 let get = |key: &str| props.get(key).and_then(mm_enum);
-                // MM_CALL_DIRECTION_INCOMING is 1, MM_CALL_STATE_RINGING_IN 3.
-                let incoming = get("Direction") == Some(1) || get("State") == Some(3);
+                // MMCallState: 0 unknown, 3 ringing in, 6 waiting. An incoming
+                // call already answered (one ModemManager adopted) doesn't ring.
+                let call_state = get("State");
+                let incoming = matches!(call_state, Some(3 | 6))
+                    || (get("Direction") == Some(1) && matches!(call_state, None | Some(0)));
                 log::warn(
                     "modem",
                     format_args!(
@@ -1336,8 +1344,14 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                     .get("Number")
                     .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
                     .unwrap_or_else(|| "Unknown".to_owned());
+                // The state it had before this saw it: a change may have come first.
+                let followed = path.to_string();
                 qt.queue(move |obj| obj.call_added(path.to_string(), incoming, &number))
                     .ok();
+                if let Some(state) = call_state.filter(|s| !matches!(s, 0 | 3 | 6)) {
+                    qt.queue(move |obj| obj.call_changed(&followed, Some(state)))
+                        .ok();
+                }
             }
             Some(Event::CallChanged(path, state)) => {
                 qt.queue(move |obj| obj.call_changed(&path, state)).ok();
@@ -1742,13 +1756,30 @@ async fn act(
             let call = CallProxy::builder(bus).path(call).build().await?;
             match action {
                 CallAction::Accept => call.accept().await,
-                CallAction::Hangup => call.hangup().await,
+                // A call ModemManager already ended may still be up at the modem.
+                CallAction::Hangup => match call.hangup().await {
+                    Ok(()) => Ok(()),
+                    Err(e) => {
+                        log::warn("modem", format_args!("hangup: {e}; ending every call"));
+                        hangup_all(bus, path).await
+                    }
+                },
                 CallAction::Dtmf(digit) => call.send_dtmf(&digit).await,
             }
         }
+        Command::HangupAll => hangup_all(bus, path).await,
         Command::Roaming(allowed) => data_roaming(bus, allowed).await,
         Command::Data(..) | Command::DataRetry(_) | Command::Inhibit(_) => Ok(()),
     }
+}
+
+async fn hangup_all(bus: &zbus::Connection, modem: OwnedObjectPath) -> zbus::Result<()> {
+    VoiceProxy::builder(bus)
+        .path(modem)
+        .build()
+        .await?
+        .hangup_all()
+        .await
 }
 
 // NetworkManager brings the bearer up through ModemManager and puts its
@@ -2028,6 +2059,7 @@ async fn inhibit_calls(bus: &zbus::Connection) -> Option<zbus::OwnedFd> {
 )]
 trait Voice {
     fn create_call(&self, properties: HashMap<&str, Value<'_>>) -> zbus::Result<OwnedObjectPath>;
+    fn hangup_all(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(

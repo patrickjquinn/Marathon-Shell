@@ -1,0 +1,160 @@
+From fdf48b83eb993ff8b4f27d60958b78ab0c55b0a6 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:45:25 +0000
+Subject: [PATCH 122/126] modem-helpers: take registration reports with a
+ two-digit AcT
+
++CREG, +CGREG and +CEREG reports carrying an access technology above 9
+(13 is E-UTRA-NR dual connectivity, 10-12 the 5G ones) matched none of
+the registration regexes, which wanted one digit there. Unmatched, a
+report stayed in the port buffer and was read as part of the next
+command's reply. On a JP2601 on LTE+NR, ten such +CREG reports queued up
+between commands made ATD fail with "Unhandled response" while the
+modem placed the call, and the call went on with nothing tracking it.
+
+Accept any number of digits for AcT. Unit tests with the MediaTek
+reports as the modem sends them.
+---
+ src/mm-modem-helpers.c         | 12 ++---
+ src/tests/test-modem-helpers.c | 88 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 94 insertions(+), 6 deletions(-)
+
+diff --git a/src/mm-modem-helpers.c b/src/mm-modem-helpers.c
+index 195e619..abda47d 100644
+--- a/src/mm-modem-helpers.c
++++ b/src/mm-modem-helpers.c
+@@ -881,19 +881,19 @@ static const gchar *creg_regex[] = {
+     [3] = "\\+(CREG|CGREG|CEREG):\\s*([0-9]),\\s*([0-9]|[1-9][0-9]+)\\s*,\\s*([^,]*)\\s*,\\s*([^,\\s]*)",
+     [4] = "\\+(CREG|CGREG|CEREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*(\"[^,]*\")\\s*,\\s*(\"[^,\\s]*\")",
+     /* +CREG: <stat>,<lac>,<ci>,<AcT>     (ETSI 27.007 CREG=2 unsolicited) */
+-    [5] = "\\+(CREG|CGREG|CEREG):\\s*([0-9]|[1-9][0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([0-9])",
+-    [6] = "\\+(CREG|CGREG|CEREG):\\s*0*([0-9]+)\\s*,\\s*(\"[^,\\s]*\")\\s*,\\s*(\"[^,\\s]*\")\\s*,\\s*0*([0-9])",
++    [5] = "\\+(CREG|CGREG|CEREG):\\s*([0-9]|[1-9][0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9]+)",
++    [6] = "\\+(CREG|CGREG|CEREG):\\s*0*([0-9]+)\\s*,\\s*(\"[^,\\s]*\")\\s*,\\s*(\"[^,\\s]*\")\\s*,\\s*0*([0-9]+)",
+     /* +CREG: <n>,<stat>,<lac>,<ci>,<AcT> (ETSI 27.007 solicited and some CREG=2 unsolicited) */
+-    [7] = "\\+(CREG|CGREG|CEREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9])",
++    [7] = "\\+(CREG|CGREG|CEREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9]+)",
+     /* +CREG: <n>,<stat>,<lac>,<ci>,<AcT?>,<something> (Samsung Wave S8500) */
+     /* '<CR><LF>+CREG: 2,1,000B,2816, B, C2816<CR><LF><CR><LF>OK<CR><LF>' */
+     [8] = "\\+(CREG|CGREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*[^,\\s]*",
+     /* +CREG: <stat>,<lac>,<ci>,<AcT>,<RAC> (ETSI 27.007 v9.20 CREG=2 unsolicited with RAC) */
+-    [9] = "\\+(CREG|CGREG):\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9])\\s*,\\s*([^,\\s]*)",
++    [9] = "\\+(CREG|CGREG):\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)",
+     /* +CEREG: <stat>,<lac>,<rac>,<ci>,<AcT>     (ETSI 27.007 v8.6 CREG=2 unsolicited with RAC) */
+-    [10] = "\\+(CEREG):\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9])",
++    [10] = "\\+(CEREG):\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9]+)",
+     /* +CEREG: <n>,<stat>,<lac>,<rac>,<ci>,<AcT> (ETSI 27.007 v8.6 CREG=2 solicited with RAC) */
+-    [11] = "\\+(CEREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9])",
++    [11] = "\\+(CEREG):\\s*0*([0-9]),\\s*0*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*0*([0-9]+)",
+     /* +C5GREG: <stat>,<lac>,<ci>,<AcT>,<Allowed_NSSAI_length>,<Allowed_NSSAI>   (ETSI 27.007 CREG=2 unsolicited) */
+     [12] = "\\+(C5GREG):\\s*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)\\s*,\\s*([0-9]+)\\s*,\\s*([^,\\s]*)\\s*,\\s*([^,\\s]*)",
+     /* +C5GREG: <n>,<stat>,<lac>,<ci>,<AcT>,<Allowed_NSSAI_length>,<Allowed_NSSAI> (ETSI 27.007 solicited) */
+diff --git a/src/tests/test-modem-helpers.c b/src/tests/test-modem-helpers.c
+index f7d4530..1d25ee6 100644
+--- a/src/tests/test-modem-helpers.c
++++ b/src/tests/test-modem-helpers.c
+@@ -1688,6 +1688,86 @@ test_cereg2_novatel_lte_unsolicited (void *f, gpointer d)
+     test_creg_match ("Novatel LTE E362 CEREG=2", FALSE, reply, data, &result);
+ }
+ 
++static void
++test_creg2_mediatek_endc_unsolicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CREG: 1,\"9CA5\",\"000A11F15\",13\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, FALSE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CREG=2 EN-DC", FALSE, reply, data, &result);
++}
++
++static void
++test_creg2_mediatek_endc_solicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CREG: 2,1,\"9CA5\",\"000A11F15\",13\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, FALSE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CREG=2 EN-DC", TRUE, reply, data, &result);
++}
++
++static void
++test_creg2_mediatek_gsm_unsolicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CREG: 1,\"03F4\",\"00000085D\",0\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x03F4, 0x85D, MM_MODEM_ACCESS_TECHNOLOGY_GSM, 0, FALSE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CREG=2 GSM", FALSE, reply, data, &result);
++}
++
++static void
++test_cereg2_mediatek_endc_unsolicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CEREG: 1,\"9CA5\",\"00A11F15\",13\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, FALSE, TRUE, FALSE };
++
++    test_creg_match ("MediaTek CEREG=2 EN-DC", FALSE, reply, data, &result);
++}
++
++static void
++test_cereg2_mediatek_endc_solicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CEREG: 2,1,\"9CA5\",\"00A11F15\",13\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, FALSE, TRUE, FALSE };
++
++    test_creg_match ("MediaTek CEREG=2 EN-DC", TRUE, reply, data, &result);
++}
++
++static void
++test_cgreg2_mediatek_endc_unsolicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CGREG: 1,\"9CA5\",\"00A11F15\",13,\"FF\"\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, TRUE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CGREG=2 EN-DC with RAC", FALSE, reply, data, &result);
++}
++
++static void
++test_cgreg2_mediatek_gsm_unsolicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CGREG: 1,\"03F4\",\"0000085D\",0,\"00\"\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x03F4, 0x85D, MM_MODEM_ACCESS_TECHNOLOGY_GSM, 0, TRUE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CGREG=2 GSM with RAC", FALSE, reply, data, &result);
++}
++
++static void
++test_cgreg2_mediatek_endc_solicited (void *f, gpointer d)
++{
++    RegTestData *data = (RegTestData *) d;
++    const char *reply = "\r\n+CGREG: 2,1,\"9CA5\",\"00A11F15\",13,\"FF\"\r\n";
++    const CregResult result = { MM_MODEM_3GPP_REGISTRATION_STATE_HOME, 0x9CA5, 0xA11F15, MM_MODEM_ACCESS_TECHNOLOGY_LTE | MM_MODEM_ACCESS_TECHNOLOGY_5GNR, 0, TRUE, FALSE, FALSE };
++
++    test_creg_match ("MediaTek CGREG=2 EN-DC with RAC", TRUE, reply, data, &result);
++}
++
+ static void
+ test_cgreg2_thuraya_solicited (void *f, gpointer d)
+ {
+@@ -5438,6 +5518,14 @@ int main (int argc, char **argv)
+     g_test_suite_add (suite, TESTCASE (test_cereg2_altair_lte_unsolicited, reg_data));
+     g_test_suite_add (suite, TESTCASE (test_cereg2_novatel_lte_solicited, reg_data));
+     g_test_suite_add (suite, TESTCASE (test_cereg2_novatel_lte_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_creg2_mediatek_endc_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_creg2_mediatek_endc_solicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_creg2_mediatek_gsm_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_cereg2_mediatek_endc_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_cereg2_mediatek_endc_solicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_cgreg2_mediatek_endc_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_cgreg2_mediatek_gsm_unsolicited, reg_data));
++    g_test_suite_add (suite, TESTCASE (test_cgreg2_mediatek_endc_solicited, reg_data));
+ 
+     g_test_suite_add (suite, TESTCASE (test_c5greg1_solicited, reg_data));
+     g_test_suite_add (suite, TESTCASE (test_c5greg1_multidigit_stat_solicited, reg_data));
+-- 
+2.55.0
+

@@ -35,6 +35,8 @@ ApplicationWindow {
 
     property Item callPage: null
     property Item incomingPage: null
+    // A call page to close once the page stack settles.
+    property Item closingPage: null
 
     property Component mainPage: Component {
         MainPage {
@@ -129,7 +131,19 @@ ApplicationWindow {
         callPage = null;
         incomingPage = null;
         if (lowest)
-            pageStack.pop(pageStack.previousPage(lowest));
+            popBelow(lowest);
+    }
+
+    // The page stack refuses a pop mid-transition: a call that ends while its
+    // page is still sliding in is closed once the slide is over.
+    function popBelow(page) {
+        if (pageStack.busy) {
+            closingPage = page;
+            return;
+        }
+        closingPage = null;
+        if (pageStack.find(p => p === page))
+            pageStack.pop(pageStack.previousPage(page));
     }
 
     function requestContacts() {
@@ -172,6 +186,15 @@ ApplicationWindow {
 
         interval: 1500
         onTriggered: root.finishCall()
+    }
+
+    Connections {
+        target: pageStack
+
+        function onBusyChanged() {
+            if (!pageStack.busy && root.closingPage)
+                root.popBelow(root.closingPage);
+        }
     }
 
     Connections {
