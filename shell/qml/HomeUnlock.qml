@@ -11,5 +11,7 @@ Window {
     MarathonHomeUnlock {
         anchors.fill: parent
         unlock: HomeUnlockCpp
+        deviceScale: PlymouthScale
+        hardwareKeyboard: Platform.hasHardwareKeyboard
     }
 }

@@ -10,6 +10,8 @@ Item {
 
     property string iconName: ""
     property string text: ""
+    // Small, under the text: the hardware key that types it in a PIN.
+    property string subText: ""
     property int iconSize: 28
     property color iconColor: Silica.Theme.primaryColor
     property color textColor: Silica.Theme.primaryColor
@@ -17,7 +19,9 @@ Item {
     property string variant: "primary"
     property int buttonSize: 62
     property string a11yName: text.length > 0 ? text : iconName
-    property bool down: mouseArea.pressed
+    // Pressed from a hardware key.
+    property bool held: false
+    property bool down: mouseArea.pressed || held
     readonly property real scaleFactor: Constants.scaleFactor || 1
     readonly property real diameter: Math.round(buttonSize * scaleFactor)
     // How far the touch area reaches past the circle; at least to the 7 mm minimum.
@@ -64,10 +68,23 @@ Item {
         Text {
             visible: root.hasText
             anchors.centerIn: parent
+            anchors.verticalCenterOffset: root.subText !== "" ? -Math.round(parent.height * 0.1) : 0
             text: root.text
             color: root.textColor
             font.family: Silica.Theme.fontFamilyHeading
             font.pixelSize: Math.min(Silica.Theme.fontSizeExtraLarge, Math.floor(parent.width * 0.45))
+            font.weight: Font.Light
+        }
+
+        Text {
+            visible: root.hasText && root.subText !== ""
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: Math.round(parent.height * 0.25)
+            text: root.subText
+            color: Silica.Theme.secondaryColor
+            font.family: Silica.Theme.fontFamily
+            font.pixelSize: Math.min(Silica.Theme.fontSizeTiny, Math.floor(parent.width * 0.18))
             font.weight: Font.Light
         }
     }

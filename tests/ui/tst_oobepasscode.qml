@@ -185,4 +185,12 @@ TestCase {
         compare(Security.firstRunPins, ["123456"]);
         compare(doneSpy.count, 1);
     }
+
+    // A BlackBerry keyboard's digits, typed without Alt.
+    function test_letterKeysTypeTheirDigits() {
+        for (const k of [Qt.Key_W, Qt.Key_E, Qt.Key_R, Qt.Key_Q, Qt.Key_S, Qt.Key_D, Qt.Key_C])
+            keyClick(k);
+        compare(beat.stage, "confirm");
+        compare(beat.enteredPin, "123459");
+    }
 }

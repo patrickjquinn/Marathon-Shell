@@ -2,6 +2,7 @@ import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
+import "../../core/PinKeys.js" as PinKeys
 
 // Digits are cleared whenever the beat is hidden or shown: reset() runs from onVisibleChanged.
 Item {
@@ -104,8 +105,9 @@ Item {
     }
 
     Keys.onPressed: function (event) {
-        if (event.key >= Qt.Key_0 && event.key <= Qt.Key_9) {
-            appendDigit(String.fromCharCode(event.key));
+        const digit = PinKeys.digit(event.key);
+        if (digit !== "") {
+            appendDigit(digit);
             event.accepted = true;
         } else if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) {
             deleteDigit();

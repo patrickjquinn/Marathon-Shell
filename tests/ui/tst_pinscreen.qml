@@ -178,6 +178,17 @@ TestCase {
         compare(pinScreen.pin, "1230");
     }
 
+    function test_keysShowTheLetterThatTypesThem() {
+        compare(findChild(pinScreen, "key1").subText, "W");
+        compare(findChild(pinScreen, "key9").subText, "C");
+        compare(findChild(pinScreen, "key0").subText, "");
+        keyPress(Qt.Key_X);
+        verify(findChild(pinScreen, "key8").down);
+        keyRelease(Qt.Key_X);
+        verify(!findChild(pinScreen, "key8").down);
+        compare(pinScreen.pin, "8");
+    }
+
     function test_backspaceDeletesOneDigit() {
         type("1234");
         keyClick(Qt.Key_Backspace);

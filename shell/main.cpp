@@ -466,6 +466,9 @@ static int runHomeUnlock(const QStringList &command) {
     ctx->setContextProperty(QStringLiteral("MARATHON_LAYER_SAMPLES"), device.hw_msaa_samples);
     ctx->setContextProperty(QStringLiteral("MARATHON_USER_SCALE"), device.ui_scale);
     ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
+    ctx->setContextProperty(QStringLiteral("Platform"),
+                            QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
+                                         marathon::device::has_hardware_keyboard()}});
     createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &engine);
     createObject<HomeUnlock>(ctx, "HomeUnlockCpp", command, &engine);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/MarathonOS/Shell/qml/HomeUnlock.qml")));
