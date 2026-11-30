@@ -34,6 +34,8 @@ TestCase {
         Privacy.blocked = [];
         Power.isPowerSaveMode = false;
         Power.powerProfile = "balanced";
+        KeyboardModifiers.shift = KeyboardModifiers.Off;
+        KeyboardModifiers.alt = KeyboardModifiers.Off;
     }
 
     function allModesOn() {
@@ -109,6 +111,25 @@ TestCase {
         const radios = findChild(bar, "statusRadios");
         compare(bar.shownModes.length, bar.modes.length);
         verify(modes.x + modes.width <= radios.x);
+    }
+
+    function test_aTappedShiftOrAltShowsFirst() {
+        allModesOn();
+        compare(bar.modes[0].glyph, "headphones");
+        KeyboardModifiers.alt = KeyboardModifiers.Latched;
+        compare(bar.modes[0].glyph, "option");
+        verify(!bar.modes[0].locked);
+        KeyboardModifiers.shift = KeyboardModifiers.Locked;
+        compare(bar.modes[0].glyph, "arrow-fat-line-up");
+        verify(bar.modes[0].locked);
+        compare(bar.modes[1].glyph, "option");
+        KeyboardModifiers.shift = KeyboardModifiers.Latched;
+        compare(bar.modes[0].glyph, "arrow-fat-up");
+        KeyboardModifiers.alt = KeyboardModifiers.Locked;
+        compare(bar.modes[1].label, "Alt locked");
+        KeyboardModifiers.shift = KeyboardModifiers.Off;
+        KeyboardModifiers.alt = KeyboardModifiers.Off;
+        compare(bar.modes[0].glyph, "headphones");
     }
 
     function test_oneBatteryGlyphCarriesTheStates() {

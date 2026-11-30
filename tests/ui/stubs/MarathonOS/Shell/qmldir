@@ -82,3 +82,4 @@ singleton Platform 1.0 Platform.qml
 InputContext 1.0 InputContext.qml
 singleton Dictionary 1.0 Dictionary.qml
 singleton WaylandCompositorManager 1.0 WaylandCompositorManager.qml
+singleton KeyboardModifiers 1.0 KeyboardModifiers.qml
