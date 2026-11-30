@@ -491,7 +491,7 @@ function enrollGuidance(result, passed, stages, scanType) {
     case "enroll-stage-passed":
         if (swipe)
             return { title: qsTr("Swipe again"), detail: edges ? qsTr("Now a little to each side, to take in the edges") : qsTr("Keep the same speed"), retry: false };
-        return { title: qsTr("Lift, then touch again"), detail: edges ? qsTr("Now hold the phone as you do to unlock, and touch the sensor the same way") : qsTr("Move your finger a little each time"), retry: false };
+        return { title: qsTr("Lift, then touch again"), detail: edges ? qsTr("Hold the phone as you do to unlock, and move your thumb along the key a little each touch") : qsTr("Move your finger a little each time"), retry: false };
     case "enroll-retry-scan":
         return { title: qsTr("Didn't catch that"), detail: swipe ? qsTr("Swipe in one smooth movement") : qsTr("Hold still a moment longer"), retry: true };
     case "enroll-swipe-too-short":

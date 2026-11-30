@@ -178,7 +178,7 @@ Item {
                             return root.failure;
                         // The second half is touched with the grip that will unlock
                         if (root.result === "enroll-stage-passed" && root.passed * 2 >= root.stages)
-                            return qsTr("Now hold the phone as you do to unlock, and touch the same way.");
+                            return qsTr("Hold the phone as you do to unlock, and move your thumb along the key a little each touch.");
                         if (root.result === "enroll-stage-passed")
                             return qsTr("Move your thumb a little each time.");
                         if (root.result === "enroll-finger-not-centered")
