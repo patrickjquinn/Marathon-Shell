@@ -18,8 +18,11 @@ Page {
         Notices.show(apn === "" ? qsTr("Using the automatic APN") : qsTr("Using %1").arg(apn));
     }
 
+    readonly property bool connected: Modem.dataConnected
+
     onStatusChanged: if (status === PageStatus.Active)
         Modem.loadApn()
+    onConnectedChanged: Modem.loadApn()
 
     SilicaFlickable {
         anchors.fill: parent

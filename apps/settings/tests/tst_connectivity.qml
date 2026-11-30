@@ -564,6 +564,33 @@ TestCase {
         verify(!child(s.page, "signalItem").visible);
     }
 
+    function test_cellularShowsTheApnSet() {
+        Modem.apn = "wap.mymeteor.ie";
+        const s = open("cellular");
+        const apn = child(s.page, "apnEntry");
+        compare(apn.subtitle, "wap.mymeteor.ie (automatic)");
+        Modem.customApn = "data.mymeteor.ie";
+        compare(apn.subtitle, "data.mymeteor.ie");
+        const loads = Modem.apnLoads;
+        Modem.dataConnected = true;
+        compare(Modem.apnLoads, loads + 1);
+    }
+
+    function test_apnPageRereadsWhenDataConnects() {
+        Modem.apn = "wap.mymeteor.ie";
+        const s = open("apn");
+        compare(child(s.page, "liveApn").value, "wap.mymeteor.ie");
+        child(s.page, "apnField").text = "data.mymeteor.ie";
+        child(s.page, "useApn").clicked(null);
+        compare(Modem.customApn, "data.mymeteor.ie");
+        verify(!child(s.page, "automaticSwitch").checked);
+        const loads = Modem.apnLoads;
+        Modem.dataConnected = true;
+        compare(Modem.apnLoads, loads + 1);
+        Modem.dataConnected = false;
+        compare(Modem.apnLoads, loads + 2);
+    }
+
     function test_cellularWithoutSimOrModem() {
         Modem.simPresent = false;
         const s = open("cellular");

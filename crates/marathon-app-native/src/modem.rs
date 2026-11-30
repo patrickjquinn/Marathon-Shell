@@ -29,6 +29,7 @@ pub mod qobject {
         #[qproperty(QString, network_type, cxx_name = "networkType", READ, NOTIFY = state_changed)]
         #[qproperty(bool, roaming, READ, NOTIFY = state_changed)]
         #[qproperty(bool, data_enabled, cxx_name = "dataEnabled", READ, NOTIFY = state_changed)]
+        #[qproperty(bool, data_connected, cxx_name = "dataConnected", READ, NOTIFY = state_changed)]
         #[qproperty(bool, data_failed, cxx_name = "dataFailed", READ, NOTIFY = state_changed)]
         #[qproperty(bool, data_roaming_allowed, cxx_name = "dataRoamingAllowed", READ, NOTIFY = state_changed)]
         #[qproperty(QList_QVariant, supported_modes, cxx_name = "supportedModes", READ, NOTIFY = state_changed)]
@@ -91,6 +92,7 @@ pub struct ModemRust {
     network_type: QString,
     roaming: bool,
     data_enabled: bool,
+    data_connected: bool,
     data_failed: bool,
     data_roaming_allowed: bool,
     supported_modes: QList<QVariant>,
@@ -114,6 +116,7 @@ impl cxx_qt::Initialize for Modem {
             m.network_type = get(&s, "networkType");
             m.roaming = get(&s, "roaming");
             m.data_enabled = get(&s, "dataEnabled");
+            m.data_connected = get(&s, "dataConnected");
             m.data_failed = get(&s, "dataFailed");
             m.data_roaming_allowed = get(&s, "dataRoamingAllowed");
             m.supported_modes = get(&s, "supportedModes");
