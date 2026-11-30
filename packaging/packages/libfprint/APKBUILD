@@ -32,7 +32,7 @@ subpackages="$pkgname-dev $pkgname-udev"
 source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/libfprint-v$pkgver.tar.gz
 	hack-generate-rules-instead-of-hwdb.patch
 	0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-	0002-goodixmilan-Add-a-phase-correlation-matcher-for-smal.patch
+	0002-goodixmilan-Add-a-block-consensus-matcher-for-small-.patch
 	0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
@@ -65,6 +65,6 @@ sha512sums="
 f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf9cd4ade0f8e70b68040d5bef4c8dbf5f7c2afc1802086397  libfprint-v1.94.9.tar.gz
 5997cb0e3bfc0f625a0803d2d59fa55ce34baf7aee7c4fb3d82c74ea680d916a4e1294bbaf97a4567053672f1115d51f2a8b887927af063e2750e6a0e40d8d64  hack-generate-rules-instead-of-hwdb.patch
 a8031f15baf8e0bce637cd67aee394df3e9371fd90dc0f3657c755a8c7ea9c9d3d96f51b15af6ff4387f5b5607c75ed1c1027287bd08a2b77749fa08b05df9ee  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-d84ca95d875ef221c0b330c0d15d4612d46b4a3cce54f5b4ec9e7f61a4bdc8ecc76d686597d5c8ab6931483718595d1f9538637c74071cf114c1b24b19a1bae3  0002-goodixmilan-Add-a-phase-correlation-matcher-for-smal.patch
-ef9dde21e398eeecd3b223acf34fa5e47887aec353897910f64a0ed26dccb4dd1d4b77c77c34152ca309fbdc20c7e2a09e66368c354c49308681bf584676f9ed  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+01e6c2334b6a4ec04f9836d464f23455537a9b4780501ceed2583cb0505f62d56f1f3a8f9a4439df655b255a0828f0a69ef2cddaed3a6cdf9434658b1a22d980  0002-goodixmilan-Add-a-block-consensus-matcher-for-small-.patch
+cfc821c69c4c0b7f3ed7166d04bdade24bee76bec03af89a84708ff0573fd5433c7e69deaaac23907b1913b8e6d9c37bc0c6db517705b040d4e9a6ea94a0a11a  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 "
