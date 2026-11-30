@@ -846,6 +846,8 @@ Item {
             GlyphIcon {
                 objectName: "unlockGlyph"
                 name: lockScreen.fingerprintReady ? "fingerprint" : "chevron-up"
+                Accessible.role: Accessible.StaticText
+                Accessible.name: lockScreen.fingerprintReady ? qsTr("Touch the sensor or swipe up") : qsTr("Swipe up to unlock")
                 size: lockScreen.tallLayout ? Silica.Theme.iconSizeMedium : Silica.Theme.iconSizeSmall
                 color: lockScreen.fingerprintMissed ? Silica.Theme.errorColor : hintTone.glyph
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -874,7 +876,9 @@ Item {
 
             Silica.Label {
                 objectName: "unlockLabel"
-                text: lockScreen.fingerprintNote || (lockScreen.fingerprintReady ? qsTr("Touch the sensor or swipe up") : qsTr("Swipe up to unlock"))
+                // Only a fingerprint's outcome: the glyph alone says how to unlock.
+                visible: text !== ""
+                text: lockScreen.fingerprintNote
                 color: hintTone.glyph
                 style: Text.Outline
                 styleColor: hintTone.halo
