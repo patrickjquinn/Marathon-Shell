@@ -58,7 +58,8 @@ TestCase {
         verify(!Logic.enrollGuidance("enroll-stage-passed", 1, 10, "press").retry);
         for (const result of ["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry"])
             verify(Logic.enrollGuidance(result, 1, 10, "press").retry, result);
-        compare(Logic.enrollGuidance("enroll-finger-not-centered", 1, 10, "press").title, "Off center");
+        compare(Logic.enrollGuidance("enroll-finger-not-centered", 1, 10, "press").title, "Cover the sensor");
+        compare(Logic.enrollGuidance("enroll-finger-not-centered", 1, 10, "swipe").title, "Off center");
     }
 
     function test_everyEntryHasAPage() {

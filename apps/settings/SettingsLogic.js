@@ -499,7 +499,9 @@ function enrollGuidance(result, passed, stages, scanType) {
     case "enroll-swipe-too-short":
         return { title: qsTr("Swipe too short"), detail: qsTr("Swipe the whole length of the sensor"), retry: true };
     case "enroll-finger-not-centered":
-        return { title: qsTr("Off center"), detail: qsTr("Place your finger in the middle of the sensor"), retry: true };
+        if (swipe)
+            return { title: qsTr("Off center"), detail: qsTr("Place your finger in the middle of the sensor"), retry: true };
+        return { title: qsTr("Cover the sensor"), detail: qsTr("Rest more of your finger on it"), retry: true };
     case "enroll-remove-and-retry":
         return { title: qsTr("Lift your finger"), detail: qsTr("Then touch the sensor again"), retry: true };
     }
