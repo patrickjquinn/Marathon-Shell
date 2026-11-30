@@ -1,0 +1,68 @@
+From aad07a68db90b9dc7f3043b4b83cd35c6d7396d8 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 16:03:00 +0000
+Subject: [PATCH] base-call: an answered incoming call no longer times out
+
+Every call-list report re-armed the 10 s incoming timeout for an
+incoming call in any state but terminated, so one reported again after
+it was answered was ended 10 s after the last report while the modem
+still had it up. On the MT6858 the MIPC call status reports do just
+that after each answer: every answered call was dropped at about 10 s.
+
+Refresh the timeout only while the call rings or waits, and drop it as
+the call leaves those states.
+---
+ src/mm-base-call.c         | 13 ++++++++-----
+ src/mm-iface-modem-voice.c |  5 +++--
+ 2 files changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/src/mm-base-call.c b/src/mm-base-call.c
+index 1705ac8..61b156a 100644
+--- a/src/mm-base-call.c
++++ b/src/mm-base-call.c
+@@ -1290,6 +1290,14 @@ mm_base_call_change_state (MMBaseCall        *self,
+                 mm_call_state_get_string (new_state),
+                 mm_call_state_reason_get_string (reason));
+ 
++    /* The incoming timeout only ends a call that is still ringing */
++    if (new_state != MM_CALL_STATE_RINGING_IN &&
++        new_state != MM_CALL_STATE_WAITING &&
++        self->priv->incoming_timeout) {
++        g_source_remove (self->priv->incoming_timeout);
++        self->priv->incoming_timeout = 0;
++    }
++
+     /* Setup/cleanup unsolicited events  based on state transitions to/from ACTIVE */
+     if (new_state == MM_CALL_STATE_TERMINATED) {
+         if (reason == MM_CALL_STATE_REASON_TERMINATED) {
+@@ -1298,11 +1306,6 @@ mm_base_call_change_state (MMBaseCall        *self,
+         }
+         /* reset index */
+         self->priv->index = 0;
+-        /* cleanup incoming timeout, if any */
+-        if (self->priv->incoming_timeout) {
+-            g_source_remove (self->priv->incoming_timeout);
+-            self->priv->incoming_timeout = 0;
+-        }
+         /* cancel start if ongoing */
+         g_cancellable_cancel (self->priv->start_cancellable);
+     }
+diff --git a/src/mm-iface-modem-voice.c b/src/mm-iface-modem-voice.c
+index a0a925d..348f940 100644
+--- a/src/mm-iface-modem-voice.c
++++ b/src/mm-iface-modem-voice.c
+@@ -283,8 +283,9 @@ match_single_call_info (MMIfaceModemVoice *self,
+         mm_base_call_change_state (call, call_info->state, MM_CALL_STATE_REASON_UNKNOWN);
+     }
+ 
+-    /* refresh if incoming and new state is not terminated */
+-    if ((call_info->state != MM_CALL_STATE_TERMINATED) &&
++    /* refresh while an incoming call rings: the timeout ends an unanswered one */
++    if ((call_info->state == MM_CALL_STATE_RINGING_IN ||
++         call_info->state == MM_CALL_STATE_WAITING) &&
+         (direction == MM_CALL_DIRECTION_INCOMING)) {
+         mm_obj_dbg (self, "  incoming refreshed");
+         mm_base_call_incoming_refresh (call);
+-- 
+2.55.0
+

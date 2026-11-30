@@ -14,13 +14,14 @@
 # APN), 0122 (registration reports with a two-digit AcT), 0123 (text before
 # the OK of ATD or ATA does not fail the call), 0124 (ATH when +CHUP fails),
 # 0125 (calls the modem lists and nothing tracks get a call object), 0126
-# (+ESIMS and +EIF mtu reports are no command reply).
+# (+ESIMS and +EIF mtu reports are no command reply), 0127 (an answered
+# incoming call does not time out).
 # It provides modemmanager, so installing it (q25-modem depends on it)
 # replaces Alpine's daemon; nothing else pulls it in. libmm-glib stays
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
 pkgname=modemmanager-mtk-ccci
 pkgver=1.25.95_git20261005
-pkgrel=21
+pkgrel=22
 _commit=7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a
 pkgdesc="ModemManager with MediaTek CCCI (SoC modem) support"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -71,6 +72,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0124-call-at-ath-fallback.patch
 	0125-iface-modem-voice-adopt-calls.patch
 	0126-mtk-ccci-idle-reports.patch
+	0127-base-call-an-answered-incoming-call-no-longer-times-.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -131,4 +133,5 @@ f284d6554056092430413320389cf0f3602198d663821c18211069b5ce604d67acf9852510a2887d
 8898038402da748d2caaf8d4401f16dc584cf0434968ef744ce78e0417a48b023161dfd07d99bd48541128ca42964a3fe1cd8c23963d829f95131aafc4afd26a  0124-call-at-ath-fallback.patch
 08a166087e1d0553aa8ebdf6c67a0daac9b991bba7849cef2a068268d2eedf0c90f4c9ee974a201666f2fefc8d27f434a4885b149feb5233a385304ac7439b4c  0125-iface-modem-voice-adopt-calls.patch
 dd8f0ca8f7ad2b1af4d1a8412b00020426cfc9d968d9e7e8f91b1607934248baca62cbeef86f2346b3d8966d5da557c0b8d02137b609823fdaee6eb4b23b5354  0126-mtk-ccci-idle-reports.patch
+07e0c0ba17a5e05407d9a54ca4995471a4c20d410d877afc9c2ab9832ad0755e549cb6c030e9d3312da0a7169395232aac632abe416c0d7911958ac927977619  0127-base-call-an-answered-incoming-call-no-longer-times-.patch
 "
