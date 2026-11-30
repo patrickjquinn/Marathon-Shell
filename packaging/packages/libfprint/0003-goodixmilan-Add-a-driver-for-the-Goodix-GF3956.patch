@@ -1,4 +1,4 @@
-From f2f998803a6ab13d4d974d7f99db2db3a2e96794 Mon Sep 17 00:00:00 2001
+From 2c592c4349f5aeee21f1b198ae77933c66035dd2 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Mon, 30 Nov 2026 10:45:59 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -14,9 +14,10 @@ At open it reads the no-finger finger-detect levels, sets each zone's
 detect threshold to half its level, and keeps a no-finger frame as the
 background.
 
-A capture first waits until two frames show no skin, since the detect
-zones clear before a thumb lifting off the key has left the image, and
-then takes fresh levels and background if they have only drifted. It
+A capture first waits until two frames in a row show no skin, taken back
+to back so that a quick lift is seen, since the detect zones clear before
+a thumb lifting off the key has left the image, and then takes fresh
+levels and background if they have only drifted. It
 arms finger detection and waits for the interrupt and two zones whose
 level a finger lowered, as few as a thumb rolled onto its edge covers;
 zones that trip with no skin on the frame have drifted, and are taken
@@ -31,18 +32,21 @@ row's gain divided out, contrast normalised locally. An enrolled print
 keeps twelve touches' images, as the stock stack takes; a touch verifies when it fits one of them
 well enough.
 
-The configuration block values were observed on the SPI bus from the
-stock software stack.
+The configuration block values, and the 1 ms pause after each mode
+command, were observed on the SPI bus from the stock software stack.
+Without the pause after the image mode command, the write that starts the
+scan is now and then lost: the frame never comes, more often when the CPU
+is busy.
 ---
  libfprint/drivers/goodixmilan/goodixmilan.c  | 296 +++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 +++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 522 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 529 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  53 ++
  libfprint/drivers/goodixmilan/milan.c        | 277 ++++++++++
  libfprint/drivers/goodixmilan/milan.h        |  35 ++
  libfprint/meson.build                        |   3 +
  meson.build                                  |   4 +-
- 8 files changed, 1317 insertions(+), 1 deletion(-)
+ 8 files changed, 1324 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -488,10 +492,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..f99d405
+index 0000000..041cf5f
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,529 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -671,7 +675,7 @@ index 0000000..f99d405
 +  0x012a, 1, 0x0010,
 +};
 +
-+/* The stock stack waits this long after each mode command */
++/* The stock stack waits this long after each mode command; a write sent sooner can be lost */
 +#define MODE_GAP_US     1000
 +
 +static void
@@ -752,6 +756,7 @@ index 0000000..f99d405
 +  set_mode (s, MILAN_MODE_IMAGE, s->thresholds);
 +  milan_drain_irq (&s->bus);
 +  milan_cmd (&s->bus, 0xc2);
++  g_usleep (MODE_GAP_US);
 +  milan_write1 (&s->bus, 0x0054, 0x0110);
 +  /* The frame is ready after the third edge */
 +  for (i = 0; i < 6 && edges < 3; i++)
@@ -992,17 +997,23 @@ index 0000000..f99d405
 +  int clear = 0, covered, raised, i;
 +  gboolean drift = TRUE;
 +
-+  /* The detect zones clear before a lifting thumb has left the image: wait for frames without skin */
++  /*
++   * The detect zones clear before a lifting thumb has left the image: wait
++   * for frames without skin, back to back so that a quick lift is seen
++   */
 +  while (clear < LIFT_FRAMES)
 +    {
++      double contact = 1;
++
 +      if (g_cancellable_set_error_if_cancelled (cancellable, error))
 +        return FALSE;
-+      if (read_image (s, px, -1) == 0 && milan_normalise (px, s->background, img) < LIFTED_CONTACT)
++      if (read_image (s, px, -1) == 0)
++        contact = milan_normalise (px, s->background, img);
++      fp_dbg ("lift: contact %.2f", contact);
++      if (contact < LIFTED_CONTACT)
 +        clear++;
 +      else
 +        clear = 0;
-+      if (clear < LIFT_FRAMES)
-+        g_usleep (FRAME_GAP_US);
 +    }
 +
 +  /* Follow slow drift with fresh levels and background, as the stock stack does after each touch */
