@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=70
+pkgrel=71
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -162,6 +162,18 @@ package() {
 		"$pkgdir/usr/share/polkit-1/rules.d/50-marathon-timedate.rules"
 	install -Dm644 "$srcdir/greetd-marathon.toml" \
 		"$pkgdir/etc/greetd/config.toml"
+	# The shell runs outside any logind session, so polkit judges it by the
+	# user's display session. Registered as wayland rather than tty, greetd's
+	# session always wins that over an SSH login, even one older than it.
+	install -d "$pkgdir/etc/pam.d"
+	cat > "$pkgdir/etc/pam.d/greetd" <<'EOF'
+#%PAM-1.0
+auth include base-auth
+account include base-account
+password include base-password
+session include base-session-noninteractive
+session optional pam_systemd.so type=wayland
+EOF
 	install -d "$pkgdir"/etc/systemd/system/graphical.target.wants
 	ln -sf /usr/lib/systemd/system/greetd.service \
 		"$pkgdir/etc/systemd/system/graphical.target.wants/greetd.service"
