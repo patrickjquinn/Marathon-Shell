@@ -85,6 +85,27 @@ TestCase {
         compare(beat.enteredPin, "7");
     }
 
+    // On a tall screen the pad sits centred below the heading, as the lock
+    // screen's does, not under the heading with the bottom half empty.
+    function test_padSitsCentredOnATallScreen() {
+        const group = findChild(beat, "oobePadGroup");
+        const area = group.parent;
+        waitForPolish(group);
+        compare(group.scale, 1);
+        const centre = group.mapToItem(area, 0, group.height / 2).y;
+        verify(Math.abs(centre - area.height / 2) <= 20 * Constants.scaleFactor + 1, centre + " vs " + area.height / 2);
+    }
+
+    function test_padShrinksToFitAShortScreen() {
+        win.height = 600;
+        const group = findChild(beat, "oobePadGroup");
+        tryVerify(() => group.scale < 1);
+        const keypad = findChild(beat, "oobeKeypad");
+        const bottom = keypad.mapToItem(beat, 0, keypad.height).y;
+        verify(bottom <= beat.height + 1, bottom + " > " + beat.height);
+        win.height = 1140;
+    }
+
     function test_mismatchShowsMessageAndClearsConfirm() {
         pad("123456");
         compare(beat.stage, "confirm");
