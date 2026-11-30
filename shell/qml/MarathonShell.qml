@@ -351,6 +351,13 @@ Item {
             askPilot(action === "pilot-voice");
     }
 
+    function listenForFingerprint() {
+        if (fingerprintListening)
+            Security.authenticateBiometric(0);
+        else
+            Security.cancelAuthentication();
+    }
+
     function askPilot(listening) {
         pilotGlow.light();
         // The Wayland client is the app itself, not its sandbox or Keel host.
@@ -363,7 +370,9 @@ Item {
     }
 
     focus: true
-    onFingerprintListeningChanged: fingerprintListening ? Security.authenticateBiometric(0) : Security.cancelAuthentication()
+    // Locking with the screen on and then blanking it makes this true for an
+    // instant, which opened the sensor at every lock: act once it settles.
+    onFingerprintListeningChanged: Qt.callLater(listenForFingerprint)
     Component.onCompleted: {
         shell.forceActiveFocus();
         if (Security.bootUnlocked && SessionStore.isLocked)
