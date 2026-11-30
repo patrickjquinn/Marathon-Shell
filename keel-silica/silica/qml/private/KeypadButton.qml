@@ -71,6 +71,11 @@ MouseArea {
     width: dialer._buttonWidth
     height: dialer._rowHeight // Modified by Marathon: square cells
 
+    // Modified by Marathon: each key is a named button for screen readers
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: dialer._buttonClicked(text)
+
     preventStealing: down && dialer.preventStealing
     onPreventStealingChanged: if (preventStealing) dialerButton.DragFilter.end()
 

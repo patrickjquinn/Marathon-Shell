@@ -22,11 +22,12 @@ Item {
     }
     property real answeredAt: 0
     property int elapsed: 0
-    // Sized from the screen, not the theme's DPI: the same layout on the
-    // Q25's square panel as on a tall phone.
     readonly property real side: Math.min(width, height)
-    readonly property real bigButton: Math.round(side * 0.2)
-    readonly property real smallButton: Math.round(side * 0.13)
+    // The Phone app's sizes, so a call looks the same locked and unlocked.
+    readonly property real bigButton: Silica.Theme.itemSizeHuge
+    readonly property real smallButton: Silica.Theme.itemSizeLarge
+    // Each control takes a third of the width, so a row's discs and labels line up.
+    readonly property real column: Math.round((width - 2 * Silica.Theme.horizontalPageMargin) / 3)
     // The controls sit a share of the height up, in a thumb's reach on a tall phone.
     readonly property real controlsMargin: Math.max(Silica.Theme.paddingLarge * 2, Math.round(height * 0.07))
     // The room between the status bar and the controls, where the caller goes.
@@ -92,30 +93,37 @@ Item {
     visible: isRinging || (inCall && !pinShown)
     opacity: callOverlay.visible ? 1 : 0
 
-    // A filled circle with its label beneath: the call's choices.
-    component CallButton: Column {
+    // A flat disc with its glyph centred and its label beneath. The disc is
+    // centred in a box as tall as the row's largest, so the labels line up.
+    component CallButton: Item {
         id: button
 
         property string iconName
         property string label
-        property color fill: Silica.Theme.rgba(Silica.Theme.primaryColor, 0.14)
+        property color fill: MColors.controlFill
         property bool checked: false
         property real size: callOverlay.smallButton
+        property real box: size
 
         signal activated
 
-        spacing: Silica.Theme.paddingMedium
+        width: callOverlay.column
+        height: box + Silica.Theme.paddingMedium + caption.height
         Accessible.role: Accessible.Button
         Accessible.name: label
         Accessible.checked: checked
         Accessible.onPressAction: activated()
 
         Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
+            id: disc
+
+            objectName: "disc"
+            x: Math.round((button.width - width) / 2)
+            y: Math.round((button.box - height) / 2)
             width: button.size
             height: width
             radius: width / 2
-            color: button.checked ? Silica.Theme.primaryColor : button.fill
+            color: button.checked ? Silica.Theme.highlightColor : button.fill
             scale: tap.pressed ? 0.92 : 1
 
             Behavior on scale {
@@ -126,10 +134,11 @@ Item {
             }
 
             GlyphIcon {
-                anchors.centerIn: parent
+                objectName: "glyph"
+                anchors.fill: parent
                 name: button.iconName
-                size: button.size * 0.42
-                color: button.checked ? "black" : "white"
+                size: Math.round(button.size * 0.42)
+                color: button.checked ? Silica.Theme.highlightDimmerColor : "white"
             }
             MouseArea {
                 id: tap
@@ -140,7 +149,11 @@ Item {
             }
         }
         Silica.Label {
+            id: caption
+
+            objectName: "caption"
             anchors.horizontalCenter: parent.horizontalCenter
+            y: button.box + Silica.Theme.paddingMedium
             text: button.label
             font.pixelSize: Silica.Theme.fontSizeExtraSmall
             color: Silica.Theme.primaryColor
@@ -177,11 +190,11 @@ Item {
         anchors.fill: parent
     }
 
-    // Who is calling, at the optical centre of the room above the controls.
+    // Who is calling, in the top of the room above the controls.
     Column {
         id: identity
 
-        y: Constants.statusBarHeight + Math.max(Silica.Theme.paddingLarge, (callOverlay.callerRoom - height) * 0.42)
+        y: Constants.statusBarHeight + Math.max(Silica.Theme.paddingLarge, (callOverlay.callerRoom - height) * 0.25)
         width: parent.width
         spacing: Silica.Theme.paddingLarge * 1.5
 
@@ -201,7 +214,7 @@ Item {
         Item {
             id: caller
 
-            readonly property real size: Math.round(Math.min(callOverlay.side * (callOverlay.isRinging ? 0.34 : 0.24), callOverlay.callerRoom * 0.3))
+            readonly property real size: Math.round(Math.min(callOverlay.side * (callOverlay.isRinging ? 0.42 : 0.3), callOverlay.callerRoom * 0.3))
             // Room for the ripple's widest ring, so it passes clear of the text.
             readonly property real reach: callOverlay.isRinging ? 1.6 : 1
 
@@ -310,14 +323,13 @@ Item {
         }
     }
 
-    // Ringing: decline and answer far apart, silence between them.
+    // Ringing: decline and answer at the edges, silence between them.
     Row {
         id: ringControls
 
         anchors.bottom: parent.bottom
         anchors.bottomMargin: callOverlay.controlsMargin
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Math.round(callOverlay.width * 0.1)
         visible: callOverlay.isRinging
 
         CallButton {
@@ -330,7 +342,7 @@ Item {
         }
         CallButton {
             objectName: "silenceCall"
-            anchors.verticalCenter: parent.verticalCenter
+            box: callOverlay.bigButton
             iconName: "bell-slash"
             label: qsTr("Silence")
             onActivated: callOverlay.silence()
@@ -338,72 +350,56 @@ Item {
         CallButton {
             objectName: "answerCall"
             size: callOverlay.bigButton
-            fill: "#34b55a"
+            fill: "#289048"
             iconName: "phone"
             label: qsTr("Answer")
             onActivated: callOverlay.answer()
         }
     }
 
-    // In a call over the lock screen: mute, end and speaker; the keypad and
-    // the rest behind the PIN.
+    // In a call over the lock screen, as in the Phone app: speaker, keypad
+    // and mute over End call. The keypad is behind the PIN.
     Column {
         id: callControls
 
         anchors.bottom: parent.bottom
         anchors.bottomMargin: callOverlay.controlsMargin
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Silica.Theme.paddingMedium
+        spacing: Silica.Theme.paddingLarge
         visible: callOverlay.inCall && !callOverlay.isRinging
 
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Math.round(callOverlay.width * 0.1)
-
-            CallButton {
-                objectName: "muteCall"
-                anchors.verticalCenter: parent.verticalCenter
-                iconName: "microphone-slash"
-                label: qsTr("Mute")
-                checked: Modem.callMuted
-                onActivated: Modem.setCallMuted(!Modem.callMuted)
-            }
-            CallButton {
-                objectName: "endCall"
-                size: callOverlay.bigButton
-                fill: "#e5483f"
-                iconName: "phone-disconnect"
-                label: qsTr("End call")
-                onActivated: {
-                    HapticManager.medium();
-                    Modem.hangup();
-                }
-            }
             CallButton {
                 objectName: "speakerCall"
-                anchors.verticalCenter: parent.verticalCenter
                 iconName: "speaker-high"
                 label: qsTr("Speaker")
                 checked: Modem.speakerphone
                 onActivated: Modem.setSpeakerphone(!Modem.speakerphone)
             }
+            CallButton {
+                objectName: "unlockForCall"
+                iconName: "dots-nine"
+                label: qsTr("Keypad")
+                onActivated: callOverlay.unlockRequested()
+            }
+            CallButton {
+                objectName: "muteCall"
+                iconName: "microphone-slash"
+                label: qsTr("Mute")
+                checked: Modem.callMuted
+                onActivated: Modem.setCallMuted(!Modem.callMuted)
+            }
         }
-        Silica.Label {
-            objectName: "unlockForCall"
+        CallButton {
+            objectName: "endCall"
             anchors.horizontalCenter: parent.horizontalCenter
-            text: qsTr("Keypad and more")
-            font.pixelSize: Silica.Theme.fontSizeSmall
-            color: keypad.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryHighlightColor
-            Accessible.role: Accessible.Button
-            Accessible.name: text
-            Accessible.onPressAction: callOverlay.unlockRequested()
-
-            MouseArea {
-                id: keypad
-
-                anchors.fill: parent
-                anchors.margins: -Silica.Theme.paddingLarge
-                onClicked: callOverlay.unlockRequested()
+            size: Silica.Theme.itemSizeExtraLarge
+            fill: "#e5483f"
+            iconName: "phone-disconnect"
+            label: qsTr("End call")
+            onActivated: {
+                HapticManager.medium();
+                Modem.hangup();
             }
         }
     }

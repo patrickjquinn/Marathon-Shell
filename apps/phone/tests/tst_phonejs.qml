@@ -32,6 +32,13 @@ TestCase {
         compare(Phone.duration(3725), "1:02:05");
     }
 
+    function test_initials() {
+        compare(Phone.initials("Grace Hopper"), "GH");
+        compare(Phone.initials("  ada   lovelace byron "), "AL");
+        compare(Phone.initials("Cher"), "C");
+        compare(Phone.initials(""), "");
+    }
+
     function test_timestampSecondsOrMs() {
         compare(Phone.timestampMs(1700000000), 1700000000000);
         compare(Phone.timestampMs(1700000000000), 1700000000000);

@@ -25,6 +25,10 @@ Page {
             return qsTr("On hold");
         return qsTr("Calling…");
     }
+    // Square and landscape: the open keypad goes beside the call, as in the dialer.
+    readonly property bool keypadBeside: keypadOpen && width > height
+    readonly property real sideWidth: keypadBeside ? width - keypad.naturalWidth * keypad.scale - Theme.horizontalPageMargin : width
+    readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / 3)
 
     function sendTone(digit) {
         Telephony.sendDTMF(digit);
@@ -39,167 +43,169 @@ Page {
         onTriggered: root.now = Date.now()
     }
 
+    // Who the call is with: in the room above the controls, or at the top
+    // while the keypad is open.
     Column {
         id: info
 
-        anchors {
-            left: parent.left
-            right: parent.right
-            leftMargin: Theme.horizontalPageMargin
-            rightMargin: Theme.horizontalPageMargin
-            top: parent.top
-            topMargin: root.keypadOpen ? Theme.paddingLarge : Theme.itemSizeLarge
-        }
+        x: Theme.horizontalPageMargin
+        y: root.keypadOpen ? Theme.paddingLarge : Math.max(Theme.paddingLarge, (controls.y - height) * 0.38)
+        width: root.sideWidth - 2 * Theme.horizontalPageMargin
         spacing: Theme.paddingSmall
 
-        Label {
-            objectName: "nameLabel"
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: root.phone.callName || Phone.format(root.phone.callNumber)
-            font.pixelSize: Theme.fontSizeExtraLarge
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            Accessible.role: Accessible.Heading
+        CallerAvatar {
+            id: avatar
+
+            // What the room above the controls leaves beside the text.
+            readonly property real fit: controls.y - texts.height - 4 * Theme.paddingLarge
+
+            objectName: "callerAvatar"
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.round(Math.min(root.width * 0.3, root.height * 0.3, fit))
+            height: width
+            visible: !root.keypadOpen && fit >= Theme.itemSizeMedium
+            name: root.phone.callName
         }
-        Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            visible: text.length > 0
-            text: root.keypadOpen && root.tones.length > 0 ? root.tones : root.phone.callName ? Phone.format(root.phone.callNumber) : ""
-            color: Theme.secondaryColor
-            elide: Text.ElideLeft
+        Item {
+            width: 1
+            height: Theme.paddingLarge
+            visible: avatar.visible
         }
-        Label {
-            objectName: "statusLabel"
+        Column {
+            id: texts
+
             width: parent.width
-            topPadding: root.keypadOpen ? 0 : Theme.paddingLarge
-            horizontalAlignment: Text.AlignHCenter
-            text: root.callStatus
-            color: Theme.highlightColor
-            font.pixelSize: Theme.fontSizeHuge
-            font.weight: Font.ExtraLight
-            // The call timer ticks: figures of one width keep it still.
-            font.features: ({
-                    "tnum": 1
-                })
-            Accessible.name: root.connected || root.endedAt > 0 ? qsTr("Call duration %1").arg(text) : text
-        }
-        Label {
-            objectName: "endedLabel"
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            visible: root.endedAt > 0
-            text: qsTr("Call ended")
-            color: Theme.highlightColor
-            font.pixelSize: Theme.fontSizeLarge
+            spacing: Theme.paddingSmall
+
+            Label {
+                objectName: "nameLabel"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.phone.callName || Phone.format(root.phone.callNumber)
+                font.pixelSize: Theme.fontSizeExtraLarge
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+            }
+            Label {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                visible: text.length > 0
+                text: root.keypadOpen && root.tones.length > 0 ? root.tones : root.phone.callName ? Phone.format(root.phone.callNumber) : ""
+                color: Theme.secondaryColor
+                elide: Text.ElideLeft
+            }
+            Label {
+                objectName: "statusLabel"
+                width: parent.width
+                topPadding: root.keypadOpen ? 0 : Theme.paddingLarge
+                horizontalAlignment: Text.AlignHCenter
+                text: root.callStatus
+                color: Theme.highlightColor
+                font.pixelSize: Theme.fontSizeHuge
+                font.weight: Font.ExtraLight
+                // The call timer ticks: figures of one width keep it still.
+                font.features: ({
+                        "tnum": 1
+                    })
+                Accessible.name: root.connected || root.endedAt > 0 ? qsTr("Call duration %1").arg(text) : text
+            }
+            Label {
+                objectName: "endedLabel"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                visible: root.endedAt > 0
+                text: qsTr("Call ended")
+                color: Theme.highlightColor
+                font.pixelSize: Theme.fontSizeLarge
+            }
         }
     }
 
+    Keypad {
+        id: keypad
+
+        readonly property real naturalWidth: 3 * _buttonWidth + 2 * _horizontalSpacing
+
+        objectName: "dtmfKeypad"
+        anchors {
+            right: parent.right
+            rightMargin: root.keypadBeside ? Theme.horizontalPageMargin : 0
+            bottom: root.keypadBeside ? parent.bottom : controls.top
+            bottomMargin: root.keypadBeside ? (root.height - implicitHeight) / 2 : Theme.paddingLarge
+        }
+        width: root.keypadBeside ? naturalWidth : root.width
+        visible: root.keypadOpen
+        // Beside the call: the height, up to half the width. Under the caller:
+        // the room above the controls, up to most of the width.
+        scale: root.keypadBeside ? Math.min((root.height - 2 * Theme.paddingLarge) / implicitHeight, root.width * 0.5 / naturalWidth) : Math.min((controls.y - info.y - info.height - 3 * Theme.paddingLarge) / implicitHeight, root.width * 0.7 / naturalWidth)
+        transformOrigin: root.keypadBeside ? Item.Right : Item.Bottom
+        vanityDialNumbersVisible: false
+        onClicked: number => root.sendTone(number)
+    }
+
+    // The controls in a thumb's reach, End call under them.
     Row {
         id: controls
 
-        visible: root.endedAt === 0
+        x: Math.round((root.sideWidth - width) / 2)
         anchors {
-            top: info.bottom
-            topMargin: Theme.paddingLarge
-            horizontalCenter: parent.horizontalCenter
+            bottom: endCallButton.top
+            bottomMargin: Theme.paddingLarge
         }
-        spacing: Theme.paddingLarge
+        visible: root.endedAt === 0
 
-        CallToggle {
+        CallButton {
             name: "speaker"
+            width: root.column
             checked: root.speaker
-            icon: "image://theme/icon-l-speaker"
+            icon: "image://theme/icon-m-speaker"
             text: qsTr("Speaker")
-            onToggled: {
+            onClicked: {
                 root.speaker = !root.speaker;
                 Telephony.setSpeakerphone(root.speaker);
             }
         }
-        CallToggle {
+        CallButton {
             name: "keypad"
+            width: root.column
             checked: root.keypadOpen
-            icon: "image://theme/icon-l-dialpad"
+            icon: "image://theme/icon-m-dialpad"
             text: qsTr("Keypad")
-            onToggled: root.keypadOpen = !root.keypadOpen
+            onClicked: root.keypadOpen = !root.keypadOpen
         }
-        CallToggle {
+        CallButton {
             name: "mute"
+            width: root.column
             checked: root.muted
-            icon: root.muted ? "image://theme/icon-l-mic-mute" : "image://theme/icon-l-mic"
+            icon: "image://theme/icon-m-mic-mute"
             text: qsTr("Mute")
-            onToggled: {
+            onClicked: {
                 root.muted = !root.muted;
                 Telephony.setCallMuted(root.muted);
             }
         }
     }
 
-    Keypad {
-        objectName: "dtmfKeypad"
-        anchors {
-            bottom: endCallButton.top
-            bottomMargin: Theme.paddingLarge
-        }
-        visible: root.keypadOpen
-        // Shrinks to fit between the call controls and End call.
-        scale: Math.min(1, (endCallButton.y - controls.y - controls.height - 2 * Theme.paddingLarge) / implicitHeight)
-        transformOrigin: Item.Bottom
-        vanityDialNumbersVisible: false
-        onClicked: number => root.sendTone(number)
-    }
-
-    Button {
+    CallButton {
         id: endCallButton
 
-        objectName: "endCallButton"
+        name: "endCall"
+        x: Math.round((root.sideWidth - width) / 2)
         anchors {
-            horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom
             bottomMargin: 2 * Theme.paddingLarge
         }
-        preferredWidth: Theme.buttonWidthLarge
+        width: root.column
+        size: Theme.itemSizeExtraLarge
+        color: Phone.endCallColor
         enabled: root.endedAt === 0
-        icon.source: "image://theme/icon-m-end-call"
+        icon: "image://theme/icon-m-end-call"
         text: qsTr("End call")
         onClicked: {
             Telephony.hangup();
             root.phone.closeCallPages();
-        }
-    }
-
-    component CallToggle: Column {
-        id: toggle
-
-        property string name
-        property bool checked
-        property string icon
-        property string text
-
-        signal toggled
-
-        width: Theme.itemSizeExtraLarge
-
-        Switch {
-            objectName: toggle.name + "Button"
-            anchors.horizontalCenter: parent.horizontalCenter
-            automaticCheck: false
-            checked: toggle.checked
-            icon.source: toggle.icon
-            Accessible.name: toggle.text
-            onClicked: toggle.toggled()
-        }
-        Label {
-            objectName: toggle.name + "Label"
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: toggle.text
-            color: Theme.secondaryColor
-            font.pixelSize: Theme.fontSizeExtraSmall
-            wrapMode: Text.Wrap
-            Accessible.ignored: true
         }
     }
 }
