@@ -215,11 +215,15 @@ class CameraController : public QObject {
     QString               m_startedCameraId;
     qreal                 m_exposureCompensation = 0;
     bool                  m_exposureLocked       = false;
-    // Metering a point: where, the stops it has asked for so far, and the
-    // frames it has looked at.
+    // Metering a point: where, the stops it has asked for so far, the frames
+    // it has looked at, the frame of its last correction, the exposure last
+    // seen, and whether that has moved since the correction.
     QPointF m_meterPoint;
     float   m_meterEv        = 0;
     int     m_meterFrames    = -1;
+    int     m_meterCorrected = 0;
+    double  m_meterExposure  = 0;
+    bool    m_meterMoved     = true;
     int     m_flashMode      = 1;
     bool    m_flashAvailable = false;
     bool    m_torchOn        = false;

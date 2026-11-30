@@ -40,11 +40,15 @@ namespace {
     // Digital zoom: past this the photo has too few pixels left.
     constexpr qreal kMaxZoom = 5.0;
     // Metering a point: the mid tone it aims for (linear), the most it moves
-    // the exposure, in stops, and how long it tries, in frames.
-    constexpr float kMidTone     = 0.18f;
-    constexpr float kMeterRange  = 2.5f;
-    constexpr int   kMeterFrames = 60;
-    constexpr int   kMeterEvery  = 3;
+    // the exposure, in stops, how long it tries and how often it looks, in
+    // frames, and how long and how still the exposure must be after a
+    // correction before it looks again.
+    constexpr float  kMidTone     = 0.18f;
+    constexpr float  kMeterRange  = 2.5f;
+    constexpr int    kMeterFrames = 90;
+    constexpr int    kMeterEvery  = 4;
+    constexpr int    kMeterLag    = 12;
+    constexpr double kMeterSettle = 0.04;
 
     // The mean linear luminance of a sixth of the frame each way around a
     // point, from a grid of samples.
@@ -228,10 +232,13 @@ void CameraController::onFrameReady() {
     meter(frame);
 }
 
+// From the exposure shown, which the frames already have.
 void CameraController::meterAt(qreal x, qreal y) {
-    m_meterPoint  = QPointF(std::clamp(x, 0.0, 1.0), std::clamp(y, 0.0, 1.0));
-    m_meterEv     = 0;
-    m_meterFrames = 0;
+    m_meterPoint     = QPointF(std::clamp(x, 0.0, 1.0), std::clamp(y, 0.0, 1.0));
+    m_meterFrames    = 0;
+    m_meterCorrected = 0;
+    m_meterExposure  = m_session->exposure();
+    m_meterMoved     = true;
     setExposureLocked(false);
     sendExposure();
 }
@@ -242,17 +249,30 @@ void CameraController::meterWholeFrame() {
         sendExposure();
 }
 
-// Moves the exposure until the metered point is a mid tone, a few frames
-// at a time (the exposure takes that long to follow), then holds it.
+// Moves the exposure until the metered point is a mid tone, then holds it.
+// A correction is judged once the exposure has followed it: correcting
+// again before then adds up to more than the point needs.
 void CameraController::meter(const QImage &frame) {
     if (m_meterFrames < 0 || !m_shown.exposureValue || m_exposureLocked)
         return;
     if (++m_meterFrames % kMeterEvery != 0)
         return;
+    const double exposure = m_session->exposure();
+    const bool   moving   = std::abs(exposure - m_meterExposure) > kMeterSettle * m_meterExposure;
+    m_meterExposure       = exposure;
+    m_meterMoved |= moving;
+    const bool following =
+        moving || (!m_meterMoved && m_meterFrames - m_meterCorrected < kMeterLag);
+    if (following && m_meterFrames < kMeterFrames)
+        return;
     const float error = std::log2(kMidTone / std::max(luminanceAround(frame, m_meterPoint), 1e-4f));
-    m_meterEv         = std::clamp(m_meterEv + 0.6f * error, -kMeterRange, kMeterRange);
-    if (std::abs(error) < 0.15f || m_meterFrames >= kMeterFrames)
+    if (std::abs(error) < 0.15f || m_meterFrames >= kMeterFrames) {
         m_meterFrames = -1;
+        return;
+    }
+    m_meterEv        = std::clamp(m_meterEv + error, -kMeterRange, kMeterRange);
+    m_meterCorrected = m_meterFrames;
+    m_meterMoved     = false;
     sendExposure();
 }
 
