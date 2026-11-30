@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 30 Nov 2026 10:30:11 +0000
+Subject: [PATCH] ipa: libipa: af: Make the drop that ends a scan tunable
+
+A scan ends once the variance drops a tenth below its maximum. The
+variance from the software ISP's statistics moves by 5 to 10% from frame
+to frame with the lens still, more with a hand-held camera, and the
+curve over the lens range has dips of more than a tenth before its peak.
+Replaying a sweep measured on the Jolla Phone JP2601's main camera,
+with a subject at 11 cm, scans stopped a third of the way to the peak
+about half of the time.
+
+Add a scan-drop tuning parameter for the ratio, keeping 0.1 as the
+default.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/libipa/af.cpp | 16 +++++++++++++---
+ src/ipa/libipa/af.h   |  1 +
+ 2 files changed, 14 insertions(+), 3 deletions(-)
+
+diff --git a/src/ipa/libipa/af.cpp b/src/ipa/libipa/af.cpp
+index 2df0821..4b96b5c 100644
+--- a/src/ipa/libipa/af.cpp
++++ b/src/ipa/libipa/af.cpp
+@@ -66,6 +66,9 @@ namespace af {
+  * - **skip-frames:** The number of frames to skip before a scan, and for which
+  *   the variance must keep changing in the AfModeContinuous mode before a new
+  *   scan starts. Defaults to 10.
++ * - **scan-drop:** The drop of the variance below its maximum, as a ratio of
++ *   the maximum, that ends a scan as past the peak. Defaults to 0.1; noisier
++ *   statistics need more.
+  * - **map:** A piecewise linear function mapping the LensPosition control, in
+  *   dioptres, to lens units, as a list of dioptre and lens unit pairs.
+  *   Defaults to a linear map of 0 to 10 dioptres over the lens range.
+@@ -84,7 +87,7 @@ static constexpr double kMaxChange = 0.5;
+ /* The numbers of frame to be ignored, before performing focus scan. */
+ static constexpr uint32_t kIgnoreFrame = 10;
+ 
+-/* The variance drop, as a ratio of the maximum, that ends a scan. */
++/* The default variance drop, as a ratio of the maximum, that ends a scan. */
+ static constexpr double kScanDrop = 0.1;
+ 
+ /* The dioptres the lens range maps to without a map in the tuning data. */
+@@ -97,7 +100,7 @@ AfAlgorithm::AfAlgorithm()
+ 	  coarseCompleted_(false), minFocus_(0), maxFocus_(kMaxFocusSteps),
+ 	  defaultFocus_(0), tunedMap_(false), coarseStep_(kCoarseSearchStep),
+ 	  fineStep_(kFineSearchStep), maxChange_(kMaxChange),
+-	  skipFrames_(kIgnoreFrame)
++	  skipFrames_(kIgnoreFrame), scanDrop_(kScanDrop)
+ {
+ }
+ 
+@@ -140,12 +143,18 @@ int AfAlgorithm::init(const ValueNode &tuningData, const ControlInfoMap &lensCon
+ 	fineStep_ = tuningData["fine-step"].get<uint32_t>(kFineSearchStep);
+ 	maxChange_ = tuningData["max-change"].get<double>(kMaxChange);
+ 	skipFrames_ = tuningData["skip-frames"].get<uint32_t>(kIgnoreFrame);
++	scanDrop_ = tuningData["scan-drop"].get<double>(kScanDrop);
+ 
+ 	if (!coarseStep_ || !fineStep_) {
+ 		LOG(Af, Error) << "Invalid scan steps";
+ 		return -EINVAL;
+ 	}
+ 
++	if (scanDrop_ <= 0.0 || scanDrop_ >= 1.0) {
++		LOG(Af, Error) << "Invalid scan drop " << scanDrop_;
++		return -EINVAL;
++	}
++
+ 	if (tuningData.contains("map")) {
+ 		std::optional<Pwl> map = tuningData["map"].get<Pwl>();
+ 		if (!map || map->size() < 2 || !map->inverse().second) {
+@@ -162,6 +171,7 @@ int AfAlgorithm::init(const ValueNode &tuningData, const ControlInfoMap &lensCon
+ 	LOG(Af, Debug)
+ 		<< "Coarse step " << coarseStep_ << ", fine step " << fineStep_
+ 		<< ", max change " << maxChange_ << ", skip frames " << skipFrames_
++		<< ", scan drop " << scanDrop_
+ 		<< ", lens map " << map_.toString();
+ 
+ 	return 0;
+@@ -444,7 +454,7 @@ void AfAlgorithm::afReset(af::ActiveState &state)
+  */
+ bool AfAlgorithm::afScan(af::ActiveState &state, uint32_t step)
+ {
+-	if (currentVariance_ < state.maxVariance * (1.0 - kScanDrop)) {
++	if (currentVariance_ < state.maxVariance * (1.0 - scanDrop_)) {
+ 		state.focus = bestFocus_;
+ 		return true;
+ 	}
+diff --git a/src/ipa/libipa/af.h b/src/ipa/libipa/af.h
+index d627381..25554ef 100644
+--- a/src/ipa/libipa/af.h
++++ b/src/ipa/libipa/af.h
+@@ -107,6 +107,7 @@ private:
+ 	uint32_t fineStep_;
+ 	double maxChange_;
+ 	uint32_t skipFrames_;
++	double scanDrop_;
+ };
+ 
+ } /* namespace ipa */
+-- 
+2.55.0
+

@@ -47,5 +47,7 @@ algorithms:
       coarse-step: 40
       fine-step: 8
       skip-frames: 2
+      # The variance moves 5 to 10% between frames with the lens still.
+      scan-drop: 0.3
       map: [ 0.0, 217, 12.0, 928 ]
 ...

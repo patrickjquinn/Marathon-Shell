@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 30 Nov 2026 10:29:42 +0000
+Subject: [PATCH] ipa: libipa: agc_mean_luminance: Bring an overexposed image
+ down quickly
+
+When the scene gets much brighter, as when a phone camera turns from a
+room to a window or goes outdoors, the image stays clipped for seconds:
+
+- The lower bound constraint reads the top 2% of the histogram. Clipped,
+  it reads lower than the scene is bright, and keeps the gain at 0.5 or
+  more for each step.
+- The exposure filter takes a fifth of each step.
+
+Together the exposure falls by a tenth per statistics frame. On the Jolla
+Phone JP2601, where the software ISP gathers statistics every fourth
+frame, a torch lighting the scene kept fully clipped frames for 70 frames,
+and a room to daylight change of some ten stops would take 260.
+
+Skip a lower bound when its quantiles are in the top bin of the
+histogram, and take a reduction of more than half at once. An estimate
+from clipped statistics only falls short of the reduction needed, so it
+doesn't overshoot.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/libipa/agc_mean_luminance.cpp | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/libipa/agc_mean_luminance.cpp b/src/ipa/libipa/agc_mean_luminance.cpp
+index 9f68206..3bed60b 100644
+--- a/src/ipa/libipa/agc_mean_luminance.cpp
++++ b/src/ipa/libipa/agc_mean_luminance.cpp
+@@ -605,6 +605,15 @@ double AgcMeanLuminance::constraintClampGain(const Params &params, double gain)
+ 		if (relativeLuminanceTarget_.size() > 1 && lux == 0)
+ 			lux = kDefaultLuxLevel;
+ 
++		/*
++		 * Clipped, the top of the histogram reads lower than the scene
++		 * is bright: a lower bound on it would hold an overexposed
++		 * image up.
++		 */
++		if (constraint.bound == AgcConstraint::Bound::Lower &&
++		    params.yHist.quantile(constraint.qLo) >= params.yHist.bins() - 1)
++			return;
++
+ 		double target = constraint.yTarget.eval(
+ 			constraint.yTarget.domain().clamp(lux));
+ 		double newGain = target * params.yHist.bins() /
+@@ -688,8 +697,14 @@ utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue)
+ {
+ 	double speed = 0.2;
+ 
+-	/* Adapt instantly if we are in startup phase. */
+-	if (frameCount_ < kNumStartupFrames)
++	/*
++	 * Adapt instantly if we are in startup phase, or to a scene that got
++	 * much brighter: the image is overexposed until then, and the
++	 * reduction estimated from its clipped statistics falls short rather
++	 * than overshoots.
++	 */
++	if (frameCount_ < kNumStartupFrames ||
++	    exposureValue < filteredExposure_ / 2)
+ 		speed = 1.0;
+ 
+ 	/*
+-- 
+2.55.0
+
