@@ -56,12 +56,16 @@ prompt a touch-only phone would use.
 **Q25 (systemd, before `local-fs.target`).** The Q25's root is itself an
 ext4 file on the carrier, so the container is another file there, opened from
 the real root by `q25-home-crypt.service` (`device-zinwa-q25-marathon`) and
-mounted on `/home`. It asks the same way as the Pi: the empty passphrase, then
-`plymouth ask-for-password` with the Marathon splash (`splash` on the command
-line), typed on the QWERTY keyboard with its digits on Alt (`/etc/vconsole.conf`
-gives Plymouth the Q25 layout); unl0kr without Plymouth. It writes the
-same boot-unlocked note. If the container cannot be opened or made, `/home`
-stays the root's own, unencrypted.
+mounted on `/home`. It tries the empty passphrase, then asks with the shell's
+PIN pad, as the other carrier phones below do, drawn in software (linuxfb on
+DRM dumb buffers) because the GPU is set up later. The pad takes taps and the
+QWERTY keyboard: the letters that carry 1-9 on the Alt layer (W E R S D F Z X
+C) type their digit without Alt, and each key is labelled with its letter.
+If the pad cannot start, `plymouth ask-for-password` asks with the Marathon
+splash, its answer passed through the same letter-to-digit map
+(`/etc/vconsole.conf` gives Plymouth the Q25 layout); unl0kr without a
+keyboard. It writes the same boot-unlocked note. If the container cannot be
+opened or made, `/home` stays the root's own, unencrypted.
 
 **Other carrier phones (`marathon-carrier-home-crypt`).** As on the Q25, but a
 phone without a keyboard gets the shell's own PIN pad,

@@ -1,5 +1,7 @@
 #include "homeunlock.h"
 
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QQuickWindow>
 #include <QtDebug>
@@ -36,10 +38,26 @@ void HomeUnlock::release() {
     window->update();
 }
 
+// eglfs_kms names its card; linuxfb's (the Q25's, without the GPU) is the
+// descriptor that holds master.
+static int masterFd() {
+    if (void *fd = QGuiApplication::platformNativeInterface()->nativeResourceForIntegration(
+            QByteArrayLiteral("dri_fd")))
+        return static_cast<int>(reinterpret_cast<qintptr>(fd));
+    const QDir        dir(QStringLiteral("/proc/self/fd"));
+    const QStringList fds = dir.entryList(QDir::Files | QDir::System);
+    for (const QString &name : fds) {
+        const int fd = name.toInt();
+        if (QFile::symLinkTarget(dir.filePath(name)).startsWith(QLatin1String("/dev/dri/card")) &&
+            drmIsMaster(fd))
+            return fd;
+    }
+    return -1;
+}
+
 void HomeUnlock::dropMaster() {
-    void *fd = QGuiApplication::platformNativeInterface()->nativeResourceForIntegration(
-        QByteArrayLiteral("dri_fd"));
-    if (!fd || drmDropMaster(static_cast<int>(reinterpret_cast<qintptr>(fd))) != 0)
+    const int fd = masterFd();
+    if (fd < 0 || drmDropMaster(fd) != 0)
         qWarning() << "[HomeUnlock] cannot give up DRM master";
     std::fputs("open\n", stdout);
     std::fflush(stdout);

@@ -591,8 +591,11 @@ int main(int argc, char *argv[]) {
     // outranks the QT_IM_MODULE=none in some device configs, and it is unset
     // once the context exists so apps keep their QT_IM_MODULE=wayland.
     // After a session restart the previous shell's master can outlive its
-    // process for a moment, and eglfs_kms opening the card then never gets it.
-    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs"))) {
+    // process for a moment, and eglfs_kms opening the card then never gets it;
+    // so can Plymouth's under the Q25's boot PIN pad (linuxfb on DRM).
+    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs")) ||
+        (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("linuxfb")) &&
+         qEnvironmentVariableIntValue("QT_QPA_FB_DRM") != 0)) {
         const int waited = marathon::device::wait_for_drm_master(5000);
         if (waited < 0)
             qCritical()
