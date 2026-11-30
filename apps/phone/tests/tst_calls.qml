@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Sailfish.Silica 1.0
+import Sailfish.Silica.private 1.0 as Private
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import ".."
@@ -8,6 +9,8 @@ import "../cover"
 
 TestCase {
     id: testCase
+
+    property bool immediateTransitions: true
 
     name: "Calls"
     when: windowShown
@@ -37,6 +40,14 @@ TestCase {
         id: hangupSpy
 
         signalName: "hangupRequested"
+    }
+
+    function initTestCase() {
+        immediateTransitions = Private.Config._keelImmediatePageTransitions;
+    }
+
+    function cleanup() {
+        Private.Config._keelImmediatePageTransitions = immediateTransitions;
     }
 
     function init() {
@@ -170,6 +181,19 @@ TestCase {
         verify(!findChild(page, "endCallButton").enabled);
         tryVerify(() => app.callPage === null && app.pageStack.depth === 1 && !app.pageStack.busy, 4000);
         compare(app.callNumber, "");
+    }
+
+    // A dial the modem fails at once ends while the call page still slides in.
+    function test_callEndingMidTransitionCloses() {
+        Private.Config._keelImmediatePageTransitions = false;
+        const app = makeApp();
+        waitIdle(app);
+        app.call("5551234567");
+        const sliding = app.pageStack.busy;
+        Telephony.setState("terminated");
+        const closed = () => app.callPage === null && app.pageStack.depth === 1 && !app.pageStack.busy;
+        tryVerify(closed);
+        verify(sliding);
     }
 
     function test_ownHangupClosesAtOnce() {
