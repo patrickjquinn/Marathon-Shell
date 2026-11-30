@@ -157,6 +157,8 @@ Item {
                             return qsTr("Couldn't add it");
                         if (root.result === "enroll-stage-passed")
                             return root.edges ? qsTr("Now the edges") : qsTr("Lift, then touch again");
+                        if (root.result === "enroll-finger-not-centered")
+                            return qsTr("Cover the sensor");
                         if (root.result !== "")
                             return qsTr("Didn't catch that");
                         return qsTr("Touch the sensor");
@@ -177,6 +179,8 @@ Item {
                             return root.failure;
                         if (root.result === "enroll-stage-passed")
                             return root.edges ? qsTr("Tilt your thumb to place its sides and tip.") : qsTr("Move your thumb a little each time.");
+                        if (root.result === "enroll-finger-not-centered")
+                            return qsTr("Rest more of your thumb on it.");
                         if (root.result !== "")
                             return qsTr("Hold your thumb still a moment longer.");
                         return qsTr("Rest your thumb flat on it.");

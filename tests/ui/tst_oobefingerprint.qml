@@ -66,6 +66,12 @@ TestCase {
         compare(child("fingerprintTitle").text, "Now the edges");
     }
 
+    function test_lightTouchAsksToCoverTheSensor() {
+        Security.fingerprintEnrollStatus("enroll-finger-not-centered", 2, 10);
+        compare(child("fingerprintTitle").text, "Cover the sensor");
+        compare(child("fingerprintDetail").text, "Rest more of your thumb on it.");
+    }
+
     function test_notNowCancelsAndLeaves() {
         mouseClick(child("fingerprintNotNow"));
         compare(Security.enrollCancels, 1);
