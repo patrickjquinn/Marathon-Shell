@@ -1840,13 +1840,13 @@ async fn enroll_fingerprint(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| fl!("fingerprint-enroll-failed", error = e.to_string()))?;
+        .map_err(|e| enroll_failed(&e.to_string()))?;
     // The helper stops the enrolment when its stdin closes.
     let mut stdin = child.stdin.take();
     let stdout = child
         .stdout
         .take()
-        .ok_or_else(|| fl!("fingerprint-enroll-failed", error = "no output"))?;
+        .ok_or_else(|| enroll_failed("no output"))?;
     let mut lines = futures_lite::io::BufReader::new(blocking::Unblock::new(stdout)).lines();
     let (mut passed, mut last) = (0, String::new());
     let cancelled = loop {
@@ -1877,7 +1877,7 @@ async fn enroll_fingerprint(
     while lines.next().await.is_some() {}
     let out = blocking::unblock(move || child.wait_with_output())
         .await
-        .map_err(|e| fl!("fingerprint-enroll-failed", error = e.to_string()))?;
+        .map_err(|e| enroll_failed(&e.to_string()))?;
     match last.as_str() {
         "enroll-completed" => Ok(()),
         _ if cancelled => Err(String::new()),
@@ -1886,11 +1886,21 @@ async fn enroll_fingerprint(
         "enroll-disconnected" => Err(fl!("fingerprint-disconnected")),
         "" => {
             let error = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            log::warn("security", format_args!("fingerprint enrol: {error}"));
-            Err(fl!("fingerprint-enroll-failed", error = error))
+            if error.contains("net.reactivated.Fprint.Error.AlreadyInUse") {
+                log::warn("security", format_args!("fingerprint enrol: {error}"));
+                return Err(fl!("fingerprint-busy"));
+            }
+            Err(enroll_failed(&error))
         }
-        _ => Err(fl!("fingerprint-enroll-failed", error = last)),
+        _ => Err(enroll_failed(&last)),
     }
+}
+
+/// What the user sees when an enrolment fails for a reason they can't act
+/// on; fprintd's own words go to the log.
+fn enroll_failed(error: &str) -> String {
+    log::warn("security", format_args!("fingerprint enrol: {error}"));
+    fl!("fingerprint-enroll-failed")
 }
 
 /// Deletes `finger`, or every finger when it is empty, after the PIN.
