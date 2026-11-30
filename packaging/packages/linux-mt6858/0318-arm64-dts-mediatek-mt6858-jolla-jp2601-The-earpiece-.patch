@@ -1,0 +1,53 @@
+From a8c9139c0a951a980687d6ea3af3d058d3a364fe Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 30 Nov 2026 15:54:24 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858-jolla-jp2601: The earpiece is
+ the 0x35 amplifier
+
+The amplifier on stock "sound-channel 0" (0x35) drives the top speaker,
+which doubles as the earpiece: its receiver profile in the stock ACF is
+the tuned one (receiver mode, lower boost), while channel 1's is the
+music profile at a different volume. With the two swapped, calls on the
+earpiece played from the bottom loudspeaker.
+
+Name 0x35 the top amplifier and 0x34 the bottom one.
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 6a28b07..7cf669a 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1061,23 +1061,23 @@
+ 		};
+ 	};
+ 
+-	/* Top speaker, also the earpiece (stock "sound-channel 1") */
+-	amp_top: audio-codec@34 {
++	amp_bottom: audio-codec@34 {
+ 		compatible = "awinic,aw88271";
+ 		reg = <0x34>;
+ 		#sound-dai-cells = <0>;
+ 		reset-gpios = <&pio 47 GPIO_ACTIVE_LOW>;
+ 		awinic,audio-channel = <1>;
+-		sound-name-prefix = "Top";
++		sound-name-prefix = "Bottom";
+ 	};
+ 
+-	amp_bottom: audio-codec@35 {
++	/* Top speaker, also the earpiece: stock "sound-channel 0" */
++	amp_top: audio-codec@35 {
+ 		compatible = "awinic,aw88271";
+ 		reg = <0x35>;
+ 		#sound-dai-cells = <0>;
+ 		reset-gpios = <&pio 24 GPIO_ACTIVE_LOW>;
+ 		awinic,audio-channel = <0>;
+-		sound-name-prefix = "Bottom";
++		sound-name-prefix = "Top";
+ 	};
+ };
+ 
+-- 
+2.55.0
+

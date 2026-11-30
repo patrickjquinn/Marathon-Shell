@@ -20,11 +20,11 @@
 # jp2601/telephony), then git format-patch
 # 0596b5167..jp2601/drivers from 0310 (the fingerprint sensor's LDO,
 # binding, spidev ID and node; the video codec clocks, domains and larbs;
-# mtk clock removal fix)
+# mtk clock removal fix), then 0318 (the earpiece is the 0x35 amplifier)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=30
+pkgrel=31
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -381,6 +381,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0315-dt-bindings-misc-Add-the-Goodix-GF3956-fingerprint-s.patch
 	0316-spi-spidev-Add-the-Goodix-GF3956-fingerprint-sensor.patch
 	0317-arm64-dts-mediatek-mt6858-jolla-jp2601-Add-the-finge.patch
+	0318-arm64-dts-mediatek-mt6858-jolla-jp2601-The-earpiece-.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -793,5 +794,6 @@ bba3794b4d69e939f1a95dfbf7e06085b23332c17dc037d72763a507460c7d8c352decf516f604dc
 0645335614abb61ab4901072c07a55f6fafb095f01116c5c07c96130cee0dd14b186ccf0e7cfbbf884ac85ad022ea16a2baedd4f2f874bf19f0065c643a80a55  0315-dt-bindings-misc-Add-the-Goodix-GF3956-fingerprint-s.patch
 83261f0d71c4d896f6f5d8fa2bb19b00c8ae52ca1c55cf8ee62c41c1a1be7a91b2e4315fd1c49d301630b5680c653068eeb59cfd8f591968a81f0f7bd4ab1075  0316-spi-spidev-Add-the-Goodix-GF3956-fingerprint-sensor.patch
 1ede08d34fc07c378710f23924724f2b91159c80885482d52263d7e85b2f4cb40c84467a3dd617619065a3d21eaa48cc2985c271a98ce1c5fe575c4f6c1ec310  0317-arm64-dts-mediatek-mt6858-jolla-jp2601-Add-the-finge.patch
+cbcf4c3d3a4ddb853e15c83ddd7a616b1638591edad4c62a704c8cb4c2b4ab49360653b949e75bed63f2c6813252161b3eab82c92ecf727245abcc05bf7a723f  0318-arm64-dts-mediatek-mt6858-jolla-jp2601-The-earpiece-.patch
 bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "
