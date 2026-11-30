@@ -6,6 +6,7 @@
 #include "inversemousearea.h"
 
 #include <QGuiApplication>
+#include <QInputMethod>
 #include <QMouseEvent>
 #include <QStyleHints>
 #include <QTimer>
@@ -65,6 +66,9 @@ void KeelInverseMouseArea::setPressed(bool pressed)
 
 bool KeelInverseMouseArea::outside(const QPointF &scenePos) const
 {
+    const QInputMethod *im = QGuiApplication::inputMethod();
+    if (im->isVisible() && im->keyboardRectangle().contains(scenePos))
+        return false;
     const QPointF p = mapFromScene(scenePos);
     return !QRectF(0, 0, width(), height()).contains(p);
 }

@@ -10,7 +10,9 @@
 // stealPress the press is not delivered to the item under it (nor the rest
 // of that touch). A release outside, near where the press was, emits
 // clickedOutside(). cancelTouch() takes the current press away from the item
-// that received it.
+// that received it. A press on an on-screen keyboard drawn in this window
+// (QInputMethod::keyboardRectangle()) is not outside, as one on a keyboard
+// window of its own never reaches this window.
 #ifndef KEEL_INVERSEMOUSEAREA_H
 #define KEEL_INVERSEMOUSEAREA_H
 
