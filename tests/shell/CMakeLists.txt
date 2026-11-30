@@ -288,14 +288,17 @@ if(TARGET Qt6::WaylandCompositor AND WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER AN
         COMMAND ${WAYLAND_SCANNER} client-header ${_text_input_xml} ${_text_input_gen}/text-input-unstable-v3-client.h
         COMMAND ${WAYLAND_SCANNER} private-code ${_text_input_xml} ${_text_input_gen}/text-input-unstable-v3.c
         DEPENDS ${_text_input_xml})
+    set_source_files_properties(../../shell/src/managers/marathoninputcontext.cpp PROPERTIES
+        COMPILE_DEFINITIONS QT_STATICPLUGIN)
     add_executable(test_shell_textinputreplace
         test_textinputreplace.cpp
         ../../shell/src/services/inputcontext.cpp
+        ../../shell/src/managers/marathoninputcontext.cpp
         ${_text_input_gen}/text-input-unstable-v3-client.h
         ${_text_input_gen}/text-input-unstable-v3.c
     )
     target_link_libraries(test_shell_textinputreplace
-        Qt6::Test Qt6::Quick Qt6::WaylandCompositor ${WAYLAND_CLIENT_LIBRARIES})
+        Qt6::Test Qt6::Quick Qt6::GuiPrivate Qt6::WaylandCompositor ${WAYLAND_CLIENT_LIBRARIES})
     target_include_directories(test_shell_textinputreplace PRIVATE
         ${CMAKE_SOURCE_DIR}/shell/src ${_text_input_gen} ${WAYLAND_CLIENT_INCLUDE_DIRS})
     add_test(NAME Shell_TextInputReplace COMMAND test_shell_textinputreplace)
