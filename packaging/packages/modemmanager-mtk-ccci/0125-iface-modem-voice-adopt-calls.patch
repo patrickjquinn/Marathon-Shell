@@ -1,0 +1,290 @@
+From 6e17eeed7192f8b293f4900280fa520da7c88028 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:48:42 +0000
+Subject: [PATCH 125/126] iface-modem-voice: adopt calls the modem has and no
+ call object tracks
+
+The call list reported outgoing calls ModemManager had no object for,
+and incoming calls past ringing, only as "unexpected" and left them. A
+dial or answer whose reply was taken for a failure, while the modem went
+ahead, then left a live call with nothing tracking it: no audio (the
+audio path follows the call objects) and no way to hang it up. On a
+JP2601 a dialled call rang out, was answered and ran for 27 s like that.
+
+Give such a call a call object, with its direction, number, index and
+state. A call hung up a moment ago is still listed while the modem
+releases it: one with that index and direction hung up in the last 5 s
+is left to go. Unit tests with the fake modem.
+---
+ src/mm-base-call.c         | 19 ++++++++
+ src/mm-base-call.h         |  3 ++
+ src/mm-iface-modem-voice.c | 66 +++++++++++++++++++++++---
+ src/tests/test-base-call.c | 96 ++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 177 insertions(+), 7 deletions(-)
+
+diff --git a/src/mm-base-call.c b/src/mm-base-call.c
+index e1fd60a..1705ac8 100644
+--- a/src/mm-base-call.c
++++ b/src/mm-base-call.c
+@@ -84,6 +84,9 @@ struct _MMBaseCallPrivate {
+ 
+     /* Ongoing call index */
+     guint index;
++    /* The index a hung up call had, and when it was hung up */
++    guint  hung_up_index;
++    gint64 hung_up_at;
+ 
+     /* Start cancellable, used when the call state transition to
+      * 'terminated' is coming asynchronously (e.g. via in-call state
+@@ -1289,6 +1292,10 @@ mm_base_call_change_state (MMBaseCall        *self,
+ 
+     /* Setup/cleanup unsolicited events  based on state transitions to/from ACTIVE */
+     if (new_state == MM_CALL_STATE_TERMINATED) {
++        if (reason == MM_CALL_STATE_REASON_TERMINATED) {
++            self->priv->hung_up_index = self->priv->index;
++            self->priv->hung_up_at = g_get_monotonic_time ();
++        }
+         /* reset index */
+         self->priv->index = 0;
+         /* cleanup incoming timeout, if any */
+@@ -1305,6 +1312,18 @@ mm_base_call_change_state (MMBaseCall        *self,
+     mm_gdbus_call_emit_state_changed (MM_GDBUS_CALL (self), old_state, new_state, reason);
+ }
+ 
++/* A modem still lists a call for a moment while it releases it */
++#define HANGUP_RELEASE_US (5 * G_USEC_PER_SEC)
++
++gboolean
++mm_base_call_releasing (MMBaseCall *self,
++                        guint       index)
++{
++    return index &&
++           self->priv->hung_up_index == index &&
++           g_get_monotonic_time () - self->priv->hung_up_at < HANGUP_RELEASE_US;
++}
++
+ /*****************************************************************************/
+ 
+ void
+diff --git a/src/mm-base-call.h b/src/mm-base-call.h
+index a9a6efc..37fda67 100644
+--- a/src/mm-base-call.h
++++ b/src/mm-base-call.h
+@@ -121,6 +121,9 @@ MMCallDirection  mm_base_call_get_direction  (MMBaseCall *self);
+ MMCallState      mm_base_call_get_state      (MMBaseCall *self);
+ guint            mm_base_call_get_index      (MMBaseCall *self);
+ gboolean         mm_base_call_get_multiparty (MMBaseCall *self);
++/* Whether this call, at that index, was hung up a moment ago */
++gboolean         mm_base_call_releasing      (MMBaseCall *self,
++                                              guint       index);
+ 
+ void             mm_base_call_set_number     (MMBaseCall  *self,
+                                               const gchar *number);
+diff --git a/src/mm-iface-modem-voice.c b/src/mm-iface-modem-voice.c
+index d6ea4aa..a0a925d 100644
+--- a/src/mm-iface-modem-voice.c
++++ b/src/mm-iface-modem-voice.c
+@@ -389,6 +389,62 @@ mm_iface_modem_voice_report_call (MMIfaceModemVoice *self,
+     g_object_unref (list);
+ }
+ 
++/*****************************************************************************/
++/* Calls the modem has and ModemManager doesn't
++ *
++ * A call can be up at the modem with no call object for it: a dial or an
++ * answer whose reply ModemManager took for a failure while the modem went
++ * ahead, or a call placed or answered by another client. Left alone, such a
++ * call can neither be heard (audio follows the call objects) nor hung up, so
++ * it gets a call object. A call hung up a moment ago is still listed while
++ * the modem releases it: that one is left to go. */
++
++typedef struct {
++    const MMCallInfo *call_info;
++    gboolean          releasing;
++} ReleasingForeachContext;
++
++static void
++releasing_foreach (MMBaseCall              *call,
++                   ReleasingForeachContext *ctx)
++{
++    if (mm_base_call_get_direction (call) == ctx->call_info->direction &&
++        mm_base_call_releasing (call, ctx->call_info->index))
++        ctx->releasing = TRUE;
++}
++
++static void
++adopt_call (MMIfaceModemVoice *self,
++            MMCallList        *list,
++            const MMCallInfo  *call_info)
++{
++    ReleasingForeachContext  ctx = { .call_info = call_info };
++    MMBaseCall              *call;
++
++    mm_call_list_foreach (list, (MMCallListForeachFunc) releasing_foreach, &ctx);
++    if (ctx.releasing) {
++        mm_obj_dbg (self, "call at index %u is still being released", call_info->index);
++        return;
++    }
++
++    mm_obj_msg (self, "%s call to number '%s' reported in call list (state %s) has no call object: adopting it",
++                mm_call_direction_get_string (call_info->direction),
++                call_info->number ? call_info->number : "n/a",
++                mm_call_state_get_string (call_info->state));
++
++    g_assert (MM_IFACE_MODEM_VOICE_GET_IFACE (self)->create_call != NULL);
++    call = MM_IFACE_MODEM_VOICE_GET_IFACE (self)->create_call (self, call_info->direction, call_info->number, 0);
++    update_audio_settings_in_call (self, call);
++    mm_base_call_set_index (call, call_info->index);
++    mm_base_call_export (call);
++    mm_call_list_add_call (list, call);
++    /* After the export, so that clients see the state change */
++    mm_base_call_change_state (call, call_info->state,
++                               call_info->state == MM_CALL_STATE_ACTIVE || call_info->state == MM_CALL_STATE_HELD ?
++                               MM_CALL_STATE_REASON_ACCEPTED : MM_CALL_STATE_REASON_OUTGOING_STARTED);
++    g_object_unref (call);
++}
++
+ /*****************************************************************************/
+ /* Full current call list reporting
+  *
+@@ -494,9 +550,7 @@ mm_iface_modem_voice_report_all_calls (MMIfaceModemVoice *self,
+             continue;
+ 
+         if (call_info->direction == MM_CALL_DIRECTION_OUTGOING) {
+-            mm_obj_warn (self, "unexpected outgoing call to number '%s' reported in call list: state %s",
+-                         call_info->number ? call_info->number : "n/a",
+-                         mm_call_state_get_string (call_info->state));
++            adopt_call (self, list, call_info);
+             continue;
+         }
+ 
+@@ -506,10 +560,8 @@ mm_iface_modem_voice_report_all_calls (MMIfaceModemVoice *self,
+             /* We only expect either RINGING-IN or WAITING states */
+             if ((call_info->state != MM_CALL_STATE_RINGING_IN) &&
+                 (call_info->state != MM_CALL_STATE_WAITING)) {
+-                    mm_obj_warn (self, "unexpected incoming call to number '%s' reported in call list: state %s",
+-                                 call_info->number ? call_info->number : "n/a",
+-                                 mm_call_state_get_string (call_info->state));
+-                    continue;
++                adopt_call (self, list, call_info);
++                continue;
+             }
+ 
+             mm_obj_dbg (self, "creating new incoming call...");
+diff --git a/src/tests/test-base-call.c b/src/tests/test-base-call.c
+index c7987d6..e6bc036 100644
+--- a/src/tests/test-base-call.c
++++ b/src/tests/test-base-call.c
+@@ -434,6 +434,97 @@ test_fixture_cleanup (TestFixture *tf, gconstpointer unused)
+     mm_log_shutdown ();
+ }
+ 
++/****************************************************************/
++/* Calls the modem lists that no call object tracks */
++
++static void
++report_one_call (TestFixture     *tf,
++                 MMCallDirection  direction,
++                 MMCallState      state)
++{
++    MMCallInfo cinfo = {
++        .index = 1,
++        .number = (gchar *) "0834700345",
++        .direction = direction,
++        .state = state,
++    };
++    GList list = { .data = &cinfo };
++
++    mm_iface_modem_voice_report_all_calls (MM_IFACE_MODEM_VOICE (tf->modem), &list);
++}
++
++static MMBaseCall *
++only_call (TestFixture *tf)
++{
++    MMCallList   *list;
++    g_auto(GStrv) paths = NULL;
++
++    list = mm_fake_modem_get_call_list (tf->modem);
++    g_assert_cmpuint (mm_call_list_get_count (list), ==, 1);
++    paths = mm_call_list_get_paths (list);
++    return mm_call_list_get_call (list, paths[0]);
++}
++
++static void
++test_adopt_outgoing (TestFixture *tf, gconstpointer user_data)
++{
++    MMBaseCall *call;
++
++    report_one_call (tf, MM_CALL_DIRECTION_OUTGOING, MM_CALL_STATE_ACTIVE);
++    call = only_call (tf);
++    g_assert_cmpint (mm_base_call_get_direction (call), ==, MM_CALL_DIRECTION_OUTGOING);
++    g_assert_cmpint (mm_base_call_get_state (call), ==, MM_CALL_STATE_ACTIVE);
++    g_assert_cmpuint (mm_base_call_get_index (call), ==, 1);
++
++    /* Later reports match it */
++    report_one_call (tf, MM_CALL_DIRECTION_OUTGOING, MM_CALL_STATE_ACTIVE);
++    g_assert_true (only_call (tf) == call);
++}
++
++static void
++test_adopt_incoming_active (TestFixture *tf, gconstpointer user_data)
++{
++    MMBaseCall *call;
++
++    report_one_call (tf, MM_CALL_DIRECTION_INCOMING, MM_CALL_STATE_ACTIVE);
++    call = only_call (tf);
++    g_assert_cmpint (mm_base_call_get_direction (call), ==, MM_CALL_DIRECTION_INCOMING);
++    g_assert_cmpint (mm_base_call_get_state (call), ==, MM_CALL_STATE_ACTIVE);
++}
++
++static void
++test_adopt_not_while_releasing (TestFixture *tf, gconstpointer user_data)
++{
++    MMBaseCall *call;
++
++    report_one_call (tf, MM_CALL_DIRECTION_OUTGOING, MM_CALL_STATE_ACTIVE);
++    call = only_call (tf);
++    mm_base_call_change_state (call, MM_CALL_STATE_TERMINATED, MM_CALL_STATE_REASON_TERMINATED);
++
++    /* Hung up a moment ago and still listed: the modem is releasing it */
++    report_one_call (tf, MM_CALL_DIRECTION_OUTGOING, MM_CALL_STATE_ACTIVE);
++    g_assert_true (only_call (tf) == call);
++}
++
++static void
++test_adopt_after_failure (TestFixture *tf, gconstpointer user_data)
++{
++    MMCallList *list;
++    MMBaseCall *call;
++
++    report_one_call (tf, MM_CALL_DIRECTION_INCOMING, MM_CALL_STATE_RINGING_IN);
++    call = only_call (tf);
++    /* An answer taken for a failure while the modem answered */
++    mm_base_call_change_state (call, MM_CALL_STATE_TERMINATED, MM_CALL_STATE_REASON_ERROR);
++
++    report_one_call (tf, MM_CALL_DIRECTION_INCOMING, MM_CALL_STATE_ACTIVE);
++    list = mm_fake_modem_get_call_list (tf->modem);
++    g_assert_cmpuint (mm_call_list_get_count (list), ==, 2);
++    call = mm_call_list_get_call_by_index (list, 1);
++    g_assert_nonnull (call);
++    g_assert_cmpint (mm_base_call_get_state (call), ==, MM_CALL_STATE_ACTIVE);
++}
++
+ /****************************************************************/
+ 
+ static const Testcase tests[] = {
+@@ -509,6 +600,11 @@ int main (int argc, char **argv)
+     g_test_init (&argc, &argv, NULL);
+     mm_context_init (G_N_ELEMENTS (test_args), (gchar **) test_args);
+ 
++    TCASE ("/MM/Call/Adopt/outgoing", NULL, test_adopt_outgoing);
++    TCASE ("/MM/Call/Adopt/incoming-active", NULL, test_adopt_incoming_active);
++    TCASE ("/MM/Call/Adopt/not-while-releasing", NULL, test_adopt_not_while_releasing);
++    TCASE ("/MM/Call/Adopt/after-failure", NULL, test_adopt_after_failure);
++
+     for (i = 0; i < G_N_ELEMENTS (tests); i++) {
+         TCASE(tests[i].desc, &tests[i], test_dtmf_nostop);
+         /* Test everything again for paired start/stop (eg QMI) */
+-- 
+2.55.0
+
