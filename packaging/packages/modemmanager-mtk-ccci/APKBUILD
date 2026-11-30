@@ -11,7 +11,7 @@
 # call list over MIPC on NR modems), 0119 (back to LTE after a call that
 # fell back to 2G), 0120 (+CIEV with a space after the comma, MediaTek's
 # form, is no command reply), 0121 (a PDN found by its context when the
-# network renamed its APN), 0122 (registration reports with a two-digit AcT).
+# network renamed its APN), 0122 (registration reports with a two-digit AcT), 0123 (text before the OK of ATD or ATA does not fail the call).
 # It provides modemmanager, so installing it (q25-modem depends on it)
 # replaces Alpine's daemon; nothing else pulls it in. libmm-glib stays
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
@@ -64,6 +64,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0120-modem-helpers-ciev-whitespace.patch
 	0121-mtk-ccci-pdn-by-context.patch
 	0122-modem-helpers-creg-multidigit-act.patch
+	0123-call-at-dial-reply-text.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -120,4 +121,5 @@ f284d6554056092430413320389cf0f3602198d663821c18211069b5ce604d67acf9852510a2887d
 46631c9ca2d10007dc4c6a0b0b3171d604959deee4a3d432c3c8cc63c1d5ca2cbdaeda80ccc7263257a5b383f8ed95dcde055a36c8587cc03f699fa1349202f1  0120-modem-helpers-ciev-whitespace.patch
 1ee694455ab3979308113ef3275bb368ed7f99557365bcdc059adc55081b3f7fcd66d1b1904e77b66c175bcccb99ce8defce889b3a0bd23201391f7ab761d97e  0121-mtk-ccci-pdn-by-context.patch
 9317addaa75e051992dd261bff66cecf61b06ad839119607e93c439055470d5d5e255e689e926588a03a03e90e1265f472f80736052508cccc1d79b2dcbac574  0122-modem-helpers-creg-multidigit-act.patch
+9c6f5ffdaf584e67c55b600cf2ee94a29f32e910dce894b2ff7babc1b35577c9e32f5b0f0ce179ba46f542f88cd5303b2d7960839dcb62eeb7af43ecbfe82ab5  0123-call-at-dial-reply-text.patch
 "
