@@ -69,7 +69,7 @@ downloads download-simple
 edit pencil-simple
 education graduation-cap
 email envelope
-end-call phone-x
+end-call phone-disconnect
 enter arrow-elbow-down-left
 enter-accept check
 enter-close x
