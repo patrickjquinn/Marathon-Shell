@@ -21,6 +21,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 
+#include "src/wayland/keyboardmodifiers.h"
 #include "src/wayland/sharedclipboard.h"
 #include "src/wayland/symcontrol.h"
 
@@ -28,16 +29,20 @@ namespace {
     // Evdev + 8, as the Q25's keyboard reports them.
     constexpr quint32 kSym   = 100 + 8;
     constexpr quint32 kA     = 30 + 8;
+    constexpr quint32 kAlt   = 56 + 8;
     constexpr quint32 kC     = 46 + 8;
+    constexpr quint32 kE     = 18 + 8;
     constexpr quint32 kH     = 35 + 8;
     constexpr quint32 kShift = 42 + 8;
     constexpr quint32 kV     = 47 + 8;
+    constexpr quint32 kW     = 17 + 8;
     constexpr quint32 kX     = 45 + 8;
 
     class Compositor : public QWaylandQuickCompositor {
       public:
-        SharedClipboard *clipboard = nullptr;
-        SymControl       symControl;
+        SharedClipboard  *clipboard = nullptr;
+        KeyboardModifiers modifiers;
+        SymControl        symControl;
 
       protected:
         void retainedSelectionReceived(QMimeData *data) override {
@@ -45,7 +50,8 @@ namespace {
         }
 
         bool eventFilter(QObject *watched, QEvent *event) override {
-            return symControl.filter(watched, event, defaultSeat()) ||
+            return modifiers.filter(watched, event, defaultSeat()) ||
+                symControl.filter(watched, event, defaultSeat()) ||
                 QWaylandQuickCompositor::eventFilter(watched, event);
         }
     };
@@ -158,6 +164,62 @@ class TestSymControl : public QObject {
         tap(kC);
         tap(kA);
         QTRY_COMPARE(fieldText(), QStringLiteral("ca"));
+    }
+
+    // BlackBerry's Alt and Shift in an app: a tap holds for the next key,
+    // a second locks, a third unlocks; held, they hold.
+    void altHeldTypesDigits() {
+        setField(QString());
+        key(QEvent::KeyPress, kAlt);
+        tap(kW);
+        tap(kE);
+        key(QEvent::KeyRelease, kAlt);
+        tap(kW);
+        QTRY_COMPARE(fieldText(), QStringLiteral("12w"));
+        QCOMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Off);
+    }
+
+    void altTappedTypesOneDigit() {
+        setField(QString());
+        tap(kAlt);
+        QTRY_COMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Latched);
+        tap(kW);
+        QTRY_COMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Off);
+        tap(kW);
+        QTRY_COMPARE(fieldText(), QStringLiteral("1w"));
+    }
+
+    void altTappedTwiceLocks() {
+        setField(QString());
+        tap(kAlt);
+        tap(kAlt);
+        QTRY_COMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Locked);
+        tap(kW);
+        tap(kE);
+        QTRY_COMPARE(fieldText(), QStringLiteral("12"));
+        QCOMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Locked);
+        tap(kAlt);
+        QTRY_COMPARE(m_compositor->modifiers.alt(), KeyboardModifiers::Off);
+        tap(kW);
+        QTRY_COMPARE(fieldText(), QStringLiteral("12w"));
+    }
+
+    void shiftTappedCapitalisesOneLetter() {
+        setField(QString());
+        tap(kShift);
+        QTRY_COMPARE(m_compositor->modifiers.shift(), KeyboardModifiers::Latched);
+        tap(kA);
+        tap(kA);
+        QTRY_COMPARE(fieldText(), QStringLiteral("Aa"));
+        QCOMPARE(m_compositor->modifiers.shift(), KeyboardModifiers::Off);
+        tap(kShift);
+        tap(kShift);
+        QTRY_COMPARE(m_compositor->modifiers.shift(), KeyboardModifiers::Locked);
+        tap(kA);
+        tap(kShift);
+        tap(kA);
+        QTRY_COMPARE(fieldText(), QStringLiteral("AaAa"));
+        QCOMPARE(m_compositor->modifiers.shift(), KeyboardModifiers::Off);
     }
 
     void symACopiesAll() {

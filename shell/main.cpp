@@ -120,6 +120,7 @@
 
 #ifdef HAVE_WAYLAND
 #include "src/wayland/waylandcompositor.h"
+#include "src/wayland/keyboardmodifiers.h"
 #include "src/wayland/nativeclientscale.h"
 #include "src/wayland/nativesurfaceitem.h"
 #include "src/diag/fpsmonitor.h"
@@ -1048,6 +1049,13 @@ int main(int argc, char *argv[]) {
 #ifdef HAVE_WAYLAND
     QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated, tasks,
                      [tasks](WaylandCompositor *wc) { connectTasks(tasks, wc); });
+    auto *keyboardModifiers = new KeyboardModifiers(&app);
+    qmlRegisterSingletonInstance<KeyboardModifiers>("MarathonOS.Shell", 1, 0, "KeyboardModifiers",
+                                                    keyboardModifiers);
+    QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated,
+                     keyboardModifiers, [keyboardModifiers](WaylandCompositor *wc) {
+                         wc->setKeyboardModifiers(keyboardModifiers);
+                     });
 #endif
     auto *notificationService = new Notifications();
     notificationService->setParent(&app);

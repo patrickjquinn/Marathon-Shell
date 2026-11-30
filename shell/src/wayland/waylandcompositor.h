@@ -29,6 +29,7 @@
 #include "src/wayland/hiddenframethrottle.h"
 #include "src/wayland/symcontrol.h"
 
+class KeyboardModifiers;
 class SecurityContextManagerV1;
 class FifoManagerV1;
 class CommitTimingManagerV1;
@@ -83,6 +84,9 @@ class WaylandCompositor : public QWaylandCompositor {
 
     void setApps(Apps *apps) {
         m_apps = apps;
+    }
+    void setKeyboardModifiers(KeyboardModifiers *modifiers) {
+        m_keyboardModifiers = modifiers;
     }
 
     // A client created a text-input object (see watchTextInputBinds()).
@@ -359,8 +363,8 @@ class WaylandCompositor : public QWaylandCompositor {
     QElapsedTimer           m_frameClock;
     QElapsedTimer           m_lastUserInput;
     QElapsedTimer           m_activityEmitted;
-    bool                    m_superShortcut = false;
-    bool                    m_level3Held    = false;
+    bool                    m_superShortcut     = false;
+    KeyboardModifiers      *m_keyboardModifiers = nullptr;
     SymControl              m_symControl;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;

@@ -46,6 +46,8 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/securitycontextv1.cpp
         src/wayland/sharedclipboard.h
         src/wayland/sharedclipboard.cpp
+        src/wayland/keyboardmodifiers.h
+        src/wayland/keyboardmodifiers.cpp
         src/wayland/symcontrol.h
         src/wayland/symcontrol.cpp
         src/wayland/fifov1.h
