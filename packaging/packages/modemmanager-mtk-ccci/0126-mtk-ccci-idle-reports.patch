@@ -1,0 +1,58 @@
+From 089a1a89d7aeeef53665c33c301c4d5e9277fbc8 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:49:18 +0000
+Subject: [PATCH 126/126] mtk-ccci: take +ESIMS and +EIF mtu reports as they
+ come
+
+MT6858's modem sends +ESIMS on SIM state changes, and an "+EIF: <id>,
+mtu, <mtu>" line after each interface it brings up. Nothing here acts on
+either, and with no handler they waited in the buffer to be read as the
+next command's reply, the way unmatched +CREG reports broke a dial.
+---
+ src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+index f52d69e..3192245 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+@@ -58,6 +58,7 @@ struct _MMBroadbandModemMtkCcciPrivate {
+     GRegex *call_progress_regex;
+     GRegex *no_carrier_regex;
+     GRegex *ims_reports_regex;
++    GRegex *idle_reports_regex;
+     /* PDN interfaces the modem brought up by itself (IMS), by +EIF id */
+     MMNetagentMtkCcci *netagent;
+     GHashTable        *pdns;
+@@ -456,6 +457,8 @@ setup_ports (MMBroadbandModem *_self)
+             NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->no_carrier_regex,
+                                                        NULL, NULL, NULL);
++        mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->idle_reports_regex,
++                                                       NULL, NULL, NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->ims_reports_regex,
+                                                        NULL, NULL, NULL);
+         mm_port_serial_at_enable_unsolicited_msg_handler (ports[i], self->priv->no_carrier_regex,
+@@ -1278,6 +1281,11 @@ mm_broadband_modem_mtk_ccci_init (MMBroadbandModemMtkCcci *self)
+     /* IMS registration, VoPS, SRVCC and Wi-Fi calling reports nothing here
+      * reads (+EIREG also with '='); unhandled, they end up in the reply of
+      * whichever command is running. */
++    /* Reports nothing here acts on: SIM state (+ESIMS) and the MTU that
++     * follows an interface coming up outside an activation. Untaken, they
++     * stay in the buffer and are read as the next command's reply. */
++    self->priv->idle_reports_regex = g_regex_new ("\\r\\n\\+(ESIMS:|EIF:\\s*\\d+\\s*,\\s*mtu\\s*,)[^\\r\\n]*\\r\\n",
++                                                  G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->ims_reports_regex = g_regex_new ("\\r\\n\\+(CIREGU|CIREPI|CIREPH|EIREG|EIMSREGINFO|EIMS|EIMSGEO|EIRS|EWIFIPDNACT)[:=][^\\r\\n]*\\r\\n",
+                                                  G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->call_progress_regex = g_regex_new ("\\r\\n\\+(ECPI|ESIPCPI|ESPEECH|EIMSVCAP|EVOCD):[^\\r\\n]*\\r\\n",
+@@ -1317,6 +1325,7 @@ finalize (GObject *object)
+     g_regex_unref (self->priv->call_progress_regex);
+     g_regex_unref (self->priv->no_carrier_regex);
+     g_regex_unref (self->priv->ims_reports_regex);
++    g_regex_unref (self->priv->idle_reports_regex);
+ 
+     G_OBJECT_CLASS (mm_broadband_modem_mtk_ccci_parent_class)->finalize (object);
+ }
+-- 
+2.55.0
+
