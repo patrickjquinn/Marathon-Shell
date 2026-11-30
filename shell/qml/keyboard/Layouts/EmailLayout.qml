@@ -8,10 +8,12 @@ Item {
     id: layout
 
     property bool shifted: false
+    property bool capsLock: false
 
     signal keyClicked(string text)
     signal backspaceClicked
     signal enterClicked
+    signal shiftClicked
     signal spaceClicked
     signal layoutSwitchClicked(string layout)
     signal dismissClicked
@@ -48,7 +50,7 @@ Item {
 
                     width: row1.keyWidth
                     text: modelData
-                    displayText: layout.shifted ? modelData.toUpperCase() : modelData
+                    displayText: layout.shifted || layout.capsLock ? modelData.toUpperCase() : modelData
                     onClicked: {
                         layout.keyClicked(displayText);
                     }
@@ -77,7 +79,7 @@ Item {
 
                     width: row2.keyWidth
                     text: modelData
-                    displayText: (modelData === "@" || !layout.shifted) ? modelData : modelData.toUpperCase()
+                    displayText: modelData !== "@" && (layout.shifted || layout.capsLock) ? modelData.toUpperCase() : modelData
                     isSpecial: modelData === "@"
                     onClicked: {
                         layout.keyClicked(displayText);
@@ -102,11 +104,11 @@ Item {
 
             Key {
                 width: row3.sideKeyWidth
-                iconName: "chevron-up"
+                iconName: layout.capsLock ? "caret-double-up" : "chevron-up"
                 isSpecial: true
-                highlighted: layout.shifted
+                highlighted: layout.shifted || layout.capsLock
                 onClicked: {
-                    layout.shifted = !layout.shifted;
+                    layout.shiftClicked();
                 }
             }
 
@@ -118,7 +120,7 @@ Item {
 
                     width: row3.unitWidth
                     text: modelData
-                    displayText: layout.shifted ? modelData.toUpperCase() : modelData
+                    displayText: layout.shifted || layout.capsLock ? modelData.toUpperCase() : modelData
                     onClicked: {
                         layout.keyClicked(displayText);
                     }

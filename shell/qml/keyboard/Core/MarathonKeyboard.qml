@@ -551,6 +551,8 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 0
                 visible: keyboard.currentLayout === "email"
+                shifted: keyboard.shifted
+                capsLock: keyboard.capsLock
                 onKeyClicked: function (text) {
                     keyboard.handleKeyPress(text);
                 }
@@ -559,6 +561,9 @@ Rectangle {
                 }
                 onEnterClicked: {
                     keyboard.handleEnter();
+                }
+                onShiftClicked: {
+                    keyboard.handleShift();
                 }
                 onSpaceClicked: {
                     keyboard.handleSpace();
@@ -577,6 +582,8 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 0
                 visible: keyboard.currentLayout === "url"
+                shifted: keyboard.shifted
+                capsLock: keyboard.capsLock
                 onKeyClicked: function (text) {
                     keyboard.handleKeyPress(text);
                 }
@@ -585,6 +592,9 @@ Rectangle {
                 }
                 onEnterClicked: {
                     keyboard.handleEnter();
+                }
+                onShiftClicked: {
+                    keyboard.handleShift();
                 }
                 onSpaceClicked: {
                     keyboard.handleSpace();

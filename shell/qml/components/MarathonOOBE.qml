@@ -13,14 +13,16 @@ import "oobe"
 Item {
     id: oobeRoot
 
-    // 0 Hello, 1 Get online, 2 Keep it private, 3 Make it yours,
-    // 4 Easy to read, 5 Your Hub, 6 Off you go.
+    // 0 Hello, 1 Get online, 2 Keep it private, 3 Unlock with a touch,
+    // 4 Make it yours, 5 Easy to read, 6 Your Hub, 7 Off you go.
     property int beat: 0
-    readonly property var beats: [hello, online, passcode, look, size, hub, finishBeat]
+    readonly property var beats: [hello, online, passcode, fingerprint, look, size, hub, finishBeat]
     readonly property bool lastBeat: beat === beats.length - 1
     // False when a PIN predates this run, e.g. after a restart mid-setup.
     property bool asksPasscode: true
     readonly property bool asksOnline: Network.wifiAvailable
+    // Enrolment needs the PIN this run sets.
+    readonly property bool asksFingerprint: asksPasscode && Security.hasFingerprintReader
     property bool leaving: false
     property real exitShrink: 0
     // 0 full screen, 1 at 45 %: the flick on the last beat, then the way out.
@@ -29,9 +31,10 @@ Item {
     signal setupComplete
 
     // Get online only with Wi-Fi to join; Keep it private only while no PIN
-    // exists: the first-run setter won't replace one.
+    // exists: the first-run setter won't replace one. Unlock with a touch
+    // only with a reader, and only until it has been left forwards.
     function skips(b) {
-        return (b === online && !asksOnline) || (b === passcode && Security.hasQuickPIN);
+        return (b === online && !asksOnline) || (b === passcode && Security.hasQuickPIN) || (b === fingerprint && (!asksFingerprint || fingerprint.pin === ""));
     }
 
     function step(by) {
@@ -241,9 +244,9 @@ Item {
             anchors.right: parent.right
             anchors.top: statusBar.bottom
             height: implicitHeight
-            visible: oobeRoot.beat >= 1 && oobeRoot.beat <= 5
-            count: 5 - (oobeRoot.asksOnline ? 0 : 1) - (oobeRoot.asksPasscode ? 0 : 1)
-            current: oobeRoot.beat - (!oobeRoot.asksOnline && oobeRoot.beat > 1 ? 1 : 0) - (!oobeRoot.asksPasscode && oobeRoot.beat > 2 ? 1 : 0)
+            visible: oobeRoot.beat >= 1 && oobeRoot.beat <= 6
+            count: 6 - (oobeRoot.asksOnline ? 0 : 1) - (oobeRoot.asksPasscode ? 0 : 1) - (oobeRoot.asksFingerprint ? 0 : 1)
+            current: oobeRoot.beat - (!oobeRoot.asksOnline && oobeRoot.beat > 1 ? 1 : 0) - (!oobeRoot.asksPasscode && oobeRoot.beat > 2 ? 1 : 0) - (!oobeRoot.asksFingerprint && oobeRoot.beat > 3 ? 1 : 0)
         }
 
         Item {
@@ -277,7 +280,19 @@ Item {
                 objectName: "oobePasscode"
                 anchors.fill: parent
                 visible: oobeRoot.beat === 2
-                onDone: oobeRoot.next(passcode)
+                onDone: {
+                    fingerprint.pin = passcode.enteredPin;
+                    oobeRoot.next(passcode);
+                }
+            }
+
+            OobeFingerprint {
+                id: fingerprint
+
+                objectName: "oobeFingerprint"
+                anchors.fill: parent
+                visible: oobeRoot.beat === 3
+                onDone: oobeRoot.next(fingerprint)
             }
 
             OobeLook {
@@ -285,7 +300,7 @@ Item {
 
                 objectName: "oobeLook"
                 anchors.fill: parent
-                visible: oobeRoot.beat === 3
+                visible: oobeRoot.beat === 4
                 onDone: oobeRoot.next(look)
                 onWallpaperChosen: (previous, chosen, scenePos) => {
                     const p = backdrop.mapFromItem(null, scenePos.x, scenePos.y);
@@ -298,7 +313,7 @@ Item {
 
                 objectName: "oobeSize"
                 anchors.fill: parent
-                visible: oobeRoot.beat === 4
+                visible: oobeRoot.beat === 5
                 onDone: oobeRoot.next(size)
             }
 
@@ -308,7 +323,7 @@ Item {
                 objectName: "oobeHub"
                 anchors.fill: parent
                 peekLayer: surface
-                visible: oobeRoot.beat === 5
+                visible: oobeRoot.beat === 6
                 onDone: oobeRoot.next(hub)
             }
 
@@ -317,7 +332,7 @@ Item {
 
                 objectName: "oobeFinish"
                 anchors.fill: parent
-                visible: oobeRoot.beat === 6
+                visible: oobeRoot.beat === 7
                 onDone: {
                     if (oobeRoot.lastBeat)
                         oobeRoot.finish();
