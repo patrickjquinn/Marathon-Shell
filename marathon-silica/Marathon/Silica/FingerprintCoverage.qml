@@ -1,5 +1,5 @@
 import QtQuick
-import Sailfish.Silica 1.0
+import Sailfish.Silica as S
 
 // A fingerprint's ridges, lit from the core outwards as the touches of an
 // enrolment cover more of the finger. Painted again only when that changes.
@@ -8,8 +8,8 @@ Canvas {
 
     // 0 to 1: the share of the touches taken.
     property real coverage: 0
-    property color litColor: Theme.highlightColor
-    property color restColor: Theme.rgba(Theme.primaryColor, Theme.opacityLow)
+    property color litColor: S.Theme.highlightColor
+    property color restColor: S.Theme.rgba(S.Theme.primaryColor, S.Theme.opacityLow)
     property bool animated: true
     property real shown: coverage
     readonly property int ridges: 9
@@ -46,7 +46,7 @@ Canvas {
         ctx.stroke();
     }
 
-    implicitWidth: Theme.itemSizeHuge * 2
+    implicitWidth: S.Theme.itemSizeHuge * 2
     implicitHeight: implicitWidth * 1.2
     Accessible.role: Accessible.ProgressBar
     Accessible.name: qsTr("Fingerprint coverage")

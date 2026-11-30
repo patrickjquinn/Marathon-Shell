@@ -20,7 +20,6 @@ Item {
     property int passed: 0
     property int stages: 0
     property string failure: ""
-    readonly property bool edges: stages > 0 && passed * 2 >= stages
 
     signal done
 
@@ -122,6 +121,8 @@ Item {
         }
 
         Item {
+            id: stage
+
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -131,12 +132,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Silica.Theme.paddingLarge
 
-                GlyphIcon {
+                Silica.FingerprintCoverage {
+                    objectName: "fingerprintCoverage"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    name: "fingerprint"
-                    size: Silica.Theme.iconSizeExtraLarge
-                    color: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
-                    opacity: root.phase === "scanning" ? 0.4 + 0.6 * root.passed / Math.max(1, root.stages) : 1
+                    width: Math.min(parent.width * 0.5, stage.height * 0.25)
+                    height: width * 1.2
+                    coverage: root.phase === "done" ? 1 : root.passed / Math.max(1, root.stages)
+                    litColor: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
+                    animated: !MMotion.reduceMotion
                 }
 
                 Silica.Label {
@@ -152,7 +155,9 @@ Item {
                         if (root.phase === "failed")
                             return qsTr("Couldn't add it");
                         if (root.result === "enroll-stage-passed")
-                            return root.edges ? qsTr("Now the edges") : qsTr("Lift, then touch again");
+                            return qsTr("Lift, then touch again");
+                        if (root.result === "enroll-finger-not-centered")
+                            return qsTr("Cover the sensor");
                         if (root.result !== "")
                             return qsTr("Didn't catch that");
                         return qsTr("Touch the sensor");
@@ -172,7 +177,9 @@ Item {
                         if (root.phase === "failed")
                             return root.failure;
                         if (root.result === "enroll-stage-passed")
-                            return root.edges ? qsTr("Tilt your thumb to place its sides and tip.") : qsTr("Move your thumb a little each time.");
+                            return qsTr("Move your thumb a little each time.");
+                        if (root.result === "enroll-finger-not-centered")
+                            return qsTr("Rest more of your thumb on it.");
                         if (root.result !== "")
                             return qsTr("Hold your thumb still a moment longer.");
                         return qsTr("Rest your thumb flat on it.");

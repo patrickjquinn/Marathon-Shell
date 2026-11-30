@@ -149,7 +149,7 @@ TestCase {
         Security.fingerprintEnrollStatus("enroll-retry-scan", 1, 4);
         compare(child(e.page, "enrollTitle").text, "Didn't catch that");
         Security.fingerprintEnrollStatus("enroll-stage-passed", 2, 4);
-        compare(child(e.page, "enrollTitle").text, "Now the edges");
+        compare(child(e.page, "enrollTitle").text, "Lift, then touch again");
         compare(Haptics.played, ["light", "medium", "light"]);
         Security.fingerprintEnrolled("right-index-finger");
         compare(child(e.page, "enrollTitle").text, "Fingerprint added");
