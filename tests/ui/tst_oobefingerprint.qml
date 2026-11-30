@@ -61,6 +61,7 @@ TestCase {
         compare(child("fingerprintTitle").text, "Lift, then touch again");
         Security.fingerprintEnrollStatus("enroll-retry-scan", 3, 10);
         compare(child("fingerprintTitle").text, "Didn't catch that");
+        compare(child("fingerprintCoverage").coverage, 0.3);
         Security.fingerprintEnrollStatus("enroll-stage-passed", 6, 10);
         compare(child("fingerprintTitle").text, "Now the edges");
     }
@@ -76,6 +77,7 @@ TestCase {
         Security.fingerprintEnrolled("right-thumb");
         compare(beat.phase, "done");
         compare(child("fingerprintTitle").text, "Fingerprint added");
+        compare(child("fingerprintCoverage").coverage, 1);
         verify(!child("fingerprintNotNow").visible);
         const next = child("fingerprintContinue");
         compare(next.text, "Continue");

@@ -122,6 +122,8 @@ Item {
         }
 
         Item {
+            id: stage
+
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -131,12 +133,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Silica.Theme.paddingLarge
 
-                GlyphIcon {
+                Silica.FingerprintCoverage {
+                    objectName: "fingerprintCoverage"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    name: "fingerprint"
-                    size: Silica.Theme.iconSizeExtraLarge
-                    color: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
-                    opacity: root.phase === "scanning" ? 0.4 + 0.6 * root.passed / Math.max(1, root.stages) : 1
+                    width: Math.min(parent.width * 0.5, stage.height * 0.25)
+                    height: width * 1.2
+                    coverage: root.phase === "done" ? 1 : root.passed / Math.max(1, root.stages)
+                    litColor: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
+                    animated: !MMotion.reduceMotion
                 }
 
                 Silica.Label {
