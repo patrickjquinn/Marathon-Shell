@@ -101,15 +101,35 @@ TestCase {
         WaylandCompositorManager.compositor = null;
     }
 
-    function test_turnBackToPortrait() {
+    // Until the client draws at the new size, its old buffer keeps its own
+    // size: stretched, a portrait frame would be squashed into landscape.
+    function test_anOldBufferIsNotStretched() {
+        item.implicitWidth = 360;
+        item.implicitHeight = 1140;
+        verify(item.bufferFits);
+        compare(item.width, 360);
         turn(90);
-        tryVerify(() => compositor.sizes.length === 2);
+        verify(!item.bufferFits);
+        compare(item.width, 360);
+        compare(item.height, 1140);
+        item.implicitWidth = 1140;
+        item.implicitHeight = 360;
+        verify(item.bufferFits);
+        compare(item.width, 1140);
+        compare(item.height, 360);
+        turn(0);
+    }
+
+    function test_turnBackToPortrait() {
+        const sent = compositor.sizes.length;
+        turn(90);
+        tryVerify(() => compositor.sizes.length === sent + 1);
         compare(lastSize().width, 1140);
         compare(lastSize().height, 360);
         // The shell's debounce lands: Constants holds the landscape width.
         Constants.screenWidth = 1140;
         turn(0);
-        tryVerify(() => compositor.sizes.length === 3);
+        tryVerify(() => compositor.sizes.length === sent + 2);
         compare(lastSize().width, 360);
         compare(lastSize().height, 1140);
     }
