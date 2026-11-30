@@ -1,4 +1,4 @@
-From 2c592c4349f5aeee21f1b198ae77933c66035dd2 Mon Sep 17 00:00:00 2001
+From 06fb9201f6640c9ae487ef30dc255242a2b943cf Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Mon, 30 Nov 2026 10:45:59 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -14,16 +14,29 @@ At open it reads the no-finger finger-detect levels, sets each zone's
 detect threshold to half its level, and keeps a no-finger frame as the
 background.
 
-A capture first waits until two frames in a row show no skin, taken back
-to back so that a quick lift is seen, since the detect zones clear before
-a thumb lifting off the key has left the image, and then takes fresh
-levels and background if they have only drifted. It
-arms finger detection and waits for the interrupt and two zones whose
-level a finger lowered, as few as a thumb rolled onto its edge covers;
-zones that trip with no skin on the frame have drifted, and are taken
-again; levels well above the no-finger ones mean they
-were taken with a finger on, as when the power key press that wakes the
-phone opens the sensor, and they are taken again. It then takes frames
+A finger already on the sensor when a capture starts is taken at once,
+so the thumb that pressed the power key to wake the phone can unlock it.
+Only after a capture on the same open does the next one first wait for
+two frames in a row without skin, taken back to back so that a quick
+lift is seen: between enrolment touches, and after a failed match, so
+one press is not matched again and again. The detect zones clear before
+a thumb lifting off the key has left the image, so the lift is read from
+the frames. Fresh levels and background are then taken if they have only
+drifted.
+
+A frame showing ridges never becomes the background. The test is the
+frame's own ridge-band texture, once each column's and row's gain is
+divided out, so it needs no background: about 12 with no finger on the
+sensor, 17 and more under skin. When the sensor is opened with a finger
+on it, as by the press that wakes the phone, its frame is held. Once the
+finger lifts and the sensor is calibrated, that frame becomes the
+capture.
+
+Otherwise the capture arms finger detection and waits for the interrupt
+and two zones whose level a finger lowered, as few as a thumb rolled
+onto its edge covers. Zones that trip with no skin on the frame have
+drifted, and are taken again; levels well above the no-finger ones were
+taken with a finger on, and are taken again too. It then takes frames
 until one shows skin over most of the sensor, keeps the one that shows
 the most, and takes it if skin covers at least a third of the sensor, as
 a thumb rolled onto its side or tip does; it turns that frame into a ridge
@@ -38,15 +51,15 @@ Without the pause after the image mode command, the write that starts the
 scan is now and then lost: the frame never comes, more often when the CPU
 is busy.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c  | 296 +++++++++++
- libfprint/drivers/goodixmilan/milan-config.h | 128 +++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 529 +++++++++++++++++++
- libfprint/drivers/goodixmilan/milan-sensor.h |  53 ++
- libfprint/drivers/goodixmilan/milan.c        | 277 ++++++++++
- libfprint/drivers/goodixmilan/milan.h        |  35 ++
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 304 +++++++++
+ libfprint/drivers/goodixmilan/milan-config.h | 128 ++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 651 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.h |  55 ++
+ libfprint/drivers/goodixmilan/milan.c        | 277 ++++++++
+ libfprint/drivers/goodixmilan/milan.h        |  35 +
  libfprint/meson.build                        |   3 +
  meson.build                                  |   4 +-
- 8 files changed, 1324 insertions(+), 1 deletion(-)
+ 8 files changed, 1456 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -56,10 +69,10 @@ is busy.
 
 diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
 new file mode 100644
-index 0000000..5d2d1ce
+index 0000000..091a259
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/goodixmilan.c
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,304 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint
 + *
@@ -91,6 +104,8 @@ index 0000000..5d2d1ce
 +
 +  struct milan_sensor sensor;
 +  GCancellable       *cancellable;
++  /* the last capture's finger may still be down */
++  gboolean            need_lift;
 +
 +  /* enrolment in progress */
 +  GPtrArray          *samples;
@@ -135,6 +150,13 @@ index 0000000..5d2d1ce
 +  return best;
 +}
 +
++/* A retry error leaves the action running; anything else ends it */
++static gboolean
++is_retry (GError *error)
++{
++  return error->domain == FP_DEVICE_RETRY;
++}
++
 +typedef void (*CaptureDone) (FpiDeviceGoodixMilan *self, guint8 *img, GError *error);
 +
 +static void
@@ -144,8 +166,11 @@ index 0000000..5d2d1ce
 +  guint8 *img = g_malloc (MILAN_IMAGE_SIZE);
 +  GError *error = NULL;
 +
-+  /* A finger still down from the last touch is not a new one */
-+  if (milan_sensor_wait_lift (&self->sensor, cancellable, &error) &&
++  /*
++   * A finger still down from the last touch is not a new one; the first
++   * capture takes the finger already there, as the one that woke the phone
++   */
++  if ((!self->need_lift || milan_sensor_wait_lift (&self->sensor, cancellable, &error)) &&
 +      milan_sensor_capture (&self->sensor, img, cancellable, &error))
 +    g_task_return_pointer (task, img, g_free);
 +  else
@@ -163,6 +188,8 @@ index 0000000..5d2d1ce
 +  GError *error = NULL;
 +  guint8 *img = g_task_propagate_pointer (G_TASK (res), &error);
 +
++  if (!error || is_retry (error))
++    self->need_lift = TRUE;
 +  fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NONE);
 +  done (self, img, error);
 +  g_free (img);
@@ -178,13 +205,6 @@ index 0000000..5d2d1ce
 +  fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NEEDED);
 +  task = g_task_new (self, self->cancellable, capture_ready, done);
 +  g_task_run_in_thread (task, capture_thread);
-+}
-+
-+/* A retry error leaves the action running; anything else ends it */
-+static gboolean
-+is_retry (GError *error)
-+{
-+  return error->domain == FP_DEVICE_RETRY;
 +}
 +
 +static void
@@ -316,6 +336,7 @@ index 0000000..5d2d1ce
 +  const char *path = fpi_device_get_udev_data (dev, FPI_DEVICE_UDEV_SUBTYPE_SPIDEV);
 +  GError *error = NULL;
 +
++  self->need_lift = FALSE;
 +  milan_sensor_open (&self->sensor, path, &error);
 +  fpi_device_open_complete (dev, error);
 +}
@@ -492,10 +513,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..041cf5f
+index 0000000..bce24b6
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,651 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -525,12 +546,14 @@ index 0000000..041cf5f
 +/* A frame showing less skin than this has no finger on it */
 +#define LIFTED_CONTACT  0.1
 +#define LOCAL_RADIUS    6
++/* A raw frame's ridge texture: about 12 with no finger on the sensor, 17 and more under skin */
++#define SKIN_TEXTURE    13
 +
 +G_STATIC_ASSERT (IMAGE_W == MILAN_MATCH_W && IMAGE_H == MILAN_MATCH_H);
 +
-+/* Means over the window of LOCAL_RADIUS around each pixel, inside the image */
++/* Means over the window of radius around each pixel, inside the image */
 +static void
-+box_mean (const float *in, float *out)
++box_mean (const float *in, float *out, int radius)
 +{
 +  g_autofree double *sum = g_new0 (double, (IMAGE_W + 1) * (IMAGE_H + 1));
 +  int x, y;
@@ -542,8 +565,8 @@ index 0000000..041cf5f
 +  for (y = 0; y < IMAGE_H; y++)
 +    for (x = 0; x < IMAGE_W; x++)
 +      {
-+        int y0 = MAX (y - LOCAL_RADIUS, 0), y1 = MIN (y + LOCAL_RADIUS + 1, IMAGE_H);
-+        int x0 = MAX (x - LOCAL_RADIUS, 0), x1 = MIN (x + LOCAL_RADIUS + 1, IMAGE_W);
++        int y0 = MAX (y - radius, 0), y1 = MIN (y + radius + 1, IMAGE_H);
++        int x0 = MAX (x - radius, 0), x1 = MIN (x + radius + 1, IMAGE_W);
 +
 +        out[y * IMAGE_W + x] = (sum[y1 * (IMAGE_W + 1) + x1] - sum[y0 * (IMAGE_W + 1) + x1] -
 +                                sum[y1 * (IMAGE_W + 1) + x0] + sum[y0 * (IMAGE_W + 1) + x0]) /
@@ -579,7 +602,7 @@ index 0000000..041cf5f
 +        bad[y * IMAGE_W + x] = bg[r] >= 0x0fff;
 +      }
 +
-+  box_mean (v, mean);
++  box_mean (v, mean, LOCAL_RADIUS);
 +  for (i = 0; i < IMAGE_W * IMAGE_H; i++)
 +    contact += mean[i] < -CONTACT_LEVEL;
 +
@@ -636,10 +659,10 @@ index 0000000..041cf5f
 +          v[y * IMAGE_W + x] /= m;
 +    }
 +
-+  box_mean (v, mean);
++  box_mean (v, mean, LOCAL_RADIUS);
 +  for (i = 0; i < IMAGE_W * IMAGE_H; i++)
 +    sq[i] = v[i] * v[i];
-+  box_mean (sq, sq);
++  box_mean (sq, sq, LOCAL_RADIUS);
 +  for (i = 0; i < IMAGE_W * IMAGE_H; i++)
 +    {
 +      float sd = sqrtf (MAX (sq[i] - mean[i] * mean[i], 1e-9f));
@@ -647,6 +670,54 @@ index 0000000..041cf5f
 +      out[i] = CLAMP (128 + 48 * (v[i] - mean[i]) / sd, 0, 255);
 +    }
 +  return (double) contact / (IMAGE_W * IMAGE_H);
++}
++
++/*
++ * Ridge-band energy of a raw frame, in thousandths of its level, once each
++ * column's and row's gain is divided out. It needs no background, so it
++ * tells skin from the array's own fixed pattern even when the background
++ * may have been taken with a finger on.
++ */
++static double
++skin_texture (const uint16_t *raw)
++{
++  g_autofree float *v = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *fine = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *coarse = g_new (float, IMAGE_W * IMAGE_H);
++  double sum = 0, sq = 0;
++  int x, y, i, n = IMAGE_W * IMAGE_H;
++
++  for (y = 0; y < IMAGE_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      v[y * IMAGE_W + x] = MAX (raw[y * MILAN_WIDTH + MILAN_ACTIVE_X + x], 1);
++  for (x = 0; x < IMAGE_W; x++)
++    {
++      float m = 0;
++
++      for (y = 0; y < IMAGE_H; y++)
++        m += v[y * IMAGE_W + x] / IMAGE_H;
++      for (y = 0; y < IMAGE_H; y++)
++        v[y * IMAGE_W + x] /= m;
++    }
++  for (y = 0; y < IMAGE_H; y++)
++    {
++      float m = 0;
++
++      for (x = 0; x < IMAGE_W; x++)
++        m += v[y * IMAGE_W + x] / IMAGE_W;
++      for (x = 0; x < IMAGE_W; x++)
++        v[y * IMAGE_W + x] /= m;
++    }
++  box_mean (v, fine, 1);
++  box_mean (v, coarse, 4);
++  for (i = 0; i < n; i++)
++    {
++      double d = fine[i] - coarse[i];
++
++      sum += d;
++      sq += d * d;
++    }
++  return 1000 * sqrt (MAX (sq / n - (sum / n) * (sum / n), 0));
 +}
 +
 +/* Register setup after reset, in the order the stock stack uses */
@@ -775,32 +846,54 @@ index 0000000..041cf5f
 +
 +/*
 + * With no finger on the sensor: the finger-detect thresholds are half of
-+ * each zone's level, and a frame becomes the background.
++ * each zone's level, and a frame becomes the background. A frame showing
++ * skin never does: the old calibration stays, and FALSE. Without one, as
++ * when the power key press that wakes the phone opens the sensor, the frame
++ * is also held as that finger's capture until it lifts.
 + */
 +static gboolean
 +milan_calibrate (struct milan_sensor *s, GError **error)
 +{
++  g_autofree uint16_t *frame = g_new (uint16_t, MILAN_PIXELS);
++  uint16_t levels[MILAN_ZONES];
++  uint8_t thresholds[MILAN_ZONES];
 +  int i, ret;
 +
++  memcpy (thresholds, s->thresholds, sizeof (thresholds));
 +  memset (s->thresholds, 0x80, sizeof (s->thresholds));
-+  if (!read_levels (s, s->levels))
++  if (!read_levels (s, levels))
 +    {
++      memcpy (s->thresholds, thresholds, sizeof (thresholds));
 +      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
 +                           "The finger-detect scan returns no levels");
 +      return FALSE;
 +    }
 +  for (i = 0; i < MILAN_ZONES; i++)
-+    s->thresholds[i] = MIN (s->levels[i] / 2, 0xff);
++    s->thresholds[i] = MIN (levels[i] / 2, 0xff);
 +
-+  if (!s->background)
-+    s->background = g_new (uint16_t, MILAN_PIXELS);
-+  ret = read_image (s, s->background, -1);
++  ret = read_image (s, frame, -1);
 +  if (ret)
 +    {
++      memcpy (s->thresholds, thresholds, sizeof (thresholds));
 +      g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
 +                   "Cannot read a calibration frame: %s", g_strerror (-ret));
 +      return FALSE;
 +    }
++  if (skin_texture (frame) >= SKIN_TEXTURE)
++    {
++      fp_dbg ("skin on the calibration frame");
++      if (s->background)
++        {
++          memcpy (s->thresholds, thresholds, sizeof (thresholds));
++          g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                               "A finger is on the sensor");
++          return FALSE;
++        }
++      s->held = g_memdup2 (frame, MILAN_PIXELS * sizeof (*frame));
++    }
++  memcpy (s->levels, levels, sizeof (levels));
++  g_free (s->background);
++  s->background = g_steal_pointer (&frame);
 +  return TRUE;
 +}
 +
@@ -847,6 +940,7 @@ index 0000000..041cf5f
 +  milan_cmd (&s->bus, 0xc0);
 +  milan_close (&s->bus);
 +  g_clear_pointer (&s->background, g_free);
++  g_clear_pointer (&s->held, g_free);
 +}
 +
 +static int
@@ -889,18 +983,18 @@ index 0000000..041cf5f
 +}
 +
 +/*
-+ * A thumb on the power key touches unevenly: takes frames until one shows
-+ * it whole, keeping the one that shows most of it in img. Returns that
-+ * share of skin, or a negative errno when no frame could be read.
++ * A thumb on the power key touches unevenly: takes up to tries frames until
++ * one shows it whole, keeping the one that shows most of it in img, if more
++ * than best. Returns that share of skin, or a negative errno when no frame
++ * could be read.
 + */
 +static double
-+take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img)
++take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, double best)
 +{
 +  g_autofree uint8_t *frame = g_new (uint8_t, MILAN_IMAGE_SIZE);
-+  double best = -EIO;
 +  int t, ret;
 +
-+  for (t = 0; t < FRAME_TRIES && best < FULL_CONTACT; t++)
++  for (t = 0; t < tries && best < FULL_CONTACT; t++)
 +    {
 +      double contact;
 +
@@ -924,6 +1018,39 @@ index 0000000..041cf5f
 +  return best;
 +}
 +
++/*
++ * The sensor was opened with a finger on it: once the finger lifts and the
++ * sensor is calibrated, the frame held from the open is the capture, in
++ * img. Returns its share of skin, or -ECANCELED.
++ */
++static double
++capture_held (struct milan_sensor *s, uint8_t *img, GCancellable *cancellable)
++{
++  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  g_autofree uint16_t *held = NULL;
++  double contact;
++  int clear = 0;
++
++  for (;;)
++    {
++      if (g_cancellable_is_cancelled (cancellable))
++        return -ECANCELED;
++      if (read_image (s, px, -1) == 0 && skin_texture (px) < SKIN_TEXTURE)
++        clear++;
++      else
++        clear = 0;
++      if (clear < LIFT_FRAMES)
++        continue;
++      if (milan_calibrate (s, NULL))
++        break;
++      clear = 0;
++    }
++  held = g_steal_pointer (&s->held);
++  contact = milan_normalise (held, s->background, img);
++  fp_dbg ("frame held from the open: contact %.2f", contact);
++  return contact;
++}
++
 +gboolean
 +milan_sensor_capture (struct milan_sensor *s,
 +                      uint8_t             *img,
@@ -932,10 +1059,23 @@ index 0000000..041cf5f
 +{
 +  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
 +  uint16_t now[MILAN_ZONES];
-+  int fd = cancel_fd (cancellable), ret, covered, raised;
++  int fd = cancel_fd (cancellable), ret = 0, covered, raised;
 +  double best = -1;
 +
-+  for (;;)
++  if (s->held)
++    {
++      best = capture_held (s, img, cancellable);
++      if (best == -ECANCELED)
++        ret = -ECANCELED;
++    }
++  /* A finger already on the sensor is taken at once */
++  if (ret == 0 && best < MIN_CONTACT)
++    {
++      best = take_frames (s, px, img, 1, -EIO);
++      if (best >= LIFTED_CONTACT)
++        best = take_frames (s, px, img, FRAME_TRIES - 1, best);
++    }
++  while (ret >= 0 && best < LIFTED_CONTACT)
 +    {
 +      /*
 +       * Armed, the sensor interrupts when a zone passes its threshold. The
@@ -963,12 +1103,15 @@ index 0000000..041cf5f
 +      while (ret >= 0 && covered < TOUCH_ZONES);
 +      if (ret < 0)
 +        break;
-+      best = take_frames (s, px, img);
-+      if (best < 0 || best >= LIFTED_CONTACT)
++      best = take_frames (s, px, img, FRAME_TRIES, -EIO);
++      if (best < 0)
 +        break;
-+      /* Zones that drifted trip with no skin on the frame: take them again and wait on */
-+      fp_dbg ("%d zones tripped with no skin on the frame; calibrating", covered);
-+      milan_calibrate (s, NULL);
++      if (best < LIFTED_CONTACT)
++        {
++          /* Zones that drifted trip with no skin on the frame: take them again and wait on */
++          fp_dbg ("%d zones tripped with no skin on the frame; calibrating", covered);
++          milan_calibrate (s, NULL);
++        }
 +    }
 +  if (cancellable)
 +    g_cancellable_release_fd (cancellable);
@@ -1027,10 +1170,10 @@ index 0000000..041cf5f
 +}
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.h b/libfprint/drivers/goodixmilan/milan-sensor.h
 new file mode 100644
-index 0000000..1c2033b
+index 0000000..73d4f34
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.h
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,55 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -1061,6 +1204,7 @@ index 0000000..1c2033b
 +  uint16_t     levels[MILAN_ZONES];	/* finger-detect levels, no finger */
 +  uint8_t      thresholds[MILAN_ZONES];
 +  uint16_t    *background;		/* a no-finger image frame */
++  uint16_t    *held;			/* a finger's frame from the open, before its lift */
 +};
 +
 +/* Resets the sensor, checks its ID and calibrates it with no finger on it */
@@ -1071,7 +1215,8 @@ index 0000000..1c2033b
 +
 +/*
 + * Blocks until a finger is on the sensor, then captures it as a ridge
-+ * image of MILAN_IMAGE_SIZE bytes. Returns FALSE with
++ * image of MILAN_IMAGE_SIZE bytes. A finger already on it is taken; one
++ * that was on it at open is taken once it lifts. Returns FALSE with
 + * G_IO_ERROR_CANCELLED once @cancellable is cancelled, and with
 + * FP_DEVICE_RETRY_* errors for a poor capture.
 + */
