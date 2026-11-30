@@ -20,7 +20,6 @@ Item {
     property int passed: 0
     property int stages: 0
     property string failure: ""
-    readonly property bool edges: stages > 0 && passed * 2 >= stages
 
     signal done
 
@@ -156,7 +155,7 @@ Item {
                         if (root.phase === "failed")
                             return qsTr("Couldn't add it");
                         if (root.result === "enroll-stage-passed")
-                            return root.edges ? qsTr("Now the edges") : qsTr("Lift, then touch again");
+                            return qsTr("Lift, then touch again");
                         if (root.result === "enroll-finger-not-centered")
                             return qsTr("Cover the sensor");
                         if (root.result !== "")
@@ -178,7 +177,7 @@ Item {
                         if (root.phase === "failed")
                             return root.failure;
                         if (root.result === "enroll-stage-passed")
-                            return root.edges ? qsTr("Tilt your thumb to place its sides and tip.") : qsTr("Move your thumb a little each time.");
+                            return qsTr("Move your thumb a little each time.");
                         if (root.result === "enroll-finger-not-centered")
                             return qsTr("Rest more of your thumb on it.");
                         if (root.result !== "")

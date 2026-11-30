@@ -482,8 +482,8 @@ function fingerprintSummary(hasPin, enrolled) {
 }
 
 // What to say after fprintd's latest enrolment result ("" before the first
-// touch): { title, detail, retry }. The second half of the touches asks for
-// the edges, which the first, flat touches miss.
+// touch): { title, detail, retry }. A swipe's second half takes in the
+// edges; a press sensor is touched as it will be to unlock.
 function enrollGuidance(result, passed, stages, scanType) {
     const swipe = scanType === "swipe";
     const edges = stages > 0 && passed * 2 >= stages;
@@ -491,8 +491,6 @@ function enrollGuidance(result, passed, stages, scanType) {
     case "enroll-stage-passed":
         if (swipe)
             return { title: qsTr("Swipe again"), detail: edges ? qsTr("Now a little to each side, to take in the edges") : qsTr("Keep the same speed"), retry: false };
-        if (edges)
-            return { title: qsTr("Now the edges"), detail: qsTr("Tilt your finger to place its sides and tip"), retry: false };
         return { title: qsTr("Lift, then touch again"), detail: qsTr("Move your finger a little each time"), retry: false };
     case "enroll-retry-scan":
         return { title: qsTr("Didn't catch that"), detail: swipe ? qsTr("Swipe in one smooth movement") : qsTr("Hold still a moment longer"), retry: true };

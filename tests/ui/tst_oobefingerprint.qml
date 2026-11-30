@@ -63,7 +63,7 @@ TestCase {
         compare(child("fingerprintTitle").text, "Didn't catch that");
         compare(child("fingerprintCoverage").coverage, 0.3);
         Security.fingerprintEnrollStatus("enroll-stage-passed", 6, 10);
-        compare(child("fingerprintTitle").text, "Now the edges");
+        compare(child("fingerprintTitle").text, "Lift, then touch again");
     }
 
     function test_lightTouchAsksToCoverTheSensor() {
