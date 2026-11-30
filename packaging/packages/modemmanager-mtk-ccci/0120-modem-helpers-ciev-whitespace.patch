@@ -1,0 +1,80 @@
+From 5fed6b56fdfdd773f678422954fe5d0bafce6d2c Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:22:44 +0000
+Subject: [PATCH 120/121] modem-helpers: take +CIEV with a space after the
+ comma
+
+MediaTek modems report indicators as "+CIEV: 5, 1". The +CIEV regex
+wanted the value right after the comma, so these reports matched no
+handler and were taken for the reply of whatever command was running.
+On a JP2601 the "call" indicator arrives between ATA and its OK: the
+accept failed with "Unhandled response '+CIEV: 5, 1'", the call was
+marked terminated while the modem had answered it, and it stayed up
+with nothing left to hang it up. Signal reports were lost the same way.
+---
+ src/mm-modem-helpers.c         |  2 +-
+ src/tests/test-modem-helpers.c | 31 +++++++++++++++++++++++++++++++
+ 2 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/src/mm-modem-helpers.c b/src/mm-modem-helpers.c
+index 8686aee..195e619 100644
+--- a/src/mm-modem-helpers.c
++++ b/src/mm-modem-helpers.c
+@@ -925,7 +925,7 @@ mm_3gpp_creg_regex_get (gboolean solicited)
+ GRegex *
+ mm_3gpp_ciev_regex_get (void)
+ {
+-    return g_regex_new ("\\r\\n\\+CIEV: (.*),(\\d)\\r\\n",
++    return g_regex_new ("\\r\\n\\+CIEV:\\s*(.*),\\s*(\\d)\\r\\n",
+                         G_REGEX_RAW | G_REGEX_OPTIMIZE,
+                         0,
+                         NULL);
+diff --git a/src/tests/test-modem-helpers.c b/src/tests/test-modem-helpers.c
+index 8a108ef..f7d4530 100644
+--- a/src/tests/test-modem-helpers.c
++++ b/src/tests/test-modem-helpers.c
+@@ -2270,6 +2270,36 @@ test_cind_response_moto_v3m (void *f, gpointer d)
+     test_cind_results ("Motorola V3m", reply, &expected[0], G_N_ELEMENTS (expected));
+ }
+ 
++/*****************************************************************************/
++/* Test +CIEV indications */
++
++static void
++test_ciev_indication (const gchar *str,
++                      const gchar *indicator,
++                      guint        value)
++{
++    g_autoptr(GRegex)     regex = NULL;
++    g_autoptr(GMatchInfo) match_info = NULL;
++    g_autofree gchar     *item = NULL;
++    guint                 v;
++
++    regex = mm_3gpp_ciev_regex_get ();
++    g_assert_true (g_regex_match (regex, str, 0, &match_info));
++    item = mm_get_string_unquoted_from_match_info (match_info, 1);
++    g_assert_cmpstr (item, ==, indicator);
++    g_assert_true (mm_get_uint_from_match_info (match_info, 2, &v));
++    g_assert_cmpuint (v, ==, value);
++}
++
++static void
++test_ciev_indications (void *f, gpointer d)
++{
++    test_ciev_indication ("\r\n+CIEV: 2,3\r\n", "2", 3);
++    test_ciev_indication ("\r\n+CIEV: \"signal\",4\r\n", "signal", 4);
++    /* MediaTek */
++    test_ciev_indication ("\r\n+CIEV: 5, 1\r\n", "5", 1);
++}
++
+ /*****************************************************************************/
+ /* Test CGEREP test responses */
+ 
+@@ -5432,6 +5462,7 @@ int main (int argc, char **argv)
+ 
+     g_test_suite_add (suite, TESTCASE (test_cind_response_linktop_lw273, NULL));
+     g_test_suite_add (suite, TESTCASE (test_cind_response_moto_v3m, NULL));
++    g_test_suite_add (suite, TESTCASE (test_ciev_indications, NULL));
+ 
+     g_test_suite_add (suite, TESTCASE (test_cgerep_response_telit_le910q1, NULL));
+     g_test_suite_add (suite, TESTCASE (test_cgerep_response_telit_ln920, NULL));
