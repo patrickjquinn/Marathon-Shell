@@ -1,5 +1,6 @@
 #include "inputcontext.h"
 
+#include "managers/marathoninputcontext.h"
 #include "marathon-shell-native/src/eink.cxxqt.h"
 
 #include <algorithm>
@@ -82,6 +83,18 @@ void InputContext::setKeyboard(QObject *keyboard) {
     }
     m_keyboard = keyboard;
     emit keyboardChanged();
+}
+
+QRectF InputContext::keyboardRectangle() const {
+    return m_keyboardRectangle;
+}
+
+void InputContext::setKeyboardRectangle(const QRectF &rect) {
+    if (m_keyboardRectangle == rect)
+        return;
+    m_keyboardRectangle = rect;
+    setMarathonKeyboardRect(rect);
+    emit keyboardRectangleChanged();
 }
 
 void InputContext::setInputMode(const QString &mode) {

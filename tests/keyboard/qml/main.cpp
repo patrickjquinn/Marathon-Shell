@@ -2,6 +2,7 @@
 #include <QInputMethodEvent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QtPlugin>
 #include <QtQuickTest/quicktest.h>
 
 #include <algorithm>
@@ -84,6 +85,9 @@ class Setup : public QObject {
         qmlRegisterType<LaggingField>("KeyboardTest", 1, 0, "LaggingField");
     }
 };
+
+// The shell's input context, chosen by QT_IM_MODULE=marathon.
+Q_IMPORT_PLUGIN(MarathonInputContextPlugin)
 
 QUICK_TEST_MAIN_WITH_SETUP(keyboard_qml_tests, Setup)
 
