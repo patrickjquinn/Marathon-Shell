@@ -9,7 +9,7 @@ use zbus::fdo::{ObjectManagerProxy, PropertiesProxy};
 use zbus::names::InterfaceName;
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
-use crate::network::{NmProxy, SavedConnectionProxy, Settings};
+use crate::network::{SavedConnectionProxy, Settings};
 
 const MM: &str = "org.freedesktop.ModemManager1";
 const APNS: &str = "/usr/share/mobile-broadband-provider-info/apns-conf.xml";
@@ -35,14 +35,14 @@ pub async fn read(bus: &zbus::Connection) -> (String, String, Vec<Suggestion>) {
     (live, custom, suggestions)
 }
 
-/// Sets the profile's APN and credentials, "" for automatic, and brings the
-/// data back up on it if it is on.
+/// Sets the profile's APN and credentials, "" for automatic; whether mobile
+/// data is on, to be brought up again on it.
 pub async fn set(
     bus: &zbus::Connection,
     apn: &str,
     user: &str,
     password: &str,
-) -> zbus::Result<()> {
+) -> zbus::Result<bool> {
     let Some((path, mut settings)) = crate::modem::gsm_profile(bus).await else {
         return Err(zbus::Error::Failure("no mobile data profile".to_owned()));
     };
@@ -73,19 +73,12 @@ pub async fn set(
         })
         .collect();
     SavedConnectionProxy::builder(bus)
-        .path(path.clone())
+        .path(path)
         .build()
         .await?
         .update(update)
         .await?;
-    if on {
-        let none = zbus::ObjectPath::from_static_str_unchecked("/");
-        NmProxy::new(bus)
-            .await?
-            .activate_connection(&path, &none, &none)
-            .await?;
-    }
-    Ok(())
+    Ok(on)
 }
 
 /// The connected bearer's APN, else the LTE attach bearer's; and the SIM's

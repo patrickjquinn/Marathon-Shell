@@ -760,7 +760,8 @@ impl Modem1 {
         Ok(crate::apn::read(&bus).await)
     }
 
-    /// "" for automatic: the carrier's attach APN.
+    /// "" for automatic: the carrier's attach APN. Mobile data, if on,
+    /// comes up again on it as if switched on.
     #[zbus(name = "SetApn")]
     async fn set_apn(
         &self,
@@ -773,9 +774,13 @@ impl Modem1 {
         let bus = io::system_bus()
             .await
             .map_err(|e| fdo::Error::Failed(e.to_string()))?;
-        crate::apn::set(&bus, apn.trim(), &user, &password)
+        let on = crate::apn::set(&bus, apn.trim(), &user, &password)
             .await
-            .map_err(|e| fdo::Error::Failed(e.to_string()))
+            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        if on {
+            ipc::on_gui(&self.qt, Modem::enable_data).await?;
+        }
+        Ok(())
     }
 }
 
