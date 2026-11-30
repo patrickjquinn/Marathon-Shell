@@ -56,6 +56,8 @@ pub mod qobject {
         #[qproperty(bool, roaming, READ, NOTIFY)]
         #[qproperty(bool, sim_present, cxx_name = "simPresent", READ, NOTIFY)]
         #[qproperty(bool, data_enabled, cxx_name = "dataEnabled", READ, NOTIFY)]
+        /// Mobile data is up, not only on its way.
+        #[qproperty(bool, data_connected, cxx_name = "dataConnected", READ, NOTIFY)]
         /// Mobile data stopped dialling after failing again and again.
         #[qproperty(bool, data_failed, cxx_name = "dataFailed", READ, NOTIFY)]
         #[qproperty(bool, data_roaming_allowed, cxx_name = "dataRoamingAllowed", READ, WRITE = set_data_roaming_allowed, NOTIFY)]
@@ -190,6 +192,7 @@ pub struct ModemRust {
     roaming: bool,
     sim_present: bool,
     data_enabled: bool,
+    data_connected: bool,
     data_failed: bool,
     data_roaming_allowed: bool,
     supported_modes: QList<QVariant>,
@@ -276,6 +279,7 @@ impl cxx_qt::Initialize for Modem {
         self.as_mut().on_network_type_changed(push).release();
         self.as_mut().on_roaming_changed(push).release();
         self.as_mut().on_data_enabled_changed(push).release();
+        self.as_mut().on_data_connected_changed(push).release();
         self.as_mut().on_data_failed_changed(push).release();
         self.as_mut()
             .on_data_roaming_allowed_changed(push)
@@ -584,6 +588,12 @@ impl Modem {
         set!(self, modem_available, modem_available_changed, view.modem);
         set!(self, modem_enabled, modem_enabled_changed, view.enabled);
         set!(self, data_enabled, data_enabled_changed, view.data);
+        set!(
+            self,
+            data_connected,
+            data_connected_changed,
+            view.data_connected
+        );
         set!(self, data_failed, data_failed_changed, view.data_failed);
         set!(
             self,
@@ -693,6 +703,7 @@ fn state(modem: &Modem) -> State {
         ),
         ("roaming".to_owned(), value(modem.roaming)),
         ("dataEnabled".to_owned(), value(modem.data_enabled)),
+        ("dataConnected".to_owned(), value(modem.data_connected)),
         ("dataFailed".to_owned(), value(modem.data_failed)),
         (
             "dataRoamingAllowed".to_owned(),
@@ -914,6 +925,7 @@ struct View {
     modem: bool,
     enabled: bool,
     data: bool,
+    data_connected: bool,
     data_failed: bool,
     strength: i32,
     registered: bool,
@@ -1054,6 +1066,7 @@ impl Snapshot {
             modem: self.path.is_some(),
             enabled: self.state >= 6,
             data: (40..=100).contains(&self.nm_state),
+            data_connected: self.nm_state == 100,
             data_failed: self.data_retries.stopped(),
             strength,
             registered: matches!(self.registration, 1 | 5),
