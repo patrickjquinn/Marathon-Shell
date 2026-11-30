@@ -1,12 +1,11 @@
-From b299c47fafeccf7914960271463ecf865d069d76 Mon Sep 17 00:00:00 2001
+From 3687fbe2c58efb16fcd9ff8921417140e5ac7657 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Mon, 30 Nov 2026 10:45:59 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
 
 The GF3956 (Goodix "Milan" family) is a small capacitive press sensor on
 SPI, as in the Jolla Phone, where it sits in the power key. It delivers
-images only, so prints are matched on the host with the block-consensus
-matcher.
+images only, so prints are matched on the host with the SIFT matcher.
 
 The driver talks to the sensor over spidev, with reset and the
 interrupt from the GPIO character device, found by their line names.
@@ -37,20 +36,23 @@ shows no skin against the background mean the background holds skin; it
 is taken again after the lift.
 
 Frames are then read back to back until the landing thumb has settled:
-two frames in a row show the same ridges over most of the sensor. That
-frame is kept; if the thumb lifts first, the one showing the most skin
-is kept, from a third of the sensor up. It becomes a ridge image:
+four frames in a row cover 95% of the sensor, and the fourth is kept,
+since a thumb's first frames at full contact match poorly. If the thumb
+lifts first, the last frame at full contact is kept, or else the one
+showing the most skin, from a third of the sensor up. It becomes a ridge image:
 background off, saturated pixels filled in, each column's and row's gain
 divided out, contrast normalised locally.
 
-An enrolled print keeps 20 touches' images. fprintd counts its own
-duplicate-check identify touch as a stage, so the driver asks for 19 and
-keeps that touch's image as well. A touch verifies when the two images
-that fit it best score 16 together. Within 4 of that, a second frame of
-the same touch is scored as well. A match scoring 21 or more is
-remembered: up to 10 such touches are kept beside fprintd's prints,
-since fprintd saves prints only at enrolment, and are matched as well.
-They are tied to the enrolment they were learned against.
+An enrolled print keeps the keypoints of 20 touches. fprintd counts its
+own duplicate-check identify touch as a stage, so the driver asks for 19
+and keeps that touch as well. A touch verifies when the two stored
+touches that fit it best score 15 together; other fingers reached 12.
+Within 4 of that, a second frame of the same touch is scored as well. A
+match scoring 24 or more is remembered: up to 10 such touches are kept
+beside fprintd's prints, since fprintd saves prints only at enrolment,
+and are matched as well. They are tied to the enrolment they were
+learned against. Prints from an older matcher hold nothing this one can
+compare: verifying with one fails with a request to enrol again.
 
 The sensor is capacitive and can wait armed for as long as the lock
 screen is up: the driver opts out of libfprint's overheating model.
@@ -62,15 +64,15 @@ scan is now and then lost: the frame never comes, more often when the CPU
 is busy. The sensor then scans continuously, so the FIFO is read from the
 scan's first interrupt, as the stock stack does.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c  | 489 +++++++++++++
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 548 +++++++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 ++++
- libfprint/drivers/goodixmilan/milan-sensor.c | 705 +++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.c | 687 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  59 ++
  libfprint/drivers/goodixmilan/milan.c        | 277 ++++++++
  libfprint/drivers/goodixmilan/milan.h        |  35 +
  libfprint/meson.build                        |   3 +
  meson.build                                  |   4 +-
- 8 files changed, 1699 insertions(+), 1 deletion(-)
+ 8 files changed, 1740 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -80,10 +82,10 @@ scan's first interrupt, as the stock stack does.
 
 diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
 new file mode 100644
-index 0000000..465c9af
+index 0000000..1d80aae
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/goodixmilan.c
-@@ -0,0 +1,489 @@
+@@ -0,0 +1,548 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint
 + *
@@ -96,8 +98,8 @@ index 0000000..465c9af
 + *
 + * A small capacitive sensor on spidev, as in the Jolla Phone (JP2601).
 + * The sensor only delivers images, so prints are matched here: each
-+ * enrolled print holds the ridge images of several touches, and a touch
-+ * verifies when it fits any of them well enough.
++ * enrolled print holds the keypoints of several touches, and a touch
++ * verifies when it fits them well enough.
 + */
 +
 +#define FP_COMPONENT "goodixmilan"
@@ -115,9 +117,10 @@ index 0000000..465c9af
 +#define NARROW_MISS       4
 +/* The identify touch is the enrolment's own when the enrolment starts this soon after */
 +#define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
-+/* The two best-fitting touches' scores together; other fingers reached 13 */
-+#define MATCH_THRESHOLD   16
-+#define PRINT_VERSION     2
++/* The two best-fitting touches' scores together; other fingers reached 12 */
++#define MATCH_THRESHOLD   15
++/* 3: SIFT keypoints */
++#define PRINT_VERSION     3
 +
 +struct _FpiDeviceGoodixMilan
 +{
@@ -142,6 +145,20 @@ index 0000000..465c9af
 +  gboolean second;
 +} Capture;
 +
++/* A touch's keypoints in their stored form */
++static GVariant *
++features_variant (const guint8 *img)
++{
++  struct milan_features *f = milan_features_new (img);
++  gsize len = milan_features_size (f);
++  guint8 *data = g_malloc (len);
++
++  milan_features_write (f, data);
++  milan_features_free (f);
++  return g_variant_ref_sink (g_variant_new_from_data (G_VARIANT_TYPE_BYTESTRING, data, len, TRUE,
++                                                      g_free, data));
++}
++
 +G_DECLARE_FINAL_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FPI, DEVICE_GOODIXMILAN, FpDevice);
 +G_DEFINE_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FP_TYPE_DEVICE);
 +
@@ -151,14 +168,14 @@ index 0000000..465c9af
 +};
 +
 +/*
-+ * Prints store their touches' ridge images as (version, [image]). Touches
++ * Prints store their touches' keypoints as (version, [keypoints]). Touches
 + * learned from confident matches are kept apart, beside fprintd's prints,
 + * since fprintd saves prints only when they are enrolled. They belong to
-+ * the enrolment whose images they were learned against.
++ * the enrolment whose touches they were learned against.
 + */
 +#define LEARNED_MAX       10
-+/* Other fingers scored at most 14: a match this sure is learned from */
-+#define LEARN_THRESHOLD   21
++/* Twice what other fingers reached: a match this sure is learned from */
++#define LEARN_THRESHOLD   24
 +
 +static char *
 +learned_path (FpPrint *print)
@@ -170,7 +187,7 @@ index 0000000..465c9af
 +  return g_build_filename (state ? state : "/var/lib/fprint", "goodixmilan-learned", name, NULL);
 +}
 +
-+/* The learned images of the enrolment id, as aay, or NULL */
++/* The learned touches of the enrolment id, as aay, or NULL */
 +static GVariant *
 +load_learned (FpPrint *print, const char *id)
 +{
@@ -192,29 +209,29 @@ index 0000000..465c9af
 +}
 +
 +static void
-+add_images (GPtrArray *out, GVariant *images)
++add_touches (GPtrArray *out, GVariant *touches)
 +{
 +  GVariantIter it;
-+  GVariant *image;
++  GVariant *touch;
 +
-+  g_variant_iter_init (&it, images);
-+  while ((image = g_variant_iter_next_value (&it)))
++  g_variant_iter_init (&it, touches);
++  while ((touch = g_variant_iter_next_value (&it)))
 +    {
 +      gsize n;
++      const guint8 *data = g_variant_get_fixed_array (touch, &n, 1);
++      struct milan_features *f = milan_features_read (data, n);
 +
-+      g_variant_get_fixed_array (image, &n, 1);
-+      if (n == MILAN_IMAGE_SIZE)
-+        g_ptr_array_add (out, image);
-+      else
-+        g_variant_unref (image);
++      if (f)
++        g_ptr_array_add (out, f);
++      g_variant_unref (touch);
 +    }
 +}
 +
-+/* The print's enrolled and learned images; id names the enrolment */
++/* The print's enrolled and learned touches; id names the enrolment */
 +static GPtrArray *
-+print_images (FpPrint *print, char **id)
++print_touches (FpPrint *print, char **id)
 +{
-+  GPtrArray *out = g_ptr_array_new_with_free_func ((GDestroyNotify) g_variant_unref);
++  GPtrArray *out = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_features_free);
 +  g_autoptr(GVariant) data = NULL;
 +  g_autoptr(GVariant) images = NULL;
 +  g_autoptr(GVariant) learned = NULL;
@@ -227,18 +244,32 @@ index 0000000..465c9af
 +  g_variant_get (data, "(q@aay)", &version, &images);
 +  if (version != PRINT_VERSION)
 +    return out;
-+  add_images (out, images);
++  add_touches (out, images);
 +  *id = g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (images),
 +                                     g_variant_get_size (images));
 +  learned = load_learned (print, *id);
 +  if (learned)
-+    add_images (out, learned);
++    add_touches (out, learned);
 +  return out;
 +}
 +
-+/* Adds img to the print's learned images, the oldest going past LEARNED_MAX */
++/* Whether the print was enrolled with this matcher */
++static gboolean
++print_current (FpPrint *print)
++{
++  g_autoptr(GVariant) data = NULL;
++  guint16 version;
++
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data || !g_variant_check_format_string (data, "(qaay)", FALSE))
++    return FALSE;
++  g_variant_get (data, "(qaay)", &version, NULL);
++  return version == PRINT_VERSION;
++}
++
++/* Adds a touch to the print's learned ones, the oldest going past LEARNED_MAX */
 +static void
-+learn (FpPrint *print, const char *id, const guint8 *img)
++learn (FpPrint *print, const char *id, GVariant *touch)
 +{
 +  g_autofree char *path = learned_path (print);
 +  g_autofree char *dir = g_path_get_dirname (path);
@@ -251,8 +282,7 @@ index 0000000..465c9af
 +  g_variant_builder_init (&b, G_VARIANT_TYPE ("aay"));
 +  for (i = n >= LEARNED_MAX ? n - LEARNED_MAX + 1 : 0; i < n; i++)
 +    g_variant_builder_add_value (&b, g_variant_get_child_value (learned, i));
-+  g_variant_builder_add_value (&b, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, img,
-+                                                              MILAN_IMAGE_SIZE, 1));
++  g_variant_builder_add_value (&b, touch);
 +  file = g_variant_ref_sink (g_variant_new ("(s@aay)", id, g_variant_builder_end (&b)));
 +  if (g_mkdir_with_parents (dir, 0700) != 0 ||
 +      !g_file_set_contents_full (path, g_variant_get_data (file), g_variant_get_size (file),
@@ -263,20 +293,18 @@ index 0000000..465c9af
 +}
 +
 +/*
-+ * A probe of the enrolled finger usually overlaps more than one image,
++ * A probe of the enrolled finger usually overlaps more than one touch,
 + * another finger's rarely does: the score is the sum of the two best.
 + */
 +static int
-+images_score (GPtrArray *images, const struct milan_probe *probe)
++touches_score (GPtrArray *touches, const struct milan_features *probe)
 +{
 +  int best = 0, second = 0;
 +  guint i;
 +
-+  for (i = 0; i < images->len; i++)
++  for (i = 0; i < touches->len; i++)
 +    {
-+      gsize n;
-+      const guint8 *img = g_variant_get_fixed_array (g_ptr_array_index (images, i), &n, 1);
-+      int score = milan_probe_score (probe, img);
++      int score = milan_features_score (probe, g_ptr_array_index (touches, i));
 +
 +      if (score > best)
 +        {
@@ -357,9 +385,7 @@ index 0000000..465c9af
 +static void
 +add_sample (FpiDeviceGoodixMilan *self, const guint8 *img)
 +{
-+  g_ptr_array_add (self->samples,
-+                   g_variant_ref_sink (g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, img,
-+                                                                  MILAN_IMAGE_SIZE, 1)));
++  g_ptr_array_add (self->samples, features_variant (img));
 +}
 +
 +static void
@@ -417,13 +443,13 @@ index 0000000..465c9af
 +
 +/* The score, from the second frame too when the first narrowly misses */
 +static int
-+probes_score (GPtrArray *images, struct milan_probe **probes, int n, int *first)
++probes_score (GPtrArray *touches, struct milan_features **probes, int n, int *first)
 +{
-+  int score = *first = images_score (images, probes[0]);
++  int score = *first = touches_score (touches, probes[0]);
 +
 +  if (n > 1 && score < MATCH_THRESHOLD && score >= MATCH_THRESHOLD - NARROW_MISS)
 +    {
-+      int again = images_score (images, probes[1]);
++      int again = touches_score (touches, probes[1]);
 +
 +      fp_dbg ("first frame scored %d, second %d", score, again);
 +      score = MAX (score, again);
@@ -436,7 +462,7 @@ index 0000000..465c9af
 +{
 +  FpDevice *dev = FP_DEVICE (self);
 +  gboolean verify = fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY;
-+  struct milan_probe *probes[2];
++  struct milan_features *probes[2];
 +  int n = 1;
 +
 +  if (error)
@@ -453,22 +479,26 @@ index 0000000..465c9af
 +      return;
 +    }
 +
-+  probes[0] = milan_probe_new (cap->img[0]);
++  probes[0] = milan_features_new (cap->img[0]);
 +  if (cap->second)
-+    probes[n++] = milan_probe_new (cap->img[1]);
++    probes[n++] = milan_features_new (cap->img[1]);
 +  if (verify)
 +    {
-+      g_autoptr(GPtrArray) images = NULL;
++      g_autoptr(GPtrArray) touches = NULL;
 +      g_autofree char *id = NULL;
 +      FpPrint *print;
 +      int score, first;
 +
 +      fpi_device_get_verify_data (dev, &print);
-+      images = print_images (print, &id);
-+      score = probes_score (images, probes, n, &first);
-+      fp_dbg ("verify score %d against %u images", score, images->len);
++      touches = print_touches (print, &id);
++      score = probes_score (touches, probes, n, &first);
++      fp_dbg ("verify score %d against %u touches", score, touches->len);
 +      if (first >= LEARN_THRESHOLD && id)
-+        learn (print, id, cap->img[0]);
++        {
++          g_autoptr(GVariant) touch = features_variant (cap->img[0]);
++
++          learn (print, id, touch);
++        }
 +      fpi_device_verify_report (dev, score >= MATCH_THRESHOLD ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL,
 +                                NULL, NULL);
 +      fpi_device_verify_complete (dev, NULL);
@@ -483,12 +513,12 @@ index 0000000..465c9af
 +      fpi_device_get_identify_data (dev, &prints);
 +      for (i = 0; i < prints->len; i++)
 +        {
-+          g_autoptr(GPtrArray) images = NULL;
++          g_autoptr(GPtrArray) touches = NULL;
 +          g_autofree char *id = NULL;
 +          int first, score;
 +
-+          images = print_images (g_ptr_array_index (prints, i), &id);
-+          score = probes_score (images, probes, n, &first);
++          touches = print_touches (g_ptr_array_index (prints, i), &id);
++          score = probes_score (touches, probes, n, &first);
 +
 +          if (score >= MATCH_THRESHOLD && score > best)
 +            {
@@ -507,12 +537,43 @@ index 0000000..465c9af
 +      fpi_device_identify_complete (dev, NULL);
 +    }
 +  while (n--)
-+    milan_probe_free (probes[n]);
++    milan_features_free (probes[n]);
++}
++
++/* Prints from an older matcher hold nothing this one can compare */
++static gboolean
++any_current (FpDevice *dev)
++{
++  GPtrArray *prints;
++  FpPrint *print;
++  guint i;
++
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++    {
++      fpi_device_get_verify_data (dev, &print);
++      return print_current (print);
++    }
++  fpi_device_get_identify_data (dev, &prints);
++  for (i = 0; i < prints->len; i++)
++    if (print_current (g_ptr_array_index (prints, i)))
++      return TRUE;
++  return FALSE;
 +}
 +
 +static void
 +match (FpDevice *dev)
 +{
++  if (!any_current (dev))
++    {
++      GError *error = fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
++                                                "The finger was enrolled by an older matcher; enrol it again");
++
++      if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++        fpi_device_verify_complete (dev, error);
++      else
++        fpi_device_identify_complete (dev, error);
++      return;
++    }
 +  capture (FPI_DEVICE_GOODIXMILAN (dev), match_sample, TRUE);
 +}
 +
@@ -709,10 +770,10 @@ index 0000000..1aa99b2
 +};
 diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
 new file mode 100644
-index 0000000..4cbf9ce
+index 0000000..6e343cc
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/milan-sensor.c
-@@ -0,0 +1,705 @@
+@@ -0,0 +1,687 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint: sensor operations
 + *
@@ -738,9 +799,9 @@ index 0000000..4cbf9ce
 +#define CONTACT_LEVEL   300
 +/* A capture needs skin over this share of the active area */
 +#define MIN_CONTACT     0.35
-+/* A thumb has settled when it covers this much and two frames in a row show the same ridges */
-+#define SETTLED_CONTACT 0.8
-+#define SETTLED_SAME    0.9
++/* A thumb has settled when this many frames in a row cover this much */
++#define SETTLED_CONTACT 0.95
++#define SETTLED_RUN     4
 +/* A frame showing less skin than this has no finger on it */
 +#define LIFTED_CONTACT  0.1
 +#define LOCAL_RADIUS    6
@@ -1183,43 +1244,25 @@ index 0000000..4cbf9ce
 +  return TRUE;
 +}
 +
-+/* Correlation of two ridge images below the top rows */
-+static double
-+sameness (const uint8_t *a, const uint8_t *b)
-+{
-+  double sa = 0, sb = 0, sab = 0, saa = 0, sbb = 0;
-+  int i, n = 0;
-+
-+  for (i = 6 * IMAGE_W; i < IMAGE_W * IMAGE_H; i++, n++)
-+    {
-+      sa += a[i];
-+      sb += b[i];
-+      sab += a[i] * b[i];
-+      saa += a[i] * a[i];
-+      sbb += b[i] * b[i];
-+    }
-+  return (sab - sa * sb / n) / sqrt (MAX ((saa - sa * sa / n) * (sbb - sb * sb / n), 1e-9));
-+}
-+
 +/*
-+ * A thumb landing on the power key rolls and spreads for a few hundred ms:
-+ * takes up to tries frames, back to back, until two in a row show the same
-+ * settled skin, and keeps that one in img. Short of that, as when the
-+ * thumb lifts again, keeps the one showing the most skin, if more than
-+ * best. Returns its share of skin, or a negative errno when no frame could
-+ * be read.
++ * A thumb landing on the power key rolls and presses for a few hundred
++ * ms, and its first frames at full contact match poorly: takes up to
++ * tries frames, back to back, until SETTLED_RUN in a row cover the
++ * sensor, and keeps the last in img. Short of that, as when the thumb
++ * lifts first, keeps the last frame at full contact, or else the one
++ * showing the most skin, if more than best. Returns its share of skin,
++ * or a negative errno when no frame could be read.
 + */
 +static double
 +take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, double best)
 +{
 +  g_autofree uint8_t *frame = g_new (uint8_t, MILAN_IMAGE_SIZE);
-+  g_autofree uint8_t *last = g_new (uint8_t, MILAN_IMAGE_SIZE);
-+  gboolean have_last = FALSE;
-+  int t, ret;
++  double full = 0;
++  int t, ret, run = 0;
 +
 +  for (t = 0; t < tries; t++)
 +    {
-+      double contact, same = 0;
++      double contact;
 +
 +      ret = read_image (s, px, -1);
 +      if (ret)
@@ -1229,25 +1272,25 @@ index 0000000..4cbf9ce
 +          continue;
 +        }
 +      contact = milan_normalise (px, s->background, frame);
-+      if (have_last)
-+        same = sameness (last, frame);
-+      fp_dbg ("frame %d: contact %.2f, texture %.1f, same %.2f", t, contact, skin_texture (px), same);
-+      if (contact >= SETTLED_CONTACT && same >= SETTLED_SAME)
++      fp_dbg ("frame %d: contact %.2f, texture %.1f", t, contact, skin_texture (px));
++      if (contact >= SETTLED_CONTACT)
 +        {
++          full = contact;
 +          memcpy (img, frame, MILAN_IMAGE_SIZE);
-+          return contact;
++          if (++run >= SETTLED_RUN)
++            break;
++          continue;
 +        }
-+      if (contact > best)
++      run = 0;
++      if (!full && contact > best)
 +        {
 +          best = contact;
 +          memcpy (img, frame, MILAN_IMAGE_SIZE);
 +        }
-+      if (have_last && contact < LIFTED_CONTACT)
++      if (t > 0 && contact < LIFTED_CONTACT)
 +        break;
-+      memcpy (last, frame, MILAN_IMAGE_SIZE);
-+      have_last = TRUE;
 +    }
-+  return best;
++  return full ? full : best;
 +}
 +
 +/*
@@ -1808,7 +1851,7 @@ index 0000000..3c73d9d
 +
 +#endif
 diff --git a/libfprint/meson.build b/libfprint/meson.build
-index 0ca1767..33da2d3 100644
+index 4042bb5..ab4a363 100644
 --- a/libfprint/meson.build
 +++ b/libfprint/meson.build
 @@ -135,6 +135,9 @@ driver_sources = {
