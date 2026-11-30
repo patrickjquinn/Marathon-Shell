@@ -8,7 +8,7 @@
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=101
+pkgrel=102
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
@@ -32,7 +32,7 @@ subpackages="$pkgname-dev $pkgname-udev"
 source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/libfprint-v$pkgver.tar.gz
 	hack-generate-rules-instead-of-hwdb.patch
 	0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-	0002-goodixmilan-Add-a-feature-matcher-for-small-area-sen.patch
+	0002-goodixmilan-Add-a-phase-correlation-matcher-for-smal.patch
 	0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
@@ -65,6 +65,6 @@ sha512sums="
 f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf9cd4ade0f8e70b68040d5bef4c8dbf5f7c2afc1802086397  libfprint-v1.94.9.tar.gz
 5997cb0e3bfc0f625a0803d2d59fa55ce34baf7aee7c4fb3d82c74ea680d916a4e1294bbaf97a4567053672f1115d51f2a8b887927af063e2750e6a0e40d8d64  hack-generate-rules-instead-of-hwdb.patch
 a8031f15baf8e0bce637cd67aee394df3e9371fd90dc0f3657c755a8c7ea9c9d3d96f51b15af6ff4387f5b5607c75ed1c1027287bd08a2b77749fa08b05df9ee  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-b524ca8ce5a70f97f64c0cfb0e16427880f9a643bf3278d9172cec653857724e39c9872ce2b34b26cfcbeda25ac91e2083dc93fadd3887602779ee0ed8cb0e6f  0002-goodixmilan-Add-a-feature-matcher-for-small-area-sen.patch
-e08756b906c8aaca9ab831e185b015e2ccdf4878713216dcfbdc6d6c350958c16610ca9ed389127e1c55dc960cdc6685a12eb2433a41fafdd1b70e1121f833bb  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+d84ca95d875ef221c0b330c0d15d4612d46b4a3cce54f5b4ec9e7f61a4bdc8ecc76d686597d5c8ab6931483718595d1f9538637c74071cf114c1b24b19a1bae3  0002-goodixmilan-Add-a-phase-correlation-matcher-for-smal.patch
+a7222066b450899d6cce6f9f92d95d12b5f30c25451b71f4a4b58f39ecedbeecabcee1f95ff961e833643abf2ab5405a47267da91b6aaf258fa66110827f4d5b  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 "
