@@ -123,7 +123,7 @@ Item {
             width: button.size
             height: width
             radius: width / 2
-            color: button.checked ? MColors.accentFill : button.fill
+            color: button.checked ? Silica.Theme.highlightColor : button.fill
             scale: tap.pressed ? 0.92 : 1
 
             Behavior on scale {
@@ -138,7 +138,7 @@ Item {
                 anchors.fill: parent
                 name: button.iconName
                 size: Math.round(button.size * 0.42)
-                color: "white"
+                color: button.checked ? Silica.Theme.highlightDimmerColor : "white"
             }
             MouseArea {
                 id: tap
@@ -350,7 +350,7 @@ Item {
         CallButton {
             objectName: "answerCall"
             size: callOverlay.bigButton
-            fill: "#34b55a"
+            fill: "#289048"
             iconName: "phone"
             label: qsTr("Answer")
             onActivated: callOverlay.answer()

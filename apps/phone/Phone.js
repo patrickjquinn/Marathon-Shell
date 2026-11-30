@@ -7,7 +7,7 @@ const emergencyNumbers = ["112", "911", "999", "000", "110", "119", "118"];
 
 // The call buttons' colours, as the shell's incoming call draws them.
 var endCallColor = "#e5483f";
-var answerColor = "#34b55a";
+var answerColor = "#289048";
 
 function dialable(text) {
     return String(text || "").replace(/[^0-9+*#]/g, "");

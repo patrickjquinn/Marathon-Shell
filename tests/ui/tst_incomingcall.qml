@@ -185,4 +185,55 @@ TestCase {
         mouseClick(findChild(findChild(host.item, "unlockForCall"), "disc"));
         compare(unlockSpy.count, 1);
     }
+
+    function luminance(c) {
+        const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    }
+
+    // WCAG 2.1: a over b, both opaque after compositing on black.
+    function contrast(a, b) {
+        const flat = c => Qt.rgba(c.r * c.a, c.g * c.a, c.b * c.a, 1);
+        const la = luminance(flat(a)), lb = luminance(flat(b));
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    // Each glyph against its disc (1.4.11), coloured and lit discs against
+    // the dark screen, and a lit toggle against an unlit one (1.4.1).
+    function verifyContrast(name, filled) {
+        const disc = findChild(findChild(host.item, name), "disc");
+        const glyph = findChild(disc, "glyph");
+        const icon = contrast(glyph.color, disc.color);
+        verify(icon >= 3, name + " glyph " + icon.toFixed(2) + ":1");
+        if (filled) {
+            const fill = contrast(disc.color, "black");
+            verify(fill >= 3, name + " disc " + fill.toFixed(2) + ":1");
+        }
+        return Qt.rgba(disc.color.r, disc.color.g, disc.color.b, disc.color.a);
+    }
+
+    function test_ringButtonsContrast() {
+        verifyContrast("declineCall", true);
+        verifyContrast("silenceCall", false);
+        verifyContrast("answerCall", true);
+    }
+
+    function test_lockedCallButtonsContrast() {
+        SessionStore.isLocked = true;
+        Modem.callMuted = false;
+        Modem.speakerphone = false;
+        host.item.connected();
+        verifyContrast("endCall", true);
+        verifyContrast("unlockForCall", false);
+        const off = [verifyContrast("muteCall", false), verifyContrast("speakerCall", false)];
+        Modem.callMuted = true;
+        Modem.speakerphone = true;
+        const on = [verifyContrast("muteCall", true), verifyContrast("speakerCall", true)];
+        for (let i = 0; i < 2; ++i) {
+            const ratio = contrast(on[i], off[i]);
+            verify(ratio >= 3, "on against off " + ratio.toFixed(2) + ":1");
+        }
+        Modem.callMuted = false;
+        Modem.speakerphone = false;
+    }
 }

@@ -30,7 +30,7 @@ MouseArea {
         width: root.size
         height: width
         radius: width / 2
-        color: root.pressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity) : root.checked ? Theme.rgba(Theme.highlightBackgroundColor, 0.5) : root.color
+        color: root.pressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity) : root.checked ? Theme.highlightColor : root.color
 
         Icon {
             objectName: root.name + "Icon"
@@ -39,7 +39,7 @@ MouseArea {
             height: width
             sourceSize: Qt.size(width, height)
             source: root.icon
-            color: Theme.primaryColor
+            color: root.checked && !root.pressed ? Theme.highlightDimmerColor : Theme.primaryColor
         }
     }
     Label {
