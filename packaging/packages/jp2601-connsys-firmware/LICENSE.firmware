@@ -4,17 +4,17 @@ The files in this directory other than APKBUILD and this notice:
 
   soc7_0_ram_mcu_1_1_hdr.bin   soc7_0_ram_bt_1_1_hdr.bin    BT_FW.cfg
   soc7_0_ram_mcu_1a_1_hdr.bin  soc7_0_ram_bt_1a_1_hdr.bin   conninfra.cfg
-  soc7_0_ram_mcu_1b_1_hdr.bin  soc7_0_ram_bt_1b_1_hdr.bin
+  soc7_0_ram_mcu_1b_1_hdr.bin  soc7_0_ram_bt_1b_1_hdr.bin   aw882xx_acf.bin
 
-are proprietary MediaTek and Jolla firmware and configuration files. They
+are proprietary MediaTek, Awinic and Jolla firmware and configuration files. They
 are not covered by the licence of the rest of this repository.
 
 They were extracted from the stock vendor partition (/vendor/firmware) of a
 Jolla Phone (JP2601).
 
 They are redistributed unmodified, only so that the phone's own Wi-Fi,
-Bluetooth and GNSS hardware (the MT6858 CONNSYS subsystem) works under
-Marathon OS on that phone.
+Bluetooth and GNSS hardware (the MT6858 CONNSYS subsystem) and its speaker
+amplifiers (Awinic AW88271) work under Marathon OS on that phone.
 
 All rights in these files remain with their owners. No licence to them is
 granted by this repository.
