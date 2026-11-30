@@ -6,6 +6,11 @@ QtObject {
     property bool isLockedOut: false
     property int lockoutSecondsRemaining: 0
     property bool fingerprintAvailable: false
+    property bool hasFingerprintReader: false
+    // [finger, pin] for each enrolment started, and the cancels.
+    property var enrolls: []
+    property int enrollCancels: 0
+    property bool enrolling: false
     property string fingerprintBlocked: ""
     property bool hasTrackpadCombo: false
     property bool recordingCombo: false
@@ -24,6 +29,25 @@ QtObject {
     signal biometricPrompt(string message)
     signal fingerprintMismatch(string message)
     signal lockoutStateChanged
+    signal fingerprintEnrollStatus(string result, int passed, int stages)
+    signal fingerprintEnrolled(string finger)
+    signal fingerprintFailed(string reason)
+
+    onFingerprintEnrolled: enrolling = false
+    onFingerprintFailed: enrolling = false
+
+    function enrollFingerprint(finger, pin) {
+        if (enrolling)
+            return false;
+        enrolling = true;
+        enrolls = enrolls.concat([[finger, pin]]);
+        return true;
+    }
+    function cancelFingerprintEnroll() {
+        if (enrolling)
+            enrollCancels++;
+        enrolling = false;
+    }
 
     function authenticateQuickPIN(pin) {
         attempts = attempts.concat([pin]);

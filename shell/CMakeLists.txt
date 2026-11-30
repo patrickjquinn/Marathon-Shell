@@ -160,6 +160,7 @@ set(QML_FILES
     qml/components/MarathonOOBE.qml
     qml/components/oobe/OobeOnline.qml
     qml/components/oobe/OobePasscode.qml
+    qml/components/oobe/OobeFingerprint.qml
     qml/components/FirstUseHints.qml
     qml/components/oobe/OobeHub.qml
     qml/components/oobe/PracticeCoach.qml
