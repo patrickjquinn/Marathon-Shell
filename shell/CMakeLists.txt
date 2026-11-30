@@ -9,6 +9,7 @@ set(SOURCES
     src/services/screenshotservicecpp.cpp
     src/managers/marathoninputmethodengine.h
     src/managers/marathoninputmethodengine.cpp
+    src/managers/marathoninputcontext.h
     src/managers/marathoninputcontext.cpp
     src/services/inputboost.h
     src/services/einkinput.h

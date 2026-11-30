@@ -5,10 +5,16 @@
 // and text-input v3 enable calls show(). With no platform input context those
 // calls go nowhere, so the shell had to guess from text-input state, and its
 // guesses re-opened the keyboard when a focused field merely went away. This
-// context only reports the requests as QInputMethod::visibleChanged, which
-// MarathonInputMethodEngine already turns into keyboard show/hide. It creates
-// no window, unlike the qtvirtualkeyboard plugin that eglfs rejects.
+// context reports the requests as QInputMethod::visibleChanged, which
+// MarathonInputMethodEngine already turns into keyboard show/hide, and where
+// the keyboard is, as Qt Virtual Keyboard's does. It creates no window,
+// unlike the qtvirtualkeyboard plugin that eglfs rejects.
 
+#include "marathoninputcontext.h"
+
+#include <QGuiApplication>
+#include <QPointer>
+#include <QRectF>
 #include <qpa/qplatforminputcontext.h>
 #include <qpa/qplatforminputcontextplugin_p.h>
 
@@ -37,9 +43,33 @@ class MarathonInputContext : public QPlatformInputContext {
         emitInputPanelVisibleChanged();
     }
 
+    // Apps make room for the keyboard by being resized; text-input v2 would
+    // also tell them it covers them.
+    QRectF keyboardRect() const override {
+        const QObject *focus = QGuiApplication::focusObject();
+        return focus && focus->inherits("QWaylandQuickItem") ? QRectF() : m_keyboardRect;
+    }
+
+    void setKeyboardRect(const QRectF &rect) {
+        if (rect == m_keyboardRect)
+            return;
+        m_keyboardRect = rect;
+        emitKeyboardRectChanged();
+    }
+
   private:
-    bool m_visible = false;
+    bool   m_visible = false;
+    QRectF m_keyboardRect;
 };
+
+namespace {
+    QPointer<MarathonInputContext> s_context;
+} // namespace
+
+void setMarathonKeyboardRect(const QRectF &rect) {
+    if (s_context)
+        s_context->setKeyboardRect(rect);
+}
 
 class MarathonInputContextPlugin : public QPlatformInputContextPlugin {
     Q_OBJECT
@@ -48,7 +78,10 @@ class MarathonInputContextPlugin : public QPlatformInputContextPlugin {
 
   public:
     QPlatformInputContext *create(const QString &key, const QStringList &) override {
-        return key == QLatin1String("marathon") ? new MarathonInputContext : nullptr;
+        if (key != QLatin1String("marathon"))
+            return nullptr;
+        s_context = new MarathonInputContext;
+        return s_context;
     }
 };
 

@@ -59,6 +59,8 @@ Item {
         asynchronous: true
 
         sourceComponent: MarathonKeyboard {
+            // Silica's fields take a press here as inside them (InverseMouseArea).
+            inputContext.keyboardRectangle: keyboardContainer.active ? keyboardContainer.parent.mapToItem(null, keyboardContainer.x, keyboardContainer.y, keyboardContainer.width, keyboardContainer.height) : Qt.rect(0, 0, 0, 0)
             onDismissRequested: {
                 if (SettingsManagerCpp.keyboardHapticStrength !== "off")
                     HapticManager.light();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QRectF>
 #include <QString>
 #include <qqml.h>
 
@@ -23,6 +24,9 @@ class InputContext : public QObject {
     Q_PROPERTY(bool shouldAutoCorrect READ shouldAutoCorrect NOTIFY inputModeChanged)
     Q_PROPERTY(bool shouldShowPredictions READ shouldShowPredictions NOTIFY inputModeChanged)
     Q_PROPERTY(bool hasActiveFocus READ hasActiveFocus NOTIFY hasActiveFocusChanged)
+    // The keyboard's rect in its window, empty while it is down.
+    Q_PROPERTY(QRectF keyboardRectangle READ keyboardRectangle WRITE setKeyboardRectangle NOTIFY
+                   keyboardRectangleChanged)
 
   public:
     explicit InputContext(QObject *parent = nullptr);
@@ -48,6 +52,8 @@ class InputContext : public QObject {
     bool                shouldAutoCorrect() const;
     bool                shouldShowPredictions() const;
     bool                hasActiveFocus() const;
+    QRectF              keyboardRectangle() const;
+    void                setKeyboardRectangle(const QRectF &rect);
 
     Q_INVOKABLE void    insertText(const QString &text);
     Q_INVOKABLE void    handleBackspace();
@@ -70,6 +76,7 @@ class InputContext : public QObject {
     void keyboardChanged();
     void inputModeChanged();
     void hasActiveFocusChanged();
+    void keyboardRectangleChanged();
     void textInserted(const QString &text);
     void backspacePressed();
     void enterPressed();
@@ -85,4 +92,5 @@ class InputContext : public QObject {
     bool          m_autoCapitalizeEnabled = true;
     bool          m_autoCorrectEnabled    = true;
     bool          m_predictionsEnabled    = true;
+    QRectF        m_keyboardRectangle;
 };
