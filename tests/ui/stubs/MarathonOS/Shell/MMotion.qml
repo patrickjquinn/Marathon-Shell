@@ -14,6 +14,9 @@ QtObject {
     function ms(duration) {
         return instant ? 0 : duration;
     }
+    function dur(token) {
+        return 0;
+    }
     readonly property int flickDecelerationFast: 8000
     readonly property real flickDeceleration: 3500
     readonly property real flickVelocity: 16000

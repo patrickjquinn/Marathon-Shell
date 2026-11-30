@@ -25,4 +25,5 @@ QtObject {
     readonly property int zIndexBackground: 0
     readonly property int zIndexLockScreen: 1000
     readonly property int zIndexModalOverlay: 2000
+    readonly property int zIndexKeyboard: 3000
 }

@@ -66,7 +66,7 @@ if(_SILICA_QMLDIR)
             -import ${CMAKE_SOURCE_DIR}/tests/ui/stubs -import ${CMAKE_SOURCE_DIR}/marathon-silica
             -import ${_SILICA_QMLDIR} -input ${CMAKE_SOURCE_DIR}/tests/keyboard/qml)
         set_tests_properties(Keyboard_QML PROPERTIES ENVIRONMENT
-            "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;MARATHON_KEYBOARD_WORDS=${CMAKE_SOURCE_DIR}/tests/keyboard/words")
+            "QT_QPA_PLATFORM=offscreen;QT_IM_MODULE=marathon;QT_FORCE_STDERR_LOGGING=1;MARATHON_KEYBOARD_WORDS=${CMAKE_SOURCE_DIR}/tests/keyboard/words")
     endif()
     if(TARGET test_keyboard_textinput)
         add_test(NAME Keyboard_TextInput COMMAND test_keyboard_textinput)
