@@ -214,6 +214,8 @@ Item {
                 label: qsTr("Network name")
                 placeholderText: qsTr("Network name")
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                // The keyboard is in this window: a tap on it is not a tap away.
+                focusOutBehavior: Silica.FocusBehavior.KeepFocus
                 onTextChanged: if (wifiDialog.hiddenMode)
                     wifiDialog.networkSsid = text
                 Keys.onReturnPressed: passwordInput.forceActiveFocus()
@@ -228,6 +230,7 @@ Item {
                 label: qsTr("Password")
                 placeholderText: qsTr("Enter password")
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                focusOutBehavior: Silica.FocusBehavior.KeepFocus
                 enabled: !wifiDialog.isConnecting
                 errorHighlight: wifiDialog.errorMessage !== ""
                 Keys.onReturnPressed: {
