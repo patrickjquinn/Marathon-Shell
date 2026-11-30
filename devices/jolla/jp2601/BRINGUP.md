@@ -234,6 +234,36 @@ traffic; the loader and its logs stay off the repo):
   enrol waits with no finger saw no false detect. With no finger, the
   zones read 0x111-0x197, which gives thresholds (level / 2) of 0x88-0xcb.
 
+What a finger looks like (2026-11-30, 21 touches of one thumb in two
+sessions; the captures stay off the repo):
+
+- **The sensor sits in the power key.** The press that wakes the phone
+  leaves the thumb on it while fprintd opens and calibrates, so the
+  levels and background can hold a finger. goodixmilan takes them again
+  once the levels rise well above them.
+- **A finger lowers every zone's level by 25-39%** and the frame by about
+  900. Contact flickers while a thumb rests on the key: single frames
+  and level reads 100 ms apart can show no finger at all.
+- **Fixed pattern:** an empty frame's pixels spread with SD 580 against
+  4.4 of temporal noise, and about 90 pixels saturate at 0xfff. Gain
+  varies about 10% between columns and between groups of rows, which
+  printed the same pattern on every ridge image until it was divided
+  out.
+- **The image-mode band bytes don't matter:** stock writes
+  `b3 c4 ba b2 aa c1 bb b1 a8 b6` (its built-in configuration), goodixmilan
+  the detect thresholds; empty frames are identical either way.
+- **Matching:** a thumb shows a patch of near-parallel ridges with few
+  minutiae. The first matcher (FAST corners, binary descriptors) scored
+  the phone's own 12 enrolment touches 0-7 against each other, below its
+  threshold of 14, and 31 of 32 session touches against that enrolment
+  likewise: it never matched. With band-limited phase-only correlation,
+  one session enrolled and the other verifying, the thumb scores 15-37
+  (median 32). 340 trials with 20 public FVC2002 fingers pushed through
+  this sensor's gain and background score at most 20; 85 with synthetic
+  parallel-ridge crops, the hardest case, reach 30. At the threshold of
+  28: FRR 3/32, FAR 0/340 real and 2/85 synthetic. Real impostor touches
+  on this sensor are still needed to pin the FAR down.
+
 The path, all mainline:
 
 1. **DT and chip ID** (linux-mt6858 r29): `goodix,gf3956` on
