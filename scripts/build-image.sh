@@ -208,7 +208,7 @@ build_if_missing "shipwright-reef"           'shipwright-reef-*.apk'          "$
 APORT=marathon-keyboard-words NO_DEPS=1 \
 build_if_missing "marathon-keyboard-words"   'marathon-keyboard-words-*.apk'  "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/marathon-keyboard-words/APKBUILD"
 APORT=marathon-llm NO_DEPS=1 \
-build_if_missing "marathon-llm"              'marathon-llm-*.apk'             "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/marathon-llm/APKBUILD"
+build_if_missing "marathon-llm"              'marathon-llm-[0-9]*.apk'         "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/marathon-llm/APKBUILD"
 # Pilot's llama.cpp (smolmaxxing's patch), installed with marathon-llm on
 # aarch64.
 APORT=marathon-llm-runtime NO_DEPS=1 \
