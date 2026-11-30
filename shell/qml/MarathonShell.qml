@@ -60,7 +60,10 @@ Item {
             confirmDialog.cancel();
             overlayClosed = true;
         } else if (shareSheet.shown) {
-            shareSheet.close(true);
+            if (shareSheet.pickingDevice)
+                shareSheet.pickingDevice = false;
+            else
+                shareSheet.close(true);
             overlayClosed = true;
         } else if (appChooser.shown) {
             appChooser.close(true);
@@ -2793,6 +2796,7 @@ Item {
 
         onChosen: id => ShareService.choose(id)
         onDismissed: ShareService.cancel()
+        onPairRequested: Tasks.launchAppWithRoute("settings", "bluetooth", "{}")
     }
 
     // "Open with" (AppChooserPortal), in the share sheet; held while locked.

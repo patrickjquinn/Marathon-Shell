@@ -1,6 +1,7 @@
-//! `Bluetooth`: the adapter, its devices and the pairing agent. `BlueZ` is
-//! only read and driven from one actor on the I/O thread, its objects cached
-//! from `GetManagedObjects` and kept by their signals.
+//! `Bluetooth`: the adapter, its devices and the pairing agent; files go
+//! through obexd (`crate::obex`). `BlueZ` is only read and driven from one
+//! actor on the I/O thread, its objects cached from `GetManagedObjects` and
+//! kept by their signals.
 
 use crate::i18n::fl;
 use std::collections::HashMap;
@@ -38,7 +39,7 @@ pub mod qobject {
         #[qproperty(bool, discoverable, READ, WRITE = set_discoverable, NOTIFY)]
         #[qproperty(QString, adapter_name, cxx_name = "adapterName", READ, NOTIFY)]
         /// Each device as a map: address, name, alias, paired, connected,
-        /// trusted, rssi and icon.
+        /// trusted, rssi, icon and objectPush (it takes files).
         #[qproperty(QList_QVariant, devices, READ, NOTIFY)]
         #[qproperty(
             QList_QVariant,
@@ -133,6 +134,7 @@ pub struct BluetoothRust {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
+#[allow(clippy::struct_excessive_bools, reason = "BlueZ's Device1 flags")]
 struct Device {
     path: String,
     address: String,
@@ -143,6 +145,7 @@ struct Device {
     trusted: bool,
     rssi: i16,
     icon: &'static str,
+    object_push: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -233,6 +236,7 @@ impl cxx_qt::Initialize for Bluetooth {
                 qt: self.qt_thread(),
             },
         );
+        crate::obex::start();
     }
 }
 
@@ -398,6 +402,11 @@ impl Device {
             "Trusted" => self.trusted = flag(),
             "RSSI" => self.rssi = value.downcast_ref::<i16>().unwrap_or(0),
             "Icon" => self.icon = icon(&text()),
+            "UUIDs" => {
+                self.object_push = matches!(value, Value::Array(uuids) if uuids.iter().any(
+                    |u| <&str>::try_from(u).is_ok_and(|u| u.eq_ignore_ascii_case(OBJECT_PUSH))
+                ));
+            }
             _ => {}
         }
     }
@@ -423,6 +432,10 @@ impl Device {
         map.insert(QString::from("connected"), QVariant::from(&self.connected));
         map.insert(QString::from("trusted"), QVariant::from(&self.trusted));
         map.insert(QString::from("rssi"), QVariant::from(&i32::from(self.rssi)));
+        map.insert(
+            QString::from("objectPush"),
+            QVariant::from(&self.object_push),
+        );
         map
     }
 
@@ -436,6 +449,7 @@ impl Device {
             ("connected".to_owned(), value(self.connected)),
             ("trusted".to_owned(), value(self.trusted)),
             ("rssi".to_owned(), value(i32::from(self.rssi))),
+            ("objectPush".to_owned(), value(self.object_push)),
         ]))
     }
 }
@@ -584,6 +598,8 @@ fn to_list<'a>(devices: impl Iterator<Item = &'a Device>) -> QList<QVariant> {
     }
     list
 }
+
+const OBJECT_PUSH: &str = "00001105-0000-1000-8000-00805f9b34fb";
 
 /// `BlueZ`'s icon name as a Lucide one.
 fn icon(raw: &str) -> &'static str {
@@ -1132,6 +1148,17 @@ mod tests {
         );
         speaker.set("Connected", &Value::Bool(false));
         assert!(!speaker.connected);
+    }
+
+    #[test]
+    fn a_device_takes_files_when_it_lists_object_push() {
+        let mut phone = Device::default();
+        let uuids =
+            |list: &[&str]| Value::from(list.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>());
+        phone.set("UUIDs", &uuids(&["0000110a-0000-1000-8000-00805f9b34fb"]));
+        assert!(!phone.object_push);
+        phone.set("UUIDs", &uuids(&["00001105-0000-1000-8000-00805F9B34FB"]));
+        assert!(phone.object_push);
     }
 
     #[test]
