@@ -498,5 +498,5 @@ See `apps/` directory for examples of apps using permissions:
 - `apps/phone/` - Telephony and contacts
 - `apps/browser/` - Network permission
 
-For more help, visit https://docs.marathonos.org/permissions
+For more help, open an issue at https://github.com/patrickjquinn/Marathon-Shell/issues
 
