@@ -3,11 +3,13 @@
 # conninfra/BT settings, from the phone's stock /vendor/firmware. They are
 # proprietary and redistributed unmodified (LICENSE.firmware). The Wi-Fi
 # and GNSS RAM code are not here: LK loads them from the connsys_*
-# partitions.
+# partitions. Also the AW88271 speaker amplifiers' configuration
+# (aw882xx_acf.bin), which the amplifier driver needs before the sound card
+# registers at all.
 pkgname=jp2601-connsys-firmware
 pkgver=20260923
-pkgrel=1
-pkgdesc="Jolla Phone (2026) Bluetooth/CONNSYS firmware from the stock vendor partition"
+pkgrel=2
+pkgdesc="Jolla Phone (2026) Bluetooth/CONNSYS and speaker amplifier firmware from the stock vendor partition"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
 license="custom:proprietary"
@@ -15,13 +17,15 @@ options="!check !strip !tracedeps"
 _fw="soc7_0_ram_mcu_1_1_hdr.bin soc7_0_ram_mcu_1a_1_hdr.bin soc7_0_ram_mcu_1b_1_hdr.bin
  soc7_0_ram_bt_1_1_hdr.bin soc7_0_ram_bt_1a_1_hdr.bin soc7_0_ram_bt_1b_1_hdr.bin
  BT_FW.cfg conninfra.cfg"
-source="$_fw LICENSE.firmware"
+source="$_fw aw882xx_acf.bin LICENSE.firmware"
 
 package() {
 	local f
 	for f in $_fw; do
 		install -Dm644 "$srcdir/$f" "$pkgdir/usr/lib/firmware/$f"
 	done
+	# The driver asks for it by the amplifier's name.
+	install -Dm644 "$srcdir/aw882xx_acf.bin" "$pkgdir/usr/lib/firmware/aw88271_acf.bin"
 	install -Dm644 "$srcdir/LICENSE.firmware" "$pkgdir/usr/share/licenses/$pkgname/LICENSE.firmware"
 }
 
@@ -34,5 +38,6 @@ c186ad30a94f3196d1dc2450559fae172ae3d0df0ed9a34387b07b8e5961449b192b6c794d926d73
 c927c8bcc8ca18ffa98ac9d3d7648ae3d888ca6c90ba88333cca3e460bc45e0fb6e04091555e10f0a91345d870444836617fa401643b7c0c994efefc93ee42d5  soc7_0_ram_bt_1b_1_hdr.bin
 d0472c4f64c403e29fd39a8f3b11b3506e5fc347b1c045940dfe796d1a6c448d4bdea5d1f825d64214df0be355552f2344b03451dcab8b4d63cde80f24317845  BT_FW.cfg
 7397daafda4a9e26d5d5b63208e0ae6151ecb10c1c1881123b31541ef95e4a3eb400e2c5615e51e9474af81df287af8dd3cc5f434bc0d420b90f78e5905d9ca1  conninfra.cfg
-b4450d7200e98dc983a4a485fc3c14f9c3f18f75464f057cf72a8e7a6af8117906e96731c38e61b82052ae33aa3b6d186110abbd840753028912609af26e7b48  LICENSE.firmware
+b858fb05be60a2bd8d372cabfda38b7bc9e07082370d8b8a76a9fb72bf5ca32825918de50d0176267daee363dd20c09267f5e0f970a531db200fed753cb0ab24  aw882xx_acf.bin
+ffc647da86f02384db00e71f32ec0eb39fb6abe204bff242b0297671c7e297129370759dc78ba81b1353c9f7f2c163658223e670c38fbe267a93e46509134b5f  LICENSE.firmware
 "
