@@ -1,4 +1,4 @@
-From 3687fbe2c58efb16fcd9ff8921417140e5ac7657 Mon Sep 17 00:00:00 2001
+From 5f8915fa098a26e950612998eca372c64e87e711 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Mon, 30 Nov 2026 10:45:59 +0000
 Subject: [PATCH 3/3] goodixmilan: Add a driver for the Goodix GF3956
@@ -64,7 +64,7 @@ scan is now and then lost: the frame never comes, more often when the CPU
 is busy. The sensor then scans continuously, so the FIFO is read from the
 scan's first interrupt, as the stock stack does.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c  | 548 +++++++++++++++
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 530 ++++++++++++++
  libfprint/drivers/goodixmilan/milan-config.h | 128 ++++
  libfprint/drivers/goodixmilan/milan-sensor.c | 687 +++++++++++++++++++
  libfprint/drivers/goodixmilan/milan-sensor.h |  59 ++
@@ -72,7 +72,7 @@ scan's first interrupt, as the stock stack does.
  libfprint/drivers/goodixmilan/milan.h        |  35 +
  libfprint/meson.build                        |   3 +
  meson.build                                  |   4 +-
- 8 files changed, 1740 insertions(+), 1 deletion(-)
+ 8 files changed, 1722 insertions(+), 1 deletion(-)
  create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
  create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
  create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
@@ -82,10 +82,10 @@ scan's first interrupt, as the stock stack does.
 
 diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
 new file mode 100644
-index 0000000..1d80aae
+index 0000000..cc09c26
 --- /dev/null
 +++ b/libfprint/drivers/goodixmilan/goodixmilan.c
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,530 @@
 +/*
 + * Goodix Milan (GF3956) driver for libfprint
 + *
@@ -540,39 +540,21 @@ index 0000000..1d80aae
 +    milan_features_free (probes[n]);
 +}
 +
-+/* Prints from an older matcher hold nothing this one can compare */
-+static gboolean
-+any_current (FpDevice *dev)
-+{
-+  GPtrArray *prints;
-+  FpPrint *print;
-+  guint i;
-+
-+  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
-+    {
-+      fpi_device_get_verify_data (dev, &print);
-+      return print_current (print);
-+    }
-+  fpi_device_get_identify_data (dev, &prints);
-+  for (i = 0; i < prints->len; i++)
-+    if (print_current (g_ptr_array_index (prints, i)))
-+      return TRUE;
-+  return FALSE;
-+}
-+
 +static void
 +match (FpDevice *dev)
 +{
-+  if (!any_current (dev))
-+    {
-+      GError *error = fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
-+                                                "The finger was enrolled by an older matcher; enrol it again");
++  FpPrint *print;
 +
-+      if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
-+        fpi_device_verify_complete (dev, error);
-+      else
-+        fpi_device_identify_complete (dev, error);
-+      return;
++  /* An older matcher's print holds nothing to compare; identify never matches one */
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++    {
++      fpi_device_get_verify_data (dev, &print);
++      if (!print_current (print))
++        {
++          fpi_device_verify_complete (dev, fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
++                                                                     "The finger was enrolled by an older matcher; enrol it again"));
++          return;
++        }
 +    }
 +  capture (FPI_DEVICE_GOODIXMILAN (dev), match_sample, TRUE);
 +}
