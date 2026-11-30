@@ -1,0 +1,98 @@
+From e1e5ca2bf33fc53d88fec5f9ae5697667ff256ff Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 10:23:10 +0000
+Subject: [PATCH 121/121] mtk-ccci: find a PDN by its context when the network
+ renamed its APN
+
+Without an APN the bearer asks for context 1's, and finds the PDN it
+activated by that APN or, failing that, as the LTE attach PDN, aid 0.
+The network may give the PDN another APN (eir gives
+"wap.mymeteor.ie" for "broadband.eircommbb.ie"), and after a call that
+fell back to 2G the attach PDN was gone and the activation came up on
+context 1: the bearer found nothing, left the PDN bound, and every
+later activation failed with +CME ERROR: 5847 until a reboot.
+
+Match a PDN by the context the APN came from as well as by APN, both
+when looking for the activated PDN and for a stale one to release first.
+---
+ .../mtk-ccci/mm-broadband-bearer-mtk-ccci.c    | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
+index a880b0f..2b2e13b 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
+@@ -158,6 +158,8 @@ typedef struct {
+     guint             eif_type;
+     guint             stale_aid;
+     guint             aid;
++    /* The context the APN came from, if it came from one */
++    guint             apn_cid;
+     MMBearerIpConfig *ipv4_config;
+     MMBearerIpConfig *ipv6_config;
+     GPtrArray        *dns4;
+@@ -239,6 +241,7 @@ attach_apn_ready (MMBaseModem  *modem,
+             mm_get_uint_from_str (g_ptr_array_index (fields, 0), &cid) && cid == 1 &&
+             ((const gchar *) g_ptr_array_index (fields, 2))[0]) {
+             ctx->apn = g_strdup (g_ptr_array_index (fields, 2));
++            ctx->apn_cid = cid;
+             mm_obj_msg (g_task_get_source_object (task), "no APN given, using context 1's APN '%s'", ctx->apn);
+         }
+     }
+@@ -307,11 +310,13 @@ apn_matches (const gchar *reported,
+ 
+ /* +CGCONTRDP: <aid>,<bearer id>,<apn>,<local addr>,<gw>,<dns1>,<dns2>,...
+  * lists the active PDNs; a dual stack PDN has one line per family. Returns
+- * the aid of the PDN for APN (the LTE attach PDN, aid 0, if NULL), or
+- * UNKNOWN_AID. */
++ * the aid of the PDN for APN or of context cid (the LTE attach PDN, aid 0,
++ * if APN is NULL), or UNKNOWN_AID. The network may give a PDN another APN
++ * than the one requested: then only its context tells it. */
+ static guint
+ parse_cgcontrdp (const gchar *response,
+                  const gchar *apn,
++                 guint        cid,
+                  GPtrArray   *dns4,
+                  GPtrArray   *dns6)
+ {
+@@ -332,7 +337,7 @@ parse_cgcontrdp (const gchar *response,
+         fields = split_fields (line + strlen ("+CGCONTRDP:"));
+         if (fields->len < 3 || !mm_get_uint_from_str (g_ptr_array_index (fields, 0), &aid))
+             continue;
+-        if (apn ? !apn_matches (g_ptr_array_index (fields, 2), apn) : aid != ATTACH_AID)
++        if (apn ? !apn_matches (g_ptr_array_index (fields, 2), apn) && aid != cid : aid != ATTACH_AID)
+             continue;
+         if (found != UNKNOWN_AID && found != aid)
+             continue;
+@@ -410,7 +415,7 @@ stale_check_ready (MMBaseModem  *modem,
+     }
+ 
+     if (response)
+-        ctx->stale_aid = parse_cgcontrdp (response, ctx->apn, NULL, NULL);
++        ctx->stale_aid = parse_cgcontrdp (response, ctx->apn, ctx->apn_cid, NULL, NULL);
+     /* A PDN still bound from before (e.g. the daemon restarted while
+      * connected) must be released first, or the activation fails. aid 0 is
+      * the LTE attach PDN: never release it, activating its APN reuses it */
+@@ -472,12 +477,12 @@ cgcontrdp_ready (MMBaseModem  *modem,
+         return;
+     }
+ 
+-    ctx->aid = parse_cgcontrdp (response, ctx->apn, ctx->dns4, ctx->dns6);
++    ctx->aid = parse_cgcontrdp (response, ctx->apn, ctx->apn_cid, ctx->dns4, ctx->dns6);
+     if (ctx->aid == UNKNOWN_AID) {
+         /* The network may give the attach PDN another APN than the one
+          * requested (its default for the subscription); the modem then
+          * binds that PDN, the attach PDN */
+-        ctx->aid = parse_cgcontrdp (response, NULL, ctx->dns4, ctx->dns6);
++        ctx->aid = parse_cgcontrdp (response, NULL, UNKNOWN_AID, ctx->dns4, ctx->dns6);
+         if (ctx->aid != UNKNOWN_AID)
+             mm_obj_msg (self, "network replaced APN '%s', using its PDN aid %u", ctx->apn, ctx->aid);
+     }
+@@ -828,6 +833,7 @@ connect_3gpp (MMBroadbandBearer   *self,
+     ctx->apn = (apn && apn[0]) ? g_strdup (apn) : NULL;
+     ctx->ifid = -1;
+     ctx->stale_aid = UNKNOWN_AID;
++    ctx->apn_cid = UNKNOWN_AID;
+     ctx->aid = UNKNOWN_AID;
+     ctx->dns4 = g_ptr_array_new_with_free_func (g_free);
+     ctx->dns6 = g_ptr_array_new_with_free_func (g_free);

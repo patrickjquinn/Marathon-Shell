@@ -10,7 +10,8 @@
 # IMS state reports), 0116-0118 (MIPC ports, and incoming calls and the
 # call list over MIPC on NR modems), 0119 (back to LTE after a call that
 # fell back to 2G), 0120 (+CIEV with a space after the comma, MediaTek's
-# form, is no command reply).
+# form, is no command reply), 0121 (a PDN found by its context when the
+# network renamed its APN).
 # It provides modemmanager, so installing it (q25-modem depends on it)
 # replaces Alpine's daemon; nothing else pulls it in. libmm-glib stays
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
@@ -61,6 +62,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0118-mtk-ccci-mipc-call-control.patch
 	0119-mtk-ccci-lte-after-csfb.patch
 	0120-modem-helpers-ciev-whitespace.patch
+	0121-mtk-ccci-pdn-by-context.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -115,4 +117,5 @@ e84e0ddf2b308a61ffd71a7453fe756a02154c98f6ee8385a993764c4547c1e3e2b611551c83e1a1
 f284d6554056092430413320389cf0f3602198d663821c18211069b5ce604d67acf9852510a2887df488ffffa325c313a0aaf455d131a73a11245d18bea1fabe  0118-mtk-ccci-mipc-call-control.patch
 2b6a2f1b2eff0997e5ff881d15f2a389db272f14c23ccd86a79b3ea996555a76efbb65f812e82643085ef1aad7a20f37070b38278732f801c6b9e419fb2c8d06  0119-mtk-ccci-lte-after-csfb.patch
 46631c9ca2d10007dc4c6a0b0b3171d604959deee4a3d432c3c8cc63c1d5ca2cbdaeda80ccc7263257a5b383f8ed95dcde055a36c8587cc03f699fa1349202f1  0120-modem-helpers-ciev-whitespace.patch
+1ee694455ab3979308113ef3275bb368ed7f99557365bcdc059adc55081b3f7fcd66d1b1904e77b66c175bcccb99ce8defce889b3a0bd23201391f7ab761d97e  0121-mtk-ccci-pdn-by-context.patch
 "
