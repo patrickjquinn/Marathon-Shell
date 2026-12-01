@@ -141,11 +141,12 @@ impl PlaceholderMap {
             return text.to_owned();
         }
         // The model writes them back as it likes: `<CONTACT_1>`, but also
-        // `CONTACT_1` or `[CONTACT_1]` (an e-mail went to "EMAIL_1").
+        // `CONTACT_1` or `[CONTACT_1]` (an e-mail went to "EMAIL_1"), and
+        // "Contact 1" (the phone's model looked Anna up as that).
         loose_placeholder_re()
             .replace_all(text, |caps: &regex::Captures<'_>| {
                 let whole = caps.get(0).map_or("", |m| m.as_str());
-                let canonical = format!("<{}>", &caps[1]);
+                let canonical = format!("<{}>", caps[1].to_ascii_uppercase().replace(' ', "_"));
                 self.original(&canonical).unwrap_or(whole).to_owned()
             })
             .into_owned()
@@ -199,7 +200,7 @@ fn placeholder_re() -> &'static Regex {
 fn loose_placeholder_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"[<\[{]?\b((?:PHONE|EMAIL|ADDRESS|CONTACT|ACCOUNT)_[0-9]{1,4})\b[>\]}]?")
+        Regex::new(r"(?i)[<\[{]?\b((?:PHONE|EMAIL|ADDRESS|CONTACT|ACCOUNT)[_ ][0-9]{1,4})\b[>\]}]?")
             .expect("static regex")
     })
 }
@@ -754,6 +755,21 @@ mod tests {
         );
         // Not Luhn-valid, no account keyword: a long number, but not a card.
         assert_eq!(red("order 4111111111111112").text, "order 4111111111111112");
+    }
+
+    #[test]
+    fn placeholders_come_back_however_the_model_writes_them() {
+        let r = red("text Anna Virtanen I'm late");
+        for written in [
+            "<CONTACT_1>",
+            "CONTACT_1",
+            "[CONTACT_1]",
+            "Contact 1",
+            "contact_1",
+        ] {
+            assert_eq!(r.map.restore(written), "Anna Virtanen", "{written}");
+        }
+        assert_eq!(r.map.restore("Contact 2"), "Contact 2");
     }
 
     #[test]
