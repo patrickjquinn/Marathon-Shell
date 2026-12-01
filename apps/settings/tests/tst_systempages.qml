@@ -148,10 +148,15 @@ TestCase {
         compare(child(e.page, "coverage").coverage, 0.25);
         Security.fingerprintEnrollStatus("enroll-retry-scan", 1, 4);
         compare(child(e.page, "enrollTitle").text, "Didn't catch that");
+        verify(child(e.page, "coverage").error);
+        compare(child(e.page, "coverage").coverage, 0.25);
+        tryCompare(Haptics, "played", ["medium", "heavy", "heavy"], 1000);
+        tryCompare(child(e.page, "coverage"), "error", false, 2000);
         Security.fingerprintEnrollStatus("enroll-stage-passed", 2, 4);
         compare(child(e.page, "enrollTitle").text, "Lift, then touch again");
-        compare(Haptics.played, ["light", "medium", "light"]);
+        compare(Haptics.played, ["medium", "heavy", "heavy", "medium"]);
         Security.fingerprintEnrolled("right-index-finger");
+        compare(Haptics.played, ["medium", "heavy", "heavy", "medium", "heavy"]);
         compare(child(e.page, "enrollTitle").text, "Fingerprint added");
         compare(child(e.page, "coverage").coverage, 1);
         verify(!child(e.page, "enrollStep").visible);
@@ -159,6 +164,26 @@ TestCase {
         compare(done.text, "Done");
         done.clicked(null);
         tryVerify(() => e.app.pageStack.currentPage === e.fingers);
+        compare(Security.calls.length, 1);
+    }
+
+    function test_aFingerOnTheSensorLightsThePrint() {
+        const e = openEnrollment();
+        const coverage = child(e.page, "coverage");
+        verify(!coverage.touching);
+        Security.fingerprintTouching = true;
+        verify(coverage.touching);
+        compare(Haptics.played, ["light"]);
+        Security.fingerprintTouching = false;
+        verify(!coverage.touching);
+        compare(Haptics.played, ["light"]);
+    }
+
+    function test_anEnrolledFingerDissolvesBackToTheFingers() {
+        const e = openEnrollment();
+        Security.fingerprintEnrolled("right-index-finger");
+        compare(child(e.page, "coverage").coverage, 1);
+        tryVerify(() => e.app.pageStack.currentPage === e.fingers, 3000);
         compare(Security.calls.length, 1);
     }
 

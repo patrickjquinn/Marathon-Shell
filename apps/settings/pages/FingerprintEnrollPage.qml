@@ -20,6 +20,13 @@ Page {
     property bool started: false
     readonly property var guidance: Logic.enrollGuidance(result, passed, stages, Security.fingerprintScanType)
 
+    // A touch the sensor couldn't use: a double buzz and a red flash.
+    function reject() {
+        Haptics.heavy();
+        secondBuzz.restart();
+        rejectFlash.restart();
+    }
+
     function retry() {
         pageStack.replace(Qt.resolvedUrl("AddFingerprintDialog.qml"), {
             finger: page.finger,
@@ -45,15 +52,16 @@ Page {
             if (stages > 0)
                 page.stages = stages;
             if (result === "enroll-stage-passed")
-                Haptics.light();
-            else if (page.guidance.retry)
                 Haptics.medium();
+            else if (page.guidance.retry)
+                page.reject();
         }
         function onFingerprintEnrolled(finger) {
             if (finger !== page.finger)
                 return;
             page.phase = "done";
-            Haptics.medium();
+            Haptics.heavy();
+            dissolve.start();
         }
         function onFingerprintFailed(reason) {
             if (page.phase !== "scanning")
@@ -64,7 +72,41 @@ Page {
         }
     }
 
+    Timer {
+        id: secondBuzz
+
+        interval: 120
+        onTriggered: Haptics.heavy()
+    }
+
+    Timer {
+        id: rejectFlash
+
+        interval: 600
+    }
+
+    // Done: the print completes, then the page fades back to the fingers.
+    SequentialAnimation {
+        id: dissolve
+
+        PauseAnimation {
+            duration: 1000
+        }
+        FadeAnimation {
+            target: flickable
+            to: 0
+        }
+        ScriptAction {
+            script: {
+                if (page.status === PageStatus.Active)
+                    pageStack.pop(undefined, PageStackAction.Immediate);
+            }
+        }
+    }
+
     SilicaFlickable {
+        id: flickable
+
         anchors.fill: parent
         contentHeight: column.height + button.height + 2 * Theme.paddingLarge
 
@@ -85,7 +127,11 @@ Page {
                 height: width * 1.2
                 coverage: page.phase === "done" ? 1 : page.passed / Math.max(1, page.stages)
                 litColor: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
+                touching: page.phase === "scanning" && Security.fingerprintTouching
+                error: rejectFlash.running
                 animated: !Settings.reduceMotion
+                onTouchingChanged: if (touching)
+                    Haptics.light()
             }
             Label {
                 objectName: "enrollTitle"
@@ -125,6 +171,7 @@ Page {
             y: Math.max(column.height + Theme.paddingLarge, page.height - height - 2 * Theme.paddingLarge)
             text: page.phase === "done" ? qsTr("Done") : page.phase === "failed" ? qsTr("Try again") : qsTr("Cancel")
             onClicked: {
+                dissolve.stop();
                 if (page.phase === "failed")
                     page.retry();
                 else
