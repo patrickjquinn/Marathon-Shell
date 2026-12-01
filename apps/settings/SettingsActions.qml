@@ -153,6 +153,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "cellular"
+        title: qsTr("Mobile network")
+        description: "Mobile data, roaming, network mode, the access point and MMS."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "display"
         title: qsTr("Display")
         description: "Brightness, screen timeout, text size and rotation."

@@ -166,8 +166,12 @@ TestCase {
         });
         tryVerify(() => String(app.pageStack.currentPage).indexOf("WiFiPage") === 0 && !app.pageStack.busy);
         compare(app.pageStack.depth, 2);
-        compare(KeelActions.invoke("app.show", {
+        invoke("app.show", {
             page: "cellular"
+        });
+        tryVerify(() => String(app.pageStack.currentPage).indexOf("CellularPage") === 0 && !app.pageStack.busy);
+        compare(KeelActions.invoke("app.show", {
+            page: "developer"
         }).errorCode, "InvalidArguments");
     }
 

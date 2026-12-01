@@ -80,7 +80,6 @@ const MARATHON_SETTINGS_PAGES: &[(&str, &str)] = &[
     ("system_settings/system/battery", "battery"),
     ("system_settings/connectivity/bluetooth", "bluetooth"),
     ("system_settings/system/date_time", "datetime"),
-    ("system_settings/system/developer_mode", "developer"),
     ("system_settings/security/device_lock", "security"),
     ("system_settings/look_and_feel/display", "display"),
     ("system_settings/look_and_feel/lockscreen", "security"),
@@ -349,6 +348,25 @@ mod tests {
     fn marathon_settings_pages_are_pilots() {
         for (path, _) in MARATHON_SETTINGS_PAGES {
             assert!(SETTINGS_PAGES.iter().any(|(_, p)| p == path), "{path}");
+        }
+    }
+
+    #[test]
+    fn marathon_settings_pages_are_ones_app_show_opens() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../apps/settings/keel-actions.json"))
+                .unwrap();
+        let show = manifest["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "org.marathonos.settings/app.show")
+            .unwrap();
+        let pages = show["inputSchema"]["properties"]["page"]["enum"]
+            .as_array()
+            .unwrap();
+        for (_, page) in MARATHON_SETTINGS_PAGES {
+            assert!(pages.iter().any(|p| p == page), "{page}");
         }
     }
 
