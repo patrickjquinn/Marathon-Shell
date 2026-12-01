@@ -460,3 +460,34 @@ pub fn daemon(
     })
     .unwrap()
 }
+
+/// As [`daemon`], with the model on the phone (Jev's answers still from
+/// `base`).
+pub fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
+    let config = pilotd::config::Config::parse(&format!(
+        r#"
+        timeout_secs = 5
+        web_search_url = "{base}/v1/search"
+        [privacy]
+        source = "none"
+        [backends.standard.jev]
+        kind = "jev"
+        url = "{base}/v1/jev"
+        [backends.standard.llm]
+        url = "{base}/v1/llm/chat/completions"
+        provider = "local"
+        allowed_regions = ["device"]
+        "#
+    ))
+    .unwrap();
+    pilotd::daemon::build(pilotd::daemon::Options {
+        config,
+        data_dir: None,
+        session: None,
+        system: None,
+        adapters: Some(fake_adapters(&Arc::new(Log::default()))),
+        credential: Some(pilotd::remote::Credential::None),
+        now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
+    })
+    .unwrap()
+}

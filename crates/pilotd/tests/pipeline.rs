@@ -18,7 +18,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{chat_text, chat_tool, daemon, jev_reply, FakeHttp, Log, Reply};
+use common::{chat_text, chat_tool, daemon, jev_reply, phone_daemon, FakeHttp, Log, Reply};
 use pilotd::pipeline::Card;
 use serde_json::{json, Value};
 
@@ -616,36 +616,6 @@ fn local_daemon(base: &str, timeout_secs: u64) -> pilotd::daemon::Daemon {
         [backends.standard.jev]
         kind = "local"
         url = "{base}/v1/embeddings"
-        [backends.standard.llm]
-        url = "{base}/v1/llm/chat/completions"
-        provider = "local"
-        allowed_regions = ["device"]
-        "#
-    ))
-    .unwrap();
-    pilotd::daemon::build(pilotd::daemon::Options {
-        config,
-        data_dir: None,
-        session: None,
-        system: None,
-        adapters: Some(common::fake_adapters(&Arc::new(Log::default()))),
-        credential: Some(pilotd::remote::Credential::None),
-        now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
-    })
-    .unwrap()
-}
-
-/// The model on the phone, with Jev's answers from the fake server.
-fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
-    let config = pilotd::config::Config::parse(&format!(
-        r#"
-        timeout_secs = 5
-        web_search_url = "{base}/v1/search"
-        [privacy]
-        source = "none"
-        [backends.standard.jev]
-        kind = "jev"
-        url = "{base}/v1/jev"
         [backends.standard.llm]
         url = "{base}/v1/llm/chat/completions"
         provider = "local"
