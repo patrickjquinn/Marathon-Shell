@@ -939,7 +939,7 @@ fn answer_so_far(text: &str) -> &str {
     // the model wrote before it.
     if text
         .lines()
-        .any(|l| l.trim() == ACTION_WORD)
+        .any(|l| l.trim().eq_ignore_ascii_case(ACTION_WORD))
     {
         return "";
     }
@@ -3501,7 +3501,7 @@ impl Pipeline {
             if resp.tool_calls.is_empty()
                 && resp.content.as_deref().is_some_and(|c| {
                     c.lines()
-                        .any(|l| l.trim() == ACTION_WORD)
+                        .any(|l| l.trim().eq_ignore_ascii_case(ACTION_WORD))
                 })
             {
                 if let Some((full, ask, t)) = escape.take() {
@@ -3516,7 +3516,7 @@ impl Pipeline {
                         .as_deref()
                         .unwrap_or("")
                         .lines()
-                        .filter(|l| l.trim() != ACTION_WORD)
+                        .filter(|l| !l.trim().eq_ignore_ascii_case(ACTION_WORD))
                         .collect();
                     let said = said.join("\n").trim().to_owned();
                     let (answer, _) = split_followups(&said);
@@ -4523,6 +4523,7 @@ mod answer_tests {
         assert_eq!(answer_so_far("ACTION"), "");
         assert_eq!(answer_so_far("A rainbow forms"), "A rainbow forms");
         assert_eq!(answer_so_far("The capital is Tokyo.\nACTION"), "");
+        assert_eq!(answer_so_far("The capital is Tokyo.\nAction"), "");
         assert_eq!(answer_so_far("FOLLOWUPS: a | b"), "");
         assert_eq!(
             answer_so_far("It is sunny.\nFOLUPS: Wind? | Rain?"),
