@@ -1,0 +1,205 @@
+From 960010eb20da673ee67946e7154ad87c6a6b7565 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:39:00 +0000
+Subject: [PATCH 328/330] media: mediatek: vcodec: Add the VCP firmware
+ interface
+
+On the MT6858 the codecs' firmware runs on the Video Companion Processor.
+Its remoteproc driver attaches at probe, so there is nothing to load; IPIs
+and address translation go to it.
+---
+ .../media/platform/mediatek/vcodec/Kconfig    |  7 +-
+ .../platform/mediatek/vcodec/common/Makefile  |  4 +
+ .../mediatek/vcodec/common/mtk_vcodec_fw.c    |  2 +
+ .../mediatek/vcodec/common/mtk_vcodec_fw.h    |  1 +
+ .../vcodec/common/mtk_vcodec_fw_priv.h        | 11 +++
+ .../vcodec/common/mtk_vcodec_fw_vcp.c         | 80 +++++++++++++++++++
+ 6 files changed, 104 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
+
+diff --git a/drivers/media/platform/mediatek/vcodec/Kconfig b/drivers/media/platform/mediatek/vcodec/Kconfig
+index bc8292232..527fa1528 100644
+--- a/drivers/media/platform/mediatek/vcodec/Kconfig
++++ b/drivers/media/platform/mediatek/vcodec/Kconfig
+@@ -5,22 +5,27 @@ config VIDEO_MEDIATEK_VCODEC_SCP
+ config VIDEO_MEDIATEK_VCODEC_VPU
+ 	bool
+ 
++config VIDEO_MEDIATEK_VCODEC_VCP
++	bool
++
+ config VIDEO_MEDIATEK_VCODEC
+ 	tristate "Mediatek Video Codec driver"
+ 	depends on V4L_MEM2MEM_DRIVERS
+ 	depends on MTK_IOMMU || COMPILE_TEST
+ 	depends on VIDEO_DEV
+ 	depends on ARCH_MEDIATEK || COMPILE_TEST
+-	depends on VIDEO_MEDIATEK_VPU || MTK_SCP
++	depends on VIDEO_MEDIATEK_VPU || MTK_SCP || MTK_VCP
+ 	# The two following lines ensure we have the same state ("m" or "y") as
+ 	# our dependencies, to avoid missing symbols during link.
+ 	depends on VIDEO_MEDIATEK_VPU || !VIDEO_MEDIATEK_VPU
+ 	depends on MTK_SCP || !MTK_SCP
++	depends on MTK_VCP || !MTK_VCP
+ 	depends on MTK_SMI || (COMPILE_TEST && MTK_SMI=n)
+ 	select VIDEOBUF2_DMA_CONTIG
+ 	select V4L2_MEM2MEM_DEV
+ 	select VIDEO_MEDIATEK_VCODEC_VPU if VIDEO_MEDIATEK_VPU
+ 	select VIDEO_MEDIATEK_VCODEC_SCP if MTK_SCP
++	select VIDEO_MEDIATEK_VCODEC_VCP if MTK_VCP
+ 	select V4L2_H264
+ 	select V4L2_VP9
+ 	select MEDIA_CONTROLLER
+diff --git a/drivers/media/platform/mediatek/vcodec/common/Makefile b/drivers/media/platform/mediatek/vcodec/common/Makefile
+index d0479914d..2f68692e8 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/Makefile
++++ b/drivers/media/platform/mediatek/vcodec/common/Makefile
+@@ -14,6 +14,10 @@ ifneq ($(CONFIG_VIDEO_MEDIATEK_VCODEC_SCP),)
+ mtk-vcodec-common-y += mtk_vcodec_fw_scp.o
+ endif
+ 
++ifneq ($(CONFIG_VIDEO_MEDIATEK_VCODEC_VCP),)
++mtk-vcodec-common-y += mtk_vcodec_fw_vcp.o
++endif
++
+ ifneq ($(CONFIG_DEBUG_FS),)
+ obj-$(CONFIG_VIDEO_MEDIATEK_VCODEC) += mtk-vcodec-dbgfs.o
+ 
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
+index 08949b08f..8535e7542 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
+@@ -19,6 +19,8 @@ struct mtk_vcodec_fw *mtk_vcodec_fw_select(void *priv, enum mtk_vcodec_fw_type t
+ 		return mtk_vcodec_fw_vpu_init(priv, fw_use);
+ 	case SCP:
+ 		return mtk_vcodec_fw_scp_init(priv, fw_use);
++	case VCP:
++		return mtk_vcodec_fw_vcp_init(priv, fw_use);
+ 	default:
+ 		dev_err(&plat_dev->dev, "Invalid vcodec fw type");
+ 		return ERR_PTR(-EINVAL);
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
+index 300363a40..c1642fb09 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
+@@ -14,6 +14,7 @@ struct mtk_vcodec_enc_dev;
+ enum mtk_vcodec_fw_type {
+ 	VPU,
+ 	SCP,
++	VCP,
+ };
+ 
+ enum mtk_vcodec_fw_use {
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
+index 99603accd..b160cf3a1 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
+@@ -13,6 +13,7 @@ struct mtk_vcodec_fw {
+ 	const struct mtk_vcodec_fw_ops *ops;
+ 	struct platform_device *pdev;
+ 	struct mtk_scp *scp;
++	struct mtk_vcp *vcp;
+ 	enum mtk_vcodec_fw_use fw_use;
+ };
+ 
+@@ -49,4 +50,14 @@ mtk_vcodec_fw_scp_init(void *priv, enum mtk_vcodec_fw_use fw_use)
+ }
+ #endif /* CONFIG_VIDEO_MEDIATEK_VCODEC_SCP */
+ 
++#if IS_ENABLED(CONFIG_VIDEO_MEDIATEK_VCODEC_VCP)
++struct mtk_vcodec_fw *mtk_vcodec_fw_vcp_init(void *priv, enum mtk_vcodec_fw_use fw_use);
++#else
++static inline struct mtk_vcodec_fw *
++mtk_vcodec_fw_vcp_init(void *priv, enum mtk_vcodec_fw_use fw_use)
++{
++	return ERR_PTR(-ENODEV);
++}
++#endif /* CONFIG_VIDEO_MEDIATEK_VCODEC_VCP */
++
+ #endif /* _MTK_VCODEC_FW_PRIV_H_ */
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
+new file mode 100644
+index 000000000..fff4965b8
+--- /dev/null
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
+@@ -0,0 +1,80 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * The codecs' firmware on MediaTek's Video Companion Processor (VCP)
++ */
++
++#include <linux/remoteproc/mtk_vcp.h>
++
++#include "../decoder/mtk_vcodec_dec_drv.h"
++#include "../encoder/mtk_vcodec_enc_drv.h"
++#include "mtk_vcodec_fw_priv.h"
++
++/* The remoteproc driver attaches at its probe; there is nothing to load */
++static int mtk_vcodec_vcp_load_firmware(struct mtk_vcodec_fw *fw)
++{
++	return 0;
++}
++
++static unsigned int mtk_vcodec_vcp_get_capa(struct mtk_vcodec_fw *fw)
++{
++	return 0;
++}
++
++static void *mtk_vcodec_vcp_dm_addr(struct mtk_vcodec_fw *fw, u32 addr)
++{
++	return mtk_vcp_da_to_va(fw->vcp, addr, 1);
++}
++
++static int mtk_vcodec_vcp_ipi_register(struct mtk_vcodec_fw *fw, int id,
++				       mtk_vcodec_ipi_handler handler,
++				       const char *name, void *priv)
++{
++	return mtk_vcp_ipi_register(fw->vcp, id, handler, priv);
++}
++
++static int mtk_vcodec_vcp_ipi_send(struct mtk_vcodec_fw *fw, int id, void *buf,
++				   unsigned int len, unsigned int wait)
++{
++	return mtk_vcp_ipi_send(fw->vcp, id, buf, len);
++}
++
++static void mtk_vcodec_vcp_release(struct mtk_vcodec_fw *fw)
++{
++	mtk_vcp_put(fw->vcp);
++}
++
++static const struct mtk_vcodec_fw_ops mtk_vcodec_vcp_msg = {
++	.load_firmware = mtk_vcodec_vcp_load_firmware,
++	.get_vdec_capa = mtk_vcodec_vcp_get_capa,
++	.get_venc_capa = mtk_vcodec_vcp_get_capa,
++	.map_dm_addr = mtk_vcodec_vcp_dm_addr,
++	.ipi_register = mtk_vcodec_vcp_ipi_register,
++	.ipi_send = mtk_vcodec_vcp_ipi_send,
++	.release = mtk_vcodec_vcp_release,
++};
++
++struct mtk_vcodec_fw *mtk_vcodec_fw_vcp_init(void *priv, enum mtk_vcodec_fw_use fw_use)
++{
++	struct platform_device *plat_dev;
++	struct mtk_vcodec_fw *fw;
++	struct mtk_vcp *vcp;
++
++	if (fw_use == ENCODER)
++		plat_dev = ((struct mtk_vcodec_enc_dev *)priv)->plat_dev;
++	else
++		plat_dev = ((struct mtk_vcodec_dec_dev *)priv)->plat_dev;
++
++	vcp = mtk_vcp_get(&plat_dev->dev);
++	if (IS_ERR(vcp))
++		return ERR_CAST(vcp);
++
++	fw = devm_kzalloc_obj(&plat_dev->dev, *fw);
++	if (!fw) {
++		mtk_vcp_put(vcp);
++		return ERR_PTR(-ENOMEM);
++	}
++	fw->type = VCP;
++	fw->ops = &mtk_vcodec_vcp_msg;
++	fw->vcp = vcp;
++	return fw;
++}

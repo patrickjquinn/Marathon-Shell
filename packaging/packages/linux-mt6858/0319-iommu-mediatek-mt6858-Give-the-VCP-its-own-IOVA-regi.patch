@@ -1,0 +1,137 @@
+From a6985cfa09e7e11664aec55f066d810ef76e4096 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:58:25 +0000
+Subject: [PATCH 319/330] iommu/mediatek: mt6858: Give the VCP its own IOVA
+ region
+
+The MT6858 VCP reaches memory through the MM IOMMU as port 2 of larb 21,
+a fake larb with no SMI larb behind it. Its firmware only takes addresses
+in 0x1_1000_0000-0x1_6fff_ffff. TF-A maps the tinysys firmware images at
+fixed IOVAs in 0x1_0600_0000-0x1_07ff_ffff.
+
+Let a platform name larbs that have no SMI larb. Their masters link to the
+IOMMU itself, which keeps it awake while they run. Give the VCP's port a
+region of its own that covers its window. Add TF-A's range as a region
+with no masters, so the 4G-8G region reserves both.
+---
+ drivers/iommu/mtk_iommu.c | 47 +++++++++++++++++++++++++++++++--------
+ 1 file changed, 38 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index f937f7efe..f0db45e4a 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -250,6 +250,9 @@ struct mtk_iommu_plat_data {
+ 	};
+ 
+ 	unsigned char       larbid_remap[MTK_LARB_COM_MAX][MTK_LARB_SUBCOM_MAX];
++
++	/* Larbs with no SMI larb behind them, such as a VCP's port */
++	u32			fake_larbs;
+ };
+ 
+ struct mtk_iommu_bank_data {
+@@ -644,8 +647,8 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,
+ 		for_each_set_bit(portid, &portid_msk, 32)
+ 			larb_mmu->bank[portid] = upper_32_bits(region->iova_base);
+ 
+-		dev_dbg(dev, "%s iommu for larb(%s) port 0x%lx region %d rgn-bank %d.\n",
+-			str_enable_disable(enable), dev_name(larb_mmu->dev),
++		dev_dbg(dev, "%s iommu for larb(%u) port 0x%lx region %d rgn-bank %d.\n",
++			str_enable_disable(enable), larbid,
+ 			portid_msk, regionid, upper_32_bits(region->iova_base));
+ 
+ 		if (enable)
+@@ -907,6 +910,17 @@ static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
+ 	return pa;
+ }
+ 
++/* A master on a fake larb holds the IOMMU itself awake */
++static struct device *mtk_iommu_larb_supplier(struct mtk_iommu_data *data,
++					      unsigned int larbid)
++{
++	if (data->larb_imu[larbid].dev)
++		return data->larb_imu[larbid].dev;
++	if (data->plat_data->fake_larbs & BIT(larbid))
++		return data->dev;
++	return NULL;
++}
++
+ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ {
+ 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
+@@ -944,7 +958,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ 	}
+ 
+ 	for_each_set_bit(larbid, &larbid_msk, 32) {
+-		larbdev = data->larb_imu[larbid].dev;
++		larbdev = mtk_iommu_larb_supplier(data, larbid);
+ 		if (!larbdev)
+ 			return ERR_PTR(-EINVAL);
+ 
+@@ -960,7 +974,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ 
+ link_remove:
+ 	for_each_set_bit(i, &larbid_msk, larbid) {
+-		larbdev = data->larb_imu[i].dev;
++		larbdev = mtk_iommu_larb_supplier(data, i);
+ 		device_link_remove(dev, larbdev);
+ 	}
+ 
+@@ -985,7 +999,7 @@ static void mtk_iommu_release_device(struct device *dev)
+ 	}
+ 
+ 	for_each_set_bit(larbid, &larbid_msk, 32) {
+-		larbdev = data->larb_imu[larbid].dev;
++		larbdev = mtk_iommu_larb_supplier(data, larbid);
+ 		device_link_remove(dev, larbdev);
+ 	}
+ }
+@@ -1836,15 +1850,29 @@ static const u32 mt8189_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_
+ 	       [21] = ~0},			/* Region2: larb21 fake GCE larb */
+ };
+ 
++/*
++ * As MT8192, plus the VCP's window and the IOVAs TF-A maps for the
++ * tinysys firmware images, which Linux must leave alone.
++ */
++static const struct mtk_iommu_iova_region mt6858_multi_dom[] = {
++	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G */
++	{ .iova_base = SZ_4G,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 4G ~ 8G */
++	{ .iova_base = SZ_4G * 2,	.size = MTK_IOMMU_IOVA_SZ_4G},	/* 8G ~ 12G */
++	{ .iova_base = 0x110000000ULL,	.size = 0x60000000},	/* VCP */
++	{ .iova_base = 0x106000000ULL,	.size = SZ_32M},	/* TF-A */
++};
++
+ /*
+  * As MT8189, but the CAMSV DMA engines (larb13/14) only drive 32 address
+- * bits, so they share the 0-4G region with the display larbs.
++ * bits, so they share the 0-4G region with the display larbs. The VCP is
++ * port 2 of the fake larb 21.
+  */
+ static const u32 mt6858_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_MAX] = {
+ 	[0] = {~0, ~0, ~0, [7] = ~0, [8] = ~0, [22] = BIT(0)},
+ 	[1] = {[3] = ~0, [4] = ~0},
+ 	[2] = {[5] = ~0, [6] = ~0, [9] = ~0, [10] = ~0,
+-	       [11] = ~0, [12] = ~0, [21] = ~0},
++	       [11] = ~0, [12] = ~0, [21] = BIT(0) | BIT(1)},
++	[3] = {[21] = BIT(2)},
+ };
+ 
+ static const struct mtk_iommu_plat_data mt6858_data_mm = {
+@@ -1856,12 +1884,13 @@ static const struct mtk_iommu_plat_data mt6858_data_mm = {
+ 	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+ 	.banks_num	= 5,
+ 	.banks_enable	= {true, false, false, false, false},
+-	.iova_region	= mt8192_multi_dom,
+-	.iova_region_nr	= ARRAY_SIZE(mt8192_multi_dom),
++	.iova_region	= mt6858_multi_dom,
++	.iova_region_nr	= ARRAY_SIZE(mt6858_multi_dom),
+ 	.iova_region_larb_msk = mt6858_larb_region_msk,
+ 	.larbid_remap	= {{0}, {1}, {21/* GCE_D */, 21/* GCE_M */, 2},
+ 			   {19, 20, 9, 11}, {7}, {4},
+ 			   {13, 17}, {14, 16}},
++	.fake_larbs	= BIT(21),
+ };
+ 
+ static const struct mtk_iommu_plat_data mt8189_data_mm = {

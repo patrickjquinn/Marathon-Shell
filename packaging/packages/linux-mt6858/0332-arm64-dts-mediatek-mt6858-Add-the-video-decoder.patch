@@ -1,0 +1,56 @@
+From c620cadc2bb9d14de1cddaeb635caf4cfb3c9604 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 17:02:56 +0000
+Subject: [PATCH 332/332] arm64: dts: mediatek: mt6858: Add the video decoder
+
+The decoder the VCP firmware drives, on larb 4's ten ports, in VDE0,
+with the vdecsys clocks. Enable it on the Jolla Phone with the VCP.
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts |  4 ++++
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi      | 21 +++++++++++++++++++
+ 2 files changed, 25 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index b564fc230..d2c29961c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1578,3 +1578,7 @@ &u2port0 {
+ &vcp {
+ 	status = "okay";
+ };
++
++&vdec {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index f50d56c9c..239e81610 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -288,6 +288,27 @@ psci {
+ 		method = "smc";
+ 	};
+ 
++	vdec: video-codec {
++		compatible = "mediatek,mt6858-vcodec-dec";
++		clocks = <&vdecsys CLK_VDE_VDEC_CKEN>,
++			 <&vdecsys CLK_VDE_VDEC_ACTIVE>,
++			 <&vdecsys CLK_VDE_VDEC_CKEN_ENG>;
++		clock-names = "vdec-cken", "vdec-active", "vdec-cken-eng";
++		power-domains = <&spm MT6858_POWER_DOMAIN_VDE0>;
++		iommus = <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 0)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 1)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 2)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 3)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 4)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 5)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 6)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 7)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 8)>,
++			 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 9)>;
++		mediatek,vcp = <&vcp>;
++		status = "disabled";
++	};
++
+ 	soc {
+ 		compatible = "simple-bus";
+ 		#address-cells = <2>;

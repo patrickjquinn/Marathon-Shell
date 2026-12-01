@@ -1,0 +1,102 @@
+From 416fee7252609a7ee66d4d21b7ed43880020d447 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:39:00 +0000
+Subject: [PATCH 324/330] arm64: dts: mediatek: mt6858: Add the VCP and its
+ mailboxes
+
+Add the five VCP mailboxes, the MM_PROC power domain the VCP sits in and
+the VCP itself, on port 2 of the MM IOMMU's fake larb 21. The JP2601
+enables it.
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts |  4 ++
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi      | 58 +++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 7cf669af7..b564fc230 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1574,3 +1574,7 @@ &u2port0 {
+ 	/* VBUS reaches the charger and Type-C controller, not the PHY. */
+ 	mediatek,force-vbus;
+ };
++
++&vcp {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 7132eddfd..f50d56c9c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1073,6 +1073,11 @@ power-domain@MT6858_POWER_DOMAIN_VEN0 {
+ 						#power-domain-cells = <0>;
+ 					};
+ 
++					power-domain@MT6858_POWER_DOMAIN_MM_PROC_DORMANT {
++						reg = <MT6858_POWER_DOMAIN_MM_PROC_DORMANT>;
++						#power-domain-cells = <0>;
++					};
++
+ 					power-domain@MT6858_POWER_DOMAIN_CAM_MAIN {
+ 						reg = <MT6858_POWER_DOMAIN_CAM_MAIN>;
+ 						clocks = <&topckgen CLK_TOP_CAM_SEL>,
+@@ -1209,6 +1214,59 @@ smi_disp_common: smi@1e801000 {
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_MM_INFRA>;
+ 		};
+ 
++		vcp: remoteproc@1ea00000 {
++			compatible = "mediatek,mt6858-vcp";
++			reg = <0 0x1ea00000 0 0x40000>, <0 0x1ec30000 0 0x1000>;
++			reg-names = "sram", "cfg-core0";
++			interrupts = <GIC_SPI 200 IRQ_TYPE_LEVEL_HIGH 0>;
++			interrupt-names = "wdt";
++			mboxes = <&vcp_mbox0>, <&vcp_mbox1>, <&vcp_mbox2>,
++				 <&vcp_mbox3>, <&vcp_mbox4>;
++			mbox-names = "mbox0", "mbox1", "mbox2", "mbox3", "mbox4";
++			clocks = <&topckgen CLK_TOP_MMUP_SEL>,
++				 <&topckgen CLK_TOP_MAINPLL_D3>,
++				 <&topckgen CLK_TOP_TCK_26M_MX9_CK>;
++			clock-names = "mmup", "mmup-pll", "mmup-26m";
++			iommus = <&iommu_mm MTK_M4U_ID(21, 2)>;
++			power-domains = <&spm MT6858_POWER_DOMAIN_MM_PROC_DORMANT>;
++			status = "disabled";
++		};
++
++		vcp_mbox0: mailbox@1ecfb000 {
++			compatible = "mediatek,mt6858-vcp-mbox", "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfb000 0 0x1000>;
++			interrupts = <GIC_SPI 202 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox1: mailbox@1ecfc000 {
++			compatible = "mediatek,mt6858-vcp-mbox", "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfc000 0 0x1000>;
++			interrupts = <GIC_SPI 203 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox2: mailbox@1ecfd000 {
++			compatible = "mediatek,mt6858-vcp-mbox", "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfd000 0 0x1000>;
++			interrupts = <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox3: mailbox@1ecfe000 {
++			compatible = "mediatek,mt6858-vcp-mbox", "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfe000 0 0x1000>;
++			interrupts = <GIC_SPI 205 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox4: mailbox@1ecff000 {
++			compatible = "mediatek,mt6858-vcp-mbox", "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecff000 0 0x1000>;
++			interrupts = <GIC_SPI 206 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
+ 		iommu_mm: iommu@1e802000 {
+ 			compatible = "mediatek,mt6858-iommu-mm";
+ 			reg = <0 0x1e802000 0 0x5000>;

@@ -1,0 +1,96 @@
+From bbcbe4b1ee783b1bd6315c7de6a573d8f98fc156 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 08:07:01 +0000
+Subject: [PATCH 330/330] media: mediatek: vcodec: Map the VCP firmware's
+ bitstreams where it can reach them
+
+The VCP firmware parses the bitstream itself, but it reaches only the
+VCP's own IOMMU region. Allocate and map the decoder's OUTPUT buffers
+through the VCP's device. Every region shares one page table, so the
+decoder hardware sees the same IOVAs.
+---
+ .../media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c  | 7 +++++++
+ .../media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h  | 1 +
+ .../platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h   | 1 +
+ .../platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c    | 7 +++++++
+ .../platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c      | 4 +++-
+ 5 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
+index 8535e7542..e3be16ea9 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.c
+@@ -78,3 +78,10 @@ int mtk_vcodec_fw_get_type(struct mtk_vcodec_fw *fw)
+ 	return fw->type;
+ }
+ EXPORT_SYMBOL_GPL(mtk_vcodec_fw_get_type);
++
++/* The device to map buffers the firmware reads through, if not the codec's */
++struct device *mtk_vcodec_fw_get_dma_dev(struct mtk_vcodec_fw *fw)
++{
++	return fw->ops->get_dma_dev ? fw->ops->get_dma_dev(fw) : NULL;
++}
++EXPORT_SYMBOL_GPL(mtk_vcodec_fw_get_dma_dev);
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
+index c1642fb09..2d1c69aab 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw.h
+@@ -41,5 +41,6 @@ int mtk_vcodec_fw_ipi_register(struct mtk_vcodec_fw *fw, int id,
+ int mtk_vcodec_fw_ipi_send(struct mtk_vcodec_fw *fw, int id,
+ 			   void *buf, unsigned int len, unsigned int wait);
+ int mtk_vcodec_fw_get_type(struct mtk_vcodec_fw *fw);
++struct device *mtk_vcodec_fw_get_dma_dev(struct mtk_vcodec_fw *fw);
+ 
+ #endif /* _MTK_VCODEC_FW_H_ */
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
+index b160cf3a1..ee82e554a 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_priv.h
+@@ -21,6 +21,7 @@ struct mtk_vcodec_fw_ops {
+ 	int (*load_firmware)(struct mtk_vcodec_fw *fw);
+ 	unsigned int (*get_vdec_capa)(struct mtk_vcodec_fw *fw);
+ 	unsigned int (*get_venc_capa)(struct mtk_vcodec_fw *fw);
++	struct device *(*get_dma_dev)(struct mtk_vcodec_fw *fw);
+ 	void *(*map_dm_addr)(struct mtk_vcodec_fw *fw, u32 dtcm_dmem_addr);
+ 	int (*ipi_register)(struct mtk_vcodec_fw *fw, int id,
+ 			    mtk_vcodec_ipi_handler handler, const char *name,
+diff --git a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
+index fff4965b8..091949dd5 100644
+--- a/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
++++ b/drivers/media/platform/mediatek/vcodec/common/mtk_vcodec_fw_vcp.c
+@@ -38,6 +38,12 @@ static int mtk_vcodec_vcp_ipi_send(struct mtk_vcodec_fw *fw, int id, void *buf,
+ 	return mtk_vcp_ipi_send(fw->vcp, id, buf, len);
+ }
+ 
++/* The firmware reaches only the VCP's own IOMMU region */
++static struct device *mtk_vcodec_vcp_get_dma_dev(struct mtk_vcodec_fw *fw)
++{
++	return mtk_vcp_dev(fw->vcp);
++}
++
+ static void mtk_vcodec_vcp_release(struct mtk_vcodec_fw *fw)
+ {
+ 	mtk_vcp_put(fw->vcp);
+@@ -47,6 +53,7 @@ static const struct mtk_vcodec_fw_ops mtk_vcodec_vcp_msg = {
+ 	.load_firmware = mtk_vcodec_vcp_load_firmware,
+ 	.get_vdec_capa = mtk_vcodec_vcp_get_capa,
+ 	.get_venc_capa = mtk_vcodec_vcp_get_capa,
++	.get_dma_dev = mtk_vcodec_vcp_get_dma_dev,
+ 	.map_dm_addr = mtk_vcodec_vcp_dm_addr,
+ 	.ipi_register = mtk_vcodec_vcp_ipi_register,
+ 	.ipi_send = mtk_vcodec_vcp_ipi_send,
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+index 544d591b6..078c65e0a 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+@@ -1019,7 +1019,9 @@ int mtk_vcodec_dec_queue_init(void *priv, struct vb2_queue *src_vq,
+ 	src_vq->mem_ops		= &vb2_dma_contig_memops;
+ 	src_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	src_vq->lock		= &ctx->dev->dev_mutex;
+-	src_vq->dev             = &ctx->dev->plat_dev->dev;
++	/* The firmware parses the bitstream, so it must be able to reach it */
++	src_vq->dev		= mtk_vcodec_fw_get_dma_dev(ctx->dev->fw_handler) ?:
++				  &ctx->dev->plat_dev->dev;
+ 	src_vq->allow_cache_hints = 1;
+ 
+ 	ret = vb2_queue_init(src_vq);

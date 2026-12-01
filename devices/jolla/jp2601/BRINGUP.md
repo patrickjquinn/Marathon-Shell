@@ -489,12 +489,14 @@ differently:
     mapped in the MM IOMMU's bank-0 table with the GenieZone TYPE2_INV
     sync. The whole block was filled with 0xa5, and after two QUERY_CAP
     round trips not one byte had changed. No IOMMU fault was logged.
-  - Likely cause: the VCP's port (fake larb 21, port 2) bypasses the IOMMU.
-    TF-A owns per-port 2-bit MMU-enable fields at 0x1e820000/0x1e821000
-    (`VCP_GCE_MMU`, `B_MMU_EN` = 3 << 14 in the vendor `vcp_reg.h`). It sets
-    them in 0x4882c478 (type 0/1, port, bank << 6, value < 4), called with
-    fixed ports 0x43 and 0x47-0x4e. Mainline never asks for this. The
-    firmware's 36-bit addresses are then **physical**.
+  - First guess, since ruled out: the VCP's port bypasses the IOMMU, with
+    TF-A owning per-port MMU-enable fields at 0x1e820000/0x1e821000. Those
+    are the MMINFRA devapc AO's slave x domain permission matrix: TF-A's
+    0x4882c478 writes 2-bit permissions (domain stride 0x40) for
+    `MTK_SIP_HYP_DEVAPC_CTRL` (0x804), whose sub-op 4 loops over 0x100 and
+    0x25 slaves and 8 domains. The devapc PD half is 0x1e826000 in the
+    stock `devapc@10207000` node. `MTK_IOMMU_SECURE_CONTROL` (0x514) only
+    stores its arguments in an SRAM mailbox at 0x1040d800.
   - **Where the firmware may have written.** Two tests, on r29, boot_ids
     46d829fc... and 6ce9e4c9.... Both used a block at 0x1_6fc0_0000-
     0x1_6ff0_cfff, which is System RAM. Known targets: the vsi area
@@ -503,17 +505,67 @@ differently:
     port bypasses the IOMMU, those writes hit live Linux pages; both boots
     have since been rebooted. Earlier `vcpattach` runs used 0x1_1000_0000
     and 0x1_ff40_0000.
-  - **Containment rule: no VCP release until its writes are contained.**
-    r30's DT has a 32 MiB no-map carve-out at PA 0x1_1000_0000 (inside the
-    firmware's window), and `mtk_vcp` hands the firmware only that: the
-    shared block at its start and a genpool for the services' working
-    buffers. With PA = the firmware's address, stray writes can only land
-    in reserved memory. The other route, still open, is to find the TF-A
-    SMC that sets the VCP port's MMU enable (look at the
-    `MTK_SIP_KERNEL_IOMMU_CONTROL`, 0x514, handler).
-  - Check under r30 that the firmware image's own DRAM part really is the
-    no-map `vcp@bec00000` reserve (0xbee00000) and not PA 0x1_06c0_0000.
-    That PA is System RAM, and TF-A's "IOVA" for the image is 0x1_06c0_0000.
+  - **The port is translated (static proof, 2026-11-29).** The firmware
+    log prints format strings that exist only in the `_dram` part:
+    "init vdec drv pm info", "eVideoThreadCreate", "xTaskCreate success".
+    Its boot code (0x388) sets a 256 MB window at VCP 0xe000_0000 from SRAM
+    word 0, so it reads that part at bus address 0x1_06e0_0000. That is
+    System RAM, and the part starts 0x29010 into `vcp_a`, so it cannot be a
+    page-cache copy. The read went through a translation to the reserve:
+    the image's DRAM part is in `vcp@bec00000` (IOVA 0x1_06c0_0000 = PA
+    0xbec00000). Also:
+    - TF-A maps the images itself: `mtk_iommu_get_reserved_iova`, a table
+      at 0x4885d908 (mod 1 = VCP, IOVA 0x1_06c0_0000, up to 0xe00000), is
+      written as 1 MiB sections into its "protect" pgtable
+      (`platform_mtksmmu_protpgd`, the `smmu-pgd@bbe00000` reserve).
+    - The stock VCP node has `iommus = <&disp_iommu 0x402a2>`: dom 4,
+      larb 21, port 2.
+  - **Why Linux's mappings stay invisible: GenieZone share regions.** The
+    stock `mtk_iommu.ko` (`jolla/work/stock/vr/all/lib/modules/`) calls
+    SMC 0xbb00ffa5 (`mtee_hypmmu_reg_share_region`; args IOVA >> 12,
+    size >> 12, table 0) once, after `GET_TYPE2_EN` (0xbb00ffa4), for each
+    `mt6858_multi_dom_mm` region flagged 1. The domains:
+
+    | dom | range | share | users |
+    |---|---|---|---|
+    | 0 | 0x1000-0x3_ffff_ffff | | display, GCE |
+    | 1 | 0x1000-0xfbff_ffff | | |
+    | 2 | 0xfc00_0000 +64M | yes | larb 20 |
+    | 3 | 0x1_0600_0000 +32M | | TF-A's images |
+    | 4 | 0x1_1000_0000 +0x6000_0000 | yes | VCP (21/2) |
+    | 5 | 0x1_7000_0000 +0x9000_0000 | | vdec (larb 4) |
+    | 6 | 0x2_0000_0000 +2G | | larb 7 |
+
+    Mainline never registered dom 4, so the VCP saw TF-A's entries but
+    none of ours, and our writes at 0x1_6fc0_0000 hit unmapped entries.
+    They could only reach Linux-mapped pages, and the 0xa5 page did not
+    change, so the two r29 tests most likely never wrote System RAM.
+  - **r30 does what stock does.** `mtk_iommu` lets larb 21 attach with no
+    SMI larb: the master links to the IOMMU itself. The VCP gets a region
+    of its own, 0x1_1000_0000-0x1_6fff_ffff. TF-A's 0x1_0600_0000 +32M is
+    a region with no masters, so 4G-8G reserves both. Only the VCP's
+    region is shared with the hyp-MMU; dom 2 is left alone, because the
+    camera's 0-4G allocations start at its top, inside it. `mtk_vcp` takes one
+    32 MiB `dma_alloc_coherent` block in that window. The PA carve-out is
+    gone, since a translated port could not reach it.
+  - **Containment** now rests on the IOMMU: the VCP reaches only TF-A's
+    image entries and whatever Linux maps in its region, which is only
+    the VCP's own block. Checked on r32 (2026-12-01) with
+    `module_blacklist=mtk_vcp`, the in-tree driver with the block filled
+    with 0xa5 (`drv-bringup/vcp30`) and `vcpq`: the hyp-MMU share was
+    logged, the firmware wrote its format and frame-size tables (7808 of
+    491520 bytes of the vdec region, no other region touched) and the boot
+    had no IOMMU fault, SError or Oops.
+  - Firmware buffers that the decoder owns (the bitstream) must also be
+    mapped in the VCP's region: one pgtable serves every region, so the
+    VDE sees those IOVAs too. Stock does this through its `vcp-io-vdec`/
+    `-venc`/`-work` stub devices (all `iommus = 0x402a2`).
+  - The firmware's MPU (0x13e84) splits the window three ways: region 8
+    is the shared block (GPR address and size), region 9 is 0x2000_0000 up
+    to it and region 10 is the rest up to 0x8000_0000. So buffers anywhere
+    in the VCP's region are reachable, not only the block.
+  - The old bring-up overlays put the decoder on 0x80-0x89, which is
+    larb 7 (`SMI_L7_ID` = 4), not larb 4 (`SMI_L4_ID` = 3, 0x60-0x69).
   - **The core cannot be stopped or released twice.** After `mtk_vcp`'s stop
     (SMC op 2), RSTN still read 0x0000ff01. A second op 2 and op 3 both
     returned -1. The stock driver halts the firmware first (VCP_SET_HALT,
@@ -525,18 +577,41 @@ differently:
     one of those reads hung the bus and wedged the phone. Read only blocks
     your module has powered and clocked, and nothing in mminfra, the IOMMU
     or cfg_sec.
-- **Series on drv-ksrc `jp2601/drivers` (4745e1c2c..08c9f1deb, not yet
-  built).** It has the mailbox binding (MT8196 fallback), the VCP binding,
+- **Series: `linux-mt6858` r32, 0319-0330** (first drafted on drv-ksrc
+  `jp2601/drivers` dbd47b20e..7928b6cbf). First the two
+  IOMMU patches (above), then the mailbox binding (MT8196 fallback), the VCP binding,
   `remoteproc/mtk_vcp.c`, the DT (mailboxes, the MM_PROC_DORMANT domain
-  under MM_INFRA, the VCP, the JP2601 carve-out) and the config. Then
+  under MM_INFRA, the VCP on 21/2) and the config. Then
   vcodec: `common/mtk_vcodec_fw_vcp.c` (fw type VCP, "mediatek,vcp"
   phandle) and `decoder/vdec_vcp_if.c` + `vdec_vcp_ipi.h` (the firmware
   ABI; vsi offsets asserted against the stock module: `dec` at 0xe78,
   64-frame lists). It also adds an `mt6858-vcodec-dec` stateful pdata
-  (H.264 to MM21 until the caps tables can be read). The decoder node is
-  not in the DT yet. The bring-up overlay
-  `drv-bringup/vcodec/jp2601-vcp-dec.dtso` shows it: larb4 ports 0-9, VDE0,
-  the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`.
+  (H.264 to MT21S, the firmware's one-plane MM21, 0326). 0327 makes a
+  second `V4L2_DEC_CMD_STOP` during a drain return -EBUSY. 0331-0332 add
+  the decoder's binding and node (at the root: it has no registers; larb4
+  ports 0-9, VDE0, the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`),
+  enabled on the JP2601.
+- **What the decoder needed on hardware (r32, 2026-12-01):**
+  - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
+    mux it owns, display included, when nothing votes for them: the first
+    decode moved disp0 from tvdpll (594 MHz) to mmpll_d6_d2 (229 MHz) and
+    the 90 Hz panel showed noise (CLK_CFG 0x20/0xa0/0xc0/0xd0 changed in one
+    step). `mtk_vcp` now starts it as the vendor `mtk-mmdvfs-v3` does
+    (MMDVFS block with nothing forced or voted, FUNC_MMDVFS_INIT on IPI 9,
+    each message carrying the block's IOVA) and votes USER_DISP_AP at OPP 0.
+    OPP 0 is the fastest (`opp = freq_num - i - 1`): a vote of 3 broke the
+    panel at boot.
+  - The firmware's only 8-bit frame format is MT21S, one plane: with two
+    planes it wrote chroma past the luma buffer (VDE write faults at
+    Y + 0x70000) and the chroma plane stayed empty.
+  - It picks the motion-vector buffer by `dec.index` and reads
+    `general_buf_fd` 0 as a buffer: pass the capture index and -1.
+  - It asks to lock the core while the AP waits on DEC_START, and the AP
+    already holds `dec_mutex`: answering it through
+    `mtk_vcodec_dec_enable_hardware` deadlocked for the 5 s timeout.
+  - Result: `clip.h264` decodes bit-exact against ffmpeg (luma and chroma,
+    30 frames), three runs in a row, no IOMMU fault, no display-domain mux
+    change and no vblank timeout in the 2 minutes after each.
 - Decode test tooling is ready: `drv-bringup/vdectest` (a static V4L2
   stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
   (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and

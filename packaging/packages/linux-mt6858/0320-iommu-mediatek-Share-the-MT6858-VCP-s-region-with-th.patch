@@ -1,0 +1,84 @@
+From 797d31ff0ff43ef0866467cc4eb98de1e03bed4d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:58:49 +0000
+Subject: [PATCH 320/330] iommu/mediatek: Share the MT6858 VCP's region with
+ the GenieZone hyp-MMU
+
+Under GenieZone, the MT6858 VCP translates through the hyp-MMU's own
+table. TF-A fills that table with the firmware image, and the VCP sees
+none of Linux's mappings, so its firmware's writes are dropped. The
+vendor driver fixes this by registering the IOVA ranges the hypervisor
+should share. For the VCP that is 0x1_1000_0000-0x1_6fff_ffff.
+
+Register the VCP's region once a boot, when type 2 is on. The camera's
+0-4G region is left as it was.
+---
+ drivers/iommu/mtk_iommu.c | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index f0db45e4a..033e0b7f0 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -163,6 +163,7 @@
+ 
+ /* GenieZone hyp-MMU calls */
+ #define MTK_HYP_MMU_GET_TYPE2_EN	0xbb00ffa4
++#define MTK_HYP_MMU_REG_SHARE_REGION	0xbb00ffa5
+ #define MTK_HYP_MMU_TYPE2_INV		0xbb00ffa7
+ #define MTK_HYP_MMU_TABLE_MM		0
+ #define MTK_HYP_MMU_ADDR(iova)		((lower_32_bits(iova) & GENMASK(31, 12)) | \
+@@ -253,6 +254,12 @@ struct mtk_iommu_plat_data {
+ 
+ 	/* Larbs with no SMI larb behind them, such as a VCP's port */
+ 	u32			fake_larbs;
++
++	/*
++	 * The IOVA region the hyp-MMU shares with masters it translates for
++	 * itself, such as the VCP: without it they see none of Linux's maps.
++	 */
++	const struct mtk_iommu_iova_region	*hyp_share_region;
+ };
+ 
+ struct mtk_iommu_bank_data {
+@@ -416,6 +423,8 @@ static void mtk_iommu_tlb_flush_all(struct mtk_iommu_data *data)
+ 	spin_unlock_irqrestore(&bank->tlb_lock, flags);
+ }
+ 
++static bool hyp_region_shared;
++
+ static void mtk_iommu_hyp_mmu_sync(struct mtk_iommu_data *data,
+ 				   unsigned long iova, size_t size)
+ {
+@@ -1367,6 +1376,23 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+ 			dev_info(dev, "translating through the hyp-MMU\n");
+ 	}
+ 
++	/* Once a boot, as the vendor driver does: probe may be deferred */
++	if (data->hyp_mmu_type2 && data->plat_data->hyp_share_region &&
++	    !hyp_region_shared) {
++		const struct mtk_iommu_iova_region *sr = data->plat_data->hyp_share_region;
++		struct arm_smccc_res res;
++
++		arm_smccc_smc(MTK_HYP_MMU_REG_SHARE_REGION, sr->iova_base >> 12,
++			      sr->size >> 12, MTK_HYP_MMU_TABLE_MM, 0, 0, 0, 0, &res);
++		hyp_region_shared = true;
++		if (res.a0)
++			dev_warn(dev, "hyp-MMU did not share %pad+%#llx: %ld\n",
++				 &sr->iova_base, sr->size, (long)res.a0);
++		else
++			dev_info(dev, "sharing %pad+%#llx with the hyp-MMU\n",
++				 &sr->iova_base, sr->size);
++	}
++
+ 	/* Protect memory. HW will access here while translation fault.*/
+ 	protect = devm_kcalloc(dev, 2, MTK_PROTECT_PA_ALIGN, GFP_KERNEL);
+ 	if (!protect)
+@@ -1891,6 +1917,7 @@ static const struct mtk_iommu_plat_data mt6858_data_mm = {
+ 			   {19, 20, 9, 11}, {7}, {4},
+ 			   {13, 17}, {14, 16}},
+ 	.fake_larbs	= BIT(21),
++	.hyp_share_region = &mt6858_multi_dom[3],
+ };
+ 
+ static const struct mtk_iommu_plat_data mt8189_data_mm = {

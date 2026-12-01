@@ -1,0 +1,30 @@
+From 4e6068ed54e30fd7f4df93708890595f42272eef Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:38:59 +0000
+Subject: [PATCH 321/330] dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add
+ MT6858
+
+The MT6858's five VCP mailboxes have the MT8196's registers: 64 message
+words, set at 0x100 and clear at 0x10c. Use the MT8196 as the fallback.
+---
+ .../bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml         | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml b/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml
+index 7b1c5165e..de5782249 100644
+--- a/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml
++++ b/Documentation/devicetree/bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml
+@@ -16,8 +16,11 @@ description:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - mediatek,mt8196-vcp-mbox
++    oneOf:
++      - const: mediatek,mt8196-vcp-mbox
++      - items:
++          - const: mediatek,mt6858-vcp-mbox
++          - const: mediatek,mt8196-vcp-mbox
+ 
+   reg:
+     maxItems: 1
