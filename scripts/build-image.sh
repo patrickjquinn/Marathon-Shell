@@ -296,6 +296,10 @@ fi
 # need its software ISP patches, which postmarketOS's lacks.
 APORT=libcamera build_if_missing "libcamera" 'libcamera-[0-9]*.apk' \
     "$LIB/build-aport-apk.sh" "$APORTS_DIR/libcamera/APKBUILD"
+# GeoClue without the Avahi and GPS refresh-rate errors a phone logs at
+# every location start.
+APORT=geoclue build_if_missing "geoclue" 'geoclue-[0-9]*.apk' \
+    "$LIB/build-aport-apk.sh" "$APORTS_DIR/geoclue/APKBUILD"
 APORT=umtp-responder \
 build_if_missing "umtp-responder"            'umtp-responder-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/umtp-responder/APKBUILD"
 build_if_missing "marathon-shell"            'marathon-shell-*.apk'           "$LIB/build-marathon-shell-apk.sh"            "$APORTS_DIR/marathon-shell/APKBUILD"
