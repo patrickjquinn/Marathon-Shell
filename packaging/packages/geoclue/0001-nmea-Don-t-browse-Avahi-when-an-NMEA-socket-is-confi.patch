@@ -1,0 +1,30 @@
+From 3c7be81e6d4a325a5def93b927540bb2f0d2a0a6 Mon Sep 17 00:00:00 2001
+From: Pat Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 22:10:34 +0000
+Subject: [PATCH 1/2] nmea: Don't browse Avahi when an NMEA socket is
+ configured
+
+With nmea-socket set, the socket is the receiver, and a phone runs no Avahi daemon: every start of the source logged "Failed to connect to avahi service: Daemon not running".
+---
+ src/gclue-nmea-source.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/gclue-nmea-source.c b/src/gclue-nmea-source.c
+index e17d65a..13a32ce 100644
+--- a/src/gclue-nmea-source.c
++++ b/src/gclue-nmea-source.c
+@@ -982,6 +982,11 @@ try_connect_avahi_client (GClueNMEASource *source)
+         const AvahiPoll *poll_api;
+         int error;
+ 
++        /* A configured NMEA socket is the receiver: don't also look for
++         * one on the network, which needs an Avahi daemon. */
++        if (gclue_config_get_nmea_socket (gclue_config_get_singleton ()))
++                return;
++
+         if (priv->avahi_client) {
+                 AvahiClientState avahi_state;
+ 
+-- 
+2.55.0
+
