@@ -1783,7 +1783,10 @@ async fn listen_for_fingerprint(
         log::warn("security", format_args!("fingerprint claim: {e}"));
         return Err(fl!("fingerprint-busy"));
     }
-    let verify = future::or(verify_until_match(qt, &device), watch_finger(qt, &device));
+    let verify = future::or(
+        verify_until_match(qt, &device, &stop),
+        watch_finger(qt, &device),
+    );
     let matched = future::or(verify, async {
         stop.recv().await.ok();
         Ok(false)
@@ -1799,6 +1802,7 @@ async fn listen_for_fingerprint(
 async fn verify_until_match(
     qt: &cxx_qt::CxxQtThread<Security>,
     device: &FprintDeviceProxy<'static>,
+    stop: &async_channel::Receiver<()>,
 ) -> Result<bool, String> {
     let mut statuses = device
         .receive_verify_status()
@@ -1815,6 +1819,9 @@ async fn verify_until_match(
             let Ok(args) = status.args() else { continue };
             let prompt = match args.result {
                 "verify-match" => return Ok(true),
+                // The scan a stop cut short, as when the power key that
+                // holds the sensor blanks the screen: not a miss.
+                "verify-no-match" if !stop.is_empty() => return Ok(false),
                 "verify-no-match" => break,
                 "verify-disconnected" | "verify-unknown-error" => {
                     return Err(fl!("fingerprint-start-failed"));

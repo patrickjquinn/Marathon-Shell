@@ -41,7 +41,7 @@ Item {
     property bool powerButtonPressed: false
     // Locked with the screen on, a finger on the sensor unlocks: Security
     // listens until one matches, the PIN is needed, or this goes false.
-    readonly property bool fingerprintListening: SessionStore.isLocked && Display.screenOn && Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
+    readonly property bool fingerprintListening: SessionStore.isLocked && Display.screenOn && Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut && !lockScreen.fingerprintMatched
     // A Marathon app's permission prompt or a portal's question is up.
     readonly property bool promptActive: PermissionManager.promptActive || accessDialog.shown
 
@@ -351,13 +351,6 @@ Item {
             askPilot(action === "pilot-voice");
     }
 
-    function listenForFingerprint() {
-        if (fingerprintListening)
-            Security.authenticateBiometric(0);
-        else
-            Security.cancelAuthentication();
-    }
-
     function askPilot(listening) {
         pilotGlow.light();
         // The Wayland client is the app itself, not its sandbox or Keel host.
@@ -372,7 +365,7 @@ Item {
     focus: true
     // Locking with the screen on and then blanking it makes this true for an
     // instant, which opened the sensor at every lock: act once it settles.
-    onFingerprintListeningChanged: Qt.callLater(listenForFingerprint)
+    onFingerprintListeningChanged: Qt.callLater(fingerprintKey.settle)
     Component.onCompleted: {
         shell.forceActiveFocus();
         if (Security.bootUnlocked && SessionStore.isLocked)
@@ -1345,6 +1338,8 @@ Item {
             powerButtonPressed = false;
             if (powerButtonTimer.running) {
                 powerButtonTimer.stop();
+                if (!fingerprintKey.shortPressLocks())
+                    return;
                 SessionStore.lock();
                 Display.turnScreenOff("power key on " + device);
             } else if (Display.nightshade) {
@@ -2571,10 +2566,14 @@ Item {
         function onAuthenticationSuccess() {
             if (!SessionStore.isLocked || shell.showPinScreen)
                 return;
-            if (shell.state === "locked")
+            if (shell.state === "locked") {
+                // A finger that matched just after the screen blanked.
+                if (!Display.screenOn)
+                    Display.turnScreenOn("fingerprint");
                 lockScreen.acceptUnlock();
-            else
+            } else {
                 SessionStore.unlock();
+            }
         }
         // The PIN was just typed at startup; don't ask for it twice.
         function onBootUnlockedChanged() {
@@ -3406,6 +3405,15 @@ Item {
                 easing.type: Easing.InOutSine
             }
         }
+    }
+
+    FingerprintKeyGuard {
+        id: fingerprintKey
+
+        listening: shell.fingerprintListening
+        blanked: SessionStore.isLocked && !Display.screenOn
+        onListen: Security.authenticateBiometric(0)
+        onStop: Security.cancelAuthentication()
     }
 
     Timer {

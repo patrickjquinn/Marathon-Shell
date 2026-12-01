@@ -132,6 +132,7 @@ set(QML_FILES
     qml/components/WeatherSheet.qml
     qml/components/WeatherTile.qml
     qml/components/MarathonPinScreen.qml
+    qml/components/FingerprintKeyGuard.qml
     qml/components/MarathonHomeUnlock.qml
     qml/components/MarathonBootSplash.qml
     qml/components/MarathonAppWindow.qml
