@@ -1,0 +1,39 @@
+Clamp the kernel work-group limit to the device limit
+
+Mesa Panfrost reports CL_KERNEL_WORK_GROUP_SIZE up to 1024 on Valhall while
+CL_DEVICE_MAX_WORK_GROUP_SIZE and CL_DEVICE_MAX_WORK_ITEM_SIZES are 256.
+The fast work-group picker then chose 1x1024x1 for a 1x2048x1 grid in
+SSD MobileNet, and Rusticl rejected the launch with
+CL_INVALID_WORK_ITEM_SIZE.
+
+--- a/tensorflow/lite/delegates/gpu/cl/cl_kernel.cc	2026-11-28 22:36:04.061090316 +0000
++++ b/tensorflow/lite/delegates/gpu/cl/cl_kernel.cc	2026-11-28 22:36:15.814372793 +0000
+@@ -15,6 +15,7 @@
+ 
+ #include "tensorflow/lite/delegates/gpu/cl/cl_kernel.h"
+ 
++#include <algorithm>
+ #include <string>
+ #include <utility>
+ 
+@@ -39,7 +40,19 @@
+         absl::StrCat("Failed to get info CL_KERNEL_WORK_GROUP_SIZE ",
+                      CLErrorCodeToString(error_code)));
+   }
+-  *result = static_cast<int>(max_work_group_size);
++  // Some drivers (Mesa Panfrost) report a per-kernel limit above the
++  // device's, which launches then reject.
++  size_t device_max_work_group_size;
++  error_code = clGetDeviceInfo(device_id, CL_DEVICE_MAX_WORK_GROUP_SIZE,
++                               sizeof(size_t), &device_max_work_group_size,
++                               nullptr);
++  if (error_code != CL_SUCCESS) {
++    return absl::UnknownError(
++        absl::StrCat("Failed to get info CL_DEVICE_MAX_WORK_GROUP_SIZE ",
++                     CLErrorCodeToString(error_code)));
++  }
++  *result = static_cast<int>(
++      std::min(max_work_group_size, device_max_work_group_size));
+   return absl::OkStatus();
+ }
+ 

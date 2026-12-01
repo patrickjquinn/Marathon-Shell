@@ -1,0 +1,88 @@
+# Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
+# LiteRT (TensorFlow Lite) C API with XNNPACK and the GPU delegate, for
+# on-device models on the Mali GPUs through OpenCL (Rusticl). The CMake build
+# has only the delegate's OpenCL backend, which lives in the static core
+# library; the --undefined flags pull it into libtensorflowlite_c.so, whose
+# version script already exports TfLite*.
+pkgname=tensorflow-lite
+pkgver=2.21.0
+pkgrel=0
+pkgdesc="LiteRT (TensorFlow Lite) runtime with XNNPACK and the GPU delegate"
+url="https://ai.google.dev/edge/litert"
+arch="aarch64"
+license="Apache-2.0"
+makedepends="
+	cmake
+	git
+	linux-headers
+	python3
+	samurai
+	"
+subpackages="$pkgname-dev $pkgname-tools"
+source="tensorflow-$pkgver.tar.gz::https://github.com/tensorflow/tensorflow/archive/refs/tags/v$pkgver.tar.gz
+	0001-gpu-cl-load-libOpenCL-by-soname.patch
+	0002-gpu-cl-clamp-kernel-work-group-size-to-device.patch
+	0003-c-link-absl-logging-for-the-GPU-delegate.patch
+	"
+builddir="$srcdir/tensorflow-$pkgver"
+# CMake downloads abseil, XNNPACK, protobuf and the other pinned
+# dependencies (tensorflow/lite/tools/cmake/modules).
+options="!check net"
+
+build() {
+	# XNNPACK builds as -std=c99, where musl hides clock_gettime.
+	export CFLAGS="$CFLAGS -D_GNU_SOURCE"
+	# musl has strtod_l but no strtoull_l, which flatbuffers then expects.
+	export CXXFLAGS="$CXXFLAGS -DFLATBUFFERS_LOCALE_INDEPENDENT=0"
+	export LDFLAGS="$LDFLAGS -Wl,--undefined=TfLiteGpuDelegateV2Create -Wl,--undefined=TfLiteGpuDelegateV2Delete -Wl,--undefined=TfLiteGpuDelegateOptionsV2Default"
+	cmake -S tensorflow/lite/c -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DTENSORFLOW_SOURCE_DIR="$builddir" \
+		-DOVERRIDABLE_FETCH_CONTENT_GIT_REPOSITORY_AND_TAG_TO_URL=ON \
+		-DTFLITE_ENABLE_GPU=ON \
+		-DTFLITE_ENABLE_XNNPACK=ON \
+		-DTFLITE_ENABLE_BENCHMARK_MODEL=ON \
+		-DTFLITE_ENABLE_NNAPI=OFF \
+		-DXNNPACK_ENABLE_ARM_I8MM=OFF
+	cmake --build build -j "${JOBS:-$(nproc)}" --target tensorflowlite_c benchmark_model
+}
+
+package() {
+	# Upstream's soname is unversioned; default_dev moves only symlinks.
+	install -Dm755 build/libtensorflowlite_c.so "$pkgdir"/usr/lib/libtensorflowlite_c.so
+
+	local h
+	for h in \
+		tensorflow/lite/builtin_ops.h \
+		tensorflow/lite/c/c_api.h \
+		tensorflow/lite/c/c_api_experimental.h \
+		tensorflow/lite/c/c_api_types.h \
+		tensorflow/lite/c/common.h \
+		tensorflow/lite/core/async/c/types.h \
+		tensorflow/lite/core/c/c_api.h \
+		tensorflow/lite/core/c/c_api_experimental.h \
+		tensorflow/lite/core/c/c_api_opaque.h \
+		tensorflow/lite/core/c/c_api_types.h \
+		tensorflow/lite/core/c/common.h \
+		tensorflow/lite/core/c/operator.h \
+		tensorflow/lite/delegates/gpu/delegate.h \
+		tensorflow/lite/delegates/gpu/delegate_options.h \
+		tensorflow/compiler/mlir/lite/core/c/tflite_types.h; do
+		install -Dm644 "$h" "$pkgdir"/usr/include/"$h"
+	done
+	install -Dm644 LICENSE "$pkgdir"/usr/share/licenses/$pkgname/LICENSE
+}
+
+tools() {
+	pkgdesc="$pkgdesc (benchmark_model)"
+	install -Dm755 "$builddir"/build/tensorflow-lite/tools/benchmark/benchmark_model \
+		"$subpkgdir"/usr/bin/tflite-benchmark-model
+}
+
+sha512sums="
+0bf30434cf0aa72f9ceda444e51cae76bd8af9b1cc38538060b5cae9365424e5610ee95a1c7ea225c6db6e461525b800d8302839a31fd034541863603001ffcf  tensorflow-2.21.0.tar.gz
+9a937c3757ddcb6e233e561ed9a4c34b9129e0db8b83c2784f2ff2fea1512bfed8f5fdc4d6ed62360e2b3fe11210ccbfbd696f14608ce8628cf440c0d925863a  0001-gpu-cl-load-libOpenCL-by-soname.patch
+071185ee7b0aea47445acaf1053baf3a32ac1285f9fa8b8acb7119ba8566db3a3c5b0c955d11c8d00cbc582de7ad0008f75a89a06a11875d739d4ce4759072fa  0002-gpu-cl-clamp-kernel-work-group-size-to-device.patch
+acc7c6f8a33a7d3e6ab8073bd9be0115688e7f32fbb2d8851f2fc538c5a2c1d0995a3549bfbea9091e6b91a8abbc085cc64de4178c5c9198c3960f7ce0e16421  0003-c-link-absl-logging-for-the-GPU-delegate.patch
+"

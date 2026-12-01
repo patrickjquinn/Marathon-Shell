@@ -1,0 +1,16 @@
+Load the OpenCL ICD loader by its soname
+
+On Linux the unversioned libOpenCL.so is a development symlink, absent
+where only the runtime is installed.
+
+--- a/tensorflow/lite/delegates/gpu/cl/opencl_wrapper.cc	2026-11-28 19:42:55.582767947 +0000
++++ b/tensorflow/lite/delegates/gpu/cl/opencl_wrapper.cc	2026-11-28 19:42:56.240758680 +0000
+@@ -119,7 +119,7 @@
+   static const char* kClLibName =
+       "/System/Library/Frameworks/OpenCL.framework/OpenCL";
+ #else
+-  static const char* kClLibName = "libOpenCL.so";
++  static const char* kClLibName = "libOpenCL.so.1";
+ #endif
+ #ifdef __ANDROID__
+   libopencl = AndroidDlopenSphalLibrary(kClLibName, RTLD_NOW | RTLD_LOCAL);

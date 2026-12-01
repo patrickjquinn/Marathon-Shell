@@ -287,6 +287,9 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     # fprintd's, with the fingerprint sensor's goodixmilan driver.
     APORT=libfprint build_if_missing "libfprint" 'libfprint-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/libfprint/APKBUILD"
+    # LiteRT, for models on the CPU and the Mali GPU (OpenCL).
+    APORT=tensorflow-lite NO_DEPS=1 build_if_missing "tensorflow-lite" 'tensorflow-lite-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/tensorflow-lite/APKBUILD"
 fi
 # marathon-shell's camera app builds against it (build-marathon-shell-apk.sh
 # installs it from mkosi.packages), on every device; the Q25's cameras also

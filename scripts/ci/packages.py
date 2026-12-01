@@ -29,6 +29,7 @@ GROUPS = {
     "libcamera": (["libcamera"], AP, [], False),
     "libjxl": (["libjxl0.11"], AP, [], False),
     "libfprint": (["libfprint"], AP, [], False),
+    "tensorflow-lite": (["tensorflow-lite"], AP, [], False),
     "deckard": (["deckard"], [LIB + "build-deckard-apk.sh", LIB + "require-clean.sh"], [], False),
     "deckard-images": (["deckard-images"], AP, [], False),
     "llm-runtime": (["marathon-llm-runtime"], AP, [], False),
