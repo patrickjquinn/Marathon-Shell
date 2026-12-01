@@ -842,6 +842,42 @@ async fn the_screen_goes_only_with_questions_about_it() {
         .is_none());
 }
 
+/// On the phone, over an app, a request about another of the phone's
+/// areas gets that area's tools too, after the app's.
+#[tokio::test]
+async fn over_an_app_the_phone_offers_the_other_area_asked_about() {
+    let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/jev" => Reply::ok(json!({"answers": {
+            "intent": {"probabilities": {"open_ended": 0.7}, "confidence": 0.7},
+            "needs_generation": {"noul": 0.4},
+            "needs_web": {"noul": 0.0},
+            "ambiguity": {"score": 0.1},
+            "domain": {"probabilities": {"calendar": 0.8, "org.example.notes": 0.1}, "confidence": 0.8},
+            "about_screen": {"probabilities": {"screen": 0.9, "other": 0.1}},
+        }})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = common::phone_daemon(&srv.base);
+    d.pipeline
+        .attach_mcp(connect(Arc::new(Notes::default())).await)
+        .await;
+    d.pipeline
+        .capture_on_screen("org.example.notes", "Notes")
+        .await;
+    d.pipeline
+        .ask("is this on my calendar tomorrow", false)
+        .await;
+    let offered = names(&srv.seen("/v1/llm/chat/completions")[0].body);
+    let first = |n: &str| {
+        offered
+            .iter()
+            .position(|o| o.contains(n))
+            .unwrap_or_else(|| panic!("{n} in {offered:?}"))
+    };
+    assert!(first("calendar_query") > first("org_example_notes"));
+}
+
 #[tokio::test]
 async fn a_change_that_may_have_happened_is_not_tried_again() {
     let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {

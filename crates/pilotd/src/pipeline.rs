@@ -3859,9 +3859,18 @@ impl Pipeline {
             // so the server keeps it read after its first turn. With Pilot's
             // own tools too it was minutes of reading (Pacific's, 5,879
             // tokens), and reading it ahead held up the questions asked
-            // meanwhile (one request at a time on the phone).
+            // meanwhile (one request at a time on the phone). Pilot's areas
+            // the request is about come after them: over Notes, "remind me
+            // about this tomorrow" had no reminder to set.
             if let Some(app) = domains.iter().find(|d| d.contains('.')) {
-                return registry.defs(Some(&[app.clone(), "keel".into()]));
+                let mut defs = registry.defs(Some(&[app.clone(), "keel".into()]));
+                let own: Vec<String> = domains
+                    .iter()
+                    .filter(|d| !d.contains('.') && *d != "keel")
+                    .cloned()
+                    .collect();
+                defs.extend(registry.defs(Some(&own)));
+                return defs;
             }
             return unscoped_tools(registry, true);
         }
