@@ -500,9 +500,12 @@ pub fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
 /// The lines of the answer `side` ("yes" or "no") to Pilot's yes-or-no
 /// question `name`, as the phone's router embeds them.
 pub fn noul_lines(name: &str, side: &str) -> Vec<String> {
-    let Some(pilotd::jev::Question::Noul { yes, no, .. }) =
+    let q = if name == "says_done" {
+        Some(pilotd::pipeline::says_done_question())
+    } else {
         pilotd::pipeline::question_set().remove(name)
-    else {
+    };
+    let Some(pilotd::jev::Question::Noul { yes, no, .. }) = q else {
         panic!("no yes-or-no question {name}");
     };
     let text = if side == "yes" { yes } else { no };

@@ -899,6 +899,45 @@ async fn the_phone_thinks_when_asked_to_in_any_language() {
     }
 }
 
+/// A reply that says something was done when no tool ran goes back once,
+/// in any language; a question back does not.
+#[tokio::test]
+async fn a_reply_that_says_it_is_done_without_a_tool_goes_back_in_any_language() {
+    const DONE: &str = "Listo, la ruta a casa ya está abierta.";
+    const ASKS: &str = "¿Por qué ruta?";
+    let navigation = "passage: navigation Get directions to a place, or start travelling there.";
+    let yes = common::noul_lines("says_done", "yes");
+    let no = common::noul_lines("says_done", "no");
+    let srv = FakeHttp::start(move |req: &common::Seen, i| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t == "query: llévame a casa" || t == navigation {
+                vec![1]
+            } else if t == format!("query: {DONE}") || yes.iter().any(|l| l == t) {
+                vec![2]
+            } else if t == format!("query: {ASKS}") || no.iter().any(|l| l == t) {
+                vec![3]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text(if i < 2 { DONE } else { ASKS }), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    d.pipeline.ask("llévame a casa", false).await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert_eq!(chats.len(), 2, "sent back once");
+    let last = chats[1].body["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .to_string();
+    assert!(last.contains("no tool ran"), "{last}");
+    d.pipeline.ask("llévame a casa", false).await;
+    assert_eq!(srv.seen("/v1/llm/chat/completions").len(), 3);
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]

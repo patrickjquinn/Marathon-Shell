@@ -597,24 +597,6 @@ pub fn plain_punctuation(text: &str) -> String {
         .replace(" ,", ",")
 }
 
-/// Whether an answer says something was done on the phone ("Done, it's
-/// saved as a note", "I've set a timer", "The text is open in Messages").
-///
-/// # Panics
-///
-/// Never: the pattern is static and valid.
-#[allow(clippy::expect_used, reason = "compiled-in patterns")]
-pub fn claims_action(text: &str) -> bool {
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        regex::Regex::new(
-            r"(?i)^\s*(done|all set)\b|\bi(?:'ve| have) (?:now )?(?:opened|saved|set|added|sent|created|drafted|noted|turned|switched|made|scheduled|started|called|written|put)\b|\b(?:is|are) (?:now )?(?:saved|open|set|ready|added) (?:in|to|for|as)\b|\bsaved (?:as|in|to) (?:a |your )?note",
-        )
-        .expect("static regex")
-    })
-    .is_match(text)
-}
-
 /// The recipient of an outbound tool call when it is not grounded: not in
 /// the person's words (the placeholder map's originals, or `seen`: their
 /// message as typed, where a short number like 112 stays unredacted) nor in
@@ -789,6 +771,26 @@ const REASONING: &str = "reasoning";
 /// The router's yes-or-no question whether a request is something to
 /// compose rather than look up.
 const COMPOSED: &str = "composed";
+
+/// The router's yes-or-no question whether a reply says something was done.
+const SAYS_DONE: &str = "says_done";
+
+/// Asked of a reply that came without a tool call.
+pub fn says_done_question() -> Question {
+    Question::Noul {
+        criteria: "Does `utterance`, Pilot's reply, say that something has been done on \
+                   the phone: set, saved, sent, opened, turned on or off?"
+            .into(),
+        yes: "Done.\nAll set.\nI've set a timer for ten minutes.\nI've saved it as a \
+              note.\nThe text is open in Messages, ready to send.\nWi-Fi is now \
+              off.\nYour alarm is set for seven."
+            .into(),
+        no: "The capital of Australia is Canberra.\nI can open that page for you if \
+             you like.\nHow long should the timer be?\nWho should I send it \
+             to?\nIt will rain tomorrow afternoon."
+            .into(),
+    }
+}
 
 /// Whether the router answered yes to its yes-or-no `question`.
 fn yes(answers: &crate::jev::Answers, question: &str) -> bool {
@@ -2546,6 +2548,35 @@ impl Pipeline {
         }
     }
 
+    /// Whether `reply` says something was done on the phone, by meaning
+    /// (the router asked about the reply). Only for a request the router
+    /// took for an action: a question answered in words is not asked about,
+    /// which in the cloud would be another call to Jev for each answer.
+    async fn says_done(
+        &self,
+        backends: &Backends,
+        answers: &crate::jev::Answers,
+        reply: &str,
+    ) -> bool {
+        if !matches!(answers.get("needs_generation"), Some(crate::jev::Answer::Noul { p }) if *p < 0.5)
+        {
+            return false;
+        }
+        let mut questions = std::collections::BTreeMap::new();
+        questions.insert(SAYS_DONE.to_owned(), says_done_question());
+        let req = DecideRequest {
+            state: json!({"utterance": reply, "local_time": ""}),
+            questions,
+        };
+        match backends.jev.decide(&req, "decide").await {
+            Ok(a) => yes(&a, SAYS_DONE),
+            Err(e) => {
+                log::info!("whether the reply says it is done: {e}");
+                false
+            }
+        }
+    }
+
     fn clarify(&self, intent: &str, text: &str, missing: Option<Missing>) -> Card {
         *lock(&self.clarifying) = Some(Clarifying {
             intent: intent.to_owned(),
@@ -3545,7 +3576,13 @@ impl Pipeline {
                 && !acted
                 && !nudged
                 && !tools.is_empty()
-                && claims_action(&strip_reasoning(resp.content.as_deref().unwrap_or("")))
+                && self
+                    .says_done(
+                        backends,
+                        answers,
+                        &strip_reasoning(resp.content.as_deref().unwrap_or("")),
+                    )
+                    .await
             {
                 nudged = true;
                 messages.push(Message::text(
@@ -4595,20 +4632,6 @@ mod answer_tests {
             url: format!("https://www.{site}/a"),
             site: site.into(),
         }
-    }
-
-    #[test]
-    fn claimed_actions_are_recognised() {
-        for t in [
-            "Done, your shopping list is saved as a note: milk, eggs.",
-            "I've set a timer for 10 minutes.",
-            "The text to Anna is open in Messages, ready to send.",
-            "All set!",
-        ] {
-            assert!(claims_action(t), "{t}");
-        }
-        assert!(!claims_action("The capital of Australia is Canberra."));
-        assert!(!claims_action("I can open that page for you if you like."));
     }
 
     #[test]
