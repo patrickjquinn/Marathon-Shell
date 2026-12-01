@@ -709,7 +709,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0}, "place_plan": {"noul": 0.0},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -975,6 +975,50 @@ async fn a_trip_in_any_language_is_searched_for_guides_first() {
     assert_eq!(srv.seen("/v1/search").len(), TRIPS.len());
 }
 
+/// Whether a setting is on, asked in any language, is answered by the
+/// phone itself; a request to change it is not.
+#[tokio::test]
+async fn whether_a_setting_is_on_is_answered_on_the_phone_in_any_language() {
+    const ASKED: [(&str, usize, &str); 3] = [
+        ("Ist das WLAN an?", 1, "wi-fi"),
+        ("An bhfuil Bluetooth ar siúl?", 2, "bluetooth"),
+        ("¿Está activado el modo avión?", 3, "flight mode"),
+    ];
+    const CHANGE: &str = "Schalte das WLAN aus";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            let option = |o: &str| t.starts_with(&format!("passage: {o} "));
+            if let Some((_, d, _)) = ASKED.iter().find(|(q, ..)| t == format!("query: {q}")) {
+                vec![*d]
+            } else if option("wifi") {
+                vec![1]
+            } else if option("bluetooth") {
+                vec![2]
+            } else if option("flight mode") {
+                vec![3]
+            } else if option("none") || t == format!("query: {CHANGE}") {
+                vec![4]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (q, _, setting) in ASKED {
+        let r = d.pipeline.ask(q, false).await;
+        assert_eq!(r.route, "local", "{q}");
+        assert!(
+            text_of(&r.cards[0]).to_lowercase().starts_with(setting),
+            "{q}: {:?}",
+            r.cards
+        );
+    }
+    let r = d.pipeline.ask(CHANGE, false).await;
+    assert_ne!(r.route, "local");
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]
@@ -1063,6 +1107,9 @@ async fn lighthouse_scorer_drives_the_same_routing() {
                     .collect()
             } else if req.body["label_token_ids"] == json!([100, 101]) {
                 vec![0.05, 0.95]
+            } else if n == 5 {
+                // The status question: none.
+                vec![0.0, 0.0, 0.0, 0.0, 1.0]
             } else {
                 vec![0.9, 0.08, 0.02]
             };
@@ -1078,7 +1125,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 8, "one score request per question");
+    assert_eq!(calls.len(), 9, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));

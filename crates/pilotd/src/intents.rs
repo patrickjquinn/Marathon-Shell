@@ -809,36 +809,6 @@ pub fn correction_request(kind: &str, text: &str) -> Option<String> {
     }
 }
 
-/// Recognises a deterministic intent without Jev (offline mode). Only
-/// unambiguous phrasings: anything else needs the network.
-/// A question about whether a setting is on ("is wifi on?", "is bluetooth
-/// enabled", "am I in flight mode"): the setting, as `device.status` names it.
-pub fn status_question(text: &str) -> Option<&'static str> {
-    let l = text.to_lowercase().replace(['?', '.', '!'], "");
-    let asks = l.starts_with("is ")
-        || l.starts_with("am i ")
-        || l.starts_with("are ")
-        || l.starts_with("check ")
-        || l.contains(" on or off")
-        || l.starts_with("do i have ");
-    if !asks || l.split_whitespace().count() > 8 {
-        return None;
-    }
-    let target = if l.contains("wifi") || l.contains("wi-fi") || l.contains("wlan") {
-        "wifi"
-    } else if l.contains("bluetooth") {
-        "bluetooth"
-    } else if l.contains("mobile data") || l.contains("cellular") || l.contains("data on") {
-        "mobile_data"
-    } else if l.contains("flight") || l.contains("airplane") || l.contains("aeroplane") {
-        "flight_mode"
-    } else {
-        return None;
-    };
-    // An instruction phrased as a question is not a status check.
-    (!l.contains("turn ") && !l.contains("switch ")).then_some(target)
-}
-
 /// "What can you do?" and its kin.
 pub fn asks_capabilities(text: &str) -> bool {
     let l = text.to_lowercase().replace(['?', '.', '!'], "");
@@ -856,6 +826,8 @@ pub fn asks_capabilities(text: &str) -> bool {
     .contains(&l)
 }
 
+/// Recognises a deterministic intent without Jev (offline mode). Only
+/// unambiguous phrasings: anything else needs the network.
 pub fn local_intent(text: &str) -> Option<(&'static str, Slots)> {
     let lower = text.to_lowercase();
     let has = |w: &str| lower.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
@@ -1201,16 +1173,7 @@ mod tests {
     }
 
     #[test]
-    fn status_questions_and_capabilities() {
-        assert_eq!(status_question("Is wifi on?"), Some("wifi"));
-        assert_eq!(status_question("is bluetooth enabled"), Some("bluetooth"));
-        assert_eq!(status_question("Am I in flight mode?"), Some("flight_mode"));
-        assert_eq!(
-            status_question("Is mobile data on or off?"),
-            Some("mobile_data")
-        );
-        assert_eq!(status_question("Can you turn wifi off?"), None);
-        assert_eq!(status_question("Is it going to rain?"), None);
+    fn capabilities() {
         assert!(asks_capabilities("What can you do?"));
         assert!(asks_capabilities("help"));
         assert!(!asks_capabilities(

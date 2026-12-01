@@ -778,6 +778,24 @@ const COMPOSED: &str = "composed";
 /// Slea Head on the Ring of Kerry and Loop Head in Kerry).
 const PLACE_PLAN: &str = "place_plan";
 
+/// The router's question whether a request only asks if a setting is on,
+/// and which: its options are `device.status` targets, or none.
+const STATUS: &str = "status";
+
+/// The setting a request asks the state of, when the router is sure.
+fn status_target(answers: &crate::jev::Answers) -> Option<String> {
+    match answers.get(STATUS) {
+        Some(crate::jev::Answer::Choice {
+            distribution,
+            confidence,
+        }) if *confidence >= SURE_FROM => distribution
+            .first()
+            .map(|(o, _)| o.clone())
+            .filter(|o| o != "none"),
+        _ => None,
+    }
+}
+
 /// The router's yes-or-no question whether a reply says something was done.
 const SAYS_DONE: &str = "says_done";
 
@@ -1308,6 +1326,27 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
             no: "What's the weather in Galway?\nHow far is Cork from Dublin?\nWhat is the \
                  capital of Finland?\nPlan my week.\nSet a timer.\nWho won the match?"
                 .into(),
+        },
+    );
+    q.insert(
+        STATUS.into(),
+        Question::Choice {
+            options: ["wifi", "bluetooth", "mobile_data", "flight_mode", "none"]
+                .map(str::to_owned)
+                .to_vec(),
+            criteria: "Does `utterance` only ask whether one of the phone's settings is on, \
+                       and which?"
+                .into(),
+            descriptions: [
+                "Is Wi-Fi on?\nAm I connected to Wi-Fi?",
+                "Is Bluetooth on?\nIs Bluetooth enabled?",
+                "Is mobile data on?\nDo I have mobile data?",
+                "Am I in flight mode?\nIs airplane mode on?",
+                "Turn Wi-Fi off.\nSwitch Bluetooth on.\nTurn on flight mode.\nIs it going \
+                 to rain?\nAny other request.",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
         },
     );
     q.insert(
@@ -2164,29 +2203,8 @@ impl Pipeline {
         if let Some(cmd) = intents::memory_command(text) {
             return mk("memory", vec![self.memory_card(cmd)]);
         }
-        // Questions the phone answers itself, at once and offline: whether
-        // a setting is on (through the cloud model this took 1.7-5.6 s for
-        // a yes or no), and what Pilot can do (the model forgot the apps).
-        if let Some(target) = intents::status_question(text) {
-            let registry = self.registry();
-            if let Some(entry) = registry.get("device.status").filter(|e| e.available) {
-                if let Ok(out) = entry.run(&serde_json::json!({"target": target})).await {
-                    self.outcome(turn, "done");
-                    let text = out.summary.replace("wifi", "Wi-Fi");
-                    let mut chars = text.chars();
-                    let text = chars
-                        .next()
-                        .map_or_else(String::new, |f| f.to_uppercase().chain(chars).collect());
-                    return mk(
-                        "local",
-                        vec![Card::Response {
-                            text,
-                            source: "device".into(),
-                        }],
-                    );
-                }
-            }
-        }
+        // What Pilot can do, answered by the phone (the model forgot the
+        // apps).
         if intents::asks_capabilities(text) {
             self.outcome(turn, "done");
             return mk(
@@ -2282,6 +2300,28 @@ impl Pipeline {
             );
         };
         let several = yes(&answers, SEVERAL);
+        // Whether a setting is on, answered by the phone at once (through
+        // the cloud model this took 1.7-5.6 s for a yes or no).
+        if let Some(target) = status_target(&answers) {
+            let registry = self.registry();
+            if let Some(entry) = registry.get("device.status").filter(|e| e.available) {
+                if let Ok(out) = entry.run(&serde_json::json!({"target": target})).await {
+                    self.outcome(turn, "done");
+                    let text = out.summary.replace("wifi", "Wi-Fi");
+                    let mut chars = text.chars();
+                    let text = chars
+                        .next()
+                        .map_or_else(String::new, |f| f.to_uppercase().chain(chars).collect());
+                    return mk(
+                        "local",
+                        vec![Card::Response {
+                            text,
+                            source: "device".into(),
+                        }],
+                    );
+                }
+            }
+        }
         // "Text Anna I quit": the contact and the words are all there, so
         // the draft is made on the phone, word for word (the model
         // reworded such messages, or refused "I quit" outright). The person
