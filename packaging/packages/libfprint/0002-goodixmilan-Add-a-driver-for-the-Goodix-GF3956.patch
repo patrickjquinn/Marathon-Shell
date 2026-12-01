@@ -1,7 +1,7 @@
 From f4f46df4675570e7881d63027508e38b4b2d49c1 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Tue, 1 Dec 2026 13:09:31 +0000
-Subject: [PATCH 2/2] goodixmilan: Add a driver for the Goodix GF3956
+Subject: [PATCH 2/3] goodixmilan: Add a driver for the Goodix GF3956
 
 The GF3956 (Goodix "Milan" family) is a small capacitive press sensor on
 SPI, as in the Jolla Phone, where it sits in the power key. Its sensing
