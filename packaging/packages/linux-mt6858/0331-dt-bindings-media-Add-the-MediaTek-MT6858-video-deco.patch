@@ -1,0 +1,87 @@
+From db04febd10786a96f98e8de81e5cd0f8f434bf36 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 17:02:56 +0000
+Subject: [PATCH 331/332] dt-bindings: media: Add the MediaTek MT6858 video
+ decoder
+
+The MT6858 decoder has no registers or interrupts of its own in the AP's
+view: the VCP firmware drives it, and the AP powers, clocks and maps it.
+---
+ .../media/mediatek,mt6858-vcodec-dec.yaml     | 68 +++++++++++++++++++
+ 1 file changed, 68 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/media/mediatek,mt6858-vcodec-dec.yaml
+
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6858-vcodec-dec.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6858-vcodec-dec.yaml
+new file mode 100644
+index 000000000..1db0625ae
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/mediatek,mt6858-vcodec-dec.yaml
+@@ -0,0 +1,68 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/mediatek,mt6858-vcodec-dec.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MediaTek MT6858 video decoder
++
++maintainers:
++  - Patrick Quinn <patrick.jm.quinn@gmail.com>
++
++description:
++  The MT6858's video decoder is driven by the VCP firmware, which programs
++  the hardware and takes its interrupts. The AP powers and clocks the
++  decoder and maps its buffers, so the node has no registers or
++  interrupts.
++
++properties:
++  compatible:
++    const: mediatek,mt6858-vcodec-dec
++
++  clocks:
++    maxItems: 3
++
++  clock-names:
++    items:
++      - const: vdec-cken
++      - const: vdec-active
++      - const: vdec-cken-eng
++
++  power-domains:
++    maxItems: 1
++
++  iommus:
++    minItems: 1
++    maxItems: 10
++    description: The decoder's ports on SMI larb 4.
++
++  mediatek,vcp:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: The VCP whose firmware runs the decoder.
++
++required:
++  - compatible
++  - clocks
++  - clock-names
++  - power-domains
++  - iommus
++  - mediatek,vcp
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/mediatek,mt6858-clock.h>
++    #include <dt-bindings/memory/mediatek,mt8189-memory-port.h>
++    #include <dt-bindings/power/mediatek,mt6858-power.h>
++
++    video-codec {
++        compatible = "mediatek,mt6858-vcodec-dec";
++        clocks = <&vdecsys CLK_VDE_VDEC_CKEN>, <&vdecsys CLK_VDE_VDEC_ACTIVE>,
++                 <&vdecsys CLK_VDE_VDEC_CKEN_ENG>;
++        clock-names = "vdec-cken", "vdec-active", "vdec-cken-eng";
++        power-domains = <&spm MT6858_POWER_DOMAIN_VDE0>;
++        iommus = <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 0)>,
++                 <&iommu_mm MTK_M4U_ID(SMI_L4_ID, 1)>;
++        mediatek,vcp = <&vcp>;
++    };

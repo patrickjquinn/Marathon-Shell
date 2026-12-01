@@ -21,9 +21,10 @@
 # 0596b5167..jp2601/drivers from 0310 (the fingerprint sensor's LDO,
 # binding, spidev ID and node; the video codec clocks, domains and larbs;
 # mtk clock removal fix), then 0318 (the earpiece is the 0x35 amplifier),
-# then 0319-0330 (the VCP's own IOVA region and GenieZone share region,
+# then 0319-0332 (the VCP's own IOVA region and GenieZone share region,
 # the VCP mailbox and remoteproc, the MT21S format, the stateful drain
-# fix, the vcodec VCP backend and its stateful decoder)
+# fix, the vcodec VCP backend and its stateful decoder, the decoder's
+# binding and node)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
@@ -397,6 +398,8 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0328-media-mediatek-vcodec-Add-the-VCP-firmware-interface.patch
 	0329-media-mediatek-vcodec-Decode-on-the-MT6858-VCP-firmw.patch
 	0330-media-mediatek-vcodec-Map-the-VCP-firmware-s-bitstre.patch
+	0331-dt-bindings-media-Add-the-MediaTek-MT6858-video-deco.patch
+	0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -822,5 +825,7 @@ d9a29825e17cb5f66a231f72f06737c40b0ff963506f4eb33cb72220134ec9d5f5bff5a56d3c0e4b
 f8430a77844fe87e0b1cf9f60ce6bd5bac28a8d051695a6e14e86a54911396297805be0bdbecfe49574ca6c84a42d0c9498765435e43c2d43fac800bab958a3a  0328-media-mediatek-vcodec-Add-the-VCP-firmware-interface.patch
 c6011b428e5745b2947b127c1400f2e6fb03281bee41ceebcf6c88e5e1411043de0beebd6850e4ea6b035ce3757d24c9ec86cfb6911e851c752d138a7c01c3e3  0329-media-mediatek-vcodec-Decode-on-the-MT6858-VCP-firmw.patch
 0d383cd5ba408a8ef87cdd9de409aaca5751fc9c134a7de01df7011ffc02435f1073872ddb22d2a076bb97308074195e9a0f8497191d1ecde9a44544ae4db44e  0330-media-mediatek-vcodec-Map-the-VCP-firmware-s-bitstre.patch
+2ccde06e10cc3ae69454b58b07157c2bf279571def94ed0fd93f9345f2d5c68f4924de50c7a57ddc3b6a0ac212462299989895f14f4ca179080c6e21faa7a1ae  0331-dt-bindings-media-Add-the-MediaTek-MT6858-video-deco.patch
+fd975f5f55efe85ea33106a5eabaa60334ee4c04c6c3da172dcb8d458696b392f25e32c71f7ac5e722fce37a7dc681256310507b5b9f949538855d682cc30f42  0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
 "
