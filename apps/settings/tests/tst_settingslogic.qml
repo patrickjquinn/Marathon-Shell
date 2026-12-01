@@ -52,9 +52,18 @@ TestCase {
         compare(Logic.enrollGuidance("", 0, 10, "press").title, "Touch the sensor");
         compare(Logic.enrollGuidance("", 0, 10, "swipe").title, "Swipe your finger");
         compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").title, "Lift, then touch again");
-        // A press sensor is touched as it will be to unlock, to the end.
+        // A press sensor's second half is touched with the grip that will unlock.
         compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").title, "Lift, then touch again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 4, 10, "press").detail, "Move your finger a little each time");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "press").detail, "Hold the phone as you do to unlock, and move your thumb along the key a little each touch");
+        // The last quarter takes in the tip, then each side.
+        compare(Logic.enrollGuidance("enroll-stage-passed", 29, 40, "press").title, "Lift, then touch again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 30, 40, "press").detail, "Touch with the tip of your finger");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 34, 40, "press").detail, "Roll your finger a little onto one side");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 39, 40, "press").detail, "Roll it a little onto the other side");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 39, 40, "press").title, "Now the edges");
         compare(Logic.enrollGuidance("enroll-stage-passed", 5, 10, "swipe").title, "Swipe again");
+        compare(Logic.enrollGuidance("enroll-stage-passed", 9, 10, "swipe").title, "Swipe again");
         verify(!Logic.enrollGuidance("enroll-stage-passed", 1, 10, "press").retry);
         for (const result of ["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry"])
             verify(Logic.enrollGuidance(result, 1, 10, "press").retry, result);

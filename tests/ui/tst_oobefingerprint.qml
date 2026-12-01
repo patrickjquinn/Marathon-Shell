@@ -66,6 +66,18 @@ TestCase {
         compare(child("fingerprintTitle").text, "Lift, then touch again");
     }
 
+    function test_lastQuarterTakesInTheEdges() {
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 29, 40);
+        compare(child("fingerprintTitle").text, "Lift, then touch again");
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 30, 40);
+        compare(child("fingerprintTitle").text, "Now the edges");
+        compare(child("fingerprintDetail").text, "Touch with the tip of your thumb.");
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 34, 40);
+        compare(child("fingerprintDetail").text, "Roll your thumb a little onto one side.");
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 39, 40);
+        compare(child("fingerprintDetail").text, "Roll it a little onto the other side.");
+    }
+
     function test_lightTouchAsksToCoverTheSensor() {
         Security.fingerprintEnrollStatus("enroll-finger-not-centered", 2, 10);
         compare(child("fingerprintTitle").text, "Cover the sensor");

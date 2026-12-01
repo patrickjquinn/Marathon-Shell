@@ -481,9 +481,18 @@ function fingerprintSummary(hasPin, enrolled) {
     return enrolled.map(fingerName).join(", ");
 }
 
+// Which edge a press sensor's last quarter of touches takes in: -1 before
+// it, then 0 the tip, 1 one side, 2 the other.
+function enrollEdge(passed, stages) {
+    if (stages <= 0 || passed * 4 < stages * 3)
+        return -1;
+    return Math.min(2, Math.floor((passed * 4 - stages * 3) * 3 / stages));
+}
+
 // What to say after fprintd's latest enrolment result ("" before the first
 // touch): { title, detail, retry }. A swipe's second half takes in the
-// edges; a press sensor is touched as it will be to unlock.
+// edges; a press sensor's third quarter is touched with the grip that will
+// unlock, and its last quarter takes in the tip and sides.
 function enrollGuidance(result, passed, stages, scanType) {
     const swipe = scanType === "swipe";
     const edges = stages > 0 && passed * 2 >= stages;
@@ -491,7 +500,15 @@ function enrollGuidance(result, passed, stages, scanType) {
     case "enroll-stage-passed":
         if (swipe)
             return { title: qsTr("Swipe again"), detail: edges ? qsTr("Now a little to each side, to take in the edges") : qsTr("Keep the same speed"), retry: false };
-        return { title: qsTr("Lift, then touch again"), detail: qsTr("Move your finger a little each time"), retry: false };
+        switch (enrollEdge(passed, stages)) {
+        case 0:
+            return { title: qsTr("Now the edges"), detail: qsTr("Touch with the tip of your finger"), retry: false };
+        case 1:
+            return { title: qsTr("Now the edges"), detail: qsTr("Roll your finger a little onto one side"), retry: false };
+        case 2:
+            return { title: qsTr("Now the edges"), detail: qsTr("Roll it a little onto the other side"), retry: false };
+        }
+        return { title: qsTr("Lift, then touch again"), detail: edges ? qsTr("Hold the phone as you do to unlock, and move your thumb along the key a little each touch") : qsTr("Move your finger a little each time"), retry: false };
     case "enroll-retry-scan":
         return { title: qsTr("Didn't catch that"), detail: swipe ? qsTr("Swipe in one smooth movement") : qsTr("Hold still a moment longer"), retry: true };
     case "enroll-swipe-too-short":
