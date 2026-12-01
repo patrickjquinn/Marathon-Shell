@@ -32,6 +32,17 @@ TestCase {
     }
 
     function init() {
+        AppModel.manifests = {
+            "turner": {
+                "id": "turner",
+                "rotates": true
+            },
+            "upright": {
+                "id": "upright",
+                "rotates": false
+            }
+        };
+        UIStore.currentAppId = "turner";
         Display.rotationLocked = false;
         Display.orientation = "portrait";
         shell.state = "home";
@@ -72,6 +83,23 @@ TestCase {
         verify(Display.rotationWanted);
         shell.state = "locked";
         verify(!Display.rotationWanted);
+    }
+
+    function test_anAppThatDoesNotTurnStaysUpright() {
+        UIStore.currentAppId = "upright";
+        shell.state = "app";
+        Display.orientation = "landscape";
+        compare(init.orientation, "portrait");
+        compare(compositor.turns, []);
+        verify(!Display.rotationWanted);
+    }
+
+    // Flatpaks and desktop apps have no manifest; they resize as before.
+    function test_anAppWithoutAManifestTurns() {
+        UIStore.currentAppId = "org.gnome.Maps";
+        shell.state = "app";
+        Display.orientation = "landscape";
+        compare(init.orientation, "landscape");
     }
 
     function test_theRotationLockKeepsAppsUpright() {

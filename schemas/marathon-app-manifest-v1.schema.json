@@ -91,6 +91,11 @@
       "type": "boolean",
       "default": false
     },
+    "rotates": {
+      "description": "The app turns with the phone into landscape and upside down. Without it the app stays portrait however the phone is held.",
+      "type": "boolean",
+      "default": false
+    },
     "toolkit": {
       "description": "The QML toolkit the runner hosts the app with.",
       "enum": ["keel", "marathonui"],
