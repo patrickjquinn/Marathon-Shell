@@ -14,6 +14,15 @@ Item {
     signal layoutSwitchClicked(string layout)
     signal dismissClicked
 
+    // Every row on one grid of 10 key widths, so the rows fill the width on
+    // any screen.
+    readonly property real gap: Math.round(1 * Constants.scaleFactor)
+    readonly property real unit: (width + gap) / 10
+
+    function unitsWide(count) {
+        return count * layout.unit - layout.gap;
+    }
+
     implicitHeight: layoutColumn.implicitHeight
 
     Column {
@@ -24,10 +33,10 @@ Item {
 
         Row {
             id: row1
-            readonly property real keyWidth: (width - spacing * 9) / 10
+            readonly property real keyWidth: layout.unitsWide(1)
 
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Repeater {
                 model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
@@ -51,10 +60,10 @@ Item {
 
         Row {
             id: row2
-            readonly property real keyWidth: (width - spacing * 9) / 10
+            readonly property real keyWidth: layout.unitsWide(1)
 
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Repeater {
                 model: ["@", "#", "$", "%", "&", "*", "(", ")", "-", "+"]
@@ -78,7 +87,7 @@ Item {
 
         Row {
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Repeater {
                 model: ["=", "/", ":", ";", ",", ".", "?", "!"]
@@ -86,7 +95,7 @@ Item {
                 Key {
                     required property string modelData
 
-                    width: Math.round(50 * Constants.scaleFactor)
+                    width: layout.unitsWide(1)
                     text: modelData
                     displayText: modelData
                     onClicked: layout.keyClicked(displayText)
@@ -94,7 +103,7 @@ Item {
             }
 
             Key {
-                width: Math.round(80 * Constants.scaleFactor)
+                width: layout.unitsWide(2)
                 iconName: "delete"
                 autoRepeat: true
                 isSpecial: true
@@ -110,10 +119,10 @@ Item {
 
         Row {
             width: parent.width
-            spacing: Math.round(1 * Constants.scaleFactor)
+            spacing: layout.gap
 
             Key {
-                width: Math.round(80 * Constants.scaleFactor)
+                width: layout.unitsWide(1.5)
                 text: "ABC"  // i18n: not user-facing
                 //: Keyboard key that returns to the letter layout; use your script's first letters
                 displayText: qsTr("ABC")
@@ -122,7 +131,7 @@ Item {
             }
 
             Key {
-                width: Math.round(280 * Constants.scaleFactor)
+                width: layout.unitsWide(7)
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
@@ -130,7 +139,7 @@ Item {
             }
 
             Key {
-                width: Math.round(80 * Constants.scaleFactor)
+                width: layout.unitsWide(1.5)
                 iconName: "corner-down-left"
                 isSpecial: true
                 onClicked: layout.enterClicked()
