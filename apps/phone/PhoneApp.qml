@@ -37,6 +37,8 @@ ApplicationWindow {
     property Item incomingPage: null
     // A call page to close once the page stack settles.
     property Item closingPage: null
+    // The call page, to show once the page stack settles.
+    property bool callPageWanted: false
 
     property Component mainPage: Component {
         MainPage {
@@ -94,6 +96,11 @@ ApplicationWindow {
     function showCallPage() {
         if (callPage)
             return;
+        // The page stack refuses a push mid-transition: a call answered from
+        // the shell while the incoming page still slides in.
+        callPageWanted = pageStack.busy;
+        if (callPageWanted)
+            return;
         if (incomingPage && pageStack.currentPage === incomingPage) {
             callPage = pageStack.replace(Qt.resolvedUrl("pages/ActiveCallPage.qml"), {
                 phone: root
@@ -128,6 +135,7 @@ ApplicationWindow {
 
     function closeCallPages() {
         const lowest = incomingPage || callPage;
+        callPageWanted = false;
         callPage = null;
         incomingPage = null;
         if (lowest)
@@ -194,6 +202,8 @@ ApplicationWindow {
         function onBusyChanged() {
             if (!pageStack.busy && root.closingPage)
                 root.popBelow(root.closingPage);
+            else if (!pageStack.busy && root.callPageWanted)
+                root.showCallPage();
         }
     }
 

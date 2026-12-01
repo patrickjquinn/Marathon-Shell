@@ -196,6 +196,21 @@ TestCase {
         verify(sliding);
     }
 
+    // Answered from the shell while the incoming page still slides in.
+    function test_answeredMidTransitionShowsCallAndCloses() {
+        Private.Config._keelImmediatePageTransitions = false;
+        const app = makeApp();
+        waitIdle(app);
+        Telephony.incomingCall("5551234567");
+        verify(app.pageStack.busy);
+        Telephony.setState("active");
+        tryVerify(() => app.callPage !== null && app.pageStack.currentPage === app.callPage && !app.pageStack.busy);
+        verify(app.incomingPage === null);
+        compare(app.pageStack.depth, 2);
+        Telephony.setState("idle");
+        tryVerify(() => app.callPage === null && app.pageStack.depth === 1 && !app.pageStack.busy, 4000);
+    }
+
     function test_ownHangupClosesAtOnce() {
         const app = makeApp();
         app.call("5551234567");
