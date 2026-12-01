@@ -27,7 +27,34 @@ concurrency:
 # Alpine has no busctl, so Shell_KeelActivation is not registered either.
 
 jobs:
+  # Kernel and libfprint patches, docs and notes build nothing build-and-test
+  # covers, so a change made only of those skips it (a skipped job passes).
+  changes:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.diff.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          build=true
+          if files=$(git diff --name-only "$BASE" "$HEAD") && [ -n "$files" ] &&
+            ! printf '%s\n' "$files" | grep -qvE '^(packaging/packages/(linux-[^/]+|libfprint)/|docs/|reports/|research_notes/)|\.md$'; then
+            build=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   build-and-test:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -35,14 +62,25 @@ jobs:
         with:
           persist-credentials: false
 
+      # Compiler and cargo caches from earlier runs: a run rebuilds only what
+      # changed.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: ci-${{ hashFiles('crates/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ci-${{ hashFiles('crates/Cargo.lock') }}-
+            ci-
+
       # Exercise real systemd-tmpfiles on the Ubuntu host; Alpine lacks it.
       - name: Test migrated home preservation
         run: python3 scripts/qemu/test_userconfig_seed.py
 
       - name: Build and test in alpine:edge
         run: |
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" docker.io/library/alpine:edge \
-            /src/scripts/ci/build-and-test.sh
+          mkdir -p "$RUNNER_TEMP/ci-cache"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" \
+            docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
 
   # Release notes are generated from commit subjects (cliff.toml), so every
   # commit a pull request adds must be a Conventional Commit of a known type.
