@@ -14,6 +14,10 @@ QtObject {
     function setRotationWanted(wanted) {
         rotationWanted = wanted;
     }
+    property int androidRotation: 0
+    function setAndroidRotation(rotation) {
+        androidRotation = rotation;
+    }
     property var offReasons: []
     // E-paper: as display.rs, with what the shell asked of the panel.
     property bool refreshControls: false

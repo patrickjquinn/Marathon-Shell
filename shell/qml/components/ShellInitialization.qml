@@ -11,9 +11,29 @@ QtObject {
     property var turner: null
     // Only an app turns with the phone; the shell's own screens stay upright.
     readonly property bool appForeground: shell !== null && shell.state === "app"
-    readonly property string orientation: appForeground && !Display.rotationLocked ? Display.orientation : "portrait"
+    readonly property string appId: appForeground ? UIStore.currentAppId : ""
+    // Android turns its own display: the scene stays upright under it, and
+    // each Android app keeps the orientation it asks for.
+    readonly property bool androidApp: appId.startsWith("deckard.")
+    // A Marathon app turns only when its manifest says it may; other apps
+    // (Flatpaks, desktop apps) resize to whatever they are given.
+    readonly property bool appTurns: {
+        if (!appForeground || androidApp)
+            return false;
+        const app = AppModel.getApp(appId);
+        return !app.id || app.rotates === true;
+    }
+    readonly property string phoneOrientation: Display.rotationLocked ? "portrait" : Display.orientation
+    readonly property string orientation: appTurns ? phoneOrientation : "portrait"
+    readonly property int androidRotation: androidApp ? {
+        "landscape": 1,
+        "portrait-inverted": 2,
+        "landscape-inverted": 3
+    }[phoneOrientation] || 0 : 0
 
-    onAppForegroundChanged: Display.setRotationWanted(appForeground)
+    readonly property bool rotationWanted: appTurns || androidApp
+    onRotationWantedChanged: Display.setRotationWanted(rotationWanted)
+    onAndroidRotationChanged: Display.setAndroidRotation(androidRotation)
 
     onOrientationChanged: {
         Logger.info("ShellInitialization", "Setting output orientation to: " + orientation);

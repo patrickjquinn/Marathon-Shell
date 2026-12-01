@@ -306,11 +306,14 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
             QMetaObject::invokeMethod(
                 this,
                 [this]() {
-                    timespec ts{};
-                    clock_gettime(CLOCK_MONOTONIC, &ts);
-                    emit m_presentationTime->presented(++m_presentSequence, quint64(ts.tv_sec),
-                                                       quint32(ts.tv_nsec),
-                                                       quint32(1e9 / m_refreshHz));
+                    // Shown at the vblank its flip completed on; Android
+                    // phases its vsync by it.
+                    qint64 shown = lastVblankUs();
+                    if (shown < 0)
+                        shown = monotonicUs();
+                    emit m_presentationTime->presented(
+                        ++m_presentSequence, quint64(shown / 1000000),
+                        quint32(shown % 1000000 * 1000), quint32(1e9 / m_refreshHz));
                 },
                 Qt::QueuedConnection);
         },
@@ -493,6 +496,27 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
             connect(
                 m_window, &QQuickWindow::beforeSynchronizing, this,
                 [this]() { sendPacedFrameCallbacks(false); }, Qt::DirectConnection);
+        }
+        // An update asked for while a frame is in flight runs at its swap:
+        // the GUI thread would block in the sync until the flip, holding
+        // back input for clients, which Android stamps as it arrives.
+        if (m_framePhaseMs == 0) {
+            m_holdUpdates = true;
+            m_heldUpdateTimer.setSingleShot(true);
+            m_heldUpdateTimer.setTimerType(Qt::PreciseTimer);
+            connect(&m_heldUpdateTimer, &QTimer::timeout, this,
+                    &WaylandCompositor::releaseHeldUpdate);
+            connect(
+                m_window, &QQuickWindow::afterSynchronizing, this,
+                [this]() { m_frameBusySince.storeRelaxed(monotonicUs()); }, Qt::DirectConnection);
+            connect(
+                m_window, &QQuickWindow::frameSwapped, this,
+                [this]() {
+                    m_frameBusySince.storeRelaxed(-1);
+                    QMetaObject::invokeMethod(this, &WaylandCompositor::releaseHeldUpdate,
+                                              Qt::QueuedConnection);
+                },
+                Qt::DirectConnection);
         }
         qInfo() << "[WaylandCompositor] Present pipeline ENABLED (early frame callbacks), phase"
                 << m_framePhaseMs;
@@ -3041,7 +3065,32 @@ void WaylandCompositor::advertiseRefresh() {
     m_output->setCurrentMode(exact);
 }
 
+void WaylandCompositor::releaseHeldUpdate() {
+    if (!std::exchange(m_updateHeld, false))
+        return;
+    m_heldUpdateTimer.stop();
+    m_passUpdate = true;
+    QCoreApplication::postEvent(m_window, new QEvent(QEvent::UpdateRequest));
+}
+
 bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == m_window && event->type() == QEvent::UpdateRequest && m_holdUpdates &&
+        m_softPeriodUs == 0 && m_refreshHz > 0) {
+        if (m_passUpdate) {
+            m_passUpdate = false;
+            return false;
+        }
+        // A frame that rendered nothing never swaps: hold for 1.5 periods at most.
+        const qint64 since = m_frameBusySince.loadRelaxed();
+        const qint64 limit = qint64(1.5e6 / m_refreshHz);
+        const qint64 busy  = since < 0 ? limit : monotonicUs() - since;
+        if (busy < limit) {
+            m_updateHeld = true;
+            if (!m_heldUpdateTimer.isActive())
+                m_heldUpdateTimer.start(int((limit - busy) / 1000) + 1);
+            return true;
+        }
+    }
     if (watched == m_window && m_softPeriodUs > 0 && event->type() == QEvent::UpdateRequest) {
         if (m_passUpdate) {
             m_passUpdate = false;

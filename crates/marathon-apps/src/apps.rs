@@ -21,6 +21,8 @@ pub struct App {
     pub version: String,
     #[serde(rename = "protected")]
     pub is_protected: bool,
+    /// Turns with the phone; otherwise the app stays portrait.
+    pub rotates: bool,
     pub permissions: Vec<String>,
     pub search_keywords: Vec<String>,
     pub deep_links: serde_json::Map<String, serde_json::Value>,

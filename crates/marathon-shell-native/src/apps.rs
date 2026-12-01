@@ -347,6 +347,7 @@ fn manifest_map(m: &marathon_apps::apps::App) -> QMap<QMapPair_QString_QVariant>
         QVariant::from(&m.is_protected),
     );
     map.insert(QString::from("isSystem"), QVariant::from(&m.is_system));
+    map.insert(QString::from("rotates"), QVariant::from(&m.rotates));
     for (key, value) in [
         ("permissions", &m.permissions),
         ("searchKeywords", &m.search_keywords),
