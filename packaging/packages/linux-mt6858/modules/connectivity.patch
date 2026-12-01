@@ -170,7 +170,7 @@ index 1d4ac6a..7143362 100644
  		if (sch_ret != 0)
  			BTMTK_INFO("set RT thread failed");
 diff --git a/bt/btmtk_main.c b/bt/btmtk_main.c
-index cc2f7aa..23952c5 100644
+index cc2f7aa..b2f7981 100644
 --- a/bt/btmtk_main.c
 +++ b/bt/btmtk_main.c
 @@ -3384,6 +3384,22 @@ unsigned long dummy_func(const char *ptr) {
@@ -217,6 +217,32 @@ index cc2f7aa..23952c5 100644
  
  	init_waitqueue_head(&bdev->p_wait_event_q);
  
+@@ -4005,16 +4035,18 @@ static int btmtk_reboot_notify(struct notifier_block *nb,
+ 				if (main_info.hif_hook.cif_mutex_lock)
+ 					main_info.hif_hook.cif_mutex_lock(bdev);
+ 
+-				ret = btmtk_send_deinit_cmds(bdev);
+-				if (ret < 0)
+-					BTMTK_ERR("%s, btmtk_send_deinit_cmds failed", __func__);
+-#if 0
++				/* As bt_close: the dongles' WMT power-off is not an
++				 * mt66xx command; the BTIF close powers it off.
++				 */
++				if (!is_mt66xx(bdev->chip_id)) {
++					ret = btmtk_send_deinit_cmds(bdev);
++					if (ret < 0)
++						BTMTK_ERR("%s, btmtk_send_deinit_cmds failed", __func__);
++				}
++
+ 				/* Flush RX works */
+ 				flush_work(&bdev->rx_work);
+ 
+-				/* Drop queues */
+-				skb_queue_purge(&bdev->rx_q);
+-#endif
+ 				main_info.hif_hook.close(bdev->hdev);
+ 
+ 				if (main_info.hif_hook.cif_mutex_unlock)
 diff --git a/bt/include/btmtk_chip_if.h b/bt/include/btmtk_chip_if.h
 index c48f083..e527368 100644
 --- a/bt/include/btmtk_chip_if.h
@@ -3364,6 +3390,19 @@ index eece574..e38a7d3 100644
  #if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
  	.ndo_siocdevprivate = wlanDoPrivIOCTL,
  #endif
+diff --git a/wlan/gen4m/os/linux/gl_kal.c b/wlan/gen4m/os/linux/gl_kal.c
+index 52940b9..30c1f7c 100644
+--- a/wlan/gen4m/os/linux/gl_kal.c
++++ b/wlan/gen4m/os/linux/gl_kal.c
+@@ -7198,7 +7198,7 @@ void kalHrtimerInit(struct hrtimer *prTimer)
+ #if (KERNEL_VERSION(6, 15, 0) > CFG80211_VERSION_CODE)
+ 	hrtimer_init(prTimer, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
+ #else
+-	hrtimer_setup(prTimer, NULL, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
++	hrtimer_setup(prTimer, kalHrtimerTimeout, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
+ #endif
+ }
+ 
 diff --git a/wlan/gen4m/os/linux/gl_nan.c b/wlan/gen4m/os/linux/gl_nan.c
 index 2669ef8..fc2cb78 100644
 --- a/wlan/gen4m/os/linux/gl_nan.c
