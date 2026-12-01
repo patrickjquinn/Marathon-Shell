@@ -3,6 +3,7 @@ import Sailfish.Silica as S
 
 // A fingerprint's ridges, lit from the core outwards as the touches of an
 // enrolment cover more of the finger. Painted again only when that changes.
+// A finger on the sensor lights the whole print; an error turns it red.
 Canvas {
     id: root
 
@@ -10,8 +11,13 @@ Canvas {
     property real coverage: 0
     property color litColor: S.Theme.highlightColor
     property color restColor: S.Theme.rgba(S.Theme.primaryColor, S.Theme.opacityLow)
+    property color errorColor: S.Theme.errorColor
+    property bool touching: false
+    property bool error: false
     property bool animated: true
     property real shown: coverage
+    property real glow: touching ? 1 : 0
+    property real alarm: error ? 1 : 0
     readonly property int ridges: 9
 
     // The ridges of one finger: an ellipse open at the bottom, as a loop
@@ -51,6 +57,8 @@ Canvas {
     Accessible.role: Accessible.ProgressBar
     Accessible.name: qsTr("Fingerprint coverage")
     onShownChanged: requestPaint()
+    onGlowChanged: requestPaint()
+    onAlarmChanged: requestPaint()
     onLitColorChanged: requestPaint()
     onRestColorChanged: requestPaint()
     onWidthChanged: requestPaint()
@@ -65,17 +73,20 @@ Canvas {
         // panel, where the two colours come out alike.
         const thin = Math.max(1, Math.round(s * 0.012));
         ctx.lineCap = "round";
+        const red = Qt.rgba(errorColor.r, errorColor.g, errorColor.b, alarm);
+        const lit = Qt.tint(litColor, red);
+        const rest = Qt.tint(Qt.tint(restColor, Qt.rgba(litColor.r, litColor.g, litColor.b, 0.8 * glow)), red);
         // Inner ridges fill first; the one being filled grows along its arc.
-        const lit = Math.max(0, Math.min(1, shown)) * ridges;
+        const filled = Math.max(0, Math.min(1, shown)) * ridges;
         for (let i = 0; i < ridges; ++i) {
             const r = s * (0.06 + i * 0.048);
-            const part = Math.max(0, Math.min(1, lit - i));
+            const part = Math.max(0, Math.min(1, filled - i));
             const all = segments(i);
             const from = all[0][0];
             const split = from + (all[all.length - 1][1] - from) * part;
             for (const seg of all) {
-                strokeArc(ctx, cx, cy, r, seg[0], Math.min(seg[1], split), litColor, 2 * thin);
-                strokeArc(ctx, cx, cy, r, Math.max(seg[0], split), seg[1], restColor, thin);
+                strokeArc(ctx, cx, cy, r, seg[0], Math.min(seg[1], split), lit, 2 * thin);
+                strokeArc(ctx, cx, cy, r, Math.max(seg[0], split), seg[1], rest, thin * (1 + 0.5 * glow));
             }
         }
     }
@@ -86,6 +97,22 @@ Canvas {
         NumberAnimation {
             duration: 260
             easing.type: Easing.OutCubic
+        }
+    }
+
+    Behavior on glow {
+        enabled: root.animated
+
+        NumberAnimation {
+            duration: 120
+        }
+    }
+
+    Behavior on alarm {
+        enabled: root.animated
+
+        NumberAnimation {
+            duration: 160
         }
     }
 }
