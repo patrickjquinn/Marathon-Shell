@@ -236,7 +236,8 @@ impl RemoteTextInput {
         if self.editor.app_id.is_empty() {
             return;
         }
-        let panel = (self.editor.app_id.clone(), 0, self.panel.2);
+        // No height: declined, not a keyboard put away.
+        let panel = (self.editor.app_id.clone(), 0, 0);
         self.send("PanelChanged", panel.clone());
         self.as_mut().rust_mut().panel = panel;
     }
