@@ -33,6 +33,8 @@ pub mod qobject {
         #[qproperty(QString, fingerprint_scan_type, cxx_name = "fingerprintScanType", READ, NOTIFY = state_changed)]
         /// "", "restart" or "attempts": why a finger can't unlock now.
         #[qproperty(QString, fingerprint_blocked, cxx_name = "fingerprintBlocked", READ, NOTIFY = state_changed)]
+        /// A finger is on the sensor while it enrols.
+        #[qproperty(bool, fingerprint_touching, cxx_name = "fingerprintTouching", READ, NOTIFY = state_changed)]
         #[qproperty(bool, is_locked_out, cxx_name = "isLockedOut", READ, NOTIFY = state_changed)]
         #[qproperty(i32, lockout_seconds_remaining, cxx_name = "lockoutSecondsRemaining", READ, NOTIFY = state_changed)]
         #[qproperty(i32, failed_attempts, cxx_name = "failedAttempts", READ, NOTIFY = state_changed)]
@@ -182,6 +184,7 @@ pub struct SecurityRust {
     fingerprint_stages: i32,
     fingerprint_scan_type: QString,
     fingerprint_blocked: QString,
+    fingerprint_touching: bool,
     is_locked_out: bool,
     lockout_seconds_remaining: i32,
     failed_attempts: i32,
@@ -262,6 +265,7 @@ impl cxx_qt::Initialize for Security {
             x.fingerprint_stages = get(&s, "fingerprintStages");
             x.fingerprint_scan_type = get(&s, "fingerprintScanType");
             x.fingerprint_blocked = get(&s, "fingerprintBlocked");
+            x.fingerprint_touching = get(&s, "fingerprintTouching");
             x.is_locked_out = get(&s, "isLockedOut");
             x.lockout_seconds_remaining = get(&s, "lockoutSecondsRemaining");
             x.failed_attempts = get(&s, "failedAttempts");
