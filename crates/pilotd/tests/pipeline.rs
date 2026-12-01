@@ -481,20 +481,20 @@ async fn outbound_call_waits_for_a_confirmation_card() {
 
 #[tokio::test]
 async fn flight_mode_needs_a_card_wifi_does_not() {
-    let srv = FakeHttp::start(route_server(
-        jev_reply(&[("device_toggle", 0.9)], 0.1, 0.1),
-        |i| match i {
-            0 => Reply::us(chat_tool(
-                "device_toggle",
-                r#"{"target": "wifi", "state": "off"}"#,
-            )),
-            1 => Reply::us(chat_tool(
-                "device_toggle",
-                r#"{"target": "flight_mode", "state": "on"}"#,
-            )),
-            _ => Reply::us(chat_text("ok")),
-        },
-    ))
+    // Two things at once, as the router says.
+    let mut jev = jev_reply(&[("device_toggle", 0.9)], 0.1, 0.1);
+    jev["answers"]["several"] = json!({"noul": 0.9});
+    let srv = FakeHttp::start(route_server(jev, |i| match i {
+        0 => Reply::us(chat_tool(
+            "device_toggle",
+            r#"{"target": "wifi", "state": "off"}"#,
+        )),
+        1 => Reply::us(chat_tool(
+            "device_toggle",
+            r#"{"target": "flight_mode", "state": "on"}"#,
+        )),
+        _ => Reply::us(chat_text("ok")),
+    }))
     .await;
     let log = Arc::new(Log::default());
     let d = daemon(&srv.base, &log, None);
@@ -709,7 +709,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -792,11 +792,11 @@ async fn the_phone_searches_first_for_news_in_any_language() {
     let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
         "/v1/embeddings" => common::embeddings(req, |t| {
             if yes.iter().any(|l| l == t) || NEWS.iter().any(|n| t == format!("query: {n}")) {
-                1
+                vec![1]
             } else if no.iter().any(|l| l == t) || t == "query: Why do we have seasons?" {
-                2
+                vec![2]
             } else {
-                0
+                vec![0]
             }
         }),
         "/v1/search" => Reply::ok(json!({"items": []})),
@@ -810,6 +810,50 @@ async fn the_phone_searches_first_for_news_in_any_language() {
     }
     d.pipeline.ask("Why do we have seasons?", false).await;
     assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
+}
+
+/// Two things at once, asked in German, Irish or Spanish, go to the
+/// phone's model on the whole prompt, not the short one for one action;
+/// one thing does.
+#[tokio::test]
+async fn several_things_at_once_in_any_language_get_the_whole_prompt() {
+    const SEVERAL: [&str; 3] = [
+        "schalte das wlan aus und danach den flugmodus ein",
+        "múch an wifi agus ansin cuir mód eitleáin air",
+        "apaga el wifi y luego activa el modo avión",
+    ];
+    const ONE: &str = "query: apaga el wifi";
+    let toggle = "passage: device toggle Turn a phone setting on or off: Wi-Fi, Bluetooth, \
+                  flight mode, mobile data.";
+    let yes = common::noul_lines("several", "yes");
+    let no = common::noul_lines("several", "no");
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if SEVERAL.iter().any(|q| t == format!("query: {q}")) {
+                vec![1, 2]
+            } else if t == ONE {
+                vec![1, 3]
+            } else if t == toggle {
+                vec![1]
+            } else if yes.iter().any(|l| l == t) {
+                vec![2]
+            } else if no.iter().any(|l| l == t) {
+                vec![3]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("Done."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for q in SEVERAL.iter().copied().chain([&ONE[7..]]) {
+        let before = srv.seen("/v1/llm/chat/completions").len();
+        d.pipeline.ask(q, false).await;
+        let sent = &srv.seen("/v1/llm/chat/completions")[before].body["messages"];
+        let narrow = sent.as_array().unwrap().len() == 2;
+        assert_eq!(narrow, q == &ONE[7..], "{q}");
+    }
 }
 
 /// The phone's model reads the whole prompt before its first word: it is
@@ -915,7 +959,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 4, "one score request per question");
+    assert_eq!(calls.len(), 5, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));

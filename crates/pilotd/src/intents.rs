@@ -683,7 +683,7 @@ pub fn text_request(text: &str) -> Option<String> {
             "she" | "he" | "her" | "him" | "his" | "hers" | "they" | "them" | "their"
         )
     });
-    if speaks_of || needs_model(text) {
+    if speaks_of {
         return None;
     }
     Some(rest.to_owned())
@@ -779,61 +779,6 @@ pub fn fact_kind(fact: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// Whether a request is more than a fixed handler can do, though it may
-/// look like one: two things at once ("what's my first meeting today? then
-/// text Anna the time"), or a question about the calendar rather than a
-/// look at it ("am I free this afternoon?", "when is my first meeting").
-/// The handler would answer half of it; the model, with the same tools,
-/// answers all of it.
-pub fn needs_model(text: &str) -> bool {
-    let l = format!(
-        " {} ",
-        text.to_lowercase().replace(['?', '!', ',', '.'], " ")
-    );
-    let compound = [
-        " then ",
-        " and then ",
-        " after that ",
-        " and text ",
-        " and call ",
-        " and email ",
-        " and send ",
-        " and make a note",
-        " and remind ",
-        " and tell ",
-    ]
-    .iter()
-    .any(|k| l.contains(k));
-    let calendar_question = [
-        " free ",
-        " busy ",
-        " first ",
-        " last ",
-        " when is ",
-        " when's ",
-        " what time is ",
-        " how many ",
-        " clash",
-        " conflict",
-        " before ",
-        " after ",
-    ]
-    .iter()
-    .any(|k| l.contains(k))
-        && [
-            " meeting",
-            " calendar",
-            " free ",
-            " busy ",
-            " appointment",
-            " event",
-            " schedule",
-        ]
-        .iter()
-        .any(|k| l.contains(k));
-    compound || calendar_question
 }
 
 /// Whether `text` asks for a plan around places ("help me plan a 3 day
@@ -1473,16 +1418,6 @@ mod tests {
         );
         assert_eq!(fact_kind("I'm allergic to shellfish"), None);
         assert_eq!(personal_fact("what's the weather in Cork?"), None);
-        assert!(needs_model("am I free this afternoon?"));
-        assert!(needs_model(
-            "what's my first meeting today? then text Anna the time of it"
-        ));
-        assert!(needs_model(
-            "set a timer for 5 minutes and then remind me to stretch"
-        ));
-        assert!(!needs_model("what's on today?"));
-        assert!(!needs_model("set a timer for 10 minutes"));
-        assert!(!needs_model("remind me to call the plumber in 2 hours"));
     }
 
     #[test]

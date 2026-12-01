@@ -199,7 +199,7 @@ fn jev(req: &common::Seen, pick: &str) -> Reply {
     Reply::ok(json!({"answers": {
         "intent": {"probabilities": {"open_ended": 0.7, "calendar_add": 0.2}, "confidence": 0.7},
         "needs_generation": {"noul": 0.4},
-        "needs_web": {"noul": 0.1},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0},
         "ambiguity": {"score": 0.2},
         "domain": {"probabilities": {"org.example.notes": 0.9, "system": 0.1}, "confidence": 0.9}
     }}))
@@ -544,7 +544,7 @@ async fn the_shoal_apps_real_actions() {
         }
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.8}, "confidence": 0.8},
-            "needs_generation": {"noul": 0.5}, "needs_web": {"noul": 0.1}, "ambiguity": {"score": 0.1},
+            "needs_generation": {"noul": 0.5}, "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"org.shipwright.shoal-keys": 0.9}, "confidence": 0.9}}})),
         _ if i == 0 => Reply::us(chat_tool(
             "org_shipwright_shoal-keys_keys_search",
@@ -819,7 +819,7 @@ async fn the_screen_goes_only_with_questions_about_it() {
             Reply::ok(json!({"answers": {
                 "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
                 "needs_generation": {"noul": 0.9},
-                "needs_web": {"noul": 0.0},
+                "needs_web": {"noul": 0.0}, "several": {"noul": 0.0},
                 "ambiguity": {"score": 0.0},
                 "domain": {"probabilities": {"general": 0.9, "org.example.notes": 0.1}, "confidence": 0.9},
                 "about_screen": {"probabilities": about},
@@ -861,7 +861,7 @@ async fn over_an_app_the_phone_offers_the_other_area_asked_about() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.7}, "confidence": 0.7},
             "needs_generation": {"noul": 0.4},
-            "needs_web": {"noul": 0.0},
+            "needs_web": {"noul": 0.0}, "several": {"noul": 0.0},
             "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"calendar": 0.8, "org.example.notes": 0.1}, "confidence": 0.8},
             "about_screen": {"probabilities": {"screen": 0.9, "other": 0.1}},
@@ -931,7 +931,7 @@ async fn likely_notes() -> FakeHttp {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.7}, "confidence": 0.7},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.0},
+            "needs_web": {"noul": 0.0}, "several": {"noul": 0.0},
             "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"org.example.notes": 0.42, "general": 0.3}, "confidence": 0.42},
         }})),

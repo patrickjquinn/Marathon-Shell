@@ -775,6 +775,18 @@ fn local_examples() -> Vec<Message> {
 /// Below this confidence in an intent the router is unsure what was asked.
 const UNSURE_BELOW: f64 = 0.4;
 
+/// The router's yes-or-no question whether a request is more than a fixed
+/// handler can do: two things at once ("what's my first meeting? then
+/// text Anna the time"), or a question about the calendar rather than a
+/// look at it ("am I free this afternoon?"). The handler would answer half
+/// of it; the model, with the same tools, answers all of it.
+const SEVERAL: &str = "several";
+
+/// Whether the router answered yes to its yes-or-no `question`.
+fn yes(answers: &crate::jev::Answers, question: &str) -> bool {
+    matches!(answers.get(question), Some(crate::jev::Answer::Noul { p }) if *p >= 0.5)
+}
+
 /// What the phone's model answers, without tools, for something to do.
 const ACTION_WORD: &str = "ACTION";
 
@@ -1214,6 +1226,24 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                 .into(),
             no: "Lasting general knowledge.\nA sum.\nAdvice.\nA piece of \
                  writing.\nConversation.\nAn action on the phone."
+                .into(),
+        },
+    );
+    q.insert(
+        SEVERAL.into(),
+        Question::Noul {
+            criteria: "Is `utterance` more than one fixed phone action does: two or more \
+                       things at once, or a question about the calendar to be worked out \
+                       rather than looked at?"
+                .into(),
+            yes: "Do one thing, then another.\nCheck the weather and make a note.\nWhat's my \
+                  first meeting? Then text Anna the time.\nTurn Wi-Fi off, then flight mode \
+                  on.\nAm I free this afternoon?\nWhen is my first meeting?\nHow many \
+                  meetings do I have tomorrow?\nDo any of my events clash?"
+                .into(),
+            no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
+                 in two hours.\nText Anna I'm late.\nWhat's on today?\nTurn Wi-Fi \
+                 off.\nPlay some music.\nA question about the world."
                 .into(),
         },
     );
@@ -2094,14 +2124,6 @@ impl Pipeline {
                 }
             }
         }
-        // "Text Anna I quit": the contact and the words are all there, so
-        // the draft is made on the phone, word for word (the model
-        // reworded such messages, or refused "I quit" outright). The person
-        // still sends it from Messages.
-        if let Some(card) = self.text_on_phone(text).await {
-            self.outcome(turn, "done");
-            return mk("local", vec![card]);
-        }
         if intents::asks_capabilities(text) {
             self.outcome(turn, "done");
             return mk(
@@ -2196,6 +2218,17 @@ impl Pipeline {
                 }],
             );
         };
+        let several = yes(&answers, SEVERAL);
+        // "Text Anna I quit": the contact and the words are all there, so
+        // the draft is made on the phone, word for word (the model
+        // reworded such messages, or refused "I quit" outright). The person
+        // still sends it from Messages. Not one of several things asked.
+        if !several {
+            if let Some(card) = self.text_on_phone(text).await {
+                self.outcome(turn, "done");
+                return mk("local", vec![card]);
+            }
+        }
         let parsed = intents::DETERMINISTIC.contains(&decision.intent.as_str())
             && intents::slots_for(&decision.intent, text).is_ok();
         let open_day_part = intents::open_day_part(text);
@@ -2204,7 +2237,7 @@ impl Pipeline {
         // "...then text Anna" dropped): the model, with the intent as a hint.
         let route = match route {
             Route::Handler { intent } | Route::Clarify { intent }
-                if intent != "cancel" && intents::needs_model(text) =>
+                if intent != "cancel" && several =>
             {
                 Route::QwenWithHints {
                     hints: vec![(intent, decision.confidence)],
@@ -2333,11 +2366,7 @@ impl Pipeline {
         };
         // Several things at once: every tool is offered (the domain picked
         // one, and "check the weather and make a note" lost the note).
-        let scope = if intents::needs_model(text) {
-            None
-        } else {
-            scope
-        };
+        let scope = if several { None } else { scope };
         let scope = scope.as_deref();
         // Weather comes from its own tool, not a search first: web pages
         // gave a temperature hours old. Not weather by a guess: "Is the
@@ -2371,7 +2400,7 @@ impl Pipeline {
             && !insist
             && screen.is_none()
             && !after_tools
-            && !intents::needs_model(text);
+            && !several;
         match route {
             Route::Handler { intent } if intents::DETERMINISTIC.contains(&intent.as_str()) => {
                 match intents::slots_for(&intent, text) {
@@ -2395,6 +2424,7 @@ impl Pipeline {
                                 sure.is_some(),
                                 screen.as_ref(),
                                 false,
+                                several,
                             )
                             .await,
                         )
@@ -2426,6 +2456,7 @@ impl Pipeline {
                         sure.is_some(),
                         screen.as_ref(),
                         plain,
+                        several,
                     )
                     .await,
                 )
@@ -2450,6 +2481,7 @@ impl Pipeline {
                     sure.is_some(),
                     screen.as_ref(),
                     plain,
+                    several,
                 )
                 .await,
             ),
@@ -2467,6 +2499,7 @@ impl Pipeline {
                     sure.is_some(),
                     screen.as_ref(),
                     plain,
+                    several,
                 )
                 .await,
             ),
@@ -3044,6 +3077,7 @@ impl Pipeline {
         ground: bool,
         screen: Option<&OnScreen>,
         plain: bool,
+        several: bool,
     ) -> Vec<Card> {
         let deep = [
             "work this out",
@@ -3151,7 +3185,7 @@ impl Pipeline {
             && !plain
             && !web_first
             && screen.is_none()
-            && !intents::needs_model(redacted)
+            && !several
         {
             if let [(intent, p)] = hints {
                 let names = intent_tools(intent);
@@ -3816,7 +3850,7 @@ impl Pipeline {
                         // The phone's model asked again only to say it was
                         // done (five seconds on the Q25): the action's own
                         // confirmation ends the turn, unless more was asked.
-                        if single && !intents::needs_model(redacted) {
+                        if single && !several {
                             if let Some(text) = confirmation(&entry.spec.name, &out.summary) {
                                 lookup = Some(text);
                             }

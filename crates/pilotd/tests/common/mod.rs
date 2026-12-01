@@ -184,7 +184,7 @@ pub fn jev_reply(intent: &[(&str, f64)], needs_generation: f64, ambiguity: f64) 
     serde_json::json!({"answers": {
         "intent": {"probabilities": dist, "confidence": intent[0].1},
         "needs_generation": {"noul": needs_generation},
-        "needs_web": {"noul": 0.1},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0},
         "ambiguity": {"score": ambiguity, "confidence": 0.9}
     }})
 }
@@ -512,8 +512,8 @@ pub fn noul_lines(name: &str, side: &str) -> Vec<String> {
 }
 
 /// An embedding model that knows what the test says things mean: each
-/// input gets the direction `meaning` gives it (0 for anything else).
-pub fn embeddings(req: &Seen, meaning: impl Fn(&str) -> usize) -> Reply {
+/// input points along the directions `meaning` gives it.
+pub fn embeddings(req: &Seen, meaning: impl Fn(&str) -> Vec<usize>) -> Reply {
     let data: Vec<Value> = req.body["input"]
         .as_array()
         .unwrap()
@@ -521,7 +521,9 @@ pub fn embeddings(req: &Seen, meaning: impl Fn(&str) -> usize) -> Reply {
         .enumerate()
         .map(|(i, t)| {
             let mut v = vec![0.0; 8];
-            v[meaning(t.as_str().unwrap())] = 1.0;
+            for d in meaning(t.as_str().unwrap()) {
+                v[d] = 1.0;
+            }
             serde_json::json!({"index": i, "embedding": v})
         })
         .collect();
