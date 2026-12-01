@@ -96,7 +96,11 @@ TestCase {
         Security.fingerprintAvailable = true;
         const print = findChild(lockScreen, "unlockPrint");
         Security.fingerprintTouching = true;
+        wait(50);
+        const at = print.mapToItem(lockScreen, 0, 0).y;
         Security.fingerprintMismatch("Fingerprint not recognized");
+        wait(50);
+        compare(print.mapToItem(lockScreen, 0, 0).y, at, "the note leaves the print where it is");
         verify(print.error);
         compare(print.coverage, 0);
         compare(HapticManager.played, ["heavy"]);

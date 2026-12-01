@@ -855,16 +855,31 @@ Item {
 
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: lockScreen.tallLayout ? Silica.Theme.paddingLarge * 2 + (lockScreen.quickButtonSize - height) / 2 : Silica.Theme.paddingLarge
+            anchors.bottomMargin: lockScreen.tallLayout ? Silica.Theme.paddingLarge * 2 + (lockScreen.quickButtonSize - (lockScreen.fingerprintReady ? unlockPrint.height : unlockGlyph.height)) / 2 : Silica.Theme.paddingLarge
             spacing: Silica.Theme.paddingSmall
             z: 11
             transform: Translate {
                 id: missShake
             }
 
+            Silica.Label {
+                objectName: "unlockLabel"
+                // Only a fingerprint's outcome: the glyph alone says how to unlock.
+                // Above it, so the glyph stays put.
+                visible: text !== ""
+                text: lockScreen.fingerprintNote
+                color: hintTone.glyph
+                style: Text.Outline
+                styleColor: hintTone.halo
+                font.pixelSize: lockScreen.tallLayout ? Silica.Theme.fontSizeMedium : Silica.Theme.fontSizeExtraSmall
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
             // Lit while a finger is on the sensor and filling as it reads;
             // full on a match, red and drained on a miss.
             Silica.FingerprintCoverage {
+                id: unlockPrint
+
                 objectName: "unlockPrint"
                 visible: lockScreen.fingerprintReady
                 width: Silica.Theme.iconSizeMedium
@@ -880,6 +895,8 @@ Item {
             }
 
             GlyphIcon {
+                id: unlockGlyph
+
                 objectName: "unlockGlyph"
                 visible: !lockScreen.fingerprintReady
                 name: "chevron-up"
@@ -908,18 +925,6 @@ Item {
                         easing.type: Easing.InOutQuad
                     }
                 }
-            }
-
-            Silica.Label {
-                objectName: "unlockLabel"
-                // Only a fingerprint's outcome: the glyph alone says how to unlock.
-                visible: text !== ""
-                text: lockScreen.fingerprintNote
-                color: hintTone.glyph
-                style: Text.Outline
-                styleColor: hintTone.halo
-                font.pixelSize: lockScreen.tallLayout ? Silica.Theme.fontSizeMedium : Silica.Theme.fontSizeExtraSmall
-                anchors.horizontalCenter: parent.horizontalCenter
             }
         }
     }
