@@ -3416,7 +3416,9 @@ impl Pipeline {
                     log::debug!("something to do: the tools");
                     // What it answered before the word, kept: it added ACTION
                     // to "The moon is about 384,400 km away", then, with the
-                    // tools, apologised that it had none for that.
+                    // tools, apologised that it had none for that. Not an
+                    // earlier answer again, which a question back must not
+                    // become.
                     let said: Vec<&str> = resp
                         .content
                         .as_deref()
@@ -3424,7 +3426,13 @@ impl Pipeline {
                         .lines()
                         .filter(|l| l.trim() != ACTION_WORD)
                         .collect();
-                    held = Some(said.join("\n").trim().to_owned()).filter(|a| !a.is_empty());
+                    let said = said.join("\n").trim().to_owned();
+                    let (answer, _) = split_followups(&said);
+                    let earlier = messages.iter().any(|m| {
+                        m.role == Role::Assistant
+                            && m.content.as_deref().is_some_and(|c| c.contains(&answer))
+                    });
+                    held = Some(said).filter(|a| !a.is_empty() && !earlier);
                     messages.pop();
                     messages.push(ask);
                     messages[0] = full;

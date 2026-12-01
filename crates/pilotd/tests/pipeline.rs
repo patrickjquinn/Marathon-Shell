@@ -699,6 +699,38 @@ async fn the_whole_prompt_keeps_what_the_short_one_looked_up() {
     );
 }
 
+/// The phone's model without tools answers "ACTION" for something to
+/// do, sometimes after an answer: one to this question stands when the
+/// tools then do nothing, the last answer again does not.
+#[tokio::test]
+async fn an_answer_before_action_stands_unless_it_is_an_earlier_one() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("open_ended", 0.8), ("note", 0.1)], 0.9, 0.1),
+        |i| {
+            Reply::stamped(
+                chat_text(match i {
+                    0 => "The capital of Japan is Tokyo.",
+                    1 => "The capital of Japan is Tokyo.\nACTION",
+                    2 => "What should the note say?",
+                    3 => "About 384,400 km.\nACTION",
+                    _ => "Sorry, I have no tool for that.",
+                }),
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_daemon(&srv.base);
+    d.pipeline.ask("What is the capital of Japan?", false).await;
+    let r = d.pipeline.ask("Make a note", false).await;
+    assert_eq!(
+        text_of(r.cards.last().unwrap()),
+        "What should the note say?"
+    );
+    let r = d.pipeline.ask("How far is the moon?", false).await;
+    assert_eq!(text_of(r.cards.last().unwrap()), "About 384,400 km.");
+}
+
 /// "Keep Pilot on this phone" (typed questions' consent off) keeps the web
 /// out of a turn, not the model on the phone: it still answers.
 #[tokio::test]
