@@ -1,0 +1,3869 @@
+From f4f46df4675570e7881d63027508e38b4b2d49c1 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 13:09:31 +0000
+Subject: [PATCH 2/3] goodixmilan: Add a driver for the Goodix GF3956
+
+The GF3956 (Goodix "Milan" family) is a small capacitive press sensor on
+SPI, as in the Jolla Phone, where it sits in the power key. Its sensing
+area is 132 by 34 pixels at about 51 um, 6.7 by 1.7 mm. It delivers images
+only, so prints are matched on the host.
+
+The driver talks to the sensor over spidev, with reset and the interrupt
+from the GPIO character device, found by their line names. At the first
+open it reads the no-finger finger-detect levels, sets each zone's detect
+threshold to half its level, and keeps a no-finger frame as the
+background. Later opens in the same process keep that calibration while a
+level scan still matches it within 3%. A frame showing ridges never
+becomes the background: the test is the frame's own ridge-band texture
+once each column's and row's gain is divided out, so it needs no
+background.
+
+The sensor sits in the power key, so the press that wakes the phone is
+often still on it at the open. Its frame is held and becomes the capture:
+at once against a kept calibration, or else once the finger lifts and the
+sensor is calibrated. A held frame catches the thumb landing with the
+key; when it does not match and the thumb is still down, settled frames
+are taken and matched before a no-match is reported.
+
+Otherwise a capture takes a finger already on the sensor at once, or arms
+finger detection and waits for the interrupt and two zones whose level a
+finger lowered. Zones that trip with no skin on the frame have drifted,
+and are taken again. Frames are then read back to back until four in a
+row cover 95% of the sensor, and the last is kept. It becomes a ridge
+image and skin mask, 132 by 33: background off, saturated pixels filled
+in, gain divided out, contrast normalised locally. After a capture, the
+next one waits for the finger to lift, so one press is not matched twice.
+The finger is reported present from its first frame showing skin until
+its touch is judged.
+
+Prints hold the images of 40 touches and the poses that link them. Each
+touch is registered on every earlier one: masked correlation at half
+resolution, by FFT, over turns of -8 to 8 degrees, refined at full
+resolution and judged on the detail band (difference of Gaussians), as
+atanh of the correlation pooled over 6 by 3 blocks, weighed by the root
+of the samples. Links scoring 30 or more stitch the touches into
+components, by a maximum spanning forest that rejects links which
+disagree; each component's touches are laid onto one canvas. A probe is
+ranked against every component at three turns, scored on the best eight
+at all nine, and its best pose refined over scale (pressure changes the
+ridge spacing by a few percent), turn and shift. It verifies at 33. Of
+272,000 synthetic impostor touches made to match this sensor's images,
+and 265 touches of other fingers on the same sensor, none scored 33.
+
+Prints grow. A match scoring 39 or more whose touch shows at least 10%
+new skin is learned, and so is a miss scoring 20 or more that the owner's
+PIN confirms within 30 s, which the shell notes in
+/run/marathon/fingerprint/pin-unlock. A learned touch joins only the
+component its surest link reaches: one false link would otherwise lay a
+whole component over the wrong skin. Up to 20 are kept, the one others
+cover most making room once nearly all of it is covered. They are kept
+beside fprintd's prints, since fprintd saves prints only at enrolment,
+tied to the enrolment they were learned against, and removed when the
+print is deleted or the storage cleared. Learning runs on a worker
+thread, one touch at a time, after the result is reported.
+
+The sensor is capacitive and can wait armed for as long as the lock
+screen is up: the driver opts out of libfprint's overheating model.
+
+The configuration block values, and the 1 ms pause after each mode
+command, were observed on the SPI bus from the stock software stack.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 1172 ++++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-config.h |  128 ++
+ libfprint/drivers/goodixmilan/milan-match.c  | 1128 +++++++++++++++++
+ libfprint/drivers/goodixmilan/milan-match.h  |   75 ++
+ libfprint/drivers/goodixmilan/milan-sensor.c |  804 ++++++++++++
+ libfprint/drivers/goodixmilan/milan-sensor.h |   73 ++
+ libfprint/drivers/goodixmilan/milan.c        |  277 +++++
+ libfprint/drivers/goodixmilan/milan.h        |   35 +
+ libfprint/meson.build                        |    3 +
+ meson.build                                  |    4 +-
+ 10 files changed, 3698 insertions(+), 1 deletion(-)
+ create mode 100644 libfprint/drivers/goodixmilan/goodixmilan.c
+ create mode 100644 libfprint/drivers/goodixmilan/milan-config.h
+ create mode 100644 libfprint/drivers/goodixmilan/milan-match.c
+ create mode 100644 libfprint/drivers/goodixmilan/milan-match.h
+ create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.c
+ create mode 100644 libfprint/drivers/goodixmilan/milan-sensor.h
+ create mode 100644 libfprint/drivers/goodixmilan/milan.c
+ create mode 100644 libfprint/drivers/goodixmilan/milan.h
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+new file mode 100644
+index 0000000..35c09c7
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -0,0 +1,1172 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * A small capacitive sensor on spidev, as in the Jolla Phone (JP2601).
++ * The sensor only delivers images, so prints are matched here: each
++ * enrolled print holds the images of its touches and how they register
++ * onto each other, and a touch verifies when it registers surely onto the
++ * touches stitched together.
++ */
++
++#define FP_COMPONENT "goodixmilan"
++
++#include <glib/gstdio.h>
++
++#include "drivers_api.h"
++#include "milan-sensor.h"
++
++/*
++ * fprintd first checks a new finger against the enrolled ones with one
++ * identify touch, and counts it as a stage; its image is kept as the first
++ * of the 40 the print stores.
++ */
++#define ENROLL_STAGES     39
++/* The identify touch is the enrolment's own when the enrolment starts this soon after */
++#define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
++/* Touches registering this surely are stitched together; other fingers reached 25.8 */
++#define LINK_THRESHOLD    30.0
++/* A touch verifies at this; other fingers reached 25.2, and 170,000 synthetic ones 32.0 */
++#define MATCH_THRESHOLD   33.0
++/* 5: touch images and their links */
++#define PRINT_VERSION     5
++
++/*
++ * Growth: a verified touch registering this far above the threshold is
++ * added to the print, and the threshold rises with each one added, as the
++ * best another finger reaches may rise with the template's size (on
++ * 20,000 synthetic fingers it held flat over 4 added touches). On unless
++ * GOODIXMILAN_GROWTH=0.
++ */
++#define GROWTH_MARGIN     6.0
++#define GROWTH_STEP       0.0
++#define LEARNED_MAX       20
++/* A touch joins only if this share of its skin is new to the print */
++#define NEW_SKIN          0.10
++/* When full, the learned touch others cover this much of makes room */
++#define REDUNDANT         0.90
++/* Misses kept for another try after the template grows */
++#define BANK_MAX          5
++#define BANK_SKIN         0.5
++/*
++ * A miss the owner's PIN confirms within PIN_WINDOW is learned, if it
++ * scored PIN_FLOOR or more and shows skin over BANK_SKIN of the sensor.
++ * The shell writes the username to PIN_FILE when a PIN unlocks the phone.
++ */
++#define PIN_FILE          "/run/marathon/fingerprint/pin-unlock"
++#define PIN_WINDOW_US     (30 * G_USEC_PER_SEC)
++#define PIN_FLOOR         20.0
++#define PENDING_MAX       5
++
++struct _FpiDeviceGoodixMilan
++{
++  FpDevice            parent;
++
++  struct milan_sensor sensor;
++  GCancellable       *cancellable;
++  /* the last capture's finger may still be down */
++  gboolean            need_lift;
++  /* the last identify touch that matched nothing, and when */
++  guint8             *unmatched;
++  gint64              unmatched_time;
++
++  /* enrolment in progress: touch images, their views, and links between them */
++  GPtrArray          *samples;
++  GPtrArray          *views;
++  GArray             *links;
++  guint               touches;
++
++  /* growth: recent misses' images, and the lock one learning job at a time holds */
++  GPtrArray          *bank;
++  /* misses since the last match, for a PIN to confirm; when PIN_FILE last changed */
++  GPtrArray          *pending;
++  GFileMonitor       *pin_monitor;
++  gint64              pin_seen;
++  /* the last pending miss is a held frame whose retake is under way */
++  gboolean            retaking;
++  GMutex              growing;
++  /* deletions so far: learning queued before one is dropped */
++  gint                deletions;
++
++  /* the capture in progress, 0 when none; the context its status is reported in */
++  guint               capture_id, capturing;
++  GMainContext       *context;
++};
++
++typedef struct
++{
++  guint8   img[MILAN_IMAGE_SIZE];
++  /* img is the frame held from the open; for a retake, the finger had lifted */
++  gboolean held, lifted;
++} Capture;
++
++/* What a capture takes: a touch, or a held frame's retake */
++enum { CAPTURE_TOUCH, CAPTURE_RETAKE };
++
++G_DECLARE_FINAL_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FPI, DEVICE_GOODIXMILAN, FpDevice);
++G_DEFINE_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FP_TYPE_DEVICE);
++
++static const FpIdEntry id_table[] = {
++  { .udev_types = FPI_DEVICE_UDEV_SUBTYPE_SPIDEV, .spi_of_compatible = "goodix,gf3956" },
++  { .udev_types = 0 }
++};
++
++#define LINKS_TYPE "a(iidddd)"
++
++static gboolean
++growth_on (void)
++{
++  return g_strcmp0 (g_getenv ("GOODIXMILAN_GROWTH"), "0") != 0;
++}
++
++static GVariant *
++links_variant (GArray *links)
++{
++  GVariantBuilder b;
++  guint i;
++
++  g_variant_builder_init (&b, G_VARIANT_TYPE (LINKS_TYPE));
++  for (i = 0; i < links->len; i++)
++    {
++      const struct milan_link *l = &g_array_index (links, struct milan_link, i);
++
++      g_variant_builder_add (&b, "(iidddd)", l->i, l->j, (double) l->pose.a, (double) l->pose.dx,
++                             (double) l->pose.dy, (double) l->pose.z);
++    }
++  return g_variant_builder_end (&b);
++}
++
++static void
++add_links (GArray *out, GVariant *links)
++{
++  GVariantIter it;
++  struct milan_link l;
++  double a, dx, dy, z;
++
++  g_variant_iter_init (&it, links);
++  while (g_variant_iter_next (&it, "(iidddd)", &l.i, &l.j, &a, &dx, &dy, &z))
++    {
++      l.pose = (struct milan_pose) { a, dx, dy, z };
++      g_array_append_val (out, l);
++    }
++}
++
++static void
++add_views (GPtrArray *out, GVariant *images, GPtrArray *keep)
++{
++  GVariantIter it;
++  GVariant *image;
++
++  g_variant_iter_init (&it, images);
++  while ((image = g_variant_iter_next_value (&it)))
++    {
++      gsize n;
++      const guint8 *data = g_variant_get_fixed_array (image, &n, 1);
++
++      if (n == MILAN_IMAGE_SIZE)
++        {
++          g_ptr_array_add (out, milan_view_new (data));
++          if (keep)
++            g_ptr_array_add (keep, g_memdup2 (data, n));
++        }
++      g_variant_unref (image);
++    }
++}
++
++/* A print's touches: enrolled then learned, with the links between them */
++typedef struct
++{
++  GPtrArray *views;
++  GArray    *links;
++  guint      learned;
++  GPtrArray *learned_images;
++  char      *id;
++} Touches;
++
++static void
++touches_free (Touches *t)
++{
++  g_ptr_array_unref (t->learned_images);
++  g_ptr_array_unref (t->views);
++  g_array_unref (t->links);
++  g_free (t->id);
++  g_free (t);
++}
++
++G_DEFINE_AUTOPTR_CLEANUP_FUNC (Touches, touches_free)
++
++/*
++ * Touches learned by growth are kept apart, in the user's directory beside
++ * fprintd's prints, since fprintd saves prints only when they are enrolled,
++ * as (enrolment id, images, links). They belong to the enrolment they were
++ * learned against, and go when its print is deleted.
++ */
++static char *
++learned_path (FpPrint *print)
++{
++  const char *state = g_getenv ("STATE_DIRECTORY");
++  g_autofree char *name = g_strdup_printf ("%d", fp_print_get_finger (print));
++
++  return g_build_filename (state ? state : "/var/lib/fprint", fp_print_get_username (print) ? : "",
++                           "goodixmilan-learned", name, NULL);
++}
++
++static GVariant *
++load_learned (FpPrint *print, const char *id)
++{
++  g_autofree char *path = learned_path (print);
++  g_autoptr(GVariant) file = NULL;
++  char *contents;
++  const char *owner;
++  gsize len;
++
++  if (!g_file_get_contents (path, &contents, &len, NULL))
++    return NULL;
++  file = g_variant_ref_sink (g_variant_new_from_data (G_VARIANT_TYPE ("(saay" LINKS_TYPE ")"), contents,
++                                                      len, FALSE, g_free, contents));
++  g_variant_get_child (file, 0, "&s", &owner);
++  return g_strcmp0 (owner, id) == 0 ? g_steal_pointer (&file) : NULL;
++}
++
++static int
++root (int *parent, int x)
++{
++  while (parent[x] != x)
++    x = parent[x] = parent[parent[x]];
++  return x;
++}
++
++/*
++ * Each learned view joins one component of the views before it, the one
++ * its surest link reaches: its links into others go. Laid by a false link,
++ * a whole component would cover the wrong skin and blur the canvas.
++ */
++static void
++one_component (GArray *links, guint enrolled, guint n)
++{
++  g_autofree int *parent = g_new (int, n);
++  g_autoptr(GArray) kept = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
++  guint i, v;
++
++  for (i = 0; i < n; i++)
++    parent[i] = i;
++  for (i = 0; i < links->len; i++)
++    {
++      const struct milan_link *l = &g_array_index (links, struct milan_link, i);
++
++      if ((guint) l->i < enrolled && (guint) l->j < enrolled)
++        {
++          parent[root (parent, l->i)] = root (parent, l->j);
++          g_array_append_val (kept, *l);
++        }
++    }
++  for (v = enrolled; v < n; v++)
++    {
++      const struct milan_link *best = NULL;
++      int c;
++
++      for (i = 0; i < links->len; i++)
++        {
++          const struct milan_link *l = &g_array_index (links, struct milan_link, i);
++
++          if ((guint) l->i == v && (!best || l->pose.z > best->pose.z))
++            best = l;
++        }
++      if (!best)
++        continue;
++      c = root (parent, best->j);
++      for (i = 0; i < links->len; i++)
++        {
++          const struct milan_link *l = &g_array_index (links, struct milan_link, i);
++
++          if ((guint) l->i == v && root (parent, l->j) == c)
++            g_array_append_val (kept, *l);
++        }
++      parent[v] = c;
++    }
++  g_array_set_size (links, 0);
++  g_array_append_vals (links, kept->data, kept->len);
++}
++
++/* The print's touches, or NULL for a print from an older matcher */
++static Touches *
++print_touches (FpPrint *print)
++{
++  g_autoptr(GVariant) data = NULL;
++  g_autoptr(GVariant) images = NULL;
++  g_autoptr(GVariant) links = NULL;
++  g_autoptr(GVariant) learned = NULL;
++  Touches *t;
++  guint16 version;
++
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data || !g_variant_check_format_string (data, "(qaay" LINKS_TYPE ")", FALSE))
++    return NULL;
++  g_variant_get (data, "(q@aay@" LINKS_TYPE ")", &version, &images, &links);
++  if (version != PRINT_VERSION)
++    return NULL;
++  t = g_new0 (Touches, 1);
++  t->views = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_view_free);
++  t->links = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
++  t->learned_images = g_ptr_array_new_with_free_func (g_free);
++  add_views (t->views, images, NULL);
++  add_links (t->links, links);
++  t->id = g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (images),
++                                       g_variant_get_size (images));
++  learned = growth_on () ? load_learned (print, t->id) : NULL;
++  if (learned)
++    {
++      g_autoptr(GVariant) li = g_variant_get_child_value (learned, 1);
++      g_autoptr(GVariant) ll = g_variant_get_child_value (learned, 2);
++      guint before = t->views->len;
++
++      add_views (t->views, li, t->learned_images);
++      add_links (t->links, ll);
++      t->learned = t->views->len - before;
++      one_component (t->links, before, t->views->len);
++    }
++  return t;
++}
++
++static gboolean
++print_current (FpPrint *print)
++{
++  g_autoptr(GVariant) data = NULL;
++  guint16 version;
++
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data || !g_variant_check_format_string (data, "(qaay" LINKS_TYPE ")", FALSE))
++    return FALSE;
++  g_variant_get_child (data, 0, "q", &version);
++  return version == PRINT_VERSION;
++}
++
++static double
++threshold (const Touches *t)
++{
++  return MATCH_THRESHOLD + GROWTH_STEP * t->learned;
++}
++
++/* The links of view k onto every earlier view, those sure enough to stitch */
++static void
++link_view (GPtrArray *views, guint k, GArray *links)
++{
++  guint j;
++
++  for (j = 0; j < k; j++)
++    {
++      struct milan_link l = { k, j };
++
++      if (milan_register (g_ptr_array_index (views, k), g_ptr_array_index (views, j), &l.pose) >= LINK_THRESHOLD)
++        g_array_append_val (links, l);
++    }
++}
++
++static struct milan_template *
++touches_template (Touches *t)
++{
++  return milan_template_new ((struct milan_view **) t->views->pdata, t->views->len,
++                             (struct milan_link *) t->links->data, t->links->len, LINK_THRESHOLD);
++}
++
++/* Drops learned view k and its links */
++static void
++forget (Touches *t, guint k)
++{
++  guint i;
++
++  for (i = 0; i < t->links->len;)
++    {
++      struct milan_link *l = &g_array_index (t->links, struct milan_link, i);
++
++      if (l->i == (int) k || l->j == (int) k)
++        {
++          g_array_remove_index (t->links, i);
++          continue;
++        }
++      l->i -= l->i > (int) k;
++      l->j -= l->j > (int) k;
++      i++;
++    }
++  g_ptr_array_remove_index (t->views, k);
++  g_ptr_array_remove_index (t->learned_images, k - (t->views->len + 1 - t->learned));
++  t->learned--;
++}
++
++static void
++save_learned (FpPrint *print, Touches *t)
++{
++  g_autofree char *path = learned_path (print);
++  g_autofree char *dir = g_path_get_dirname (path);
++  g_autoptr(GVariant) file = NULL;
++  g_autoptr(GError) error = NULL;
++  g_autoptr(GArray) links = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
++  guint enrolled = t->views->len - t->learned, i;
++  GVariantBuilder images;
++
++  g_variant_builder_init (&images, G_VARIANT_TYPE ("aay"));
++  for (i = 0; i < t->learned_images->len; i++)
++    g_variant_builder_add_value (&images, g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE,
++                                                                     g_ptr_array_index (t->learned_images, i),
++                                                                     MILAN_IMAGE_SIZE, 1));
++  for (i = 0; i < t->links->len; i++)
++    {
++      const struct milan_link *l = &g_array_index (t->links, struct milan_link, i);
++
++      if ((guint) l->i >= enrolled || (guint) l->j >= enrolled)
++        g_array_append_val (links, *l);
++    }
++  file = g_variant_ref_sink (g_variant_new ("(s@aay@" LINKS_TYPE ")", t->id, g_variant_builder_end (&images),
++                                            links_variant (links)));
++  if (g_mkdir_with_parents (dir, 0700) != 0 ||
++      !g_file_set_contents_full (path, g_variant_get_data (file), g_variant_get_size (file),
++                                 G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error))
++    fp_warn ("Cannot keep learned touches: %s", error ? error->message : g_strerror (errno));
++}
++
++/*
++ * Adds a touch to the print's learned ones. When they are full, the one
++ * the others cover most makes room, if they cover nearly all of it.
++ */
++static void
++learn (FpPrint *print, Touches *t, const guint8 *img)
++{
++  guint enrolled = t->views->len - t->learned, before;
++
++  if (t->learned >= LEARNED_MAX)
++    {
++      struct milan_template *tm = touches_template (t);
++      float most = 0;
++      guint i, worst = 0;
++
++      for (i = enrolled; i < t->views->len; i++)
++        {
++          float r = milan_template_redundancy (tm, i);
++
++          if (r > most)
++            {
++              most = r;
++              worst = i;
++            }
++        }
++      milan_template_free (tm);
++      if (most < REDUNDANT)
++        return;
++      fp_dbg ("learned touch %u is %.0f%% covered by others: dropped", worst - enrolled, most * 100);
++      forget (t, worst);
++    }
++  before = t->links->len;
++  g_ptr_array_add (t->views, milan_view_new (img));
++  g_ptr_array_add (t->learned_images, g_memdup2 (img, MILAN_IMAGE_SIZE));
++  t->learned++;
++  link_view (t->views, t->views->len - 1, t->links);
++  one_component (t->links, t->views->len - t->learned, t->views->len);
++  save_learned (print, t);
++  fp_dbg ("learned a touch: %u of %d, %u links", t->learned, LEARNED_MAX, t->links->len - before);
++}
++
++static double
++touches_score (Touches *t, const guint8 *img, float *new_share)
++{
++  struct milan_template *tm = touches_template (t);
++  struct milan_view *probe = milan_view_new (img);
++  double score = milan_template_match (tm, probe, new_share, NULL);
++
++  fp_dbg ("%u touches in %d components", t->views->len, milan_template_components (tm));
++  milan_view_free (probe);
++  milan_template_free (tm);
++  return score;
++}
++
++/* A retry error leaves the action running; anything else ends it */
++static gboolean
++is_retry (GError *error)
++{
++  return error->domain == FP_DEVICE_RETRY;
++}
++
++typedef void (*CaptureDone) (FpiDeviceGoodixMilan *self, Capture *cap, GError *error);
++
++static void
++capture_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  FpiDeviceGoodixMilan *self = source;
++  Capture *cap = g_new0 (Capture, 1);
++  GError *error = NULL;
++  int mode = GPOINTER_TO_INT (g_task_get_task_data (task));
++
++  if (mode == CAPTURE_RETAKE)
++    {
++      cap->lifted = !milan_sensor_retake (&self->sensor, cap->img);
++      g_task_return_pointer (task, cap, g_free);
++      return;
++    }
++
++  /*
++   * A finger still down from the last touch is not a new one; the first
++   * capture takes the finger already there, as the one that woke the phone
++   */
++  if ((!self->need_lift || milan_sensor_wait_lift (&self->sensor, cancellable, &error)) &&
++      milan_sensor_capture (&self->sensor, cap->img, cancellable, &error))
++    {
++      cap->held = self->sensor.held_taken;
++      g_task_return_pointer (task, cap, g_free);
++    }
++  else
++    {
++      g_free (cap);
++      g_task_return_error (task, error);
++    }
++}
++
++typedef struct
++{
++  FpiDeviceGoodixMilan *self;
++  guint                 capture;
++} Touch;
++
++static gboolean
++report_touch (gpointer data)
++{
++  Touch *t = data;
++
++  /* a touch reported after its capture ended is stale */
++  if (t->self->capturing == t->capture)
++    fpi_device_report_finger_status (FP_DEVICE (t->self), FP_FINGER_STATUS_NEEDED | FP_FINGER_STATUS_PRESENT);
++  g_object_unref (t->self);
++  g_free (t);
++  return G_SOURCE_REMOVE;
++}
++
++/* From the capture's thread: finger status is reported in the device's context */
++static void
++touched (void *data)
++{
++  FpiDeviceGoodixMilan *self = data;
++  Touch *t = g_new (Touch, 1);
++
++  t->self = g_object_ref (self);
++  t->capture = self->capturing;
++  g_main_context_invoke (self->context, report_touch, t);
++}
++
++static void
++capture_ready (GObject *source, GAsyncResult *res, gpointer data)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (source);
++  CaptureDone done = data;
++  GError *error = NULL;
++  Capture *cap = g_task_propagate_pointer (G_TASK (res), &error);
++
++  if (!error || is_retry (error))
++    self->need_lift = TRUE;
++  self->capturing = 0;
++  /* a finger captured stays reported until its touch is judged */
++  if (error)
++    fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NONE);
++  done (self, cap, error);
++  g_free (cap);
++}
++
++/* A held frame's miss is taken again from settled frames */
++static void
++capture (FpiDeviceGoodixMilan *self, CaptureDone done, int mode)
++{
++  g_autoptr(GTask) task = NULL;
++
++  g_clear_object (&self->cancellable);
++  self->cancellable = g_cancellable_new ();
++  self->capturing = ++self->capture_id ? self->capture_id : ++self->capture_id;
++  if (!self->context)
++    self->context = g_main_context_ref_thread_default ();
++  self->sensor.touched = touched;
++  self->sensor.touched_data = self;
++  if (mode != CAPTURE_RETAKE)
++    fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NEEDED);
++  task = g_task_new (self, self->cancellable, capture_ready, done);
++  g_task_set_task_data (task, GINT_TO_POINTER (mode), NULL);
++  g_task_run_in_thread (task, capture_thread);
++}
++
++static void
++add_sample (FpiDeviceGoodixMilan *self, const guint8 *img)
++{
++  gint64 start = g_get_monotonic_time ();
++  guint before = self->links->len;
++
++  g_ptr_array_add (self->samples, g_variant_ref_sink (g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, img,
++                                                                                 MILAN_IMAGE_SIZE, 1)));
++  g_ptr_array_add (self->views, milan_view_new (img));
++  link_view (self->views, self->views->len - 1, self->links);
++  fp_dbg ("touch %u: %u new links, %u in all, %" G_GINT64_FORMAT " ms", self->views->len,
++          self->links->len - before, self->links->len, (g_get_monotonic_time () - start) / 1000);
++}
++
++static void
++enroll_done (FpiDeviceGoodixMilan *self)
++{
++  g_clear_pointer (&self->samples, g_ptr_array_unref);
++  g_clear_pointer (&self->views, g_ptr_array_unref);
++  g_clear_pointer (&self->links, g_array_unref);
++}
++
++static void
++enroll_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
++{
++  FpDevice *dev = FP_DEVICE (self);
++  GVariantBuilder b;
++  FpPrint *print;
++  guint i;
++
++  if (error && is_retry (error))
++    {
++      fpi_device_enroll_progress (dev, self->touches, NULL, error);
++      capture (self, enroll_sample, CAPTURE_TOUCH);
++      return;
++    }
++  if (error)
++    {
++      enroll_done (self);
++      fpi_device_enroll_complete (dev, NULL, error);
++      return;
++    }
++
++  add_sample (self, cap->img);
++  fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++  fpi_device_enroll_progress (dev, ++self->touches, NULL, NULL);
++  if (self->touches < ENROLL_STAGES)
++    {
++      capture (self, enroll_sample, CAPTURE_TOUCH);
++      return;
++    }
++
++  fpi_device_get_enroll_data (dev, &print);
++  g_variant_builder_init (&b, G_VARIANT_TYPE ("aay"));
++  for (i = 0; i < self->samples->len; i++)
++    g_variant_builder_add_value (&b, g_ptr_array_index (self->samples, i));
++  fpi_print_set_type (print, FPI_PRINT_RAW);
++  g_object_set (print, "fpi-data",
++                g_variant_new ("(q@aay@" LINKS_TYPE ")", PRINT_VERSION, g_variant_builder_end (&b),
++                               links_variant (self->links)), NULL);
++  enroll_done (self);
++  fpi_device_enroll_complete (dev, g_object_ref (print), NULL);
++}
++
++static void
++enroll (FpDevice *dev)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (dev);
++
++  self->samples = g_ptr_array_new_with_free_func ((GDestroyNotify) g_variant_unref);
++  self->views = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_view_free);
++  self->links = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
++  self->touches = 0;
++  if (self->unmatched && g_get_monotonic_time () - self->unmatched_time < DUPLICATE_CHECK_US)
++    add_sample (self, self->unmatched);
++  g_clear_pointer (&self->unmatched, g_free);
++  capture (self, enroll_sample, CAPTURE_TOUCH);
++}
++
++/* The touch's score, and its new skin */
++static double
++probes_score (Touches *t, Capture *cap, float *new_share)
++{
++  gint64 start = g_get_monotonic_time ();
++  double score = touches_score (t, cap->img, new_share), thr = threshold (t);
++
++  fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, thr,
++          (g_get_monotonic_time () - start) / 1000);
++  return score;
++}
++
++/* With growth on: a sure match joins the print, and then banked misses get another try */
++static void
++grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, float new_share, const guint8 *img)
++{
++  guint i;
++
++  if (score >= threshold (t))
++    {
++      float fresh = 0;
++
++      if (score < threshold (t) + GROWTH_MARGIN || new_share < NEW_SKIN)
++        return;
++      learn (print, t, img);
++      for (i = 0; i < self->bank->len;)
++        {
++          const guint8 *banked = g_ptr_array_index (self->bank, i);
++
++          if (touches_score (t, banked, &fresh) >= threshold (t) + GROWTH_MARGIN && fresh >= NEW_SKIN)
++            {
++              fp_dbg ("a banked miss joins the print");
++              learn (print, t, banked);
++              g_ptr_array_remove_index (self->bank, i);
++            }
++          else
++            {
++              i++;
++            }
++        }
++      return;
++    }
++  /* a miss with enough skin is banked */
++  {
++    const guint8 *mask = img + MILAN_MATCH_W * MILAN_MATCH_H;
++    guint skin = 0;
++
++    for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
++      skin += mask[i] != 0;
++    if (skin < BANK_SKIN * MILAN_MATCH_W * MILAN_MATCH_H)
++      return;
++    if (self->bank->len == BANK_MAX)
++      g_ptr_array_remove_index (self->bank, 0);
++    g_ptr_array_add (self->bank, g_memdup2 (img, MILAN_IMAGE_SIZE));
++  }
++}
++
++typedef struct
++{
++  FpPrint *print;
++  double   score;
++  float    new_share;
++  gint     deletions;
++  /* a miss the PIN confirmed, and when it was taken */
++  gboolean confirmed;
++  gint64   time;
++  guint8   img[MILAN_IMAGE_SIZE];
++} Growth;
++
++static void
++growth_free (Growth *g)
++{
++  g_object_unref (g->print);
++  g_free (g);
++}
++
++static gboolean
++skin_enough (const guint8 *img)
++{
++  const guint8 *mask = img + MILAN_MATCH_W * MILAN_MATCH_H;
++  guint i, skin = 0;
++
++  for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
++    skin += mask[i] != 0;
++  return skin >= BANK_SKIN * MILAN_MATCH_W * MILAN_MATCH_H;
++}
++
++/*
++ * Learning runs after the result, off the main loop, one job at a time.
++ * Each job reads the print's touches afresh, so it builds on the one
++ * before it; the store is replaced whole, so a reader or an exit midway
++ * sees the old touches or the new, never part of either.
++ */
++static void
++grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  FpiDeviceGoodixMilan *self = source;
++  Growth *g = data;
++  gint64 start = g_get_monotonic_time ();
++
++  g_mutex_lock (&self->growing);
++  if (g->deletions == g_atomic_int_get (&self->deletions))
++    {
++      g_autoptr(Touches) t = print_touches (g->print);
++
++      if (t && g->confirmed)
++        {
++          fp_dbg ("a miss the PIN confirmed joins the print");
++          learn (g->print, t, g->img);
++        }
++      else if (t)
++        grow (self, g->print, t, g->score, g->new_share, g->img);
++    }
++  g_mutex_unlock (&self->growing);
++  fp_dbg ("growth took %" G_GINT64_FORMAT " ms", (g_get_monotonic_time () - start) / 1000);
++  g_task_return_boolean (task, TRUE);
++}
++
++static void
++grow_later (FpiDeviceGoodixMilan *self, FpPrint *print, double score, float new_share, const guint8 *img)
++{
++  g_autoptr(GTask) task = g_task_new (self, NULL, NULL, NULL);
++  Growth *g = g_new0 (Growth, 1);
++
++  g->print = g_object_ref (print);
++  g->score = score;
++  g->new_share = new_share;
++  g->deletions = g_atomic_int_get (&self->deletions);
++  memcpy (g->img, img, MILAN_IMAGE_SIZE);
++  g_task_set_task_data (task, g, (GDestroyNotify) growth_free);
++  g_task_run_in_thread (task, grow_thread);
++}
++
++static void
++learn_later (FpiDeviceGoodixMilan *self, Growth *g)
++{
++  g_autoptr(GTask) task = g_task_new (self, NULL, NULL, NULL);
++
++  g->deletions = g_atomic_int_get (&self->deletions);
++  g_task_set_task_data (task, g, (GDestroyNotify) growth_free);
++  g_task_run_in_thread (task, grow_thread);
++}
++
++/* A miss is kept until the next match, or until a PIN confirms it */
++static void
++keep_miss (FpiDeviceGoodixMilan *self, FpPrint *print, double score, const guint8 *img)
++{
++  Growth *g;
++
++  /* a retake is the same touch as the held frame before it: the better of the two stays */
++  if (self->retaking && self->pending->len)
++    {
++      Growth *last = g_ptr_array_index (self->pending, self->pending->len - 1);
++
++      self->retaking = FALSE;
++      if (last->score >= score)
++        return;
++      g_ptr_array_remove_index (self->pending, self->pending->len - 1);
++    }
++  g = g_new0 (Growth, 1);
++  g->print = g_object_ref (print);
++  g->score = score;
++  g->confirmed = TRUE;
++  g->time = g_get_real_time ();
++  memcpy (g->img, img, MILAN_IMAGE_SIZE);
++  if (self->pending->len == PENDING_MAX)
++    g_ptr_array_remove_index (self->pending, 0);
++  g_ptr_array_add (self->pending, g);
++}
++
++/* When the PIN unlocked the phone just after misses, they were the owner's */
++static void
++pin_check (FpiDeviceGoodixMilan *self)
++{
++  g_autofree char *user = NULL;
++  GStatBuf st;
++  gint64 when;
++
++  if (g_stat (PIN_FILE, &st) != 0)
++    return;
++  when = (gint64) st.st_mtim.tv_sec * G_USEC_PER_SEC + st.st_mtim.tv_nsec / 1000;
++  if (when <= self->pin_seen || !g_file_get_contents (PIN_FILE, &user, NULL, NULL))
++    return;
++  self->pin_seen = when;
++  g_strstrip (user);
++  fp_dbg ("a PIN unlocked for %s; %u misses pending", user, self->pending->len);
++  while (self->pending->len)
++    {
++      Growth *g = g_ptr_array_steal_index (self->pending, 0);
++
++      if (growth_on () && g_strcmp0 (fp_print_get_username (g->print), user) == 0 &&
++          g->time <= when && when - g->time <= PIN_WINDOW_US &&
++          g->score >= PIN_FLOOR && skin_enough (g->img))
++        {
++          fp_dbg ("the PIN confirmed a miss that scored %.1f", g->score);
++          learn_later (self, g);
++        }
++      else
++        {
++          growth_free (g);
++        }
++    }
++}
++
++static void
++pin_changed (GFileMonitor *monitor, GFile *file, GFile *other, GFileMonitorEvent event, gpointer data)
++{
++  if (event != G_FILE_MONITOR_EVENT_DELETED)
++    pin_check (data);
++}
++
++static void
++match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
++{
++  FpDevice *dev = FP_DEVICE (self);
++  gboolean verify = fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY;
++
++  if (error)
++    {
++      self->retaking = FALSE;
++      /* A retry is reported and ends the action without an error */
++      if (is_retry (error) && verify)
++        fpi_device_verify_report (dev, FPI_MATCH_ERROR, NULL, g_steal_pointer (&error));
++      else if (is_retry (error))
++        fpi_device_identify_report (dev, NULL, NULL, g_steal_pointer (&error));
++      if (verify)
++        fpi_device_verify_complete (dev, error);
++      else
++        fpi_device_identify_complete (dev, error);
++      return;
++    }
++
++  if (verify)
++    {
++      g_autoptr(Touches) t = NULL;
++      FpPrint *print;
++      double score;
++      float new_share = 0;
++
++      fpi_device_get_verify_data (dev, &print);
++      t = print_touches (print);
++      if (cap->lifted)
++        {
++          self->retaking = FALSE;
++          fp_dbg ("the finger lifted before a retake");
++          fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++          fpi_device_verify_report (dev, FPI_MATCH_FAIL, NULL, NULL);
++          fpi_device_verify_complete (dev, NULL);
++          return;
++        }
++      score = probes_score (t, cap, &new_share);
++      /* A frame held from the open is the thumb landing with the key; settled frames may match where it missed */
++      if (cap->held && score < threshold (t))
++        {
++          keep_miss (self, print, score, cap->img);
++          self->retaking = TRUE;
++          capture (self, match_sample, CAPTURE_RETAKE);
++          return;
++        }
++      if (score >= threshold (t))
++        {
++          g_ptr_array_set_size (self->pending, 0);
++          self->retaking = FALSE;
++        }
++      else
++        keep_miss (self, print, score, cap->img);
++      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++      fpi_device_verify_report (dev, score >= threshold (t) ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL,
++                                NULL, NULL);
++      fpi_device_verify_complete (dev, NULL);
++      if (growth_on ())
++        grow_later (self, print, score, new_share, cap->img);
++    }
++  else
++    {
++      GPtrArray *prints;
++      FpPrint *found = NULL;
++      double best = -9;
++      guint i;
++
++      fpi_device_get_identify_data (dev, &prints);
++      for (i = 0; i < prints->len; i++)
++        {
++          g_autoptr(Touches) t = print_touches (g_ptr_array_index (prints, i));
++          double score;
++
++          if (!t)
++            continue;
++          score = probes_score (t, cap, NULL);
++          if (score >= threshold (t) && score > best)
++            {
++              best = score;
++              found = g_ptr_array_index (prints, i);
++            }
++        }
++      fp_dbg ("identify best score %.1f", best);
++      if (!found)
++        {
++          g_free (self->unmatched);
++          self->unmatched = g_memdup2 (cap->img, MILAN_IMAGE_SIZE);
++          self->unmatched_time = g_get_monotonic_time ();
++        }
++      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++      fpi_device_identify_report (dev, found, NULL, NULL);
++      fpi_device_identify_complete (dev, NULL);
++    }
++}
++
++static void
++match (FpDevice *dev)
++{
++  FpPrint *print;
++
++  /* An older matcher's print holds nothing to compare; identify never matches one */
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++    {
++      fpi_device_get_verify_data (dev, &print);
++      if (!print_current (print))
++        {
++          fpi_device_verify_complete (dev, fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
++                                                                     "The finger was enrolled by an older matcher; enrol it again"));
++          return;
++        }
++    }
++  capture (FPI_DEVICE_GOODIXMILAN (dev), match_sample, CAPTURE_TOUCH);
++}
++
++static int
++remove_learned (const char *path)
++{
++  g_autofree char *dir = g_path_get_dirname (path);
++  int err = g_unlink (path) != 0 && errno != ENOENT ? errno : 0;
++
++  g_rmdir (dir);
++  return err;
++}
++
++/*
++ * A deleted print's learned touches go, and the banked misses with them.
++ * Clearing the storage, with no print given, removes every user's.
++ */
++static void
++delete_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  FpiDeviceGoodixMilan *self = source;
++  int err = 0;
++
++  g_mutex_lock (&self->growing);
++  g_ptr_array_set_size (self->bank, 0);
++  if (data)
++    {
++      g_autofree char *path = learned_path (data);
++
++      err = remove_learned (path);
++    }
++  else
++    {
++      const char *state = g_getenv ("STATE_DIRECTORY");
++      g_autoptr(GDir) users = g_dir_open (state ? state : "/var/lib/fprint", 0, NULL);
++      const char *user;
++
++      while (users && (user = g_dir_read_name (users)))
++        {
++          g_autofree char *dir = g_build_filename (state ? state : "/var/lib/fprint", user,
++                                                   "goodixmilan-learned", NULL);
++          g_autoptr(GDir) fingers = g_dir_open (dir, 0, NULL);
++          const char *finger;
++
++          while (fingers && (finger = g_dir_read_name (fingers)))
++            {
++              g_autofree char *path = g_build_filename (dir, finger, NULL);
++
++              err = remove_learned (path) ? : err;
++            }
++        }
++    }
++  g_mutex_unlock (&self->growing);
++  if (err)
++    g_task_return_new_error (task, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                             "Cannot delete the learned touches: %s", g_strerror (err));
++  else
++    g_task_return_boolean (task, TRUE);
++}
++
++static void
++delete_done (GObject *source, GAsyncResult *res, gpointer data)
++{
++  GError *error = NULL;
++
++  g_task_propagate_boolean (G_TASK (res), &error);
++  if (fpi_device_get_current_action (FP_DEVICE (source)) == FPI_DEVICE_ACTION_DELETE)
++    fpi_device_delete_complete (FP_DEVICE (source), error);
++  else
++    fpi_device_clear_storage_complete (FP_DEVICE (source), error);
++}
++
++static void
++delete (FpDevice *dev)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (dev);
++  g_autoptr(GTask) task = g_task_new (self, NULL, delete_done, NULL);
++  FpPrint *print = NULL;
++
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_DELETE)
++    {
++      fpi_device_get_delete_data (dev, &print);
++      g_task_set_task_data (task, g_object_ref (print), g_object_unref);
++    }
++  g_atomic_int_inc (&self->deletions);
++  g_task_run_in_thread (task, delete_thread);
++}
++
++static void
++cancel (FpDevice *dev)
++{
++  g_cancellable_cancel (FPI_DEVICE_GOODIXMILAN (dev)->cancellable);
++}
++
++static void
++dev_open (FpDevice *dev)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (dev);
++  const char *path = fpi_device_get_udev_data (dev, FPI_DEVICE_UDEV_SUBTYPE_SPIDEV);
++  GError *error = NULL;
++
++  self->need_lift = FALSE;
++  pin_check (self);
++  milan_sensor_open (&self->sensor, path, &error);
++  fpi_device_open_complete (dev, error);
++}
++
++static void
++dev_close (FpDevice *dev)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (dev);
++
++  g_clear_object (&self->cancellable);
++  g_clear_pointer (&self->unmatched, g_free);
++  milan_sensor_close (&self->sensor);
++  fpi_device_close_complete (dev, NULL);
++}
++
++static void
++fpi_device_goodixmilan_init (FpiDeviceGoodixMilan *self)
++{
++  g_autoptr(GFile) pin = g_file_new_for_path (PIN_FILE);
++
++  self->bank = g_ptr_array_new_with_free_func (g_free);
++  self->pending = g_ptr_array_new_with_free_func ((GDestroyNotify) growth_free);
++  g_mutex_init (&self->growing);
++  self->pin_seen = g_get_real_time ();
++  self->pin_monitor = g_file_monitor_file (pin, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
++  if (self->pin_monitor)
++    g_signal_connect (self->pin_monitor, "changed", G_CALLBACK (pin_changed), self);
++}
++
++static void
++finalize (GObject *object)
++{
++  FpiDeviceGoodixMilan *self = FPI_DEVICE_GOODIXMILAN (object);
++
++  g_clear_pointer (&self->context, g_main_context_unref);
++  g_clear_pointer (&self->sensor.background, g_free);
++  g_ptr_array_unref (self->bank);
++  g_ptr_array_unref (self->pending);
++  g_clear_object (&self->pin_monitor);
++  g_mutex_clear (&self->growing);
++  G_OBJECT_CLASS (fpi_device_goodixmilan_parent_class)->finalize (object);
++}
++
++static void
++fpi_device_goodixmilan_class_init (FpiDeviceGoodixMilanClass *klass)
++{
++  FpDeviceClass *dev_class = FP_DEVICE_CLASS (klass);
++
++  G_OBJECT_CLASS (klass)->finalize = finalize;
++
++  dev_class->id = FP_COMPONENT;
++  dev_class->full_name = "Goodix GF3956 Fingerprint Sensor";
++  dev_class->type = FP_DEVICE_TYPE_UDEV;
++  dev_class->id_table = id_table;
++  dev_class->scan_type = FP_SCAN_TYPE_PRESS;
++  dev_class->nr_enroll_stages = ENROLL_STAGES;
++  /* A capacitive sensor that can wait armed for as long as the lock screen is up */
++  dev_class->temp_hot_seconds = -1;
++
++  dev_class->open = dev_open;
++  dev_class->close = dev_close;
++  dev_class->enroll = enroll;
++  dev_class->verify = match;
++  dev_class->identify = match;
++  dev_class->delete = delete;
++  dev_class->clear_storage = delete;
++  dev_class->cancel = cancel;
++
++  fpi_device_class_auto_initialize_features (dev_class);
++}
+diff --git a/libfprint/drivers/goodixmilan/milan-config.h b/libfprint/drivers/goodixmilan/milan-config.h
+new file mode 100644
+index 0000000..1aa99b2
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-config.h
+@@ -0,0 +1,128 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: sensor configuration
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * The sensor's configuration registers, 0x0022 to 0x012a, written as one
++ * 133-word block before each mode change: word n is register 0x0022 + 2n.
++ * The values were observed on the SPI bus from the stock software stack.
++ * Known fields:
++ *   [0]      mode: 0x2010 finger-detect base scan (C1, then levels at
++ *            0x00a2), 0x2000 navigation frame (CA), 0x0001 image frame
++ *            (C2), 0x2001 armed finger detect (C1, then an interrupt)
++ *   [1]      0x0014 in finger-detect modes, 0xffff in frame modes
++ *   [40,41]  0x5678 0x1234, finger-detect modes only
++ *   [48]     scan setting per mode
++ *   [49..58] high bytes: per-device offsets, found by calibration and
++ *            never taken from here
++ *   [59,60]  frame scan setting
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++#define MILAN_CONFIG_ADDR	0x0022
++#define MILAN_CONFIG_WORDS	133
++#define MILAN_CONFIG_BAND_FIRST	49
++#define MILAN_CONFIG_BANDS	10
++
++enum milan_mode
++{
++  MILAN_MODE_FDT_BASE,
++  MILAN_MODE_NAV,
++  MILAN_MODE_IMAGE,
++  MILAN_MODE_IMAGE_SHORT,
++  MILAN_MODE_FDT_ARMED,
++  MILAN_N_MODES,
++};
++
++static const uint16_t milan_config_base[MILAN_CONFIG_WORDS] = {
++  0x2010, 0x0014, 0x1200, 0x0000, 0x0000, 0x0000, 0x0000, 0x1984,
++  0x050c, 0x0500, 0x0000, 0x0001, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0501,
++  0x0008, 0x0100, 0x1004, 0x0002, 0xafa1, 0x0100, 0x0014, 0x0000,
++  0x0200, 0x0010, 0x0003, 0x0003, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x5678, 0x1234, 0xffff, 0xffff, 0x0000, 0xbc00, 0x0000, 0x0001,
++  0x1780, 0x0015, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x8001, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0008, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
++  0x0505, 0x0000, 0x0000, 0x0000, 0x0000, 0x0002, 0x0000, 0x0002,
++  0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0400,
++  0x0005, 0xffff, 0x0000, 0x0000, 0x0010,
++};
++
++struct milan_config_override
++{
++  uint8_t  word;
++  uint16_t value;
++};
++
++/* Each mode's differences from the base block, bands excluded; 0xff ends a list */
++static const struct milan_config_override *const milan_config_mode[MILAN_N_MODES] = {
++  [MILAN_MODE_FDT_BASE] = (const struct milan_config_override[]) {
++    { 0xff, 0 },
++  },
++  [MILAN_MODE_NAV] = (const struct milan_config_override[]) {
++    { 0, 0x2000 },
++    { 1, 0xffff },
++    { 24, 0x0010 },
++    { 29, 0x0080 },
++    { 35, 0x0000 },
++    { 40, 0x0000 },
++    { 41, 0x0000 },
++    { 47, 0x0000 },
++    { 48, 0x2880 },
++    { 59, 0x2800 },
++    { 60, 0x2800 },
++    { 84, 0x0000 },
++    { 0xff, 0 },
++  },
++  [MILAN_MODE_IMAGE] = (const struct milan_config_override[]) {
++    { 0, 0x0001 },
++    { 1, 0xffff },
++    { 29, 0x0140 },
++    { 35, 0x0022 },
++    { 40, 0x0000 },
++    { 41, 0x0000 },
++    { 45, 0xb401 },
++    { 47, 0x0000 },
++    { 48, 0x2880 },
++    { 59, 0x2800 },
++    { 60, 0x2800 },
++    { 84, 0x0000 },
++    { 132, 0x0018 },
++    { 0xff, 0 },
++  },
++  [MILAN_MODE_IMAGE_SHORT] = (const struct milan_config_override[]) {
++    { 0, 0x0001 },
++    { 1, 0xffff },
++    { 29, 0x0140 },
++    { 35, 0x0022 },
++    { 40, 0x0000 },
++    { 41, 0x0000 },
++    { 45, 0xb401 },
++    { 47, 0x0000 },
++    { 48, 0x2880 },
++    { 59, 0x2800 },
++    { 60, 0x2800 },
++    { 84, 0x0000 },
++    { 132, 0x0000 },
++    { 0xff, 0 },
++  },
++  [MILAN_MODE_FDT_ARMED] = (const struct milan_config_override[]) {
++    { 0, 0x2001 },
++    { 132, 0x0092 },
++    { 0xff, 0 },
++  },
++};
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+new file mode 100644
+index 0000000..ad55b85
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -0,0 +1,1128 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: image matching
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * The sensor sees 132 x 33 pixels of finger, about 6.7 x 1.7 mm, of
++ * mostly parallel ridges: too few minutiae for a minutiae matcher, and
++ * too little texture for keypoints to survive a touch landing elsewhere.
++ * Touches are registered densely instead. A pose comes from the masked
++ * normalised cross-correlation over every shift (Padfield, 2012), at a few
++ * turns, found at half resolution and refined at full. It is then judged
++ * on the ridges' fine detail alone, a band any two fingers' ridges share
++ * far less of than the ridges themselves, with each part of the overlap
++ * free to move a pixel for the skin's stretch, as a correlation weighed by
++ * the overlap's size.
++ *
++ * Enrolled touches that register surely are stitched into components,
++ * and a probe is scored once on each component, at one pose: against many
++ * separate touches, its best score would rise with their number for any
++ * finger.
++ */
++
++#include <complex.h>
++#include <assert.h>
++#include <math.h>
++#include <pthread.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "milan-match.h"
++
++#define W               MILAN_MATCH_W
++#define H               MILAN_MATCH_H
++/* Half resolution, for the pose search */
++#define W2              (W / 2)
++#define H2              (H / 2)
++#define ROT_MIN         (-8)
++#define ROT_STEP        2
++#define N_ROT           9
++/* A pose needs this share of a touch's area in common */
++#define MIN_OVERLAP     0.25f
++#define PROPOSALS       3
++#define REFINE          2
++/* The detail band, as a difference of Gaussians */
++#define DETAIL_SIGMA1   0.6f
++#define DETAIL_SIGMA2   1.15f
++#define BLOCKS_X        6
++#define BLOCKS_Y        3
++#define ELASTIC         0
++/* Pixels per independent sample of the detail band */
++#define SAMPLE_AREA     4.0f
++#define MIN_PIXELS      200
++/* Components searched at every turn, the best at no turn */
++#define KEEP            8
++/* Links disagreeing by more than this, in pixels, are left out */
++#define LINK_TOL        3.0
++#define MARGIN          4
++
++struct milan_view
++{
++  float f[H * W];       /* (image - 128) / 48 under skin, else 0 */
++  float m[H * W];       /* 1 under skin */
++  float d[H * W];       /* the detail band */
++};
++
++/* Rotation about the touch's centre, as OpenCV's getRotationMatrix2D: x' = M x */
++static void
++rotation (float a, double *M)
++{
++  double r = a * M_PI / 180, c = cos (r), s = sin (r), cx = W / 2.0, cy = H / 2.0;
++
++  M[0] = c; M[1] = s; M[2] = (1 - c) * cx - s * cy;
++  M[3] = -s; M[4] = c; M[5] = s * cx + (1 - c) * cy;
++  M[6] = 0; M[7] = 0; M[8] = 1;
++}
++
++static void
++mul3 (const double *A, const double *B, double *C)
++{
++  double T[9];
++  int i, j, k;
++
++  for (i = 0; i < 3; i++)
++    for (j = 0; j < 3; j++)
++      {
++        T[i * 3 + j] = 0;
++        for (k = 0; k < 3; k++)
++          T[i * 3 + j] += A[i * 3 + k] * B[k * 3 + j];
++      }
++  memcpy (C, T, sizeof (T));
++}
++
++/* The inverse of an affine map */
++static void
++inv3 (const double *A, double *B)
++{
++  double det = A[0] * A[4] - A[1] * A[3];
++  double T[9] = { A[4] / det, -A[1] / det, 0, -A[3] / det, A[0] / det, 0, 0, 0, 1 };
++
++  T[2] = -(T[0] * A[2] + T[1] * A[5]);
++  T[5] = -(T[3] * A[2] + T[4] * A[5]);
++  memcpy (B, T, sizeof (T));
++}
++
++/* The map a pose makes: x' = R(a) x - d */
++static void
++pose_map (const struct milan_pose *p, double *M)
++{
++  rotation (p->a, M);
++  M[2] -= p->dx;
++  M[5] -= p->dy;
++}
++
++static float
++sample (const float *img, int w, int h, double x, double y)
++{
++  int x0 = (int) floor (x), y0 = (int) floor (y), k;
++  double fx = x - x0, fy = y - y0;
++  float v[4] = { 0, 0, 0, 0 };
++
++  for (k = 0; k < 4; k++)
++    {
++      int xx = x0 + (k & 1), yy = y0 + (k >> 1);
++
++      if (xx >= 0 && xx < w && yy >= 0 && yy < h)
++        v[k] = img[yy * w + xx];
++    }
++  return (v[0] * (1 - fx) + v[1] * fx) * (1 - fy) + (v[2] * (1 - fx) + v[3] * fx) * fy;
++}
++
++static float
++nearest (const float *img, int w, int h, double x, double y)
++{
++  int xx = (int) lrint (x), yy = (int) lrint (y);
++
++  return xx >= 0 && xx < w && yy >= 0 && yy < h ? img[yy * w + xx] : 0;
++}
++
++/* dst(x) = src(M^-1 x), bilinear for values, nearest for the mask */
++static void
++warp (const float *f, const float *m, int sw, int sh, const double *M, float *df, float *dm, int dw, int dh)
++{
++  double Iv[9];
++  int x, y;
++
++  inv3 (M, Iv);
++  for (y = 0; y < dh; y++)
++    for (x = 0; x < dw; x++)
++      {
++        double sx = Iv[0] * x + Iv[1] * y + Iv[2], sy = Iv[3] * x + Iv[4] * y + Iv[5];
++
++        dm[y * dw + x] = nearest (m, sw, sh, sx, sy);
++        df[y * dw + x] = dm[y * dw + x] > 0 ? sample (f, sw, sh, sx, sy) : 0;
++      }
++}
++
++/* Separable Gaussian blur, mirrored at the edges as OpenCV's default */
++static void
++gauss (const float *src, float *dst, float sigma)
++{
++  int r = (int) lrintf (sigma * 4 * 2 + 1) / 2, x, y, k;
++  float *tmp = malloc (sizeof (float) * W * H), kern[32], sum = 0;
++
++  for (k = -r; k <= r; k++)
++    sum += kern[k + r] = expf (-k * k / (2 * sigma * sigma));
++  for (k = 0; k <= 2 * r; k++)
++    kern[k] /= sum;
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        float v = 0;
++
++        for (k = -r; k <= r; k++)
++          {
++            int xx = x + k;
++
++            xx = xx < 0 ? -xx : xx >= W ? 2 * W - 2 - xx : xx;
++            v += kern[k + r] * src[y * W + xx];
++          }
++        tmp[y * W + x] = v;
++      }
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        float v = 0;
++
++        for (k = -r; k <= r; k++)
++          {
++            int yy = y + k;
++
++            yy = yy < 0 ? -yy : yy >= H ? 2 * H - 2 - yy : yy;
++            v += kern[k + r] * tmp[yy * W + x];
++          }
++        dst[y * W + x] = v;
++      }
++  free (tmp);
++}
++
++struct milan_view *
++milan_view_new (const uint8_t *img)
++{
++  struct milan_view *v = calloc (1, sizeof (*v));
++  float *raw = malloc (sizeof (float) * W * H), *b1 = malloc (sizeof (float) * W * H);
++  int i;
++
++  for (i = 0; i < W * H; i++)
++    {
++      v->m[i] = img[W * H + i] ? 1 : 0;
++      raw[i] = img[i];
++      v->f[i] = v->m[i] * (img[i] - 128) / 48.0f;
++    }
++  gauss (raw, b1, DETAIL_SIGMA1);
++  gauss (raw, v->d, DETAIL_SIGMA2);
++  for (i = 0; i < W * H; i++)
++    v->d[i] = b1[i] - v->d[i];
++  free (b1);
++  free (raw);
++  return v;
++}
++
++void
++milan_view_free (struct milan_view *v)
++{
++  free (v);
++}
++
++/* Twiddles and bit reversal per transform length, made once and only read after */
++typedef struct
++{
++  int            n;
++  int           *rev;
++  float complex *tw;
++} Plan;
++
++#define PLANS 14
++
++static Plan plans[PLANS];
++static pthread_once_t plans_once = PTHREAD_ONCE_INIT;
++
++static void
++plans_make (void)
++{
++  int k, i, j;
++
++  for (k = 0; k < PLANS; k++)
++    {
++      Plan *p = &plans[k];
++      int n = 1 << k;
++
++      p->n = n;
++      p->rev = malloc (sizeof (int) * n);
++      p->tw = malloc (sizeof (float complex) * (n / 2 ? n / 2 : 1));
++      for (i = 0, j = 0; i < n; i++)
++        {
++          int bit = n >> 1;
++
++          p->rev[i] = j;
++          for (; j & bit; bit >>= 1)
++            j ^= bit;
++          j ^= bit;
++        }
++      for (i = 0; i < n / 2; i++)
++        p->tw[i] = cos (-2 * M_PI * i / n) + I * sin (-2 * M_PI * i / n);
++    }
++}
++
++static const Plan *
++plan (int n)
++{
++  int k = 0;
++
++  pthread_once (&plans_once, plans_make);
++  while ((1 << k) < n)
++    k++;
++  assert (k < PLANS && (1 << k) == n);
++  return &plans[k];
++}
++
++/* Radix-2 FFT, in place, along n elements stride apart */
++static void
++fft (float complex *x, int n, int stride, int inverse)
++{
++  const Plan *pl = plan (n);
++  int i, j, len;
++
++  for (i = 0; i < n; i++)
++    {
++      j = pl->rev[i];
++      if (i < j)
++        {
++          float complex t = x[i * stride];
++
++          x[i * stride] = x[j * stride];
++          x[j * stride] = t;
++        }
++    }
++  for (len = 2; len <= n; len <<= 1)
++    {
++      int step = n / len;
++
++      for (i = 0; i < n; i += len)
++        for (j = 0; j < len / 2; j++)
++          {
++            float complex w = inverse ? conjf (pl->tw[j * step]) : pl->tw[j * step];
++            float complex u = x[(i + j) * stride], v = x[(i + j + len / 2) * stride] * w;
++
++            x[(i + j) * stride] = u + v;
++            x[(i + j + len / 2) * stride] = u - v;
++          }
++    }
++}
++
++/*
++ * 2-D transform of a P x Q array. Forward, only the first rows rows hold
++ * data; inverse, only rows < keep_lo or >= P - keep_hi are wanted.
++ */
++static void
++fft2 (float complex *a, int P, int Q, int inverse, int rows, int keep_lo, int keep_hi)
++{
++  int r;
++
++  if (!inverse)
++    for (r = 0; r < rows; r++)
++      fft (a + r * Q, Q, 1, 0);
++  for (r = 0; r < Q; r++)
++    fft (a + r, P, Q, inverse);
++  if (inverse)
++    for (r = 0; r < P; r++)
++      if (r < keep_lo || r >= P - keep_hi)
++        {
++          int c;
++
++          fft (a + r * Q, Q, 1, 1);
++          for (c = 0; c < Q; c++)
++            a[r * Q + c] /= P * Q;
++        }
++}
++
++static int
++pow2 (int n)
++{
++  int p = 1;
++
++  while (p < n)
++    p <<= 1;
++  return p;
++}
++
++/* The spectra of a masked image's values, mask and squares */
++typedef struct
++{
++  int            P, Q, h, w;
++  float complex *f, *m, *ff;
++} Spectra;
++
++static void
++spectra (const float *f, const float *m, int h, int w, int P, int Q, Spectra *s)
++{
++  int x, y;
++
++  s->P = P; s->Q = Q; s->h = h; s->w = w;
++  s->f = calloc (P * Q, sizeof (float complex));
++  s->m = calloc (P * Q, sizeof (float complex));
++  s->ff = calloc (P * Q, sizeof (float complex));
++  for (y = 0; y < h; y++)
++    for (x = 0; x < w; x++)
++      {
++        s->f[y * Q + x] = f[y * w + x];
++        s->m[y * Q + x] = m[y * w + x];
++        s->ff[y * Q + x] = f[y * w + x] * f[y * w + x];
++      }
++  fft2 (s->f, P, Q, 0, h, 0, 0);
++  fft2 (s->m, P, Q, 0, h, 0, 0);
++  fft2 (s->ff, P, Q, 0, h, 0, 0);
++}
++
++static void
++spectra_free (Spectra *s)
++{
++  free (s->f);
++  free (s->m);
++  free (s->ff);
++}
++
++/*
++ * The best masked correlation of probe p over template t at any shift,
++ * the probe's content moved by (dx, dy) on the template, where they
++ * overlap by MIN_OVERLAP of area
++ */
++static float
++best_shift (const Spectra *p, const Spectra *t, float area, int *dx, int *dy)
++{
++  int P = t->P, Q = t->Q, n = P * Q, k;
++  float complex *a = malloc (sizeof (float complex) * n), *b = malloc (sizeof (float complex) * n);
++  float complex *c = malloc (sizeof (float complex) * n);
++  float best = -2;
++
++  /* two real correlations per inverse transform */
++  for (k = 0; k < n; k++)
++    {
++      float complex cm = conjf (t->m[k]), cf = conjf (t->f[k]);
++
++      a[k] = p->m[k] * cm + I * (p->f[k] * cm);
++      b[k] = p->m[k] * cf + I * (p->ff[k] * cm);
++      c[k] = p->m[k] * conjf (t->ff[k]) + I * (p->f[k] * cf);
++    }
++  fft2 (a, P, Q, 1, 0, t->h, p->h);
++  fft2 (b, P, Q, 1, 0, t->h, p->h);
++  fft2 (c, P, Q, 1, 0, t->h, p->h);
++  for (k = 0; k < n; k++)
++    {
++      float N = crealf (a[k]), sf = cimagf (a[k]), sg = crealf (b[k]), sff = cimagf (b[k]);
++      float sgg = crealf (c[k]), sfg = cimagf (c[k]), z, den;
++      int u = k / Q, v = k % Q, ddy = u < t->h ? u : u - P, ddx = v < t->w ? v : v - Q;
++
++      if ((u >= t->h && u < P - p->h) || N < MIN_OVERLAP * area || ddy <= -p->h || ddx <= -p->w)
++        continue;
++      den = (sff - sf * sf / N) * (sgg - sg * sg / N);
++      if (den <= 1e-9f)
++        continue;
++      z = (sfg - sf * sg / N) / sqrtf (den);
++      if (z > best)
++        {
++          best = z;
++          *dx = ddx;
++          *dy = ddy;
++        }
++    }
++  free (c);
++  free (b);
++  free (a);
++  return best;
++}
++
++/* A stitched component: its canvas, at full and half resolution */
++typedef struct
++{
++  int     w, h, w2, h2;
++  double  ox, oy;       /* the canvas's origin in the component's frame */
++  float  *f, *m, *d;
++  float  *count;        /* how many views cover each pixel */
++  float  *f2, *m2;
++  Spectra s2;
++} Component;
++
++static void
++halve (const float *f, const float *m, int w, int h, float *f2, float *m2)
++{
++  int x, y, w2 = w / 2, h2 = h / 2;
++
++  for (y = 0; y < h2; y++)
++    for (x = 0; x < w2; x++)
++      {
++        int i = 2 * y * w + 2 * x;
++        float k = m[i] * m[i + 1] * m[i + w] * m[i + w + 1];
++
++        m2[y * w2 + x] = k;
++        f2[y * w2 + x] = k * (f[i] + f[i + 1] + f[i + w] + f[i + w + 1]) / 4;
++      }
++}
++
++/* Lays the views, each placed by G, onto one canvas, averaged where they overlap */
++static void
++component_build (Component *c, struct milan_view **views, const int *members, int n, double (*G)[9])
++{
++  double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
++  float *s, *sd, *cnt;
++  int i, x, y;
++
++  for (i = 0; i < n; i++)
++    {
++      const double *M = G[members[i]];
++      int k;
++
++      for (k = 0; k < 4; k++)
++        {
++          double px = (k & 1) ? W : 0, py = (k & 2) ? H : 0;
++          double qx = M[0] * px + M[1] * py + M[2], qy = M[3] * px + M[4] * py + M[5];
++
++          x0 = fmin (x0, qx); x1 = fmax (x1, qx);
++          y0 = fmin (y0, qy); y1 = fmax (y1, qy);
++        }
++    }
++  c->ox = floor (x0) - MARGIN;
++  c->oy = floor (y0) - MARGIN;
++  c->w = (int) (ceil (x1) + MARGIN - c->ox);
++  c->h = (int) (ceil (y1) + MARGIN - c->oy);
++  s = calloc (c->w * c->h, sizeof (float));
++  sd = calloc (c->w * c->h, sizeof (float));
++  cnt = calloc (c->w * c->h, sizeof (float));
++  for (i = 0; i < n; i++)
++    {
++      const struct milan_view *v = views[members[i]];
++      double M[9], Iv[9];
++
++      memcpy (M, G[members[i]], sizeof (M));
++      M[2] -= c->ox;
++      M[5] -= c->oy;
++      inv3 (M, Iv);
++      for (y = 0; y < c->h; y++)
++        for (x = 0; x < c->w; x++)
++          {
++            double sx = Iv[0] * x + Iv[1] * y + Iv[2], sy = Iv[3] * x + Iv[4] * y + Iv[5];
++
++            if (nearest (v->m, W, H, sx, sy) > 0)
++              {
++                s[y * c->w + x] += sample (v->f, W, H, sx, sy);
++                sd[y * c->w + x] += sample (v->d, W, H, sx, sy);
++                cnt[y * c->w + x] += 1;
++              }
++          }
++    }
++  c->count = malloc (sizeof (float) * c->w * c->h);
++  memcpy (c->count, cnt, sizeof (float) * c->w * c->h);
++  for (i = 0; i < c->w * c->h; i++)
++    if (cnt[i] > 0)
++      {
++        s[i] /= cnt[i];
++        sd[i] /= cnt[i];
++        cnt[i] = 1;
++      }
++  c->f = s;
++  c->d = sd;
++  c->m = cnt;
++  c->w2 = c->w / 2;
++  c->h2 = c->h / 2;
++  c->f2 = malloc (sizeof (float) * c->w2 * c->h2);
++  c->m2 = malloc (sizeof (float) * c->w2 * c->h2);
++  halve (c->f, c->m, c->w, c->h, c->f2, c->m2);
++  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + H2), pow2 (c->w2 + W2), &c->s2);
++}
++
++static void
++component_free (Component *c)
++{
++  spectra_free (&c->s2);
++  free (c->count);
++  free (c->f);
++  free (c->m);
++  free (c->d);
++  free (c->f2);
++  free (c->m2);
++}
++
++/* The probe turned, at full and half resolution, with its half-resolution spectra per canvas size */
++typedef struct
++{
++  float   a;
++  float   f[H * W], m[H * W];
++  float   f2[H2 * W2], m2[H2 * W2];
++  Spectra s2[4];
++  int     ns;
++} Turn;
++
++static const Spectra *
++turn_spectra (Turn *t, int P, int Q)
++{
++  int k;
++
++  for (k = 0; k < t->ns; k++)
++    if (t->s2[k].P == P && t->s2[k].Q == Q)
++      return &t->s2[k];
++  if (t->ns == 4)
++    {
++      spectra_free (&t->s2[0]);
++      memmove (&t->s2[0], &t->s2[1], sizeof (Spectra) * 3);
++      t->ns = 3;
++    }
++  spectra (t->f2, t->m2, H2, W2, P, Q, &t->s2[t->ns]);
++  return &t->s2[t->ns++];
++}
++
++static void
++turns_new (const struct milan_view *p, Turn *turns)
++{
++  int r;
++
++  for (r = 0; r < N_ROT; r++)
++    {
++      Turn *t = &turns[r];
++      double M[9];
++
++      t->a = ROT_MIN + r * ROT_STEP;
++      t->ns = 0;
++      rotation (t->a, M);
++      warp (p->f, p->m, W, H, M, t->f, t->m, W, H);
++      halve (t->f, t->m, W, H, t->f2, t->m2);
++    }
++}
++
++static void
++turns_free (Turn *turns)
++{
++  int r, k;
++
++  for (r = 0; r < N_ROT; r++)
++    for (k = 0; k < turns[r].ns; k++)
++      spectra_free (&turns[r].s2[k]);
++}
++
++/* Masked correlation of the turned probe moved by (dx, dy) on the canvas, at full resolution */
++static float
++shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
++{
++  double sf = 0, sg = 0, sff = 0, sgg = 0, sfg = 0, n = 0, den;
++  int x, y;
++
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        int cx = x - dx, cy = y - dy;
++        float f, g;
++
++        if (t->m[y * W + x] == 0 || cx < 0 || cx >= c->w || cy < 0 || cy >= c->h || c->m[cy * c->w + cx] == 0)
++          continue;
++        f = t->f[y * W + x];
++        g = c->f[cy * c->w + cx];
++        sf += f; sg += g; sff += f * f; sgg += g * g; sfg += f * g; n++;
++      }
++  *overlap = n;
++  if (n < 1)
++    return -2;
++  den = (sff - sf * sf / n) * (sgg - sg * sg / n);
++  return den > 1e-9 ? (sfg - sf * sg / n) / sqrt (den) : -2;
++}
++
++/*
++ * The probe's detail against the canvas's under it at the pose, each block
++ * free to move ELASTIC pixels: atanh of their correlation, weighed by the
++ * root of the samples it rests on
++ */
++static float
++verify (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
++{
++  float *td = malloc (sizeof (float) * W * H), *tm = malloc (sizeof (float) * W * H);
++  float *ca = malloc (sizeof (float) * W * H), *cb = malloc (sizeof (float) * W * H);
++  double M[9], sab = 0, saa = 0, sbb = 0, r;
++  int x, y, bx, by, n = 0, ov = 0;
++
++  /* the canvas sampled in the probe's frame: q = M p - origin */
++  pose_map (pose, M);
++  M[2] -= c->ox;
++  M[5] -= c->oy;
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        double qx = M[0] * x + M[1] * y + M[2], qy = M[3] * x + M[4] * y + M[5];
++
++        tm[y * W + x] = nearest (c->m, c->w, c->h, qx, qy);
++        td[y * W + x] = sample (c->d, c->w, c->h, qx, qy);
++        ov += tm[y * W + x] > 0 && p->m[y * W + x] > 0;
++      }
++  if (ov < MIN_PIXELS)
++    {
++      free (td); free (tm); free (ca); free (cb);
++      return -9;
++    }
++  for (by = 0; by < BLOCKS_Y; by++)
++    for (bx = 0; bx < BLOCKS_X; bx++)
++      {
++        int bw = W / BLOCKS_X, bh = H / BLOCKS_Y, y0 = by * bh, x0 = bx * bw;
++        int y1 = by == BLOCKS_Y - 1 ? H : y0 + bh, x1 = bx == BLOCKS_X - 1 ? W : x0 + bw;
++        double best = -2;
++        int sx, sy, bsx = 0, bsy = 0;
++
++        for (sy = -ELASTIC; sy <= ELASTIC; sy++)
++          for (sx = -ELASTIC; sx <= ELASTIC; sx++)
++            {
++              double a = 0, b = 0, aa = 0, bb = 0, ab = 0, k = 0, rr;
++
++              for (y = y0; y < y1; y++)
++                for (x = x0; x < x1; x++)
++                  {
++                    int px = x + sx, py = y + sy;
++                    float ta, pb;
++
++                    if (px < 0 || px >= W || py < 0 || py >= H || tm[y * W + x] == 0 ||
++                        p->m[y * W + x] == 0 || p->m[py * W + px] == 0)
++                      continue;
++                    ta = td[y * W + x];
++                    pb = p->d[py * W + px];
++                    a += ta; b += pb; aa += ta * ta; bb += pb * pb; ab += ta * pb; k++;
++                  }
++              if (k < 20)
++                continue;
++              rr = (ab - a * b / k) / sqrt ((aa - a * a / k) * (bb - b * b / k) + 1e-9);
++              if (rr > best)
++                {
++                  best = rr;
++                  bsx = sx;
++                  bsy = sy;
++                }
++            }
++        if (best > -2)
++          {
++            /* the block's values at its best shift, centred, pooled */
++            double a = 0, b = 0;
++            int k0 = n;
++
++            for (y = y0; y < y1; y++)
++              for (x = x0; x < x1; x++)
++                {
++                  int px = x + bsx, py = y + bsy;
++
++                  if (px < 0 || px >= W || py < 0 || py >= H || tm[y * W + x] == 0 ||
++                      p->m[y * W + x] == 0 || p->m[py * W + px] == 0)
++                    continue;
++                  ca[n] = td[y * W + x];
++                  cb[n] = p->d[py * W + px];
++                  a += ca[n]; b += cb[n]; n++;
++                }
++            a /= n - k0; b /= n - k0;
++            for (x = k0; x < n; x++)
++              {
++                ca[x] -= a; cb[x] -= b;
++                sab += ca[x] * cb[x]; saa += ca[x] * ca[x]; sbb += cb[x] * cb[x];
++              }
++          }
++      }
++  free (td); free (tm); free (ca); free (cb);
++  if (!n)
++    return -9;
++  r = sab / sqrt (saa * sbb + 1e-9);
++  r = r > 0.999 ? 0.999 : r < -0.999 ? -0.999 : r;
++  return (float) (atanh (r) * sqrt (n / SAMPLE_AREA));
++}
++
++typedef struct
++{
++  float z;
++  int   r, dx, dy;
++} Proposal;
++
++static int
++by_proposal (const void *a, const void *b)
++{
++  float za = ((const Proposal *) a)->z, zb = ((const Proposal *) b)->z;
++
++  return (za < zb) - (za > zb);
++}
++
++/* Every verified pose of one match, to tell a unique fit from one of many */
++typedef struct
++{
++  int               n;
++  const Component  *c[64];
++  struct milan_pose pose[64];
++} Tried;
++
++/* The probe's best pose on the canvas: proposed at half resolution, refined at full, judged on detail */
++static float
++score_component (Turn *turns, const struct milan_view *p, const Component *c, const Proposal *known,
++                 struct milan_pose *best, Tried *tried)
++{
++  Proposal prop[N_ROT];
++  int r, k, n = 0;
++  float top = -9;
++
++  for (r = 0; r < N_ROT; r++)
++    {
++      Proposal q = { -2, r, 0, 0 };
++
++      if (known && known[r].r == r)
++        q = known[r];
++      else
++        q.z = best_shift (turn_spectra (&turns[r], c->s2.P, c->s2.Q), &c->s2, H2 * W2, &q.dx, &q.dy);
++      if (q.z > -2)
++        prop[n++] = q;
++    }
++  qsort (prop, n, sizeof (*prop), by_proposal);
++  for (k = 0; k < n && k < PROPOSALS; k++)
++    {
++      int sx, sy, fdx = 0, fdy = 0;
++      float bz = -2, ov;
++      struct milan_pose pose;
++
++      for (sy = -REFINE; sy <= REFINE; sy++)
++        for (sx = -REFINE; sx <= REFINE; sx++)
++          {
++            int dx = 2 * prop[k].dx + sx, dy = 2 * prop[k].dy + sy;
++            float z = shift_ncc (&turns[prop[k].r], c, dx, dy, &ov);
++
++            if (ov >= MIN_OVERLAP * W * H && z > bz)
++              {
++                bz = z;
++                fdx = dx;
++                fdy = dy;
++              }
++          }
++      if (bz <= -2)
++        continue;
++      /* on the canvas q = R p - d; in the component's frame the origin comes off d */
++      pose.a = turns[prop[k].r].a;
++      pose.dx = fdx - c->ox;
++      pose.dy = fdy - c->oy;
++      pose.z = verify (p, c, &pose);
++      if (tried && tried->n < 64)
++        {
++          tried->c[tried->n] = c;
++          tried->pose[tried->n++] = pose;
++        }
++      if (pose.z > top)
++        {
++          top = pose.z;
++          if (best)
++            *best = pose;
++        }
++    }
++  return top;
++}
++
++float
++milan_register (const struct milan_view *a, const struct milan_view *b, struct milan_pose *pose)
++{
++  struct milan_view *views[1] = { (struct milan_view *) b };
++  double G[1][9] = { { 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
++  int member = 0;
++  Component c;
++  Turn *turns = malloc (sizeof (Turn) * N_ROT);
++  float z;
++
++  component_build (&c, views, &member, 1, G);
++  turns_new (a, turns);
++  z = score_component (turns, a, &c, NULL, pose, NULL);
++  turns_free (turns);
++  free (turns);
++  component_free (&c);
++  return z;
++}
++
++struct milan_template
++{
++  int        n;
++  Component *c;
++  int        views;
++  int       *comp;      /* each view's component */
++  double   (*G)[9];     /* each view's placement in its component's frame */
++  struct milan_view **v;
++};
++
++static int
++find (int *parent, int x)
++{
++  while (parent[x] != x)
++    x = parent[x] = parent[parent[x]];
++  return x;
++}
++
++static int
++by_link (const void *a, const void *b)
++{
++  float za = ((const struct milan_link *) a)->pose.z, zb = ((const struct milan_link *) b)->pose.z;
++
++  return (za < zb) - (za > zb);
++}
++
++/* Whether link l agrees, at view i's centre, with the frames Gi and Gj placing its views */
++static int
++agrees (const struct milan_link *l, const double *Gi, const double *Gj)
++{
++  double M[9], Ij[9], P[9], cx = W / 2.0, cy = H / 2.0;
++
++  inv3 (Gj, Ij);
++  mul3 (Ij, Gi, P);
++  pose_map (&l->pose, M);
++  return hypot (P[0] * cx + P[1] * cy + P[2] - (M[0] * cx + M[1] * cy + M[2]),
++                P[3] * cx + P[4] * cy + P[5] - (M[3] * cx + M[4] * cy + M[5])) <= LINK_TOL;
++}
++
++struct milan_template *
++milan_template_new (struct milan_view **views, int n, const struct milan_link *links, int nlinks, float zedge)
++{
++  struct milan_template *t = calloc (1, sizeof (*t));
++  struct milan_link *e = malloc (sizeof (*e) * (nlinks > 0 ? nlinks : 1));
++  double (*G)[9] = malloc (sizeof (*G) * (n > 0 ? n : 1));
++  int *parent = malloc (sizeof (int) * (n > 0 ? n : 1)), *members = malloc (sizeof (int) * (n > 0 ? n : 1));
++  int i, k, ne = 0;
++
++  for (k = 0; k < nlinks; k++)
++    if (links[k].pose.z >= zedge && links[k].i >= 0 && links[k].i < n && links[k].j >= 0 &&
++        links[k].j < n && links[k].i != links[k].j)
++      e[ne++] = links[k];
++  qsort (e, ne, sizeof (*e), by_link);
++  for (i = 0; i < n; i++)
++    {
++      static const double one[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
++
++      parent[i] = i;
++      memcpy (G[i], one, sizeof (one));
++    }
++  /*
++   * Strongest links first, as a maximum spanning forest. A link joining two
++   * components does so only if every other link between them agrees with
++   * it: one wrong link would smear every view behind it.
++   */
++  for (k = 0; k < ne; k++)
++    {
++      int a = find (parent, e[k].i), b = find (parent, e[k].j), j, ok = 1;
++      double M[9], Gi[9], T[9];
++
++      if (a == b)
++        continue;
++      /* T moves i's component into j's frame: T = G[j] M G[i]^-1 */
++      pose_map (&e[k].pose, M);
++      inv3 (G[e[k].i], Gi);
++      mul3 (G[e[k].j], M, T);
++      mul3 (T, Gi, T);
++      for (j = 0; j < ne && ok; j++)
++        {
++          int ca = find (parent, e[j].i), cb = find (parent, e[j].j);
++          double Ga[9], Gb[9];
++
++          if (j == k || !((ca == a && cb == b) || (ca == b && cb == a)))
++            continue;
++          if (ca == a)
++            {
++              mul3 (T, G[e[j].i], Ga);
++              memcpy (Gb, G[e[j].j], sizeof (Gb));
++            }
++          else
++            {
++              memcpy (Ga, G[e[j].i], sizeof (Ga));
++              mul3 (T, G[e[j].j], Gb);
++            }
++          ok = agrees (&e[j], Ga, Gb);
++        }
++      if (!ok)
++        continue;
++      for (i = 0; i < n; i++)
++        if (find (parent, i) == a)
++          mul3 (T, G[i], G[i]);
++      parent[a] = b;
++    }
++  t->c = malloc (sizeof (Component) * (n > 0 ? n : 1));
++  t->comp = malloc (sizeof (int) * (n > 0 ? n : 1));
++  t->views = n;
++  t->v = views;
++  for (i = 0; i < n; i++)
++    if (find (parent, i) == i)
++      {
++        int m = 0;
++
++        for (k = 0; k < n; k++)
++          if (find (parent, k) == i)
++            {
++              members[m++] = k;
++              t->comp[k] = t->n;
++            }
++        component_build (&t->c[t->n++], views, members, m, G);
++      }
++  t->G = G;
++  free (members);
++  free (parent);
++  free (e);
++  return t;
++}
++
++void
++milan_template_free (struct milan_template *t)
++{
++  int i;
++
++  for (i = 0; i < t->n; i++)
++    component_free (&t->c[i]);
++  free (t->c);
++  free (t->comp);
++  free (t->G);
++  free (t);
++}
++
++int
++milan_template_components (const struct milan_template *t)
++{
++  return t->n;
++}
++
++/* The share of the probe's skin, placed by the pose, that the component's views don't cover */
++static float
++uncovered (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
++{
++  double M[9];
++  int x, y, skin = 0, out = 0;
++
++  pose_map (pose, M);
++  M[2] -= c->ox;
++  M[5] -= c->oy;
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      if (p->m[y * W + x] > 0)
++        {
++          skin++;
++          out += nearest (c->m, c->w, c->h, M[0] * x + M[1] * y + M[2], M[3] * x + M[4] * y + M[5]) == 0;
++        }
++  return skin ? (float) out / skin : 0;
++}
++
++float
++milan_template_redundancy (const struct milan_template *t, int view)
++{
++  const Component *c = &t->c[t->comp[view]];
++  const struct milan_view *v = t->v[view];
++  const double *M = t->G[view];
++  int x, y, skin = 0, shared = 0;
++
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      if (v->m[y * W + x] > 0)
++        {
++          double qx = M[0] * x + M[1] * y + M[2] - c->ox, qy = M[3] * x + M[4] * y + M[5] - c->oy;
++
++          skin++;
++          shared += nearest (c->count, c->w, c->h, qx, qy) >= 2;
++        }
++  return skin ? (float) shared / skin : 1;
++}
++
++float
++milan_template_score (const struct milan_template *t, const struct milan_view *probe)
++{
++  return milan_template_match (t, probe, NULL, NULL);
++}
++
++float
++milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, float *margin)
++{
++  Tried tried = { 0 };
++  Turn *turns = malloc (sizeof (Turn) * N_ROT);
++  Proposal *rank = malloc (sizeof (Proposal) * (t->n ? t->n : 1));
++  /* the ranking's poses, which the scoring then need not find again */
++  Proposal (*known)[N_ROT] = calloc (t->n ? t->n : 1, sizeof (*known));
++  float best = -9;
++  int i, k, r;
++
++  turns_new (probe, turns);
++  /* cheap first: each component against the probe at three turns */
++  for (i = 0; i < t->n; i++)
++    {
++      static const int rr[3] = { N_ROT / 2 - 3, N_ROT / 2, N_ROT / 2 + 3 };
++      int q;
++
++      rank[i] = (Proposal) { -2, i, 0, 0 };
++      for (r = 0; r < N_ROT; r++)
++        known[i][r].r = -1;
++      for (q = 0; q < 3; q++)
++        {
++          Proposal *kn = &known[i][rr[q]];
++
++          *kn = (Proposal) { -2, rr[q], 0, 0 };
++          kn->z = best_shift (turn_spectra (&turns[rr[q]], t->c[i].s2.P, t->c[i].s2.Q), &t->c[i].s2, H2 * W2, &kn->dx, &kn->dy);
++          if (kn->z > rank[i].z)
++            rank[i].z = kn->z;
++        }
++    }
++  qsort (rank, t->n, sizeof (*rank), by_proposal);
++  if (new_share)
++    *new_share = 1;
++  for (k = 0; k < t->n && k < KEEP; k++)
++    {
++      struct milan_pose pose;
++      float z = score_component (turns, probe, &t->c[rank[k].r], known[rank[k].r], &pose, &tried);
++
++      if (z > best)
++        {
++          best = z;
++          if (new_share)
++            *new_share = uncovered (probe, &t->c[rank[k].r], &pose);
++        }
++    }
++  /* the best pose refined: pressure changes the ridge spacing by a few percent between touches */
++  if (best > -9)
++    {
++      struct milan_pose bp = { 0 };
++      const Component *bc = NULL;
++      int sc;
++
++      for (i = 0; i < tried.n; i++)
++        if (tried.pose[i].z >= best)
++          {
++            bp = tried.pose[i];
++            bc = tried.c[i];
++          }
++      for (sc = -1; sc <= 1 && bc; sc++)
++        {
++          struct milan_view *q = calloc (1, sizeof (*q));
++          float s = 1 + 0.02f * sc, tmp[W * H];
++          double S[9] = { s, 0, (1 - s) * W / 2.0, 0, s, (1 - s) * H / 2.0, 0, 0, 1 };
++          float da, ex, ey;
++
++          warp (probe->f, probe->m, W, H, S, q->f, q->m, W, H);
++          warp (probe->d, probe->m, W, H, S, q->d, tmp, W, H);
++          for (da = -1; da <= 1; da += 1)
++            for (ex = -0.5f; ex <= 0.5f; ex += 0.5f)
++              for (ey = -0.5f; ey <= 0.5f; ey += 0.5f)
++                {
++                  struct milan_pose p = { bp.a + da, bp.dx + ex, bp.dy + ey };
++                  float z = verify (q, bc, &p);
++
++                  if (z > best)
++                    best = z;
++                }
++          free (q);
++        }
++    }
++  if (margin)
++    {
++      float second = -9;
++      int b = 0;
++
++      for (i = 1; i < tried.n; i++)
++        if (tried.pose[i].z > tried.pose[b].z)
++          b = i;
++      for (i = 0; i < tried.n; i++)
++        if (i != b && (tried.c[i] != tried.c[b] || hypotf (tried.pose[i].dx - tried.pose[b].dx, tried.pose[i].dy - tried.pose[b].dy) > 6 ||
++                       fabsf (tried.pose[i].a - tried.pose[b].a) > 3) && tried.pose[i].z > second)
++          second = tried.pose[i].z;
++      *margin = tried.n ? best - second : 0;
++    }
++  turns_free (turns);
++  free (known);
++  free (rank);
++  free (turns);
++  return best;
++}
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+new file mode 100644
+index 0000000..40b88fa
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -0,0 +1,75 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: image matching
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <stddef.h>
++#include <stdint.h>
++
++/*
++ * A ridge image at the sensor's true pitch, 8-bit and row-major, followed
++ * by a mask of the same size, nonzero where skin touches
++ */
++#define MILAN_MATCH_W    132
++#define MILAN_MATCH_H    33
++#define MILAN_MATCH_SIZE (2 * MILAN_MATCH_W * MILAN_MATCH_H)
++
++/* A touch, ready to be registered */
++struct milan_view;
++
++struct milan_view *milan_view_new (const uint8_t *img);
++void milan_view_free (struct milan_view *v);
++
++/*
++ * Where one touch lies on another: turned by a degrees about its centre,
++ * then moved back by (dx, dy) pixels; z is how surely, as an
++ * overlap-normalised correlation of their ridge detail
++ */
++struct milan_pose
++{
++  float a, dx, dy, z;
++};
++
++/* Registers a onto b: the pose's z, or a negative one when they share no skin */
++float milan_register (const struct milan_view *a, const struct milan_view *b, struct milan_pose *pose);
++
++/* A registration of view i onto view j, as stored with a print */
++struct milan_link
++{
++  int               i, j;
++  struct milan_pose pose;
++};
++
++/*
++ * Views joined by links of at least zedge into stitched components, each
++ * scored as one: links that disagree with the others are left out
++ */
++struct milan_template;
++
++struct milan_template *milan_template_new (struct milan_view **views, int n,
++                                           const struct milan_link *links, int nlinks, float zedge);
++void milan_template_free (struct milan_template *t);
++int milan_template_components (const struct milan_template *t);
++
++/* How surely the probe shows skin of the template, at one pose on one component */
++float milan_template_score (const struct milan_template *t, const struct milan_view *probe);
++
++/*
++ * The score; the share of the probe's skin at that pose that no view
++ * covers yet; and how far that pose's score stands above the best pose
++ * elsewhere, which skin of the template rarely leaves close and another
++ * finger's ridges often do
++ */
++float milan_template_match (const struct milan_template *t, const struct milan_view *probe,
++                            float *new_share, float *margin);
++
++/* The share of a view's skin that other views of its component cover too */
++float milan_template_redundancy (const struct milan_template *t, int view);
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
+new file mode 100644
+index 0000000..8891ad6
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-sensor.c
+@@ -0,0 +1,804 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: sensor operations
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#define FP_COMPONENT "goodixmilan"
++
++#include <math.h>
++
++#include "drivers_api.h"
++#include "milan-config.h"
++#include "milan-sensor.h"
++
++#define IMAGE_H         MILAN_HEIGHT
++#define IMAGE_W         MILAN_ACTIVE_WIDTH
++/* A finger lowers the frame by about 900; skin touches where it is lower by this */
++#define CONTACT_LEVEL   300
++/* A capture needs skin over this share of the active area */
++#define MIN_CONTACT     0.35
++/* A thumb has settled when this many frames in a row cover this much */
++#define SETTLED_CONTACT 0.95
++#define SETTLED_RUN     4
++/* A frame showing less skin than this has no finger on it */
++#define LIFTED_CONTACT  0.1
++#define LOCAL_RADIUS    6
++#define MATCH_RADIUS    4
++/* A raw frame's ridge texture: 12 to 12.2 with no finger on the sensor, 17 and more under skin */
++#define SKIN_TEXTURE    14
++
++/*
++ * The array reads each of its 34 rows of pixels three times over: its
++ * pitch is the same across and along, and three frame rows make one. The
++ * first is half sensitive and left out.
++ */
++#define ROW_READS       3
++#define FIRST_ROW       1
++
++G_STATIC_ASSERT (IMAGE_W == MILAN_MATCH_W && IMAGE_H == ROW_READS * (FIRST_ROW + MILAN_MATCH_H));
++
++/* Means over the window of radius around each pixel, inside the image */
++static void
++box_mean (const float *in, float *out, int radius)
++{
++  g_autofree double *sum = g_new0 (double, (IMAGE_W + 1) * (IMAGE_H + 1));
++  int x, y;
++
++  for (y = 0; y < IMAGE_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      sum[(y + 1) * (IMAGE_W + 1) + x + 1] = in[y * IMAGE_W + x] + sum[y * (IMAGE_W + 1) + x + 1] +
++                                             sum[(y + 1) * (IMAGE_W + 1) + x] - sum[y * (IMAGE_W + 1) + x];
++  for (y = 0; y < IMAGE_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      {
++        int y0 = MAX (y - radius, 0), y1 = MIN (y + radius + 1, IMAGE_H);
++        int x0 = MAX (x - radius, 0), x1 = MIN (x + radius + 1, IMAGE_W);
++
++        out[y * IMAGE_W + x] = (sum[y1 * (IMAGE_W + 1) + x1] - sum[y0 * (IMAGE_W + 1) + x1] -
++                                sum[y1 * (IMAGE_W + 1) + x0] + sum[y0 * (IMAGE_W + 1) + x0]) /
++                               ((y1 - y0) * (x1 - x0));
++      }
++}
++
++static int
++reflect (int i, int n)
++{
++  return i < 0 ? -i - 1 : i >= n ? 2 * n - i - 1 : i;
++}
++
++/*
++ * Means over the window of radius around each pixel of the corrected
++ * image, mirrored at its edges: a third of its 33 rows lie within the
++ * radius of one
++ */
++static void
++match_mean (const float *in, float *out)
++{
++  int x, y, i, j, n = (2 * MATCH_RADIUS + 1) * (2 * MATCH_RADIUS + 1);
++
++  for (y = 0; y < MILAN_MATCH_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      {
++        float sum = 0;
++
++        for (j = -MATCH_RADIUS; j <= MATCH_RADIUS; j++)
++          for (i = -MATCH_RADIUS; i <= MATCH_RADIUS; i++)
++            sum += in[reflect (y + j, MILAN_MATCH_H) * IMAGE_W + reflect (x + i, IMAGE_W)];
++        out[y * IMAGE_W + x] = sum / n;
++      }
++}
++
++/*
++ * Turns a raw frame into an 8-bit ridge image. The no-finger background
++ * comes off, and pixels the background saturates take their neighbours'
++ * value. Each column and then each row is divided by its mean: the
++ * array's gain varies by about 10% between columns and between groups of
++ * rows, which would otherwise print the same pattern on every image. Each
++ * row's three reads are averaged, contrast is normalised over a local
++ * window, and the skin mask follows the image. Returns the share of the
++ * area the skin touches.
++ */
++static double
++milan_normalise (const uint16_t *raw, const uint16_t *bg, uint8_t *out)
++{
++  g_autofree float *v = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *mean = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *sq = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree uint8_t *bad = g_new0 (uint8_t, IMAGE_W * IMAGE_H);
++  g_autofree uint8_t *was_bad = g_new (uint8_t, IMAGE_W * IMAGE_H);
++  g_autofree uint8_t *touched = g_new (uint8_t, IMAGE_W * IMAGE_H);
++  g_autofree float *row = g_new (float, IMAGE_W * MILAN_MATCH_H);
++  int x, y, i, pass, contact = 0;
++
++  for (y = 0; y < IMAGE_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      {
++        int r = y * MILAN_WIDTH + MILAN_ACTIVE_X + x;
++
++        v[y * IMAGE_W + x] = (float) raw[r] - bg[r];
++        bad[y * IMAGE_W + x] = bg[r] >= 0x0fff;
++      }
++
++  box_mean (v, mean, LOCAL_RADIUS);
++  for (i = 0; i < IMAGE_W * IMAGE_H; i++)
++    {
++      touched[i] = mean[i] < -CONTACT_LEVEL;
++      contact += touched[i];
++    }
++
++  for (pass = 0; pass < 3; pass++)
++    {
++      memcpy (was_bad, bad, IMAGE_W * IMAGE_H);
++      for (y = 0; y < IMAGE_H; y++)
++        for (x = 0; x < IMAGE_W; x++)
++          {
++            static const int8_t nb[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
++            float sum = 0;
++            int k, n = 0;
++
++            if (!was_bad[y * IMAGE_W + x])
++              continue;
++            for (k = 0; k < 4; k++)
++              {
++                int xx = x + nb[k][0], yy = y + nb[k][1];
++
++                if (xx >= 0 && xx < IMAGE_W && yy >= 0 && yy < IMAGE_H && !was_bad[yy * IMAGE_W + xx])
++                  {
++                    sum += v[yy * IMAGE_W + xx];
++                    n++;
++                  }
++              }
++            if (n)
++              {
++                v[y * IMAGE_W + x] = sum / n;
++                bad[y * IMAGE_W + x] = 0;
++              }
++          }
++    }
++
++  for (x = 0; x < IMAGE_W; x++)
++    {
++      float m = 0;
++
++      for (y = 0; y < IMAGE_H; y++)
++        m += v[y * IMAGE_W + x];
++      m /= IMAGE_H;
++      if (fabsf (m) >= 1)
++        for (y = 0; y < IMAGE_H; y++)
++          v[y * IMAGE_W + x] /= m;
++    }
++  for (y = 0; y < IMAGE_H; y++)
++    {
++      float m = 0;
++
++      for (x = 0; x < IMAGE_W; x++)
++        m += v[y * IMAGE_W + x];
++      m /= IMAGE_W;
++      if (fabsf (m) >= 1e-3f)
++        for (x = 0; x < IMAGE_W; x++)
++          v[y * IMAGE_W + x] /= m;
++    }
++
++  for (y = 0; y < MILAN_MATCH_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      {
++        int r = ROW_READS * (FIRST_ROW + y), k, skin = 1;
++        float sum = 0;
++
++        for (k = 0; k < ROW_READS; k++)
++          {
++            sum += v[(r + k) * IMAGE_W + x];
++            skin &= touched[(r + k) * IMAGE_W + x];
++          }
++        row[y * IMAGE_W + x] = sum / ROW_READS;
++        out[MILAN_MATCH_W * MILAN_MATCH_H + y * IMAGE_W + x] = skin ? 255 : 0;
++      }
++  match_mean (row, mean);
++  for (i = 0; i < IMAGE_W * MILAN_MATCH_H; i++)
++    sq[i] = row[i] * row[i];
++  match_mean (sq, sq + IMAGE_W * MILAN_MATCH_H);
++  memmove (sq, sq + IMAGE_W * MILAN_MATCH_H, sizeof (float) * IMAGE_W * MILAN_MATCH_H);
++  for (i = 0; i < IMAGE_W * MILAN_MATCH_H; i++)
++    {
++      float sd = sqrtf (MAX (sq[i] - mean[i] * mean[i], 1e-9f));
++
++      out[i] = CLAMP (128 + 48 * (row[i] - mean[i]) / sd, 0, 255);
++    }
++  return (double) contact / (IMAGE_W * IMAGE_H);
++}
++
++/*
++ * Ridge-band energy of a raw frame, in thousandths of its level, once each
++ * column's and row's gain is divided out. It needs no background, so it
++ * tells skin from the array's own fixed pattern even when the background
++ * may have been taken with a finger on.
++ */
++static double
++skin_texture (const uint16_t *raw)
++{
++  g_autofree float *v = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *fine = g_new (float, IMAGE_W * IMAGE_H);
++  g_autofree float *coarse = g_new (float, IMAGE_W * IMAGE_H);
++  double sum = 0, sq = 0;
++  int x, y, i, n = IMAGE_W * IMAGE_H;
++
++  for (y = 0; y < IMAGE_H; y++)
++    for (x = 0; x < IMAGE_W; x++)
++      v[y * IMAGE_W + x] = MAX (raw[y * MILAN_WIDTH + MILAN_ACTIVE_X + x], 1);
++  for (x = 0; x < IMAGE_W; x++)
++    {
++      float m = 0;
++
++      for (y = 0; y < IMAGE_H; y++)
++        m += v[y * IMAGE_W + x] / IMAGE_H;
++      for (y = 0; y < IMAGE_H; y++)
++        v[y * IMAGE_W + x] /= m;
++    }
++  for (y = 0; y < IMAGE_H; y++)
++    {
++      float m = 0;
++
++      for (x = 0; x < IMAGE_W; x++)
++        m += v[y * IMAGE_W + x] / IMAGE_W;
++      for (x = 0; x < IMAGE_W; x++)
++        v[y * IMAGE_W + x] /= m;
++    }
++  box_mean (v, fine, 1);
++  box_mean (v, coarse, 4);
++  for (i = 0; i < n; i++)
++    {
++      double d = fine[i] - coarse[i];
++
++      sum += d;
++      sq += d * d;
++    }
++  return 1000 * sqrt (MAX (sq / n - (sum / n) * (sum / n), 0));
++}
++
++/* Register setup after reset, in the order the stock stack uses */
++static const uint16_t init_seq[] = {
++  /* address, count, words... */
++  0x0234, 1, 0x0000,
++  0x0020, 1, 0x4010,
++  0x0124, 1, 0xffff,
++  0x0012, 1, 0x1303,
++  0x0130, 1, 0x9064,
++  0x0140, 1, 0x8001,
++  0x0210, 1, 0x0204,
++  0x0030, 5, 0x1984, 0xffff, 0x5890, 0xf230, 0xffff,
++  0x0130, 1, 0x8064,
++  0x0132, 1, 0x0000,
++  0x0140, 1, 0x8001,
++  0x0200, 1, 0x2224,
++  0x0202, 1, 0x1001,
++  0x0206, 1, 0x008a,
++  0x0220, 1, 0x0418,
++  0x0236, 3, 0x0043, 0x0043, 0x0043,
++  0x0008, 1, 0x1010,
++  0x0008, 1, 0x1111,
++  0x0244, 1, 0x9c00,
++  0x0244, 1, 0x9c01,
++  0x012a, 1, 0x0010,
++};
++
++/* The stock stack waits this long after each mode command; a write sent sooner can be lost */
++#define MODE_GAP_US     1000
++
++static void
++set_mode (struct milan_sensor *s, enum milan_mode mode, const uint8_t *bands)
++{
++  uint16_t cfg[MILAN_CONFIG_WORDS];
++  const struct milan_config_override *o;
++  int i;
++
++  memcpy (cfg, milan_config_base, sizeof (cfg));
++  for (o = milan_config_mode[mode]; o->word != 0xff; o++)
++    cfg[o->word] = o->value;
++  for (i = 0; i < MILAN_CONFIG_BANDS; i++)
++    cfg[MILAN_CONFIG_BAND_FIRST + i] = (cfg[MILAN_CONFIG_BAND_FIRST + i] & 0xff) | bands[i] << 8;
++  milan_cmd (&s->bus, 0xc0);
++  g_usleep (MODE_GAP_US);
++  milan_write (&s->bus, MILAN_CONFIG_ADDR, cfg, MILAN_CONFIG_WORDS);
++}
++
++/* The sensor ignores the bus while a scan runs; writes and reads sent then are lost */
++#define SCAN_US         10000
++#define LEVEL_SCAN_US   3000
++
++/*
++ * Levels are 12-bit and well above zero with or without a finger. Read
++ * during the scan, or without the stock stack's pauses, they come back as
++ * zeros or words of the configuration block (0x2010, 0x0014).
++ */
++#define LEVEL_MIN       0x0040
++#define LEVEL_MAX       0x0fff
++#define LEVEL_TRIES     30
++
++/* Scans once, then reads each zone's finger-detect level, retrying until valid */
++static gboolean
++read_levels (struct milan_sensor *s, uint16_t *levels)
++{
++  uint16_t raw[12];
++  int t, i;
++
++  for (t = 0; t < LEVEL_TRIES; t++)
++    {
++      gboolean ok = TRUE;
++
++      set_mode (s, MILAN_MODE_FDT_BASE, s->thresholds);
++      milan_cmd (&s->bus, 0xc1);
++      g_usleep (MODE_GAP_US);
++      milan_cmd (&s->bus, 0xa1);
++      g_usleep (LEVEL_SCAN_US);
++      milan_cmd (&s->bus, 0xc0);
++      g_usleep (MODE_GAP_US);
++      milan_read (&s->bus, 0x00a2, raw, G_N_ELEMENTS (raw));
++      for (i = 0; i < MILAN_ZONES; i++)
++        ok &= raw[i] >= LEVEL_MIN && raw[i] <= LEVEL_MAX;
++      if (ok)
++        {
++          memcpy (levels, raw, MILAN_ZONES * sizeof (*levels));
++          return TRUE;
++        }
++      fp_dbg ("finger-detect levels not ready (try %d)", t + 1);
++    }
++  return FALSE;
++}
++
++/* Takes one image frame; cancel_fd may be -1 */
++static int
++read_image (struct milan_sensor *s, uint16_t *px, int cancel_fd)
++{
++  static const uint16_t image_drive[3] = { 0x0040, 0x0040, 0x0040 };
++  static const uint16_t detect_drive[3] = { 0x0043, 0x0043, 0x0043 };
++  int i, ret = 0, edges = 0;
++
++  milan_write1 (&s->bus, 0x0220, 0x03e8);
++  milan_write (&s->bus, 0x0236, image_drive, 3);
++  set_mode (s, MILAN_MODE_IMAGE, s->thresholds);
++  milan_drain_irq (&s->bus);
++  milan_cmd (&s->bus, 0xc2);
++  g_usleep (MODE_GAP_US);
++  milan_write1 (&s->bus, 0x0054, 0x0110);
++  /*
++   * The sensor then scans continuously, overwriting the frame every 20 ms
++   * from its first columns on: a read that starts late returns columns
++   * from two scans. As the stock stack does, start reading the FIFO at the
++   * first edge; the read keeps pace with the scan.
++   */
++  for (i = 0; i < 3 && !edges; i++)
++    {
++      ret = milan_wait_irq_or (&s->bus, 100, cancel_fd);
++      if (ret < 0)
++        return ret;
++      edges += ret;
++    }
++  ret = edges ? milan_read_frame (&s->bus, px, MILAN_PIXELS) : -ETIMEDOUT;
++  milan_cmd (&s->bus, 0xc0);
++  milan_write1 (&s->bus, 0x0220, 0x0418);
++  milan_write (&s->bus, 0x0236, detect_drive, 3);
++  return ret;
++}
++
++/* A finger lowers a zone's level by about 30%; this much counts */
++#define FINGER_SHIFT    0.1
++/* A touch trips this many zones; a thumb rolled onto its edge covers few */
++#define TOUCH_ZONES     2
++/* Between opens the levels move by well under 1% */
++#define KEPT_DRIFT      0.03
++
++/*
++ * With no finger on the sensor: the finger-detect thresholds are half of
++ * each zone's level, and a frame becomes the background. A frame showing
++ * skin never does: the old calibration stays, and FALSE. Without one, as
++ * when the power key press that wakes the phone opens the sensor, the frame
++ * is also held as that finger's capture until it lifts.
++ */
++static gboolean
++milan_calibrate (struct milan_sensor *s, GError **error)
++{
++  g_autofree uint16_t *frame = g_new (uint16_t, MILAN_PIXELS);
++  uint16_t levels[MILAN_ZONES];
++  uint8_t thresholds[MILAN_ZONES];
++  int i, ret;
++
++  memcpy (thresholds, s->thresholds, sizeof (thresholds));
++  memset (s->thresholds, 0x80, sizeof (s->thresholds));
++  if (!read_levels (s, levels))
++    {
++      memcpy (s->thresholds, thresholds, sizeof (thresholds));
++      g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                           "The finger-detect scan returns no levels");
++      return FALSE;
++    }
++  for (i = 0; i < MILAN_ZONES; i++)
++    s->thresholds[i] = MIN (levels[i] / 2, 0xff);
++
++  ret = read_image (s, frame, -1);
++  if (ret)
++    {
++      memcpy (s->thresholds, thresholds, sizeof (thresholds));
++      g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                   "Cannot read a calibration frame: %s", g_strerror (-ret));
++      return FALSE;
++    }
++  if (skin_texture (frame) >= SKIN_TEXTURE)
++    {
++      fp_dbg ("skin on the calibration frame");
++      if (s->background)
++        {
++          memcpy (s->thresholds, thresholds, sizeof (thresholds));
++          g_set_error_literal (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_GENERAL,
++                               "A finger is on the sensor");
++          return FALSE;
++        }
++      s->held = g_memdup2 (frame, MILAN_PIXELS * sizeof (*frame));
++    }
++  memcpy (s->levels, levels, sizeof (levels));
++  g_free (s->background);
++  s->background = g_steal_pointer (&frame);
++  return TRUE;
++}
++
++/*
++ * Opened again, the last calibration holds while the levels still match
++ * it. A finger on the sensor now is held as its capture against that
++ * calibration, with no wait for it to lift.
++ */
++static gboolean
++calibration_kept (struct milan_sensor *s)
++{
++  g_autofree uint16_t *frame = NULL;
++  uint16_t now[MILAN_ZONES];
++  int i, covered = 0, drifted = 0;
++
++  if (!s->background || !read_levels (s, now))
++    return FALSE;
++  for (i = 0; i < MILAN_ZONES; i++)
++    {
++      covered += now[i] < s->levels[i] * (1 - FINGER_SHIFT);
++      drifted += fabs ((double) now[i] / s->levels[i] - 1) > KEPT_DRIFT;
++    }
++  if (covered < TOUCH_ZONES)
++    {
++      if (drifted)
++        return FALSE;
++      fp_dbg ("calibration kept");
++      return TRUE;
++    }
++  frame = g_new (uint16_t, MILAN_PIXELS);
++  if (read_image (s, frame, -1) != 0 || skin_texture (frame) < SKIN_TEXTURE)
++    return FALSE;
++  fp_dbg ("calibration kept; a finger on the sensor is held");
++  s->held = g_steal_pointer (&frame);
++  s->held_calibrated = TRUE;
++  return TRUE;
++}
++
++gboolean
++milan_sensor_open (struct milan_sensor *s, const char *spidev, GError **error)
++{
++  uint16_t id[2];
++  unsigned int i;
++  int ret;
++
++  ret = milan_open (&s->bus, spidev);
++  if (ret)
++    {
++      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (-ret),
++                   "Cannot open %s: %s", spidev, g_strerror (-ret));
++      return FALSE;
++    }
++  milan_reset (&s->bus);
++  milan_wait_irq (&s->bus, 200);
++  g_usleep (20000);
++  milan_read (&s->bus, 0x0000, id, 2);
++  if (((uint32_t) id[1] << 16 | id[0]) != MILAN_CHIP_ID)
++    {
++      g_set_error (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_NOT_SUPPORTED,
++                   "Unknown chip ID %04x%04x", id[1], id[0]);
++      milan_close (&s->bus);
++      return FALSE;
++    }
++  for (i = 0; i < G_N_ELEMENTS (init_seq); i += 2 + init_seq[i + 1])
++    milan_write (&s->bus, init_seq[i], &init_seq[i + 2], init_seq[i + 1]);
++
++  if (!calibration_kept (s))
++    {
++      g_clear_pointer (&s->background, g_free);
++      if (!milan_calibrate (s, error))
++        {
++          milan_close (&s->bus);
++          return FALSE;
++        }
++    }
++  return TRUE;
++}
++
++void
++milan_sensor_close (struct milan_sensor *s)
++{
++  milan_cmd (&s->bus, 0xc0);
++  milan_close (&s->bus);
++  g_clear_pointer (&s->held, g_free);
++  s->held_calibrated = FALSE;
++}
++
++static int
++cancel_fd (GCancellable *cancellable)
++{
++  return cancellable ? g_cancellable_get_fd (cancellable) : -1;
++}
++
++#define POLL_MS         500
++#define LIFT_FRAMES     2
++/* Frames back to back, about 400 ms, for a landing thumb to settle */
++#define FRAME_TRIES     8
++
++/*
++ * Counts the zones a finger covers, and those that read well above their
++ * no-finger level: the sign that the levels were taken with a finger on
++ * the sensor, which happens when it is opened by a press of the power key
++ * the sensor sits in. False when the levels can't be read.
++ */
++static gboolean
++read_zones (struct milan_sensor *s, uint16_t *now, int *covered, int *raised)
++{
++  int i;
++
++  if (!read_levels (s, now))
++    return FALSE;
++  *covered = *raised = 0;
++  for (i = 0; i < MILAN_ZONES; i++)
++    {
++      *covered += now[i] < s->levels[i] * (1 - FINGER_SHIFT);
++      *raised += now[i] > s->levels[i] * (1 + FINGER_SHIFT);
++    }
++  return TRUE;
++}
++
++static void
++touch_seen (struct milan_sensor *s)
++{
++  if (s->touch_seen || !s->touched)
++    return;
++  s->touch_seen = TRUE;
++  s->touched (s->touched_data);
++}
++
++/*
++ * A thumb landing on the power key rolls and presses for a few hundred
++ * ms, and its first frames at full contact match poorly: takes up to
++ * tries frames, back to back, until SETTLED_RUN in a row cover the
++ * sensor, and keeps the last in img. Short of that, as when the thumb
++ * lifts first, keeps the last frame at full contact, or else the one
++ * showing the most skin, if more than best. Returns its share of skin,
++ * or a negative errno when no frame could be read.
++ */
++static double
++take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, double best)
++{
++  g_autofree uint8_t *frame = g_new (uint8_t, MILAN_IMAGE_SIZE);
++  double full = 0;
++  int t, ret, run = 0;
++
++  for (t = 0; t < tries; t++)
++    {
++      double contact;
++
++      ret = read_image (s, px, -1);
++      if (ret)
++        {
++          if (best < 0)
++            best = ret;
++          continue;
++        }
++      contact = milan_normalise (px, s->background, frame);
++      fp_dbg ("frame %d: contact %.2f, texture %.1f", t, contact, skin_texture (px));
++      if (contact >= LIFTED_CONTACT)
++        touch_seen (s);
++      if (contact >= SETTLED_CONTACT)
++        {
++          full = contact;
++          memcpy (img, frame, MILAN_IMAGE_SIZE);
++          if (++run >= SETTLED_RUN)
++            break;
++          continue;
++        }
++      run = 0;
++      if (!full && contact > best)
++        {
++          best = contact;
++          memcpy (img, frame, MILAN_IMAGE_SIZE);
++        }
++      if (t > 0 && contact < LIFTED_CONTACT)
++        break;
++    }
++  return full ? full : best;
++}
++
++/*
++ * The sensor was opened with a finger on it: once the finger lifts and the
++ * sensor is calibrated, or at once when it already was, the frame held
++ * from the open is the capture, in img. Returns its share of skin, or
++ * -ECANCELED.
++ */
++static double
++capture_held (struct milan_sensor *s, uint8_t *img, GCancellable *cancellable)
++{
++  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  g_autofree uint16_t *held = NULL;
++  double contact;
++  int clear = 0;
++
++  /* the finger is down now; its frame is taken once it lifts */
++  touch_seen (s);
++  for (; !s->held_calibrated;)
++    {
++      if (g_cancellable_is_cancelled (cancellable))
++        return -ECANCELED;
++      if (read_image (s, px, -1) == 0 && skin_texture (px) < SKIN_TEXTURE)
++        clear++;
++      else
++        clear = 0;
++      if (clear < LIFT_FRAMES)
++        continue;
++      if (milan_calibrate (s, NULL))
++        break;
++      clear = 0;
++    }
++  held = g_steal_pointer (&s->held);
++  s->held_calibrated = FALSE;
++  contact = milan_normalise (held, s->background, img);
++  fp_dbg ("frame held from the open: contact %.2f", contact);
++  return contact;
++}
++
++gboolean
++milan_sensor_capture (struct milan_sensor *s,
++                      uint8_t             *img,
++                      GCancellable        *cancellable,
++                      GError             **error)
++{
++  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  uint16_t now[MILAN_ZONES];
++  int fd = cancel_fd (cancellable), ret = 0, covered, raised;
++  double best = -1;
++
++  s->touch_seen = FALSE;
++  s->held_taken = FALSE;
++
++
++  if (s->held)
++    {
++      gboolean at_once = s->held_calibrated;
++
++      best = capture_held (s, img, cancellable);
++      if (best == -ECANCELED)
++        ret = -ECANCELED;
++      s->held_taken = at_once && best >= MIN_CONTACT;
++    }
++  /* A finger already on the sensor is taken at once */
++  if (ret == 0 && best < MIN_CONTACT)
++    {
++      best = take_frames (s, px, img, 1, -EIO);
++      if (best >= LIFTED_CONTACT)
++        best = take_frames (s, px, img, FRAME_TRIES, best);
++    }
++  while (ret >= 0 && best < LIFTED_CONTACT)
++    {
++      /*
++       * Armed, the sensor interrupts when a zone passes its threshold. The
++       * levels are also checked every POLL_MS, so that levels taken with a
++       * finger on are noticed and taken again once it lifts.
++       */
++      covered = 0;
++      do
++        {
++          set_mode (s, MILAN_MODE_FDT_ARMED, s->thresholds);
++          milan_drain_irq (&s->bus);
++          milan_cmd (&s->bus, 0xc1);
++          ret = milan_wait_irq_or (&s->bus, POLL_MS, fd);
++          milan_cmd (&s->bus, 0xc0);
++          g_usleep (SCAN_US);
++          if (ret < 0 || !read_zones (s, now, &covered, &raised))
++            continue;
++          if (ret > 0)
++            fp_dbg ("finger-detect interrupt: %d zones covered, %d raised", covered, raised);
++          if (raised >= MILAN_ZONES / 2)
++            {
++              fp_dbg ("levels were taken with a finger on; taking them again");
++              milan_calibrate (s, NULL);
++              covered = 0;
++            }
++        }
++      while (ret >= 0 && covered < TOUCH_ZONES);
++      if (ret < 0)
++        break;
++      best = take_frames (s, px, img, FRAME_TRIES, -EIO);
++      if (best < 0)
++        break;
++      if (best >= LIFTED_CONTACT)
++        break;
++      if (skin_texture (px) >= SKIN_TEXTURE)
++        {
++          /* Ridges on the frame but no skin against the background: the background holds skin */
++          fp_dbg ("%d zones tripped, ridges on the frame but no contact; calibrating after the lift", covered);
++          s->held = g_memdup2 (px, MILAN_PIXELS * sizeof (*px));
++          best = capture_held (s, img, cancellable);
++          if (best == -ECANCELED)
++            ret = -ECANCELED;
++          continue;
++        }
++      /* Zones that drifted trip with no skin on the frame: take them again and wait on */
++      fp_dbg ("%d zones tripped with no skin on the frame; calibrating", covered);
++      milan_calibrate (s, NULL);
++    }
++  if (cancellable)
++    g_cancellable_release_fd (cancellable);
++  if (ret < 0)
++    {
++      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_CANCELLED, "Cancelled");
++      return FALSE;
++    }
++  if (best >= MIN_CONTACT)
++    return TRUE;
++  if (best < 0)
++    g_set_error (error, FP_DEVICE_RETRY, FP_DEVICE_RETRY_GENERAL,
++                 "Frame read failed: %s", g_strerror ((int) -best));
++  else
++    g_set_error_literal (error, FP_DEVICE_RETRY, FP_DEVICE_RETRY_CENTER_FINGER,
++                         "The finger did not cover the sensor");
++  return FALSE;
++}
++
++gboolean
++milan_sensor_retake (struct milan_sensor *s, uint8_t *img)
++{
++  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  double best;
++
++  best = take_frames (s, px, img, 1, -EIO);
++  if (best >= LIFTED_CONTACT)
++    best = take_frames (s, px, img, FRAME_TRIES, best);
++  return best >= MIN_CONTACT;
++}
++
++
++gboolean
++milan_sensor_wait_lift (struct milan_sensor *s, GCancellable *cancellable, GError **error)
++{
++  g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
++  g_autofree uint8_t *img = g_new (uint8_t, MILAN_IMAGE_SIZE);
++  int clear = 0;
++
++  /*
++   * The detect zones clear before a lifting thumb has left the image: wait
++   * for frames without skin, back to back so that a quick lift is seen.
++   * The ridge texture also counts, in case the background holds skin.
++   */
++  while (clear < LIFT_FRAMES)
++    {
++      double contact = 1, texture = SKIN_TEXTURE;
++
++      if (g_cancellable_set_error_if_cancelled (cancellable, error))
++        return FALSE;
++      if (read_image (s, px, -1) == 0)
++        {
++          contact = milan_normalise (px, s->background, img);
++          texture = skin_texture (px);
++        }
++      fp_dbg ("lift: contact %.2f, texture %.1f", contact, texture);
++      if (contact < LIFTED_CONTACT && texture < SKIN_TEXTURE)
++        clear++;
++      else
++        clear = 0;
++    }
++  return TRUE;
++}
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.h b/libfprint/drivers/goodixmilan/milan-sensor.h
+new file mode 100644
+index 0000000..52f35a6
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan-sensor.h
+@@ -0,0 +1,73 @@
++/*
++ * Goodix Milan (GF3956) driver for libfprint: sensor operations
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <gio/gio.h>
++
++#include "milan.h"
++#include "milan-match.h"
++
++/* The part of the 180-column array that sees the finger */
++#define MILAN_ACTIVE_X		0
++#define MILAN_ACTIVE_WIDTH	132
++#define MILAN_ZONES		10
++/* A capture: the ridge image and its skin mask, as the matcher takes them */
++#define MILAN_IMAGE_SIZE	MILAN_MATCH_SIZE
++
++struct milan_sensor
++{
++  struct milan bus;
++  uint16_t     levels[MILAN_ZONES];	/* finger-detect levels, no finger */
++  uint8_t      thresholds[MILAN_ZONES];
++  uint16_t    *background;		/* a no-finger image frame */
++  uint16_t    *held;			/* a finger's frame from the open, before its lift */
++  gboolean     held_calibrated;		/* and the calibration it is taken against is good */
++  gboolean     held_taken;		/* the last capture was that frame, taken at once */
++  /* called from the capture's thread when it first sees skin */
++  void       (*touched) (void *data);
++  void        *touched_data;
++  gboolean     touch_seen;
++};
++
++/*
++ * Resets the sensor, checks its ID and calibrates it with no finger on it.
++ * The calibration outlives a close; free its background when done.
++ */
++gboolean milan_sensor_open (struct milan_sensor *s,
++                            const char          *spidev,
++                            GError             **error);
++void milan_sensor_close (struct milan_sensor *s);
++
++/*
++ * Blocks until a finger is on the sensor, then captures it as a ridge
++ * image of MILAN_IMAGE_SIZE bytes. A finger already on it is taken; one
++ * that was on it at open is taken once it lifts. Returns FALSE with
++ * G_IO_ERROR_CANCELLED once @cancellable is cancelled, and with
++ * FP_DEVICE_RETRY_* errors for a poor capture.
++ */
++gboolean milan_sensor_capture (struct milan_sensor *s,
++                               uint8_t             *img,
++                               GCancellable        *cancellable,
++                               GError             **error);
++
++/*
++ * Captures the finger still on the sensor from settled frames, as after a
++ * frame held from the open; FALSE when it has lifted
++ */
++gboolean milan_sensor_retake (struct milan_sensor *s,
++                              uint8_t             *img);
++
++
++/* Blocks until no finger is on the sensor, then refreshes the no-finger levels */
++gboolean milan_sensor_wait_lift (struct milan_sensor *s,
++                                 GCancellable        *cancellable,
++                                 GError             **error);
+diff --git a/libfprint/drivers/goodixmilan/milan.c b/libfprint/drivers/goodixmilan/milan.c
+new file mode 100644
+index 0000000..99d9fe4
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan.c
+@@ -0,0 +1,277 @@
++// SPDX-License-Identifier: LGPL-2.1-or-later
++/*
++ * Goodix Milan (GF3956) sensor access over spidev and the GPIO character
++ * device: the transport the libfprint driver is built on, written from the
++ * sensor's observed behaviour.
++ */
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/gpio.h>
++#include <linux/spi/spidev.h>
++#include <poll.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "milan.h"
++
++#define CMD_WRITE	0xf0
++#define CMD_READ	0xf1
++#define FIFO_ADDR	0xaaaa
++
++static int line_by_name(const char *name, uint64_t flags, const char *consumer)
++{
++	char path[32];
++	int i;
++
++	for (i = 0; i < 8; i++) {
++		struct gpiochip_info chip;
++		int fd;
++		unsigned int l;
++
++		snprintf(path, sizeof(path), "/dev/gpiochip%d", i);
++		fd = open(path, O_RDWR | O_CLOEXEC);
++		if (fd < 0)
++			continue;
++		if (ioctl(fd, GPIO_GET_CHIPINFO_IOCTL, &chip)) {
++			close(fd);
++			continue;
++		}
++		for (l = 0; l < chip.lines; l++) {
++			struct gpio_v2_line_info info = { .offset = l };
++			struct gpio_v2_line_request req = { 0 };
++
++			if (ioctl(fd, GPIO_V2_GET_LINEINFO_IOCTL, &info) ||
++			    strcmp(info.name, name))
++				continue;
++			req.offsets[0] = l;
++			req.num_lines = 1;
++			req.config.flags = flags;
++			snprintf(req.consumer, sizeof(req.consumer), "%s", consumer);
++			if (ioctl(fd, GPIO_V2_GET_LINE_IOCTL, &req)) {
++				close(fd);
++				return -errno;
++			}
++			close(fd);
++			return req.fd;
++		}
++		close(fd);
++	}
++	return -ENOENT;
++}
++
++int milan_open(struct milan *m, const char *spidev)
++{
++	uint8_t mode = SPI_MODE_3, bits = 8;
++
++	memset(m, 0, sizeof(*m));
++	m->spi = open(spidev, O_RDWR | O_CLOEXEC);
++	if (m->spi < 0)
++		return -errno;
++	if (ioctl(m->spi, SPI_IOC_WR_MODE, &mode) ||
++	    ioctl(m->spi, SPI_IOC_WR_BITS_PER_WORD, &bits))
++		return -errno;
++	m->reset = line_by_name("FP_RST_N", GPIO_V2_LINE_FLAG_OUTPUT |
++				GPIO_V2_LINE_FLAG_ACTIVE_LOW, "fp-reset");
++	if (m->reset < 0)
++		return m->reset;
++	m->irq = line_by_name("FP_INT", GPIO_V2_LINE_FLAG_INPUT |
++			      GPIO_V2_LINE_FLAG_EDGE_RISING, "fp-irq");
++	return m->irq < 0 ? m->irq : 0;
++}
++
++void milan_close(struct milan *m)
++{
++	if (m->irq >= 0)
++		close(m->irq);
++	if (m->reset >= 0)
++		close(m->reset);
++	if (m->spi >= 0)
++		close(m->spi);
++}
++
++/* Commands, writes and read addresses go at 1 MHz; read data comes faster */
++#define CMD_HZ		1000000
++#define READ_HZ		4800000
++
++static int xfer(struct milan *m, const uint8_t *tx, uint8_t *rx, uint32_t len)
++{
++	struct spi_ioc_transfer t = {
++		.tx_buf = (uintptr_t)tx, .rx_buf = (uintptr_t)rx, .len = len,
++		.speed_hz = rx ? READ_HZ : CMD_HZ, .bits_per_word = 8,
++	};
++
++	return ioctl(m->spi, SPI_IOC_MESSAGE(1), &t) < 0 ? -errno : 0;
++}
++
++/* The sensor latches a command or a write only on clocks after its last bit */
++int milan_cmd(struct milan *m, uint8_t cmd)
++{
++	uint8_t tx[2] = { cmd, 0 };
++
++	return xfer(m, tx, NULL, sizeof(tx));
++}
++
++int milan_write(struct milan *m, uint16_t addr, const uint16_t *words, unsigned int n)
++{
++	uint8_t tx[5 + 2 * MILAN_MAX_WORDS + 1];
++	unsigned int i;
++
++	if (n > MILAN_MAX_WORDS)
++		return -EINVAL;
++	tx[0] = CMD_WRITE;
++	tx[1] = addr >> 8;
++	tx[2] = addr;
++	tx[3] = n >> 8;
++	tx[4] = n;
++	for (i = 0; i < n; i++) {
++		tx[5 + 2 * i] = words[i] >> 8;
++		tx[6 + 2 * i] = words[i];
++	}
++	tx[5 + 2 * n] = 0;
++	return xfer(m, tx, NULL, 6 + 2 * n);
++}
++
++int milan_write1(struct milan *m, uint16_t addr, uint16_t value)
++{
++	return milan_write(m, addr, &value, 1);
++}
++
++/* Reads len bytes from addr; buf must hold len + 1 bytes, data at buf + 1 */
++int milan_read_raw(struct milan *m, uint16_t addr, uint8_t *buf, uint32_t len)
++{
++	uint8_t hdr[3] = { CMD_WRITE, addr >> 8, addr };
++	int ret;
++
++	ret = xfer(m, hdr, NULL, sizeof(hdr));
++	if (ret)
++		return ret;
++	memset(buf, 0xff, len + 1);
++	buf[0] = CMD_READ;
++	return xfer(m, buf, buf, len + 1);
++}
++
++int milan_read(struct milan *m, uint16_t addr, uint16_t *words, unsigned int n)
++{
++	uint8_t buf[2 * MILAN_MAX_WORDS + 1];
++	unsigned int i;
++	int ret;
++
++	if (n > MILAN_MAX_WORDS)
++		return -EINVAL;
++	ret = milan_read_raw(m, addr, buf, 2 * n);
++	for (i = 0; !ret && i < n; i++)
++		words[i] = buf[1 + 2 * i] << 8 | buf[2 + 2 * i];
++	return ret;
++}
++
++void milan_reset(struct milan *m)
++{
++	struct gpio_v2_line_values v = { .mask = 1 };
++
++	v.bits = 1;
++	ioctl(m->reset, GPIO_V2_LINE_SET_VALUES_IOCTL, &v);
++	usleep(10000);
++	v.bits = 0;
++	ioctl(m->reset, GPIO_V2_LINE_SET_VALUES_IOCTL, &v);
++}
++
++/*
++ * Waits for an interrupt edge, or for cancel_fd (if not -1) to become
++ * readable; returns 1 on an edge, 0 on timeout, -ECANCELED on cancel.
++ */
++int milan_wait_irq_or(struct milan *m, int timeout_ms, int cancel_fd)
++{
++	struct pollfd p[2] = {
++		{ .fd = m->irq, .events = POLLIN },
++		{ .fd = cancel_fd, .events = POLLIN },
++	};
++	struct gpio_v2_line_event ev;
++	int ret = poll(p, cancel_fd >= 0 ? 2 : 1, timeout_ms);
++
++	if (ret <= 0)
++		return ret;
++	if (p[1].revents & POLLIN)
++		return -ECANCELED;
++	return read(m->irq, &ev, sizeof(ev)) == sizeof(ev);
++}
++
++int milan_wait_irq(struct milan *m, int timeout_ms)
++{
++	return milan_wait_irq_or(m, timeout_ms, -1);
++}
++
++void milan_drain_irq(struct milan *m)
++{
++	while (milan_wait_irq(m, 0) > 0)
++		;
++}
++
++uint32_t milan_crc32(const uint8_t *data, size_t len)
++{
++	uint32_t c = 0xffffffff;
++	int k;
++
++	while (len--) {
++		c ^= (uint32_t)*data++ << 24;
++		for (k = 0; k < 8; k++)
++			c = c & 0x80000000 ? c << 1 ^ 0x04c11db7 : c << 1;
++	}
++	return c;
++}
++
++/*
++ * A FIFO frame is 12-bit pixels, four to every six bytes, followed by a
++ * CRC-32/MPEG-2 of the data stored as two big-endian halves, low first.
++ */
++int milan_read_frame(struct milan *m, uint16_t *pixels, unsigned int npix)
++{
++	uint32_t len = npix / 4 * 6 + 4, crc;
++	uint8_t *buf = malloc(len + 1), *d;
++	unsigned int i;
++	int ret;
++
++	if (!buf)
++		return -ENOMEM;
++	ret = milan_read_raw(m, FIFO_ADDR, buf, len);
++	if (ret)
++		goto out;
++	d = buf + 1;
++	crc = (uint32_t)d[len - 2] << 24 | d[len - 1] << 16 | d[len - 4] << 8 | d[len - 3];
++	if (milan_crc32(d, len - 4) != crc) {
++		ret = -EBADMSG;
++		goto out;
++	}
++	for (i = 0; i < npix / 4; i++, d += 6) {
++		pixels[4 * i] = (d[0] & 0xf) << 8 | d[1];
++		pixels[4 * i + 1] = d[3] << 4 | d[0] >> 4;
++		pixels[4 * i + 2] = (d[5] & 0xf) << 8 | d[2];
++		pixels[4 * i + 3] = d[4] << 4 | d[5] >> 4;
++	}
++out:
++	free(buf);
++	return ret;
++}
++
++/* OTP bytes come out one at a time through a small register window */
++int milan_read_otp(struct milan *m, uint16_t bank, uint8_t *out, unsigned int n)
++{
++	unsigned int i;
++	uint16_t v;
++	int ret = 0;
++
++	for (i = 0; !ret && i < n; i++) {
++		ret = milan_write1(m, 0x0100, bank) ?:
++		      milan_write1(m, 0x0104, i) ?:
++		      milan_write1(m, 0x0102, 0x0505) ?:
++		      milan_write1(m, 0x0106, 0x0001) ?:
++		      milan_read(m, 0x0108, &v, 1) ?:
++		      milan_write1(m, 0x0100, 0x0000);
++		out[i] = v;
++	}
++	return ret;
++}
+diff --git a/libfprint/drivers/goodixmilan/milan.h b/libfprint/drivers/goodixmilan/milan.h
+new file mode 100644
+index 0000000..3c73d9d
+--- /dev/null
++++ b/libfprint/drivers/goodixmilan/milan.h
+@@ -0,0 +1,35 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++#ifndef MILAN_H
++#define MILAN_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define MILAN_MAX_WORDS		256
++#define MILAN_WIDTH		180
++#define MILAN_HEIGHT		102
++#define MILAN_PIXELS		(MILAN_WIDTH * MILAN_HEIGHT)
++#define MILAN_CHIP_ID		0x02010502
++
++struct milan {
++	int spi;
++	int reset;
++	int irq;
++};
++
++int milan_open(struct milan *m, const char *spidev);
++void milan_close(struct milan *m);
++int milan_cmd(struct milan *m, uint8_t cmd);
++int milan_write(struct milan *m, uint16_t addr, const uint16_t *words, unsigned int n);
++int milan_write1(struct milan *m, uint16_t addr, uint16_t value);
++int milan_read_raw(struct milan *m, uint16_t addr, uint8_t *buf, uint32_t len);
++int milan_read(struct milan *m, uint16_t addr, uint16_t *words, unsigned int n);
++void milan_reset(struct milan *m);
++int milan_wait_irq(struct milan *m, int timeout_ms);
++int milan_wait_irq_or(struct milan *m, int timeout_ms, int cancel_fd);
++void milan_drain_irq(struct milan *m);
++uint32_t milan_crc32(const uint8_t *data, size_t len);
++int milan_read_frame(struct milan *m, uint16_t *pixels, unsigned int npix);
++int milan_read_otp(struct milan *m, uint16_t bank, uint8_t *out, unsigned int n);
++
++#endif
+diff --git a/libfprint/meson.build b/libfprint/meson.build
+index 0ca1767..33da2d3 100644
+--- a/libfprint/meson.build
++++ b/libfprint/meson.build
+@@ -135,6 +135,9 @@ driver_sources = {
+         [ 'drivers/elanmoc/elanmoc.c' ],
+     'elanspi' :
+         [ 'drivers/elanspi.c' ],
++    'goodixmilan' :
++        [ 'drivers/goodixmilan/goodixmilan.c', 'drivers/goodixmilan/milan.c',
++          'drivers/goodixmilan/milan-match.c', 'drivers/goodixmilan/milan-sensor.c' ],
+     'nb1010' :
+         [ 'drivers/nb1010.c' ],
+     'virtual_image' :
+diff --git a/meson.build b/meson.build
+index baafa19..ffa316e 100644
+--- a/meson.build
++++ b/meson.build
+@@ -147,7 +147,8 @@ default_drivers = [
+ ]
+ 
+ spi_drivers = [
+-    'elanspi'
++    'elanspi',
++    'goodixmilan',
+ ]
+ 
+ if have_spi
+@@ -211,6 +212,7 @@ driver_helper_mapping = {
+     'aes4000' : [ 'aeslib', 'aes3k' ],
+     'uru4000' : [ 'openssl' ],
+     'elanspi' : [ 'udev' ],
++    'goodixmilan' : [ 'udev' ],
+     'virtual_image'          : [ 'virtual' ],
+     'virtual_device'         : [ 'virtual' ],
+     'virtual_device_storage' : [ 'virtual' ],
+-- 
+2.55.0
+
