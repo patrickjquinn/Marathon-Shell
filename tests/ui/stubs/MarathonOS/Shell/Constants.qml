@@ -6,7 +6,7 @@ QtObject {
     readonly property real touchTargetMinimum: 44
     readonly property real dpi: 160
     readonly property real spacingSmall: 10
-    readonly property real screenWidth: 360
+    property real screenWidth: 360
     readonly property real screenHeight: 1140
     readonly property bool isSquareScreen: false
     property rect displayCutout: Qt.rect(0, 0, 0, 0)

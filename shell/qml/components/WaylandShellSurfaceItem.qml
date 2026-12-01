@@ -40,6 +40,11 @@ NativeSurfaceItem {
         return Math.min(desktop, min.width > 0 ? availableSize.width / min.width : 1, min.height > 0 ? availableSize.height / min.height : 1);
     }
     readonly property size configureSize: Qt.size(Math.round(availableSize.width / fitScale), Math.round(availableSize.height / fitScale))
+    // The client's buffer is at the size it was configured to; not while a
+    // resize (a turn) waits for its next frame.
+    readonly property bool bufferFits: !autoResize || !hasFirstFrame || (Math.abs(implicitWidth - configureSize.width) < 2 && Math.abs(implicitHeight - configureSize.height) < 2)
+    // A buffer of another size is shown at its own, never stretched to fill.
+    readonly property bool _fillsArea: clientScale === 1 && fitScale === 1 && bufferFits
     applicationTerms: {
         var toplevel = _toplevelFromObj(surfaceObj);
         if (!toplevel || !toplevel.appId)
@@ -138,7 +143,10 @@ NativeSurfaceItem {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: invalid size " + areaWidth + "x" + areaHeight);
             return;
         }
-        var expectedWidth = (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
+        // The scene's width now: Constants lags a rotation by a debounce, and
+        // the landscape width it still holds would skip the turn back.
+        var sceneWidth = surfaceItem.Window.contentItem ? surfaceItem.Window.contentItem.width : 0;
+        var expectedWidth = sceneWidth > 0 ? sceneWidth : (Constants && Constants.screenWidth > 0) ? Constants.screenWidth : areaWidth;
         var minWidth = Math.max(1, expectedWidth * 0.6);
         if (areaWidth < minWidth) {
             Logger.debug("WaylandShellSurfaceItem", "sendSizeToApp skipped: width " + areaWidth + " is below minimum (" + Math.round(minWidth) + "px) - waiting for layout completion");
@@ -206,8 +214,8 @@ NativeSurfaceItem {
         onTriggered: surfaceItem.takeFocusForKeyboard()
     }
 
-    width: clientScale === 1 && fitScale === 1 ? (parent ? parent.width : 0) : implicitWidth
-    height: clientScale === 1 && fitScale === 1 ? (parent ? parent.height : 0) : implicitHeight
+    width: _fillsArea ? (parent ? parent.width : 0) : implicitWidth
+    height: _fillsArea ? (parent ? parent.height : 0) : implicitHeight
     scale: clientScale * fitScale
     transformOrigin: Item.TopLeft
     // NativeSurfaceItem creates popup children itself because Qt's built-in

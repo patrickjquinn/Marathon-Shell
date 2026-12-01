@@ -7,6 +7,8 @@ QtObject {
 
     property var shell: null
     property var compositor: null
+    // Turns the scene with an animation (SceneTurn); without it, at once.
+    property var turner: null
     // Only an app turns with the phone; the shell's own screens stay upright.
     readonly property bool appForeground: shell !== null && shell.state === "app"
     readonly property string orientation: appForeground && !Display.rotationLocked ? Display.orientation : "portrait"
@@ -15,7 +17,9 @@ QtObject {
 
     onOrientationChanged: {
         Logger.info("ShellInitialization", "Setting output orientation to: " + orientation);
-        if (compositor)
+        if (turner)
+            turner.turn(orientation);
+        else if (compositor)
             compositor.setOutputOrientation(orientation);
     }
 

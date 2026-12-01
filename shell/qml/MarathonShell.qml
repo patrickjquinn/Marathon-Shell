@@ -351,6 +351,13 @@ Item {
             askPilot(action === "pilot-voice");
     }
 
+    function listenForFingerprint() {
+        if (fingerprintListening)
+            Security.authenticateBiometric(0);
+        else
+            Security.cancelAuthentication();
+    }
+
     function askPilot(listening) {
         pilotGlow.light();
         // The Wayland client is the app itself, not its sandbox or Keel host.
@@ -363,7 +370,9 @@ Item {
     }
 
     focus: true
-    onFingerprintListeningChanged: fingerprintListening ? Security.authenticateBiometric(0) : Security.cancelAuthentication()
+    // Locking with the screen on and then blanking it makes this true for an
+    // instant, which opened the sensor at every lock: act once it settles.
+    onFingerprintListeningChanged: Qt.callLater(listenForFingerprint)
     Component.onCompleted: {
         shell.forceActiveFocus();
         if (Security.bootUnlocked && SessionStore.isLocked)
@@ -1432,6 +1441,24 @@ Item {
 
     Comp.ShellInitialization {
         id: shellInitialization
+
+        turner: sceneTurn
+    }
+
+    transform: Rotation {
+        origin.x: shell.width / 2
+        origin.y: shell.height / 2
+        angle: sceneTurn.liveAngle
+    }
+
+    // Beside the shell in the window's content item, so it can capture it.
+    Comp.SceneTurn {
+        id: sceneTurn
+
+        parent: shell.parent
+        source: shell
+        compositor: shell.compositor
+        ready: shell.state !== "app" || !dockCorners.surface || dockCorners.surface.bufferFits
     }
 
     // E-paper: no wallpaper. The panel cannot show a photo's tones while
