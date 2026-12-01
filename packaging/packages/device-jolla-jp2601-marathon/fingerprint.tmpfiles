@@ -1,0 +1,3 @@
+# The shell records a PIN unlock here for the fingerprint driver, which
+# learns the touches the PIN confirms.
+d /run/marathon/fingerprint 0755 user user -
