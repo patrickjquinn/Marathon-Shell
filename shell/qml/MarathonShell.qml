@@ -2564,8 +2564,14 @@ Item {
     Connections {
         target: Security
         function onAuthenticationSuccess() {
-            if (!SessionStore.isLocked || fingerprintKey.shut)
+            if (!SessionStore.isLocked)
                 return;
+            // A match after a blank the user asked for: stay locked, and
+            // listen again, as the match ended the listener.
+            if (fingerprintKey.shut) {
+                fingerprintKey.settle();
+                return;
+            }
             fingerprintKey.unlocking = true;
             if (shell.showPinScreen)
                 return;
@@ -3416,6 +3422,7 @@ Item {
         locked: SessionStore.isLocked
         screenOn: Display.screenOn
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
+        reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
         onStop: Security.cancelAuthentication()
     }

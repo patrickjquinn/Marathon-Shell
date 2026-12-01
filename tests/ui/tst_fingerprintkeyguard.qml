@@ -44,6 +44,7 @@ TestCase {
         guard.screenOn = true;
         guard.available = false;
         guard.unlocking = false;
+        guard.reading = false;
         guard.asked = false;
         wait(600);
         listenSpy.clear();
@@ -54,16 +55,23 @@ TestCase {
         verify(guard.shortPressLocks());
     }
 
-    // The JP2601's sensor is in the power key: pressing it is a touch.
-    function test_aLonePressIsATouchWhileAFingerCanUnlock() {
+    // The JP2601's sensor is in the power key: pressing it mid-read is a touch.
+    function test_aLonePressIsATouchWhileAFingerIsRead() {
         lockedAndOn();
+        guard.reading = true;
         verify(!guard.shortPressLocks());
         wait(250);
         verify(!guard.shortPressLocks(), "a press after the gap is a touch again");
     }
 
+    function test_aPressWithNoFingerOnTheSensorLocks() {
+        lockedAndOn();
+        verify(guard.shortPressLocks());
+    }
+
     function test_aDoublePressStillLocks() {
         lockedAndOn();
+        guard.reading = true;
         verify(!guard.shortPressLocks());
         verify(guard.shortPressLocks());
     }
@@ -128,6 +136,7 @@ TestCase {
     // not unlock it again with a match from that thumb.
     function test_aDoublePressBlankStaysLockedThroughALateMatch() {
         lockedAndOn();
+        guard.reading = true;
         verify(!guard.shortPressLocks());
         verify(guard.shortPressLocks());
         guard.screenOn = false;
@@ -136,6 +145,42 @@ TestCase {
         verify(!guard.lingering);
         wait(150);
         verify(guard.shut, "a match now leaves it locked");
+        guard.screenOn = true;
+        verify(!guard.shut, "a wake asks to unlock again");
+    }
+
+    function test_unlockingEndsIfTheSessionStaysLocked() {
+        lockedAndOn();
+        guard.unlocking = true;
+        verify(!guard.listening);
+        tryVerify(() => !guard.unlocking, 4000);
+        verify(guard.listening);
+    }
+
+    // Unlock with a finger, lock, three times over: the power key works
+    // each time and nothing is left over from the last round.
+    function test_repeatedUnlocksKeepThePowerKeyWorking() {
+        lockedAndOn();
+        for (let i = 0; i < 3; ++i) {
+            guard.unlocking = true;
+            guard.locked = false;
+            wait(0);
+            verify(!guard.listening);
+            verify(guard.shortPressLocks(), "unlocked, a press locks");
+            guard.locked = true;
+            verify(!guard.unlocking);
+            guard.screenOn = false;
+            wait(0);
+            listenSpy.clear();
+            guard.screenOn = true;
+            compare(listenSpy.count, 1, "a wake listens");
+            verify(!guard.shut);
+            verify(guard.shortPressLocks(), "no finger on it, a press locks");
+            guard.reading = true;
+            verify(!guard.shortPressLocks(), "mid-read, a press is a touch");
+            guard.reading = false;
+            wait(250);
+        }
     }
 
     function test_anyAskedBlankSkipsTheGrace() {

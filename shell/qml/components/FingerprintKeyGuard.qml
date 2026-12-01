@@ -2,11 +2,13 @@ import QtQuick
 
 // When the fingerprint sensor listens on the lock screen, and the power key
 // where it is also the sensor (the JP2601). A wake opens the sensor at once;
-// a PIN or a finger that unlocks closes it. While a finger can unlock, a
+// a PIN or a finger that unlocks closes it. While a finger is being read, a
 // lone short press is a touch, not a lock; a second within doubleTap still
-// locks. When the screen blanks by itself, the sensor is let go only after
-// grace, so a finger already on it can still match. A blank the user asks
-// for lets it go at once, and a match just after it doesn't unlock.
+// locks, and with no finger on the sensor a press locks as ever. When the
+// screen blanks by itself, the sensor is let go only after grace, so a
+// finger already on it can still match. A blank the user asks for lets it
+// go at once, and a match before the next wake doesn't unlock. Every state
+// here ends by itself.
 Item {
     id: root
 
@@ -16,11 +18,14 @@ Item {
     property bool available: false
     // A PIN or a finger has unlocked; the session is opening.
     property bool unlocking: false
+    // A finger is on the sensor, being read.
+    property bool reading: false
     property int doubleTap: 400
     property int grace: 1000
     readonly property bool listening: locked && screenOn && available && !unlocking
     readonly property bool lingering: letGo.running
     // A blank the user asked for, just now: a match doesn't undo it.
+    // Until the next wake, at most grace + doubleTap.
     readonly property bool shut: heldShut.running
     property bool asked: false
 
@@ -35,7 +40,7 @@ Item {
 
     // A short power-key press: true when it should lock and blank.
     function shortPressLocks(): bool {
-        if (!listening || pressGap.running) {
+        if (!listening || !reading || pressGap.running) {
             pressGap.stop();
             blankAsked();
             return true;
@@ -67,8 +72,18 @@ Item {
     }
     // A wake opens the sensor in the same turn.
     onScreenOnChanged: {
-        if (screenOn && locked && available && !unlocking)
+        if (!screenOn)
+            return;
+        heldShut.stop();
+        if (locked && available && !unlocking)
             open();
+    }
+    // Should the session not open after all, the sensor listens again.
+    onUnlockingChanged: {
+        if (unlocking)
+            unlockingEnds.restart();
+        else
+            unlockingEnds.stop();
     }
     // Other changes wait to settle: locking with the screen on and then
     // blanking it makes listening true for an instant, which opened the
@@ -85,6 +100,13 @@ Item {
         id: heldShut
 
         interval: root.grace + root.doubleTap
+    }
+
+    Timer {
+        id: unlockingEnds
+
+        interval: 3000
+        onTriggered: root.unlocking = false
     }
 
     Timer {

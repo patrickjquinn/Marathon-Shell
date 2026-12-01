@@ -75,6 +75,7 @@ Item {
         fingerprintMissed = false;
         fingerprintNote = "";
         acceptDissolve.start();
+        acceptFallback.restart();
     }
 
     function resetIdleTimer() {
@@ -1015,8 +1016,36 @@ Item {
         }
 
         ScriptAction {
-            script: lockScreen.unlockAccepted()
+            script: {
+                acceptFallback.stop();
+                lockScreen.unlockAccepted();
+            }
         }
+    }
+
+    // The unlock happens even if the lift can't run.
+    Timer {
+        id: acceptFallback
+
+        interval: 1500
+        onTriggered: {
+            acceptDissolve.stop();
+            lockScreen.swipeProgress = 1;
+            lockScreen.unlockAccepted();
+        }
+    }
+
+    // Every lock starts afresh, shown or not.
+    Connections {
+        function onIsLockedChanged() {
+            if (!SessionStore.isLocked)
+                return;
+            acceptDissolve.stop();
+            acceptFallback.stop();
+            lockScreen.fingerprintMatched = false;
+        }
+
+        target: SessionStore
     }
 
     SequentialAnimation {

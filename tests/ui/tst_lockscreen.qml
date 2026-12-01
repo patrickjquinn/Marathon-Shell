@@ -133,6 +133,25 @@ TestCase {
         compare(print.coverage, 0.6);
     }
 
+    // Unlock with a finger and lock again, three times over; also when the
+    // lift has nothing left to move.
+    function test_everyLockStartsAfresh() {
+        Security.fingerprintAvailable = true;
+        for (let i = 0; i < 3; ++i) {
+            SessionStore.isLocked = true;
+            if (i === 2)
+                lockScreen.swipeProgress = 1;
+            lockScreen.acceptUnlock();
+            tryCompare(acceptedSpy, "count", i + 1, 3000);
+            SessionStore.isLocked = false;
+            lockScreen.swipeProgress = 0;
+            SessionStore.isLocked = true;
+            verify(!lockScreen.fingerprintMatched);
+            verify(findChild(lockScreen, "unlockPrint").visible);
+        }
+        SessionStore.isLocked = false;
+    }
+
     function test_aMatchFillsThePrintThenDissolves() {
         Security.fingerprintAvailable = true;
         const print = findChild(lockScreen, "unlockPrint");
