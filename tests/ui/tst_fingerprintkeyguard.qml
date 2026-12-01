@@ -28,13 +28,24 @@ TestCase {
         signalName: "stop"
     }
 
+    // Locked, screen on, a finger enrolled: listening.
+    function lockedAndOn() {
+        guard.unlocking = false;
+        guard.available = true;
+        guard.screenOn = true;
+        guard.locked = true;
+        wait(0);
+        listenSpy.clear();
+        stopSpy.clear();
+    }
+
     function init() {
-        guard.listening = true;
-        guard.settle();
-        guard.listening = false;
-        guard.blanked = false;
-        guard.settle();
-        wait(250);
+        guard.locked = false;
+        guard.screenOn = true;
+        guard.available = false;
+        guard.unlocking = false;
+        guard.asked = false;
+        wait(600);
         listenSpy.clear();
         stopSpy.clear();
     }
@@ -45,89 +56,108 @@ TestCase {
 
     // The JP2601's sensor is in the power key: pressing it is a touch.
     function test_aLonePressIsATouchWhileAFingerCanUnlock() {
-        guard.listening = true;
+        lockedAndOn();
         verify(!guard.shortPressLocks());
         wait(250);
         verify(!guard.shortPressLocks(), "a press after the gap is a touch again");
     }
 
     function test_aDoublePressStillLocks() {
-        guard.listening = true;
+        lockedAndOn();
         verify(!guard.shortPressLocks());
         verify(guard.shortPressLocks());
     }
 
-    function test_listeningOpensTheSensor() {
-        guard.listening = true;
-        guard.settle();
+    // The claim must not wait for the lock screen, a timer or the event loop.
+    function test_aWakeOpensTheSensorInTheSameTurn() {
+        lockedAndOn();
+        guard.blankAsked();
+        guard.screenOn = false;
+        wait(0);
+        listenSpy.clear();
+        guard.screenOn = true;
         compare(listenSpy.count, 1);
-        compare(stopSpy.count, 0);
+    }
+
+    function test_aPinUnlockClosesTheSensorAndKeepsItClosed() {
+        lockedAndOn();
+        guard.unlocking = true;
+        verify(!guard.listening);
+        wait(0);
+        compare(stopSpy.count, 1);
+        guard.screenOn = false;
+        guard.screenOn = true;
+        wait(0);
+        compare(listenSpy.count, 0, "still locked for a moment, but unlocked");
+        guard.locked = false;
+        guard.locked = true;
+        verify(guard.listening, "the next lock listens again");
     }
 
     function test_unlockingLetsTheSensorGoAtOnce() {
-        guard.listening = false;
-        guard.settle();
+        lockedAndOn();
+        guard.locked = false;
+        wait(0);
         compare(stopSpy.count, 1);
         verify(!guard.lingering);
     }
 
     // A finger already on the key can still match just after the blank.
-    function test_aBlankLetsTheSensorGoAfterTheGrace() {
-        guard.blanked = true;
-        guard.settle();
+    function test_anIdleBlankLetsTheSensorGoAfterTheGrace() {
+        lockedAndOn();
+        guard.screenOn = false;
+        wait(0);
         verify(guard.lingering);
         compare(stopSpy.count, 0);
         tryCompare(stopSpy, "count", 1, 1000);
     }
 
+    function test_wakingWithinTheGraceKeepsTheSensor() {
+        lockedAndOn();
+        guard.screenOn = false;
+        wait(0);
+        guard.screenOn = true;
+        wait(0);
+        verify(!guard.lingering);
+        verify(listenSpy.count >= 1);
+        wait(400);
+        compare(stopSpy.count, 0);
+    }
+
     // Pressing twice with the enrolled thumb to turn the screen off must
     // not unlock it again with a match from that thumb.
     function test_aDoublePressBlankStaysLockedThroughALateMatch() {
-        guard.listening = true;
+        lockedAndOn();
         verify(!guard.shortPressLocks());
         verify(guard.shortPressLocks());
-        guard.listening = false;
-        guard.blanked = true;
-        guard.settle();
+        guard.screenOn = false;
+        wait(0);
         compare(stopSpy.count, 1, "the sensor is let go at once");
         verify(!guard.lingering);
         wait(150);
         verify(guard.shut, "a match now leaves it locked");
     }
 
-    // Lock, then wake within a second: the sensor listens again.
-    function test_aWakeSoonAfterALockListens() {
-        guard.blankAsked();
-        guard.blanked = true;
-        guard.settle();
-        compare(stopSpy.count, 1);
-        wait(300);
-        guard.blanked = false;
-        guard.listening = true;
-        guard.settle();
-        compare(listenSpy.count, 1);
-        verify(!guard.asked);
-    }
-
     function test_anyAskedBlankSkipsTheGrace() {
+        lockedAndOn();
         guard.blankAsked();
-        guard.blanked = true;
-        guard.settle();
+        guard.screenOn = false;
+        wait(0);
         compare(stopSpy.count, 1);
         verify(!guard.lingering);
         verify(guard.shut);
         tryCompare(guard, "shut", false, 2000);
     }
 
-    function test_wakingWithinTheGraceKeepsTheSensor() {
-        guard.blanked = true;
-        guard.settle();
-        guard.blanked = false;
-        guard.listening = true;
-        guard.settle();
-        verify(!guard.lingering);
+    // Lock, then wake within a second: the sensor listens again.
+    function test_aWakeSoonAfterALockListens() {
+        lockedAndOn();
+        guard.blankAsked();
+        guard.screenOn = false;
+        wait(300);
+        listenSpy.clear();
+        guard.screenOn = true;
         compare(listenSpy.count, 1);
-        wait(400);
-        compare(stopSpy.count, 0);
+        verify(!guard.asked);
     }
 }

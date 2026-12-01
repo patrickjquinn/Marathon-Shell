@@ -41,7 +41,7 @@ Item {
     property bool powerButtonPressed: false
     // Locked with the screen on, a finger on the sensor unlocks: Security
     // listens until one matches, the PIN is needed, or this goes false.
-    readonly property bool fingerprintListening: SessionStore.isLocked && Display.screenOn && Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut && !lockScreen.fingerprintMatched
+    readonly property bool fingerprintListening: fingerprintKey.listening
     // A Marathon app's permission prompt or a portal's question is up.
     readonly property bool promptActive: PermissionManager.promptActive || accessDialog.shown
 
@@ -364,9 +364,6 @@ Item {
     }
 
     focus: true
-    // Locking with the screen on and then blanking it makes this true for an
-    // instant, which opened the sensor at every lock: act once it settles.
-    onFingerprintListeningChanged: Qt.callLater(fingerprintKey.settle)
     Component.onCompleted: {
         shell.forceActiveFocus();
         if (Security.bootUnlocked && SessionStore.isLocked)
@@ -2566,7 +2563,10 @@ Item {
     Connections {
         target: Security
         function onAuthenticationSuccess() {
-            if (!SessionStore.isLocked || shell.showPinScreen || fingerprintKey.shut)
+            if (!SessionStore.isLocked || fingerprintKey.shut)
+                return;
+            fingerprintKey.unlocking = true;
+            if (shell.showPinScreen)
                 return;
             if (shell.state === "locked") {
                 // A finger that matched just after the screen blanked by itself.
@@ -3412,8 +3412,9 @@ Item {
     FingerprintKeyGuard {
         id: fingerprintKey
 
-        listening: shell.fingerprintListening
-        blanked: SessionStore.isLocked && !Display.screenOn
+        locked: SessionStore.isLocked
+        screenOn: Display.screenOn
+        available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
         onListen: Security.authenticateBiometric(0)
         onStop: Security.cancelAuthentication()
     }

@@ -789,7 +789,7 @@ impl Security {
         self.as_mut().rust_mut().stop_fingerprint = Some(stop.clone());
         let (qt, user) = (self.qt_thread(), self.user.clone());
         io::spawn(async move {
-            let result = listen_for_fingerprint(&qt, reader, &user, stopped).await;
+            let result = listen_for_fingerprint(&qt, reader, &user, &stop, stopped).await;
             qt.queue(move |mut obj| {
                 let_go(&mut obj.as_mut().rust_mut().stop_fingerprint, &stop);
                 match result {
@@ -1777,6 +1777,7 @@ async fn listen_for_fingerprint(
     qt: &cxx_qt::CxxQtThread<Security>,
     path: OwnedObjectPath,
     user: &str,
+    mine: &Sender<()>,
     stop: async_channel::Receiver<()>,
 ) -> Result<bool, String> {
     let Some(_claim) = future::or(async { Some(FPRINT_CLAIM.lock().await) }, async {
@@ -1793,7 +1794,7 @@ async fn listen_for_fingerprint(
         return Err(fl!("fingerprint-busy"));
     }
     let verify = future::or(
-        verify_until_match(qt, &device, &stop),
+        verify_until_match(qt, &device, mine, &stop),
         watch_finger(qt, &device),
     );
     let matched = future::or(verify, async {
@@ -1811,6 +1812,7 @@ async fn listen_for_fingerprint(
 async fn verify_until_match(
     qt: &cxx_qt::CxxQtThread<Security>,
     device: &FprintDeviceProxy<'static>,
+    mine: &Sender<()>,
     stop: &async_channel::Receiver<()>,
 ) -> Result<bool, String> {
     let mut statuses = device
@@ -1845,7 +1847,19 @@ async fn verify_until_match(
                 .ok();
         }
         device.verify_stop().await.ok();
-        qt.queue(Security::fingerprint_missed).ok();
+        // Not once this listener was let go, as by a PIN that unlocked
+        // meanwhile: a late result is no attempt.
+        let mine = mine.clone();
+        qt.queue(move |obj| {
+            if obj
+                .stop_fingerprint
+                .as_ref()
+                .is_some_and(|s| s.same_channel(&mine))
+            {
+                obj.fingerprint_missed();
+            }
+        })
+        .ok();
     }
 }
 
