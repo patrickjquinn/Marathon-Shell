@@ -1019,6 +1019,44 @@ async fn whether_a_setting_is_on_is_answered_on_the_phone_in_any_language() {
     assert_ne!(r.route, "local");
 }
 
+/// A text to someone, in any language, goes to the phone's model on the
+/// short prompt with the contact lookup and the draft, not to an English
+/// parser.
+#[tokio::test]
+async fn a_text_in_any_language_takes_the_short_prompt() {
+    const TEXTS: [&str; 3] = [
+        "Text Anna I quit",
+        "Schreib Anna, dass ich kündige",
+        "Cuir téacs chuig Anna go bhfuil mé déanach",
+    ];
+    let message = "passage: message Send someone a text or chat message.";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t == message || (t.starts_with("query: ") && t.contains("<CONTACT_1>")) {
+                vec![1]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("no"), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for q in TEXTS {
+        let before = srv.seen("/v1/llm/chat/completions").len();
+        d.pipeline.ask(q, false).await;
+        let chats = srv.seen("/v1/llm/chat/completions");
+        assert!(chats.len() > before, "{q}: the model drafts it");
+        let first = &chats[before].body;
+        assert_eq!(first["messages"].as_array().unwrap().len(), 2, "{q}");
+        let tools = first["tools"].to_string();
+        assert!(
+            tools.contains("contacts_lookup") && tools.contains("messages_draft"),
+            "{q}: {tools}"
+        );
+    }
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]

@@ -2322,16 +2322,6 @@ impl Pipeline {
                 }
             }
         }
-        // "Text Anna I quit": the contact and the words are all there, so
-        // the draft is made on the phone, word for word (the model
-        // reworded such messages, or refused "I quit" outright). The person
-        // still sends it from Messages. Not one of several things asked.
-        if !several {
-            if let Some(card) = self.text_on_phone(text).await {
-                self.outcome(turn, "done");
-                return mk("local", vec![card]);
-            }
-        }
         let parsed = intents::DETERMINISTIC.contains(&decision.intent.as_str())
             && intents::slots_for(&decision.intent, text).is_ok();
         let open_day_part = intents::open_day_part(text);
@@ -2847,53 +2837,6 @@ impl Pipeline {
             }
         }
         Some(self.confirm_card(turn, entry, args, None, &HashMap::new()))
-    }
-
-    /// [`intents::text_request`] made into a draft: the longest run of
-    /// leading words (up to three) that names exactly one contact with a
-    /// phone number is the recipient, the rest the message. `None` hands
-    /// the request to the model (no such contact, two of them, no words).
-    async fn text_on_phone(&self, text: &str) -> Option<Card> {
-        let rest = intents::text_request(text)?;
-        let registry = self.registry();
-        let lookup = registry.get("contacts.lookup").filter(|e| e.available)?;
-        let draft = registry.get("messages.draft").filter(|e| e.available)?;
-        let words: Vec<&str> = rest.split_whitespace().collect();
-        for n in (1..=3.min(words.len() - 1)).rev() {
-            let name = words[..n].join(" ").trim_end_matches([',', ':']).to_owned();
-            let Ok(found) = lookup.run(&serde_json::json!({"query": name})).await else {
-                continue;
-            };
-            let hits = found.data["contacts"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let named: Vec<&Value> = hits
-                .iter()
-                .filter(|c| {
-                    let full = c["name"].as_str().unwrap_or("").to_lowercase();
-                    let want = name.to_lowercase();
-                    full == want || full.split_whitespace().next() == Some(want.as_str())
-                })
-                .collect();
-            let [contact] = named.as_slice() else {
-                continue;
-            };
-            let number = contact["phones"][0].as_str()?;
-            let body = intents::message_body(&words[n..].join(" "))?;
-            draft
-                .run(&serde_json::json!({"to": number, "text": body}))
-                .await
-                .ok()?;
-            return Some(Card::Response {
-                text: format!(
-                    "The text to {} is ready in Messages: \u{201c}{body}\u{201d}. Send it when you're ready.",
-                    contact["name"].as_str().unwrap_or(&name)
-                ),
-                source: "handler".into(),
-            });
-        }
-        None
     }
 
     fn memory_card(&self, cmd: intents::MemoryCommand) -> Card {

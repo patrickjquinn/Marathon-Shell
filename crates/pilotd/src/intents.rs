@@ -650,78 +650,6 @@ pub fn is_correction(text: &str) -> bool {
     .is_match(text)
 }
 
-/// "text Anna I quit", "send a message to Anna saying running late": the
-/// words after the verb, to be split into a contact and the message by the
-/// address book. `None` for anything else, or a message that speaks of its
-/// recipient ("text Anna that she should bring the keys": the model turns
-/// that into words to her).
-pub fn text_request(text: &str) -> Option<String> {
-    let t = text.trim().trim_end_matches(['.', '!']);
-    let lower = t.to_ascii_lowercase();
-    let lower = lower.strip_prefix("please ").unwrap_or(&lower);
-    let skip = t.len() - lower.len();
-    let verbs = [
-        "send a text message to ",
-        "send a text to ",
-        "send a message to ",
-        "send a sms to ",
-        "send an sms to ",
-        "send text to ",
-        "text ",
-        "message ",
-        "sms ",
-    ];
-    let verb = verbs.iter().find(|v| lower.starts_with(*v))?;
-    let rest = t[skip + verb.len()..].trim();
-    let rest_lower = rest.to_lowercase();
-    if rest_lower.starts_with("me ") || rest.split_whitespace().count() < 2 {
-        return None;
-    }
-    let speaks_of = rest_lower.split(|c: char| !c.is_alphanumeric()).any(|w| {
-        matches!(
-            w,
-            "she" | "he" | "her" | "him" | "his" | "hers" | "they" | "them" | "their"
-        )
-    });
-    if speaks_of {
-        return None;
-    }
-    Some(rest.to_owned())
-}
-
-/// The message once the contact's name is taken off the front: "that I'm
-/// late" → "I'm late", "saying hi" → "hi".
-pub fn message_body(after_name: &str) -> Option<String> {
-    let mut b = after_name.trim_start_matches([',', ':', ' ']).trim();
-    for c in ["saying ", "that ", "to say ", "and say ", "and tell them "] {
-        if b.to_lowercase().starts_with(c) {
-            b = b[c.len()..].trim();
-            break;
-        }
-    }
-    let b = b.trim_matches(['"', '\u{201c}', '\u{201d}']).trim();
-    // Words to compose, not to send as they are ("about dinner", "asking
-    // if the shop is open", "to let them know"): the model writes those.
-    let compose = [
-        "about ",
-        "asking ",
-        "ask ",
-        "to ask ",
-        "and ask ",
-        "to let ",
-        "letting ",
-        "let ",
-        "telling ",
-        "to tell ",
-        "regarding ",
-    ];
-    let lower = b.to_lowercase();
-    if compose.iter().any(|c| lower.starts_with(c)) {
-        return None;
-    }
-    (!b.is_empty()).then(|| b.to_owned())
-}
-
 /// A lasting fact the person states about themselves in passing ("I'm
 /// vegetarian, so what could I cook?", "we live in Cork now", "my wife's
 /// name is Niamh"): the clause, to offer to remember. Only what lasts
@@ -1250,33 +1178,10 @@ mod tests {
             Some("set an alarm for 7:30")
         );
         assert_eq!(correction_request("timer", "actually never mind"), None);
-        assert_eq!(
-            text_request("text Anna I quit").as_deref(),
-            Some("Anna I quit")
-        );
-        assert_eq!(
-            text_request("Send a message to Anna Virtanen saying running late.").as_deref(),
-            Some("Anna Virtanen saying running late")
-        );
-        assert_eq!(
-            text_request("text Anna that she should bring the keys"),
-            None
-        );
-        assert_eq!(text_request("text me a joke"), None);
-        assert_eq!(text_request("texting is fun"), None);
-        assert_eq!(
-            text_request("text İrem I'm on my way").as_deref(),
-            Some("İrem I'm on my way")
-        );
         assert!(matches!(
             parse_timer("5 minute timer for İrem called pasta"),
             Ok(Slots::Timer { label: Some(l), .. }) if l == "pasta"
         ));
-        assert_eq!(message_body(" that I'm late").as_deref(), Some("I'm late"));
-        assert_eq!(message_body(", \"hi\"").as_deref(), Some("hi"));
-        assert_eq!(message_body(" "), None);
-        assert_eq!(message_body(" about dinner tomorrow"), None);
-        assert_eq!(message_body(" asking if the shop is open"), None);
         assert_eq!(
             personal_fact("I'm vegetarian, so what could I cook tonight?").as_deref(),
             Some("I'm vegetarian")
