@@ -50,6 +50,8 @@ pub mod qobject {
         /// is used once after the shell starts, "attempts" after too many
         /// misses, until the PIN or password is used.
         #[qproperty(QString, fingerprint_blocked, cxx_name = "fingerprintBlocked", READ = fingerprint_blocked, NOTIFY = fingerprint_changed)]
+        /// fprintd says a finger is on the sensor, while it verifies or enrols.
+        #[qproperty(bool, fingerprint_touching, cxx_name = "fingerprintTouching", READ, NOTIFY = fingerprint_touching_changed)]
         #[qproperty(bool, is_locked_out, cxx_name = "isLockedOut", READ = is_locked_out, NOTIFY = lockout_state_changed)]
         #[qproperty(i32, lockout_seconds_remaining, cxx_name = "lockoutSecondsRemaining", READ = lockout_seconds_remaining, NOTIFY = lockout_state_changed)]
         #[qproperty(i32, failed_attempts, cxx_name = "failedAttempts", READ, NOTIFY = failed_attempts_changed)]
@@ -94,6 +96,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "fingerprintChanged"]
         fn fingerprint_changed(self: Pin<&mut Self>);
+        #[qsignal]
+        #[cxx_name = "fingerprintTouchingChanged"]
+        fn fingerprint_touching_changed(self: Pin<&mut Self>);
         #[qsignal]
         #[cxx_name = "lockoutStateChanged"]
         fn lockout_state_changed(self: Pin<&mut Self>);
@@ -234,6 +239,7 @@ pub struct SecurityRust {
     /// The PIN or password checked out since the shell started.
     pin_entered: bool,
     fingerprint_misses: i32,
+    fingerprint_touching: bool,
     stop_enroll: Option<Sender<()>>,
     failed_attempts: i32,
     locked_until: Option<Instant>,
@@ -278,6 +284,9 @@ impl cxx_qt::Initialize for Security {
         let push = |obj: Pin<&mut Self>| ipc::signal("Security", "StateChanged", (state(&obj),));
         self.as_mut().on_auth_mode_changed(push).release();
         self.as_mut().on_fingerprint_changed(push).release();
+        self.as_mut()
+            .on_fingerprint_touching_changed(push)
+            .release();
         self.as_mut().on_lockout_state_changed(push).release();
         self.as_mut().on_failed_attempts_changed(push).release();
         self.as_mut().on_data_encryption_changed(push).release();
@@ -361,6 +370,13 @@ impl Security {
 
     fn is_biometric_enrolled(&self, kind: i32) -> bool {
         kind == 0 && self.fingerprint_available()
+    }
+
+    fn set_touching(mut self: Pin<&mut Self>, on: bool) {
+        if self.fingerprint_touching != on {
+            self.as_mut().rust_mut().fingerprint_touching = on;
+            self.fingerprint_touching_changed();
+        }
     }
 
     fn fail(self: Pin<&mut Self>, reason: &str) {
@@ -869,6 +885,10 @@ fn state(security: &Security) -> State {
         (
             "fingerprintBlocked".to_owned(),
             value(security.fingerprint_blocked().to_string()),
+        ),
+        (
+            "fingerprintTouching".to_owned(),
+            value(security.fingerprint_touching),
         ),
         ("isLockedOut".to_owned(), value(security.is_locked_out())),
         (
@@ -1679,6 +1699,8 @@ trait FprintDevice {
     fn num_enroll_stages(&self) -> zbus::Result<i32>;
     #[zbus(property, name = "scan-type")]
     fn scan_type(&self) -> zbus::Result<String>;
+    #[zbus(property, name = "finger-present")]
+    fn finger_present(&self) -> zbus::Result<bool>;
 }
 
 async fn fprint_device(path: OwnedObjectPath) -> zbus::Result<FprintDeviceProxy<'static>> {
@@ -1761,11 +1783,13 @@ async fn listen_for_fingerprint(
         log::warn("security", format_args!("fingerprint claim: {e}"));
         return Err(fl!("fingerprint-busy"));
     }
-    let matched = future::or(verify_until_match(qt, &device), async {
+    let verify = future::or(verify_until_match(qt, &device), watch_finger(qt, &device));
+    let matched = future::or(verify, async {
         stop.recv().await.ok();
         Ok(false)
     })
     .await;
+    qt.queue(|obj| obj.set_touching(false)).ok();
     // Also when stopped mid-scan: fprintd keeps a claim until it is released.
     device.verify_stop().await.ok();
     device.release().await.ok();
@@ -1809,6 +1833,21 @@ async fn verify_until_match(
     }
 }
 
+/// Mirrors fprintd's finger-present into `fingerprintTouching` until
+/// dropped. A driver that doesn't report it leaves it false.
+async fn watch_finger<T>(
+    qt: &cxx_qt::CxxQtThread<Security>,
+    device: &FprintDeviceProxy<'static>,
+) -> T {
+    let mut present = device.receive_finger_present_changed().await;
+    while let Some(change) = present.next().await {
+        if let Ok(on) = change.get().await {
+            qt.queue(move |obj| obj.set_touching(on)).ok();
+        }
+    }
+    future::pending().await
+}
+
 /// The helper's command line for `pkexec`.
 fn fingerprint_helper(command: &str, finger: &str) -> Vec<String> {
     let mut args = vec![FINGERPRINT_HELPER.to_owned(), command.to_owned()];
@@ -1827,9 +1866,11 @@ async fn enroll_fingerprint(
     pin: String,
     stop: async_channel::Receiver<()>,
 ) -> Result<(), String> {
-    let (has_pin, stages) = ipc::on_gui(qt, |obj| (obj.has_quick_pin, obj.enroll_stages))
-        .await
-        .map_err(|e| e.to_string())?;
+    let (has_pin, stages, reader) = ipc::on_gui(qt, |obj| {
+        (obj.has_quick_pin, obj.enroll_stages, obj.reader.clone())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if !has_pin {
         return Err(fl!("fingerprint-needs-pin"));
     }
@@ -1849,30 +1890,44 @@ async fn enroll_fingerprint(
         .ok_or_else(|| enroll_failed("no output"))?;
     let mut lines = futures_lite::io::BufReader::new(blocking::Unblock::new(stdout)).lines();
     let (mut passed, mut last) = (0, String::new());
-    let cancelled = loop {
-        let line = future::or(async { Some(lines.next().await) }, async {
-            stop.recv().await.ok();
-            None
-        })
-        .await;
-        let Some(Some(Ok(result))) = line else {
-            break line.is_none();
-        };
-        if result == "enroll-stage-passed" {
-            passed += 1;
-        }
-        ipc::signal(
-            "Security",
-            "FingerprintEnrollStatus",
-            (result.clone(), passed, stages),
-        );
-        let status = result.clone();
-        qt.queue(move |obj| {
-            obj.fingerprint_enroll_status(&QString::from(&status), passed, stages);
-        })
-        .ok();
-        last = result;
+    let device = match reader {
+        Some(path) => fprint_device(path).await.ok(),
+        None => None,
     };
+    let touching = async {
+        match &device {
+            Some(device) => watch_finger(qt, device).await,
+            None => future::pending().await,
+        }
+    };
+    let results = async {
+        loop {
+            let line = future::or(async { Some(lines.next().await) }, async {
+                stop.recv().await.ok();
+                None
+            })
+            .await;
+            let Some(Some(Ok(result))) = line else {
+                break line.is_none();
+            };
+            if result == "enroll-stage-passed" {
+                passed += 1;
+            }
+            ipc::signal(
+                "Security",
+                "FingerprintEnrollStatus",
+                (result.clone(), passed, stages),
+            );
+            let status = result.clone();
+            qt.queue(move |obj| {
+                obj.fingerprint_enroll_status(&QString::from(&status), passed, stages);
+            })
+            .ok();
+            last = result;
+        }
+    };
+    let cancelled = future::or(results, touching).await;
+    qt.queue(|obj| obj.set_touching(false)).ok();
     drop(stdin.take());
     while lines.next().await.is_some() {}
     let out = blocking::unblock(move || child.wait_with_output())
