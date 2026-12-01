@@ -10,8 +10,11 @@ Page {
     id: page
 
     readonly property bool ready: Modem.available && Modem.simPresent
+    readonly property bool connected: Modem.dataConnected
 
     onStatusChanged: if (status === PageStatus.Active && ready)
+        Modem.loadApn()
+    onConnectedChanged: if (ready)
         Modem.loadApn()
 
     SilicaFlickable {
@@ -68,7 +71,7 @@ Page {
             ListItem {
                 id: apnEntry
 
-                readonly property string subtitle: Modem.apn !== "" ? (Modem.customApn !== "" ? Modem.apn : qsTr("%1 (automatic)").arg(Modem.apn)) : qsTr("Automatic")
+                readonly property string subtitle: Modem.customApn !== "" ? Modem.customApn : Modem.apn !== "" ? qsTr("%1 (automatic)").arg(Modem.apn) : qsTr("Automatic")
 
                 objectName: "apnEntry"
                 visible: page.ready

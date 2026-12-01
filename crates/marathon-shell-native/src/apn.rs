@@ -9,7 +9,7 @@ use zbus::fdo::{ObjectManagerProxy, PropertiesProxy};
 use zbus::names::InterfaceName;
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
-use crate::network::{NmProxy, SavedConnectionProxy, Settings};
+use crate::network::{SavedConnectionProxy, Settings};
 
 const MM: &str = "org.freedesktop.ModemManager1";
 const APNS: &str = "/usr/share/mobile-broadband-provider-info/apns-conf.xml";
@@ -35,14 +35,14 @@ pub async fn read(bus: &zbus::Connection) -> (String, String, Vec<Suggestion>) {
     (live, custom, suggestions)
 }
 
-/// Sets the profile's APN and credentials, "" for automatic, and brings the
-/// data back up on it if it is on.
+/// Sets the profile's APN and credentials, "" for automatic; whether mobile
+/// data is on, to be brought up again on it.
 pub async fn set(
     bus: &zbus::Connection,
     apn: &str,
     user: &str,
     password: &str,
-) -> zbus::Result<()> {
+) -> zbus::Result<bool> {
     let Some((path, mut settings)) = crate::modem::gsm_profile(bus).await else {
         return Err(zbus::Error::Failure("no mobile data profile".to_owned()));
     };
@@ -73,19 +73,12 @@ pub async fn set(
         })
         .collect();
     SavedConnectionProxy::builder(bus)
-        .path(path.clone())
+        .path(path)
         .build()
         .await?
         .update(update)
         .await?;
-    if on {
-        let none = zbus::ObjectPath::from_static_str_unchecked("/");
-        NmProxy::new(bus)
-            .await?
-            .activate_connection(&path, &none, &none)
-            .await?;
-    }
-    Ok(())
+    Ok(on)
 }
 
 /// The connected bearer's APN, else the LTE attach bearer's; and the SIM's
@@ -119,19 +112,21 @@ async fn modem_apn(bus: &zbus::Connection) -> zbus::Result<(String, String)> {
             .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
             .filter(|a| !a.is_empty())
     };
-    // The connected bearer's APN; with none (data on the attach PDN), the
-    // attach bearer's as the network granted it, then as it was asked for.
-    let mut live = None;
+    // The connected bearer's APN; with none of its own (data on the attach
+    // PDN), the attach bearer's as the network granted it, then as it was
+    // asked for. Nothing connected uses no APN.
+    let (mut connected, mut own) = (false, None);
     let bearers = get("org.freedesktop.ModemManager1.Modem", "Bearers")
         .and_then(|v| Vec::<OwnedObjectPath>::try_from(v).ok())
         .unwrap_or_default();
     for bearer in bearers {
         if let Some((true, apn)) = bearer_apn(bus, bearer).await {
-            live = apn;
+            (connected, own) = (true, apn);
             break;
         }
     }
-    if live.is_none() {
+    let mut attach = None;
+    if connected && own.is_none() {
         if let Some(initial) = get(
             "org.freedesktop.ModemManager1.Modem.Modem3gpp",
             "InitialEpsBearer",
@@ -139,19 +134,18 @@ async fn modem_apn(bus: &zbus::Connection) -> zbus::Result<(String, String)> {
         .and_then(|v| OwnedObjectPath::try_from(v).ok())
         .filter(|p| p.as_str() != "/")
         {
-            live = bearer_apn(bus, initial).await.and_then(|(_, apn)| apn);
+            attach = bearer_apn(bus, initial).await.and_then(|(_, apn)| apn);
         }
-    }
-    let live = live
-        .or_else(|| {
+        attach = attach.or_else(|| {
             get(
                 "org.freedesktop.ModemManager1.Modem.Modem3gpp",
                 "InitialEpsBearerSettings",
             )
             .and_then(|v| HashMap::<String, OwnedValue>::try_from(v).ok())
             .and_then(apn_of)
-        })
-        .map_or_default(|apn| network_name(&apn).to_owned());
+        });
+    }
+    let live = in_use(connected, own, attach);
     let mut operator = String::new();
     if let Some(sim) = get("org.freedesktop.ModemManager1.Modem", "Sim")
         .and_then(|v| OwnedObjectPath::try_from(v).ok())
@@ -172,6 +166,14 @@ async fn modem_apn(bus: &zbus::Connection) -> zbus::Result<(String, String)> {
             .unwrap_or_default();
     }
     Ok((live, operator))
+}
+
+/// The APN data uses: the connected bearer's, else the attach PDN's it rides
+/// on, without the operator part; "" with no bearer connected.
+fn in_use(connected: bool, own: Option<String>, attach: Option<String>) -> String {
+    own.or(attach)
+        .filter(|_| connected)
+        .map_or_default(|apn| network_name(&apn).to_owned())
 }
 
 /// A bearer's connected state and APN.
@@ -261,7 +263,7 @@ fn carrier_apns(xml: &str, operator: &str) -> Vec<Suggestion> {
 
 #[cfg(test)]
 mod tests {
-    use super::{carrier_apns, network_name};
+    use super::{carrier_apns, in_use, network_name};
 
     #[test]
     fn drops_the_operator_part() {
@@ -270,6 +272,17 @@ mod tests {
             "wap.mymeteor.ie"
         );
         assert_eq!(network_name("internet"), "internet");
+    }
+
+    #[test]
+    fn only_a_connected_bearer_has_an_apn_in_use() {
+        let attach = || Some("wap.mymeteor.ie.mnc003.mcc272.gprs".to_owned());
+        assert_eq!(in_use(false, None, attach()), "");
+        assert_eq!(in_use(true, None, attach()), "wap.mymeteor.ie");
+        assert_eq!(
+            in_use(true, Some("data.mymeteor.ie".to_owned()), attach()),
+            "data.mymeteor.ie"
+        );
     }
 
     #[test]

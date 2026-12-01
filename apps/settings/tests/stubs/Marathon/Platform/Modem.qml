@@ -5,7 +5,9 @@ QtObject {
     property string apn: ""
     property string customApn: ""
     property var carrierApns: []
+    property int apnLoads: 0
     function loadApn() {
+        apnLoads++;
     }
     function setApn(apn, user, password) {
         customApn = apn;
@@ -19,12 +21,17 @@ QtObject {
     property string networkType: "LTE"
     property bool roaming: false
     property bool dataEnabled: false
+    property bool dataConnected: false
     property bool dataFailed: false
     property bool dataRoamingAllowed: false
     property var supportedModes: [14, 6, 2]
     property int allowedModes: 14
 
     function reset() {
+        apn = "";
+        customApn = "";
+        carrierApns = [];
+        apnLoads = 0;
         available = true;
         simPresent = true;
         registered = true;
@@ -33,6 +40,7 @@ QtObject {
         networkType = "LTE";
         roaming = false;
         dataEnabled = false;
+        dataConnected = false;
         dataFailed = false;
         dataRoamingAllowed = false;
         supportedModes = [14, 6, 2];
