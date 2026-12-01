@@ -348,8 +348,15 @@ class WaylandCompositor : public QWaylandCompositor {
     void sendPacedFrameCallbacks(bool idleTick);
     // Frames latch MARATHON_FRAME_PHASE_MS (0 by default) after the previous
     // vblank. Positive values retain the experimental late-latch path.
-    int                     m_framePhaseMs = 0;
-    bool                    m_passUpdate   = false;
+    int  m_framePhaseMs = 0;
+    bool m_passUpdate   = false;
+    // Since when a synced frame has been rendering or waiting for its flip,
+    // CLOCK_MONOTONIC us (-1: none); updates asked for meanwhile are held.
+    QAtomicInteger<qint64>  m_frameBusySince{-1};
+    bool                    m_holdUpdates = false;
+    bool                    m_updateHeld  = false;
+    QTimer                  m_heldUpdateTimer;
+    void                    releaseHeldUpdate();
     QTimer                  m_gateTimer;
     QTimer                  m_callbackTimer;
     qint64                  nextVblankUs();
