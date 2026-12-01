@@ -51,13 +51,14 @@ TestCase {
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
         const label = findChild(lockScreen, "unlockLabel");
         const glyph = findChild(lockScreen, "unlockGlyph");
-        compare(label.text, "Swipe up to unlock");
+        verify(!label.visible);
         compare(glyph.name, "chevron-up");
+        compare(glyph.Accessible.name, "Swipe up to unlock");
         Security.fingerprintAvailable = true;
-        compare(label.text, "Touch the sensor or swipe up");
+        verify(!label.visible);
         compare(glyph.name, "fingerprint");
+        compare(glyph.Accessible.name, "Touch the sensor or swipe up");
         Security.fingerprintBlocked = "restart";
-        compare(label.text, "Swipe up to unlock");
         compare(glyph.name, "chevron-up");
     }
 
@@ -67,7 +68,7 @@ TestCase {
         Security.fingerprintMismatch("Fingerprint not recognized");
         compare(label.text, "Fingerprint not recognized");
         verify(lockScreen.fingerprintMissed);
-        tryCompare(label, "text", "Touch the sensor or swipe up", 4000);
+        tryCompare(label, "visible", false, 4000);
         verify(!lockScreen.fingerprintMissed);
     }
 
