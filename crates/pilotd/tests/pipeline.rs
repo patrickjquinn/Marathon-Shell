@@ -709,7 +709,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -777,22 +777,22 @@ async fn consent_off_keeps_the_model_on_the_phone() {
     assert!(srv.seen("/v1/search").is_empty());
 }
 
-/// On the phone the router asks the web by meaning, not by English words:
-/// news asked in German, Irish or Spanish is searched first, a question
-/// from lasting knowledge is not.
+/// Wiring only (the evaluation measures e5 itself): a request the phone's
+/// router places on its news option is searched first; one on "open
+/// ended" is not.
 #[tokio::test]
-async fn the_phone_searches_first_for_news_in_any_language() {
+async fn the_phones_news_option_searches_first() {
     const NEWS: [&str; 3] = [
         "Was gibt es heute Neues in Berlin?",
-        "cad é an nuacht is déanaí?",
+        "Cad é an nuacht is déanaí?",
         "¿Qué ha pasado hoy en Dublín?",
     ];
-    let yes = common::noul_lines("needs_web", "yes");
     let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
         "/v1/embeddings" => common::embeddings(req, |t| {
-            if yes.iter().any(|l| l == t) || NEWS.iter().any(|n| t == format!("query: {n}")) {
+            if t.starts_with("passage: news ") || NEWS.iter().any(|n| t == format!("query: {n}")) {
                 vec![1]
-            } else if t.starts_with("passage: no ") || t == "query: Why do we have seasons?" {
+            } else if t.starts_with("passage: open ended ") || t == "query: Why do we have seasons?"
+            {
                 vec![2]
             } else {
                 vec![0]
@@ -811,118 +811,64 @@ async fn the_phone_searches_first_for_news_in_any_language() {
     assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
 }
 
-/// Two things at once, asked in German, Irish or Spanish, go to the
-/// phone's model on the whole prompt, not the short one for one action;
-/// one thing does.
+/// The phone's router never asks e5 a yes-or-no question (several things
+/// at once, thinking first, a reply that says it is done): it could not
+/// tell, and it answers no.
 #[tokio::test]
-async fn several_things_at_once_in_any_language_get_the_whole_prompt() {
-    const SEVERAL: [&str; 3] = [
-        "Schalte das WLAN aus und danach den Flugmodus ein",
-        "múch an wifi agus ansin cuir mód eitleáin air",
-        "apaga el wifi y luego activa el modo avión",
-    ];
-    const ONE: &str = "query: apaga el wifi";
-    let toggle = "passage: device toggle Turn a phone setting on or off: Wi-Fi, Bluetooth, \
-                  flight mode, mobile data.";
-    let yes = common::noul_lines("several", "yes");
-    let no = common::noul_lines("several", "no");
-    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
-        "/v1/embeddings" => common::embeddings(req, |t| {
-            if SEVERAL.iter().any(|q| t == format!("query: {q}")) {
-                vec![1, 2]
-            } else if t == ONE {
-                vec![1, 3]
-            } else if t == toggle {
-                vec![1]
-            } else if yes.iter().any(|l| l == t) {
-                vec![2]
-            } else if no.iter().any(|l| l == t) {
-                vec![3]
-            } else {
-                vec![0]
-            }
-        }),
-        _ => Reply::stamped(chat_text("Done."), "device"),
+async fn the_phones_router_asks_e5_no_yes_or_no_question() {
+    let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |_| vec![0]),
+        _ => Reply::stamped(chat_text("Done, it is set."), "device"),
     })
     .await;
     let d = local_daemon(&srv.base, 5);
-    for q in SEVERAL.iter().copied().chain([&ONE[7..]]) {
-        let before = srv.seen("/v1/llm/chat/completions").len();
-        d.pipeline.ask(q, false).await;
-        let sent = &srv.seen("/v1/llm/chat/completions")[before].body["messages"];
-        let narrow = sent.as_array().unwrap().len() == 2;
-        assert_eq!(narrow, q == &ONE[7..], "{q}");
+    d.pipeline
+        .ask("Schalte das WLAN aus und danach den Flugmodus ein", false)
+        .await;
+    for e in srv.seen("/v1/embeddings") {
+        let input = e.body["input"].to_string();
+        assert!(
+            !input.contains("passage: yes ") && !input.contains("passage: no "),
+            "{input}"
+        );
     }
 }
 
-/// Asked to reason it through, or to compose something, in any language,
-/// the phone's model thinks first; asked a plain question, it does not.
+/// Wiring only: the router's "reasoning" yes makes the model think at
+/// more length.
 #[tokio::test]
-async fn the_phone_thinks_when_asked_to_in_any_language() {
-    const ASKED: [(&str, usize, &str); 4] = [
-        ("piénsalo paso a paso: ¿cuánto es 17 por 23?", 5, "medium"),
-        ("oibrigh amach é céim ar chéim", 5, "medium"),
-        ("Plane mir einen Tag in Galway", 6, "low"),
-        ("¿cuál es la capital de australia?", 7, "none"),
-    ];
-    let open = "passage: open ended Anything else: a question, a fact to look up, advice, \
-                writing, a sum, or conversation.";
-    let lines = |q: &str, d: usize| {
-        [("yes", d), ("no", 7)]
-            .map(|(side, d)| (common::noul_lines(q, side), d))
-            .to_vec()
-    };
-    let mut known = lines("reasoning", 5);
-    known.extend(lines("composed", 6));
-    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
-        "/v1/embeddings" => common::embeddings(req, |t| {
-            if let Some((_, d, _)) = ASKED.iter().find(|(q, ..)| t == format!("query: {q}")) {
-                vec![4, *d]
-            } else if t == open {
-                vec![4]
-            } else if let Some((_, d)) = known.iter().find(|(l, _)| l.iter().any(|l| l == t)) {
-                vec![*d]
-            } else {
-                vec![0]
-            }
-        }),
-        _ => Reply::stamped(chat_text("An answer."), "device"),
-    })
+async fn reasoning_asked_for_thinks_at_more_length() {
+    let mut jev = jev_reply(&[("open_ended", 0.9)], 0.9, 0.1);
+    jev["answers"]["reasoning"] = json!({"noul": 0.9});
+    let srv = FakeHttp::start(route_server(jev, |_| {
+        Reply::us(chat_text("17 times 23 is 391."))
+    }))
     .await;
-    let d = local_daemon(&srv.base, 5);
-    for (q, _, effort) in ASKED {
-        let before = srv.seen("/v1/llm/chat/completions").len();
-        d.pipeline.ask(q, false).await;
-        let sent = &srv.seen("/v1/llm/chat/completions")[before].body;
-        assert_eq!(sent["reasoning_effort"], effort, "{q}");
-    }
+    let d = daemon(&srv.base, &Arc::new(Log::default()), None);
+    d.pipeline
+        .ask("piénsalo paso a paso: ¿cuánto es 17 por 23?", false)
+        .await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert_eq!(chats[0].body["reasoning_effort"], "medium");
 }
 
-/// A reply that says something was done when no tool ran goes back once,
-/// in any language; a question back does not.
+/// Wiring only: a reply the router says claims an action, with no tool
+/// behind it, goes back to the model once.
 #[tokio::test]
-async fn a_reply_that_says_it_is_done_without_a_tool_goes_back_in_any_language() {
-    const DONE: &str = "Listo, la ruta a casa ya está abierta.";
-    const ASKS: &str = "¿Por qué ruta?";
-    let navigation = "passage: navigation Get directions to a place, or start travelling there.";
-    let yes = common::noul_lines("says_done", "yes");
-    let no = common::noul_lines("says_done", "no");
-    let srv = FakeHttp::start(move |req: &common::Seen, i| match req.path.as_str() {
-        "/v1/embeddings" => common::embeddings(req, |t| {
-            if t == "query: llévame a casa" || t == navigation {
-                vec![1]
-            } else if t == format!("query: {DONE}") || yes.iter().any(|l| l == t) {
-                vec![2]
-            } else if t == format!("query: {ASKS}") || no.iter().any(|l| l == t) {
-                vec![3]
-            } else {
-                vec![0]
-            }
-        }),
-        _ => Reply::stamped(chat_text(if i < 2 { DONE } else { ASKS }), "device"),
+async fn a_reply_the_router_says_is_done_goes_back_once() {
+    let srv = FakeHttp::start(|req: &common::Seen, i| match req.path.as_str() {
+        "/v1/jev" if req.body["questions"].get("says_done").is_some() => {
+            Reply::ok(json!({"answers": {"says_done": {"noul": 0.9}}}))
+        }
+        "/v1/jev" => Reply::ok(jev_reply(&[("navigation", 0.9)], 0.1, 0.1)),
+        _ => Reply::us(chat_text(if i == 0 {
+            "Listo, la ruta a casa ya está abierta."
+        } else {
+            "No puedo abrir la ruta."
+        })),
     })
     .await;
-    let d = local_daemon(&srv.base, 5);
+    let d = daemon(&srv.base, &Arc::new(Log::default()), None);
     d.pipeline.ask("llévame a casa", false).await;
     let chats = srv.seen("/v1/llm/chat/completions");
     assert_eq!(chats.len(), 2, "sent back once");
@@ -933,27 +879,23 @@ async fn a_reply_that_says_it_is_done_without_a_tool_goes_back_in_any_language()
         .unwrap()["content"]
         .to_string();
     assert!(last.contains("no tool ran"), "{last}");
-    d.pipeline.ask("llévame a casa", false).await;
-    assert_eq!(srv.seen("/v1/llm/chat/completions").len(), 3);
 }
 
-/// A plan around places, asked in any language, is searched first for
-/// guides (not news); a question about a place is not.
+/// Wiring only: a request on the phone router's trip option is searched
+/// first for guides, as asked; one on "open ended" is not.
 #[tokio::test]
-async fn a_trip_in_any_language_is_searched_for_guides_first() {
+async fn the_phones_trip_option_searches_guides_first() {
     const TRIPS: [&str; 3] = [
         "Was kann man am Wochenende in Galway unternehmen?",
         "Cad atá le déanamh i gCorcaigh?",
         "¿Qué ver en Dingle con niños?",
     ];
     const NOT: &str = "¿Cuál es la capital de Finlandia?";
-    let yes = common::noul_lines("place_plan", "yes");
-    let no = common::noul_lines("place_plan", "no");
     let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
         "/v1/embeddings" => common::embeddings(req, |t| {
-            if yes.iter().any(|l| l == t) || TRIPS.iter().any(|q| t == format!("query: {q}")) {
+            if t.starts_with("passage: trip ") || TRIPS.iter().any(|q| t == format!("query: {q}")) {
                 vec![1]
-            } else if no.iter().any(|l| l == t) || t == format!("query: {NOT}") {
+            } else if t.starts_with("passage: open ended ") || t == format!("query: {NOT}") {
                 vec![2]
             } else {
                 vec![0]
@@ -975,10 +917,11 @@ async fn a_trip_in_any_language_is_searched_for_guides_first() {
     assert_eq!(srv.seen("/v1/search").len(), TRIPS.len());
 }
 
-/// Whether a setting is on, asked in any language, is answered by the
-/// phone itself; a request to change it is not.
+/// Wiring only: a request on the phone router's setting-status option is
+/// answered by the phone, for the setting it ranks first; one on "turn a
+/// setting on or off" is not.
 #[tokio::test]
-async fn whether_a_setting_is_on_is_answered_on_the_phone_in_any_language() {
+async fn the_phones_setting_status_option_is_answered_on_the_phone() {
     const ASKED: [(&str, usize, &str); 3] = [
         ("Ist das WLAN an?", 1, "wi-fi"),
         ("An bhfuil Bluetooth ar siúl?", 2, "bluetooth"),
@@ -989,15 +932,17 @@ async fn whether_a_setting_is_on_is_answered_on_the_phone_in_any_language() {
         "/v1/embeddings" => common::embeddings(req, |t| {
             let option = |o: &str| t.starts_with(&format!("passage: {o} "));
             if let Some((_, d, _)) = ASKED.iter().find(|(q, ..)| t == format!("query: {q}")) {
-                vec![*d]
+                vec![5, *d]
+            } else if option("setting status") {
+                vec![5]
             } else if option("wifi") {
                 vec![1]
             } else if option("bluetooth") {
                 vec![2]
             } else if option("flight mode") {
                 vec![3]
-            } else if option("none") || t == format!("query: {CHANGE}") {
-                vec![4]
+            } else if option("device toggle") || t == format!("query: {CHANGE}") {
+                vec![6]
             } else {
                 vec![0]
             }
@@ -1019,9 +964,9 @@ async fn whether_a_setting_is_on_is_answered_on_the_phone_in_any_language() {
     assert_ne!(r.route, "local");
 }
 
-/// A text to someone, in any language, goes to the phone's model on the
-/// short prompt with the contact lookup and the draft, not to an English
-/// parser.
+/// Wiring only: a request on the phone router's "message" intent goes to
+/// the phone's model on the short prompt with the contact lookup and the
+/// draft, not to an English parser.
 #[tokio::test]
 async fn a_text_in_any_language_takes_the_short_prompt() {
     const TEXTS: [&str; 3] = [
@@ -1163,7 +1108,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 9, "one score request per question");
+    assert_eq!(calls.len(), 8, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));

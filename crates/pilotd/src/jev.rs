@@ -519,8 +519,148 @@ fn distribution(options: &[String], scores: &[f64]) -> Answer {
     }
 }
 
+/// Requests the phone's router tells apart by meaning, as options of its
+/// own beside the intents, each by examples in several languages: news
+/// (searched first), a trip (guides searched first) and whether a setting
+/// is on (answered by the phone). e5 could not answer them as yes-or-no
+/// questions: "set a timer" was news at 0.9 (Pilot's evaluation).
+const LOCAL_INTENTS: &[(&str, &[&str])] = &[
+    (
+        "news",
+        &[
+            "What's in the news today?",
+            "Latest headlines.",
+            "Was gibt es Neues?",
+            "Cad é an nuacht?",
+            "¿Qué noticias hay hoy?",
+            "Who won the match last night?",
+            "What's the share price of a company right now?",
+            "Are prices going up this year?",
+            "When does a shop or market open on Saturday?",
+            "¿Qué ha pasado en el mundo esta semana?",
+            "Was ist heute in der Welt passiert?",
+        ],
+    ),
+    (
+        "trip",
+        &[
+            "Plan a trip to a place.",
+            "Things to do in a town this weekend.",
+            "Where to stay on holiday.",
+            "Was kann man in einer Stadt unternehmen?",
+            "Cad atá le déanamh sa bhaile?",
+            "¿Qué hacer en una ciudad el fin de semana?",
+            "A day out with the kids.",
+            "Plan a three-day trip.",
+            "Ideas for a weekend away in the west.",
+        ],
+    ),
+    (
+        "setting_status",
+        &[
+            "Is Wi-Fi on?",
+            "Is Bluetooth switched on?",
+            "Am I in airplane mode?",
+            "Ist das WLAN an?",
+            "An bhfuil Bluetooth ar siúl?",
+            "¿Está activado el modo avión?",
+            "Check whether mobile data is on.",
+        ],
+    ),
+];
+
+/// More examples for some intents, in several languages, so the options
+/// above do not take requests by having more lines than they do. A
+/// contact is a placeholder by the time the router sees it.
+const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
+    (
+        "device_toggle",
+        &[
+            "Turn off Wi-Fi.",
+            "Put the phone in airplane mode.",
+            "Schalte das WLAN aus.",
+            "Apaga el wifi.",
+            "Múch an wifi.",
+            "Schalte den Flugmodus ein.",
+            "Activa el modo avión.",
+        ],
+    ),
+    (
+        "open_ended",
+        &[
+            "What's the capital of France?",
+            "Was ist die Hauptstadt von Frankreich?",
+            "¿Cuál es la capital de Francia?",
+            "Cad é príomhchathair na Fraince?",
+            "What's 12 times 14?",
+            "Explain why the sky is blue.",
+            "How long do I boil an egg?",
+            "Who wrote this book?",
+            "Give me an idea for dinner.",
+            "Thanks, that's all.",
+            "What are you able to help with?",
+            "Wer hat dieses Buch geschrieben?",
+            "¿Por qué el cielo es azul?",
+        ],
+    ),
+    (
+        "note",
+        &[
+            "Make a note: the code is 4471.",
+            "Mach eine Notiz: Milch kaufen.",
+            "Toma nota: comprar leche.",
+        ],
+    ),
+    (
+        "message",
+        &[
+            "Text <CONTACT_1> that I'm on my way.",
+            "Text <CONTACT_1> that I'm running late.",
+            "Schreib <CONTACT_1>, dass ich später komme.",
+            "Manda un mensaje a <CONTACT_1> diciendo que llego tarde.",
+            "Seol téacs chuig <CONTACT_1>.",
+        ],
+    ),
+    (
+        "email",
+        &[
+            "Email <EMAIL_1> about the invoice.",
+            "Draft an e-mail to <CONTACT_1> asking about Friday.",
+            "Schreib eine E-Mail an <CONTACT_1>.",
+            "Escribe un correo a <EMAIL_1>.",
+            "Seol ríomhphost chuig <CONTACT_1>.",
+        ],
+    ),
+    (
+        "call",
+        &[
+            "Call <CONTACT_1>.",
+            "Ruf <CONTACT_1> an.",
+            "Llama a <CONTACT_1>.",
+            "Cuir glao ar <CONTACT_1>.",
+        ],
+    ),
+    (
+        "weather",
+        &[
+            "What's the weather this weekend?",
+            "Wie wird das Wetter morgen?",
+            "¿Qué tiempo hará el fin de semana?",
+            "Cén chaoi a mbeidh an aimsir amárach?",
+            "Will it rain later?",
+        ],
+    ),
+];
+
+/// The least share of the meaning a local option needs to count.
+const LOCAL_INTENT_FROM: f64 = 0.5;
+
 #[async_trait]
 impl JevClient for LocalJev {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each question's answer, one after another"
+    )]
     async fn decide(&self, req: &DecideRequest, purpose: &str) -> Result<Answers, RemoteError> {
         if purpose != "decide" {
             return Err(RemoteError::Offline);
@@ -539,12 +679,62 @@ impl JevClient for LocalJev {
                 options,
                 descriptions,
                 ..
-            }) => match self.rank_by_meaning(utterance, options, descriptions).await {
-                Ok(Answer::Choice { distribution, .. }) => distribution.first().cloned(),
-                _ => None,
-            },
+            }) => {
+                let mut options = options.clone();
+                let mut descriptions: Vec<String> = options
+                    .iter()
+                    .enumerate()
+                    .map(|(i, o)| {
+                        let more = LOCAL_EXAMPLES.iter().find(|(n, _)| n == o);
+                        let d = descriptions.get(i).map_or("", String::as_str);
+                        more.map_or_else(|| d.to_owned(), |(_, l)| format!("{d}\n{}", l.join("\n")))
+                    })
+                    .collect();
+                for (name, lines) in LOCAL_INTENTS {
+                    options.push((*name).to_owned());
+                    descriptions.push(lines.join("\n"));
+                }
+                match self
+                    .rank_by_meaning(utterance, &options, &descriptions)
+                    .await
+                {
+                    // An intent's share among the intents alone: the phone's
+                    // options above took some of it ("call Anna" went below
+                    // the router's sure, and the short prompt).
+                    Ok(Answer::Choice { distribution, .. }) => {
+                        let intents: f64 = distribution
+                            .iter()
+                            .filter(|(o, _)| !LOCAL_INTENTS.iter().any(|(n, _)| n == o))
+                            .map(|(_, p)| p)
+                            .sum();
+                        distribution.first().map(|(o, p)| {
+                            let own = LOCAL_INTENTS.iter().any(|(n, _)| n == o);
+                            (
+                                o.clone(),
+                                if own {
+                                    *p
+                                } else {
+                                    p / intents.max(f64::EPSILON)
+                                },
+                            )
+                        })
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         };
+        // One of the phone's own options, sure enough and not against a
+        // handler the words found ("what's on today?" is the calendar).
+        let local = meaning
+            .as_ref()
+            .filter(|(top, p)| {
+                parsed.is_none()
+                    && *p >= LOCAL_INTENT_FROM
+                    && LOCAL_INTENTS.iter().any(|(n, _)| n == top)
+            })
+            .map(|(top, _)| top.clone());
+        let meaning = meaning.filter(|(top, _)| !LOCAL_INTENTS.iter().any(|(n, _)| n == top));
         // The words found a handler; the meaning may say another thing was
         // asked ("put the dentist in my calendar" is not a calendar query).
         if let (Some(intent), Some((top, _))) = (parsed, &meaning) {
@@ -575,6 +765,46 @@ impl JevClient for LocalJev {
                     confidence,
                 },
                 ("needs_generation", _) => Answer::Noul { p: generation },
+                ("needs_web", _) => Answer::Noul {
+                    p: if local.as_deref() == Some("news") {
+                        0.9
+                    } else {
+                        0.0
+                    },
+                },
+                ("place_plan", _) => Answer::Noul {
+                    p: if local.as_deref() == Some("trip") {
+                        0.9
+                    } else {
+                        0.0
+                    },
+                },
+                // Which setting, only when the request asks whether one is on.
+                (
+                    "status",
+                    Question::Choice {
+                        options,
+                        descriptions,
+                        ..
+                    },
+                ) => {
+                    let asked = local.as_deref() == Some("setting_status");
+                    let ranked = if asked {
+                        let (o, d): (Vec<String>, Vec<String>) = options
+                            .iter()
+                            .cloned()
+                            .zip(descriptions.iter().cloned())
+                            .filter(|(o, _)| o != "none")
+                            .unzip();
+                        self.rank_by_meaning(utterance, &o, &d).await.ok()
+                    } else {
+                        None
+                    };
+                    ranked.unwrap_or_else(|| Answer::Choice {
+                        distribution: vec![("none".into(), 1.0)],
+                        confidence: 1.0,
+                    })
+                }
                 (
                     _,
                     Question::Choice {
@@ -589,23 +819,9 @@ impl JevClient for LocalJev {
                         rank(utterance, options, descriptions)
                     }
                 },
-                // By meaning too, the yes and the no each described in
-                // lines: "Was gibt es Neues?" is news in any language.
-                (_, Question::Noul { yes, no, .. }) => {
-                    let options = ["yes".to_owned(), "no".to_owned()];
-                    match self
-                        .rank_by_meaning(utterance, &options, &[yes.clone(), no.clone()])
-                        .await
-                    {
-                        Ok(Answer::Choice { distribution, .. }) => Answer::Noul {
-                            p: distribution
-                                .iter()
-                                .find(|(o, _)| o == "yes")
-                                .map_or(0.0, |(_, p)| *p),
-                        },
-                        _ => Answer::Noul { p: 0.0 },
-                    }
-                }
+                // The rest e5 cannot answer as yes or no (several things at
+                // once, thinking first, a reply that says it is done): no.
+                (_, Question::Noul { .. }) => Answer::Noul { p: 0.0 },
                 (_, Question::Score { .. }) => Answer::Score {
                     value: 0.0,
                     confidence: 1.0,

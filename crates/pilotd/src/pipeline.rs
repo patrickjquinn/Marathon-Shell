@@ -768,10 +768,6 @@ const SEVERAL: &str = "several";
 /// it through: the model on the phone then thinks at more length.
 const REASONING: &str = "reasoning";
 
-/// The router's yes-or-no question whether a request is something to
-/// compose rather than look up.
-const COMPOSED: &str = "composed";
-
 /// The router's yes-or-no question whether a request is a plan around
 /// places (a trip, things to do somewhere, where to stay): searched first,
 /// so the plan names real places in the right county (from memory it put
@@ -800,7 +796,7 @@ fn status_target(answers: &crate::jev::Answers) -> Option<String> {
 const SAYS_DONE: &str = "says_done";
 
 /// Asked of a reply that came without a tool call.
-pub fn says_done_question() -> Question {
+fn says_done_question() -> Question {
     Question::Noul {
         criteria: "Does `utterance`, Pilot's reply, say that something has been done on \
                    the phone: set, saved, sent, opened, turned on or off?"
@@ -941,7 +937,10 @@ fn is_empty(v: &Value) -> bool {
 fn answer_so_far(text: &str) -> &str {
     // The word that asks for the tools is not an answer to show, nor what
     // the model wrote before it.
-    if text.lines().any(|l| l.trim() == ACTION_WORD) {
+    if text
+        .lines()
+        .any(|l| l.trim() == ACTION_WORD)
+    {
         return "";
     }
     let start = text.trim_start();
@@ -1293,23 +1292,6 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                 .into(),
             no: "Just tell me.\nA quick answer.\nA question to answer as asked.\nAn action \
                  on the phone."
-                .into(),
-        },
-    );
-    q.insert(
-        COMPOSED.into(),
-        Question::Noul {
-            criteria: "Is `utterance` something to compose rather than look up: a plan, an \
-                       itinerary, a comparison, advice on a choice, a recommendation or a \
-                       piece of writing?"
-                .into(),
-            yes: "Plan a day in Galway.\nAn itinerary for a trip.\nCompare these two \
-                  phones.\nThe pros and cons of it.\nHelp me decide between them.\nRecommend \
-                  a good book.\nWrite me a short speech.\nDraft me a letter.\nIdeas for a \
-                  birthday party."
-                .into(),
-            no: "What is the capital of Australia?\nWhat's the weather tomorrow?\nSet a \
-                 timer for ten minutes.\nWho won the match?\nHow far away is the moon?"
                 .into(),
         },
     );
@@ -3157,10 +3139,9 @@ impl Pipeline {
         let several = yes(answers, SEVERAL);
         // Asked to reason it through ("work this out step by step").
         let deep = yes(answers, REASONING);
-        // Something to compose rather than look up (a trip, a comparison,
-        // advice): with reasoning off the model put Clare's Loop Head in a
-        // Kerry itinerary. It thinks a little first.
-        let composed = yes(answers, COMPOSED);
+        // A plan around places: with reasoning off the model put Clare's Loop
+        // Head in a Kerry itinerary. It thinks a little first.
+        let composed = yes(answers, PLACE_PLAN);
         let action_hint = hints.iter().any(|(i, _)| i != "open_ended");
         let memory = self.memory_note(&mut map);
         // What Pilot did, for "How Pilot answered".
@@ -3518,10 +3499,10 @@ impl Pipeline {
             // On a line of its own: it wrote "The capital of Japan is
             // Tokyo.\nACTION" for a note (the last answer, then the word).
             if resp.tool_calls.is_empty()
-                && resp
-                    .content
-                    .as_deref()
-                    .is_some_and(|c| c.lines().any(|l| l.trim() == ACTION_WORD))
+                && resp.content.as_deref().is_some_and(|c| {
+                    c.lines()
+                        .any(|l| l.trim() == ACTION_WORD)
+                })
             {
                 if let Some((full, ask, t)) = escape.take() {
                     log::debug!("something to do: the tools");

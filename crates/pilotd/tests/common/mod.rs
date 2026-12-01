@@ -184,7 +184,7 @@ pub fn jev_reply(intent: &[(&str, f64)], needs_generation: f64, ambiguity: f64) 
     serde_json::json!({"answers": {
         "intent": {"probabilities": dist, "confidence": intent[0].1},
         "needs_generation": {"noul": needs_generation},
-        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
         "ambiguity": {"score": ambiguity, "confidence": 0.9}
     }})
 }
@@ -495,23 +495,6 @@ pub fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
         now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
     })
     .unwrap()
-}
-
-/// The lines of the answer `side` ("yes" or "no") to Pilot's yes-or-no
-/// question `name`, as the phone's router embeds them.
-pub fn noul_lines(name: &str, side: &str) -> Vec<String> {
-    let q = if name == "says_done" {
-        Some(pilotd::pipeline::says_done_question())
-    } else {
-        pilotd::pipeline::question_set().remove(name)
-    };
-    let Some(pilotd::jev::Question::Noul { yes, no, .. }) = q else {
-        panic!("no yes-or-no question {name}");
-    };
-    let text = if side == "yes" { yes } else { no };
-    text.lines()
-        .map(|l| format!("passage: {side} {l}"))
-        .collect()
 }
 
 /// An embedding model that knows what the test says things mean: each
