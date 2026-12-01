@@ -1416,9 +1416,10 @@ Item {
     }
 
     Connections {
+        // A finger that matched opens the session: the lift shows home, not the PIN pad.
         function onSwipeProgressChanged() {
             if (shell.state === "locked")
-                shell.sessionOpen = SessionStore.checkSession();
+                shell.sessionOpen = fingerprintKey.unlocking || SessionStore.checkSession();
         }
 
         target: lockScreen
@@ -1427,7 +1428,7 @@ Item {
     Connections {
         function onScreenOnChanged() {
             if (Display.screenOn && shell.state === "locked")
-                shell.sessionOpen = SessionStore.checkSession();
+                shell.sessionOpen = fingerprintKey.unlocking || SessionStore.checkSession();
         }
 
         target: Display
