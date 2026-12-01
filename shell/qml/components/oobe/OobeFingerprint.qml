@@ -26,6 +26,8 @@ Item {
     signal done
 
     function start() {
+        dissolve.stop();
+        opacity = 1;
         result = "";
         passed = 0;
         failure = "";
@@ -43,6 +45,13 @@ Item {
         done();
     }
 
+    // A touch the sensor couldn't use: a double buzz and a red flash.
+    function reject() {
+        HapticManager.heavy();
+        secondBuzz.restart();
+        rejectFlash.restart();
+    }
+
     function handleBack(): bool {
         return false;
     }
@@ -50,8 +59,10 @@ Item {
     // Return continues, unless something inside the beat (a field) has the keys.
     function continueOnReturn(event) {
         event.accepted = activeFocus;
-        if (activeFocus)
+        if (activeFocus) {
+            dissolve.stop();
             finish();
+        }
     }
 
     Keys.onReturnPressed: event => continueOnReturn(event)
@@ -73,15 +84,16 @@ Item {
                 root.stages = stages;
             if (result === "enroll-stage-passed")
                 HapticManager.light();
-            else if (result !== "")
-                HapticManager.medium();
+            else if (["enroll-retry-scan", "enroll-swipe-too-short", "enroll-finger-not-centered", "enroll-remove-and-retry"].includes(result))
+                root.reject();
         }
 
         function onFingerprintEnrolled(finger) {
             if (root.phase !== "scanning")
                 return;
             root.phase = "done";
-            HapticManager.medium();
+            HapticManager.heavy();
+            dissolve.start();
         }
 
         function onFingerprintFailed(reason) {
@@ -94,6 +106,40 @@ Item {
 
         target: Security
         enabled: root.visible
+    }
+
+    Timer {
+        id: secondBuzz
+
+        interval: 120
+        onTriggered: HapticManager.heavy()
+    }
+
+    Timer {
+        id: rejectFlash
+
+        interval: 600
+    }
+
+    // Done: the print completes, then the beat fades into the next.
+    SequentialAnimation {
+        id: dissolve
+
+        PauseAnimation {
+            duration: 1000
+        }
+
+        NumberAnimation {
+            target: root
+            property: "opacity"
+            to: 0
+            duration: MMotion.reduceMotion ? MMotion.reducedFade : MMotion.moderate
+            easing.type: Easing.OutCubic
+        }
+
+        ScriptAction {
+            script: root.finish()
+        }
     }
 
     ColumnLayout {
@@ -138,10 +184,13 @@ Item {
                     objectName: "fingerprintCoverage"
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width * 0.5, stage.height * 0.25)
-                    height: width * 1.2
                     coverage: root.phase === "done" ? 1 : root.passed / Math.max(1, root.stages)
                     litColor: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
+                    touching: root.phase === "scanning" && Security.fingerprintTouching
+                    error: rejectFlash.running
                     animated: !MMotion.reduceMotion
+                    onTouchingChanged: if (touching)
+                        HapticManager.tick()
                 }
 
                 Silica.Label {
@@ -232,10 +281,12 @@ Item {
                 visible: root.phase === "done" || root.phase === "failed"
                 text: root.phase === "done" ? qsTr("Continue") : qsTr("Try again")
                 onClicked: {
-                    if (root.phase === "done")
+                    if (root.phase === "done") {
+                        dissolve.stop();
                         root.finish();
-                    else
+                    } else {
                         root.start();
+                    }
                 }
             }
         }

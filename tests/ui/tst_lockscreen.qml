@@ -37,7 +37,21 @@ TestCase {
         }
     }
 
+    SignalSpy {
+        id: acceptedSpy
+
+        target: lockScreen
+        signalName: "unlockAccepted"
+    }
+
     function init() {
+        acceptedSpy.clear();
+        HapticManager.played = [];
+        Security.fingerprintTouching = false;
+        lockScreen.fingerprintMatched = false;
+        lockScreen.fingerprintReading = false;
+        lockScreen.fingerprintNote = "";
+        lockScreen.fingerprintMissed = false;
         pad.enabled = false;
         pad.clicks = 0;
         lockScreen.swipeProgress = 0;
@@ -51,15 +65,109 @@ TestCase {
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
         const label = findChild(lockScreen, "unlockLabel");
         const glyph = findChild(lockScreen, "unlockGlyph");
+        const print = findChild(lockScreen, "unlockPrint");
         verify(!label.visible);
-        compare(glyph.name, "chevron-up");
+        verify(glyph.visible);
+        verify(!print.visible);
         compare(glyph.Accessible.name, "Swipe up to unlock");
         Security.fingerprintAvailable = true;
         verify(!label.visible);
-        compare(glyph.name, "fingerprint");
-        compare(glyph.Accessible.name, "Touch the sensor or swipe up");
+        verify(!glyph.visible);
+        verify(print.visible);
+        compare(print.coverage, 0);
+        verify(!print.touching);
+        compare(print.Accessible.name, "Touch the sensor or swipe up");
         Security.fingerprintBlocked = "restart";
-        compare(glyph.name, "chevron-up");
+        verify(glyph.visible);
+        verify(!print.visible);
+    }
+
+    function test_aFingerOnTheSensorLightsAndFillsThePrint() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        verify(print.touching);
+        compare(print.glow, 1, "the glow snaps on");
+        compare(print.coverage, 0.6);
+        Security.fingerprintTouching = false;
+        verify(print.touching, "a lift holds the reading for a moment");
+        tryCompare(print, "touching", false, 2000);
+        compare(print.coverage, 0);
+        compare(HapticManager.played, []);
+    }
+
+    // The driver drops finger-present while it scores a held frame and
+    // retakes: the reading stays lit through the gap.
+    function test_theReadingHoldsThroughARetake() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        Security.fingerprintTouching = false;
+        wait(300);
+        verify(print.touching);
+        Security.fingerprintTouching = true;
+        wait(900);
+        verify(print.touching);
+        compare(print.coverage, 0.6);
+        Security.biometricPrompt("Try again");
+        verify(!print.touching, "an answer from the sensor ends it");
+    }
+
+    function test_aMissBuzzesTwiceShakesRedAndDrains() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        wait(50);
+        const at = print.mapToItem(lockScreen, 0, 0).y;
+        Security.fingerprintMismatch("Fingerprint not recognized");
+        wait(50);
+        compare(print.mapToItem(lockScreen, 0, 0).y, at, "the note leaves the print where it is");
+        verify(print.error);
+        compare(print.coverage, 0);
+        compare(HapticManager.played, ["heavy"]);
+        tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
+        // Lifting and touching again reads afresh.
+        Security.fingerprintTouching = false;
+        Security.fingerprintTouching = true;
+        verify(!print.error);
+        compare(print.coverage, 0.6);
+    }
+
+    // Unlock with a finger and lock again, three times over; also when the
+    // lift has nothing left to move.
+    function test_everyLockStartsAfresh() {
+        Security.fingerprintAvailable = true;
+        for (let i = 0; i < 3; ++i) {
+            SessionStore.isLocked = true;
+            if (i === 2)
+                lockScreen.swipeProgress = 1;
+            lockScreen.acceptUnlock();
+            tryCompare(acceptedSpy, "count", i + 1, 3000);
+            SessionStore.isLocked = false;
+            lockScreen.swipeProgress = 0;
+            SessionStore.isLocked = true;
+            verify(!lockScreen.fingerprintMatched);
+            verify(findChild(lockScreen, "unlockPrint").visible);
+        }
+        SessionStore.isLocked = false;
+    }
+
+    function test_aMatchFillsThePrintThenDissolves() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        lockScreen.acceptUnlock();
+        compare(HapticManager.played, ["medium"]);
+        compare(print.coverage, 1);
+        verify(!print.touching);
+        compare(acceptedSpy.count, 0);
+        tryCompare(acceptedSpy, "count", 1, 2000);
+        compare(lockScreen.swipeProgress, 1);
+        verify(!pad.enabled, "it unlocked without asking for the session");
+        // Shown again on the next lock, the print is empty.
+        lockScreen.opacity = 0;
+        lockScreen.opacity = 1;
+        verify(!lockScreen.fingerprintMatched);
+        compare(print.coverage, 0);
     }
 
     function test_aMissShowsForAMoment() {

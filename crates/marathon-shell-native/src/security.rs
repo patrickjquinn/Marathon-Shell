@@ -50,6 +50,8 @@ pub mod qobject {
         /// is used once after the shell starts, "attempts" after too many
         /// misses, until the PIN or password is used.
         #[qproperty(QString, fingerprint_blocked, cxx_name = "fingerprintBlocked", READ = fingerprint_blocked, NOTIFY = fingerprint_changed)]
+        /// fprintd says a finger is on the sensor, while it verifies or enrols.
+        #[qproperty(bool, fingerprint_touching, cxx_name = "fingerprintTouching", READ, NOTIFY = fingerprint_touching_changed)]
         #[qproperty(bool, is_locked_out, cxx_name = "isLockedOut", READ = is_locked_out, NOTIFY = lockout_state_changed)]
         #[qproperty(i32, lockout_seconds_remaining, cxx_name = "lockoutSecondsRemaining", READ = lockout_seconds_remaining, NOTIFY = lockout_state_changed)]
         #[qproperty(i32, failed_attempts, cxx_name = "failedAttempts", READ, NOTIFY = failed_attempts_changed)]
@@ -94,6 +96,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "fingerprintChanged"]
         fn fingerprint_changed(self: Pin<&mut Self>);
+        #[qsignal]
+        #[cxx_name = "fingerprintTouchingChanged"]
+        fn fingerprint_touching_changed(self: Pin<&mut Self>);
         #[qsignal]
         #[cxx_name = "lockoutStateChanged"]
         fn lockout_state_changed(self: Pin<&mut Self>);
@@ -217,6 +222,10 @@ const BUG_REPORT_HELPER: &str = "/usr/libexec/marathon-bug-report";
 const REMOTE_PASSWORD_MIN: usize = 8;
 /// The root service that erases the device at the next boot, on images that can.
 const FACTORY_RESET: &str = "/run/marathon/factory-reset.sock";
+/// Where the fingerprint driver looks for a PIN that unlocked the lock
+/// screen; it learns from the touches it missed just before.
+const PIN_UNLOCK_DIR: &str = "/run/marathon/fingerprint";
+static PIN_UNLOCK_UNWRITABLE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 #[allow(
@@ -234,6 +243,7 @@ pub struct SecurityRust {
     /// The PIN or password checked out since the shell started.
     pin_entered: bool,
     fingerprint_misses: i32,
+    fingerprint_touching: bool,
     stop_enroll: Option<Sender<()>>,
     failed_attempts: i32,
     locked_until: Option<Instant>,
@@ -278,6 +288,9 @@ impl cxx_qt::Initialize for Security {
         let push = |obj: Pin<&mut Self>| ipc::signal("Security", "StateChanged", (state(&obj),));
         self.as_mut().on_auth_mode_changed(push).release();
         self.as_mut().on_fingerprint_changed(push).release();
+        self.as_mut()
+            .on_fingerprint_touching_changed(push)
+            .release();
         self.as_mut().on_lockout_state_changed(push).release();
         self.as_mut().on_failed_attempts_changed(push).release();
         self.as_mut().on_data_encryption_changed(push).release();
@@ -361,6 +374,13 @@ impl Security {
 
     fn is_biometric_enrolled(&self, kind: i32) -> bool {
         kind == 0 && self.fingerprint_available()
+    }
+
+    fn set_touching(mut self: Pin<&mut Self>, on: bool) {
+        if self.fingerprint_touching != on {
+            self.as_mut().rust_mut().fingerprint_touching = on;
+            self.fingerprint_touching_changed();
+        }
     }
 
     fn fail(self: Pin<&mut Self>, reason: &str) {
@@ -463,10 +483,21 @@ impl Security {
         });
     }
 
+    /// A lock-screen attempt; confirmations elsewhere go through
+    /// `check_owner`.
     fn finish(mut self: Pin<&mut Self>, ok: bool, secret: Secret) {
         self.as_mut().rust_mut().checking = false;
         match self.as_mut().settle(ok, secret) {
-            None => self.authentication_success(),
+            None => {
+                if notes_unlock(secret) {
+                    if let Err(e) = note_pin_unlock(Path::new(PIN_UNLOCK_DIR), &self.user) {
+                        if !PIN_UNLOCK_UNWRITABLE.swap(true, Ordering::Relaxed) {
+                            log::warn("security", format_args!("PIN unlock note: {e}"));
+                        }
+                    }
+                }
+                self.authentication_success();
+            }
             Some(message) => self.fail(&message),
         }
     }
@@ -770,12 +801,12 @@ impl Security {
             return;
         }
         let (stop, stopped) = async_channel::bounded(1);
-        self.as_mut().rust_mut().stop_fingerprint = Some(stop);
+        self.as_mut().rust_mut().stop_fingerprint = Some(stop.clone());
         let (qt, user) = (self.qt_thread(), self.user.clone());
         io::spawn(async move {
-            let result = listen_for_fingerprint(&qt, reader, &user, stopped).await;
+            let result = listen_for_fingerprint(&qt, reader, &user, &stop, stopped).await;
             qt.queue(move |mut obj| {
-                obj.as_mut().rust_mut().stop_fingerprint = None;
+                let_go(&mut obj.as_mut().rust_mut().stop_fingerprint, &stop);
                 match result {
                     Ok(true) => obj.finish(true, Secret::Fingerprint),
                     Ok(false) => {}
@@ -798,12 +829,12 @@ impl Security {
             return false;
         }
         let (stop, stopped) = async_channel::bounded(1);
-        self.as_mut().rust_mut().stop_enroll = Some(stop);
+        self.as_mut().rust_mut().stop_enroll = Some(stop.clone());
         let (qt, pin) = (self.qt_thread(), pin.to_string());
         io::spawn(async move {
             let outcome = enroll_fingerprint(&qt, &finger, pin, stopped).await;
-            let user = ipc::on_gui(&qt, |mut obj| {
-                obj.as_mut().rust_mut().stop_enroll = None;
+            let user = ipc::on_gui(&qt, move |mut obj| {
+                let_go(&mut obj.as_mut().rust_mut().stop_enroll, &stop);
                 obj.user.clone()
             })
             .await
@@ -830,6 +861,15 @@ impl Security {
         if let Some(stop) = self.as_mut().rust_mut().stop_enroll.take() {
             stop.try_send(()).ok();
         }
+    }
+}
+
+/// Clears `slot` when the run `mine` stops has ended, unless a newer run
+/// holds it: dropping that one's sender would close its channel, which
+/// reads as a stop.
+fn let_go(slot: &mut Option<Sender<()>>, mine: &Sender<()>) {
+    if slot.as_ref().is_some_and(|s| s.same_channel(mine)) {
+        *slot = None;
     }
 }
 
@@ -869,6 +909,10 @@ fn state(security: &Security) -> State {
         (
             "fingerprintBlocked".to_owned(),
             value(security.fingerprint_blocked().to_string()),
+        ),
+        (
+            "fingerprintTouching".to_owned(),
+            value(security.fingerprint_touching),
         ),
         ("isLockedOut".to_owned(), value(security.is_locked_out())),
         (
@@ -1466,6 +1510,19 @@ fn verify_pin(pin: &str, stored: &str) -> bool {
     }
 }
 
+/// A typed secret, not a finger or a combination, unlocked the lock screen.
+fn notes_unlock(secret: Secret) -> bool {
+    matches!(secret, Secret::Pin | Secret::Password)
+}
+
+/// Writes the user to `dir`/pin-unlock whole, by rename, now: the driver
+/// goes by its mtime.
+fn note_pin_unlock(dir: &Path, user: &str) -> std::io::Result<()> {
+    let tmp = dir.join(".pin-unlock.tmp");
+    fs::write(&tmp, user)?;
+    fs::rename(&tmp, dir.join("pin-unlock"))
+}
+
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     bytes
@@ -1679,6 +1736,8 @@ trait FprintDevice {
     fn num_enroll_stages(&self) -> zbus::Result<i32>;
     #[zbus(property, name = "scan-type")]
     fn scan_type(&self) -> zbus::Result<String>;
+    #[zbus(property, name = "finger-present")]
+    fn finger_present(&self) -> zbus::Result<bool>;
 }
 
 async fn fprint_device(path: OwnedObjectPath) -> zbus::Result<FprintDeviceProxy<'static>> {
@@ -1746,6 +1805,7 @@ async fn listen_for_fingerprint(
     qt: &cxx_qt::CxxQtThread<Security>,
     path: OwnedObjectPath,
     user: &str,
+    mine: &Sender<()>,
     stop: async_channel::Receiver<()>,
 ) -> Result<bool, String> {
     let Some(_claim) = future::or(async { Some(FPRINT_CLAIM.lock().await) }, async {
@@ -1761,11 +1821,16 @@ async fn listen_for_fingerprint(
         log::warn("security", format_args!("fingerprint claim: {e}"));
         return Err(fl!("fingerprint-busy"));
     }
-    let matched = future::or(verify_until_match(qt, &device), async {
+    let verify = future::or(
+        verify_until_match(qt, &device, mine, &stop),
+        watch_finger(qt, &device),
+    );
+    let matched = future::or(verify, async {
         stop.recv().await.ok();
         Ok(false)
     })
     .await;
+    qt.queue(|obj| obj.set_touching(false)).ok();
     // Also when stopped mid-scan: fprintd keeps a claim until it is released.
     device.verify_stop().await.ok();
     device.release().await.ok();
@@ -1775,6 +1840,8 @@ async fn listen_for_fingerprint(
 async fn verify_until_match(
     qt: &cxx_qt::CxxQtThread<Security>,
     device: &FprintDeviceProxy<'static>,
+    mine: &Sender<()>,
+    stop: &async_channel::Receiver<()>,
 ) -> Result<bool, String> {
     let mut statuses = device
         .receive_verify_status()
@@ -1791,6 +1858,9 @@ async fn verify_until_match(
             let Ok(args) = status.args() else { continue };
             let prompt = match args.result {
                 "verify-match" => return Ok(true),
+                // The scan a stop cut short, as when the power key that
+                // holds the sensor blanks the screen: not a miss.
+                "verify-no-match" if !stop.is_empty() => return Ok(false),
                 "verify-no-match" => break,
                 "verify-disconnected" | "verify-unknown-error" => {
                     return Err(fl!("fingerprint-start-failed"));
@@ -1805,8 +1875,35 @@ async fn verify_until_match(
                 .ok();
         }
         device.verify_stop().await.ok();
-        qt.queue(Security::fingerprint_missed).ok();
+        // Not once this listener was let go, as by a PIN that unlocked
+        // meanwhile: a late result is no attempt.
+        let mine = mine.clone();
+        qt.queue(move |obj| {
+            if obj
+                .stop_fingerprint
+                .as_ref()
+                .is_some_and(|s| s.same_channel(&mine))
+            {
+                obj.fingerprint_missed();
+            }
+        })
+        .ok();
     }
+}
+
+/// Mirrors fprintd's finger-present into `fingerprintTouching` until
+/// dropped. A driver that doesn't report it leaves it false.
+async fn watch_finger<T>(
+    qt: &cxx_qt::CxxQtThread<Security>,
+    device: &FprintDeviceProxy<'static>,
+) -> T {
+    let mut present = device.receive_finger_present_changed().await;
+    while let Some(change) = present.next().await {
+        if let Ok(on) = change.get().await {
+            qt.queue(move |obj| obj.set_touching(on)).ok();
+        }
+    }
+    future::pending().await
 }
 
 /// The helper's command line for `pkexec`.
@@ -1827,9 +1924,11 @@ async fn enroll_fingerprint(
     pin: String,
     stop: async_channel::Receiver<()>,
 ) -> Result<(), String> {
-    let (has_pin, stages) = ipc::on_gui(qt, |obj| (obj.has_quick_pin, obj.enroll_stages))
-        .await
-        .map_err(|e| e.to_string())?;
+    let (has_pin, stages, reader) = ipc::on_gui(qt, |obj| {
+        (obj.has_quick_pin, obj.enroll_stages, obj.reader.clone())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if !has_pin {
         return Err(fl!("fingerprint-needs-pin"));
     }
@@ -1849,30 +1948,44 @@ async fn enroll_fingerprint(
         .ok_or_else(|| enroll_failed("no output"))?;
     let mut lines = futures_lite::io::BufReader::new(blocking::Unblock::new(stdout)).lines();
     let (mut passed, mut last) = (0, String::new());
-    let cancelled = loop {
-        let line = future::or(async { Some(lines.next().await) }, async {
-            stop.recv().await.ok();
-            None
-        })
-        .await;
-        let Some(Some(Ok(result))) = line else {
-            break line.is_none();
-        };
-        if result == "enroll-stage-passed" {
-            passed += 1;
-        }
-        ipc::signal(
-            "Security",
-            "FingerprintEnrollStatus",
-            (result.clone(), passed, stages),
-        );
-        let status = result.clone();
-        qt.queue(move |obj| {
-            obj.fingerprint_enroll_status(&QString::from(&status), passed, stages);
-        })
-        .ok();
-        last = result;
+    let device = match reader {
+        Some(path) => fprint_device(path).await.ok(),
+        None => None,
     };
+    let touching = async {
+        match &device {
+            Some(device) => watch_finger(qt, device).await,
+            None => future::pending().await,
+        }
+    };
+    let results = async {
+        loop {
+            let line = future::or(async { Some(lines.next().await) }, async {
+                stop.recv().await.ok();
+                None
+            })
+            .await;
+            let Some(Some(Ok(result))) = line else {
+                break line.is_none();
+            };
+            if result == "enroll-stage-passed" {
+                passed += 1;
+            }
+            ipc::signal(
+                "Security",
+                "FingerprintEnrollStatus",
+                (result.clone(), passed, stages),
+            );
+            let status = result.clone();
+            qt.queue(move |obj| {
+                obj.fingerprint_enroll_status(&QString::from(&status), passed, stages);
+            })
+            .ok();
+            last = result;
+        }
+    };
+    let cancelled = future::or(results, touching).await;
+    qt.queue(|obj| obj.set_touching(false)).ok();
     drop(stdin.take());
     while lines.next().await.is_some() {}
     let out = blocking::unblock(move || child.wait_with_output())
@@ -1925,10 +2038,45 @@ async fn delete_fingerprints(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{data_encryption_state, hex, verify_pin, Probe};
+    use super::{
+        data_encryption_state, hex, let_go, note_pin_unlock, notes_unlock, verify_pin, Probe,
+        Secret,
+    };
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_pin_unlock_leaves_a_note_and_a_finger_does_not() {
+        assert!(notes_unlock(Secret::Pin));
+        assert!(notes_unlock(Secret::Password));
+        assert!(!notes_unlock(Secret::Fingerprint));
+        assert!(!notes_unlock(Secret::Combo));
+        let dir = tempfile::tempdir().unwrap();
+        note_pin_unlock(dir.path(), "user").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("pin-unlock")).unwrap(),
+            "user"
+        );
+        assert!(!dir.path().join(".pin-unlock.tmp").exists());
+        assert!(note_pin_unlock(&dir.path().join("missing"), "user").is_err());
+    }
+
+    // Lock, wake within a second: the old listener ends after the new one
+    // has started, and must leave the new one's stop alone.
+    #[test]
+    fn an_ended_run_leaves_a_newer_one_listening() {
+        let (old, _old_rx) = async_channel::bounded::<()>(1);
+        let (new, new_rx) = async_channel::bounded::<()>(1);
+        let mut slot = Some(new.clone());
+        let_go(&mut slot, &old);
+        assert!(slot.as_ref().is_some_and(|s| s.same_channel(&new)));
+        drop(new);
+        assert!(!new_rx.is_closed(), "the newer run is not told to stop");
+        let current = slot.clone().unwrap();
+        let_go(&mut slot, &current);
+        assert!(slot.is_none());
+    }
 
     #[test]
     fn every_stored_pin_format_verifies() {

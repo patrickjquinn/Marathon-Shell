@@ -12,6 +12,7 @@ QtObject {
     property int enrollCancels: 0
     property bool enrolling: false
     property string fingerprintBlocked: ""
+    property bool fingerprintTouching: false
     property bool hasTrackpadCombo: false
     property bool recordingCombo: false
     property string recordedCombo: ""

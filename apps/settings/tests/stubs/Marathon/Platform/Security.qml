@@ -19,6 +19,7 @@ QtObject {
     property int fingerprintStages: 0
     property string fingerprintScanType: "press"
     property string fingerprintBlocked: ""
+    property bool fingerprintTouching: false
     property bool isLockedOut: false
     property int lockoutSecondsRemaining: 0
     property int failedAttempts: 0
@@ -48,6 +49,7 @@ QtObject {
         fingerprintStages = 0;
         fingerprintScanType = "press";
         fingerprintBlocked = "";
+        fingerprintTouching = false;
         isLockedOut = false;
         failedAttempts = 0;
         canEraseAllContent = false;
