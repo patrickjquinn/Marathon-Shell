@@ -781,46 +781,6 @@ pub fn fact_kind(fact: &str) -> Option<String> {
     None
 }
 
-/// The web search for a plan around places: the question without its
-/// asking ("help me plan", "can you suggest"), with "things to do" added
-/// unless it already says what it wants, so a keyword index finds travel
-/// guides ("Plan a day in Helsinki" searches "day in Helsinki things to
-/// do").
-pub fn trip_query(text: &str) -> String {
-    const ASKING: &[&str] = &[
-        "please", "can", "could", "would", "will", "you", "help", "me", "us", "plan", "suggest",
-        "give", "make", "i", "we", "want", "need", "a", "an", "some", "to", "for", "my", "our",
-        "with", "lets", "let's",
-    ];
-    let words: Vec<&str> = text
-        .trim_end_matches(['?', '.', '!'])
-        .split_whitespace()
-        .collect();
-    let start = words
-        .iter()
-        .position(|w| !ASKING.contains(&w.to_lowercase().as_str()))
-        .unwrap_or(0);
-    let mut query = words[start..].join(" ");
-    let l = format!(" {} ", query.to_lowercase());
-    let says_what = [
-        " itinerary",
-        " things to do",
-        " what to see",
-        " places to visit",
-        " where to stay",
-        " stay in ",
-        " sightseeing",
-        " walking tour",
-        " what to do",
-    ]
-    .iter()
-    .any(|k| l.contains(k));
-    if !says_what {
-        query.push_str(" things to do");
-    }
-    query
-}
-
 /// A correction to the clock just set, as a request for the new one:
 /// after a timer, "make it 12" is "set a timer for 12 minutes" (a bare
 /// number keeps minutes) and "actually 20 seconds" keeps its unit; after an
@@ -1386,26 +1346,6 @@ mod tests {
         );
         assert_eq!(fact_kind("I'm allergic to shellfish"), None);
         assert_eq!(personal_fact("what's the weather in Cork?"), None);
-    }
-
-    #[test]
-    fn plans_around_places() {
-        assert_eq!(
-            trip_query("Plan a day in Helsinki"),
-            "day in Helsinki things to do"
-        );
-        assert_eq!(
-            trip_query("help me plan a 3 day trip to Kerry"),
-            "3 day trip to Kerry things to do"
-        );
-        assert_eq!(
-            trip_query("things to do in Galway this weekend"),
-            "things to do in Galway this weekend"
-        );
-        assert_eq!(
-            trip_query("where should we stay in Dingle?"),
-            "where should we stay in Dingle"
-        );
     }
 
     #[test]

@@ -3309,10 +3309,10 @@ impl Pipeline {
                 // its pages are guides, not news.
                 let trip = yes(answers, PLACE_PLAN);
                 let query = if trip {
-                    // Keywords for guides, undated: "Plan a day in Helsinki
-                    // (as of Monday 12 October 2026)" found October 2026
-                    // tours of Estonia and a handball feed.
-                    intents::trip_query(&crate::web::clean_query(redacted))
+                    // Undated: "Plan a day in Helsinki (as of Monday 12
+                    // October 2026)" found October 2026 tours of Estonia and
+                    // a handball feed.
+                    crate::web::clean_query(redacted)
                 } else {
                     let place = crate::localtime::zone_name()
                         .map_or_default(|z| format!(", {}", crate::localtime::zone_city(&z)));

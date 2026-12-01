@@ -969,6 +969,7 @@ async fn a_trip_in_any_language_is_searched_for_guides_first() {
         let searched = srv.seen("/v1/search");
         assert_eq!(searched.len(), i + 1, "{q}");
         assert_eq!(searched[i].body["fresh"], false, "{q}");
+        assert_eq!(searched[i].body["query"], *q, "searched as asked");
     }
     d.pipeline.ask(NOT, false).await;
     assert_eq!(srv.seen("/v1/search").len(), TRIPS.len());
