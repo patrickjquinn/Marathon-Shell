@@ -8,6 +8,14 @@ xkb_symbols "printed" {
     include "level3(lalt_switch)"
     include "level5(ralt_switch)"
     name[Group1] = "Q25 source-matched raw keyboard";
+    // BlackBerry's Shift and Alt: a tap holds for the next key, a second tap
+    // locks, a third unlocks; held down they work as usual.
+    key <LFSH> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ Shift_L ],
+                 actions[Group1]=[ LatchMods(modifiers=Shift,latchToLock,clearLocks) ] };
+    key <RTSH> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ Shift_R ],
+                 actions[Group1]=[ LatchMods(modifiers=Shift,latchToLock,clearLocks) ] };
+    key <LALT> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ ISO_Level3_Shift ],
+                 actions[Group1]=[ LatchMods(modifiers=LevelThree,latchToLock,clearLocks) ] };
     key <AC01> { type[Group1]="EIGHT_LEVEL_SEMIALPHABETIC", [ a, A, asterisk, asterisk, a, A, a, A ] };
     key <AB05> { type[Group1]="EIGHT_LEVEL_SEMIALPHABETIC", [ b, B, exclam, exclam, Down, Down, Down, Down ] };
     key <AB03> { type[Group1]="EIGHT_LEVEL_SEMIALPHABETIC", [ c, C, 9, 9, c, C, c, C ] };

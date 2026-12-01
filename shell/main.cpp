@@ -120,6 +120,7 @@
 
 #ifdef HAVE_WAYLAND
 #include "src/wayland/waylandcompositor.h"
+#include "src/wayland/keyboardmodifiers.h"
 #include "src/wayland/nativeclientscale.h"
 #include "src/wayland/nativesurfaceitem.h"
 #include "src/diag/fpsmonitor.h"
@@ -465,6 +466,9 @@ static int runHomeUnlock(const QStringList &command) {
     ctx->setContextProperty(QStringLiteral("MARATHON_LAYER_SAMPLES"), device.hw_msaa_samples);
     ctx->setContextProperty(QStringLiteral("MARATHON_USER_SCALE"), device.ui_scale);
     ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
+    ctx->setContextProperty(QStringLiteral("Platform"),
+                            QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
+                                         marathon::device::has_hardware_keyboard()}});
     createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &engine);
     createObject<HomeUnlock>(ctx, "HomeUnlockCpp", command, &engine);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/MarathonOS/Shell/qml/HomeUnlock.qml")));
@@ -587,8 +591,11 @@ int main(int argc, char *argv[]) {
     // outranks the QT_IM_MODULE=none in some device configs, and it is unset
     // once the context exists so apps keep their QT_IM_MODULE=wayland.
     // After a session restart the previous shell's master can outlive its
-    // process for a moment, and eglfs_kms opening the card then never gets it.
-    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs"))) {
+    // process for a moment, and eglfs_kms opening the card then never gets it;
+    // so can Plymouth's under the Q25's boot PIN pad (linuxfb on DRM).
+    if (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("eglfs")) ||
+        (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("linuxfb")) &&
+         qEnvironmentVariableIntValue("QT_QPA_FB_DRM") != 0)) {
         const int waited = marathon::device::wait_for_drm_master(5000);
         if (waited < 0)
             qCritical()
@@ -1048,6 +1055,13 @@ int main(int argc, char *argv[]) {
 #ifdef HAVE_WAYLAND
     QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated, tasks,
                      [tasks](WaylandCompositor *wc) { connectTasks(tasks, wc); });
+    auto *keyboardModifiers = new KeyboardModifiers(&app);
+    qmlRegisterSingletonInstance<KeyboardModifiers>("MarathonOS.Shell", 1, 0, "KeyboardModifiers",
+                                                    keyboardModifiers);
+    QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated,
+                     keyboardModifiers, [keyboardModifiers](WaylandCompositor *wc) {
+                         wc->setKeyboardModifiers(keyboardModifiers);
+                     });
 #endif
     auto *notificationService = new Notifications();
     notificationService->setParent(&app);

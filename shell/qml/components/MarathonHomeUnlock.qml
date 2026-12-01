@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import MarathonOS.Shell
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
+import "../core/PinKeys.js" as PinKeys
 
 // The lock screen's PIN pad on the boot splash's black, under the Marathon
 // mark: the PIN that opens the encrypted /home. It rises out of Plymouth's
@@ -12,6 +13,12 @@ Item {
 
     // submit(pin), busy, rejected(), opened(), release(): HomeUnlock (homeunlock.h).
     required property QtObject unlock
+    // Plymouth's device scale (PlymouthScale).
+    property int deviceScale: 1
+    // A keyboard with letter keys: its keys type the digits printed on them.
+    property bool hardwareKeyboard: false
+    // The digit a hardware key is holding down on the pad.
+    property string heldDigit: ""
     property string pin: ""
     property string error: ""
     // 0: Plymouth's frame; 1: the pad.
@@ -41,6 +48,34 @@ Item {
     function submit() {
         if (pin.length >= 4)
             unlock.submit(pin);
+    }
+
+    function erase() {
+        pin = pin.slice(0, -1);
+        error = "";
+    }
+
+    focus: true
+    Keys.onPressed: function (event) {
+        const digit = PinKeys.digit(event.key);
+        if (digit !== "") {
+            if (pad.enabled)
+                type(digit);
+            heldDigit = digit;
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            if (pad.enabled)
+                submit();
+        } else if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) {
+            if (pad.enabled && !unlock.busy)
+                erase();
+        } else {
+            return;
+        }
+        event.accepted = true;
+    }
+    Keys.onReleased: function (event) {
+        if (PinKeys.digit(event.key) === heldDigit)
+            heldDigit = "";
     }
 
     Connections {
@@ -79,7 +114,7 @@ Item {
         readonly property real logo: Math.round(disc * 200 / 96)
 
         anchors.fill: parent
-        deviceScale: PlymouthScale
+        deviceScale: root.deviceScale
         chromeOpacity: 1 - root.lift
         logoOpacity: root.compactLayout ? 1 - root.lift : 1
         lift: root.compactLayout ? 0 : root.lift
@@ -149,10 +184,7 @@ Item {
                 //: Accessible name of the PIN pad delete key
                 a11yName: qsTr("Delete")
                 visible: root.pin.length > 0 && !root.unlock.busy
-                onClicked: {
-                    root.pin = root.pin.slice(0, -1);
-                    root.error = "";
-                }
+                onClicked: root.erase()
             }
         }
 
@@ -200,9 +232,12 @@ Item {
                     height: root.cellSize
 
                     MCircularIconButton {
+                        objectName: "key" + cell.modelData
                         anchors.centerIn: parent
                         visible: cell.modelData !== ""
                         text: cell.modelData === "accept" ? "" : cell.modelData
+                        subText: root.hardwareKeyboard ? PinKeys.letter(cell.modelData) : ""
+                        held: root.heldDigit === cell.modelData
                         iconName: cell.modelData === "accept" ? "check" : ""
                         iconSize: cell.modelData === "accept" ? root.glyphSize : root.digitSize
                         buttonSize: root.keyButtonSize

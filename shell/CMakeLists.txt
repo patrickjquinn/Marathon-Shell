@@ -46,6 +46,8 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/securitycontextv1.cpp
         src/wayland/sharedclipboard.h
         src/wayland/sharedclipboard.cpp
+        src/wayland/keyboardmodifiers.h
+        src/wayland/keyboardmodifiers.cpp
         src/wayland/symcontrol.h
         src/wayland/symcontrol.cpp
         src/wayland/fifov1.h
@@ -242,6 +244,7 @@ set(QML_FILES
     qml/core/Weather.js
     qml/core/Clock.js
     qml/core/Scales.js
+    qml/core/PinKeys.js
     qml/core/LauncherGrid.js
 )
 
@@ -312,7 +315,7 @@ foreach(singleton_file ${SINGLETON_FILES})
 endforeach()
 # Imported by path; a qmldir entry makes the module ambiguous.
 set_source_files_properties(qml/ui/PhosphorGlyphs.js qml/core/Agenda.js qml/core/LauncherGrid.js
-    qml/core/BatteryWarning.js qml/core/Weather.js qml/core/Clock.js qml/core/Scales.js PROPERTIES
+    qml/core/BatteryWarning.js qml/core/Weather.js qml/core/Clock.js qml/core/Scales.js qml/core/PinKeys.js PROPERTIES
     QT_QML_SKIP_QMLDIR_ENTRY TRUE
 )
 

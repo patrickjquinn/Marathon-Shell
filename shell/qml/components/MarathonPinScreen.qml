@@ -4,6 +4,7 @@ import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
+import "../core/PinKeys.js" as PinKeys
 
 Item {
     id: pinScreen
@@ -171,24 +172,13 @@ Item {
             Logger.info("PinScreen", "PIN screen hidden - showing clock in status bar");
         }
     }
-    // A BlackBerry keyboard's number keys type their digit here without Alt.
-    readonly property var numberKeys: ({
-            [Qt.Key_W]: "1",
-            [Qt.Key_E]: "2",
-            [Qt.Key_R]: "3",
-            [Qt.Key_S]: "4",
-            [Qt.Key_D]: "5",
-            [Qt.Key_F]: "6",
-            [Qt.Key_Z]: "7",
-            [Qt.Key_X]: "8",
-            [Qt.Key_C]: "9"
-        })
+    // The digit a hardware key is holding down on the pad.
+    property string heldDigit: ""
     Keys.onPressed: function (event) {
-        if (event.key >= Qt.Key_0 && event.key <= Qt.Key_9) {
-            handleInput(String.fromCharCode(event.key));
-            event.accepted = true;
-        } else if (numberKeys[event.key] !== undefined) {
-            handleInput(numberKeys[event.key]);
+        const digit = PinKeys.digit(event.key);
+        if (digit !== "") {
+            handleInput(digit);
+            heldDigit = digit;
             event.accepted = true;
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             submitPin();
@@ -201,6 +191,10 @@ Item {
             cancelled();
             event.accepted = true;
         }
+    }
+    Keys.onReleased: function (event) {
+        if (PinKeys.digit(event.key) === heldDigit)
+            heldDigit = "";
     }
     focus: visible && entryProgress >= 1
 
@@ -454,6 +448,8 @@ Item {
                             anchors.centerIn: parent
                             disabled: Security.isLockedOut
                             text: pinKey.digit
+                            subText: Platform.hasHardwareKeyboard ? PinKeys.letter(pinKey.digit) : ""
+                            held: pinScreen.heldDigit === pinKey.digit
                             // The whole cell and half the gap, so a near miss still lands.
                             hitMargin: (pinKey.width - diameter + Math.min(keypad.columnSpacing, keypad.rowSpacing)) / 2
                             iconSize: pinScreen.compactLayout ? Math.round(28 * pinScreen.compactUnit) : 28
@@ -500,6 +496,7 @@ Item {
                         anchors.centerIn: parent
                         disabled: Security.isLockedOut
                         text: "0"
+                        held: pinScreen.heldDigit === "0"
                         iconSize: pinScreen.compactLayout ? Math.round(28 * pinScreen.compactUnit) : 28
                         buttonSize: pinScreen.keyButtonSize
                         variant: "secondary"

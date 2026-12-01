@@ -17,6 +17,19 @@ Item {
     // The modes in force, in the order shown.
     readonly property var modes: {
         const shown = [];
+        // A hardware keyboard's tapped Shift or Alt, for the next key or locked.
+        if (KeyboardModifiers.shift !== KeyboardModifiers.Off)
+            shown.push({
+                "glyph": KeyboardModifiers.shift === KeyboardModifiers.Locked ? "arrow-fat-line-up" : "arrow-fat-up",
+                "locked": KeyboardModifiers.shift === KeyboardModifiers.Locked,
+                "label": KeyboardModifiers.shift === KeyboardModifiers.Locked ? qsTr("Shift locked") : qsTr("Shift on for the next key")
+            });
+        if (KeyboardModifiers.alt !== KeyboardModifiers.Off)
+            shown.push({
+                "glyph": "option",
+                "locked": KeyboardModifiers.alt === KeyboardModifiers.Locked,
+                "label": KeyboardModifiers.alt === KeyboardModifiers.Locked ? qsTr("Alt locked") : qsTr("Alt on for the next key")
+            });
         if (AudioManagerCpp.output !== "")
             shown.push({
                 "glyph": "headphones",
@@ -403,7 +416,7 @@ Item {
                 name: modelData.glyph
                 Accessible.ignored: false
                 Accessible.name: modelData.label
-                color: modeTone.glyph
+                color: modelData.locked ? Silica.Theme.highlightColor : modeTone.glyph
                 size: statusBar.iconSize
                 anchors.verticalCenter: parent.verticalCenter
             }
