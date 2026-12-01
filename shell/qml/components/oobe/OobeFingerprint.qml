@@ -20,6 +20,8 @@ Item {
     property int passed: 0
     property int stages: 0
     property string failure: ""
+    // The last quarter takes in the tip (0), then each side (1, 2); -1 before.
+    readonly property int edge: stages <= 0 || passed * 4 < stages * 3 ? -1 : Math.min(2, Math.floor((passed * 4 - stages * 3) * 3 / stages))
 
     signal done
 
@@ -154,6 +156,8 @@ Item {
                             return qsTr("Fingerprint added");
                         if (root.phase === "failed")
                             return qsTr("Couldn't add it");
+                        if (root.result === "enroll-stage-passed" && root.edge >= 0)
+                            return qsTr("Now the edges");
                         if (root.result === "enroll-stage-passed")
                             return qsTr("Lift, then touch again");
                         if (root.result === "enroll-finger-not-centered")
@@ -176,7 +180,13 @@ Item {
                             return qsTr("After a restart, your passcode is asked for first.");
                         if (root.phase === "failed")
                             return root.failure;
-                        // The second half is touched with the grip that will unlock
+                        if (root.result === "enroll-stage-passed" && root.edge === 0)
+                            return qsTr("Touch with the tip of your thumb.");
+                        if (root.result === "enroll-stage-passed" && root.edge === 1)
+                            return qsTr("Roll your thumb a little onto one side.");
+                        if (root.result === "enroll-stage-passed" && root.edge === 2)
+                            return qsTr("Roll it a little onto the other side.");
+                        // The third quarter is touched with the grip that will unlock
                         if (root.result === "enroll-stage-passed" && root.passed * 2 >= root.stages)
                             return qsTr("Hold the phone as you do to unlock, and move your thumb along the key a little each touch.");
                         if (root.result === "enroll-stage-passed")
