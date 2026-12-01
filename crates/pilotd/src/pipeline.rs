@@ -2323,12 +2323,13 @@ impl Pipeline {
         };
         let scope = scope.as_deref();
         // Weather comes from its own tool, not a search first: web pages
-        // gave a temperature hours old.
+        // gave a temperature hours old. Not weather by a guess: "Is the
+        // beach in Salthill busy today?" was weather at 0.26.
         // A trip or places to go: searched first, so the plan names real
         // places in the right county (from memory it did not).
         let place_plan = !weather && intents::place_plan(text);
         let web_first = place_plan
-            || (decision.intent != "weather"
+            || ((decision.intent != "weather" || decision.confidence < UNSURE_BELOW)
                 && !weather
                 && matches!(
                     answers.get("needs_web"),

@@ -731,6 +731,27 @@ async fn an_answer_before_action_stands_unless_it_is_an_earlier_one() {
     assert_eq!(text_of(r.cards.last().unwrap()), "About 384,400 km.");
 }
 
+/// Weather by a guess ("Is the beach in Salthill busy today?" was
+/// weather at 0.26 by meaning) does not keep a question off the web.
+#[tokio::test]
+async fn an_unsure_weather_guess_still_searches_first() {
+    let srv = FakeHttp::start(route_server(
+        json!({"answers": {
+            "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
+            "needs_generation": {"noul": 0.9},
+            "needs_web": {"noul": 0.9},
+            "ambiguity": {"score": 0.5, "confidence": 0.9}
+        }}),
+        |_| Reply::stamped(chat_text("Busy enough."), "device"),
+    ))
+    .await;
+    let d = phone_daemon(&srv.base);
+    d.pipeline
+        .ask("Is the beach in Salthill busy today?", false)
+        .await;
+    assert_eq!(srv.seen("/v1/search").len(), 1);
+}
+
 /// "Keep Pilot on this phone" (typed questions' consent off) keeps the web
 /// out of a turn, not the model on the phone: it still answers.
 #[tokio::test]
