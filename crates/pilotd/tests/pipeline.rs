@@ -783,9 +783,9 @@ async fn consent_off_keeps_the_model_on_the_phone() {
 #[tokio::test]
 async fn the_phone_searches_first_for_news_in_any_language() {
     const NEWS: [&str; 3] = [
-        "was gibt es heute neues?",
+        "Was gibt es heute Neues in Berlin?",
         "cad é an nuacht is déanaí?",
-        "¿qué ha pasado hoy en el mundo?",
+        "¿Qué ha pasado hoy en Dublín?",
     ];
     let yes = common::noul_lines("needs_web", "yes");
     let no = common::noul_lines("needs_web", "no");
@@ -818,7 +818,7 @@ async fn the_phone_searches_first_for_news_in_any_language() {
 #[tokio::test]
 async fn several_things_at_once_in_any_language_get_the_whole_prompt() {
     const SEVERAL: [&str; 3] = [
-        "schalte das wlan aus und danach den flugmodus ein",
+        "Schalte das WLAN aus und danach den Flugmodus ein",
         "múch an wifi agus ansin cuir mód eitleáin air",
         "apaga el wifi y luego activa el modo avión",
     ];
@@ -863,7 +863,7 @@ async fn the_phone_thinks_when_asked_to_in_any_language() {
     const ASKED: [(&str, usize, &str); 4] = [
         ("piénsalo paso a paso: ¿cuánto es 17 por 23?", 5, "medium"),
         ("oibrigh amach é céim ar chéim", 5, "medium"),
-        ("plane mir einen tag in galway", 6, "low"),
+        ("Plane mir einen Tag in Galway", 6, "low"),
         ("¿cuál es la capital de australia?", 7, "none"),
     ];
     let open = "passage: open ended Anything else: a question, a fact to look up, advice, \

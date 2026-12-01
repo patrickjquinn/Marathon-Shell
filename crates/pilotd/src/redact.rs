@@ -616,24 +616,23 @@ fn split_trailing_punct(s: &str) -> (&str, &str) {
 pub const JEV_MAX_CHARS: usize = 400;
 
 /// Text bound for Jev, which only classifies it (what was asked, whether a
-/// notification is worth an interruption), on top of [`Redactor::redact`]:
-/// the user's own name, any other capitalised word after the first of a
-/// sentence (a name the address book does not know), links and long
+/// notification is worth an interruption), on top of [`Redactor::redact`]
+/// (the address book's names): the user's own name, links and long
 /// numbers are replaced, and the text is cut short. With no account,
 /// device or network identifier on the request (the relay forwards only
-/// the body), what reaches Jev cannot be linked to a person.
+/// the body), what reaches Jev cannot be linked to a person. Capitalised
+/// words stay: in German every noun is one ("Was gibt es Neues?").
 ///
 /// # Panics
 ///
 /// Never: its regular expressions are fixed and valid.
 #[allow(clippy::expect_used, reason = "compiled-in patterns")]
 pub fn for_jev(text: &str, own_name: &str) -> String {
-    static RES: OnceLock<(Regex, Regex, Regex)> = OnceLock::new();
-    let (link, number, word) = RES.get_or_init(|| {
+    static RES: OnceLock<(Regex, Regex)> = OnceLock::new();
+    let (link, number) = RES.get_or_init(|| {
         (
             Regex::new(r"(?i)\b(?:https?://|www\.)\S+").expect("static regex"),
             Regex::new(r"\d(?:[\d\s./-]*\d){4,}").expect("static regex"),
-            Regex::new(r"[\p{L}\p{M}][\p{L}\p{M}'’-]*").expect("static regex"),
         )
     });
     let mut out = link.replace_all(text, "<LINK>").into_owned();
@@ -646,32 +645,8 @@ pub fn for_jev(text: &str, own_name: &str) -> String {
             out = re.replace_all(&out, "<NAME>").into_owned();
         }
     }
-    let mut cleaned = String::with_capacity(out.len());
-    let mut last = 0;
-    for m in word.find_iter(&out) {
-        let w = m.as_str();
-        let capitalised = w.chars().next().is_some_and(char::is_uppercase);
-        let acronym = w.chars().count() <= 4 && w.chars().all(|c| !c.is_lowercase());
-        let sentence_start = out[..m.start()]
-            .trim_end()
-            .chars()
-            .last()
-            .is_none_or(|c| matches!(c, '.' | '!' | '?' | ':' | '\n' | '"' | '“'));
-        let keep = !capitalised
-            || acronym
-            || w == "I"
-            || sentence_start
-            || inside_placeholder(&out, m.start(), m.end())
-            || out[..m.start()].ends_with('<');
-        if !keep {
-            cleaned.push_str(&out[last..m.start()]);
-            cleaned.push_str("<NAME>");
-            last = m.end();
-        }
-    }
-    cleaned.push_str(&out[last..]);
-    let mut cut: String = cleaned.chars().take(JEV_MAX_CHARS).collect();
-    if cut.chars().count() < cleaned.chars().count() {
+    let mut cut: String = out.chars().take(JEV_MAX_CHARS).collect();
+    if cut.chars().count() < out.chars().count() {
         cut.push('…');
     }
     cut
@@ -988,17 +963,29 @@ mod tests {
 
     #[test]
     fn jev_text_has_no_names_links_or_long_numbers() {
+        let contacts = redactor();
         assert_eq!(
             for_jev(
-                "Remind me to call Siobhan about the Dublin trip",
+                &contacts
+                    .redact("Remind Patrick to call Anna about the Dublin trip")
+                    .text,
                 "Patrick Quinn"
             ),
-            "Remind me to call <NAME> about the <NAME> trip"
+            "Remind <NAME> to call <CONTACT_1> about the Dublin trip"
         );
         assert_eq!(
             for_jev("Patrick, dinner at 7?", "Patrick Quinn"),
             "<NAME>, dinner at 7?"
         );
+        // Nouns as German writes them, and places, stay: routing needs them.
+        for t in [
+            "Was gibt es Neues in Berlin?",
+            "Stell einen Wecker für morgen früh.",
+            "¿Qué tiempo hace hoy en Sevilla?",
+            "Cad é an aimsir i nGaillimh?",
+        ] {
+            assert_eq!(for_jev(t, "Patrick Quinn"), t);
+        }
         assert_eq!(
             for_jev("Your code is 482913. See https://x.example/t?id=9 now", ""),
             "Your code is <NUMBER>. See <LINK> now"
