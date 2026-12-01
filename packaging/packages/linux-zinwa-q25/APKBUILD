@@ -203,6 +203,12 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0140-drm-mediatek-Stop-the-bootloader-s-display-pipeline-.patch
 	0141-drm-mediatek-Reset-the-bootloader-s-display-engines-.patch
 	0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
+	0143-dt-bindings-rng-mtk-rng-fix-style-problems-in-exampl.patch
+	0144-dt-bindings-rng-mtk-rng-add-SMC-based-TRNG-variants.patch
+	0145-hwrng-mtk-add-support-for-hw-access-via-SMCC.patch
+	0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
+	0147-hwrng-mtk-Add-MT6789-support.patch
+	0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -432,6 +438,12 @@ d7f3296d6902859b69a1703e0524e6003979c24890f35797336f06e9ab50a71f48ac8c35a974fe6e
 01e4b19350990bc128e3823846f5e0c22f1d91853b9bd5768cb0fdd7f318170b99c16a9d211789407ead8c917144eca5c9b5d511dd9d56541e369a648bf261b8  0140-drm-mediatek-Stop-the-bootloader-s-display-pipeline-.patch
 6d8767bf37752ecc7e4c3c38b0a42442e3dad9146b87cbfa412978503ae73484edad0a1095dd8741a4f02198136dcad746d62600495f9d759871203ddfa9a774  0141-drm-mediatek-Reset-the-bootloader-s-display-engines-.patch
 610cf096e6151deb9341b91c9c92dc2b684b68bf3373b970070740c3d65a0e84b93224967f1a6c1fa2396f0ab12aaf6ca12288edd92b130cac7cd8134e39f199  0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
+27f65705e9896e16db2536ef2bc9090263ad692324b014cbaf6ec24c9d11d55788e90ffce67bf0108e323c7e9562209421d57de5e4177a914aa5cb6d7e301b60  0143-dt-bindings-rng-mtk-rng-fix-style-problems-in-exampl.patch
+24d9fb30d519d2766942435131fb12e60ba1a9f387124a2f9d1d4b5317770083e630a512062586b07dec16c56c197d52e9c7e3210ef881d5ab992b648c42b515  0144-dt-bindings-rng-mtk-rng-add-SMC-based-TRNG-variants.patch
+782268f57248c5e17fcc3538dd97c2e9125ba06485f6888c2090a5a14780332df7f9613418e503d7a636fb707226e6e5348e40398d19b595c6dc6f151e3949ae  0145-hwrng-mtk-add-support-for-hw-access-via-SMCC.patch
+2b4b6ca86dc5942ae6290bc153e4bee958915a54229456663800f0bccb2d183134f16377d95a00c758fd53dcc5c848b4295c4887aaad13929a023d6da11600f9  0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
+207c9514e3c46d3bbc492f0b01cb41e849e50c19d4e40b49cec2707dbc21f0d35bc87a7d2c930ecb70a233e5307dd58f8461c7b17c333a3d80e97ea0e4e480ac  0147-hwrng-mtk-Add-MT6789-support.patch
+bb58887ee3b6754507a8e50c623fac022fd366416976db7cea722218b7d8999c4ea1cf6a241b458e4faab7e329846c47c211e8965246ac88b5ebe36b80e17004  0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

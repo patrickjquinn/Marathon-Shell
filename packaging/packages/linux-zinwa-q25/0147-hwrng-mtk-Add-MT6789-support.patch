@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 23:34:48 +0000
+Subject: [PATCH] hwrng: mtk - Add MT6789 support
+
+The trusted firmware MediaTek ships for its smartphone SoCs, the MT6789
+among them, keeps the TRNG to itself and returns 16 random bytes for an
+SMC32 SiP call with function number 0x26a and "trng" as its argument, or
+zeroes when it has none. This is not the call the MT7981 firmware
+provides, so add it as a second SMC variant and use it for the MT6789.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/char/hw_random/mtk-rng.c | 50 ++++++++++++++++++++++++++++++--
+ 1 file changed, 48 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/char/hw_random/mtk-rng.c b/drivers/char/hw_random/mtk-rng.c
+index 1f97930..757a8e5 100644
+--- a/drivers/char/hw_random/mtk-rng.c
++++ b/drivers/char/hw_random/mtk-rng.c
+@@ -35,9 +35,20 @@
+ 
+ /* Driver feature flags */
+ #define MTK_RNG_SMC			BIT(0)
++#define MTK_RNG_SMC_TRNG		BIT(1)
+ 
+ #define MTK_SIP_KERNEL_GET_RND		MTK_SIP_SMC_CMD(0x550)
+ 
++/*
++ * The TF-A of MediaTek's smartphone SoCs returns 16 random bytes in
++ * a0 to a3 for this call, or zeroes if it has none.
++ */
++#define MTK_SIP_TRNG_GET_RND		ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, \
++							   ARM_SMCCC_SMC_32, \
++							   ARM_SMCCC_OWNER_SIP, \
++							   0x26a)
++#define MTK_SIP_TRNG_MAGIC		0x74726e67
++
+ #define to_mtk_rng(p)	container_of(p, struct mtk_rng, rng)
+ 
+ struct mtk_rng {
+@@ -133,6 +144,36 @@ static int mtk_rng_read_smc(struct hwrng *rng, void *buf, size_t max,
+ 	return retval || !wait ? retval : -EIO;
+ }
+ 
++static int mtk_rng_read_smc_trng(struct hwrng *rng, void *buf, size_t max,
++				 bool wait)
++{
++	struct arm_smccc_res res;
++	u32 val[4];
++	size_t len;
++	int retval = 0;
++
++	while (max) {
++		arm_smccc_smc(MTK_SIP_TRNG_GET_RND, MTK_SIP_TRNG_MAGIC, 0, 0, 0,
++			      0, 0, 0, &res);
++		if (!res.a0 && !res.a1 && !res.a2 && !res.a3)
++			break;
++
++		val[0] = res.a0;
++		val[1] = res.a1;
++		val[2] = res.a2;
++		val[3] = res.a3;
++		len = min(max, sizeof(val));
++		memcpy(buf, val, len);
++		retval += len;
++		buf += len;
++		max -= len;
++	}
++
++	memzero_explicit(val, sizeof(val));
++
++	return retval || !wait ? retval : -EIO;
++}
++
+ static bool mtk_rng_hw_accessible(struct mtk_rng *priv)
+ {
+ 	u32 val;
+@@ -176,7 +217,7 @@ static int mtk_rng_probe(struct platform_device *pdev)
+ 	priv->rng.quality = 900;
+ 	priv->flags = (unsigned long)device_get_match_data(&pdev->dev);
+ 
+-	if (!(priv->flags & MTK_RNG_SMC)) {
++	if (!(priv->flags & (MTK_RNG_SMC | MTK_RNG_SMC_TRNG))) {
+ 		priv->clk = devm_clk_get(&pdev->dev, "rng");
+ 		if (IS_ERR(priv->clk)) {
+ 			ret = PTR_ERR(priv->clk);
+@@ -202,6 +243,10 @@ static int mtk_rng_probe(struct platform_device *pdev)
+ 		if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC))
+ 			return -ENODEV;
+ 		priv->rng.read = mtk_rng_read_smc;
++	} else if (priv->flags & MTK_RNG_SMC_TRNG) {
++		if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC))
++			return -ENODEV;
++		priv->rng.read = mtk_rng_read_smc_trng;
+ 	} else {
+ #ifndef CONFIG_PM
+ 		priv->rng.init = mtk_rng_init;
+@@ -217,7 +262,7 @@ static int mtk_rng_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
+-	if (!(priv->flags & MTK_RNG_SMC)) {
++	if (!(priv->flags & (MTK_RNG_SMC | MTK_RNG_SMC_TRNG))) {
+ 		dev_set_drvdata(&pdev->dev, priv);
+ 		pm_runtime_set_autosuspend_delay(&pdev->dev,
+ 						 RNG_AUTOSUSPEND_TIMEOUT);
+@@ -262,6 +307,7 @@ static const struct dev_pm_ops mtk_rng_pm_ops = {
+ #endif	/* CONFIG_PM */
+ 
+ static const struct of_device_id mtk_rng_match[] = {
++	{ .compatible = "mediatek,mt6789-rng", .data = (void *)MTK_RNG_SMC_TRNG },
+ 	{ .compatible = "mediatek,mt7623-rng" },
+ 	{ .compatible = "mediatek,mt7981-rng", .data = (void *)MTK_RNG_SMC },
+ 	{ .compatible = "mediatek,mt7986-rng" },
+-- 
+2.55.0
+
