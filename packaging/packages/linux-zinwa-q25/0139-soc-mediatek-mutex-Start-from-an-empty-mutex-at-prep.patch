@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 09:34:11 +0000
+Subject: [PATCH] soc: mediatek: mutex: Start from an empty mutex at
+ prepare
+
+The bootloader leaves a display mutex enabled with its whole pipeline in
+its module registers. mtk_mutex_add_comp() only ORs our modules in, so
+the bootloader's engines would keep being triggered next to the ones the
+kernel routes, some no longer connected to anything.
+
+The mutex users only ever prepare a disabled mutex, so an enabled one at
+prepare time is a leftover: disable it and clear its module registers
+before the new modules are added.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/soc/mediatek/mtk-mutex.c | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/mediatek/mtk-mutex.c b/drivers/soc/mediatek/mtk-mutex.c
+index a1e444b..eeb96d7 100644
+--- a/drivers/soc/mediatek/mtk-mutex.c
++++ b/drivers/soc/mediatek/mtk-mutex.c
+@@ -879,7 +879,26 @@ int mtk_mutex_prepare(struct mtk_mutex *mutex)
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+ 						 mutex[mutex->id]);
+-	return clk_prepare_enable(mtx->clk);
++	int ret;
++
++	ret = clk_prepare_enable(mtx->clk);
++	if (ret)
++		return ret;
++
++	/*
++	 * Our users only prepare a disabled mutex. An enabled one was left
++	 * running by the bootloader, with its own modules, which would keep
++	 * getting triggered alongside ours: start from an empty mutex.
++	 */
++	if (readl_relaxed(mtx->regs + DISP_REG_MUTEX_EN(mutex->id)) & BIT(0)) {
++		writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_EN(mutex->id));
++		writel_relaxed(0, mtx->regs + mtx->data->mutex_mod_reg + 0x20 * mutex->id);
++		if (mtx->data->mutex_mod1_reg)
++			writel_relaxed(0, mtx->regs + mtx->data->mutex_mod1_reg +
++				       0x20 * mutex->id);
++	}
++
++	return 0;
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_prepare);
+ 
+-- 
+2.55.0
+
