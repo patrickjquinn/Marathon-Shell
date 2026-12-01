@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=71
+pkgrel=72
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -202,6 +202,7 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0139-soc-mediatek-mutex-Start-from-an-empty-mutex-at-prep.patch
 	0140-drm-mediatek-Stop-the-bootloader-s-display-pipeline-.patch
 	0141-drm-mediatek-Reset-the-bootloader-s-display-engines-.patch
+	0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -430,6 +431,7 @@ d7f3296d6902859b69a1703e0524e6003979c24890f35797336f06e9ab50a71f48ac8c35a974fe6e
 66d0a5f1b2713fe520577fcd463092a5fb009cf18299043792f032286ceaf0d07d48ee5aab19daf6641c0cb03ff8e0c26ab68ed32a83edb161eb0d4b82f83374  0139-soc-mediatek-mutex-Start-from-an-empty-mutex-at-prep.patch
 01e4b19350990bc128e3823846f5e0c22f1d91853b9bd5768cb0fdd7f318170b99c16a9d211789407ead8c917144eca5c9b5d511dd9d56541e369a648bf261b8  0140-drm-mediatek-Stop-the-bootloader-s-display-pipeline-.patch
 6d8767bf37752ecc7e4c3c38b0a42442e3dad9146b87cbfa412978503ae73484edad0a1095dd8741a4f02198136dcad746d62600495f9d759871203ddfa9a774  0141-drm-mediatek-Reset-the-bootloader-s-display-engines-.patch
+610cf096e6151deb9341b91c9c92dc2b684b68bf3373b970070740c3d65a0e84b93224967f1a6c1fa2396f0ab12aaf6ca12288edd92b130cac7cd8134e39f199  0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
