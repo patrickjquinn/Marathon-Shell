@@ -587,10 +587,10 @@ differently:
   ABI; vsi offsets asserted against the stock module: `dec` at 0xe78,
   64-frame lists). It also adds an `mt6858-vcodec-dec` stateful pdata
   (H.264 to MT21S, the firmware's one-plane MM21, 0326). 0327 makes a
-  second `V4L2_DEC_CMD_STOP` during a drain return -EBUSY. The decoder
-  node is not in the DT yet. The bring-up overlay
-  `drv-bringup/vcodec/jp2601-vcp-dec.dtso` shows it: larb4 ports 0-9, VDE0,
-  the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`.
+  second `V4L2_DEC_CMD_STOP` during a drain return -EBUSY. 0331-0332 add
+  the decoder's binding and node (at the root: it has no registers; larb4
+  ports 0-9, VDE0, the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`),
+  enabled on the JP2601.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first
