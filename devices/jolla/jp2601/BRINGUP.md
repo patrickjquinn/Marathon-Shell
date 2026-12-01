@@ -550,11 +550,12 @@ differently:
     gone, since a translated port could not reach it.
   - **Containment** now rests on the IOMMU: the VCP reaches only TF-A's
     image entries and whatever Linux maps in its region, which is only
-    the VCP's own block. First check on r31 (staged as `kt-r30`, the same VCP code without 0327), before anything else:
-    `/root/drv/vcp30` (`mtk_vcp_fill.ko`, the in-tree driver with the block
-    filled with 0xa5, and `vcpq.ko`), with `module_blacklist=mtk_vcp` on
-    the boot entry. The firmware's writes must land in the 0xa5 block, and
-    no IOMMU fault may appear.
+    the VCP's own block. Checked on r32 (2026-12-01) with
+    `module_blacklist=mtk_vcp`, the in-tree driver with the block filled
+    with 0xa5 (`drv-bringup/vcp30`) and `vcpq`: the hyp-MMU share was
+    logged, the firmware wrote its format and frame-size tables (7808 of
+    491520 bytes of the vdec region, no other region touched) and the boot
+    had no IOMMU fault, SError or Oops.
   - Firmware buffers that the decoder owns (the bitstream) must also be
     mapped in the VCP's region: one pgtable serves every region, so the
     VDE sees those IOVAs too. Stock does this through its `vcp-io-vdec`/
@@ -576,9 +577,8 @@ differently:
     one of those reads hung the bus and wedged the phone. Read only blocks
     your module has powered and clocked, and nothing in mminfra, the IOMMU
     or cfg_sec.
-- **Series on drv-ksrc `jp2601/drivers` (dbd47b20e..7928b6cbf; r31 =
-  `linux-mt6858` 0318-0327 on `feat/jolla-vcp-vcodec`, bundle
-  `kernel-bundles/jolla-linux-drivers-r31-20261129.bundle`).** First the two
+- **Series: `linux-mt6858` r32, 0319-0330** (first drafted on drv-ksrc
+  `jp2601/drivers` dbd47b20e..7928b6cbf). First the two
   IOMMU patches (above), then the mailbox binding (MT8196 fallback), the VCP binding,
   `remoteproc/mtk_vcp.c`, the DT (mailboxes, the MM_PROC_DORMANT domain
   under MM_INFRA, the VCP on 21/2) and the config. Then
@@ -586,10 +586,32 @@ differently:
   phandle) and `decoder/vdec_vcp_if.c` + `vdec_vcp_ipi.h` (the firmware
   ABI; vsi offsets asserted against the stock module: `dec` at 0xe78,
   64-frame lists). It also adds an `mt6858-vcodec-dec` stateful pdata
-  (H.264 to MM21 until the caps tables can be read). The decoder node is
-  not in the DT yet. The bring-up overlay
+  (H.264 to MT21S, the firmware's one-plane MM21, 0326). 0327 makes a
+  second `V4L2_DEC_CMD_STOP` during a drain return -EBUSY. The decoder
+  node is not in the DT yet. The bring-up overlay
   `drv-bringup/vcodec/jp2601-vcp-dec.dtso` shows it: larb4 ports 0-9, VDE0,
   the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`.
+- **What the decoder needed on hardware (r32, 2026-12-01):**
+  - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
+    mux it owns, display included, when nothing votes for them: the first
+    decode moved disp0 from tvdpll (594 MHz) to mmpll_d6_d2 (229 MHz) and
+    the 90 Hz panel showed noise (CLK_CFG 0x20/0xa0/0xc0/0xd0 changed in one
+    step). `mtk_vcp` now starts it as the vendor `mtk-mmdvfs-v3` does
+    (MMDVFS block with nothing forced or voted, FUNC_MMDVFS_INIT on IPI 9,
+    each message carrying the block's IOVA) and votes USER_DISP_AP at OPP 0.
+    OPP 0 is the fastest (`opp = freq_num - i - 1`): a vote of 3 broke the
+    panel at boot.
+  - The firmware's only 8-bit frame format is MT21S, one plane: with two
+    planes it wrote chroma past the luma buffer (VDE write faults at
+    Y + 0x70000) and the chroma plane stayed empty.
+  - It picks the motion-vector buffer by `dec.index` and reads
+    `general_buf_fd` 0 as a buffer: pass the capture index and -1.
+  - It asks to lock the core while the AP waits on DEC_START, and the AP
+    already holds `dec_mutex`: answering it through
+    `mtk_vcodec_dec_enable_hardware` deadlocked for the 5 s timeout.
+  - Result: `clip.h264` decodes bit-exact against ffmpeg (luma and chroma,
+    30 frames), three runs in a row, no IOMMU fault, no display-domain mux
+    change and no vblank timeout in the 2 minutes after each.
 - Decode test tooling is ready: `drv-bringup/vdectest` (a static V4L2
   stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
   (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and
