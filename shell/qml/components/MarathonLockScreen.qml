@@ -896,7 +896,6 @@ Item {
                 objectName: "unlockPrint"
                 visible: lockScreen.fingerprintReady
                 width: Silica.Theme.iconSizeMedium
-                height: width * 1.2
                 coverage: lockScreen.fingerprintMatched ? 1 : lockScreen.fingerprintReading && !lockScreen.fingerprintMissed ? 0.6 : 0
                 fillDuration: lockScreen.fingerprintReading && !lockScreen.fingerprintMatched ? 900 : 260
                 touching: lockScreen.fingerprintReading && !lockScreen.fingerprintMatched

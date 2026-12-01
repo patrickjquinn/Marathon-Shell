@@ -117,49 +117,64 @@ Page {
             spacing: Theme.paddingLarge
 
             PageHeader {
+                id: header
+
                 title: Logic.fingerName(page.finger)
                 description: qsTr("Add fingerprint")
             }
-            FingerprintCoverage {
-                objectName: "coverage"
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(page.width * 0.56, page.height * 0.3)
-                height: width * 1.2
-                coverage: page.phase === "done" ? 1 : page.passed / Math.max(1, page.stages)
-                litColor: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
-                touching: page.phase === "scanning" && Security.fingerprintTouching
-                error: rejectFlash.running
-                animated: !Settings.reduceMotion
-                onTouchingChanged: if (touching)
-                    Haptics.light()
-            }
-            Label {
-                objectName: "enrollTitle"
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * Theme.horizontalPageMargin
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                font.pixelSize: Theme.fontSizeLarge
-                color: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
-                text: page.phase === "done" ? qsTr("Fingerprint added") : page.phase === "failed" ? qsTr("Couldn't add it") : page.guidance.title
-            }
-            Label {
-                objectName: "enrollDetail"
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * Theme.horizontalPageMargin
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                color: Theme.secondaryColor
-                text: page.phase === "done" ? qsTr("Touch the sensor to unlock your phone. Your PIN is still asked for after a restart.") : page.phase === "failed" ? page.failure : page.guidance.detail
-            }
-            Label {
-                objectName: "enrollStep"
-                anchors.horizontalCenter: parent.horizontalCenter
-                visible: page.phase === "scanning" && page.stages > 0
-                font.pixelSize: Theme.fontSizeSmall
-                color: Theme.secondaryColor
-                //: Touches taken so far, of those an enrolment needs
-                text: qsTr("%1 of %2").arg(page.passed).arg(page.stages)
+            // The print and its words, centred between the header and the button.
+            Item {
+                width: parent.width
+                height: Math.max(body.height, page.height - header.height - button.height - 4 * Theme.paddingLarge)
+
+                Column {
+                    id: body
+
+                    width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.paddingLarge
+
+                    FingerprintCoverage {
+                        objectName: "coverage"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(page.width * 0.5, page.height * 0.3)
+                        coverage: page.phase === "done" ? 1 : page.passed / Math.max(1, page.stages)
+                        litColor: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
+                        touching: page.phase === "scanning" && Security.fingerprintTouching
+                        error: rejectFlash.running
+                        animated: !Settings.reduceMotion
+                        onTouchingChanged: if (touching)
+                            Haptics.light()
+                    }
+                    Label {
+                        objectName: "enrollTitle"
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * Theme.horizontalPageMargin
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        font.pixelSize: Theme.fontSizeLarge
+                        color: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
+                        text: page.phase === "done" ? qsTr("Fingerprint added") : page.phase === "failed" ? qsTr("Couldn't add it") : page.guidance.title
+                    }
+                    Label {
+                        objectName: "enrollDetail"
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * Theme.horizontalPageMargin
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        color: Theme.secondaryColor
+                        text: page.phase === "done" ? qsTr("Touch the sensor to unlock your phone. Your PIN is still asked for after a restart.") : page.phase === "failed" ? page.failure : page.guidance.detail
+                    }
+                    Label {
+                        objectName: "enrollStep"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: page.phase === "scanning" && page.stages > 0
+                        font.pixelSize: Theme.fontSizeSmall
+                        color: Theme.secondaryColor
+                        //: Touches taken so far, of those an enrolment needs
+                        text: qsTr("%1 of %2").arg(page.passed).arg(page.stages)
+                    }
+                }
             }
         }
 

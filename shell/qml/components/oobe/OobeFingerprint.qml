@@ -184,7 +184,6 @@ Item {
                     objectName: "fingerprintCoverage"
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(parent.width * 0.5, stage.height * 0.25)
-                    height: width * 1.2
                     coverage: root.phase === "done" ? 1 : root.passed / Math.max(1, root.stages)
                     litColor: root.phase === "failed" ? Silica.Theme.errorColor : Silica.Theme.highlightColor
                     touching: root.phase === "scanning" && Security.fingerprintTouching

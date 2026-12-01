@@ -87,6 +87,7 @@ TestCase {
         const print = findChild(lockScreen, "unlockPrint");
         Security.fingerprintTouching = true;
         verify(print.touching);
+        compare(print.glow, 1, "the glow snaps on");
         compare(print.coverage, 0.6);
         Security.fingerprintTouching = false;
         verify(print.touching, "a lift holds the reading for a moment");
