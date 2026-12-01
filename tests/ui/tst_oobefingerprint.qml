@@ -32,6 +32,8 @@ TestCase {
         Security.enrolls = [];
         Security.enrollCancels = 0;
         Security.enrolling = false;
+        Security.fingerprintTouching = false;
+        HapticManager.played = [];
         doneSpy.clear();
         beat.pin = "135724";
         beat.visible = true;
@@ -66,6 +68,36 @@ TestCase {
         compare(child("fingerprintTitle").text, "Lift, then touch again");
     }
 
+    function test_aFingerOnTheSensorLightsThePrint() {
+        const print = child("fingerprintCoverage");
+        verify(!print.touching);
+        Security.fingerprintTouching = true;
+        verify(print.touching);
+        compare(HapticManager.played, ["tick"]);
+        Security.fingerprintTouching = false;
+        verify(!print.touching);
+        compare(HapticManager.played, ["tick"]);
+    }
+
+    function test_anAcceptedTouchTapsAndFills() {
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 1, 4);
+        compare(HapticManager.played, ["light"]);
+        compare(child("fingerprintCoverage").coverage, 0.25);
+        verify(!child("fingerprintCoverage").error);
+    }
+
+    function test_aRejectedTouchBuzzesTwiceAndFlashesRed() {
+        Security.fingerprintEnrollStatus("enroll-stage-passed", 1, 4);
+        HapticManager.played = [];
+        Security.fingerprintEnrollStatus("enroll-retry-scan", 1, 4);
+        const print = child("fingerprintCoverage");
+        verify(print.error);
+        compare(print.coverage, 0.25);
+        compare(HapticManager.played, ["heavy"]);
+        tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
+        tryCompare(print, "error", false, 2000);
+    }
+
     function test_lastQuarterTakesInTheEdges() {
         Security.fingerprintEnrollStatus("enroll-stage-passed", 29, 40);
         compare(child("fingerprintTitle").text, "Lift, then touch again");
@@ -91,6 +123,21 @@ TestCase {
         compare(beat.pin, "");
     }
 
+    function test_enrolledDissolvesIntoTheNextBeat() {
+        Security.fingerprintTouching = true;
+        HapticManager.played = [];
+        Security.fingerprintEnrolled("right-thumb");
+        compare(beat.phase, "done");
+        compare(HapticManager.played, ["heavy"]);
+        compare(child("fingerprintCoverage").coverage, 1);
+        verify(!child("fingerprintCoverage").touching);
+        compare(doneSpy.count, 0);
+        tryCompare(doneSpy, "count", 1, 3000);
+        compare(beat.opacity, 0);
+        compare(beat.pin, "");
+        compare(Security.enrollCancels, 0);
+    }
+
     function test_enrolledContinues() {
         Security.fingerprintEnrolled("right-thumb");
         compare(beat.phase, "done");
@@ -103,6 +150,8 @@ TestCase {
         compare(doneSpy.count, 1);
         compare(Security.enrollCancels, 0);
         compare(beat.pin, "");
+        wait(1200);
+        compare(doneSpy.count, 1);
     }
 
     function test_failureOffersTryAgain() {
