@@ -108,7 +108,7 @@ impl Navigation1 {
             return Err(fdo::Error::InvalidArgs("Expected an Android app ID".into()));
         }
         ipc::on_gui(&self.qt, move |obj| {
-            if obj.locked || !obj.can_launch(&q(&app_id)) {
+            if !obj.can_launch(&q(&app_id)) {
                 return false;
             }
             obj.show_android_app(&app_id)

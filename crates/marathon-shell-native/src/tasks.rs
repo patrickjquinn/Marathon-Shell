@@ -526,6 +526,8 @@ pub struct TasksRust {
     android_handoffs: HashMap<String, launch::AndroidHandoff>,
     // An Android app → when the shell last sent it a back.
     backed_out: HashMap<String, Instant>,
+    // An Android app Android started while the phone was locked.
+    locked_handoff: Option<String>,
     secure: HashMap<String, bool>,
     // A Keel app → its cover's action strip height.
     cover_strips: HashMap<String, i32>,
@@ -841,7 +843,12 @@ impl Tasks {
             self.as_mut().rust_mut().foreground_app_id = front.clone();
             self.as_mut().foreground_app_id_changed();
             dbus::foreground_changed(&front.to_string());
-            self.set_front_app(&front);
+            self.as_mut().set_front_app(&front);
+        }
+        if !locked {
+            if let Some(app_id) = self.as_mut().rust_mut().locked_handoff.take() {
+                self.show_android_app(&app_id);
+            }
         }
     }
 }

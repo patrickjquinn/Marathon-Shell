@@ -1042,6 +1042,12 @@ impl Tasks {
         let Some(app) = self.resolve(app_id) else {
             return false;
         };
+        // Refused, Android gives up on the launch: it shows once the phone
+        // is unlocked instead.
+        if self.locked {
+            self.as_mut().rust_mut().locked_handoff = Some(app_id.to_owned());
+            return true;
+        }
         let generation = self.as_mut().claim_foreground(app_id);
         let handoff = AndroidHandoff {
             deadline: Instant::now() + ANDROID_HANDOFF_GRACE,
