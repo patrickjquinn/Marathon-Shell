@@ -44,6 +44,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setPanel"]
         fn set_panel(self: Pin<&mut RemoteTextInput>, app_id: &QString, covered: i32, height: i32);
+        /// The editor asked for the keyboard and the shell shows none (a
+        /// hardware keyboard): its input method stands down too.
+        #[qinvokable]
+        #[cxx_name = "declinePanel"]
+        fn decline_panel(self: Pin<&mut RemoteTextInput>);
 
         // The editor, for the shell's event filter.
         #[cxx_name = "editorAppId"]
@@ -223,6 +228,16 @@ impl RemoteTextInput {
         if panel == self.panel {
             return;
         }
+        self.send("PanelChanged", panel.clone());
+        self.as_mut().rust_mut().panel = panel;
+    }
+
+    fn decline_panel(mut self: Pin<&mut Self>) {
+        if self.editor.app_id.is_empty() {
+            return;
+        }
+        // No height: declined, not a keyboard put away.
+        let panel = (self.editor.app_id.clone(), 0, 0);
         self.send("PanelChanged", panel.clone());
         self.as_mut().rust_mut().panel = panel;
     }

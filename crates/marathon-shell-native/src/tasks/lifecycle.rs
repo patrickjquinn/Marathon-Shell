@@ -345,6 +345,13 @@ impl Tasks {
         let Some(surface) = self.native_surface(&front) else {
             return false;
         };
+        if super::launch::is_android_app_id(&front) {
+            let now = Instant::now();
+            self.as_mut()
+                .rust_mut()
+                .backed_out
+                .insert(front.clone(), now);
+        }
         let hosted = self.is_keel_host(&front);
         self.as_mut().native_back_requested(surface, hosted);
         true
@@ -462,10 +469,16 @@ impl Tasks {
         if !skip_native_close {
             self.stop_media(&id);
         }
+        // Read before the card goes: without it, the surface the app
+        // registered with, which Android has since replaced.
+        let surface = self.native_surface(&id).filter(|_| !skip_native_close);
         self.as_mut().prepare(&id);
         self.as_mut().close_task_of(&id);
-        if let Some(surface) = self.native_surface(&id).filter(|_| !skip_native_close) {
-            self.as_mut().close_window_requested(surface);
+        if let Some(surface) = surface {
+            // Its live windows, as the card's close does.
+            if self.as_mut().close_app_windows(app_id) == 0 {
+                self.as_mut().close_window_requested(surface);
+            }
         }
         if self.lifecycle.instances.contains_key(&id) {
             self.as_mut().command(&id, "close");
@@ -473,6 +486,10 @@ impl Tasks {
         if self.lifecycle.foreground == id {
             self.as_mut().rust_mut().lifecycle.foreground.clear();
         }
+        // A launch still held open must not refuse the next one.
+        let mut rust = self.as_mut().rust_mut();
+        rust.launching.remove(&id);
+        rust.android_handoffs.remove(&id);
         self.unregister(&id);
     }
 

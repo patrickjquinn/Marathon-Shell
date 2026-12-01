@@ -75,7 +75,8 @@ MApp {
             interval: 100
             repeat: true
             onTriggered: {
-                const task = Tasks.getTaskByAppId(nativeAppWindow.nativeAppId);
+                const found = Tasks.getTaskByAppId(nativeAppWindow.nativeAppId);
+                const task = found.appId ? found : null;
                 if (task && task.surfaceId > 0 && task.surfaceId !== nativeAppWindow.surfaceId) {
                     stop();
                     Logger.info("NativeAppWindow", "Surface destroyed - showing surfaceId " + task.surfaceId);
