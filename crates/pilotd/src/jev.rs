@@ -431,16 +431,11 @@ impl LocalJev {
     }
 }
 
-/// Words of `text`, lowercased, stemmed a little, without the commonest.
+/// Words of `text`, lowercased, stemmed a little.
 fn words(text: &str) -> Vec<String> {
-    const STOP: &[&str] = &[
-        "a", "an", "the", "to", "of", "in", "on", "for", "and", "or", "is", "it", "me", "my", "i",
-        "you", "what", "can", "do", "does", "please", "with", "at", "this", "that", "be", "are",
-        "how", "app",
-    ];
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| w.len() > 1 && !STOP.contains(w))
+        .filter(|w| w.len() > 1)
         .map(|w| {
             let w = w.strip_suffix("ing").filter(|r| r.len() > 2).unwrap_or(w);
             let w = w.strip_suffix("es").filter(|r| r.len() > 2).unwrap_or(w);
@@ -474,11 +469,12 @@ fn lexical(utterance: &str, options: &[String], descriptions: &[String]) -> Vec<
     #[allow(clippy::cast_precision_loss, reason = "a handful of options")]
     let n = texts.len().max(1) as f64;
     // How rare each asked word is among the options (one no option has
-    // counts as rarest).
+    // counts as rarest): one every option has weighs nothing, so "the",
+    // "der" or "de" need no list in any language.
     let weight = |w: &String| {
         #[allow(clippy::cast_precision_loss, reason = "a handful of options")]
         let with = texts.iter().filter(|x| x.contains(w)).count().max(1) as f64;
-        (n / with).ln() + 1.0
+        (n / with).ln()
     };
     let all: f64 = asked.iter().map(weight).sum();
     // The share of the request an option's words cover, at most
@@ -810,6 +806,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn words_most_options_have_weigh_little_in_any_language() {
+        let options = ["alarm", "music", "note", "weather"].map(str::to_owned);
+        let descriptions = [
+            "alarma de la mañana",
+            "música de la radio",
+            "nota de la compra",
+            "tiempo",
+        ]
+        .map(str::to_owned);
+        let w = lexical("tiempo de la semana", &options, &descriptions);
+        assert!(w[3] > w[0] * 2.0, "{w:?}");
+    }
 
     fn req() -> DecideRequest {
         let mut q = BTreeMap::new();
