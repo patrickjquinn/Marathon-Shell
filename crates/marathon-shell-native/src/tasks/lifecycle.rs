@@ -483,6 +483,10 @@ impl Tasks {
         if self.lifecycle.foreground == id {
             self.as_mut().rust_mut().lifecycle.foreground.clear();
         }
+        // A launch still held open must not refuse the next one.
+        let mut rust = self.as_mut().rust_mut();
+        rust.launching.remove(&id);
+        rust.android_handoffs.remove(&id);
         self.unregister(&id);
     }
 

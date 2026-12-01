@@ -1118,6 +1118,8 @@ impl Tasks {
             .entry(app_id.to_owned())
             .or_default()
             .push(surface_id);
+        // Its window came, by whichever path: the launch is over.
+        rust.launching.remove(app_id);
     }
 
     /// Files the window under its launch and shows it only while that launch
