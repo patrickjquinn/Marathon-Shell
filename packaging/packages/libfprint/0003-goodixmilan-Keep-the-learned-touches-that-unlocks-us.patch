@@ -1,39 +1,42 @@
-From 4e9a42f3690b71e417cf92b20c163d4e25d61536 Mon Sep 17 00:00:00 2001
+From c69c0823623b9eb721e61d81178988851ff1e978 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Tue, 1 Dec 2026 14:32:08 +0000
 Subject: [PATCH 3/3] goodixmilan: Keep the learned touches that unlocks use
 
-At the cap of 20, a learned touch was dropped whenever others covered
-nearly all of it, whatever matches had been using, and a touch linked to
-none competed for the same room as linked ones. Each learned touch now
-records when a match last used it, beside the learned touches. When the
-room is full, of the touches others cover nearly all of, the one matches
-used least lately makes room. Touches linked to none, as a PIN-confirmed
-miss of new skin often is, have their own room of 5 beside the 20 and
-make room only for each other.
+At the cap of 20 learned touches, a touch was dropped whenever others
+covered nearly all of it, whatever matches had been using. Each learned
+touch now records when a match last used it, beside the learned touches,
+and when the room is full, of the touches others cover nearly all of,
+the one matches used least lately makes room.
+
+A touch linked to no other is no longer learned, and stores that kept
+such touches drop them as they load. It would be a component of its
+own, ranked among the few components a match scores, where it can crowd
+out the one a later touch needs. In a replay of normal use followed by
+PIN-confirmed misses at the tip and edge of the thumb, allowing up to
+five of them took normal presses from 38 of 47 to 35; keeping none left
+38. Tip touches overlapped neither each other nor the print, so learning
+them gained nothing.
 ---
- libfprint/drivers/goodixmilan/goodixmilan.c | 180 +++++++++++++++-----
- libfprint/drivers/goodixmilan/milan-match.c |  26 ++-
+ libfprint/drivers/goodixmilan/goodixmilan.c | 220 ++++++++++++++------
+ libfprint/drivers/goodixmilan/milan-match.c |  26 +--
  libfprint/drivers/goodixmilan/milan-match.h |  12 +-
- 3 files changed, 158 insertions(+), 60 deletions(-)
+ 3 files changed, 175 insertions(+), 83 deletions(-)
 
 diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
-index 35c09c7..0516767 100644
+index 35c09c7..f2f0e6e 100644
 --- a/libfprint/drivers/goodixmilan/goodixmilan.c
 +++ b/libfprint/drivers/goodixmilan/goodixmilan.c
-@@ -49,8 +49,10 @@
+@@ -49,7 +49,7 @@
  #define LEARNED_MAX       20
  /* A touch joins only if this share of its skin is new to the print */
  #define NEW_SKIN          0.10
 -/* When full, the learned touch others cover this much of makes room */
 +/* When full, of the learned touches others cover this much of, the one matches used least lately makes room */
  #define REDUNDANT         0.90
-+/* Learned touches linked to none have their own room, beside LEARNED_MAX, and make room only for each other */
-+#define ISLANDS_MAX       5
  /* Misses kept for another try after the template grows */
  #define BANK_MAX          5
- #define BANK_SKIN         0.5
-@@ -186,6 +188,8 @@ typedef struct
+@@ -186,6 +186,8 @@ typedef struct
    GArray    *links;
    guint      learned;
    GPtrArray *learned_images;
@@ -42,7 +45,7 @@ index 35c09c7..0516767 100644
    char      *id;
  } Touches;
  
-@@ -193,6 +197,7 @@ static void
+@@ -193,6 +195,7 @@ static void
  touches_free (Touches *t)
  {
    g_ptr_array_unref (t->learned_images);
@@ -50,7 +53,7 @@ index 35c09c7..0516767 100644
    g_ptr_array_unref (t->views);
    g_array_unref (t->links);
    g_free (t->id);
-@@ -217,6 +222,45 @@ learned_path (FpPrint *print)
+@@ -217,6 +220,45 @@ learned_path (FpPrint *print)
                             "goodixmilan-learned", name, NULL);
  }
  
@@ -96,36 +99,33 @@ index 35c09c7..0516767 100644
  static GVariant *
  load_learned (FpPrint *print, const char *id)
  {
-@@ -315,6 +359,7 @@ print_touches (FpPrint *print)
-   t->views = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_view_free);
-   t->links = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
-   t->learned_images = g_ptr_array_new_with_free_func (g_free);
-+  t->hits = g_array_new (FALSE, TRUE, sizeof (gint64));
-   add_views (t->views, images, NULL);
-   add_links (t->links, links);
-   t->id = g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (images),
-@@ -330,6 +375,7 @@ print_touches (FpPrint *print)
-       add_links (t->links, ll);
-       t->learned = t->views->len - before;
-       one_component (t->links, before, t->views->len);
-+      load_hits (print, t);
-     }
-   return t;
- }
-@@ -396,6 +442,7 @@ forget (Touches *t, guint k)
-     }
-   g_ptr_array_remove_index (t->views, k);
-   g_ptr_array_remove_index (t->learned_images, k - (t->views->len + 1 - t->learned));
-+  g_array_remove_index (t->hits, k - (t->views->len + 1 - t->learned));
-   t->learned--;
+@@ -294,6 +336,46 @@ one_component (GArray *links, guint enrolled, guint n)
+   g_array_append_vals (links, kept->data, kept->len);
  }
  
-@@ -428,57 +475,109 @@ save_learned (FpPrint *print, Touches *t)
-       !g_file_set_contents_full (path, g_variant_get_data (file), g_variant_get_size (file),
-                                  G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error))
-     fp_warn ("Cannot keep learned touches: %s", error ? error->message : g_strerror (errno));
-+  else
-+    save_hits (print, t);
++/* Drops learned view k and its links */
++static void
++forget (Touches *t, guint k)
++{
++  guint i;
++
++  for (i = 0; i < t->links->len;)
++    {
++      struct milan_link *l = &g_array_index (t->links, struct milan_link, i);
++
++      if (l->i == (int) k || l->j == (int) k)
++        {
++          g_array_remove_index (t->links, i);
++          continue;
++        }
++      l->i -= l->i > (int) k;
++      l->j -= l->j > (int) k;
++      i++;
++    }
++  g_ptr_array_remove_index (t->views, k);
++  g_ptr_array_remove_index (t->learned_images, k - (t->views->len + 1 - t->learned));
++  g_array_remove_index (t->hits, k - (t->views->len + 1 - t->learned));
++  t->learned--;
 +}
 +
 +static gboolean
@@ -141,16 +141,87 @@ index 35c09c7..0516767 100644
 +        return FALSE;
 +    }
 +  return TRUE;
++}
++
+ /* The print's touches, or NULL for a print from an older matcher */
+ static Touches *
+ print_touches (FpPrint *print)
+@@ -304,6 +386,7 @@ print_touches (FpPrint *print)
+   g_autoptr(GVariant) learned = NULL;
+   Touches *t;
+   guint16 version;
++  guint i;
+ 
+   g_object_get (print, "fpi-data", &data, NULL);
+   if (!data || !g_variant_check_format_string (data, "(qaay" LINKS_TYPE ")", FALSE))
+@@ -315,6 +398,7 @@ print_touches (FpPrint *print)
+   t->views = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_view_free);
+   t->links = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
+   t->learned_images = g_ptr_array_new_with_free_func (g_free);
++  t->hits = g_array_new (FALSE, TRUE, sizeof (gint64));
+   add_views (t->views, images, NULL);
+   add_links (t->links, links);
+   t->id = g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (images),
+@@ -330,6 +414,11 @@ print_touches (FpPrint *print)
+       add_links (t->links, ll);
+       t->learned = t->views->len - before;
+       one_component (t->links, before, t->views->len);
++      load_hits (print, t);
++      /* learned touches linked to none, as stores before this kept, take no part */
++      for (i = t->views->len; i-- > before;)
++        if (is_island (t, i))
++          forget (t, i);
+     }
+   return t;
+ }
+@@ -375,29 +464,6 @@ touches_template (Touches *t)
+                              (struct milan_link *) t->links->data, t->links->len, LINK_THRESHOLD);
  }
  
+-/* Drops learned view k and its links */
+-static void
+-forget (Touches *t, guint k)
+-{
+-  guint i;
+-
+-  for (i = 0; i < t->links->len;)
+-    {
+-      struct milan_link *l = &g_array_index (t->links, struct milan_link, i);
+-
+-      if (l->i == (int) k || l->j == (int) k)
+-        {
+-          g_array_remove_index (t->links, i);
+-          continue;
+-        }
+-      l->i -= l->i > (int) k;
+-      l->j -= l->j > (int) k;
+-      i++;
+-    }
+-  g_ptr_array_remove_index (t->views, k);
+-  g_ptr_array_remove_index (t->learned_images, k - (t->views->len + 1 - t->learned));
+-  t->learned--;
+-}
+ 
+ static void
+ save_learned (FpPrint *print, Touches *t)
+@@ -428,57 +494,84 @@ save_learned (FpPrint *print, Touches *t)
+       !g_file_set_contents_full (path, g_variant_get_data (file), g_variant_get_size (file),
+                                  G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error))
+     fp_warn ("Cannot keep learned touches: %s", error ? error->message : g_strerror (errno));
++  else
++    save_hits (print, t);
+ }
+ 
++
  /*
 - * Adds a touch to the print's learned ones. When they are full, the one
 - * the others cover most makes room, if they cover nearly all of it.
-+ * Adds a touch to the print's learned ones. A touch linked to none, an
-+ * island, has its own room of ISLANDS_MAX; when that is full, the island
-+ * matches used least lately makes room. Linked touches have LEARNED_MAX;
-+ * when that is full, of those others cover nearly all of, the one matches
-+ * used least lately makes room. A touch that finds no room is not kept.
++ * Adds a touch to the print's learned ones, if it links to the others: a
++ * touch linked to none would be a component of its own, which ranks among
++ * the components a match scores and can crowd out the one a later touch
++ * needs. When the room is full, of the touches others cover nearly all
++ * of, the one matches used least lately makes room. A touch that finds no
++ * room is not kept.
   */
  static void
  learn (FpPrint *print, Touches *t, const guint8 *img)
@@ -158,9 +229,9 @@ index 35c09c7..0516767 100644
 -  guint enrolled = t->views->len - t->learned, before;
 +  guint enrolled = t->views->len - t->learned, added, islands = 0, i, worst = 0;
 +  gint64 oldest = G_MAXINT64;
-+  gboolean island;
 +  gint64 zero = 0;
-+
+ 
+-  if (t->learned >= LEARNED_MAX)
 +  g_ptr_array_add (t->views, milan_view_new (img));
 +  g_ptr_array_add (t->learned_images, g_memdup2 (img, MILAN_IMAGE_SIZE));
 +  g_array_append_val (t->hits, zero);
@@ -168,27 +239,15 @@ index 35c09c7..0516767 100644
 +  added = t->views->len - 1;
 +  link_view (t->views, added, t->links);
 +  one_component (t->links, enrolled, t->views->len);
-+  island = is_island (t, added);
++  if (is_island (t, added))
++    {
++      fp_dbg ("a touch linked to none is not kept");
++      forget (t, added);
++      return;
++    }
 +  for (i = enrolled; i < added; i++)
 +    islands += is_island (t, i);
-+
-+  if (island && islands >= ISLANDS_MAX)
-+    {
-+      for (i = enrolled; i < added; i++)
-+        {
-+          gint64 hit = g_array_index (t->hits, gint64, i - enrolled);
- 
--  if (t->learned >= LEARNED_MAX)
-+          if (is_island (t, i) && hit < oldest)
-+            {
-+              oldest = hit;
-+              worst = i;
-+            }
-+        }
-+      fp_dbg ("learned island %u makes room for another", worst - enrolled);
-+      forget (t, worst);
-+    }
-+  else if (!island && t->learned - islands > LEARNED_MAX)
++  if (t->learned - islands > LEARNED_MAX)
      {
        struct milan_template *tm = touches_template (t);
 -      float most = 0;
@@ -229,7 +288,7 @@ index 35c09c7..0516767 100644
 -  one_component (t->links, t->views->len - t->learned, t->views->len);
    save_learned (print, t);
 -  fp_dbg ("learned a touch: %u of %d, %u links", t->learned, LEARNED_MAX, t->links->len - before);
-+  fp_dbg ("learned a touch: %u, %s", t->learned, island ? "an island" : "linked");
++  fp_dbg ("learned a touch: %u of %d", t->learned - islands, LEARNED_MAX);
  }
  
 +/* The touch's score and new skin; and, when hits is set, a match marks the learned touches it used */
@@ -252,7 +311,7 @@ index 35c09c7..0516767 100644
    milan_view_free (probe);
    milan_template_free (tm);
    return score;
-@@ -673,12 +772,12 @@ enroll (FpDevice *dev)
+@@ -673,12 +766,12 @@ enroll (FpDevice *dev)
    capture (self, enroll_sample, CAPTURE_TOUCH);
  }
  
@@ -268,7 +327,7 @@ index 35c09c7..0516767 100644
  
    fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, thr,
            (g_get_monotonic_time () - start) / 1000);
-@@ -687,7 +786,7 @@ probes_score (Touches *t, Capture *cap, float *new_share)
+@@ -687,7 +780,7 @@ probes_score (Touches *t, Capture *cap, float *new_share)
  
  /* With growth on: a sure match joins the print, and then banked misses get another try */
  static void
@@ -277,7 +336,7 @@ index 35c09c7..0516767 100644
  {
    guint i;
  
-@@ -695,14 +794,20 @@ grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, floa
+@@ -695,14 +788,20 @@ grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, floa
      {
        float fresh = 0;
  
@@ -301,7 +360,7 @@ index 35c09c7..0516767 100644
              {
                fp_dbg ("a banked miss joins the print");
                learn (print, t, banked);
-@@ -734,7 +839,6 @@ typedef struct
+@@ -734,7 +833,6 @@ typedef struct
  {
    FpPrint *print;
    double   score;
@@ -309,7 +368,7 @@ index 35c09c7..0516767 100644
    gint     deletions;
    /* a miss the PIN confirmed, and when it was taken */
    gboolean confirmed;
-@@ -784,7 +888,7 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
+@@ -784,7 +882,7 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
            learn (g->print, t, g->img);
          }
        else if (t)
@@ -318,7 +377,7 @@ index 35c09c7..0516767 100644
      }
    g_mutex_unlock (&self->growing);
    fp_dbg ("growth took %" G_GINT64_FORMAT " ms", (g_get_monotonic_time () - start) / 1000);
-@@ -792,14 +896,13 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
+@@ -792,14 +890,13 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
  }
  
  static void
@@ -334,7 +393,7 @@ index 35c09c7..0516767 100644
    g->deletions = g_atomic_int_get (&self->deletions);
    memcpy (g->img, img, MILAN_IMAGE_SIZE);
    g_task_set_task_data (task, g, (GDestroyNotify) growth_free);
-@@ -910,7 +1013,6 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+@@ -910,7 +1007,6 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
        g_autoptr(Touches) t = NULL;
        FpPrint *print;
        double score;
@@ -342,7 +401,7 @@ index 35c09c7..0516767 100644
  
        fpi_device_get_verify_data (dev, &print);
        t = print_touches (print);
-@@ -923,7 +1025,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+@@ -923,7 +1019,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
            fpi_device_verify_complete (dev, NULL);
            return;
          }
@@ -351,7 +410,7 @@ index 35c09c7..0516767 100644
        /* A frame held from the open is the thumb landing with the key; settled frames may match where it missed */
        if (cap->held && score < threshold (t))
          {
-@@ -944,7 +1046,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+@@ -944,7 +1040,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
                                  NULL, NULL);
        fpi_device_verify_complete (dev, NULL);
        if (growth_on ())
@@ -360,7 +419,7 @@ index 35c09c7..0516767 100644
      }
    else
      {
-@@ -961,7 +1063,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+@@ -961,7 +1057,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
  
            if (!t)
              continue;
@@ -369,7 +428,7 @@ index 35c09c7..0516767 100644
            if (score >= threshold (t) && score > best)
              {
                best = score;
-@@ -1025,7 +1127,9 @@ delete_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancel
+@@ -1025,7 +1121,9 @@ delete_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancel
    if (data)
      {
        g_autofree char *path = learned_path (data);
