@@ -1,18 +1,18 @@
 # Alpine's community/libfprint (1.94.9-r1) with the Goodix GF3956 driver
 # for the Jolla Phone (JP2601): libfprint finds spidev sensors by their
-# devicetree compatible (0001), and goodixmilan matches on the host (0002,
-# 0003). pkgrel stays above Alpine's rebuilds of 1.94.9 so apk takes this
+# devicetree compatible (0001), and goodixmilan matches on the host
+# (0002). pkgrel stays above Alpine's rebuilds of 1.94.9 so apk takes this
 # one.
 # Contributor: Timo Teräs <timo.teras@iki.fi>
 # Contributor: Jakub Jirutka <jakub@jirutka.cz>
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=103
+pkgrel=104
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
-license="LGPL-2.1-or-later AND BSD-2-Clause"
+license="LGPL-2.1-or-later"
 makedepends="
 	eudev-dev
 	glib-dev
@@ -32,8 +32,7 @@ subpackages="$pkgname-dev $pkgname-udev"
 source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/libfprint-v$pkgver.tar.gz
 	hack-generate-rules-instead-of-hwdb.patch
 	0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-	0002-goodixmilan-Add-a-SIFT-matcher-for-small-area-sensor.patch
-	0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+	0002-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
 
@@ -64,7 +63,6 @@ package() {
 sha512sums="
 f8debcc1277e6112ed450c04a40cf6113afd7b38377b3fd259bedb1f553b29db758f3519491940bf9cd4ade0f8e70b68040d5bef4c8dbf5f7c2afc1802086397  libfprint-v1.94.9.tar.gz
 5997cb0e3bfc0f625a0803d2d59fa55ce34baf7aee7c4fb3d82c74ea680d916a4e1294bbaf97a4567053672f1115d51f2a8b887927af063e2750e6a0e40d8d64  hack-generate-rules-instead-of-hwdb.patch
-a8031f15baf8e0bce637cd67aee394df3e9371fd90dc0f3657c755a8c7ea9c9d3d96f51b15af6ff4387f5b5607c75ed1c1027287bd08a2b77749fa08b05df9ee  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
-cfc569e88ff1b218c7604b7486e54f9853fc6bc9230f57de3a33d46b4ce5a454722ef7eec6f44309b4289962c7b71c29b4d6991f170a4fa53fd94637e9228ab3  0002-goodixmilan-Add-a-SIFT-matcher-for-small-area-sensor.patch
-0443b8afacefd43cd9475f50614ea369ac36520b6a98a0fb65e8d83d4d1ee82b1e20a05b158b96cff3bf3e1534b37d7083c97f251836d45a718f349ec221da00  0003-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
+27017aa8811c3d30b7ba78c4afefb77762a04d7ab8898f82714bdee7770ec3eb1e838bc7063d98c73399af41bf55a5ed19d7874558ca8e433e4f1a56ceb117cf  0001-fp-context-Find-spidev-devices-by-their-devicetree-c.patch
+6f0ddf38f234f1f5b3c1b67cc7e7163b5f744166c59e505fbe9f59cea6d729a59e3b486cde832fd2fddf9931fce5baa21319dc27e38171a284471f0b4ad8fdb2  0002-goodixmilan-Add-a-driver-for-the-Goodix-GF3956.patch
 "
