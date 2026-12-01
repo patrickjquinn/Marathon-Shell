@@ -772,6 +772,12 @@ const REASONING: &str = "reasoning";
 /// compose rather than look up.
 const COMPOSED: &str = "composed";
 
+/// The router's yes-or-no question whether a request is a plan around
+/// places (a trip, things to do somewhere, where to stay): searched first,
+/// so the plan names real places in the right county (from memory it put
+/// Slea Head on the Ring of Kerry and Loop Head in Kerry).
+const PLACE_PLAN: &str = "place_plan";
+
 /// The router's yes-or-no question whether a reply says something was done.
 const SAYS_DONE: &str = "says_done";
 
@@ -1286,6 +1292,21 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                 .into(),
             no: "What is the capital of Australia?\nWhat's the weather tomorrow?\nSet a \
                  timer for ten minutes.\nWho won the match?\nHow far away is the moon?"
+                .into(),
+        },
+    );
+    q.insert(
+        PLACE_PLAN.into(),
+        Question::Noul {
+            criteria: "Does `utterance` ask for a plan around places: a trip, things to do \
+                       or see somewhere, a day out, or where to stay?"
+                .into(),
+            yes: "Help me plan a three-day trip to Kerry.\nThings to do in Galway this \
+                  weekend.\nWhere should we stay in Dingle?\nWhat to see in Cork with \
+                  kids.\nA day out near Dublin.\nA walking tour of Helsinki."
+                .into(),
+            no: "What's the weather in Galway?\nHow far is Cork from Dublin?\nWhat is the \
+                 capital of Finland?\nPlan my week.\nSet a timer.\nWho won the match?"
                 .into(),
         },
     );
@@ -2415,7 +2436,7 @@ impl Pipeline {
         // beach in Salthill busy today?" was weather at 0.26.
         // A trip or places to go: searched first, so the plan names real
         // places in the right county (from memory it did not).
-        let place_plan = !weather && intents::place_plan(text);
+        let place_plan = !weather && yes(&answers, PLACE_PLAN);
         let web_first = place_plan
             || ((decision.intent != "weather" || decision.confidence < UNSURE_BELOW)
                 && !weather
@@ -3286,7 +3307,7 @@ impl Pipeline {
                 let now = (self.now)();
                 // A trip is about where it goes, not where the phone is, and
                 // its pages are guides, not news.
-                let trip = intents::place_plan(redacted);
+                let trip = yes(answers, PLACE_PLAN);
                 let query = if trip {
                     // Keywords for guides, undated: "Plan a day in Helsinki
                     // (as of Monday 12 October 2026)" found October 2026

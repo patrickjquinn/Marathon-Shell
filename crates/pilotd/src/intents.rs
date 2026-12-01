@@ -781,39 +781,7 @@ pub fn fact_kind(fact: &str) -> Option<String> {
     None
 }
 
-/// Whether `text` asks for a plan around places ("help me plan a 3 day
-/// trip to Kerry", "things to do in Galway", "where should we stay in
-/// Dingle"): answered from a web search first, not from the model's memory,
-/// which put Slea Head on the Ring of Kerry and Loop Head in Kerry.
-pub fn place_plan(text: &str) -> bool {
-    let l = format!(" {} ", text.to_lowercase());
-    [
-        " trip ",
-        " trip?",
-        " itinerary",
-        " things to do",
-        " what to see",
-        " places to visit",
-        " day out",
-        " weekend in ",
-        " weekend away",
-        " holiday in ",
-        " road trip",
-        " where to stay",
-        " where should we stay",
-        " where should i stay",
-        " sightseeing",
-        " walking tour",
-        " what to do in ",
-        " visit to ",
-        " a day in ",
-        " days in ",
-    ]
-    .iter()
-    .any(|k| l.contains(k))
-}
-
-/// The web search for a [`place_plan`] question: the question without its
+/// The web search for a plan around places: the question without its
 /// asking ("help me plan", "can you suggest"), with "things to do" added
 /// unless it already says what it wants, so a keyword index finds travel
 /// guides ("Plan a day in Helsinki" searches "day in Helsinki things to
@@ -1422,17 +1390,6 @@ mod tests {
 
     #[test]
     fn plans_around_places() {
-        for q in [
-            "help me plan a 3 day trip to Kerry",
-            "things to do in Galway this weekend",
-            "where should we stay in Dingle?",
-            "what to do in Cork with kids",
-        ] {
-            assert!(place_plan(q), "{q}");
-        }
-        for q in ["plan my week", "what's the capital of Peru?", "set a timer"] {
-            assert!(!place_plan(q), "{q}");
-        }
         assert_eq!(
             trip_query("Plan a day in Helsinki"),
             "day in Helsinki things to do"

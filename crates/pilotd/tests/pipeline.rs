@@ -709,7 +709,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0}, "place_plan": {"noul": 0.0},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -788,12 +788,11 @@ async fn the_phone_searches_first_for_news_in_any_language() {
         "¿Qué ha pasado hoy en Dublín?",
     ];
     let yes = common::noul_lines("needs_web", "yes");
-    let no = common::noul_lines("needs_web", "no");
     let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
         "/v1/embeddings" => common::embeddings(req, |t| {
             if yes.iter().any(|l| l == t) || NEWS.iter().any(|n| t == format!("query: {n}")) {
                 vec![1]
-            } else if no.iter().any(|l| l == t) || t == "query: Why do we have seasons?" {
+            } else if t.starts_with("passage: no ") || t == "query: Why do we have seasons?" {
                 vec![2]
             } else {
                 vec![0]
@@ -938,6 +937,43 @@ async fn a_reply_that_says_it_is_done_without_a_tool_goes_back_in_any_language()
     assert_eq!(srv.seen("/v1/llm/chat/completions").len(), 3);
 }
 
+/// A plan around places, asked in any language, is searched first for
+/// guides (not news); a question about a place is not.
+#[tokio::test]
+async fn a_trip_in_any_language_is_searched_for_guides_first() {
+    const TRIPS: [&str; 3] = [
+        "Was kann man am Wochenende in Galway unternehmen?",
+        "Cad atá le déanamh i gCorcaigh?",
+        "¿Qué ver en Dingle con niños?",
+    ];
+    const NOT: &str = "¿Cuál es la capital de Finlandia?";
+    let yes = common::noul_lines("place_plan", "yes");
+    let no = common::noul_lines("place_plan", "no");
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if yes.iter().any(|l| l == t) || TRIPS.iter().any(|q| t == format!("query: {q}")) {
+                vec![1]
+            } else if no.iter().any(|l| l == t) || t == format!("query: {NOT}") {
+                vec![2]
+            } else {
+                vec![0]
+            }
+        }),
+        "/v1/search" => Reply::ok(json!({"items": []})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (i, q) in TRIPS.iter().enumerate() {
+        d.pipeline.ask(q, false).await;
+        let searched = srv.seen("/v1/search");
+        assert_eq!(searched.len(), i + 1, "{q}");
+        assert_eq!(searched[i].body["fresh"], false, "{q}");
+    }
+    d.pipeline.ask(NOT, false).await;
+    assert_eq!(srv.seen("/v1/search").len(), TRIPS.len());
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]
@@ -1041,7 +1077,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 7, "one score request per question");
+    assert_eq!(calls.len(), 8, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
