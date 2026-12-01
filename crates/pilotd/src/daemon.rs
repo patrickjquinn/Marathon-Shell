@@ -307,6 +307,7 @@ pub fn make_backends(cfg: &Config, name: &str, remote: &Remote) -> Option<Backen
             remote: remote.clone(),
             embed_url: url.clone(),
             cache: std::sync::Mutex::default(),
+            last_query: std::sync::Mutex::default(),
         }),
         JevConfig::Score {
             url,

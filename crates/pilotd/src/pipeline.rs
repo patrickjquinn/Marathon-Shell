@@ -597,24 +597,6 @@ pub fn plain_punctuation(text: &str) -> String {
         .replace(" ,", ",")
 }
 
-/// Whether an answer says something was done on the phone ("Done, it's
-/// saved as a note", "I've set a timer", "The text is open in Messages").
-///
-/// # Panics
-///
-/// Never: the pattern is static and valid.
-#[allow(clippy::expect_used, reason = "compiled-in patterns")]
-pub fn claims_action(text: &str) -> bool {
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        regex::Regex::new(
-            r"(?i)^\s*(done|all set)\b|\bi(?:'ve| have) (?:now )?(?:opened|saved|set|added|sent|created|drafted|noted|turned|switched|made|scheduled|started|called|written|put)\b|\b(?:is|are) (?:now )?(?:saved|open|set|ready|added) (?:in|to|for|as)\b|\bsaved (?:as|in|to) (?:a |your )?note",
-        )
-        .expect("static regex")
-    })
-    .is_match(text)
-}
-
 /// The recipient of an outbound tool call when it is not grounded: not in
 /// the person's words (the placeholder map's originals, or `seen`: their
 /// message as typed, where a short number like 112 stays unredacted) nor in
@@ -774,6 +756,66 @@ fn local_examples() -> Vec<Message> {
 
 /// Below this confidence in an intent the router is unsure what was asked.
 const UNSURE_BELOW: f64 = 0.4;
+
+/// The router's yes-or-no question whether a request is more than a fixed
+/// handler can do: two things at once ("what's my first meeting? then
+/// text Anna the time"), or a question about the calendar rather than a
+/// look at it ("am I free this afternoon?"). The handler would answer half
+/// of it; the model, with the same tools, answers all of it.
+const SEVERAL: &str = "several";
+
+/// The router's yes-or-no question whether a request asks Pilot to reason
+/// it through: the model on the phone then thinks at more length.
+const REASONING: &str = "reasoning";
+
+/// The router's yes-or-no question whether a request is a plan around
+/// places (a trip, things to do somewhere, where to stay): searched first,
+/// so the plan names real places in the right county (from memory it put
+/// Slea Head on the Ring of Kerry and Loop Head in Kerry).
+const PLACE_PLAN: &str = "place_plan";
+
+/// The router's question whether a request only asks if a setting is on,
+/// and which: its options are `device.status` targets, or none.
+const STATUS: &str = "status";
+
+/// The setting a request asks the state of, when the router is sure.
+fn status_target(answers: &crate::jev::Answers) -> Option<String> {
+    match answers.get(STATUS) {
+        Some(crate::jev::Answer::Choice {
+            distribution,
+            confidence,
+        }) if *confidence >= SURE_FROM => distribution
+            .first()
+            .map(|(o, _)| o.clone())
+            .filter(|o| o != "none"),
+        _ => None,
+    }
+}
+
+/// The router's yes-or-no question whether a reply says something was done.
+const SAYS_DONE: &str = "says_done";
+
+/// Asked of a reply that came without a tool call.
+fn says_done_question() -> Question {
+    Question::Noul {
+        criteria: "Does `utterance`, Pilot's reply, say that something has been done on \
+                   the phone: set, saved, sent, opened, turned on or off?"
+            .into(),
+        yes: "Done.\nAll set.\nI've set a timer for ten minutes.\nI've saved it as a \
+              note.\nThe text is open in Messages, ready to send.\nWi-Fi is now \
+              off.\nYour alarm is set for seven."
+            .into(),
+        no: "The capital of Australia is Canberra.\nI can open that page for you if \
+             you like.\nHow long should the timer be?\nWho should I send it \
+             to?\nIt will rain tomorrow afternoon."
+            .into(),
+    }
+}
+
+/// Whether the router answered yes to its yes-or-no `question`.
+fn yes(answers: &crate::jev::Answers, question: &str) -> bool {
+    matches!(answers.get(question), Some(crate::jev::Answer::Noul { p }) if *p > 0.5)
+}
 
 /// What the phone's model answers, without tools, for something to do.
 const ACTION_WORD: &str = "ACTION";
@@ -1227,6 +1269,7 @@ const INTENT_DESCRIPTIONS: [(&str, &str); 17] = [
 /// The section 5.1 question set, written to Jev's guidance: one literal
 /// judgment per question, criteria that describe situations, and the
 /// question pointing at the state field it is about.
+#[allow(clippy::too_many_lines, reason = "the questions, one after another")]
 pub fn question_set() -> std::collections::BTreeMap<String, Question> {
     let mut q = std::collections::BTreeMap::new();
     q.insert(
@@ -1262,14 +1305,84 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
         "needs_web".into(),
         Question::Noul {
             criteria: "Does answering `utterance` need facts looked up on the web today?".into(),
-            yes: "News, sports results, scores, prices, weather, opening hours, software or \
-                  product versions, recent or upcoming events, who currently holds a job, \
-                  title or office, or details of a particular place, business or person that \
-                  may have changed."
+            // A line each: the phone's router compares the request with
+            // each line by meaning.
+            yes: "The news today.\nA sports result or score.\nA price right now.\nThe \
+                  weather.\nOpening hours.\nThe latest version of some software or \
+                  product.\nAn event coming up or just past.\nWho holds a job, title or \
+                  office now.\nHow a particular place, business or person is now."
                 .into(),
-            no: "Lasting general knowledge, a sum, advice, writing, conversation, or an action \
+            no: "Lasting general knowledge.\nA sum.\nAdvice.\nA piece of \
+                 writing.\nConversation.\nAn action on the phone."
+                .into(),
+        },
+    );
+    q.insert(
+        SEVERAL.into(),
+        Question::Noul {
+            criteria: "Is `utterance` more than one fixed phone action does: two or more \
+                       things at once, or a question about the calendar to be worked out \
+                       rather than looked at?"
+                .into(),
+            yes: "Do one thing, then another.\nCheck the weather and make a note.\nWhat's my \
+                  first meeting? Then text Anna the time.\nTurn Wi-Fi off, then flight mode \
+                  on.\nAm I free this afternoon?\nWhen is my first meeting?\nHow many \
+                  meetings do I have tomorrow?\nDo any of my events clash?"
+                .into(),
+            no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
+                 in two hours.\nText Anna I'm late.\nWhat's on today?\nTurn Wi-Fi \
+                 off.\nPlay some music.\nA question about the world."
+                .into(),
+        },
+    );
+    q.insert(
+        REASONING.into(),
+        Question::Noul {
+            criteria: "Does `utterance` ask Pilot to reason it through carefully, step by \
+                       step, before it answers?"
+                .into(),
+            yes: "Work this out.\nThink it through.\nThink carefully about it.\nGo step by \
+                  step.\nShow your reasoning."
+                .into(),
+            no: "Just tell me.\nA quick answer.\nA question to answer as asked.\nAn action \
                  on the phone."
                 .into(),
+        },
+    );
+    q.insert(
+        PLACE_PLAN.into(),
+        Question::Noul {
+            criteria: "Does `utterance` ask for a plan around places: a trip, things to do \
+                       or see somewhere, a day out, or where to stay?"
+                .into(),
+            yes: "Help me plan a three-day trip to Kerry.\nThings to do in Galway this \
+                  weekend.\nWhere should we stay in Dingle?\nWhat to see in Cork with \
+                  kids.\nA day out near Dublin.\nA walking tour of Helsinki."
+                .into(),
+            no: "What's the weather in Galway?\nHow far is Cork from Dublin?\nWhat is the \
+                 capital of Finland?\nPlan my week.\nSet a timer.\nWho won the match?"
+                .into(),
+        },
+    );
+    q.insert(
+        STATUS.into(),
+        Question::Choice {
+            options: ["wifi", "bluetooth", "mobile_data", "flight_mode", "none"]
+                .map(str::to_owned)
+                .to_vec(),
+            criteria: "Does `utterance` only ask whether one of the phone's settings is on, \
+                       and which?"
+                .into(),
+            descriptions: [
+                "Is Wi-Fi on?\nAm I connected to Wi-Fi?",
+                "Is Bluetooth on?\nIs Bluetooth enabled?",
+                "Is mobile data on?\nDo I have mobile data?",
+                "Am I in flight mode?\nIs airplane mode on?",
+                "Turn Wi-Fi off.\nSwitch Bluetooth on.\nTurn on flight mode.\nIs it going \
+                 to rain?\nAny other request.",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
         },
     );
     q.insert(
@@ -2127,37 +2240,8 @@ impl Pipeline {
         if let Some(cmd) = intents::memory_command(text) {
             return mk("memory", vec![self.memory_card(cmd)]);
         }
-        // Questions the phone answers itself, at once and offline: whether
-        // a setting is on (through the cloud model this took 1.7-5.6 s for
-        // a yes or no), and what Pilot can do (the model forgot the apps).
-        if let Some(target) = intents::status_question(text) {
-            let registry = self.registry();
-            if let Some(entry) = registry.get("device.status").filter(|e| e.available) {
-                if let Ok(out) = entry.run(&serde_json::json!({"target": target})).await {
-                    self.outcome(turn, "done");
-                    let text = out.summary.replace("wifi", "Wi-Fi");
-                    let mut chars = text.chars();
-                    let text = chars
-                        .next()
-                        .map_or_else(String::new, |f| f.to_uppercase().chain(chars).collect());
-                    return mk(
-                        "local",
-                        vec![Card::Response {
-                            text,
-                            source: "device".into(),
-                        }],
-                    );
-                }
-            }
-        }
-        // "Text Anna I quit": the contact and the words are all there, so
-        // the draft is made on the phone, word for word (the model
-        // reworded such messages, or refused "I quit" outright). The person
-        // still sends it from Messages.
-        if let Some(card) = self.text_on_phone(text).await {
-            self.outcome(turn, "done");
-            return mk("local", vec![card]);
-        }
+        // What Pilot can do, answered by the phone (the model forgot the
+        // apps).
         if intents::asks_capabilities(text) {
             self.outcome(turn, "done");
             return mk(
@@ -2265,6 +2349,29 @@ impl Pipeline {
                 }],
             );
         };
+        let several = yes(&answers, SEVERAL);
+        // Whether a setting is on, answered by the phone at once (through
+        // the cloud model this took 1.7-5.6 s for a yes or no).
+        if let Some(target) = status_target(&answers) {
+            let registry = self.registry();
+            if let Some(entry) = registry.get("device.status").filter(|e| e.available) {
+                if let Ok(out) = entry.run(&serde_json::json!({"target": target})).await {
+                    self.outcome(turn, "done");
+                    let text = out.summary.replace("wifi", "Wi-Fi");
+                    let mut chars = text.chars();
+                    let text = chars
+                        .next()
+                        .map_or_else(String::new, |f| f.to_uppercase().chain(chars).collect());
+                    return mk(
+                        "local",
+                        vec![Card::Response {
+                            text,
+                            source: "device".into(),
+                        }],
+                    );
+                }
+            }
+        }
         let parsed = intents::DETERMINISTIC.contains(&decision.intent.as_str())
             && intents::slots_for(&decision.intent, text).is_ok();
         let open_day_part = intents::open_day_part(text);
@@ -2273,7 +2380,7 @@ impl Pipeline {
         // "...then text Anna" dropped): the model, with the intent as a hint.
         let route = match route {
             Route::Handler { intent } | Route::Clarify { intent }
-                if intent != "cancel" && intents::needs_model(text) =>
+                if intent != "cancel" && several =>
             {
                 Route::QwenWithHints {
                     hints: vec![(intent, decision.confidence)],
@@ -2399,17 +2506,13 @@ impl Pipeline {
         };
         // Several things at once: every tool is offered (the domain picked
         // one, and "check the weather and make a note" lost the note).
-        let scope = if intents::needs_model(text) {
-            None
-        } else {
-            scope
-        };
+        let scope = if several { None } else { scope };
         let scope = scope.as_deref();
         // Weather comes from its own tool, not a search first: web pages
         // gave a temperature hours old.
         // A trip or places to go: searched first, so the plan names real
         // places in the right county (from memory it did not).
-        let place_plan = !weather && intents::place_plan(text);
+        let place_plan = !weather && yes(&answers, PLACE_PLAN);
         // About the phone's own things (its calendar, notes, contacts): no
         // search first. "What is on my calendar today" searched Dublin's
         // events, and the model listed them as the person's.
@@ -2447,7 +2550,7 @@ impl Pipeline {
             && sure.is_none()
             && screen.is_none()
             && !after_tools
-            && !intents::needs_model(text);
+            && !several;
         match route {
             Route::Handler { intent } if intents::DETERMINISTIC.contains(&intent.as_str()) => {
                 match intents::slots_for(&intent, text) {
@@ -2473,6 +2576,7 @@ impl Pipeline {
                                 false,
                                 top.as_deref().filter(|d| d.contains('.')),
                                 None,
+                                &answers,
                             )
                             .await,
                         )
@@ -2506,6 +2610,7 @@ impl Pipeline {
                         plain,
                         top.as_deref().filter(|d| d.contains('.')),
                         None,
+                        &answers,
                     )
                     .await,
                 )
@@ -2532,6 +2637,7 @@ impl Pipeline {
                     plain,
                     top.as_deref().filter(|d| d.contains('.')),
                     None,
+                    &answers,
                 )
                 .await,
             ),
@@ -2551,9 +2657,39 @@ impl Pipeline {
                     plain,
                     top.as_deref().filter(|d| d.contains('.')),
                     None,
+                    &answers,
                 )
                 .await,
             ),
+        }
+    }
+
+    /// Whether `reply` says something was done on the phone, by meaning
+    /// (the router asked about the reply). Only for a request the router
+    /// took for an action: a question answered in words is not asked about,
+    /// which in the cloud would be another call to Jev for each answer.
+    async fn says_done(
+        &self,
+        backends: &Backends,
+        answers: &crate::jev::Answers,
+        reply: &str,
+    ) -> bool {
+        if !matches!(answers.get("needs_generation"), Some(crate::jev::Answer::Noul { p }) if *p < 0.5)
+        {
+            return false;
+        }
+        let mut questions = std::collections::BTreeMap::new();
+        questions.insert(SAYS_DONE.to_owned(), says_done_question());
+        let req = DecideRequest {
+            state: json!({"utterance": reply, "local_time": ""}),
+            questions,
+        };
+        match backends.jev.decide(&req, "decide").await {
+            Ok(a) => yes(&a, SAYS_DONE),
+            Err(e) => {
+                log::info!("whether the reply says it is done: {e}");
+                false
+            }
         }
     }
 
@@ -2766,53 +2902,6 @@ impl Pipeline {
             }
         }
         Some(self.confirm_card(turn, entry, args, None, &HashMap::new(), None))
-    }
-
-    /// [`intents::text_request`] made into a draft: the longest run of
-    /// leading words (up to three) that names exactly one contact with a
-    /// phone number is the recipient, the rest the message. `None` hands
-    /// the request to the model (no such contact, two of them, no words).
-    async fn text_on_phone(&self, text: &str) -> Option<Card> {
-        let rest = intents::text_request(text)?;
-        let registry = self.registry();
-        let lookup = registry.get("contacts.lookup").filter(|e| e.available)?;
-        let draft = registry.get("messages.draft").filter(|e| e.available)?;
-        let words: Vec<&str> = rest.split_whitespace().collect();
-        for n in (1..=3.min(words.len() - 1)).rev() {
-            let name = words[..n].join(" ").trim_end_matches([',', ':']).to_owned();
-            let Ok(found) = lookup.run(&serde_json::json!({"query": name})).await else {
-                continue;
-            };
-            let hits = found.data["contacts"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            let named: Vec<&Value> = hits
-                .iter()
-                .filter(|c| {
-                    let full = c["name"].as_str().unwrap_or("").to_lowercase();
-                    let want = name.to_lowercase();
-                    full == want || full.split_whitespace().next() == Some(want.as_str())
-                })
-                .collect();
-            let [contact] = named.as_slice() else {
-                continue;
-            };
-            let number = contact["phones"][0].as_str()?;
-            let body = intents::message_body(&words[n..].join(" "))?;
-            draft
-                .run(&serde_json::json!({"to": number, "text": body}))
-                .await
-                .ok()?;
-            return Some(Card::Response {
-                text: format!(
-                    "The text to {} is ready in Messages: \u{201c}{body}\u{201d}. Send it when you're ready.",
-                    contact["name"].as_str().unwrap_or(&name)
-                ),
-                source: "handler".into(),
-            });
-        }
-        None
     }
 
     fn memory_card(&self, cmd: intents::MemoryCommand) -> Card {
@@ -3130,32 +3219,14 @@ impl Pipeline {
         plain: bool,
         escape_app: Option<&str>,
         resume: Option<Resume>,
+        answers: &crate::jev::Answers,
     ) -> Vec<Card> {
-        let deep = [
-            "work this out",
-            "think it through",
-            "think carefully",
-            "step by step",
-        ]
-        .iter()
-        .any(|k| redacted.to_lowercase().contains(k));
-        // Something to compose rather than look up (a trip, a comparison,
-        // advice): with reasoning off the model put Clare's Loop Head in a
-        // Kerry itinerary. It thinks a little first.
-        let composed = [
-            "plan ",
-            "itinerary",
-            "compare",
-            "pros and cons",
-            "help me decide",
-            "help me choose",
-            "recommend",
-            "write me",
-            "draft me",
-            "ideas for",
-        ]
-        .iter()
-        .any(|k| redacted.to_lowercase().contains(k));
+        let several = yes(answers, SEVERAL);
+        // Asked to reason it through ("work this out step by step").
+        let deep = yes(answers, REASONING);
+        // A plan around places: with reasoning off the model put Clare's Loop
+        // Head in a Kerry itinerary. It thinks a little first.
+        let composed = yes(answers, PLACE_PLAN);
         let action_hint = hints.iter().any(|(i, _)| i != "open_ended");
         let memory = self.memory_note(&mut map);
         // What Pilot did, for "How Pilot answered".
@@ -3254,7 +3325,7 @@ impl Pipeline {
             && !plain
             && !web_first
             && screen.is_none()
-            && !intents::needs_model(redacted)
+            && !several
         {
             if let [(intent, p)] = hints {
                 let names = intent_tools(intent);
@@ -3308,12 +3379,12 @@ impl Pipeline {
                 let now = (self.now)();
                 // A trip is about where it goes, not where the phone is, and
                 // its pages are guides, not news.
-                let trip = intents::place_plan(redacted);
+                let trip = yes(answers, PLACE_PLAN);
                 let query = if trip {
-                    // Keywords for guides, undated: "Plan a day in Helsinki
-                    // (as of Monday 12 October 2026)" found October 2026
-                    // tours of Estonia and a handball feed.
-                    intents::trip_query(&crate::web::clean_query(redacted))
+                    // Undated: "Plan a day in Helsinki (as of Monday 12
+                    // October 2026)" found October 2026 tours of Estonia and
+                    // a handball feed.
+                    crate::web::clean_query(redacted)
                 } else {
                     let place = crate::localtime::zone_name()
                         .map_or_default(|z| format!(", {}", crate::localtime::zone_city(&z)));
@@ -3567,7 +3638,10 @@ impl Pipeline {
             // Tokyo.\nACTION" for a note (the last answer, then the word).
             // Without tools, "I've set a reminder" did nothing: the same.
             let reply = resp.content.as_deref().unwrap_or("");
-            let claimed = escape.is_some() && claims_action(&strip_reasoning(reply));
+            let claimed = escape.is_some()
+                && self
+                    .says_done(backends, answers, &strip_reasoning(reply))
+                    .await;
             if resp.tool_calls.is_empty() && (claimed || reply.lines().any(asks_for_tools)) {
                 if let Some((full, ask, t)) = escape.take() {
                     log::debug!("something to do: the tools");
@@ -3613,7 +3687,13 @@ impl Pipeline {
                 && !acted
                 && !nudged
                 && !tools.is_empty()
-                && claims_action(&strip_reasoning(resp.content.as_deref().unwrap_or("")))
+                && self
+                    .says_done(
+                        backends,
+                        answers,
+                        &strip_reasoning(resp.content.as_deref().unwrap_or("")),
+                    )
+                    .await
             {
                 nudged = true;
                 messages.push(Message::text(
@@ -4421,6 +4501,7 @@ impl Pipeline {
                 false,
                 None,
                 Some(r),
+                &crate::jev::Answers(std::collections::BTreeMap::new()),
             )
             .await;
         // The allowed call ran even if the model then failed.
@@ -4857,20 +4938,6 @@ mod answer_tests {
             url: format!("https://www.{site}/a"),
             site: site.into(),
         }
-    }
-
-    #[test]
-    fn claimed_actions_are_recognised() {
-        for t in [
-            "Done, your shopping list is saved as a note: milk, eggs.",
-            "I've set a timer for 10 minutes.",
-            "The text to Anna is open in Messages, ready to send.",
-            "All set!",
-        ] {
-            assert!(claims_action(t), "{t}");
-        }
-        assert!(!claims_action("The capital of Australia is Canberra."));
-        assert!(!claims_action("I can open that page for you if you like."));
     }
 
     #[test]

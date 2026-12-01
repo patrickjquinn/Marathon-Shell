@@ -18,7 +18,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{chat_text, chat_tool, daemon, jev_reply, FakeHttp, Log, Reply};
+use common::{chat_text, chat_tool, daemon, jev_reply, phone_model_daemon, FakeHttp, Log, Reply};
 use pilotd::pipeline::Card;
 use serde_json::{json, Value};
 
@@ -486,20 +486,20 @@ async fn outbound_call_waits_for_a_confirmation_card() {
 
 #[tokio::test]
 async fn flight_mode_needs_a_card_wifi_does_not() {
-    let srv = FakeHttp::start(route_server(
-        jev_reply(&[("device_toggle", 0.9)], 0.1, 0.1),
-        |i| match i {
-            0 => Reply::us(chat_tool(
-                "device_toggle",
-                r#"{"target": "wifi", "state": "off"}"#,
-            )),
-            1 => Reply::us(chat_tool(
-                "device_toggle",
-                r#"{"target": "flight_mode", "state": "on"}"#,
-            )),
-            _ => Reply::us(chat_text("ok")),
-        },
-    ))
+    // Two things at once, as the router says.
+    let mut jev = jev_reply(&[("device_toggle", 0.9)], 0.1, 0.1);
+    jev["answers"]["several"] = json!({"noul": 0.9});
+    let srv = FakeHttp::start(route_server(jev, |i| match i {
+        0 => Reply::us(chat_tool(
+            "device_toggle",
+            r#"{"target": "wifi", "state": "off"}"#,
+        )),
+        1 => Reply::us(chat_tool(
+            "device_toggle",
+            r#"{"target": "flight_mode", "state": "on"}"#,
+        )),
+        _ => Reply::us(chat_text("ok")),
+    }))
     .await;
     let log = Arc::new(Log::default());
     let d = daemon(&srv.base, &log, None);
@@ -644,6 +644,59 @@ fn local_daemon_logged(base: &str, timeout_secs: u64, log: &Arc<Log>) -> pilotd:
     .unwrap()
 }
 
+/// The phone's model without tools answers "ACTION" for something to
+/// do, sometimes after an answer: one to this question stands when the
+/// tools then do nothing, the last answer again does not.
+#[tokio::test]
+async fn an_answer_before_action_stands_unless_it_is_an_earlier_one() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("open_ended", 0.8), ("note", 0.1)], 0.9, 0.1),
+        |i| {
+            Reply::stamped(
+                chat_text(match i {
+                    0 => "The capital of Japan is Tokyo.",
+                    1 => "The capital of Japan is Tokyo.\nACTION",
+                    2 => "What should the note say?",
+                    3 => "About 384,400 km.\nACTION",
+                    _ => "Sorry, I have no tool for that.",
+                }),
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    d.pipeline.ask("What is the capital of Japan?", false).await;
+    let r = d.pipeline.ask("Make a note", false).await;
+    assert_eq!(
+        text_of(r.cards.last().unwrap()),
+        "What should the note say?"
+    );
+    let r = d.pipeline.ask("How far is the moon?", false).await;
+    assert_eq!(text_of(r.cards.last().unwrap()), "About 384,400 km.");
+}
+
+/// Weather by a guess ("Is the beach in Salthill busy today?" was
+/// weather at 0.26 by meaning) does not keep a question off the web.
+#[tokio::test]
+async fn an_unsure_weather_guess_still_searches_first() {
+    let srv = FakeHttp::start(route_server(
+        json!({"answers": {
+            "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
+            "needs_generation": {"noul": 0.9},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "ambiguity": {"score": 0.5, "confidence": 0.9}
+        }}),
+        |_| Reply::stamped(chat_text("Busy enough."), "device"),
+    ))
+    .await;
+    let d = phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    d.pipeline
+        .ask("Is the beach in Salthill busy today?", false)
+        .await;
+    assert_eq!(srv.seen("/v1/search").len(), 1);
+}
+
 /// "Keep Pilot on this phone" (typed questions' consent off) keeps the web
 /// out of a turn, not the model on the phone: it still answers.
 #[tokio::test]
@@ -669,6 +722,230 @@ async fn consent_off_keeps_the_model_on_the_phone() {
         "the web tool is not offered"
     );
     assert!(srv.seen("/v1/search").is_empty());
+}
+
+/// Wiring only (the evaluation measures e5 itself): a request the phone's
+/// router places on its news option is searched first; one on "open
+/// ended" is not.
+#[tokio::test]
+async fn the_phones_news_option_searches_first() {
+    const NEWS: [&str; 3] = [
+        "Was gibt es heute Neues in Berlin?",
+        "Cad é an nuacht is déanaí?",
+        "¿Qué ha pasado hoy en Dublín?",
+    ];
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t.starts_with("passage: news ") || NEWS.iter().any(|n| t == format!("query: {n}")) {
+                vec![1]
+            } else if t.starts_with("passage: open ended ") || t == "query: Why do we have seasons?"
+            {
+                vec![2]
+            } else {
+                vec![0]
+            }
+        }),
+        "/v1/search" => Reply::ok(json!({"items": []})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (i, q) in NEWS.iter().enumerate() {
+        d.pipeline.ask(q, false).await;
+        assert_eq!(srv.seen("/v1/search").len(), i + 1, "{q}");
+    }
+    d.pipeline.ask("Why do we have seasons?", false).await;
+    assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
+}
+
+/// The phone's router never asks e5 a yes-or-no question (several things
+/// at once, thinking first, a reply that says it is done): it could not
+/// tell, and it answers no.
+#[tokio::test]
+async fn the_phones_router_asks_e5_no_yes_or_no_question() {
+    let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |_| vec![0]),
+        _ => Reply::stamped(chat_text("Done, it is set."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    d.pipeline
+        .ask("Schalte das WLAN aus und danach den Flugmodus ein", false)
+        .await;
+    for e in srv.seen("/v1/embeddings") {
+        let input = e.body["input"].to_string();
+        assert!(
+            !input.contains("passage: yes ") && !input.contains("passage: no "),
+            "{input}"
+        );
+    }
+}
+
+/// Wiring only: the router's "reasoning" yes makes the model think at
+/// more length.
+#[tokio::test]
+async fn reasoning_asked_for_thinks_at_more_length() {
+    let mut jev = jev_reply(&[("open_ended", 0.9)], 0.9, 0.1);
+    jev["answers"]["reasoning"] = json!({"noul": 0.9});
+    let srv = FakeHttp::start(route_server(jev, |_| {
+        Reply::us(chat_text("17 times 23 is 391."))
+    }))
+    .await;
+    let d = daemon(&srv.base, &Arc::new(Log::default()), None);
+    d.pipeline
+        .ask("piénsalo paso a paso: ¿cuánto es 17 por 23?", false)
+        .await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert_eq!(chats[0].body["reasoning_effort"], "medium");
+}
+
+/// Wiring only: a reply the router says claims an action, with no tool
+/// behind it, goes back to the model once.
+#[tokio::test]
+async fn a_reply_the_router_says_is_done_goes_back_once() {
+    let srv = FakeHttp::start(|req: &common::Seen, i| match req.path.as_str() {
+        "/v1/jev" if req.body["questions"].get("says_done").is_some() => {
+            Reply::ok(json!({"answers": {"says_done": {"noul": 0.9}}}))
+        }
+        "/v1/jev" => Reply::ok(jev_reply(&[("navigation", 0.9)], 0.1, 0.1)),
+        _ => Reply::us(chat_text(if i == 0 {
+            "Listo, la ruta a casa ya está abierta."
+        } else {
+            "No puedo abrir la ruta."
+        })),
+    })
+    .await;
+    let d = daemon(&srv.base, &Arc::new(Log::default()), None);
+    d.pipeline.ask("llévame a casa", false).await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert_eq!(chats.len(), 2, "sent back once");
+    let last = chats[1].body["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .to_string();
+    assert!(last.contains("no tool ran"), "{last}");
+}
+
+/// Wiring only: a request on the phone router's trip option is searched
+/// first for guides, as asked; one on "open ended" is not.
+#[tokio::test]
+async fn the_phones_trip_option_searches_guides_first() {
+    const TRIPS: [&str; 3] = [
+        "Was kann man am Wochenende in Galway unternehmen?",
+        "Cad atá le déanamh i gCorcaigh?",
+        "¿Qué ver en Dingle con niños?",
+    ];
+    const NOT: &str = "¿Cuál es la capital de Finlandia?";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t.starts_with("passage: trip ") || TRIPS.iter().any(|q| t == format!("query: {q}")) {
+                vec![1]
+            } else if t.starts_with("passage: open ended ") || t == format!("query: {NOT}") {
+                vec![2]
+            } else {
+                vec![0]
+            }
+        }),
+        "/v1/search" => Reply::ok(json!({"items": []})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (i, q) in TRIPS.iter().enumerate() {
+        d.pipeline.ask(q, false).await;
+        let searched = srv.seen("/v1/search");
+        assert_eq!(searched.len(), i + 1, "{q}");
+        assert_eq!(searched[i].body["fresh"], false, "{q}");
+        assert_eq!(searched[i].body["query"], *q, "searched as asked");
+    }
+    d.pipeline.ask(NOT, false).await;
+    assert_eq!(srv.seen("/v1/search").len(), TRIPS.len());
+}
+
+/// Wiring only: a request on the phone router's setting-status option is
+/// answered by the phone, for the setting it ranks first; one on "turn a
+/// setting on or off" is not.
+#[tokio::test]
+async fn the_phones_setting_status_option_is_answered_on_the_phone() {
+    const ASKED: [(&str, usize, &str); 3] = [
+        ("Ist das WLAN an?", 1, "wi-fi"),
+        ("An bhfuil Bluetooth ar siúl?", 2, "bluetooth"),
+        ("¿Está activado el modo avión?", 3, "flight mode"),
+    ];
+    const CHANGE: &str = "Schalte das WLAN aus";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            let option = |o: &str| t.starts_with(&format!("passage: {o} "));
+            if let Some((_, d, _)) = ASKED.iter().find(|(q, ..)| t == format!("query: {q}")) {
+                vec![5, *d]
+            } else if option("setting status") {
+                vec![5]
+            } else if option("wifi") {
+                vec![1]
+            } else if option("bluetooth") {
+                vec![2]
+            } else if option("flight mode") {
+                vec![3]
+            } else if option("device toggle") || t == format!("query: {CHANGE}") {
+                vec![6]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (q, _, setting) in ASKED {
+        let r = d.pipeline.ask(q, false).await;
+        assert_eq!(r.route, "local", "{q}");
+        assert!(
+            text_of(&r.cards[0]).to_lowercase().starts_with(setting),
+            "{q}: {:?}",
+            r.cards
+        );
+    }
+    let r = d.pipeline.ask(CHANGE, false).await;
+    assert_ne!(r.route, "local");
+}
+
+/// Wiring only: a request on the phone router's "message" intent goes to
+/// the phone's model on the short prompt with the contact lookup and the
+/// draft, not to an English parser.
+#[tokio::test]
+async fn a_text_in_any_language_takes_the_short_prompt() {
+    const TEXTS: [&str; 3] = [
+        "Text Anna I quit",
+        "Schreib Anna, dass ich kündige",
+        "Cuir téacs chuig Anna go bhfuil mé déanach",
+    ];
+    let message = "passage: message Send someone a text or chat message.";
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t == message || (t.starts_with("query: ") && t.contains("<CONTACT_1>")) {
+                vec![1]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("no"), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for q in TEXTS {
+        let before = srv.seen("/v1/llm/chat/completions").len();
+        d.pipeline.ask(q, false).await;
+        let chats = srv.seen("/v1/llm/chat/completions");
+        assert!(chats.len() > before, "{q}: the model drafts it");
+        let first = &chats[before].body;
+        let tools = first["tools"].to_string();
+        assert!(
+            tools.contains("contacts_lookup") && tools.contains("messages_draft"),
+            "{q}: {tools}"
+        );
+    }
 }
 
 /// The phone's model reads the whole prompt before its first word: it is
@@ -759,6 +1036,9 @@ async fn lighthouse_scorer_drives_the_same_routing() {
                     .collect()
             } else if req.body["label_token_ids"] == json!([100, 101]) {
                 vec![0.05, 0.95]
+            } else if n == 5 {
+                // The status question: none.
+                vec![0.0, 0.0, 0.0, 0.0, 1.0]
             } else {
                 vec![0.9, 0.08, 0.02]
             };
@@ -774,7 +1054,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 4, "one score request per question");
+    assert_eq!(calls.len(), 8, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
@@ -1058,29 +1338,6 @@ async fn the_narrow_prompt_knows_the_last_answer() {
     assert!(texts[3].ends_with("make a note of that"), "{texts:?}");
 }
 
-/// Without tools the phone's model said it had set a reminder: nothing
-/// was done, so it is given the tools, as when it asks for them.
-#[tokio::test]
-async fn a_plain_answer_that_claims_an_action_gets_the_tools() {
-    let srv = FakeHttp::start(|req: &common::Seen, i| match req.path.as_str() {
-        "/v1/jev" => Reply::ok(jev_reply(&[("open_ended", 0.9)], 0.9, 0.1)),
-        _ if i == 0 => Reply::stamped(chat_text("I've set a reminder for five."), "device"),
-        _ => Reply::stamped(chat_text("What should the reminder say?"), "device"),
-    })
-    .await;
-    let d = common::phone_model_daemon(&srv.base, &Arc::new(Log::default()));
-    let r = d.pipeline.ask("bins at five", false).await;
-    assert_eq!(
-        text_of(r.cards.last().unwrap()),
-        "What should the reminder say?"
-    );
-    let chats = srv.seen("/v1/llm/chat/completions");
-    assert!(chats[0].body.get("tools").is_none());
-    assert!(chats[1].body["tools"]
-        .as_array()
-        .is_some_and(|t| !t.is_empty()));
-}
-
 /// After ACTION the tools round asks something back: that question is the
 /// answer. With nothing done and nothing asked, the answer before ACTION
 /// stands.
@@ -1138,7 +1395,7 @@ async fn an_unsure_weather_intent_does_not_block_the_web() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.24}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": [
@@ -1196,7 +1453,7 @@ async fn sources_are_pages_the_phone_read() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": (1..=5).map(|i| json!({

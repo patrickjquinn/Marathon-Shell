@@ -650,78 +650,6 @@ pub fn is_correction(text: &str) -> bool {
     .is_match(text)
 }
 
-/// "text Anna I quit", "send a message to Anna saying running late": the
-/// words after the verb, to be split into a contact and the message by the
-/// address book. `None` for anything else, or a message that speaks of its
-/// recipient ("text Anna that she should bring the keys": the model turns
-/// that into words to her).
-pub fn text_request(text: &str) -> Option<String> {
-    let t = text.trim().trim_end_matches(['.', '!']);
-    let lower = t.to_ascii_lowercase();
-    let lower = lower.strip_prefix("please ").unwrap_or(&lower);
-    let skip = t.len() - lower.len();
-    let verbs = [
-        "send a text message to ",
-        "send a text to ",
-        "send a message to ",
-        "send a sms to ",
-        "send an sms to ",
-        "send text to ",
-        "text ",
-        "message ",
-        "sms ",
-    ];
-    let verb = verbs.iter().find(|v| lower.starts_with(*v))?;
-    let rest = t[skip + verb.len()..].trim();
-    let rest_lower = rest.to_lowercase();
-    if rest_lower.starts_with("me ") || rest.split_whitespace().count() < 2 {
-        return None;
-    }
-    let speaks_of = rest_lower.split(|c: char| !c.is_alphanumeric()).any(|w| {
-        matches!(
-            w,
-            "she" | "he" | "her" | "him" | "his" | "hers" | "they" | "them" | "their"
-        )
-    });
-    if speaks_of || needs_model(text) {
-        return None;
-    }
-    Some(rest.to_owned())
-}
-
-/// The message once the contact's name is taken off the front: "that I'm
-/// late" → "I'm late", "saying hi" → "hi".
-pub fn message_body(after_name: &str) -> Option<String> {
-    let mut b = after_name.trim_start_matches([',', ':', ' ']).trim();
-    for c in ["saying ", "that ", "to say ", "and say ", "and tell them "] {
-        if b.to_lowercase().starts_with(c) {
-            b = b[c.len()..].trim();
-            break;
-        }
-    }
-    let b = b.trim_matches(['"', '\u{201c}', '\u{201d}']).trim();
-    // Words to compose, not to send as they are ("about dinner", "asking
-    // if the shop is open", "to let them know"): the model writes those.
-    let compose = [
-        "about ",
-        "asking ",
-        "ask ",
-        "to ask ",
-        "and ask ",
-        "to let ",
-        "letting ",
-        "let ",
-        "telling ",
-        "to tell ",
-        "regarding ",
-    ];
-    let lower = b.to_lowercase();
-    if compose.iter().any(|c| lower.starts_with(c)) {
-        return None;
-    }
-    (!b.is_empty()).then(|| b.to_owned())
-}
-
 /// A lasting fact the person states about themselves in passing ("I'm
 /// vegetarian, so what could I cook?", "we live in Cork now", "my wife's
 /// name is Niamh"): the clause, to offer to remember. Only what lasts
@@ -781,133 +709,6 @@ pub fn fact_kind(fact: &str) -> Option<String> {
     None
 }
 
-/// Whether a request is more than a fixed handler can do, though it may
-/// look like one: two things at once ("what's my first meeting today? then
-/// text Anna the time"), or a question about the calendar rather than a
-/// look at it ("am I free this afternoon?", "when is my first meeting").
-/// The handler would answer half of it; the model, with the same tools,
-/// answers all of it.
-pub fn needs_model(text: &str) -> bool {
-    let l = format!(
-        " {} ",
-        text.to_lowercase().replace(['?', '!', ',', '.'], " ")
-    );
-    let compound = [
-        " then ",
-        " and then ",
-        " after that ",
-        " and text ",
-        " and call ",
-        " and email ",
-        " and send ",
-        " and make a note",
-        " and remind ",
-        " and tell ",
-    ]
-    .iter()
-    .any(|k| l.contains(k));
-    let calendar_question = [
-        " free ",
-        " busy ",
-        " first ",
-        " last ",
-        " when is ",
-        " when's ",
-        " what time is ",
-        " how many ",
-        " clash",
-        " conflict",
-        " before ",
-        " after ",
-    ]
-    .iter()
-    .any(|k| l.contains(k))
-        && [
-            " meeting",
-            " calendar",
-            " free ",
-            " busy ",
-            " appointment",
-            " event",
-            " schedule",
-        ]
-        .iter()
-        .any(|k| l.contains(k));
-    compound || calendar_question
-}
-
-/// Whether `text` asks for a plan around places ("help me plan a 3 day
-/// trip to Kerry", "things to do in Galway", "where should we stay in
-/// Dingle"): answered from a web search first, not from the model's memory,
-/// which put Slea Head on the Ring of Kerry and Loop Head in Kerry.
-pub fn place_plan(text: &str) -> bool {
-    let l = format!(" {} ", text.to_lowercase());
-    [
-        " trip ",
-        " trip?",
-        " itinerary",
-        " things to do",
-        " what to see",
-        " places to visit",
-        " day out",
-        " weekend in ",
-        " weekend away",
-        " holiday in ",
-        " road trip",
-        " where to stay",
-        " where should we stay",
-        " where should i stay",
-        " sightseeing",
-        " walking tour",
-        " what to do in ",
-        " visit to ",
-        " a day in ",
-        " days in ",
-    ]
-    .iter()
-    .any(|k| l.contains(k))
-}
-
-/// The web search for a [`place_plan`] question: the question without its
-/// asking ("help me plan", "can you suggest"), with "things to do" added
-/// unless it already says what it wants, so a keyword index finds travel
-/// guides ("Plan a day in Helsinki" searches "day in Helsinki things to
-/// do").
-pub fn trip_query(text: &str) -> String {
-    const ASKING: &[&str] = &[
-        "please", "can", "could", "would", "will", "you", "help", "me", "us", "plan", "suggest",
-        "give", "make", "i", "we", "want", "need", "a", "an", "some", "to", "for", "my", "our",
-        "with", "lets", "let's",
-    ];
-    let words: Vec<&str> = text
-        .trim_end_matches(['?', '.', '!'])
-        .split_whitespace()
-        .collect();
-    let start = words
-        .iter()
-        .position(|w| !ASKING.contains(&w.to_lowercase().as_str()))
-        .unwrap_or(0);
-    let mut query = words[start..].join(" ");
-    let l = format!(" {} ", query.to_lowercase());
-    let says_what = [
-        " itinerary",
-        " things to do",
-        " what to see",
-        " places to visit",
-        " where to stay",
-        " stay in ",
-        " sightseeing",
-        " walking tour",
-        " what to do",
-    ]
-    .iter()
-    .any(|k| l.contains(k));
-    if !says_what {
-        query.push_str(" things to do");
-    }
-    query
-}
-
 /// A correction to the clock just set, as a request for the new one:
 /// after a timer, "make it 12" is "set a timer for 12 minutes" (a bare
 /// number keeps minutes) and "actually 20 seconds" keeps its unit; after an
@@ -936,36 +737,6 @@ pub fn correction_request(kind: &str, text: &str) -> Option<String> {
     }
 }
 
-/// Recognises a deterministic intent without Jev (offline mode). Only
-/// unambiguous phrasings: anything else needs the network.
-/// A question about whether a setting is on ("is wifi on?", "is bluetooth
-/// enabled", "am I in flight mode"): the setting, as `device.status` names it.
-pub fn status_question(text: &str) -> Option<&'static str> {
-    let l = text.to_lowercase().replace(['?', '.', '!'], "");
-    let asks = l.starts_with("is ")
-        || l.starts_with("am i ")
-        || l.starts_with("are ")
-        || l.starts_with("check ")
-        || l.contains(" on or off")
-        || l.starts_with("do i have ");
-    if !asks || l.split_whitespace().count() > 8 {
-        return None;
-    }
-    let target = if l.contains("wifi") || l.contains("wi-fi") || l.contains("wlan") {
-        "wifi"
-    } else if l.contains("bluetooth") {
-        "bluetooth"
-    } else if l.contains("mobile data") || l.contains("cellular") || l.contains("data on") {
-        "mobile_data"
-    } else if l.contains("flight") || l.contains("airplane") || l.contains("aeroplane") {
-        "flight_mode"
-    } else {
-        return None;
-    };
-    // An instruction phrased as a question is not a status check.
-    (!l.contains("turn ") && !l.contains("switch ")).then_some(target)
-}
-
 /// "What can you do?" and its kin.
 pub fn asks_capabilities(text: &str) -> bool {
     let l = text.to_lowercase().replace(['?', '.', '!'], "");
@@ -983,6 +754,8 @@ pub fn asks_capabilities(text: &str) -> bool {
     .contains(&l)
 }
 
+/// Recognises a deterministic intent without Jev (offline mode). Only
+/// unambiguous phrasings: anything else needs the network.
 pub fn local_intent(text: &str) -> Option<(&'static str, Slots)> {
     let lower = text.to_lowercase();
     let has = |w: &str| lower.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
@@ -1328,16 +1101,7 @@ mod tests {
     }
 
     #[test]
-    fn status_questions_and_capabilities() {
-        assert_eq!(status_question("Is wifi on?"), Some("wifi"));
-        assert_eq!(status_question("is bluetooth enabled"), Some("bluetooth"));
-        assert_eq!(status_question("Am I in flight mode?"), Some("flight_mode"));
-        assert_eq!(
-            status_question("Is mobile data on or off?"),
-            Some("mobile_data")
-        );
-        assert_eq!(status_question("Can you turn wifi off?"), None);
-        assert_eq!(status_question("Is it going to rain?"), None);
+    fn capabilities() {
         assert!(asks_capabilities("What can you do?"));
         assert!(asks_capabilities("help"));
         assert!(!asks_capabilities(
@@ -1414,33 +1178,10 @@ mod tests {
             Some("set an alarm for 7:30")
         );
         assert_eq!(correction_request("timer", "actually never mind"), None);
-        assert_eq!(
-            text_request("text Anna I quit").as_deref(),
-            Some("Anna I quit")
-        );
-        assert_eq!(
-            text_request("Send a message to Anna Virtanen saying running late.").as_deref(),
-            Some("Anna Virtanen saying running late")
-        );
-        assert_eq!(
-            text_request("text Anna that she should bring the keys"),
-            None
-        );
-        assert_eq!(text_request("text me a joke"), None);
-        assert_eq!(text_request("texting is fun"), None);
-        assert_eq!(
-            text_request("text İrem I'm on my way").as_deref(),
-            Some("İrem I'm on my way")
-        );
         assert!(matches!(
             parse_timer("5 minute timer for İrem called pasta"),
             Ok(Slots::Timer { label: Some(l), .. }) if l == "pasta"
         ));
-        assert_eq!(message_body(" that I'm late").as_deref(), Some("I'm late"));
-        assert_eq!(message_body(", \"hi\"").as_deref(), Some("hi"));
-        assert_eq!(message_body(" "), None);
-        assert_eq!(message_body(" about dinner tomorrow"), None);
-        assert_eq!(message_body(" asking if the shop is open"), None);
         assert_eq!(
             personal_fact("I'm vegetarian, so what could I cook tonight?").as_deref(),
             Some("I'm vegetarian")
@@ -1473,47 +1214,6 @@ mod tests {
         );
         assert_eq!(fact_kind("I'm allergic to shellfish"), None);
         assert_eq!(personal_fact("what's the weather in Cork?"), None);
-        assert!(needs_model("am I free this afternoon?"));
-        assert!(needs_model(
-            "what's my first meeting today? then text Anna the time of it"
-        ));
-        assert!(needs_model(
-            "set a timer for 5 minutes and then remind me to stretch"
-        ));
-        assert!(!needs_model("what's on today?"));
-        assert!(!needs_model("set a timer for 10 minutes"));
-        assert!(!needs_model("remind me to call the plumber in 2 hours"));
-    }
-
-    #[test]
-    fn plans_around_places() {
-        for q in [
-            "help me plan a 3 day trip to Kerry",
-            "things to do in Galway this weekend",
-            "where should we stay in Dingle?",
-            "what to do in Cork with kids",
-        ] {
-            assert!(place_plan(q), "{q}");
-        }
-        for q in ["plan my week", "what's the capital of Peru?", "set a timer"] {
-            assert!(!place_plan(q), "{q}");
-        }
-        assert_eq!(
-            trip_query("Plan a day in Helsinki"),
-            "day in Helsinki things to do"
-        );
-        assert_eq!(
-            trip_query("help me plan a 3 day trip to Kerry"),
-            "3 day trip to Kerry things to do"
-        );
-        assert_eq!(
-            trip_query("things to do in Galway this weekend"),
-            "things to do in Galway this weekend"
-        );
-        assert_eq!(
-            trip_query("where should we stay in Dingle?"),
-            "where should we stay in Dingle"
-        );
     }
 
     #[test]
