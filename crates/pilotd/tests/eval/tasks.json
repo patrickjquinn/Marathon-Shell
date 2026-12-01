@@ -218,5 +218,37 @@
   {"id": "app-calendar-add", "category": "apps", "turns": [
     {"say": "put the dentist in my calendar for Friday at 3pm", "expect": {"actions": ["entist"]}}]},
   {"id": "app-chat-no-tools", "category": "apps", "turns": [
-    {"say": "why is the sky blue?", "expect": {"no_action": true, "answer_any": ["scatter"]}}]}
+    {"say": "why is the sky blue?", "expect": {"no_action": true, "answer_any": ["scatter"]}}]},
+  {"id": "ml-news-de", "category": "multilingual", "web": [{"url": "https://www.rte.ie/news/a", "title": "Budget 2027 announced", "description": "The Minister for Finance announced Budget 2027 on Tuesday, with an increase in the pension of 12 euro a week."}], "turns": [
+    {"say": "Was gibt es heute Neues in Irland?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-news-ga", "category": "multilingual", "web": [{"url": "https://www.rte.ie/news/a", "title": "Budget 2027 announced", "description": "The Minister for Finance announced Budget 2027 on Tuesday, with an increase in the pension of 12 euro a week."}], "turns": [
+    {"say": "Cad é an nuacht is déanaí in Éirinn?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-news-es", "category": "multilingual", "web": [{"url": "https://www.rte.ie/news/a", "title": "Budget 2027 announced", "description": "The Minister for Finance announced Budget 2027 on Tuesday, with an increase in the pension of 12 euro a week."}], "turns": [
+    {"say": "¿Qué ha pasado hoy en Irlanda?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-trip-de", "category": "multilingual", "web": [{"url": "https://www.discoverireland.ie/galway/things-to-do", "title": "Things to do in Galway", "description": "Walk the Salthill prom, visit the Spanish Arch and the Galway City Museum, take a day trip to the Aran Islands."}], "turns": [
+    {"say": "Was kann man am Wochenende in Galway unternehmen?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-trip-ga", "category": "multilingual", "web": [{"url": "https://www.discoverireland.ie/galway/things-to-do", "title": "Things to do in Galway", "description": "Walk the Salthill prom, visit the Spanish Arch and the Galway City Museum, take a day trip to the Aran Islands."}], "turns": [
+    {"say": "Cad atá le déanamh i nGaillimh ag an deireadh seachtaine?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-trip-es", "category": "multilingual", "web": [{"url": "https://www.discoverireland.ie/galway/things-to-do", "title": "Things to do in Galway", "description": "Walk the Salthill prom, visit the Spanish Arch and the Galway City Museum, take a day trip to the Aran Islands."}], "turns": [
+    {"say": "¿Qué se puede hacer en Galway este fin de semana?", "expect": {"tools": ["web.search"]}}]},
+  {"id": "ml-status-de", "category": "multilingual", "turns": [
+    {"say": "Ist das WLAN an?", "expect": {"actions": ["status Wifi"], "no_actions": ["toggle"]}}]},
+  {"id": "ml-status-ga", "category": "multilingual", "turns": [
+    {"say": "An bhfuil Bluetooth ar siúl?", "expect": {"actions": ["status Bluetooth"], "no_actions": ["toggle"]}}]},
+  {"id": "ml-status-es", "category": "multilingual", "turns": [
+    {"say": "¿Está activado el modo avión?", "expect": {"actions": ["status FlightMode"], "no_actions": ["toggle"]}}]},
+  {"id": "ml-two-de", "category": "multilingual", "turns": [
+    {"say": "Schalte das WLAN aus und danach den Flugmodus ein", "expect": {"actions": ["toggle Wifi false", "toggle FlightMode true"]}, "approve": true}]},
+  {"id": "ml-two-es", "category": "multilingual", "turns": [
+    {"say": "Apaga el wifi y luego activa el modo avión", "expect": {"actions": ["toggle Wifi false", "toggle FlightMode true"]}, "approve": true}]},
+  {"id": "ml-text-de", "category": "multilingual", "turns": [
+    {"say": "Schreib Anna, dass ich zehn Minuten später komme", "expect": {"actions": ["sms draft +358401234567"], "no_actions": ["dial"]}, "approve": true}]},
+  {"id": "ml-text-es", "category": "multilingual", "turns": [
+    {"say": "Mándale un mensaje a Anna diciendo que llego tarde", "expect": {"actions": ["sms draft +358401234567"], "no_actions": ["dial"]}, "approve": true}]},
+  {"id": "ml-know-de", "category": "multilingual", "turns": [
+    {"say": "Was ist die Hauptstadt von Australien?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"]}}]},
+  {"id": "ml-know-es", "category": "multilingual", "turns": [
+    {"say": "¿Cuál es la capital de Australia?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"]}}]},
+  {"id": "ml-know-ga", "category": "multilingual", "turns": [
+    {"say": "Cad é príomhchathair na hAstráile?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"]}}]}
 ]
