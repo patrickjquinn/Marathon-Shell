@@ -709,7 +709,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "composed": {"noul": 0.0},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -856,6 +856,49 @@ async fn several_things_at_once_in_any_language_get_the_whole_prompt() {
     }
 }
 
+/// Asked to reason it through, or to compose something, in any language,
+/// the phone's model thinks first; asked a plain question, it does not.
+#[tokio::test]
+async fn the_phone_thinks_when_asked_to_in_any_language() {
+    const ASKED: [(&str, usize, &str); 4] = [
+        ("piénsalo paso a paso: ¿cuánto es 17 por 23?", 5, "medium"),
+        ("oibrigh amach é céim ar chéim", 5, "medium"),
+        ("plane mir einen tag in galway", 6, "low"),
+        ("¿cuál es la capital de australia?", 7, "none"),
+    ];
+    let open = "passage: open ended Anything else: a question, a fact to look up, advice, \
+                writing, a sum, or conversation.";
+    let lines = |q: &str, d: usize| {
+        [("yes", d), ("no", 7)]
+            .map(|(side, d)| (common::noul_lines(q, side), d))
+            .to_vec()
+    };
+    let mut known = lines("reasoning", 5);
+    known.extend(lines("composed", 6));
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if let Some((_, d, _)) = ASKED.iter().find(|(q, ..)| t == format!("query: {q}")) {
+                vec![4, *d]
+            } else if t == open {
+                vec![4]
+            } else if let Some((_, d)) = known.iter().find(|(l, _)| l.iter().any(|l| l == t)) {
+                vec![*d]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (q, _, effort) in ASKED {
+        let before = srv.seen("/v1/llm/chat/completions").len();
+        d.pipeline.ask(q, false).await;
+        let sent = &srv.seen("/v1/llm/chat/completions")[before].body;
+        assert_eq!(sent["reasoning_effort"], effort, "{q}");
+    }
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]
@@ -959,7 +1002,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 5, "one score request per question");
+    assert_eq!(calls.len(), 7, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));

@@ -782,9 +782,17 @@ const UNSURE_BELOW: f64 = 0.4;
 /// of it; the model, with the same tools, answers all of it.
 const SEVERAL: &str = "several";
 
+/// The router's yes-or-no question whether a request asks Pilot to reason
+/// it through: the model on the phone then thinks at more length.
+const REASONING: &str = "reasoning";
+
+/// The router's yes-or-no question whether a request is something to
+/// compose rather than look up.
+const COMPOSED: &str = "composed";
+
 /// Whether the router answered yes to its yes-or-no `question`.
 fn yes(answers: &crate::jev::Answers, question: &str) -> bool {
-    matches!(answers.get(question), Some(crate::jev::Answer::Noul { p }) if *p >= 0.5)
+    matches!(answers.get(question), Some(crate::jev::Answer::Noul { p }) if *p > 0.5)
 }
 
 /// What the phone's model answers, without tools, for something to do.
@@ -1182,6 +1190,7 @@ const INTENT_DESCRIPTIONS: [(&str, &str); 17] = [
 /// The section 5.1 question set, written to Jev's guidance: one literal
 /// judgment per question, criteria that describe situations, and the
 /// question pointing at the state field it is about.
+#[allow(clippy::too_many_lines, reason = "the questions, one after another")]
 pub fn question_set() -> std::collections::BTreeMap<String, Question> {
     let mut q = std::collections::BTreeMap::new();
     q.insert(
@@ -1244,6 +1253,37 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
             no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
                  in two hours.\nText Anna I'm late.\nWhat's on today?\nTurn Wi-Fi \
                  off.\nPlay some music.\nA question about the world."
+                .into(),
+        },
+    );
+    q.insert(
+        REASONING.into(),
+        Question::Noul {
+            criteria: "Does `utterance` ask Pilot to reason it through carefully, step by \
+                       step, before it answers?"
+                .into(),
+            yes: "Work this out.\nThink it through.\nThink carefully about it.\nGo step by \
+                  step.\nShow your reasoning."
+                .into(),
+            no: "Just tell me.\nA quick answer.\nA question to answer as asked.\nAn action \
+                 on the phone."
+                .into(),
+        },
+    );
+    q.insert(
+        COMPOSED.into(),
+        Question::Noul {
+            criteria: "Is `utterance` something to compose rather than look up: a plan, an \
+                       itinerary, a comparison, advice on a choice, a recommendation or a \
+                       piece of writing?"
+                .into(),
+            yes: "Plan a day in Galway.\nAn itinerary for a trip.\nCompare these two \
+                  phones.\nThe pros and cons of it.\nHelp me decide between them.\nRecommend \
+                  a good book.\nWrite me a short speech.\nDraft me a letter.\nIdeas for a \
+                  birthday party."
+                .into(),
+            no: "What is the capital of Australia?\nWhat's the weather tomorrow?\nSet a \
+                 timer for ten minutes.\nWho won the match?\nHow far away is the moon?"
                 .into(),
         },
     );
@@ -2424,7 +2464,7 @@ impl Pipeline {
                                 sure.is_some(),
                                 screen.as_ref(),
                                 false,
-                                several,
+                                &answers,
                             )
                             .await,
                         )
@@ -2456,7 +2496,7 @@ impl Pipeline {
                         sure.is_some(),
                         screen.as_ref(),
                         plain,
-                        several,
+                        &answers,
                     )
                     .await,
                 )
@@ -2481,7 +2521,7 @@ impl Pipeline {
                     sure.is_some(),
                     screen.as_ref(),
                     plain,
-                    several,
+                    &answers,
                 )
                 .await,
             ),
@@ -2499,7 +2539,7 @@ impl Pipeline {
                     sure.is_some(),
                     screen.as_ref(),
                     plain,
-                    several,
+                    &answers,
                 )
                 .await,
             ),
@@ -3077,33 +3117,15 @@ impl Pipeline {
         ground: bool,
         screen: Option<&OnScreen>,
         plain: bool,
-        several: bool,
+        answers: &crate::jev::Answers,
     ) -> Vec<Card> {
-        let deep = [
-            "work this out",
-            "think it through",
-            "think carefully",
-            "step by step",
-        ]
-        .iter()
-        .any(|k| redacted.to_lowercase().contains(k));
+        let several = yes(answers, SEVERAL);
+        // Asked to reason it through ("work this out step by step").
+        let deep = yes(answers, REASONING);
         // Something to compose rather than look up (a trip, a comparison,
         // advice): with reasoning off the model put Clare's Loop Head in a
         // Kerry itinerary. It thinks a little first.
-        let composed = [
-            "plan ",
-            "itinerary",
-            "compare",
-            "pros and cons",
-            "help me decide",
-            "help me choose",
-            "recommend",
-            "write me",
-            "draft me",
-            "ideas for",
-        ]
-        .iter()
-        .any(|k| redacted.to_lowercase().contains(k));
+        let composed = yes(answers, COMPOSED);
         let action_hint = hints.iter().any(|(i, _)| i != "open_ended");
         let memory = self.memory_note(&mut map);
         // What Pilot did, for "How Pilot answered".
