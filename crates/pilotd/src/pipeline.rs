@@ -2239,11 +2239,24 @@ impl Pipeline {
                 log::debug!("stage one: {top:?} at {confidence:.2}");
                 d.retain(|o| o != GENERAL);
                 // The phone's model takes an app's tools in place of its own
-                // only when the router is sure: "longest river in Europe"
+                // only when the router is sure, or thinks it likely and they
+                // are no more than its own: "longest river in Europe"
                 // (Pacific, 0.45) re-read the whole prompt for the browser's
                 // tools (80 s) and failed switching tabs.
                 if !wide && *confidence < SURE_FROM {
-                    d.retain(|o| !o.contains('.'));
+                    let size = |defs: Vec<crate::llm::ToolDef>| -> usize {
+                        defs.iter()
+                            .map(|t| t.description.len() + t.parameters.to_string().len())
+                            .sum()
+                    };
+                    let few = |o: &String| {
+                        size(registry.defs(Some(std::slice::from_ref(o))))
+                            <= size(unscoped_tools(&registry, true))
+                    };
+                    d.retain(|o| {
+                        !o.contains('.')
+                            || (top.as_ref() == Some(o) && *confidence >= INSIST_FROM && few(o))
+                    });
                 }
                 // ... and every system area: the phone's own tools are few,
                 // and a missed one made the model invent a calendar entry.
@@ -2263,10 +2276,12 @@ impl Pipeline {
         // got "I do not have access to your notes" with the search tool
         // offered; "How far is the moon from Earth" (Pacific, 0.24) had its
         // answer sent back and lost.
-        let mut insist = top.as_deref().is_some_and(|d| d.contains('.'))
+        let mut insist = top
+            .as_ref()
+            .is_some_and(|d| d.contains('.') && scope.as_ref().is_some_and(|s| s.contains(d)))
             && answers.get("domain").is_some_and(|a| {
                 matches!(a, crate::jev::Answer::Choice { confidence, .. }
-                    if *confidence >= if wide { INSIST_FROM } else { SURE_FROM })
+                    if *confidence >= INSIST_FROM)
             });
         // Weather comes from its own tool even when the router is unsure.
         let weather = top.as_deref() == Some("weather");
@@ -2340,7 +2355,8 @@ impl Pipeline {
         // with "I don't have a tool that can look up...", examples and system
         // prompt notwithstanding. Only when the router says so on every
         // count: an open question, to be answered in words, not from the
-        // web, about no app or area it is sure of, not after a tool turn.
+        // web, about no app it keeps or area it is sure of, not after a
+        // tool turn.
         // Unsure what was asked ("What is the capital of Japan" was weather at
         // 0.26 by meaning) counts too: the model, without tools, says ACTION
         // when it is something to do on the phone, and gets them.
@@ -2350,6 +2366,7 @@ impl Pipeline {
             && !web_first
             && !weather
             && sure.is_none()
+            && !insist
             && screen.is_none()
             && !after_tools
             && !intents::needs_model(text);

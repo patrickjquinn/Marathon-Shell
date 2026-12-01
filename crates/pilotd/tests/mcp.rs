@@ -100,13 +100,24 @@ async fn connect(app: Arc<Notes>) -> Arc<pilotd::mcp::McpClient> {
 
 /// As [`connect`], with the named actions declared `untrusted`.
 async fn connect_marking(app: Arc<Notes>, untrusted: &[&str]) -> Arc<pilotd::mcp::McpClient> {
+    connect_editing(app, |t| {
+        if untrusted.iter().any(|n| t["name"] == *n) {
+            t["_meta"]["org.shipwright.keel/untrusted"] = json!(true);
+        }
+    })
+    .await
+}
+
+/// As [`connect`], each of the app's tools changed by `edit` first.
+async fn connect_editing(
+    app: Arc<Notes>,
+    edit: impl Fn(&mut Value),
+) -> Arc<pilotd::mcp::McpClient> {
     let server = KeelMcp::new(app, false);
     let mut manifests = load(&scan(&[golden()]));
     for m in &mut manifests {
         for t in m["tools"].as_array_mut().into_iter().flatten() {
-            if untrusted.iter().any(|n| t["name"] == *n) {
-                t["_meta"]["org.shipwright.keel/untrusted"] = json!(true);
-            }
+            edit(t);
         }
     }
     server.set_catalogue(Catalogue::build(manifests, Vec::new()));
@@ -876,6 +887,57 @@ async fn over_an_app_the_phone_offers_the_other_area_asked_about() {
             .unwrap_or_else(|| panic!("{n} in {offered:?}"))
     };
     assert!(first("calendar_query") > first("org_example_notes"));
+}
+
+/// On the phone, an app the router thinks likely but is not sure of keeps
+/// its tools when they are no more than Pilot's own: "what did I note
+/// about the cabin?" (notes, 0.42) was answered without them. More than
+/// Pilot's own (Pacific's) are not read for a guess.
+#[tokio::test]
+async fn the_phone_keeps_a_likely_apps_few_tools() {
+    let srv = likely_notes().await;
+    let d = common::phone_daemon(&srv.base);
+    d.pipeline
+        .attach_mcp(connect(Arc::new(Notes::default())).await)
+        .await;
+    d.pipeline
+        .ask("what did I note about the cabin?", false)
+        .await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    let offered = names(&chats[0].body);
+    assert!(
+        offered.contains(&"org_example_notes_notes_search".to_owned()),
+        "{offered:?}"
+    );
+    assert_eq!(chats.len(), 2, "an answer without the tools goes back once");
+
+    let srv = likely_notes().await;
+    let d = common::phone_daemon(&srv.base);
+    let long = |t: &mut Value| t["description"] = json!("Notes. ".repeat(2000));
+    d.pipeline
+        .attach_mcp(connect_editing(Arc::new(Notes::default()), long).await)
+        .await;
+    d.pipeline
+        .ask("what did I note about the cabin?", false)
+        .await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert!(chats[0].body.get("tools").is_none());
+    assert_eq!(chats.len(), 1);
+}
+
+/// Jev: the notes app likely (0.42), not sure.
+async fn likely_notes() -> FakeHttp {
+    FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/jev" => Reply::ok(json!({"answers": {
+            "intent": {"probabilities": {"open_ended": 0.7}, "confidence": 0.7},
+            "needs_generation": {"noul": 0.9},
+            "needs_web": {"noul": 0.0},
+            "ambiguity": {"score": 0.1},
+            "domain": {"probabilities": {"org.example.notes": 0.42, "general": 0.3}, "confidence": 0.42},
+        }})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await
 }
 
 #[tokio::test]
