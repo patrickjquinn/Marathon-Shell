@@ -2060,7 +2060,10 @@ Item {
         function showForegroundApp(reason) {
             if (!UIStore.appWindowOpen || !UIStore.currentAppId)
                 return;
+            // An app with no task gets an empty map.
             var task = Tasks.getTaskByAppId(UIStore.currentAppId);
+            if (!task.appId)
+                task = null;
             // The launch-hold only guards duplicate spawns; an app that
             // already has a surface is a re-show and must always proceed,
             // or a restore inside the hold window leaves the window blank.
