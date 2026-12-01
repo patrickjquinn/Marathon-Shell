@@ -222,6 +222,10 @@ const BUG_REPORT_HELPER: &str = "/usr/libexec/marathon-bug-report";
 const REMOTE_PASSWORD_MIN: usize = 8;
 /// The root service that erases the device at the next boot, on images that can.
 const FACTORY_RESET: &str = "/run/marathon/factory-reset.sock";
+/// Where the fingerprint driver looks for a PIN that unlocked the lock
+/// screen; it learns from the touches it missed just before.
+const PIN_UNLOCK_DIR: &str = "/run/marathon/fingerprint";
+static PIN_UNLOCK_UNWRITABLE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 #[allow(
@@ -479,10 +483,21 @@ impl Security {
         });
     }
 
+    /// A lock-screen attempt; confirmations elsewhere go through
+    /// `check_owner`.
     fn finish(mut self: Pin<&mut Self>, ok: bool, secret: Secret) {
         self.as_mut().rust_mut().checking = false;
         match self.as_mut().settle(ok, secret) {
-            None => self.authentication_success(),
+            None => {
+                if notes_unlock(secret) {
+                    if let Err(e) = note_pin_unlock(Path::new(PIN_UNLOCK_DIR), &self.user) {
+                        if !PIN_UNLOCK_UNWRITABLE.swap(true, Ordering::Relaxed) {
+                            log::warn("security", format_args!("PIN unlock note: {e}"));
+                        }
+                    }
+                }
+                self.authentication_success();
+            }
             Some(message) => self.fail(&message),
         }
     }
@@ -1495,6 +1510,19 @@ fn verify_pin(pin: &str, stored: &str) -> bool {
     }
 }
 
+/// A typed secret, not a finger or a combination, unlocked the lock screen.
+fn notes_unlock(secret: Secret) -> bool {
+    matches!(secret, Secret::Pin | Secret::Password)
+}
+
+/// Writes the user to `dir`/pin-unlock whole, by rename, now: the driver
+/// goes by its mtime.
+fn note_pin_unlock(dir: &Path, user: &str) -> std::io::Result<()> {
+    let tmp = dir.join(".pin-unlock.tmp");
+    fs::write(&tmp, user)?;
+    fs::rename(&tmp, dir.join("pin-unlock"))
+}
+
 fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     bytes
@@ -2010,10 +2038,29 @@ async fn delete_fingerprints(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{data_encryption_state, hex, let_go, verify_pin, Probe};
+    use super::{
+        data_encryption_state, hex, let_go, note_pin_unlock, notes_unlock, verify_pin, Probe,
+        Secret,
+    };
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::Path;
+
+    #[test]
+    fn a_pin_unlock_leaves_a_note_and_a_finger_does_not() {
+        assert!(notes_unlock(Secret::Pin));
+        assert!(notes_unlock(Secret::Password));
+        assert!(!notes_unlock(Secret::Fingerprint));
+        assert!(!notes_unlock(Secret::Combo));
+        let dir = tempfile::tempdir().unwrap();
+        note_pin_unlock(dir.path(), "user").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("pin-unlock")).unwrap(),
+            "user"
+        );
+        assert!(!dir.path().join(".pin-unlock.tmp").exists());
+        assert!(note_pin_unlock(&dir.path().join("missing"), "user").is_err());
+    }
 
     // Lock, wake within a second: the old listener ends after the new one
     // has started, and must leave the new one's stop alone.
