@@ -26,6 +26,8 @@ Item {
     property bool fingerprintMissed: false
     // fprintd says a finger is on the sensor; false where the driver can't tell.
     readonly property bool fingerprintTouching: fingerprintReady && Security.fingerprintTouching
+    // A finger matched: the print fills, then the lock screen dissolves.
+    property bool fingerprintMatched: false
     // Finger travel that takes swipeProgress from 0 to 1.
     readonly property real swipeTravel: height * 0.15
     // Short/square screens (HackberryPi, Q25) place by height, not design px.
@@ -48,6 +50,8 @@ Item {
     readonly property int roleBody: roleId("body")
     readonly property int roleTimestamp: roleId("timestamp")
     signal unlockRequested
+    // The dissolve after acceptUnlock() is done: unlock without asking again.
+    signal unlockAccepted
     signal cameraLaunched
     signal phoneLaunched
     signal notificationTapped(int notifId, string appId, string title)
@@ -59,6 +63,14 @@ Item {
             return -1;
 
         return NotificationService.roleId(name);
+    }
+
+    function acceptUnlock() {
+        HapticManager.medium();
+        fingerprintMatched = true;
+        fingerprintMissed = false;
+        fingerprintNote = "";
+        acceptDissolve.start();
     }
 
     function resetIdleTimer() {
@@ -145,6 +157,7 @@ Item {
     visible: opacity > 0.01
     onVisibleChanged: {
         if (visible) {
+            lockScreen.fingerprintMatched = false;
             lockScreen.expandedApp = "";
             lockScreen.refreshNotifications();
             SessionStore.isOnLockScreen = true;
@@ -850,14 +863,14 @@ Item {
             }
 
             // Lit while a finger is on the sensor and filling as it reads;
-            // red and drained on a miss.
+            // full on a match, red and drained on a miss.
             Silica.FingerprintCoverage {
                 objectName: "unlockPrint"
                 visible: lockScreen.fingerprintReady
                 width: Silica.Theme.iconSizeMedium
                 height: width * 1.2
-                coverage: lockScreen.fingerprintTouching && !lockScreen.fingerprintMissed ? 0.4 : 0
-                touching: lockScreen.fingerprintTouching
+                coverage: lockScreen.fingerprintMatched ? 1 : lockScreen.fingerprintTouching && !lockScreen.fingerprintMissed ? 0.4 : 0
+                touching: lockScreen.fingerprintTouching || lockScreen.fingerprintMatched
                 error: lockScreen.fingerprintMissed
                 restColor: hintTone.glyph
                 animated: !MMotion.reduceMotion
@@ -957,6 +970,27 @@ Item {
         onTriggered: HapticManager.heavy()
     }
 
+    // The same lift a swipe ends with, once the print has filled.
+    SequentialAnimation {
+        id: acceptDissolve
+
+        PauseAnimation {
+            duration: MMotion.reduceMotion ? 0 : 260
+        }
+
+        NumberAnimation {
+            target: lockScreen
+            property: "swipeProgress"
+            to: 1
+            duration: MMotion.reduceMotion ? MMotion.micro : MMotion.moderate
+            easing.type: Easing.OutCubic
+        }
+
+        ScriptAction {
+            script: lockScreen.unlockAccepted()
+        }
+    }
+
     SequentialAnimation {
         id: missShakeAnimation
 
@@ -989,6 +1023,7 @@ Item {
 
         anchors.fill: parent
         z: 0
+        enabled: !lockScreen.fingerprintMatched
         propagateComposedEvents: true
         // A finger on the screen catches the lock screen wherever it is,
         // also while it lifts away after a swipe.

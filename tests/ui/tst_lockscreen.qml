@@ -37,9 +37,18 @@ TestCase {
         }
     }
 
+    SignalSpy {
+        id: acceptedSpy
+
+        target: lockScreen
+        signalName: "unlockAccepted"
+    }
+
     function init() {
+        acceptedSpy.clear();
         HapticManager.played = [];
         Security.fingerprintTouching = false;
+        lockScreen.fingerprintMatched = false;
         lockScreen.fingerprintMissed = false;
         pad.enabled = false;
         pad.clicks = 0;
@@ -97,6 +106,24 @@ TestCase {
         Security.fingerprintTouching = true;
         verify(!print.error);
         compare(print.coverage, 0.4);
+    }
+
+    function test_aMatchFillsThePrintThenDissolves() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        lockScreen.acceptUnlock();
+        compare(HapticManager.played, ["medium"]);
+        compare(print.coverage, 1);
+        verify(print.touching);
+        compare(acceptedSpy.count, 0);
+        tryCompare(acceptedSpy, "count", 1, 2000);
+        compare(lockScreen.swipeProgress, 1);
+        verify(!pad.enabled, "it unlocked without asking for the session");
+        // Shown again on the next lock, the print is empty.
+        lockScreen.opacity = 0;
+        lockScreen.opacity = 1;
+        verify(!lockScreen.fingerprintMatched);
+        compare(print.coverage, 0);
     }
 
     function test_aMissShowsForAMoment() {

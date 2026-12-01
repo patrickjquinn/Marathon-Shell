@@ -205,7 +205,10 @@ Item {
     focus: visible && entryProgress >= 1
 
     Connections {
+        // Not while the lock screen is up: it dissolves away itself.
         function onAuthenticationSuccess() {
+            if (!pinScreen.enabled)
+                return;
             Logger.info("PinScreen", " Authentication successful, hiding spinner");
             pinScreen.authenticating = false;
             HapticManager.medium();

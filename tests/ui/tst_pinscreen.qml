@@ -29,6 +29,13 @@ TestCase {
         }
     }
 
+    SignalSpy {
+        id: correctSpy
+
+        target: pinScreen
+        signalName: "pinCorrect"
+    }
+
     function init() {
         Security.attempts = [];
         Security.fingerprintAvailable = false;
@@ -128,6 +135,18 @@ TestCase {
         compare(message.color, Silica.Theme.errorColor);
         type("1");
         compare(message.text, "Or touch the fingerprint sensor");
+    }
+
+    // Over the lock screen a finger unlocks there, without the pad.
+    function test_aSuccessWhileThePadIsDownIsLeftToTheLockScreen() {
+        correctSpy.clear();
+        pinScreen.enabled = false;
+        Security.authenticationSuccess();
+        wait(500);
+        compare(correctSpy.count, 0);
+        pinScreen.enabled = true;
+        Security.authenticationSuccess();
+        tryCompare(correctSpy, "count", 1, 1000);
     }
 
     function test_whatTheSensorAsksForPasses() {

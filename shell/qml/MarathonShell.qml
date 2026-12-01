@@ -2487,6 +2487,10 @@ Item {
         z: Constants.zIndexLockScreen
         comboLength: comboEntry.combo.length
         onIdleExpired: reason => nightshade.idle(reason)
+        onUnlockAccepted: {
+            Logger.state("Shell", "locked", "unlocked");
+            SessionStore.unlock();
+        }
         onUnlockRequested: {
             if (SessionStore.checkSession()) {
                 Logger.state("Shell", "locked", "unlocked");
@@ -2558,14 +2562,18 @@ Item {
     // surface initiated auth (PinScreen tap OR DBus AuthenticateQuickPIN).
     // PinScreen.qml has its own Connections, but its handler chains
     // through a 350 ms unlockDelayTimer → pinCorrect → SessionStore.unlock
-    // — fine when the user is actively entering a PIN, but for scripted
-    // unlocks via the DBus we want the lock surface to dismiss
-    // immediately. Belt-and-braces: clear showLockScreen here too. If
-    // both handlers fire, setShowLockScreen(false) twice is a no-op.
+    // — fine when the user is actively entering a PIN, but a finger or a
+    // scripted unlock via the DBus dismisses the lock surface here, with
+    // the dissolve a swipe ends in. The pad's handler only runs while the
+    // pad is up.
     Connections {
         target: Security
         function onAuthenticationSuccess() {
-            if (SessionStore.isLocked && !shell.showPinScreen)
+            if (!SessionStore.isLocked || shell.showPinScreen)
+                return;
+            if (shell.state === "locked")
+                lockScreen.acceptUnlock();
+            else
                 SessionStore.unlock();
         }
         // The PIN was just typed at startup; don't ask for it twice.
