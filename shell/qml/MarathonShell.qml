@@ -241,6 +241,7 @@ Item {
             handleSwitcherKey();
             break;
         case "lock":
+            fingerprintKey.blankAsked();
             SessionStore.lock();
             Display.turnScreenOff("keyboard shortcut");
             break;
@@ -1352,6 +1353,7 @@ Item {
         // A flip cover: closing it locks and blanks, opening it wakes.
         function onLidChanged(closed) {
             if (closed) {
+                fingerprintKey.blankAsked();
                 SessionStore.lock();
                 Display.turnScreenOff("lid closed");
             } else if (Display.nightshade) {
@@ -2564,10 +2566,10 @@ Item {
     Connections {
         target: Security
         function onAuthenticationSuccess() {
-            if (!SessionStore.isLocked || shell.showPinScreen)
+            if (!SessionStore.isLocked || shell.showPinScreen || fingerprintKey.shut)
                 return;
             if (shell.state === "locked") {
-                // A finger that matched just after the screen blanked.
+                // A finger that matched just after the screen blanked by itself.
                 if (!Display.screenOn)
                     Display.turnScreenOn("fingerprint");
                 lockScreen.acceptUnlock();
@@ -3472,6 +3474,7 @@ Item {
         }
         onSleepRequested: {
             Logger.info("Shell", "Sleep requested from power menu");
+            fingerprintKey.blankAsked();
             SessionStore.lock();
             Display.turnScreenOff("power menu sleep");
         }

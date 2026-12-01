@@ -29,6 +29,8 @@ TestCase {
     }
 
     function init() {
+        guard.listening = true;
+        guard.settle();
         guard.listening = false;
         guard.blanked = false;
         guard.settle();
@@ -76,6 +78,31 @@ TestCase {
         verify(guard.lingering);
         compare(stopSpy.count, 0);
         tryCompare(stopSpy, "count", 1, 1000);
+    }
+
+    // Pressing twice with the enrolled thumb to turn the screen off must
+    // not unlock it again with a match from that thumb.
+    function test_aDoublePressBlankStaysLockedThroughALateMatch() {
+        guard.listening = true;
+        verify(!guard.shortPressLocks());
+        verify(guard.shortPressLocks());
+        guard.listening = false;
+        guard.blanked = true;
+        guard.settle();
+        compare(stopSpy.count, 1, "the sensor is let go at once");
+        verify(!guard.lingering);
+        wait(150);
+        verify(guard.shut, "a match now leaves it locked");
+    }
+
+    function test_anyAskedBlankSkipsTheGrace() {
+        guard.blankAsked();
+        guard.blanked = true;
+        guard.settle();
+        compare(stopSpy.count, 1);
+        verify(!guard.lingering);
+        verify(guard.shut);
+        tryCompare(guard, "shut", false, 2000);
     }
 
     function test_wakingWithinTheGraceKeepsTheSensor() {
