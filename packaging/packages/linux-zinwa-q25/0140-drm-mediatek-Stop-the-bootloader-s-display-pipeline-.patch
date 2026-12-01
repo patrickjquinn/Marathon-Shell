@@ -1,0 +1,327 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 09:35:54 +0000
+Subject: [PATCH] drm/mediatek: Stop the bootloader's display pipeline
+ before taking it over
+
+On phones the bootloader hands over the display pipeline still scanning
+out, and the simple-framebuffer node lists the power domain and clocks
+it runs on. mediatek-drm then removed the firmware framebuffer, which
+released those clocks at any point of a frame, and its first modeset
+reset and reprogrammed engines that could still be fetching. On the Zinwa
+Q25 (MT6789) some boots then never got a frame through (no OVL frame
+done, MMSYS showing no stage with valid data), every commit timed out on
+flip_done, and only powering the display domain off and on recovered it.
+
+Take the first component's power and the firmware framebuffer's clocks
+before removing it, and stop the bootloader's engines while they run:
+OVL finishes its frame with no layer enabled before it is disabled and
+reset, then RDMA is disabled and reset. Release the firmware's clocks
+and power once the first CRTC enable holds the pipeline's own.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/gpu/drm/mediatek/mtk_crtc.c      |  3 +
+ drivers/gpu/drm/mediatek/mtk_ddp_comp.c  |  2 +
+ drivers/gpu/drm/mediatek/mtk_ddp_comp.h  |  7 +++
+ drivers/gpu/drm/mediatek/mtk_disp_drv.h  |  2 +
+ drivers/gpu/drm/mediatek/mtk_disp_ovl.c  | 24 ++++++++
+ drivers/gpu/drm/mediatek/mtk_disp_rdma.c | 14 +++++
+ drivers/gpu/drm/mediatek/mtk_drm_drv.c   | 72 ++++++++++++++++++++++++
+ drivers/gpu/drm/mediatek/mtk_drm_drv.h   |  5 ++
+ 8 files changed, 129 insertions(+)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_crtc.c b/drivers/gpu/drm/mediatek/mtk_crtc.c
+index b144199..10998e6 100644
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -809,6 +809,9 @@ static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
+ 		return;
+ 	}
+ 
++	/* The pipeline now holds its own power and clocks. */
++	mtk_drm_release_fw_display(dev->dev_private);
++
+ 	drm_crtc_vblank_on(crtc);
+ 	mtk_crtc->enabled = true;
+ 	cpu_latency_qos_add_request(&mtk_crtc->cpu_latency, MTK_CRTC_CPU_LATENCY_US);
+diff --git a/drivers/gpu/drm/mediatek/mtk_ddp_comp.c b/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
+index 9672ea1..8c4f2cd 100644
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
+@@ -353,6 +353,7 @@ static const struct mtk_ddp_comp_funcs ddp_ovl = {
+ 	.config = mtk_ovl_config,
+ 	.start = mtk_ovl_start,
+ 	.stop = mtk_ovl_stop,
++	.quiesce = mtk_ovl_quiesce,
+ 	.register_vblank_cb = mtk_ovl_register_vblank_cb,
+ 	.unregister_vblank_cb = mtk_ovl_unregister_vblank_cb,
+ 	.enable_vblank = mtk_ovl_enable_vblank,
+@@ -383,6 +384,7 @@ static const struct mtk_ddp_comp_funcs ddp_rdma = {
+ 	.config = mtk_rdma_config,
+ 	.start = mtk_rdma_start,
+ 	.stop = mtk_rdma_stop,
++	.quiesce = mtk_rdma_quiesce,
+ 	.register_vblank_cb = mtk_rdma_register_vblank_cb,
+ 	.unregister_vblank_cb = mtk_rdma_unregister_vblank_cb,
+ 	.enable_vblank = mtk_rdma_enable_vblank,
+diff --git a/drivers/gpu/drm/mediatek/mtk_ddp_comp.h b/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
+index 3f3d43f..6a45637 100644
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
+@@ -58,6 +58,7 @@ struct mtk_ddp_comp_funcs {
+ 		       unsigned int bpc, struct cmdq_pkt *cmdq_pkt);
+ 	void (*start)(struct device *dev);
+ 	void (*stop)(struct device *dev);
++	void (*quiesce)(struct device *dev);
+ 	void (*register_vblank_cb)(struct device *dev,
+ 				   void (*vblank_cb)(void *),
+ 				   void *vblank_cb_data);
+@@ -100,6 +101,12 @@ struct mtk_ddp_comp {
+ 	const struct mtk_ddp_comp_funcs *funcs;
+ };
+ 
++static inline void mtk_ddp_comp_quiesce(struct mtk_ddp_comp *comp)
++{
++	if (comp->funcs && comp->funcs->quiesce)
++		comp->funcs->quiesce(comp->dev);
++}
++
+ static inline int mtk_ddp_comp_power_on(struct mtk_ddp_comp *comp)
+ {
+ 	if (comp->funcs && comp->funcs->power_on)
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_drv.h b/drivers/gpu/drm/mediatek/mtk_disp_drv.h
+index 679d413..eecfcf0 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_disp_drv.h
+@@ -96,6 +96,7 @@ void mtk_ovl_layer_off(struct device *dev, unsigned int idx,
+ 		       struct cmdq_pkt *cmdq_pkt);
+ void mtk_ovl_start(struct device *dev);
+ void mtk_ovl_stop(struct device *dev);
++void mtk_ovl_quiesce(struct device *dev);
+ unsigned int mtk_ovl_supported_rotations(struct device *dev);
+ void mtk_ovl_register_vblank_cb(struct device *dev,
+ 				void (*vblank_cb)(void *),
+@@ -152,6 +153,7 @@ void mtk_rdma_layer_config(struct device *dev, unsigned int idx,
+ 			   struct cmdq_pkt *cmdq_pkt);
+ void mtk_rdma_start(struct device *dev);
+ void mtk_rdma_stop(struct device *dev);
++void mtk_rdma_quiesce(struct device *dev);
+ void mtk_rdma_register_vblank_cb(struct device *dev,
+ 				 void (*vblank_cb)(void *),
+ 				 void *vblank_cb_data);
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+index e023635..a60f40a 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -271,6 +272,29 @@ void mtk_ovl_start(struct device *dev)
+ 	writel_relaxed(0x1, ovl->regs + DISP_REG_OVL_EN);
+ }
+ 
++/*
++ * Stop a pipeline the bootloader left running: let the frame in flight end
++ * with no layer fetching, so no read is left outstanding, then reset.
++ */
++void mtk_ovl_quiesce(struct device *dev)
++{
++	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
++	u32 val;
++
++	if (!(readl(ovl->regs + DISP_REG_OVL_EN) & BIT(0)))
++		return;
++
++	writel(0, ovl->regs + DISP_REG_OVL_INTEN);
++	writel(0, ovl->regs + DISP_REG_OVL_SRC_CON);
++	writel(0, ovl->regs + DISP_REG_OVL_INTSTA);
++	if (readl_poll_timeout(ovl->regs + DISP_REG_OVL_INTSTA, val,
++			       val & OVL_FME_CPL_INT, 1000, 50000))
++		dev_warn(dev, "no frame done while stopping the bootloader's pipeline\n");
++	writel(0, ovl->regs + DISP_REG_OVL_EN);
++	writel(1, ovl->regs + DISP_REG_OVL_RST);
++	writel(0, ovl->regs + DISP_REG_OVL_RST);
++}
++
+ void mtk_ovl_stop(struct device *dev)
+ {
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_rdma.c b/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
+index c9d41d7..6ff1a5c 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
+@@ -28,6 +28,7 @@
+ #define RDMA_REG_UPDATE_INT				BIT(0)
+ #define DISP_REG_RDMA_GLOBAL_CON		0x0010
+ #define RDMA_ENGINE_EN					BIT(0)
++#define RDMA_SOFT_RESET					BIT(4)
+ #define RDMA_MODE_MEMORY				BIT(1)
+ #define DISP_REG_RDMA_SIZE_CON_0		0x0014
+ #define RDMA_MATRIX_ENABLE				BIT(17)
+@@ -176,6 +177,19 @@ void mtk_rdma_start(struct device *dev)
+ 			 RDMA_ENGINE_EN);
+ }
+ 
++/* Stop and reset an engine the bootloader left running. */
++void mtk_rdma_quiesce(struct device *dev)
++{
++	struct mtk_disp_rdma *rdma = dev_get_drvdata(dev);
++
++	if (!(readl(rdma->regs + DISP_REG_RDMA_GLOBAL_CON) & RDMA_ENGINE_EN))
++		return;
++
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_ENGINE_EN, 0);
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_SOFT_RESET, RDMA_SOFT_RESET);
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_SOFT_RESET, 0);
++}
++
+ void mtk_rdma_stop(struct device *dev)
+ {
+ 	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_ENGINE_EN, 0);
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.c b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+index fd4b6e4..e7300b0 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -5,12 +5,14 @@
+  */
+ 
+ #include <linux/aperture.h>
++#include <linux/clk.h>
+ #include <linux/component.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/slab.h>
+ #include <linux/dma-mapping.h>
+ 
+ #include <drm/clients/drm_client_setup.h>
+@@ -647,6 +649,73 @@ static int compare_dev(struct device *dev, void *data)
+ 	return dev == (struct device *)data;
+ }
+ 
++/*
++ * The bootloader's pipeline still scans out on the power and clocks the
++ * firmware framebuffer holds. Keep them until the first modeset has
++ * enabled the pipeline itself, and stop the bootloader's engines cleanly
++ * first: reprogramming them mid-fetch can leave the pipeline wedged until
++ * its power domain cycles.
++ */
++static void mtk_drm_hold_fw_display(struct mtk_drm_private *private)
++{
++	struct device_node *np;
++	int i = 0, n;
++
++	np = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
++	if (!np)
++		return;
++	if (!of_device_is_available(np)) {
++		of_node_put(np);
++		return;
++	}
++
++	if (private->data->main_len) {
++		private->fw_comp = &private->ddp_comp[private->data->main_path[0]];
++		if (!private->fw_comp->dev || mtk_ddp_comp_power_on(private->fw_comp) < 0)
++			private->fw_comp = NULL;
++	}
++
++	n = of_count_phandle_with_args(np, "clocks", "#clock-cells");
++	if (n > 0)
++		private->fw_clks = kcalloc(n, sizeof(*private->fw_clks), GFP_KERNEL);
++	if (!private->fw_clks) {
++		of_node_put(np);
++		return;
++	}
++	for (i = 0; i < n; i++) {
++		private->fw_clks[i] = of_clk_get(np, i);
++		if (IS_ERR(private->fw_clks[i]) || clk_prepare_enable(private->fw_clks[i])) {
++			if (!IS_ERR(private->fw_clks[i]))
++				clk_put(private->fw_clks[i]);
++			break;
++		}
++	}
++	of_node_put(np);
++	private->fw_num_clks = i;
++
++	/* With it all held, stop the bootloader's engines, source first. */
++	if (private->fw_num_clks != n || !private->fw_comp)
++		return;
++	for (i = 0; i < private->data->main_len; i++)
++		mtk_ddp_comp_quiesce(&private->ddp_comp[private->data->main_path[i]]);
++}
++
++void mtk_drm_release_fw_display(struct mtk_drm_private *private)
++{
++	while (private->fw_num_clks > 0) {
++		struct clk *clk = private->fw_clks[--private->fw_num_clks];
++
++		clk_disable_unprepare(clk);
++		clk_put(clk);
++	}
++	kfree(private->fw_clks);
++	private->fw_clks = NULL;
++	if (private->fw_comp) {
++		mtk_ddp_comp_power_off(private->fw_comp);
++		private->fw_comp = NULL;
++	}
++}
++
+ static int mtk_drm_bind(struct device *dev)
+ {
+ 	struct mtk_drm_private *private = dev_get_drvdata(dev);
+@@ -670,6 +739,7 @@ static int mtk_drm_bind(struct device *dev)
+ 		return 0;
+ 
+ 	/* Take the display from a firmware framebuffer driver. */
++	mtk_drm_hold_fw_display(private);
+ 	ret = aperture_remove_all_conflicting_devices(mtk_drm_driver.name);
+ 	if (ret)
+ 		goto err_put_dev;
+@@ -705,6 +775,7 @@ err_free:
+ 	for (i = 0; i < private->data->mmsys_dev_num; i++)
+ 		private->all_drm_private[i]->drm = NULL;
+ err_put_dev:
++	mtk_drm_release_fw_display(private);
+ 	put_device(private->mutex_dev);
+ 	return ret;
+ }
+@@ -717,6 +788,7 @@ static void mtk_drm_unbind(struct device *dev)
+ 	if (private->drm_master) {
+ 		drm_dev_unregister(private->drm);
+ 		mtk_drm_kms_deinit(private->drm);
++		mtk_drm_release_fw_display(private);
+ 		drm_dev_put(private->drm);
+ 		put_device(private->mutex_dev);
+ 	}
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.h b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+index 675cdc9..98baa47 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+@@ -67,6 +67,9 @@ struct mtk_drm_private {
+ 	struct drm_atomic_state *suspend_state;
+ 	unsigned int mbox_index;
+ 	struct mtk_drm_private **all_drm_private;
++	struct clk **fw_clks;
++	int fw_num_clks;
++	struct mtk_ddp_comp *fw_comp;
+ };
+ 
+ extern struct platform_driver mtk_disp_aal_driver;
+@@ -82,4 +85,6 @@ extern struct platform_driver mtk_dsi_driver;
+ extern struct platform_driver mtk_ethdr_driver;
+ extern struct platform_driver mtk_mdp_rdma_driver;
+ extern struct platform_driver mtk_padding_driver;
++void mtk_drm_release_fw_display(struct mtk_drm_private *private);
++
+ #endif /* MTK_DRM_DRV_H */
+-- 
+2.55.0
+

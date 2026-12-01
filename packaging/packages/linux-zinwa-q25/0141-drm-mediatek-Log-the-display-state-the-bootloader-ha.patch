@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 09:37:13 +0000
+Subject: [PATCH] drm/mediatek: Log the display state the bootloader hands
+ over
+
+The Zinwa Q25 sometimes comes up with a pipeline that never completes a
+frame after mediatek-drm takes the display over from the bootloader.
+Log the registers that tell why at the hand-over and a second after the
+first modeset: the MMSYS clock gates, routing and handshake (DL_VALID,
+DL_READY), the mutexes, OVL0, RDMA0, DSI0, the display SMI sub-commons
+and larb0. Read them only while the pipeline is powered and clocked.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/gpu/drm/mediatek/mtk_crtc.c    |  2 +-
+ drivers/gpu/drm/mediatek/mtk_drm_drv.c | 91 ++++++++++++++++++++++++++
+ drivers/gpu/drm/mediatek/mtk_drm_drv.h |  5 ++
+ 3 files changed, 97 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_crtc.c b/drivers/gpu/drm/mediatek/mtk_crtc.c
+index 10998e6..255bc72 100644
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -810,7 +810,7 @@ static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
+ 	}
+ 
+ 	/* The pipeline now holds its own power and clocks. */
+-	mtk_drm_release_fw_display(dev->dev_private);
++	mtk_drm_take_fw_display(dev->dev_private);
+ 
+ 	drm_crtc_vblank_on(crtc);
+ 	mtk_crtc->enabled = true;
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.c b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+index e7300b0..e261334 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -9,6 +9,7 @@
+ #include <linux/component.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/of_address.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -656,6 +657,83 @@ static int compare_dev(struct device *dev, void *data)
+  * first: reprogramming them mid-fetch can leave the pipeline wedged until
+  * its power domain cycles.
+  */
++/*
++ * Diagnostics for the hand-over: the state of the display pipeline the
++ * bootloader left, and the same registers a second after the first modeset.
++ */
++static void mtk_drm_dump_regs(struct device *dev, const char *what,
++			      struct device_node *np, const u16 *offs, int n)
++{
++	char buf[200];
++	void __iomem *base;
++	int i, len = 0;
++
++	if (!np)
++		return;
++	base = of_iomap(np, 0);
++	if (!base)
++		return;
++	for (i = 0; i < n; i++)
++		len += scnprintf(buf + len, sizeof(buf) - len, " %03x=%08x",
++				 offs[i], readl(base + offs[i]));
++	iounmap(base);
++	dev_info(dev, "%s%s\n", what, buf);
++}
++
++static void mtk_drm_dump_fw_display(struct mtk_drm_private *private, const char *when)
++{
++	static const u16 mmsys[] = { 0x100, 0x110, 0xf04, 0xf0c, 0xf14, 0xf18, 0xf20, 0xf28,
++				     0xf30, 0xe9c, 0xea0, 0xea8, 0xeac };
++	static const u16 mutex[] = { 0x20, 0x2c, 0x30, 0x40, 0x4c, 0x50, 0x60, 0x6c, 0x70,
++				     0x80, 0x8c, 0x90 };
++	static const u16 ovl[] = { 0x004, 0x008, 0x00c, 0x020, 0x02c, 0x240 };
++	static const u16 rdma[] = { 0x000, 0x004, 0x010, 0x014, 0x040 };
++	static const u16 dsi[] = { 0x000, 0x00c, 0x014, 0x018 };
++	static const u16 smi[] = { 0x000, 0x004, 0x008, 0x00c, 0x010, 0x100, 0x104, 0x220,
++				   0x300, 0x400, 0x404 };
++	static const u16 larb[] = { 0x000, 0x004, 0x00c, 0x010, 0x024, 0x040, 0x380, 0x384,
++				    0x388, 0x38c };
++	struct device *dev = private->dev;
++	struct device_node *np, *ovl_np = private->comp_node[DDP_COMPONENT_OVL0];
++	char what[48];
++
++	dev_info(dev, "%s:\n", when);
++	mtk_drm_dump_regs(dev, " mmsys", private->mmsys_dev ? private->mmsys_dev->of_node : NULL,
++			  mmsys, ARRAY_SIZE(mmsys));
++	mtk_drm_dump_regs(dev, " mutex", private->mutex_node, mutex, ARRAY_SIZE(mutex));
++	mtk_drm_dump_regs(dev, " ovl0", ovl_np, ovl, ARRAY_SIZE(ovl));
++	mtk_drm_dump_regs(dev, " rdma0", private->comp_node[DDP_COMPONENT_RDMA0],
++			  rdma, ARRAY_SIZE(rdma));
++	mtk_drm_dump_regs(dev, " dsi0", private->comp_node[DDP_COMPONENT_DSI0],
++			  dsi, ARRAY_SIZE(dsi));
++	for_each_compatible_node(np, NULL, "mediatek,mt6789-smi-sub-common") {
++		snprintf(what, sizeof(what), " smi-sub %pOFn@%llx", np,
++			 (unsigned long long)of_translate_address(np, of_get_address(np, 0, NULL, NULL)));
++		mtk_drm_dump_regs(dev, what, np, smi, ARRAY_SIZE(smi));
++	}
++	if (ovl_np) {
++		np = of_parse_phandle(ovl_np, "mediatek,larb", 0);
++		mtk_drm_dump_regs(dev, " larb0", np, larb, ARRAY_SIZE(larb));
++		of_node_put(np);
++	}
++}
++
++static void mtk_drm_fw_dump_work(struct work_struct *work)
++{
++	struct mtk_drm_private *private = container_of(to_delayed_work(work),
++						       struct mtk_drm_private, fw_dump_work);
++	struct mtk_ddp_comp *comp;
++
++	/* Only once the pipeline runs on its own clocks: none may be gated. */
++	if (!private->fw_enabled || !private->data->main_len)
++		return;
++	comp = &private->ddp_comp[private->data->main_path[0]];
++	if (!comp->dev || mtk_ddp_comp_power_on(comp) < 0)
++		return;
++	mtk_drm_dump_fw_display(private, "a second after the first modeset");
++	mtk_ddp_comp_power_off(comp);
++}
++
+ static void mtk_drm_hold_fw_display(struct mtk_drm_private *private)
+ {
+ 	struct device_node *np;
+@@ -696,6 +774,7 @@ static void mtk_drm_hold_fw_display(struct mtk_drm_private *private)
+ 	/* With it all held, stop the bootloader's engines, source first. */
+ 	if (private->fw_num_clks != n || !private->fw_comp)
+ 		return;
++	mtk_drm_dump_fw_display(private, "display left by the bootloader");
+ 	for (i = 0; i < private->data->main_len; i++)
+ 		mtk_ddp_comp_quiesce(&private->ddp_comp[private->data->main_path[i]]);
+ }
+@@ -716,6 +795,16 @@ void mtk_drm_release_fw_display(struct mtk_drm_private *private)
+ 	}
+ }
+ 
++/* The first CRTC enable holds the pipeline's own power and clocks. */
++void mtk_drm_take_fw_display(struct mtk_drm_private *private)
++{
++	if (private->fw_comp && !private->fw_enabled) {
++		private->fw_enabled = true;
++		schedule_delayed_work(&private->fw_dump_work, HZ);
++	}
++	mtk_drm_release_fw_display(private);
++}
++
+ static int mtk_drm_bind(struct device *dev)
+ {
+ 	struct mtk_drm_private *private = dev_get_drvdata(dev);
+@@ -739,6 +828,7 @@ static int mtk_drm_bind(struct device *dev)
+ 		return 0;
+ 
+ 	/* Take the display from a firmware framebuffer driver. */
++	INIT_DELAYED_WORK(&private->fw_dump_work, mtk_drm_fw_dump_work);
+ 	mtk_drm_hold_fw_display(private);
+ 	ret = aperture_remove_all_conflicting_devices(mtk_drm_driver.name);
+ 	if (ret)
+@@ -788,6 +878,7 @@ static void mtk_drm_unbind(struct device *dev)
+ 	if (private->drm_master) {
+ 		drm_dev_unregister(private->drm);
+ 		mtk_drm_kms_deinit(private->drm);
++		cancel_delayed_work_sync(&private->fw_dump_work);
+ 		mtk_drm_release_fw_display(private);
+ 		drm_dev_put(private->drm);
+ 		put_device(private->mutex_dev);
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.h b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+index 98baa47..e6893e6 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+@@ -6,6 +6,8 @@
+ #ifndef MTK_DRM_DRV_H
+ #define MTK_DRM_DRV_H
+ 
++#include <linux/workqueue.h>
++
+ #include <linux/io.h>
+ #include "mtk_ddp_comp.h"
+ 
+@@ -70,6 +72,8 @@ struct mtk_drm_private {
+ 	struct clk **fw_clks;
+ 	int fw_num_clks;
+ 	struct mtk_ddp_comp *fw_comp;
++	struct delayed_work fw_dump_work;
++	bool fw_enabled;
+ };
+ 
+ extern struct platform_driver mtk_disp_aal_driver;
+@@ -86,5 +90,6 @@ extern struct platform_driver mtk_ethdr_driver;
+ extern struct platform_driver mtk_mdp_rdma_driver;
+ extern struct platform_driver mtk_padding_driver;
+ void mtk_drm_release_fw_display(struct mtk_drm_private *private);
++void mtk_drm_take_fw_display(struct mtk_drm_private *private);
+ 
+ #endif /* MTK_DRM_DRV_H */
+-- 
+2.55.0
+
