@@ -209,6 +209,9 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
 	0147-hwrng-mtk-Add-MT6789-support.patch
 	0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
+	0149-nfc-st-nci-Let-the-NCI-core-close-the-device-on-remo.patch
+	0150-nfc-st-nci-Wait-for-the-ST21NFCD-to-announce-itself-.patch
+	0151-nfc-st-nci-Skip-SE-discovery-without-secure-elements.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -444,6 +447,9 @@ d7f3296d6902859b69a1703e0524e6003979c24890f35797336f06e9ab50a71f48ac8c35a974fe6e
 2b4b6ca86dc5942ae6290bc153e4bee958915a54229456663800f0bccb2d183134f16377d95a00c758fd53dcc5c848b4295c4887aaad13929a023d6da11600f9  0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
 207c9514e3c46d3bbc492f0b01cb41e849e50c19d4e40b49cec2707dbc21f0d35bc87a7d2c930ecb70a233e5307dd58f8461c7b17c333a3d80e97ea0e4e480ac  0147-hwrng-mtk-Add-MT6789-support.patch
 bb58887ee3b6754507a8e50c623fac022fd366416976db7cea722218b7d8999c4ea1cf6a241b458e4faab7e329846c47c211e8965246ac88b5ebe36b80e17004  0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
+472a383c1522cfca8a5101bae26af48e285f45fa6429a1beb9a0ad36acce87d3bb977a9bb90e4183fbb1ac21962f59cfe1312bfb0d519655cf8e6d088845fb1f  0149-nfc-st-nci-Let-the-NCI-core-close-the-device-on-remo.patch
+6f0830cad046778430a4e88676c5f76d4fd5c31b1c58551cf1f572cdff43ed9d39e6a4a1517038f53797fa41a499f7d374767595d07ab0da08663c86e63efbe8  0150-nfc-st-nci-Wait-for-the-ST21NFCD-to-announce-itself-.patch
+6750e3fa9c83ef72db2c388ebb9e040f4a1b76daf5a58a929ce271c0036e40377104fdc3a44ded89c3752a878a7519ea3220697972eefdeb86b6c88c8e5cbe0a  0151-nfc-st-nci-Skip-SE-discovery-without-secure-elements.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
