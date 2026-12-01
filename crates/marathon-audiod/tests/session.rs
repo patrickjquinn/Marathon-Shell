@@ -251,19 +251,23 @@ impl Session {
     }
 
     /// A proxy whose property cache follows `PropertiesChanged`, made once the
-    /// service owns its name.
+    /// service owns its name. The cache is filled here, before the test
+    /// changes anything: zbus drops a change signalled before its `GetAll`
+    /// reply, and the reply can predate the change.
     fn audio(&self) -> Proxy<'_> {
         let dbus = zbus::block_on(zbus::fdo::DBusProxy::new(&self.bus)).unwrap();
         eventually("org.marathonos.Audio", || {
             zbus::block_on(dbus.name_has_owner("org.marathonos.Audio".try_into().unwrap()))
                 .unwrap_or(false)
         });
-        zbus::block_on(Proxy::new(
-            &self.bus,
-            "org.marathonos.Audio",
-            "/org/marathonos/Audio",
-            "org.marathonos.Audio1",
-        ))
+        zbus::block_on(
+            zbus::proxy::Builder::new(&self.bus)
+                .destination("org.marathonos.Audio")
+                .path("/org/marathonos/Audio")
+                .interface("org.marathonos.Audio1")
+                .cache_properties(zbus::proxy::CacheProperties::Yes)
+                .build(),
+        )
         .unwrap()
     }
 
@@ -432,8 +436,13 @@ fn controls_a_device_route_sink() {
     let Some(session) = Session::start("route") else {
         return;
     };
-    let card = fake_device::start(&session.dir.join("run/pipewire-0"), 0.125);
     let audio = session.audio();
+    let card = fake_device::start(&session.dir.join("run/pipewire-0"), 0.125);
+    // A sink audiod has yet to see is no request at all.
+    eventually("audiod to list the card's node", || {
+        let sinks: Vec<(String, String)> = property(&audio, "Sinks");
+        sinks.iter().any(|(name, _)| name == fake_device::NODE_NAME)
+    });
     zbus::block_on(audio.call_method("SetDefaultSink", &(fake_device::NODE_NAME))).unwrap();
     eventually("the card's node to be the default", || {
         property::<String>(&audio, "DefaultSink") == fake_device::NODE_NAME

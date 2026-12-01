@@ -227,15 +227,11 @@ fn emit(conn: &zbus::Connection, old: &Snapshot, new: &Snapshot) -> zbus::Result
     Ok(())
 }
 
-/// Publishes the latest snapshot of each burst.
-fn publisher(
-    conn: &zbus::Connection,
-    shared: &Mutex<Snapshot>,
-    snapshots: &mpsc::Receiver<Snapshot>,
-) {
+/// Signals the latest snapshot of each burst.
+fn publisher(conn: &zbus::Connection, snapshots: &mpsc::Receiver<Snapshot>) {
+    let mut old = Snapshot::default();
     while let Ok(first) = snapshots.recv() {
         let new = snapshots.try_iter().last().unwrap_or(first);
-        let old = std::mem::replace(&mut *lock(shared), new.clone());
         if let Err(e) = emit(conn, &old, &new) {
             log(&format!("emitting PropertiesChanged: {e}"));
         }
@@ -244,6 +240,7 @@ fn publisher(
         if !old.output.is_empty() && new.output.is_empty() {
             pause_players(conn);
         }
+        old = new;
     }
 }
 
@@ -295,14 +292,16 @@ fn main() -> ExitCode {
     let (snapshots, published) = mpsc::channel();
     {
         let conn = conn.clone();
-        thread::spawn(move || publisher(&conn, &snapshot, &published));
+        thread::spawn(move || publisher(&conn, &published));
     }
 
     // The name is taken once the graph is known, so the first GetAll after
-    // activation sees the real levels.
+    // activation sees the real levels, stored here rather than by the
+    // publisher thread.
     let Err(e) = pw::run(
         incoming,
         move |s| {
+            *lock(&snapshot) = s.clone();
             snapshots.send(s).ok();
         },
         move || {
