@@ -917,10 +917,11 @@ fn answer_so_far(text: &str) -> &str {
     text.trim_end()
 }
 
-/// Where the last follow-up label is, and where its text starts: the
-/// model writes it "FOLLOWUPS:", "Follow-ups:", "Follow ups:" and
-/// "FOLUPS:", so a word that is "fol", then l, o and w, then "up" or
-/// "ups", and a colon.
+/// Where the follow-up label on the last line is, and where its text
+/// starts: the model writes it "FOLLOWUPS:", "Follow-ups:", "Follow ups:"
+/// and "FOLUPS:", so a word that is "fol", then l, o and w, then "up" or
+/// "ups", and a colon. Earlier lines are the answer ("Follow up: send the
+/// minutes" in a plan).
 fn followup_marker(text: &str) -> Option<(usize, usize)> {
     let lower = text.to_ascii_lowercase();
     let mut found = None;
@@ -929,6 +930,7 @@ fn followup_marker(text: &str) -> Option<(usize, usize)> {
             .chars()
             .next_back()
             .is_some_and(char::is_alphanumeric)
+            || lower[i..].trim_end().contains('\n')
         {
             continue;
         }
@@ -4425,6 +4427,9 @@ mod answer_tests {
         for not in ["Folding up: the map.", "Scaffolding up: soon", "fold: up"] {
             assert!(split_followups(not).1.is_empty(), "{not}");
         }
+        let plan = "1. Meet at ten.\nFollow up: send the minutes by Friday.\n2. Book the room.";
+        assert_eq!(split_followups(plan), (plan.to_owned(), Vec::new()));
+        assert_eq!(answer_so_far(plan), plan);
     }
 
     struct Nothing;
