@@ -752,6 +752,34 @@ async fn an_unsure_weather_guess_still_searches_first() {
     assert_eq!(srv.seen("/v1/search").len(), 1);
 }
 
+/// A tool call cut at the phone's reply length (a long note's body) is
+/// asked for again at the whole length, not failed as invalid JSON.
+#[tokio::test]
+async fn a_tool_call_cut_at_the_phones_length_is_written_again() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("note", 0.9), ("open_ended", 0.05)], 0.1, 0.1),
+        |i| {
+            Reply::stamped(
+                match i {
+                    0 => json!({"choices": [{"finish_reason": "length",
+                        "message": {"role": "assistant", "content": null,
+                            "tool_calls": [{"id": "c1", "type": "function", "function":
+                                {"name": "notes_create", "arguments": "{\"text\": \"Day one"}}]}}]}),
+                    _ => chat_text("Noted."),
+                },
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_daemon(&srv.base);
+    d.pipeline.ask("note down my packing list", false).await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert_eq!(chats[0].body["max_completion_tokens"], 400);
+    assert_eq!(chats[1].body["max_completion_tokens"], 1024);
+    assert_eq!(chats[1].body["messages"], chats[0].body["messages"]);
+}
+
 /// "Keep Pilot on this phone" (typed questions' consent off) keeps the web
 /// out of a turn, not the model on the phone: it still answers.
 #[tokio::test]

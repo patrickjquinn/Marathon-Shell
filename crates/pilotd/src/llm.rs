@@ -121,8 +121,6 @@ pub enum Effort {
     Medium,
 }
 
-/// Is handed the reply's text so far while a model on this phone writes
-/// it, so the person reads the answer as it comes.
 /// The most a reply from the model on the phone may write (~300 words).
 const PHONE_MAX_TOKENS: u32 = 400;
 
@@ -509,6 +507,21 @@ impl LlmClient for OpenAiClient {
             }
         };
         let (content, tool_calls, finish_reason) = parse_choice(&self.provider, &reply.body)?;
+        // A call cut at the phone's length is invalid JSON (a long note's
+        // body): once more, at the whole length.
+        if finish_reason == "length"
+            && !tool_calls.is_empty()
+            && req.max_tokens.is_none()
+            && self.provider == "local"
+            && self.max_completion_tokens > PHONE_MAX_TOKENS
+        {
+            return self
+                .chat(&ChatRequest {
+                    max_tokens: Some(self.max_completion_tokens),
+                    ..req.clone()
+                })
+                .await;
+        }
         Ok(ChatResponse {
             content,
             tool_calls,
