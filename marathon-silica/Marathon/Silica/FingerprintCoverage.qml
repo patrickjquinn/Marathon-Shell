@@ -15,6 +15,8 @@ Canvas {
     property bool touching: false
     property bool error: false
     property bool animated: true
+    // How long a change of coverage takes to show.
+    property int fillDuration: 260
     property real shown: coverage
     property real glow: touching ? 1 : 0
     property real alarm: error ? 1 : 0
@@ -75,7 +77,7 @@ Canvas {
         ctx.lineCap = "round";
         const red = Qt.rgba(errorColor.r, errorColor.g, errorColor.b, alarm);
         const lit = Qt.tint(litColor, red);
-        const rest = Qt.tint(Qt.tint(restColor, Qt.rgba(litColor.r, litColor.g, litColor.b, 0.8 * glow)), red);
+        const rest = Qt.tint(Qt.tint(restColor, Qt.rgba(litColor.r, litColor.g, litColor.b, 0.5 * glow)), red);
         // Inner ridges fill first; the one being filled grows along its arc.
         const filled = Math.max(0, Math.min(1, shown)) * ridges;
         for (let i = 0; i < ridges; ++i) {
@@ -86,7 +88,7 @@ Canvas {
             const split = from + (all[all.length - 1][1] - from) * part;
             for (const seg of all) {
                 strokeArc(ctx, cx, cy, r, seg[0], Math.min(seg[1], split), lit, 2 * thin);
-                strokeArc(ctx, cx, cy, r, Math.max(seg[0], split), seg[1], rest, thin * (1 + 0.5 * glow));
+                strokeArc(ctx, cx, cy, r, Math.max(seg[0], split), seg[1], rest, thin * (1 + 0.25 * glow));
             }
         }
     }
@@ -95,7 +97,7 @@ Canvas {
         enabled: root.animated
 
         NumberAnimation {
-            duration: 260
+            duration: root.fillDuration
             easing.type: Easing.OutCubic
         }
     }

@@ -26,6 +26,10 @@ Item {
     property bool fingerprintMissed: false
     // fprintd says a finger is on the sensor; false where the driver can't tell.
     readonly property bool fingerprintTouching: fingerprintReady && Security.fingerprintTouching
+    // Reading from a touch until the sensor answers. The driver drops the
+    // finger for a moment while it scores a frame and retakes, so a lift
+    // only ends it after readingHold.
+    property bool fingerprintReading: false
     // A finger matched: the print fills, then the lock screen dissolves.
     property bool fingerprintMatched: false
     // Finger travel that takes swipeProgress from 0 to 1.
@@ -166,8 +170,17 @@ Item {
         }
     }
     // A new touch starts a fresh read.
-    onFingerprintTouchingChanged: if (fingerprintTouching)
-        fingerprintMissed = false
+    onFingerprintTouchingChanged: {
+        if (fingerprintTouching) {
+            fingerprintMissed = false;
+            fingerprintReading = true;
+            readingHold.stop();
+        } else if (fingerprintReady) {
+            readingHold.restart();
+        } else {
+            fingerprintReading = false;
+        }
+    }
     Component.onCompleted: {
         if (visible) {
             console.log("[LockScreen] SessionStore.isLocked =", SessionStore.isLocked);
@@ -875,8 +888,8 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
             }
 
-            // Lit while a finger is on the sensor and filling as it reads;
-            // full on a match, red and drained on a miss.
+            // A finger on the sensor lights it and grows a fill from the core
+            // as it reads; a match fills it fast and whole; a miss drains it red.
             Silica.FingerprintCoverage {
                 id: unlockPrint
 
@@ -884,8 +897,9 @@ Item {
                 visible: lockScreen.fingerprintReady
                 width: Silica.Theme.iconSizeMedium
                 height: width * 1.2
-                coverage: lockScreen.fingerprintMatched ? 1 : lockScreen.fingerprintTouching && !lockScreen.fingerprintMissed ? 0.4 : 0
-                touching: lockScreen.fingerprintTouching || lockScreen.fingerprintMatched
+                coverage: lockScreen.fingerprintMatched ? 1 : lockScreen.fingerprintReading && !lockScreen.fingerprintMissed ? 0.6 : 0
+                fillDuration: lockScreen.fingerprintReading && !lockScreen.fingerprintMatched ? 900 : 260
+                touching: lockScreen.fingerprintReading && !lockScreen.fingerprintMatched
                 error: lockScreen.fingerprintMissed
                 restColor: hintTone.glyph
                 animated: !MMotion.reduceMotion
@@ -931,6 +945,7 @@ Item {
 
     Connections {
         function onFingerprintMismatch(message) {
+            lockScreen.fingerprintReading = false;
             HapticManager.heavy();
             secondBuzz.restart();
             lockScreen.fingerprintMissed = true;
@@ -941,6 +956,7 @@ Item {
         }
 
         function onBiometricPrompt(message) {
+            lockScreen.fingerprintReading = false;
             lockScreen.fingerprintMissed = false;
             lockScreen.fingerprintNote = message;
             noteTimer.restart();
@@ -950,6 +966,7 @@ Item {
         function onAuthenticationFailed(reason) {
             if (!lockScreen.visible)
                 return;
+            lockScreen.fingerprintReading = false;
             lockScreen.fingerprintMissed = true;
             lockScreen.fingerprintNote = reason;
             noteTimer.restart();
@@ -966,6 +983,13 @@ Item {
             lockScreen.fingerprintNote = "";
             lockScreen.fingerprintMissed = false;
         }
+    }
+
+    Timer {
+        id: readingHold
+
+        interval: 1000
+        onTriggered: lockScreen.fingerprintReading = false
     }
 
     Timer {

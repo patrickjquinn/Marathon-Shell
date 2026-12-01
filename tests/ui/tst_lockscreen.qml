@@ -49,6 +49,8 @@ TestCase {
         HapticManager.played = [];
         Security.fingerprintTouching = false;
         lockScreen.fingerprintMatched = false;
+        lockScreen.fingerprintReading = false;
+        lockScreen.fingerprintNote = "";
         lockScreen.fingerprintMissed = false;
         pad.enabled = false;
         pad.clicks = 0;
@@ -85,11 +87,29 @@ TestCase {
         const print = findChild(lockScreen, "unlockPrint");
         Security.fingerprintTouching = true;
         verify(print.touching);
-        compare(print.coverage, 0.4);
+        compare(print.coverage, 0.6);
         Security.fingerprintTouching = false;
-        verify(!print.touching);
+        verify(print.touching, "a lift holds the reading for a moment");
+        tryCompare(print, "touching", false, 2000);
         compare(print.coverage, 0);
         compare(HapticManager.played, []);
+    }
+
+    // The driver drops finger-present while it scores a held frame and
+    // retakes: the reading stays lit through the gap.
+    function test_theReadingHoldsThroughARetake() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        Security.fingerprintTouching = false;
+        wait(300);
+        verify(print.touching);
+        Security.fingerprintTouching = true;
+        wait(900);
+        verify(print.touching);
+        compare(print.coverage, 0.6);
+        Security.biometricPrompt("Try again");
+        verify(!print.touching, "an answer from the sensor ends it");
     }
 
     function test_aMissBuzzesTwiceShakesRedAndDrains() {
@@ -109,7 +129,7 @@ TestCase {
         Security.fingerprintTouching = false;
         Security.fingerprintTouching = true;
         verify(!print.error);
-        compare(print.coverage, 0.4);
+        compare(print.coverage, 0.6);
     }
 
     function test_aMatchFillsThePrintThenDissolves() {
@@ -118,7 +138,7 @@ TestCase {
         lockScreen.acceptUnlock();
         compare(HapticManager.played, ["medium"]);
         compare(print.coverage, 1);
-        verify(print.touching);
+        verify(!print.touching);
         compare(acceptedSpy.count, 0);
         tryCompare(acceptedSpy, "count", 1, 2000);
         compare(lockScreen.swipeProgress, 1);
