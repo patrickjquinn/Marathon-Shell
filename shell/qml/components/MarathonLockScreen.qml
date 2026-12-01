@@ -72,10 +72,18 @@ Item {
     function acceptUnlock() {
         HapticManager.medium();
         fingerprintMatched = true;
+        fingerprintReading = false;
         fingerprintMissed = false;
         fingerprintNote = "";
         acceptDissolve.start();
         acceptFallback.restart();
+    }
+
+    // Locked again before the lift ended: it doesn't unlock after all.
+    function cancelUnlock() {
+        acceptDissolve.stop();
+        acceptFallback.stop();
+        fingerprintMatched = false;
     }
 
     function resetIdleTimer() {
@@ -1038,11 +1046,8 @@ Item {
     // Every lock starts afresh, shown or not.
     Connections {
         function onIsLockedChanged() {
-            if (!SessionStore.isLocked)
-                return;
-            acceptDissolve.stop();
-            acceptFallback.stop();
-            lockScreen.fingerprintMatched = false;
+            if (SessionStore.isLocked)
+                lockScreen.cancelUnlock();
         }
 
         target: SessionStore

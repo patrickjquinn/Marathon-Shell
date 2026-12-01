@@ -46,7 +46,8 @@ TestCase {
         guard.unlocking = false;
         guard.reading = false;
         guard.asked = false;
-        wait(600);
+        guard.pressOnRead = false;
+        wait(700);
         listenSpy.clear();
         stopSpy.clear();
     }
@@ -87,16 +88,13 @@ TestCase {
         compare(listenSpy.count, 1);
     }
 
-    function test_aPinUnlockClosesTheSensorAndKeepsItClosed() {
+    function test_aPinUnlockClosesTheSensor() {
         lockedAndOn();
         guard.unlocking = true;
         verify(!guard.listening);
         wait(0);
         compare(stopSpy.count, 1);
-        guard.screenOn = false;
-        guard.screenOn = true;
-        wait(0);
-        compare(listenSpy.count, 0, "still locked for a moment, but unlocked");
+        compare(listenSpy.count, 0);
         guard.locked = false;
         guard.locked = true;
         verify(guard.listening, "the next lock listens again");
@@ -155,6 +153,79 @@ TestCase {
         verify(!guard.listening);
         tryVerify(() => !guard.unlocking, 4000);
         verify(guard.listening);
+    }
+
+    // Re-woken soon after a match whose unlock the user cut short: listens.
+    function test_aReWakeSoonAfterAnUnlockListens_data() {
+        return [
+            {
+                tag: "0.5 s",
+                delay: 500
+            },
+            {
+                tag: "1.0 s",
+                delay: 1000
+            },
+            {
+                tag: "1.5 s",
+                delay: 1500
+            }
+        ];
+    }
+
+    function test_aReWakeSoonAfterAnUnlockListens(data) {
+        lockedAndOn();
+        guard.unlocking = true;
+        guard.screenOn = false;
+        wait(data.delay);
+        listenSpy.clear();
+        guard.screenOn = true;
+        compare(listenSpy.count, 1);
+        verify(guard.listening);
+    }
+
+    // The press whose touch matched lifts after the match: no lock.
+    function test_aPressBegunOnAReadDoesNotLock() {
+        lockedAndOn();
+        guard.reading = true;
+        guard.keyDown();
+        guard.matched();
+        guard.unlocking = true;
+        guard.reading = false;
+        verify(!guard.shortPressLocks());
+    }
+
+    function test_aLonePressJustAfterAMatchIsIgnored() {
+        lockedAndOn();
+        guard.matched();
+        guard.unlocking = true;
+        wait(300);
+        guard.keyDown();
+        verify(!guard.shortPressLocks());
+    }
+
+    // Unlocked by a finger and the lift done, the next press locks at once,
+    // even while the lock screen still holds its reading glow.
+    function test_aPressASecondAfterAFingerUnlockLocks() {
+        lockedAndOn();
+        guard.reading = true;
+        guard.matched();
+        guard.unlocking = true;
+        guard.locked = false;
+        wait(1000);
+        guard.keyDown();
+        verify(guard.shortPressLocks());
+        guard.reading = false;
+    }
+
+    function test_aLonePressLaterAfterAMatchLocks() {
+        lockedAndOn();
+        guard.matched();
+        guard.unlocking = true;
+        guard.locked = false;
+        wait(2000);
+        guard.keyDown();
+        verify(guard.shortPressLocks());
     }
 
     // Unlock with a finger, lock, three times over: the power key works

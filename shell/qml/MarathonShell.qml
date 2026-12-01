@@ -1322,6 +1322,7 @@ Item {
     Connections {
         function onPowerKeyPressed(device) {
             powerButtonPressed = true;
+            fingerprintKey.keyDown();
             HapticManager.medium();
             if (volumeUpPressed) {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
@@ -2572,15 +2573,19 @@ Item {
                 fingerprintKey.settle();
                 return;
             }
-            fingerprintKey.unlocking = true;
-            if (shell.showPinScreen)
+            if (shell.showPinScreen) {
+                fingerprintKey.unlocking = true;
                 return;
+            }
             if (shell.state === "locked") {
                 // A finger that matched just after the screen blanked by itself.
                 if (!Display.screenOn)
                     Display.turnScreenOn("fingerprint");
+                fingerprintKey.unlocking = true;
+                fingerprintKey.matched();
                 lockScreen.acceptUnlock();
             } else {
+                fingerprintKey.unlocking = true;
                 SessionStore.unlock();
             }
         }
@@ -3424,6 +3429,7 @@ Item {
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
         reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
+        onBlankRequested: lockScreen.cancelUnlock()
         onStop: Security.cancelAuthentication()
     }
 
