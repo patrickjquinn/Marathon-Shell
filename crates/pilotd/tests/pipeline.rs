@@ -777,6 +777,41 @@ async fn consent_off_keeps_the_model_on_the_phone() {
     assert!(srv.seen("/v1/search").is_empty());
 }
 
+/// On the phone the router asks the web by meaning, not by English words:
+/// news asked in German, Irish or Spanish is searched first, a question
+/// from lasting knowledge is not.
+#[tokio::test]
+async fn the_phone_searches_first_for_news_in_any_language() {
+    const NEWS: [&str; 3] = [
+        "was gibt es heute neues?",
+        "cad é an nuacht is déanaí?",
+        "¿qué ha pasado hoy en el mundo?",
+    ];
+    let yes = common::noul_lines("needs_web", "yes");
+    let no = common::noul_lines("needs_web", "no");
+    let srv = FakeHttp::start(move |req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if yes.iter().any(|l| l == t) || NEWS.iter().any(|n| t == format!("query: {n}")) {
+                1
+            } else if no.iter().any(|l| l == t) || t == "query: Why do we have seasons?" {
+                2
+            } else {
+                0
+            }
+        }),
+        "/v1/search" => Reply::ok(json!({"items": []})),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    for (i, q) in NEWS.iter().enumerate() {
+        d.pipeline.ask(q, false).await;
+        assert_eq!(srv.seen("/v1/search").len(), i + 1, "{q}");
+    }
+    d.pipeline.ask("Why do we have seasons?", false).await;
+    assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
+}
+
 /// The phone's model reads the whole prompt before its first word: it is
 /// sent the last four exchanges, not ten (after its two fixed examples).
 #[tokio::test]

@@ -282,6 +282,8 @@ pub struct LocalJev {
     pub embed_url: String,
     /// Options' embeddings: their descriptions rarely change.
     pub cache: std::sync::Mutex<std::collections::HashMap<String, Vec<f32>>>,
+    /// The last request's embedding: each question of a turn ranks it.
+    pub last_query: std::sync::Mutex<Option<(String, Vec<f32>)>>,
 }
 
 impl LocalJev {
@@ -364,12 +366,28 @@ impl LocalJev {
         };
         // The query, then the new passages a few dozen at a time (the
         // first turn after a start has every app's actions to embed).
-        let query = self
-            .embed("decide", &[format!("query: {utterance}")])
-            .await?
-            .into_iter()
-            .next()
-            .unwrap_or_default();
+        let last = self
+            .last_query
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .filter(|(u, _)| u == utterance);
+        let query = if let Some((_, v)) = last {
+            v
+        } else {
+            let v = self
+                .embed("decide", &[format!("query: {utterance}")])
+                .await?
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            *self
+                .last_query
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((utterance.to_owned(), v.clone()));
+            v
+        };
         let mut fresh = Vec::with_capacity(missing.len());
         for chunk in missing.chunks(32) {
             fresh.extend(
@@ -505,39 +523,6 @@ fn distribution(options: &[String], scores: &[f64]) -> Answer {
     }
 }
 
-/// Facts that change: the web, before the model answers.
-fn needs_web(utterance: &str) -> bool {
-    const WORDS: &[&str] = &[
-        "news",
-        "latest",
-        "today",
-        "tonight",
-        "current",
-        "price",
-        "prices",
-        "cost",
-        "score",
-        "scores",
-        "result",
-        "results",
-        "won",
-        "match",
-        "release",
-        "version",
-        "stock",
-        "election",
-        "recent",
-        "yesterday",
-    ];
-    const PHRASES: &[&str] = &["who is", "opening hours", "this week", "right now"];
-    let lower = utterance.to_lowercase();
-    !lower.contains("weather")
-        && (lower
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|w| WORDS.contains(&w))
-            || PHRASES.iter().any(|p| lower.contains(p)))
-}
-
 #[async_trait]
 impl JevClient for LocalJev {
     async fn decide(&self, req: &DecideRequest, purpose: &str) -> Result<Answers, RemoteError> {
@@ -608,10 +593,23 @@ impl JevClient for LocalJev {
                         rank(utterance, options, descriptions)
                     }
                 },
-                ("needs_web", _) => Answer::Noul {
-                    p: if needs_web(utterance) { 0.9 } else { 0.0 },
-                },
-                (_, Question::Noul { .. }) => Answer::Noul { p: 0.0 },
+                // By meaning too, the yes and the no each described in
+                // lines: "Was gibt es Neues?" is news in any language.
+                (_, Question::Noul { yes, no, .. }) => {
+                    let options = ["yes".to_owned(), "no".to_owned()];
+                    match self
+                        .rank_by_meaning(utterance, &options, &[yes.clone(), no.clone()])
+                        .await
+                    {
+                        Ok(Answer::Choice { distribution, .. }) => Answer::Noul {
+                            p: distribution
+                                .iter()
+                                .find(|(o, _)| o == "yes")
+                                .map_or(0.0, |(_, p)| *p),
+                        },
+                        _ => Answer::Noul { p: 0.0 },
+                    }
+                }
                 (_, Question::Score { .. }) => Answer::Score {
                     value: 0.0,
                     confidence: 1.0,

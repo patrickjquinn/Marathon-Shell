@@ -5,7 +5,12 @@
 //! and the Lighthouse scorer, and recording fakes for the Sailfish
 //! adapters. No real keys, no network.
 
-#![allow(clippy::unwrap_used, clippy::let_underscore_must_use, reason = "tests")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "tests"
+)]
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
 use std::fmt::Write as _;
@@ -490,4 +495,35 @@ pub fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
         now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
     })
     .unwrap()
+}
+
+/// The lines of the answer `side` ("yes" or "no") to Pilot's yes-or-no
+/// question `name`, as the phone's router embeds them.
+pub fn noul_lines(name: &str, side: &str) -> Vec<String> {
+    let Some(pilotd::jev::Question::Noul { yes, no, .. }) =
+        pilotd::pipeline::question_set().remove(name)
+    else {
+        panic!("no yes-or-no question {name}");
+    };
+    let text = if side == "yes" { yes } else { no };
+    text.lines()
+        .map(|l| format!("passage: {side} {l}"))
+        .collect()
+}
+
+/// An embedding model that knows what the test says things mean: each
+/// input gets the direction `meaning` gives it (0 for anything else).
+pub fn embeddings(req: &Seen, meaning: impl Fn(&str) -> usize) -> Reply {
+    let data: Vec<Value> = req.body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut v = vec![0.0; 8];
+            v[meaning(t.as_str().unwrap())] = 1.0;
+            serde_json::json!({"index": i, "embedding": v})
+        })
+        .collect();
+    Reply::ok(serde_json::json!({ "data": data }))
 }

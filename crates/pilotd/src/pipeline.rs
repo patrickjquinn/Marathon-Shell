@@ -1205,13 +1205,15 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
         "needs_web".into(),
         Question::Noul {
             criteria: "Does answering `utterance` need facts looked up on the web today?".into(),
-            yes: "News, sports results, scores, prices, weather, opening hours, software or \
-                  product versions, recent or upcoming events, who currently holds a job, \
-                  title or office, or details of a particular place, business or person that \
-                  may have changed."
+            // A line each: the phone's router compares the request with
+            // each line by meaning.
+            yes: "The news today.\nA sports result or score.\nA price right now.\nThe \
+                  weather.\nOpening hours.\nThe latest version of some software or \
+                  product.\nAn event coming up or just past.\nWho holds a job, title or \
+                  office now.\nHow a particular place, business or person is now."
                 .into(),
-            no: "Lasting general knowledge, a sum, advice, writing, conversation, or an action \
-                 on the phone."
+            no: "Lasting general knowledge.\nA sum.\nAdvice.\nA piece of \
+                 writing.\nConversation.\nAn action on the phone."
                 .into(),
         },
     );
