@@ -102,6 +102,27 @@ TestCase {
         compare(init.orientation, "landscape");
     }
 
+    // Android turns its own display; the scene stays upright under it.
+    function test_androidTurnsItsOwnDisplay() {
+        UIStore.currentAppId = "deckard.org.fdroid.fdroid";
+        shell.state = "app";
+        verify(Display.rotationWanted);
+        Display.orientation = "landscape";
+        compare(init.orientation, "portrait");
+        compare(compositor.turns, []);
+        compare(Display.androidRotation, 1);
+        Display.orientation = "landscape-inverted";
+        compare(Display.androidRotation, 3);
+        Display.orientation = "portrait-inverted";
+        compare(Display.androidRotation, 2);
+        Display.rotationLocked = true;
+        compare(Display.androidRotation, 0);
+        Display.rotationLocked = false;
+        Display.orientation = "landscape";
+        shell.state = "home";
+        compare(Display.androidRotation, 0);
+    }
+
     function test_theRotationLockKeepsAppsUpright() {
         Display.rotationLocked = true;
         shell.state = "app";

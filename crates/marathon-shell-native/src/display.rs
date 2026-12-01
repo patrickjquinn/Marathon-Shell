@@ -203,6 +203,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setRotationWanted"]
         fn set_rotation_wanted(self: Pin<&mut Display>, wanted: bool);
+        /// Android's display turns by quarter turns (0 to 3, counter-clockwise
+        /// as Android's Surface.ROTATION_*): Deckard follows
+        /// `AndroidRotationChanged` and Android lays its apps out for it.
+        #[qinvokable]
+        #[cxx_name = "setAndroidRotation"]
+        fn set_android_rotation(self: Pin<&mut Display>, rotation: i32);
         /// A key was pressed: the keyboard lights while the screen is on.
         #[qinvokable]
         #[cxx_name = "keyboardUsed"]
@@ -266,6 +272,7 @@ pub struct DisplayRust {
     sensors: Option<Sender<(bool, bool)>>,
     accelerometer: Option<Sender<bool>>,
     rotation_wanted: bool,
+    android_rotation: u32,
     proximity_wanted: bool,
     proximity_blanked: bool,
     curve: Curve,
@@ -316,6 +323,7 @@ impl Default for DisplayRust {
             sensors: None,
             accelerometer: None,
             rotation_wanted: false,
+            android_rotation: 0,
             proximity_wanted: false,
             proximity_blanked: false,
             curve: Curve::default(),
@@ -528,6 +536,8 @@ impl Display {
         let qt = self.qt_thread();
         ipc::export("Display", Display1 { qt: qt.clone() });
         ipc::export("Sensor", Sensor1 { qt });
+        // A new shell has nothing turned: Android's display is upright too.
+        ipc::signal("Display", "AndroidRotationChanged", (0_u32,));
     }
 
     /// Once the saved settings are on: the panel lit at the user's last
@@ -889,6 +899,14 @@ impl Display {
     fn set_rotation_wanted(mut self: Pin<&mut Self>, wanted: bool) {
         self.as_mut().rust_mut().rotation_wanted = wanted;
         self.want_sensors();
+    }
+
+    fn set_android_rotation(mut self: Pin<&mut Self>, rotation: i32) {
+        let rotation = u32::try_from(rotation.rem_euclid(4)).unwrap_or(0);
+        if self.android_rotation != rotation {
+            self.as_mut().rust_mut().android_rotation = rotation;
+            ipc::signal("Display", "AndroidRotationChanged", (rotation,));
+        }
     }
 
     fn set_proximity_wanted(mut self: Pin<&mut Self>, wanted: bool) {
@@ -1593,6 +1611,11 @@ struct Display1 {
 
 #[zbus::interface(name = "org.marathonos.Shell.Display1")]
 impl Display1 {
+    /// The rotation Android's display should have; see `setAndroidRotation`.
+    async fn get_android_rotation(&self) -> fdo::Result<u32> {
+        ipc::on_gui(&self.qt, |obj| obj.android_rotation).await
+    }
+
     async fn get_state(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<State> {
         ipc::admit(&h, "Display", &["system"]).await?;
         ipc::on_gui(&self.qt, |obj| state(&obj)).await
