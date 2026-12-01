@@ -1,7 +1,7 @@
-From 9f55cdd3450b2a0104b9d759ba90f5f20c1c2ebb Mon Sep 17 00:00:00 2001
+From b9223c8ae7aa148b252822865c0ee788a6b5ab73 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:39:00 +0000
-Subject: [PATCH 326/326] media: mediatek: vcodec: Decode on the MT6858 VCP
+Subject: [PATCH 329/330] media: mediatek: vcodec: Decode on the MT6858 VCP
  firmware
 
 The VCP firmware's vdec service decodes every format through one IPI. It
@@ -10,19 +10,26 @@ block and asks the AP for working memory and for the decoder's power.
 Add a backend for the stateful decoder that speaks that protocol, the
 MT6858 compatible and its formats.
 
-Not yet run on hardware: only H.264 into MM21 is listed until the
-firmware's capability tables can be read.
+The firmware decodes into one plane, luma then chroma (MT21S, its only
+8-bit frame format), picks a frame's motion-vector buffer by the
+capture buffer's index, and reads fd 0 as a metadata buffer, so pass the
+index and no metadata buffer, as the vendor driver does. It asks to
+lock the core while the AP waits for its reply; the AP already holds
+the core powered and locked for every command, so the request is only
+acknowledged.
+
+H.264 into MT21S, checked against ffmpeg on the JP2601.
 ---
  .../platform/mediatek/vcodec/decoder/Makefile |   1 +
  .../mediatek/vcodec/decoder/mtk_vcodec_dec.h  |   1 +
  .../vcodec/decoder/mtk_vcodec_dec_drv.c       |  26 +-
  .../vcodec/decoder/mtk_vcodec_dec_drv.h       |   3 +
- .../vcodec/decoder/mtk_vcodec_dec_stateful.c  |  33 ++
+ .../vcodec/decoder/mtk_vcodec_dec_stateful.c  |  44 +-
  .../mediatek/vcodec/decoder/vdec_drv_if.c     |   8 +
  .../mediatek/vcodec/decoder/vdec_drv_if.h     |   4 +
- .../mediatek/vcodec/decoder/vdec_vcp_if.c     | 481 ++++++++++++++++++
+ .../mediatek/vcodec/decoder/vdec_vcp_if.c     | 473 ++++++++++++++++++
  .../mediatek/vcodec/decoder/vdec_vcp_ipi.h    | 299 +++++++++++
- 9 files changed, 855 insertions(+), 1 deletion(-)
+ 9 files changed, 854 insertions(+), 5 deletions(-)
  create mode 100644 drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
  create mode 100644 drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
 
@@ -165,10 +172,27 @@ index c9d27534c..b1246a6dd 100644
  
  	/* decoder hardware mutex lock */
 diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
-index aa9bdee7a..4a39df00d 100644
+index 514afa5e4..7a194da84 100644
 --- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
 +++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
-@@ -606,6 +606,39 @@ static const struct vb2_ops mtk_vdec_frame_vb2_ops = {
+@@ -307,10 +307,12 @@ static void mtk_vdec_worker(struct work_struct *work)
+ 		vb2_dma_contig_plane_dma_addr(&dst_buf->vb2_buf, 0);
+ 	pfb->base_y.size = ctx->picinfo.fb_sz[0];
+ 
+-	pfb->base_c.va = vb2_plane_vaddr(&dst_buf->vb2_buf, 1);
+-	pfb->base_c.dma_addr =
+-		vb2_dma_contig_plane_dma_addr(&dst_buf->vb2_buf, 1);
+-	pfb->base_c.size = ctx->picinfo.fb_sz[1];
++	if (ctx->q_data[MTK_Q_DATA_DST].fmt->num_planes == 2) {
++		pfb->base_c.va = vb2_plane_vaddr(&dst_buf->vb2_buf, 1);
++		pfb->base_c.dma_addr =
++			vb2_dma_contig_plane_dma_addr(&dst_buf->vb2_buf, 1);
++		pfb->base_c.size = ctx->picinfo.fb_sz[1];
++	}
+ 	pfb->status = 0;
+ 	mtk_v4l2_vdec_dbg(3, ctx, "===>[%d] vdec_if_decode() ===>", ctx->id);
+ 
+@@ -608,6 +610,40 @@ static const struct vb2_ops mtk_vdec_frame_vb2_ops = {
  	.stop_streaming = vb2ops_vdec_stop_streaming,
  };
  
@@ -183,9 +207,10 @@ index aa9bdee7a..4a39df00d 100644
 +			     MTK_VDEC_MIN_H, MTK_VDEC_MAX_H, 16 },
 +	},
 +	{
-+		.fourcc = V4L2_PIX_FMT_MM21,
++		/* The firmware writes chroma right after luma */
++		.fourcc = V4L2_PIX_FMT_MT21S,
 +		.type = MTK_FMT_FRAME,
-+		.num_planes = 2,
++		.num_planes = 1,
 +	},
 +};
 +
@@ -251,10 +276,10 @@ index bfd297c96..c2b02ba72 100644
   * vdec_if_init() - initialize decode driver
 diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
 new file mode 100644
-index 000000000..c4f3434e2
+index 000000000..786117aef
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
-@@ -0,0 +1,481 @@
+@@ -0,0 +1,473 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Stateful decoding on the MT6858 VCP firmware's vdec service. The firmware
@@ -273,7 +298,6 @@ index 000000000..c4f3434e2
 +#include "vdec_drv_if.h"
 +#include "mtk_vcodec_dec.h"
 +#include "mtk_vcodec_dec_drv.h"
-+#include "mtk_vcodec_dec_pm.h"
 +#include "vdec_drv_base.h"
 +#include "vdec_vcp_ipi.h"
 +
@@ -295,7 +319,6 @@ index 000000000..c4f3434e2
 +	struct completion done;
 +	s32 status;
 +	struct list_head bufs;
-+	bool core_locked;
 +};
 +
 +/* One per decoder: the firmware serves every instance on one IPI */
@@ -411,20 +434,6 @@ index 000000000..c4f3434e2
 +	}
 +}
 +
-+static void vdec_vcp_lock_core(struct vdec_vcp_inst *inst, bool lock, s32 *status)
-+{
-+	struct mtk_vcodec_dec_ctx *ctx = inst->ctx;
-+
-+	*status = 0;
-+	if (lock == inst->core_locked)
-+		return;
-+	if (lock)
-+		mtk_vcodec_dec_enable_hardware(ctx, MTK_VDEC_CORE);
-+	else
-+		mtk_vcodec_dec_disable_hardware(ctx, MTK_VDEC_CORE);
-+	inst->core_locked = lock;
-+}
-+
 +/* Requests from the firmware, in process context */
 +static void vdec_vcp_work(struct work_struct *work)
 +{
@@ -447,9 +456,11 @@ index 000000000..c4f3434e2
 +		break;
 +	case VDEC_MSG_LOCK_CORE:
 +	case VDEC_MSG_UNLOCK_CORE:
-+		if (inst)
-+			vdec_vcp_lock_core(inst, ack->hdr.msg_id == VDEC_MSG_LOCK_CORE,
-+					   &ack->hdr.status);
++		/*
++		 * Every command runs with the core powered and dec_mutex held
++		 * (vdec_if_init/decode/deinit), so the core is already ours.
++		 */
++		ack->hdr.status = 0;
 +		break;
 +	case VDEC_MSG_PUT_FRAME_BUFFER:
 +	case VDEC_MSG_LOCK_LAT:
@@ -589,8 +600,6 @@ index 000000000..c4f3434e2
 +	mutex_lock(&vd->lock);
 +	list_del(&inst->list);
 +	mutex_unlock(&vd->lock);
-+	if (inst->core_locked)
-+		mtk_vcodec_dec_disable_hardware(inst->ctx, MTK_VDEC_CORE);
 +	list_for_each_entry_safe(buf, tmp, &inst->bufs, list)
 +		vdec_vcp_buf_free(buf);
 +	kfree(inst);
@@ -616,13 +625,21 @@ index 000000000..c4f3434e2
 +	dec->bs_dma = bs->dma_addr;
 +	dec->vdec_bs_va = (uintptr_t)bs;
 +	if (fb) {
++		struct mtk_video_dec_buf *buf =
++			container_of(fb, struct mtk_video_dec_buf, frame_buffer);
++
 +		dec->fb_dma[0] = fb->base_y.dma_addr;
 +		dec->fb_dma[1] = fb->base_c.dma_addr;
 +		dec->vdec_fb_va = (uintptr_t)fb;
++		dec->index = buf->m2m_buf.vb.vb2_buf.index;
 +	} else {
 +		dec->vdec_fb_va = 0;
++		dec->index = 0xff;
 +	}
-+	dec->index = 0xff;
++	/* No metadata buffer: the firmware takes fd 0 for one */
++	inst->vsi->general_buf_fd = -1;
++	inst->vsi->general_buf_size = 0;
++	inst->vsi->general_buf_dma = 0;
 +	cmd.data[0] = bs->size;
 +	cmd.data[1] = bs->size;
 +
@@ -1041,6 +1058,3 @@ index 000000000..790643780
 +static_assert(offsetof(struct vdec_vcp_vsi, general_buf_fd) == 0x1210);
 +
 +#endif
--- 
-2.55.0
-

@@ -1,7 +1,7 @@
-From 99980735501f6676c9eba337c55b05e73e6d8c79 Mon Sep 17 00:00:00 2001
+From 797d31ff0ff43ef0866467cc4eb98de1e03bed4d Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:58:49 +0000
-Subject: [PATCH 319/326] iommu/mediatek: Share the MT6858 VCP's region with
+Subject: [PATCH 320/330] iommu/mediatek: Share the MT6858 VCP's region with
  the GenieZone hyp-MMU
 
 Under GenieZone, the MT6858 VCP translates through the hyp-MMU's own
@@ -82,6 +82,3 @@ index f0db45e4a..033e0b7f0 100644
  };
  
  static const struct mtk_iommu_plat_data mt8189_data_mm = {
--- 
-2.55.0
-

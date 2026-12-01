@@ -1,7 +1,7 @@
-From dbd47b20e59eef797a735e477b268b61c7fdea91 Mon Sep 17 00:00:00 2001
+From a6985cfa09e7e11664aec55f066d810ef76e4096 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:58:25 +0000
-Subject: [PATCH 318/326] iommu/mediatek: mt6858: Give the VCP its own IOVA
+Subject: [PATCH 319/330] iommu/mediatek: mt6858: Give the VCP its own IOVA
  region
 
 The MT6858 VCP reaches memory through the MM IOMMU as port 2 of larb 21,
@@ -135,6 +135,3 @@ index f937f7efe..f0db45e4a 100644
  };
  
  static const struct mtk_iommu_plat_data mt8189_data_mm = {
--- 
-2.55.0
-

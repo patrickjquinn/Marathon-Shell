@@ -1,0 +1,60 @@
+From 0a8c3974a9d4eb7e2a5974d0c3615b2c40631a5f Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 16:56:29 +0000
+Subject: [PATCH 327/330] media: mediatek: vcodec: Refuse a second stop while
+ draining
+
+A stateful decoder has one flush buffer. A second V4L2_DEC_CMD_STOP
+before the first drain ends queued it again while it was still on the
+ready list, which corrupted the list and oopsed the worker in
+v4l2_m2m_buf_remove(). Return -EBUSY during a drain, as the decoder
+interface requires, and end the drain when the flush completes or the
+OUTPUT queue stops.
+---
+ .../media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c  | 5 +++++
+ .../mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c        | 2 ++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+index d76e891f7..544d591b6 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+@@ -110,6 +110,10 @@ static int stateful_decoder_cmd(struct file *file, void *priv, struct v4l2_decod
+ 			mtk_v4l2_vdec_dbg(1, ctx, "Capture stream is off. No need to flush.");
+ 			return 0;
+ 		}
++		/* The one flush buffer cannot be queued twice */
++		if (ctx->is_flushing)
++			return -EBUSY;
++		ctx->is_flushing = true;
+ 		v4l2_m2m_buf_queue(ctx->m2m_ctx, &ctx->empty_flush_buf.vb);
+ 		v4l2_m2m_try_schedule(ctx->m2m_ctx);
+ 		break;
+@@ -888,6 +892,7 @@ void vb2ops_vdec_stop_streaming(struct vb2_queue *q)
+ 				}
+ 			}
+ 		}
++		ctx->is_flushing = false;
+ 		return;
+ 	}
+ 
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+index aa9bdee7a..514afa5e4 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+@@ -337,6 +337,7 @@ static void mtk_vdec_worker(struct work_struct *work)
+ 		dst_buf->flags |= V4L2_BUF_FLAG_LAST;
+ 		v4l2_m2m_buf_done(dst_buf, VB2_BUF_STATE_DONE);
+ 		clean_free_buffer(ctx);
++		ctx->is_flushing = false;
+ 		v4l2_m2m_job_finish(dev->m2m_dev_dec, ctx->m2m_ctx);
+ 		return;
+ 	}
+@@ -462,6 +463,7 @@ static void vb2ops_vdec_stateful_buf_queue(struct vb2_buffer *vb)
+ 		/* This shouldn't happen. Just in case. */
+ 		mtk_v4l2_vdec_err(ctx, "Invalid flush buffer.");
+ 		v4l2_m2m_src_buf_remove(ctx->m2m_ctx);
++		ctx->is_flushing = false;
+ 		return;
+ 	}
+ 

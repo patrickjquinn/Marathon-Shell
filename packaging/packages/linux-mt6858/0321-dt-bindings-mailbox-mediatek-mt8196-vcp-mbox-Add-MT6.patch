@@ -1,7 +1,7 @@
-From 0d658b16f5825760432649242629af6d291a00fc Mon Sep 17 00:00:00 2001
+From 4e6068ed54e30fd7f4df93708890595f42272eef Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:38:59 +0000
-Subject: [PATCH 320/326] dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add
+Subject: [PATCH 321/330] dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add
  MT6858
 
 The MT6858's five VCP mailboxes have the MT8196's registers: 64 message
@@ -28,6 +28,3 @@ index 7b1c5165e..de5782249 100644
  
    reg:
      maxItems: 1
--- 
-2.55.0
-

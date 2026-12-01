@@ -1,7 +1,7 @@
-From 4d4e56c0d73b4533e609817ccc47fbf4ffaa9706 Mon Sep 17 00:00:00 2001
+From 960010eb20da673ee67946e7154ad87c6a6b7565 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:39:00 +0000
-Subject: [PATCH 325/326] media: mediatek: vcodec: Add the VCP firmware
+Subject: [PATCH 328/330] media: mediatek: vcodec: Add the VCP firmware
  interface
 
 On the MT6858 the codecs' firmware runs on the Video Companion Processor.
@@ -203,6 +203,3 @@ index 000000000..fff4965b8
 +	fw->vcp = vcp;
 +	return fw;
 +}
--- 
-2.55.0
-

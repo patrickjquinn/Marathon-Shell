@@ -1,7 +1,7 @@
-From f4de18e960ea965719abdf1067eb58e6ab986daf Mon Sep 17 00:00:00 2001
+From 000435ae66238e97b5643f6cdbd146d0375c9e3b Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:38:59 +0000
-Subject: [PATCH 322/326] remoteproc: mediatek: Add the MT6858 VCP driver
+Subject: [PATCH 323/330] remoteproc: mediatek: Add the MT6858 VCP driver
 
 Attach to the VCP that the boot loader loaded and holds in reset: set its
 devapc permissions and re-latch its clock mux, hand it the shared DRAM
@@ -20,14 +20,22 @@ copied to the kernel log. Clients get IPIs, the shared blocks and a pool
 for working buffers. All of these come from one DMA block, which the
 IOMMU region places in the firmware's window.
 
+The firmware also runs the multimedia DVFS, and it lowers every MM
+clock it owns, the display's included, once no user votes for them.
+Start it as the vendor driver does (the shared state with nothing
+forced or voted, then its init message) and hold the display's vote at
+its top OPP, where the boot loader left the clocks. Without that, the
+first video decode moved disp0 from 594 to 229 MHz and the panel
+underflowed.
+
 TF-A refuses to reset or release the core once it runs, so the driver
 cannot be unbound.
 ---
  drivers/remoteproc/Kconfig         |  12 +
  drivers/remoteproc/Makefile        |   1 +
- drivers/remoteproc/mtk_vcp.c       | 764 +++++++++++++++++++++++++++++
+ drivers/remoteproc/mtk_vcp.c       | 875 +++++++++++++++++++++++++++++
  include/linux/remoteproc/mtk_vcp.h |  65 +++
- 4 files changed, 842 insertions(+)
+ 4 files changed, 953 insertions(+)
  create mode 100644 drivers/remoteproc/mtk_vcp.c
  create mode 100644 include/linux/remoteproc/mtk_vcp.h
 
@@ -68,10 +76,10 @@ index 689686de0..b8ccc51d3 100644
  obj-$(CONFIG_DA8XX_REMOTEPROC)		+= da8xx_remoteproc.o
 diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
 new file mode 100644
-index 000000000..553c73e48
+index 000000000..0a7ff5600
 --- /dev/null
 +++ b/drivers/remoteproc/mtk_vcp.c
-@@ -0,0 +1,764 @@
+@@ -0,0 +1,875 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MediaTek Video Companion Processor (VCP) remoteproc driver
@@ -89,6 +97,7 @@ index 000000000..553c73e48
 +#include <linux/genalloc.h>
 +#include <linux/interrupt.h>
 +#include <linux/io.h>
++#include <linux/iopoll.h>
 +#include <linux/mailbox_client.h>
 +#include <linux/mailbox/mtk-vcp-mailbox.h>
 +#include <linux/module.h>
@@ -320,8 +329,8 @@ index 000000000..553c73e48
 + * Send a message and wait until the firmware has taken it from the mailbox.
 + * Replies come back as separate IPIs.
 + */
-+int mtk_vcp_ipi_send(struct mtk_vcp *vcp, unsigned int id, const void *buf,
-+		     unsigned int len)
++static int vcp_ipi_send(struct mtk_vcp *vcp, unsigned int id, const void *buf,
++			unsigned int len)
 +{
 +	struct mtk_vcp_pin *p = vcp_find_pin(vcp, id, true);
 +	u32 msg[VCP_MAX_MSG_WORDS] = { 0 };
@@ -331,8 +340,6 @@ index 000000000..553c73e48
 +
 +	if (!p || !len || len > p->words * 4)
 +		return -EINVAL;
-+	if (vcp->rproc->state != RPROC_ATTACHED)
-+		return -ENODEV;
 +
 +	memcpy(msg, buf, len);
 +	info = (struct mtk_ipi_info) {
@@ -352,6 +359,14 @@ index 000000000..553c73e48
 +		return ret;
 +	}
 +	return 0;
++}
++
++int mtk_vcp_ipi_send(struct mtk_vcp *vcp, unsigned int id, const void *buf,
++		     unsigned int len)
++{
++	if (vcp->rproc->state != RPROC_ATTACHED)
++		return -ENODEV;
++	return vcp_ipi_send(vcp, id, buf, len);
 +}
 +EXPORT_SYMBOL_GPL(mtk_vcp_ipi_send);
 +
@@ -511,6 +526,109 @@ index 000000000..553c73e48
 +	return 0;
 +}
 +
++/*
++ * The firmware runs the multimedia DVFS (mmdvfs) and would lower the MM
++ * clocks, display included, once the decoder stops voting: it knows only
++ * the votes it is sent. Start it as the vendor driver does, then hold the
++ * display's vote at its top OPP (0), where the bootloader left the clocks.
++ */
++#define VCP_IPI_OUT_MMDVFS	9
++#define MMDVFS_FUNC_INIT	0
++#define MMDVFS_FUNC_VOTE_OPP	8
++#define MMDVFS_USER_DISP_AP	1
++#define MMDVFS_DISP_TOP_OPP	0	/* OPP 0 is the fastest */
++#define MMDVFS_NO_OPP		8
++#define MMDVFS_PWR_NUM		3
++#define MMDVFS_USER_NUM		14
++#define MMDVFS_MUX_NUM		16
++#define MMDVFS_VCP_USER_NUM	32
++
++/* Word offsets into the MMDVFS block */
++#define MMDVFS_FREERUN		(0x4 / 4)
++#define MMDVFS_SYNC_FUNC	(0xc / 4)
++#define MMDVFS_SYNC_DATA	(0x10 / 4)
++#define MMDVFS_FORCE_OPP_PWR	(0x30 / 4)
++#define MMDVFS_VOTE_OPP_PWR	(0x40 / 4)
++#define MMDVFS_VOTE_OPP_USR	(0x50 / 4)
++#define MMDVFS_USR_OPP		(0x1f0 / 4)
++#define MMDVFS_MUX_OPP		(0x370 / 4)
++#define MMDVFS_MUX_MIN		(0x3b0 / 4)
++#define MMDVFS_FORCE_CLK	(0x3f0 / 4)
++#define MMDVFS_PWR_OPP		(0x450 / 4)
++#define MMDVFS_PWR_GEAR		(0x460 / 4)
++#define MMDVFS_FORCE_VOL	(0x470 / 4)
++#define MMDVFS_CEIL_LEVEL	(0x598 / 4)
++
++struct vcp_mmdvfs_msg {
++	u8 func;
++	u8 idx;
++	u8 opp;
++	u8 mem_hi;
++	u32 mem;
++};
++
++static int vcp_mmdvfs_send(struct mtk_vcp *vcp, u8 func, u8 idx, u8 opp)
++{
++	dma_addr_t iova;
++	u32 *m = mtk_vcp_mem(vcp, MTK_VCP_MEM_MMDVFS, &iova, NULL);
++	struct vcp_mmdvfs_msg msg = {
++		.func = func,
++		.idx = idx,
++		.opp = opp,
++		.mem_hi = upper_32_bits(iova),
++		.mem = lower_32_bits(iova),
++	};
++	u32 done;
++	int ret;
++
++	WRITE_ONCE(m[MMDVFS_SYNC_DATA], 0);
++	WRITE_ONCE(m[MMDVFS_SYNC_FUNC], READ_ONCE(m[MMDVFS_SYNC_FUNC]) | BIT(func));
++	dma_wmb();
++	ret = vcp_ipi_send(vcp, VCP_IPI_OUT_MMDVFS, &msg, sizeof(msg));
++	if (!ret)
++		ret = read_poll_timeout(READ_ONCE, done, done & BIT(func), 100,
++					100 * USEC_PER_MSEC, false, m[MMDVFS_SYNC_DATA]);
++	WRITE_ONCE(m[MMDVFS_SYNC_FUNC], READ_ONCE(m[MMDVFS_SYNC_FUNC]) & ~BIT(func));
++	return ret;
++}
++
++static void vcp_mmdvfs_init(struct mtk_vcp *vcp)
++{
++	u32 *m = mtk_vcp_mem(vcp, MTK_VCP_MEM_MMDVFS, NULL, NULL);
++	unsigned int i;
++	int ret;
++
++	m[MMDVFS_FREERUN] = 1;
++	for (i = 0; i < MMDVFS_PWR_NUM; i++) {
++		m[MMDVFS_FORCE_OPP_PWR + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_VOTE_OPP_PWR + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_PWR_OPP + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_PWR_GEAR + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_FORCE_VOL + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_CEIL_LEVEL + i] = U32_MAX;
++	}
++	for (i = 0; i < MMDVFS_USER_NUM; i++)
++		m[MMDVFS_VOTE_OPP_USR + i] = MMDVFS_NO_OPP;
++	for (i = 0; i < MMDVFS_MUX_NUM; i++) {
++		m[MMDVFS_MUX_OPP + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_MUX_MIN + i] = MMDVFS_NO_OPP;
++		m[MMDVFS_FORCE_CLK + i] = MMDVFS_NO_OPP;
++	}
++	for (i = 0; i < MMDVFS_VCP_USER_NUM; i++)
++		m[MMDVFS_USR_OPP + i] = MMDVFS_NO_OPP;
++
++	ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_INIT, MMDVFS_NO_OPP, MMDVFS_NO_OPP);
++	if (!ret) {
++		m[MMDVFS_VOTE_OPP_USR + MMDVFS_USER_DISP_AP] = MMDVFS_DISP_TOP_OPP;
++		ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, MMDVFS_USER_DISP_AP,
++				      MMDVFS_DISP_TOP_OPP);
++	}
++	if (ret)
++		dev_warn(vcp->dev, "mmdvfs: display vote failed: %d\n", ret);
++	else
++		dev_info(vcp->dev, "mmdvfs: display held at OPP %d\n", MMDVFS_DISP_TOP_OPP);
++}
++
 +static int vcp_attach(struct rproc *rproc)
 +{
 +	struct mtk_vcp *vcp = rproc->priv;
@@ -552,6 +670,7 @@ index 000000000..553c73e48
 +		return -ETIMEDOUT;
 +	}
 +	enable_irq(vcp->wdt_irq);
++	vcp_mmdvfs_init(vcp);
 +	return 0;
 +}
 +
@@ -907,6 +1026,3 @@ index 000000000..0edb16747
 +}
 +
 +#endif
--- 
-2.55.0
-

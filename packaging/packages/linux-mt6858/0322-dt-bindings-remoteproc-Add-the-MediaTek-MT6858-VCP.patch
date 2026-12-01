@@ -1,7 +1,7 @@
-From 7eb72e693b8a265c29ab1e2a2c8312d238798e3f Mon Sep 17 00:00:00 2001
+From d525c968fa8a3e29ec1b0aeee485a9c3c13e88c7 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:38:59 +0000
-Subject: [PATCH 321/326] dt-bindings: remoteproc: Add the MediaTek MT6858 VCP
+Subject: [PATCH 322/330] dt-bindings: remoteproc: Add the MediaTek MT6858 VCP
 
 The Video Companion Processor is the RISC-V core that runs the MT6858's
 video codec firmware. The boot loader loads it and TF-A releases it; the
@@ -125,6 +125,3 @@ index 000000000..96ec5701a
 +            power-domains = <&spm 13>;
 +        };
 +    };
--- 
-2.55.0
-

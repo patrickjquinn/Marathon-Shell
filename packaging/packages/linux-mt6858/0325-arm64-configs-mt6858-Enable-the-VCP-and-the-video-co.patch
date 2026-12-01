@@ -1,7 +1,7 @@
-From ca6a6f6e44fc41f5d6117da40c1ccae06a8c852e Mon Sep 17 00:00:00 2001
+From 8fa9a949baaf5560d3e302f646a7fc6ca661cabb Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sun, 29 Nov 2026 07:39:00 +0000
-Subject: [PATCH 324/326] arm64: configs: mt6858: Enable the VCP and the video
+Subject: [PATCH 325/330] arm64: configs: mt6858: Enable the VCP and the video
  codecs
 
 ---
@@ -9,6 +9,7 @@ Subject: [PATCH 324/326] arm64: configs: mt6858: Enable the VCP and the video
  1 file changed, 4 insertions(+)
 
 diff --git a/arch/arm64/configs/mt6858.config b/arch/arm64/configs/mt6858.config
+index 8577630b0..631d80b25 100644
 --- a/arch/arm64/configs/mt6858.config
 +++ b/arch/arm64/configs/mt6858.config
 @@ -119,3 +119,7 @@ CONFIG_VIDEO_IMX616=m
@@ -19,6 +20,3 @@ diff --git a/arch/arm64/configs/mt6858.config b/arch/arm64/configs/mt6858.config
 +CONFIG_MTK_VCP_MBOX=m
 +CONFIG_MTK_VCP=m
 +CONFIG_VIDEO_MEDIATEK_VCODEC=m
--- 
-2.55.0
-
