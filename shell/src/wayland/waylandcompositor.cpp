@@ -306,11 +306,14 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
             QMetaObject::invokeMethod(
                 this,
                 [this]() {
-                    timespec ts{};
-                    clock_gettime(CLOCK_MONOTONIC, &ts);
-                    emit m_presentationTime->presented(++m_presentSequence, quint64(ts.tv_sec),
-                                                       quint32(ts.tv_nsec),
-                                                       quint32(1e9 / m_refreshHz));
+                    // Shown at the vblank its flip completed on; Android
+                    // phases its vsync by it.
+                    qint64 shown = lastVblankUs();
+                    if (shown < 0)
+                        shown = monotonicUs();
+                    emit m_presentationTime->presented(
+                        ++m_presentSequence, quint64(shown / 1000000),
+                        quint32(shown % 1000000 * 1000), quint32(1e9 / m_refreshHz));
                 },
                 Qt::QueuedConnection);
         },
