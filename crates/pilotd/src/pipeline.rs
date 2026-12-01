@@ -3443,7 +3443,11 @@ impl Pipeline {
             if resp.tool_calls.is_empty() {
                 if let Some((m, t)) = wide.take() {
                     log::debug!("not that action: the whole prompt");
+                    // With the calls already made: a lookup made again was
+                    // "Already done this turn", its result gone.
+                    let made_here = messages.split_off(2);
                     messages = m;
+                    messages.extend(made_here);
                     tools = t;
                     continue;
                 }

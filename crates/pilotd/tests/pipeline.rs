@@ -635,6 +635,70 @@ fn local_daemon(base: &str, timeout_secs: u64) -> pilotd::daemon::Daemon {
     .unwrap()
 }
 
+/// The model on the phone, with Jev's answers from the fake server.
+fn phone_daemon(base: &str) -> pilotd::daemon::Daemon {
+    let config = pilotd::config::Config::parse(&format!(
+        r#"
+        timeout_secs = 5
+        web_search_url = "{base}/v1/search"
+        [privacy]
+        source = "none"
+        [backends.standard.jev]
+        kind = "jev"
+        url = "{base}/v1/jev"
+        [backends.standard.llm]
+        url = "{base}/v1/llm/chat/completions"
+        provider = "local"
+        allowed_regions = ["device"]
+        "#
+    ))
+    .unwrap();
+    pilotd::daemon::build(pilotd::daemon::Options {
+        config,
+        data_dir: None,
+        session: None,
+        system: None,
+        adapters: Some(common::fake_adapters(&Arc::new(Log::default()))),
+        credential: Some(pilotd::remote::Credential::None),
+        now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
+    })
+    .unwrap()
+}
+
+/// An action the router is sure of goes to the phone's model on a short
+/// prompt; when that ends without the action, the whole prompt carries
+/// the lookups already made, so their results are not lost.
+#[tokio::test]
+async fn the_whole_prompt_keeps_what_the_short_one_looked_up() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("message", 0.9), ("open_ended", 0.05)], 0.1, 0.1),
+        |i| {
+            Reply::stamped(
+                match i {
+                    0 => chat_tool("contacts_lookup", r#"{"query": "Anna"}"#),
+                    1 => chat_text("Which number?"),
+                    _ => chat_text("Anna has one number."),
+                },
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_daemon(&srv.base);
+    let r = d.pipeline.ask("let Anna know I'll be late", false).await;
+    let chats = srv.seen("/v1/llm/chat/completions");
+    assert!(chats.len() >= 3, "{} {r:?}", chats.len());
+    assert_eq!(chats[0].body["messages"].as_array().unwrap().len(), 2);
+    let whole = chats[2].body["messages"].as_array().unwrap();
+    assert!(whole.len() > 2, "the whole prompt");
+    assert!(
+        whole
+            .iter()
+            .any(|m| m["role"] == "tool" && m["content"].to_string().contains("contacts")),
+        "{whole:?}"
+    );
+}
+
 /// "Keep Pilot on this phone" (typed questions' consent off) keeps the web
 /// out of a turn, not the model on the phone: it still answers.
 #[tokio::test]
