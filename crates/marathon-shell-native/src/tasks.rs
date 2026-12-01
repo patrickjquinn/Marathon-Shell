@@ -524,6 +524,8 @@ pub struct TasksRust {
     window_clients: HashMap<i32, i64>,
     expected_windows: HashMap<String, Instant>,
     android_handoffs: HashMap<String, launch::AndroidHandoff>,
+    // An Android app → when the shell last sent it a back.
+    backed_out: HashMap<String, Instant>,
     secure: HashMap<String, bool>,
     // A Keel app → its cover's action strip height.
     cover_strips: HashMap<String, i32>,

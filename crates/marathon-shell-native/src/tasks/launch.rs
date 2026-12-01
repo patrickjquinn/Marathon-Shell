@@ -21,6 +21,8 @@ const EXITED_LAUNCH_GRACE: Duration = Duration::from_secs(30);
 /// An app with no process of its own keeps its card this long after its
 /// last window, for a replacement.
 const WINDOW_GRACE: Duration = Duration::from_secs(1);
+/// How long after a back an Android app's window going is its closing.
+const BACK_CLOSES: Duration = Duration::from_secs(3);
 const EXPECT_WINDOW: Duration = Duration::from_secs(10);
 /// Android can replace its first toplevel while the cold session finishes booting.
 const ANDROID_HANDOFF_GRACE: Duration = Duration::from_secs(45);
@@ -1374,18 +1376,27 @@ impl Tasks {
         }
         self.as_mut().rust_mut().windows.remove(&app_id);
         if task_surface.is_none_or(|s| s == surface_id) {
+            // Back on an Android app's first screen finishes its task, and
+            // Android takes its window: the app closed, even within a launch's
+            // handoff, which otherwise waits for Android to re-create it.
+            let backed_out = self
+                .backed_out
+                .get(&app_id)
+                .is_some_and(|at| at.elapsed() < BACK_CLOSES);
             let grace = self
                 .android_handoffs
                 .get(&app_id)
-                .filter(|handoff| handoff.active(Instant::now(), &self.foreground_launches))
+                .filter(|handoff| {
+                    !backed_out && handoff.active(Instant::now(), &self.foreground_launches)
+                })
                 .map_or(WINDOW_GRACE, |handoff| {
                     handoff.deadline.saturating_duration_since(Instant::now())
                 });
             later(self.qt_thread(), grace, move |mut obj| {
-                if obj
-                    .android_handoffs
-                    .get(&app_id)
-                    .is_some_and(|handoff| handoff.active(Instant::now(), &obj.foreground_launches))
+                if !backed_out
+                    && obj.android_handoffs.get(&app_id).is_some_and(|handoff| {
+                        handoff.active(Instant::now(), &obj.foreground_launches)
+                    })
                 {
                     return;
                 }

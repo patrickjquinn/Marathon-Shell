@@ -345,6 +345,10 @@ impl Tasks {
         let Some(surface) = self.native_surface(&front) else {
             return false;
         };
+        if super::launch::is_android_app_id(&front) {
+            let now = Instant::now();
+            self.as_mut().rust_mut().backed_out.insert(front.clone(), now);
+        }
         let hosted = self.is_keel_host(&front);
         self.as_mut().native_back_requested(surface, hosted);
         true
