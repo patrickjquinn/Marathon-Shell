@@ -5,7 +5,12 @@
 //! and the Lighthouse scorer, and recording fakes for the Sailfish
 //! adapters. No real keys, no network.
 
-#![allow(clippy::unwrap_used, clippy::let_underscore_must_use, reason = "tests")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::let_underscore_must_use,
+    reason = "tests"
+)]
 #![allow(dead_code, reason = "each test binary uses part of it")]
 
 use std::fmt::Write as _;
@@ -179,7 +184,7 @@ pub fn jev_reply(intent: &[(&str, f64)], needs_generation: f64, ambiguity: f64) 
     serde_json::json!({"answers": {
         "intent": {"probabilities": dist, "confidence": intent[0].1},
         "needs_generation": {"noul": needs_generation},
-        "needs_web": {"noul": 0.1},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
         "ambiguity": {"score": ambiguity, "confidence": 0.9}
     }})
 }
@@ -490,4 +495,23 @@ pub fn phone_model_daemon(base: &str, log: &Arc<Log>) -> pilotd::daemon::Daemon 
         now: || pilotd::localtime::LocalNow::fixed_utc(1_790_966_550),
     })
     .unwrap()
+}
+
+/// An embedding model that knows what the test says things mean: each
+/// input points along the directions `meaning` gives it.
+pub fn embeddings(req: &Seen, meaning: impl Fn(&str) -> Vec<usize>) -> Reply {
+    let data: Vec<Value> = req.body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut v = vec![0.0; 8];
+            for d in meaning(t.as_str().unwrap()) {
+                v[d] = 1.0;
+            }
+            serde_json::json!({"index": i, "embedding": v})
+        })
+        .collect();
+    Reply::ok(serde_json::json!({ "data": data }))
 }

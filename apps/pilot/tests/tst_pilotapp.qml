@@ -353,6 +353,26 @@ TestCase {
         verify(!overlay.shown);
     }
 
+    function test_shiftEnterIsANewLine() {
+        const app = makeApp();
+        const input = findChild(app.findMainPage(), "input");
+        input.forceActiveFocus();
+        input.text = "first";
+        input.cursorPosition = 5;
+        keyClick(Qt.Key_Return, Qt.ShiftModifier);
+        compare(Pilot.asked, []);
+        compare(input.text, "first\n");
+        const overlay = createTemporaryObject(overlayComponent, testCase);
+        overlay.show();
+        const field = findChild(overlay, "overlayInput");
+        verify(field.activeFocus);
+        field.text = "second";
+        field.cursorPosition = 6;
+        keyClick(Qt.Key_Return, Qt.ShiftModifier);
+        compare(Pilot.asked, []);
+        compare(field.text, "second\n");
+    }
+
     Component {
         id: orbComponent
         Orb {
