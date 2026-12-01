@@ -491,7 +491,10 @@ impl Security {
             None => {
                 if notes_unlock(secret) {
                     if let Err(e) = note_pin_unlock(Path::new(PIN_UNLOCK_DIR), &self.user) {
-                        if !PIN_UNLOCK_UNWRITABLE.swap(true, Ordering::Relaxed) {
+                        // Only a phone with a fingerprint reader has the directory.
+                        if e.kind() != std::io::ErrorKind::NotFound
+                            && !PIN_UNLOCK_UNWRITABLE.swap(true, Ordering::Relaxed)
+                        {
                             log::warn("security", format_args!("PIN unlock note: {e}"));
                         }
                     }
