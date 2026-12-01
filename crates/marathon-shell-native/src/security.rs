@@ -786,12 +786,12 @@ impl Security {
             return;
         }
         let (stop, stopped) = async_channel::bounded(1);
-        self.as_mut().rust_mut().stop_fingerprint = Some(stop);
+        self.as_mut().rust_mut().stop_fingerprint = Some(stop.clone());
         let (qt, user) = (self.qt_thread(), self.user.clone());
         io::spawn(async move {
             let result = listen_for_fingerprint(&qt, reader, &user, stopped).await;
             qt.queue(move |mut obj| {
-                obj.as_mut().rust_mut().stop_fingerprint = None;
+                let_go(&mut obj.as_mut().rust_mut().stop_fingerprint, &stop);
                 match result {
                     Ok(true) => obj.finish(true, Secret::Fingerprint),
                     Ok(false) => {}
@@ -814,12 +814,12 @@ impl Security {
             return false;
         }
         let (stop, stopped) = async_channel::bounded(1);
-        self.as_mut().rust_mut().stop_enroll = Some(stop);
+        self.as_mut().rust_mut().stop_enroll = Some(stop.clone());
         let (qt, pin) = (self.qt_thread(), pin.to_string());
         io::spawn(async move {
             let outcome = enroll_fingerprint(&qt, &finger, pin, stopped).await;
-            let user = ipc::on_gui(&qt, |mut obj| {
-                obj.as_mut().rust_mut().stop_enroll = None;
+            let user = ipc::on_gui(&qt, move |mut obj| {
+                let_go(&mut obj.as_mut().rust_mut().stop_enroll, &stop);
                 obj.user.clone()
             })
             .await
@@ -846,6 +846,15 @@ impl Security {
         if let Some(stop) = self.as_mut().rust_mut().stop_enroll.take() {
             stop.try_send(()).ok();
         }
+    }
+}
+
+/// Clears `slot` when the run `mine` stops has ended, unless a newer run
+/// holds it: dropping that one's sender would close its channel, which
+/// reads as a stop.
+fn let_go(slot: &mut Option<Sender<()>>, mine: &Sender<()>) {
+    if slot.as_ref().is_some_and(|s| s.same_channel(mine)) {
+        *slot = None;
     }
 }
 
@@ -1987,10 +1996,26 @@ async fn delete_fingerprints(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{data_encryption_state, hex, verify_pin, Probe};
+    use super::{data_encryption_state, hex, let_go, verify_pin, Probe};
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::Path;
+
+    // Lock, wake within a second: the old listener ends after the new one
+    // has started, and must leave the new one's stop alone.
+    #[test]
+    fn an_ended_run_leaves_a_newer_one_listening() {
+        let (old, _old_rx) = async_channel::bounded::<()>(1);
+        let (new, new_rx) = async_channel::bounded::<()>(1);
+        let mut slot = Some(new.clone());
+        let_go(&mut slot, &old);
+        assert!(slot.as_ref().is_some_and(|s| s.same_channel(&new)));
+        drop(new);
+        assert!(!new_rx.is_closed(), "the newer run is not told to stop");
+        let current = slot.clone().unwrap();
+        let_go(&mut slot, &current);
+        assert!(slot.is_none());
+    }
 
     #[test]
     fn every_stored_pin_format_verifies() {

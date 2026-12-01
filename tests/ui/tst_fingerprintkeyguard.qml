@@ -95,6 +95,20 @@ TestCase {
         verify(guard.shut, "a match now leaves it locked");
     }
 
+    // Lock, then wake within a second: the sensor listens again.
+    function test_aWakeSoonAfterALockListens() {
+        guard.blankAsked();
+        guard.blanked = true;
+        guard.settle();
+        compare(stopSpy.count, 1);
+        wait(300);
+        guard.blanked = false;
+        guard.listening = true;
+        guard.settle();
+        compare(listenSpy.count, 1);
+        verify(!guard.asked);
+    }
+
     function test_anyAskedBlankSkipsTheGrace() {
         guard.blankAsked();
         guard.blanked = true;
