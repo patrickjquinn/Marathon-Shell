@@ -219,19 +219,8 @@ impl Location {
             actor.try_send(Ask::Enabled(enabled)).ok();
         }
         io::spawn(async {
-            let Ok(bus) = io::system_bus().await else {
-                return;
-            };
-            let Ok(agent) = bus.object_server().interface::<_, Agent>(AGENT).await else {
-                return;
-            };
-            let changed = agent
-                .get()
-                .await
-                .max_accuracy_level_changed(agent.signal_emitter())
-                .await;
-            if let Err(e) = changed {
-                log::warn("location", format_args!("MaxAccuracyLevel: {e}"));
+            if let Ok(bus) = io::system_bus().await {
+                announce_level(&bus).await;
             }
         });
     }
@@ -494,16 +483,20 @@ async fn run(qt: Qt, asks: Receiver<Ask>, left: Receiver<String>) {
             }
         }
         if wanted > 0 && level == 0 {
-            let started = async {
-                c.set_requested_accuracy_level(wanted).await?;
-                c.start().await
-            };
-            match started.await {
+            let mut started = start(c, wanted).await;
+            if started.as_ref().is_err_and(denied) && ENABLED.load(Ordering::Relaxed) {
+                // GeoClue read our level as none: tell it again, then retry.
+                announce_level(&bus).await;
+                started = start(c, wanted).await;
+            }
+            match started {
                 Ok(()) => level = wanted,
                 Err(e) => {
                     log::warn("location", format_args!("start: {e}"));
                     qt.queue(|obj| obj.error(&QString::from(fl!("location-start-failed"))))
                         .ok();
+                    // Retried at the next fix or app, not at every bus name that leaves.
+                    own = None;
                 }
             }
         }
@@ -547,10 +540,48 @@ async fn add_agent(bus: &zbus::Connection) -> bool {
             .add_agent("marathon-shell")
             .await
     };
-    added
+    let added = added
         .await
         .map_err(|e| log::warn("location", format_args!("AddAgent: {e}")))
-        .is_ok()
+        .is_ok();
+    // GeoClue reads MaxAccuracyLevel once, while AddAgent runs, and reads a
+    // reply that never came as none; the signal sets it in GeoClue's copy.
+    if added {
+        announce_level(bus).await;
+    }
+    added
+}
+
+/// Signals the agent's `MaxAccuracyLevel` to `GeoClue`.
+async fn announce_level(bus: &zbus::Connection) {
+    let Ok(agent) = bus.object_server().interface::<_, Agent>(AGENT).await else {
+        return;
+    };
+    let changed = agent
+        .get()
+        .await
+        .max_accuracy_level_changed(agent.signal_emitter())
+        .await;
+    if let Err(e) = changed {
+        log::warn("location", format_args!("MaxAccuracyLevel: {e}"));
+    }
+}
+
+async fn start(client: &ClientProxy<'static>, level: u32) -> zbus::Result<()> {
+    client.set_requested_accuracy_level(level).await?;
+    client.start().await
+}
+
+/// `GeoClue`'s refusal, which is also how it reads an agent whose
+/// `MaxAccuracyLevel` it doesn't have.
+fn denied(error: &zbus::Error) -> bool {
+    match error {
+        zbus::Error::FDO(e) => matches!(**e, fdo::Error::AccessDenied(_)),
+        zbus::Error::MethodError(name, _, _) => {
+            name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
+        }
+        _ => false,
+    }
 }
 
 /// A client for the shell, its fixes forwarded to `updates`.
