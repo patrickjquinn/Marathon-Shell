@@ -462,10 +462,16 @@ impl Tasks {
         if !skip_native_close {
             self.stop_media(&id);
         }
+        // Read before the card goes: without it, the surface the app
+        // registered with, which Android has since replaced.
+        let surface = self.native_surface(&id).filter(|_| !skip_native_close);
         self.as_mut().prepare(&id);
         self.as_mut().close_task_of(&id);
-        if let Some(surface) = self.native_surface(&id).filter(|_| !skip_native_close) {
-            self.as_mut().close_window_requested(surface);
+        if let Some(surface) = surface {
+            // Its live windows, as the card's close does.
+            if self.as_mut().close_app_windows(app_id) == 0 {
+                self.as_mut().close_window_requested(surface);
+            }
         }
         if self.lifecycle.instances.contains_key(&id) {
             self.as_mut().command(&id, "close");
