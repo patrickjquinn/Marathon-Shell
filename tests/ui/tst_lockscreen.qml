@@ -38,6 +38,9 @@ TestCase {
     }
 
     function init() {
+        HapticManager.played = [];
+        Security.fingerprintTouching = false;
+        lockScreen.fingerprintMissed = false;
         pad.enabled = false;
         pad.clicks = 0;
         lockScreen.swipeProgress = 0;
@@ -51,15 +54,49 @@ TestCase {
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
         const label = findChild(lockScreen, "unlockLabel");
         const glyph = findChild(lockScreen, "unlockGlyph");
+        const print = findChild(lockScreen, "unlockPrint");
         verify(!label.visible);
-        compare(glyph.name, "chevron-up");
+        verify(glyph.visible);
+        verify(!print.visible);
         compare(glyph.Accessible.name, "Swipe up to unlock");
         Security.fingerprintAvailable = true;
         verify(!label.visible);
-        compare(glyph.name, "fingerprint");
-        compare(glyph.Accessible.name, "Touch the sensor or swipe up");
+        verify(!glyph.visible);
+        verify(print.visible);
+        compare(print.coverage, 0);
+        verify(!print.touching);
+        compare(print.Accessible.name, "Touch the sensor or swipe up");
         Security.fingerprintBlocked = "restart";
-        compare(glyph.name, "chevron-up");
+        verify(glyph.visible);
+        verify(!print.visible);
+    }
+
+    function test_aFingerOnTheSensorLightsAndFillsThePrint() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        verify(print.touching);
+        compare(print.coverage, 0.4);
+        Security.fingerprintTouching = false;
+        verify(!print.touching);
+        compare(print.coverage, 0);
+        compare(HapticManager.played, []);
+    }
+
+    function test_aMissBuzzesTwiceShakesRedAndDrains() {
+        Security.fingerprintAvailable = true;
+        const print = findChild(lockScreen, "unlockPrint");
+        Security.fingerprintTouching = true;
+        Security.fingerprintMismatch("Fingerprint not recognized");
+        verify(print.error);
+        compare(print.coverage, 0);
+        compare(HapticManager.played, ["heavy"]);
+        tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
+        // Lifting and touching again reads afresh.
+        Security.fingerprintTouching = false;
+        Security.fingerprintTouching = true;
+        verify(!print.error);
+        compare(print.coverage, 0.4);
     }
 
     function test_aMissShowsForAMoment() {

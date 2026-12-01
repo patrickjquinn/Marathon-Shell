@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
+import Marathon.Silica 1.0 as Silica
 import "../core/Clock.js" as Clock
 
 Item {
@@ -23,6 +24,8 @@ Item {
     // A miss, or what the sensor asked for, in place of the hint for a moment.
     property string fingerprintNote: ""
     property bool fingerprintMissed: false
+    // fprintd says a finger is on the sensor; false where the driver can't tell.
+    readonly property bool fingerprintTouching: fingerprintReady && Security.fingerprintTouching
     // Finger travel that takes swipeProgress from 0 to 1.
     readonly property real swipeTravel: height * 0.15
     // Short/square screens (HackberryPi, Q25) place by height, not design px.
@@ -149,6 +152,9 @@ Item {
             SessionStore.isOnLockScreen = false;
         }
     }
+    // A new touch starts a fresh read.
+    onFingerprintTouchingChanged: if (fingerprintTouching)
+        fingerprintMissed = false
     Component.onCompleted: {
         if (visible) {
             console.log("[LockScreen] SessionStore.isLocked =", SessionStore.isLocked);
@@ -843,20 +849,37 @@ Item {
                 id: missShake
             }
 
+            // Lit while a finger is on the sensor and filling as it reads;
+            // red and drained on a miss.
+            Silica.FingerprintCoverage {
+                objectName: "unlockPrint"
+                visible: lockScreen.fingerprintReady
+                width: Silica.Theme.iconSizeMedium
+                height: width * 1.2
+                coverage: lockScreen.fingerprintTouching && !lockScreen.fingerprintMissed ? 0.4 : 0
+                touching: lockScreen.fingerprintTouching
+                error: lockScreen.fingerprintMissed
+                restColor: hintTone.glyph
+                animated: !MMotion.reduceMotion
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Touch the sensor or swipe up")
+                anchors.horizontalCenter: parent.horizontalCenter
+            }
+
             GlyphIcon {
                 objectName: "unlockGlyph"
-                name: lockScreen.fingerprintReady ? "fingerprint" : "chevron-up"
+                visible: !lockScreen.fingerprintReady
+                name: "chevron-up"
                 Accessible.role: Accessible.StaticText
-                Accessible.name: lockScreen.fingerprintReady ? qsTr("Touch the sensor or swipe up") : qsTr("Swipe up to unlock")
+                Accessible.name: qsTr("Swipe up to unlock")
                 size: lockScreen.tallLayout ? Silica.Theme.iconSizeMedium : Silica.Theme.iconSizeSmall
-                color: lockScreen.fingerprintMissed ? Silica.Theme.errorColor : hintTone.glyph
+                color: hintTone.glyph
                 anchors.horizontalCenter: parent.horizontalCenter
 
                 SequentialAnimation on y {
                     // One bob each time the lock screen appears, then rest: it
                     // is seen on every wake, and any running animation makes
                     // the scene graph redraw the whole screen every frame.
-                    // The fingerprint glyph is a place to touch: it stays still.
                     running: MMotion.gate(lockScreen.visible) && !lockScreen.fingerprintReady
                     loops: 1
 
@@ -891,6 +914,7 @@ Item {
     Connections {
         function onFingerprintMismatch(message) {
             HapticManager.heavy();
+            secondBuzz.restart();
             lockScreen.fingerprintMissed = true;
             lockScreen.fingerprintNote = message;
             noteTimer.restart();
@@ -924,6 +948,13 @@ Item {
             lockScreen.fingerprintNote = "";
             lockScreen.fingerprintMissed = false;
         }
+    }
+
+    Timer {
+        id: secondBuzz
+
+        interval: 120
+        onTriggered: HapticManager.heavy()
     }
 
     SequentialAnimation {
