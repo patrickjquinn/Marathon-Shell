@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 13:55:08 +0000
+Subject: [PATCH] drm/mediatek: Reset the bootloader's display engines at the
+ takeover
+
+On the Zinwa Q25 (MT6789) the bootloader's pipeline sometimes stops
+mid-frame tens of milliseconds before mediatek-drm takes it over: MMSYS
+shows OVL0 to DSI0 holding data no stage accepts, OVL never signals frame
+done and RDMA has underflowed. Stopping OVL and RDMA does not bring it
+back, the first modeset never gets a frame through and every commit times
+out on flip_done until the display power domain cycles.
+
+Pulse the MMSYS software resets of the main path's engines and the mutex
+once they are stopped, while the firmware framebuffer's power and clocks
+are still held, so the first modeset programs them from reset. The
+offset and bits are per SoC; only MT6789 sets them.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/gpu/drm/mediatek/mtk_drm_drv.c | 30 +++++++++++++++++++++++++-
+ drivers/gpu/drm/mediatek/mtk_drm_drv.h |  2 ++
+ 2 files changed, 31 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.c b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+index e7300b0..a405a91 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -7,11 +7,14 @@
+ #include <linux/aperture.h>
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/delay.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/regmap.h>
+ #include <linux/slab.h>
+ #include <linux/dma-mapping.h>
+ 
+@@ -300,6 +303,10 @@ static const struct mtk_mmsys_driver_data mt6789_mmsys_driver_data = {
+ 	.main_path = mt8186_mtk_ddp_main,
+ 	.main_len = ARRAY_SIZE(mt8186_mtk_ddp_main),
+ 	.mmsys_dev_num = 1,
++	.sw0_rst_offset = 0x160,
++	/* mutex, OVL0, RDMA0, OVL0_2L, AAL0, CCORR0, COLOR0, GAMMA0, POSTMASK0, DITHER0, DSI0 */
++	.fw_engine_resets = BIT(0) | BIT(2) | BIT(3) | BIT(4) | BIT(8) | BIT(9) | BIT(10) |
++			    BIT(13) | BIT(14) | BIT(16) | BIT(19),
+ };
+ 
+ static const struct mtk_mmsys_driver_data mt8188_vdosys0_driver_data = {
+@@ -649,10 +656,30 @@ static int compare_dev(struct device *dev, void *data)
+ 	return dev == (struct device *)data;
+ }
+ 
++/*
++ * A bootloader pipeline can stop mid-frame before the takeover, and then only
++ * a reset of its engines lets the first modeset get a frame through.
++ */
++static void mtk_drm_reset_fw_engines(struct mtk_drm_private *private)
++{
++	u32 mask = private->data->fw_engine_resets;
++	unsigned int reg = private->data->sw0_rst_offset;
++	struct regmap *mmsys;
++
++	if (!mask)
++		return;
++	mmsys = syscon_node_to_regmap(private->mmsys_dev->of_node);
++	if (IS_ERR(mmsys))
++		return;
++	regmap_clear_bits(mmsys, reg, mask);
++	usleep_range(1000, 1100);
++	regmap_set_bits(mmsys, reg, mask);
++}
++
+ /*
+  * The bootloader's pipeline still scans out on the power and clocks the
+  * firmware framebuffer holds. Keep them until the first modeset has
+- * enabled the pipeline itself, and stop the bootloader's engines cleanly
++ * enabled the pipeline itself, and stop and reset the bootloader's engines
+  * first: reprogramming them mid-fetch can leave the pipeline wedged until
+  * its power domain cycles.
+  */
+@@ -698,6 +725,7 @@ static void mtk_drm_hold_fw_display(struct mtk_drm_private *private)
+ 		return;
+ 	for (i = 0; i < private->data->main_len; i++)
+ 		mtk_ddp_comp_quiesce(&private->ddp_comp[private->data->main_path[i]]);
++	mtk_drm_reset_fw_engines(private);
+ }
+ 
+ void mtk_drm_release_fw_display(struct mtk_drm_private *private)
+diff --git a/drivers/gpu/drm/mediatek/mtk_drm_drv.h b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+index 98baa47..72ea7cf 100644
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+@@ -44,6 +44,8 @@ struct mtk_mmsys_driver_data {
+ 	unsigned int num_conn_routes;
+ 
+ 	bool shadow_register;
++	unsigned int sw0_rst_offset;
++	u32 fw_engine_resets;
+ 	unsigned int mmsys_id;
+ 	unsigned int mmsys_dev_num;
+ 
+-- 
+2.55.0
+
