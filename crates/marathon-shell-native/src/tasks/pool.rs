@@ -120,6 +120,17 @@ impl Tasks {
                 continue;
             }
             // One at a time: a spare spends seconds of CPU warming up.
+            let wait = self
+                .pool
+                .spares
+                .iter()
+                .flatten()
+                .map(|s| REFILL_DELAY.saturating_sub(s.started.elapsed()))
+                .max()
+                .unwrap_or_default();
+            if !wait.is_zero() {
+                return refill_later(self.qt_thread(), wait);
+            }
             if self.as_mut().spawn_spare(*storage) && i + 1 < wanted.len() {
                 refill_later(self.qt_thread(), REFILL_DELAY);
             }
