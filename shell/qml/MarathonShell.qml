@@ -3363,8 +3363,10 @@ Item {
         }
 
         function onPanelRequested(show) {
-            if (show && Platform.hasHardwareKeyboard)
+            if (show && Platform.hasHardwareKeyboard) {
+                RemoteTextInput.declinePanel();
                 return;
+            }
             if (show && !virtualKeyboard.active)
                 virtualKeyboard.active = true;
             else if (!show && virtualKeyboard.active)
