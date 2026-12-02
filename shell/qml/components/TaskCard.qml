@@ -27,6 +27,8 @@ Item {
     property Item nativeSurfaceItem: null
     property bool nativeSurfaceActive: false
     property Item registeredSurfaceItem: null
+    // The grab of an Android window as it docks; its url lives as long as it.
+    property var lastFrameGrab: null
     // Which preview path this card takes. Not `type === "native"`: a task
     // created through the warm-pool route carries its manifest type instead,
     // so an out-of-process app can read "marathon". Owning a surface is the
@@ -157,6 +159,12 @@ Item {
     onHaveWaylandChanged: {
         refreshNativeSurface();
         updateRegisteredSurface();
+    }
+    onDockingChanged: {
+        updateRegisteredSurface();
+        const window = taskCard.registeredSurfaceItem;
+        if (docking && window && window.children.some(child => child.surface)) // qmllint disable missing-property
+            window.grabToImage(result => taskCard.lastFrameGrab = result);
     }
     // The app can exit before its card has animated out; the card keeps its last face.
     // Gone with its task, it stays closed.
@@ -669,6 +677,9 @@ Item {
                                     readonly property bool drawsInSubsurfaces: surfaceItem !== null && surfaceItem.children.some(child => child.surface !== undefined && child.surface !== null) // qmllint disable missing-property
                                     // The subsurfaces keep the client's coordinates, not the card-sized item's.
                                     readonly property size clientSize: drawsInSubsurfaces && surfaceItem.surface ? surfaceItem.surface.destinationSize : Qt.size(0, 0) // qmllint disable missing-property
+                                    // Android can take a stopped app's window away (TikTok
+                                    // does): its layers shrink to 1x1 and nothing is drawn.
+                                    readonly property bool hasFrame: drawsInSubsurfaces && surfaceItem.children.some(child => child.surface && child.surface.hasContent && child.surface.destinationSize.width > 1 && child.surface.destinationSize.height > 1) // qmllint disable missing-property
 
                                     width: clientSize.width > 0 ? clientSize.width : surfaceItem ? surfaceItem.width : 0
                                     height: clientSize.height > 0 ? clientSize.height : surfaceItem ? surfaceItem.height : 0
@@ -676,6 +687,15 @@ Item {
                                     sourceItem: drawsInSubsurfaces ? surfaceItem : null
                                     live: taskCard.taskSwitcherVisible
                                     hideSource: false
+                                    opacity: 0
+                                }
+
+                                // The window's last frame, taken as it docks: Android
+                                // may stop the app as it lands and take its layers away.
+                                Image {
+                                    id: lastFrame
+
+                                    source: taskCard.lastFrameGrab ? taskCard.lastFrameGrab.url : ""
                                     opacity: 0
                                 }
 
@@ -697,7 +717,7 @@ Item {
                                     readonly property real cardAspect: liveSnapshot.parentAspect
 
                                     anchors.fill: parent
-                                    source: surfaceTree.drawsInSubsurfaces ? surfaceTree : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
+                                    source: surfaceTree.drawsInSubsurfaces ? (surfaceTree.hasFrame || lastFrame.status !== Image.Ready ? surfaceTree : lastFrame) : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
                                     radius: glass.radius
                                     sourceRect: cardAspect >= appAspect ? Qt.rect((1 - appAspect / cardAspect) / 2, 0, appAspect / cardAspect, 1) : Qt.rect(0, 0, 1, cardAspect / appAspect)
                                 }
