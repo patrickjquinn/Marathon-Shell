@@ -51,7 +51,7 @@ PulleyMenuBase {
     id: pullDownMenu
 
     property real topMargin: Theme.itemSizeSmall
-    property real _effectiveTopMargin: topMargin
+    property real _effectiveTopMargin: topMargin + topInset // Modified by Shipwright for Qt 6: topInset (PulleyMenuBase)
                                        + ((_page && _page.orientation == Orientation.Portrait)
                                           ? KeelSilica.Screen.topCutout.height : 0)
     property real bottomMargin: _menuLabel ? 0 : Theme.paddingLarge
