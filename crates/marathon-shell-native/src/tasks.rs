@@ -862,7 +862,11 @@ impl Tasks {
 
     fn set_switcher_app(mut self: Pin<&mut Self>, app_id: &QString) {
         let id = app_id.to_string();
-        let id = if id.starts_with(app_ids::ANDROID) { id } else { String::new() };
+        let id = if id.starts_with(app_ids::ANDROID) {
+            id
+        } else {
+            String::new()
+        };
         if self.switcher_app != id {
             dbus::switcher_changed(&id);
             self.as_mut().rust_mut().switcher_app = id;
