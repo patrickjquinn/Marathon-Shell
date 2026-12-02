@@ -1384,6 +1384,11 @@ void WaylandCompositor::setNativeScale(qreal scale) {
     m_nativeClientScale->setScale(scale);
 }
 
+bool WaylandCompositor::isFirstParty(QWaylandSurface *surface) const {
+    return surface && surface->client() &&
+        m_nativeClientScale->isFirstParty(surface->client()->client());
+}
+
 bool WaylandCompositor::usesNativeScale(QWaylandSurface *surface) const {
     return surface && surface->client() &&
         !m_nativeClientScale->isFirstParty(surface->client()->client());
@@ -2920,7 +2925,8 @@ void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
                     });
         }
     }
-    if (auto *toplevel = surface->property("xdgToplevel").value<QWaylandXdgToplevel *>())
+    auto *toplevel = surface->property("xdgToplevel").value<QWaylandXdgToplevel *>();
+    if (toplevel)
         connect(toplevel, &QWaylandXdgToplevel::titleChanged, watch, changed);
     QWaylandClient *client = surface->client();
     for (const QPointer<QWaylandSurface> &other : std::as_const(m_surfaceMap)) {
@@ -2934,16 +2940,37 @@ void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
                 if (created->client() == client)
                     changed();
             });
-    QTimer::singleShot(fallback ? std::min(watchMs, 180) : watchMs, watch,
-                       [this, watch, settled, surfaceId, fallback]() {
-                           if (!*settled) {
-                               if (fallback)
-                                   fallback();
-                               else
-                                   emit nativeBackUnhandled(surfaceId);
-                           }
-                           watch->deleteLater();
-                       });
+    const auto verdict = [this, watch, settled, surfaceId, fallback]() {
+        if (!*settled) {
+            if (fallback)
+                fallback();
+            else
+                emit nativeBackUnhandled(surfaceId);
+        }
+        watch->deleteLater();
+    };
+    const int window = fallback ? std::min(watchMs, 180) : watchMs;
+    // The window opens once the app answers a ping sent after the key, so an
+    // app busy for a moment has read the key and had time to act on it. One
+    // that never answers gets the window after kUnresponsiveMs.
+    auto       started = std::make_shared<bool>(false);
+    const auto start   = [watch, window, verdict, started]() {
+        if (*started)
+            return;
+        *started = true;
+        QTimer::singleShot(window, watch, verdict);
+    };
+    // Only a client with an xdg toplevel has the xdg_wm_base a ping needs.
+    const uint ping = toplevel && client ? m_xdgShell->ping(client) : 0;
+    if (!ping) {
+        start();
+        return;
+    }
+    connect(m_xdgShell, &QWaylandXdgShell::pong, watch, [ping, start](uint serial) {
+        if (serial == ping)
+            start();
+    });
+    QTimer::singleShot(NativeBack::kUnresponsiveMs, watch, start);
 }
 
 // The key reaches the app's window even when another holds keyboard focus.

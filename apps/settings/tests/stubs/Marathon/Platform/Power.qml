@@ -13,6 +13,7 @@ QtObject {
     property bool hasPrivacySwitch: true
     property bool hasNfc: true
     property bool hasTrackpad: true
+    property bool hasNavigationKeys: true
     property var chargeHistory: []
     property var rateHistory: []
     signal historyChanged
@@ -21,6 +22,7 @@ QtObject {
     }
 
     function reset() {
+        hasNavigationKeys = true;
         batteryLevel = 80;
         isCharging = false;
         isPluggedIn = false;

@@ -486,4 +486,16 @@ TestCase {
         verify(!child(s.page, "hapticSwitch").enabled);
         compare(child(s.page, "hapticSwitch").description, "Turn on Vibration in Sounds first");
     }
+
+    function test_navigationBarSwitch() {
+        const s = open("display");
+        const bar = child(s.page, "navigationBarSwitch");
+        verify(bar.visible);
+        verify(bar.checked);
+        bar.clicked(null);
+        verify(!Settings.showNavigationBar);
+        verify(!bar.checked);
+        Power.hasNavigationKeys = false;
+        verify(!bar.visible);
+    }
 }

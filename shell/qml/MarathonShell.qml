@@ -856,7 +856,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: false
             }
         },
@@ -897,7 +897,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
@@ -1543,7 +1543,7 @@ Item {
 
         Item {
             width: parent.width
-            height: parent.height - Constants.statusBarHeight - Constants.navBarHeight
+            height: parent.height - Constants.statusBarHeight - Constants.safeAreaBottom
             z: Constants.zIndexMainContent + 10
 
             // Pages: 0 the Hub, 1 Active Frames (the task switcher), 2+ the app grid.
@@ -1674,7 +1674,7 @@ Item {
 
         Item {
             width: parent.width
-            height: Constants.navBarHeight
+            height: Constants.safeAreaBottom
         }
     }
 
@@ -3231,6 +3231,7 @@ Item {
     VirtualKeyboard {
         id: virtualKeyboard
 
+        appMakesRoom: shell.appMakesRoomForKeyboard
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -3343,7 +3344,14 @@ Item {
     // Windows of an input method service's apps (Deckard's Android apps) keep
     // their size: their IME gives the app the covered height instead.
     readonly property bool appKeyboardInsetByClient: RemoteTextInput.appIdPrefix !== "" && appWindow.appId.startsWith(RemoteTextInput.appIdPrefix)
-    readonly property real appKeyboardInset: appKeyboardInsetByClient ? 0 : virtualKeyboard.reservedHeight
+    // Marathon's own apps keep their size too, as on Sailfish: told where the
+    // keyboard is, Silica's window lays its pages out above it. A resize made
+    // the app draw a few broken frames as the keyboard came up.
+    readonly property bool appMakesRoomForKeyboard: {
+        const s = UIStore.appWindowOpen && appWindow.waylandSurface ? (appWindow.waylandSurface.surface || appWindow.waylandSurface) : null;
+        return s !== null && shell.compositor !== null && shell.compositor.isFirstParty(s);
+    }
+    readonly property real appKeyboardInset: appKeyboardInsetByClient || appMakesRoomForKeyboard ? 0 : virtualKeyboard.reservedHeight
 
     function reportKeyboardCover() {
         if (!appKeyboardInsetByClient)

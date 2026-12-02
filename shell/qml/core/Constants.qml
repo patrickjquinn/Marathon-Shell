@@ -109,7 +109,12 @@ QtObject {
     // 44 lands ≈ 80 actual, restoring iOS-like dock proportions on the L5.
     readonly property real bottomBarHeight: Math.round((isSquareScreen || screenHeight < 800 ? 44 : 44) * scaleFactor)
     readonly property real safeAreaTop: statusBarHeight
-    readonly property real safeAreaBottom: navBarHeight
+    // Off at home and in apps where the phone's keys go back, home and to the
+    // switcher and Settings hides it (DeviceProfile.navigationKeys).
+    // qmllint disable missing-property
+    readonly property bool navBarShown: typeof DeviceProfile === "undefined" || !DeviceProfile.navigationKeys || typeof SettingsManagerCpp === "undefined" || SettingsManagerCpp.showNavigationBar !== false
+    // qmllint enable missing-property
+    readonly property real safeAreaBottom: navBarShown ? navBarHeight : 0
     readonly property real safeAreaLeft: 0
     readonly property real safeAreaRight: 0
     readonly property real pageIndicatorSizeInactive: Math.round(16 * scaleFactor)

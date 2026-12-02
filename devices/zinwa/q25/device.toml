@@ -74,3 +74,5 @@ brightness_dim = 0.35
 # started cold: Calculator after Notes, 0.9 s to its first frame, 0.23 s
 # warm.
 runner_pool = 2
+# Back, the menu key (home) and the end key (the switcher, out of a call).
+navigation_keys = true

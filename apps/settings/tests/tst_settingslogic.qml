@@ -5,6 +5,17 @@ import "../SettingsLogic.js" as Logic
 TestCase {
     name: "SettingsLogic"
 
+    // NetworkManager's gsm.apn rule.
+    function test_dataApnError() {
+        compare(Logic.dataApnError(""), "");
+        compare(Logic.dataApnError("data.mymeteor.ie"), "");
+        compare(Logic.dataApnError("three.co.uk_mms"), "");
+        compare(Logic.dataApnError("Internet-2"), "");
+        verify(Logic.dataApnError("my apn") !== "");
+        verify(Logic.dataApnError("user@apn") !== "");
+        verify(Logic.dataApnError("a".repeat(65)) !== "");
+    }
+
     function test_pageRow() {
         compare(Logic.pageRow("scale"), "scale");
         compare(Logic.pageRow("/screentimeout"), "timeout");

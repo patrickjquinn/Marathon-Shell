@@ -81,7 +81,7 @@ const sections = [
     {
         title: qsTr("Device"),
         entries: [
-            { page: "display", title: qsTr("Display"), icon: "image://theme/icon-m-display", keywords: "screen brightness rotation auto-brightness reduce motion animation timeout sleep scale text size" },
+            { page: "display", title: qsTr("Display"), icon: "image://theme/icon-m-display", keywords: "screen brightness rotation auto-brightness reduce motion animation timeout sleep scale text size navigation bar navbar gestures" },
             { page: "ambience", title: qsTr("Ambience"), icon: "image://theme/icon-m-ambience", keywords: "wallpaper background home screen theme colour color" },
             { page: "sound", title: qsTr("Sounds"), icon: "image://theme/icon-m-volume", keywords: "volume ringtone alarm audio mute" },
             { page: "notifications", title: qsTr("Notifications"), icon: "image://theme/icon-m-notifications", keywords: "alerts lock screen per-app do not disturb" },
@@ -625,6 +625,16 @@ function apnError(text) {
         return qsTr("Use letters, digits, dots and hyphens only");
     if (mmsValue(t) === "")
         return qsTr("Enter your carrier's MMS APN");
+    return "";
+}
+
+// "" when NetworkManager takes text as a mobile data APN.
+function dataApnError(text) {
+    const t = String(text || "").trim();
+    if (t.length > 64)
+        return qsTr("An APN is at most 64 characters");
+    if (!/^[A-Za-z0-9._-]*$/.test(t))
+        return qsTr("Use letters, digits, dots, hyphens and underscores only");
     return "";
 }
 

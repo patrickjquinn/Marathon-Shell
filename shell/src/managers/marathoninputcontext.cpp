@@ -43,11 +43,20 @@ class MarathonInputContext : public QPlatformInputContext {
         emitInputPanelVisibleChanged();
     }
 
-    // Apps make room for the keyboard by being resized; text-input v2 would
-    // also tell them it covers them.
+    // An app resized to make room for the keyboard isn't told it covers it;
+    // one that makes room itself (Silica's ApplicationWindow) is, through
+    // text-input v2.
     QRectF keyboardRect() const override {
         const QObject *focus = QGuiApplication::focusObject();
-        return focus && focus->inherits("QWaylandQuickItem") ? QRectF() : m_keyboardRect;
+        return focus && focus->inherits("QWaylandQuickItem") && !m_forClients ? QRectF() :
+                                                                                m_keyboardRect;
+    }
+
+    void setForClients(bool tell) {
+        if (tell == m_forClients)
+            return;
+        m_forClients = tell;
+        emitKeyboardRectChanged();
     }
 
     void setKeyboardRect(const QRectF &rect) {
@@ -58,7 +67,8 @@ class MarathonInputContext : public QPlatformInputContext {
     }
 
   private:
-    bool   m_visible = false;
+    bool   m_visible    = false;
+    bool   m_forClients = false;
     QRectF m_keyboardRect;
 };
 
@@ -69,6 +79,11 @@ namespace {
 void setMarathonKeyboardRect(const QRectF &rect) {
     if (s_context)
         s_context->setKeyboardRect(rect);
+}
+
+void setMarathonKeyboardRectForClients(bool tell) {
+    if (s_context)
+        s_context->setForClients(tell);
 }
 
 class MarathonInputContextPlugin : public QPlatformInputContextPlugin {
