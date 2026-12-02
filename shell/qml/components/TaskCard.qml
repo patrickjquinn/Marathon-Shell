@@ -38,8 +38,6 @@ Item {
     // misfires when 14 TaskCards initialize concurrently with SurfaceRegistry
     // fanning out signals. Updated explicitly from updateRegisteredSurface().
     property bool useRegisteredSurface: false
-    // An upward drag on the cover closes the app unless the grid needs it to scroll.
-    property bool swipeClaimsDrag: true
     // The switcher holds a minimising window over this card's cover.
     readonly property bool docking: WindowOrigins.dockingAppId !== "" && WindowOrigins.dockingAppId === taskCard.appId
     // Showing the last captured cover: the card is on its way out.
@@ -102,10 +100,6 @@ Item {
         });
     }
 
-    function flyDistance() {
-        return Math.max(cardRoot.height, cardRoot.mapToItem(null, 0, cardRoot.height).y);
-    }
-
     function freeze() {
         coverSnapshot.scheduleUpdate();
         frozen = true;
@@ -133,10 +127,7 @@ Item {
     function reset() {
         closeAnimation.stop();
         restoreTimer.stop();
-        swipe.stop();
-        swipe.value = 0;
         cardRoot.closing = false;
-        cardRoot.dismissing = false;
         frozen = false;
     }
 
@@ -178,31 +169,6 @@ Item {
         updateRegisteredSurface();
     }
 
-    // Swipe-to-close: value is the cover's upward travel in px.
-    GestureTracker {
-        id: swipe
-
-        from: 0
-        commitDistance: cardRoot.height * 0.3
-        settleDuration: MMotion.moderate
-        // Close as soon as the cover has faded out; the spring's tail is invisible.
-        onValueChanged: {
-            if (cardRoot.dismissing && cardRoot.opacity === 0) {
-                swipe.stop();
-                cardRoot.dismissing = false;
-                cardRoot.closing = true;
-                taskCard.closeTask();
-            }
-        }
-        onSettled: {
-            if (cardRoot.dismissing) {
-                cardRoot.dismissing = false;
-                cardRoot.closing = true;
-                taskCard.closeTask();
-            }
-        }
-    }
-
     Timer {
         id: restoreTimer
 
@@ -214,10 +180,8 @@ Item {
         id: cardRoot
 
         property bool closing: false
-        property bool dismissing: false
 
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: swipe.value
         width: glass.width
         height: glass.height + bannerRect.height
         readonly property bool pressed: (previewTapArea.pressed || handleTapArea.pressed) && !taskCard.suppressTapOpen
@@ -225,7 +189,7 @@ Item {
         property real closeFade: closing ? 0 : 1
 
         scale: closing ? 0.7 : (pressed ? 0.97 : 1)
-        opacity: closeFade * (1 - Math.min(1, -swipe.value / Math.max(1, swipe.commitDistance * 2.5)))
+        opacity: closeFade
 
         SequentialAnimation {
             id: closeAnimation
@@ -259,14 +223,12 @@ Item {
             visible: !taskCard.docking
         }
 
-        // Taps open the app; an upward drag carries the cover off to close it.
+        // Taps open the app. Drags are the grid's and the pager's: only ✕ closes it.
         MouseArea {
             id: previewTapArea
 
             property real pressX: 0
             property real pressY: 0
-            property real pressValue: 0
-            property bool swiping: false
 
             // In taskCard coordinates: the cover moves under the finger.
             function cardPoint(mouse) {
@@ -275,8 +237,7 @@ Item {
 
             anchors.fill: glass
             z: 50
-            enabled: !cardRoot.dismissing && !cardRoot.closing
-            preventStealing: false
+            enabled: !cardRoot.closing
             propagateComposedEvents: true
             onPressed: mouse => {
                 // The cover lies under this area: a press on its actions goes on to it.
@@ -288,53 +249,14 @@ Item {
                 var p = cardPoint(mouse);
                 pressX = p.x;
                 pressY = p.y;
-                pressValue = swipe.value;
-                swiping = false;
-                preventStealing = false;
-                swipe.to = -taskCard.flyDistance();
-                swipe.press();
                 mouse.accepted = true;
             }
-            onPositionChanged: mouse => {
-                var p = cardPoint(mouse);
-                var dx = p.x - pressX;
-                var dy = p.y - pressY;
-                if (!swiping && Math.abs(dy) > Application.styleHints.startDragDistance && Math.abs(dy) > Math.abs(dx)) {
-                    // Held only once it is a close: sideways is the pager's.
-                    if (dy < 0 && taskCard.swipeClaimsDrag) {
-                        swiping = true;
-                        preventStealing = true;
-                    }
-                }
-                if (swiping) {
-                    var v = pressValue + dy;
-                    swipe.move(v < 0 ? v : v * 0.2);
-                }
-            }
             onReleased: mouse => {
-                var commit = swipe.release();
-                if (swiping) {
-                    swiping = false;
-                    if (commit) {
-                        taskCard.freeze();
-                        cardRoot.dismissing = true;
-                        swipe.settleTo(swipe.to, Math.min(swipe.velocity, -swipe.flingVelocity));
-                    } else {
-                        swipe.settleTo(0);
-                    }
-                    return;
-                }
                 var p = cardPoint(mouse);
                 if (!taskCard.suppressTapOpen && Math.abs(p.x - pressX) < 15 && Math.abs(p.y - pressY) < 15) {
                     mouse.accepted = true;
                     taskCard.open();
                 }
-            }
-            onCanceled: {
-                swipe.release();
-                if (swiping)
-                    swipe.settleTo(0);
-                swiping = false;
             }
         }
 
