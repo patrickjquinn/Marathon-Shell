@@ -242,6 +242,9 @@ install(FILES systemd/marathon-activate@.service
 install(PROGRAMS systemd/marathon-activate
     DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
 )
+install(PROGRAMS tools/marathon-xdg-open/marathon-xdg-open
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
+)
 install(PROGRAMS tools/marathon-data-key/marathon-data-key
     DESTINATION ${CMAKE_INSTALL_PREFIX}/libexec
 )
