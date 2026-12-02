@@ -1322,7 +1322,10 @@ impl qobject::Reef {
     pub fn apk_details(&self) -> QMap<QMapPair_QString_QVariant> {
         let path = self.core.apk_path.as_str();
         let Some(apk) = &self.core.apk else {
-            return to_map(&[("path", path.into()), ("loading", (!path.is_empty()).into())]);
+            return to_map(&[
+                ("path", path.into()),
+                ("loading", (!path.is_empty()).into()),
+            ]);
         };
         let text = |k: &str| Value::from(apk[k].as_str().unwrap_or_default());
         let number = |k: &str| Value::Int(apk[k].as_i64().unwrap_or(-1));
@@ -1349,9 +1352,18 @@ impl qobject::Reef {
             ("permissions", Value::List(permissions)),
             ("icon", text("icon")),
             ("size", Value::Int(size)),
-            ("jobState", job.map(|j| j.state.clone()).unwrap_or_default().into()),
-            ("jobPercent", Value::Int(job.map_or(-1, |j| i64::from(j.percent)))),
-            ("jobError", job.map(|j| j.error.clone()).unwrap_or_default().into()),
+            (
+                "jobState",
+                job.map(|j| j.state.clone()).unwrap_or_default().into(),
+            ),
+            (
+                "jobPercent",
+                Value::Int(job.map_or(-1, |j| i64::from(j.percent))),
+            ),
+            (
+                "jobError",
+                job.map(|j| j.error.clone()).unwrap_or_default().into(),
+            ),
         ])
     }
 

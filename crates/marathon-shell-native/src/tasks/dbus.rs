@@ -198,8 +198,14 @@ impl Navigation1 {
             .any(|scheme| uri.starts_with(scheme))
         {
             known_caller(&h).await?;
-            bus.call_method(Some(PORTAL), PATH, Some(OPEN_URI), "OpenURI", &("", uri, none))
-                .await?;
+            bus.call_method(
+                Some(PORTAL),
+                PATH,
+                Some(OPEN_URI),
+                "OpenURI",
+                &("", uri, none),
+            )
+            .await?;
             return Ok(());
         }
         ipc::admit(&h, "Navigation", &["storage"]).await?;
@@ -228,8 +234,14 @@ impl Navigation1 {
         }
         let file = std::fs::File::open(&path).map_err(|e| fdo::Error::Failed(e.to_string()))?;
         let fd = zbus::Fd::from(std::os::fd::OwnedFd::from(file));
-        bus.call_method(Some(PORTAL), PATH, Some(OPEN_URI), "OpenFile", &("", fd, none))
-            .await?;
+        bus.call_method(
+            Some(PORTAL),
+            PATH,
+            Some(OPEN_URI),
+            "OpenFile",
+            &("", fd, none),
+        )
+        .await?;
         Ok(())
     }
 

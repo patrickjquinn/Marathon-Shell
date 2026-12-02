@@ -702,7 +702,10 @@ mod tests {
         std::os::unix::fs::symlink(outside.join("secrets"), storage.join("link")).unwrap();
         let roots = [storage.clone()];
         let open = |p: &str| storage_file(&storage.join(p), &roots);
-        assert_eq!(open("app.apk"), Some(storage.join("app.apk").canonicalize().unwrap()));
+        assert_eq!(
+            open("app.apk"),
+            Some(storage.join("app.apk").canonicalize().unwrap())
+        );
         assert_eq!(open("folder"), None);
         assert_eq!(open("link"), None);
         assert_eq!(open("../.config/secrets"), None);

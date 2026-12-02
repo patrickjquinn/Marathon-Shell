@@ -463,8 +463,10 @@ fn android(conn: &Connection) -> io::Result<()> {
         ))
         .map_err(io::Error::other)
     };
-    let runtime: HashMap<String, OwnedValue> =
-        call("GetRuntime")?.body().deserialize().map_err(io::Error::other)?;
+    let runtime: HashMap<String, OwnedValue> = call("GetRuntime")?
+        .body()
+        .deserialize()
+        .map_err(io::Error::other)?;
     if running(&runtime) {
         return Ok(());
     }
