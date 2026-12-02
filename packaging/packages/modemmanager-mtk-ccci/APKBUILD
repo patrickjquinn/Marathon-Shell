@@ -21,7 +21,7 @@
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
 pkgname=modemmanager-mtk-ccci
 pkgver=1.25.95_git20261005
-pkgrel=22
+pkgrel=23
 _commit=7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a
 pkgdesc="ModemManager with MediaTek CCCI (SoC modem) support"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -73,6 +73,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0125-iface-modem-voice-adopt-calls.patch
 	0126-mtk-ccci-idle-reports.patch
 	0127-base-call-an-answered-incoming-call-no-longer-times-.patch
+	0128-mtk-ccci-define-a-context-for-a-custom-apn.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -134,4 +135,5 @@ f284d6554056092430413320389cf0f3602198d663821c18211069b5ce604d67acf9852510a2887d
 08a166087e1d0553aa8ebdf6c67a0daac9b991bba7849cef2a068268d2eedf0c90f4c9ee974a201666f2fefc8d27f434a4885b149feb5233a385304ac7439b4c  0125-iface-modem-voice-adopt-calls.patch
 dd8f0ca8f7ad2b1af4d1a8412b00020426cfc9d968d9e7e8f91b1607934248baca62cbeef86f2346b3d8966d5da557c0b8d02137b609823fdaee6eb4b23b5354  0126-mtk-ccci-idle-reports.patch
 07e0c0ba17a5e05407d9a54ca4995471a4c20d410d877afc9c2ab9832ad0755e549cb6c030e9d3312da0a7169395232aac632abe416c0d7911958ac927977619  0127-base-call-an-answered-incoming-call-no-longer-times-.patch
+57dfbeda60e2065de935c156f599ff415c021e1e93c7f9882fed08ae8492b3b605d4691377741a88fca3dee71179175e886d560efabdad36c0b59df41f79396f  0128-mtk-ccci-define-a-context-for-a-custom-apn.patch
 "
