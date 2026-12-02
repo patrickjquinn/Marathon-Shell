@@ -10,6 +10,8 @@ Item {
     id: keyboardContainer
 
     property bool active: false
+    // The app in front lays itself out above the keyboard (Silica).
+    property bool appMakesRoom: false
     readonly property real keyboardHeight: marathonKeyboardLoader.item ? (marathonKeyboardLoader.item as MarathonKeyboard).implicitHeight : 0
     // 0 down, 1 up; the keys slide, the panel keeps its size.
     property real shown: active ? 1 : 0
@@ -61,6 +63,7 @@ Item {
         sourceComponent: MarathonKeyboard {
             // Silica's fields take a press here as inside them (InverseMouseArea).
             inputContext.keyboardRectangle: keyboardContainer.active ? keyboardContainer.parent.mapToItem(null, keyboardContainer.x, keyboardContainer.y, keyboardContainer.width, keyboardContainer.height) : Qt.rect(0, 0, 0, 0)
+            inputContext.appsGetKeyboardRectangle: keyboardContainer.appMakesRoom
             onDismissRequested: {
                 if (SettingsManagerCpp.keyboardHapticStrength !== "off")
                     HapticManager.light();
