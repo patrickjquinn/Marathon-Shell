@@ -533,10 +533,19 @@ fn distribution(options: &[String], scores: &[f64]) -> Answer {
     }
 }
 
+/// The yes-or-no questions the phone's router answers by meaning, from
+/// their own examples, when each has examples of both answers close to
+/// what is asked.
+const BY_EXAMPLES: &[&str] = &["several", "emergency", "recall", "dated"];
+
+/// Their yes counts from this likely: below it the request was as like a
+/// no as a yes, or alike only in a word.
+const BY_EXAMPLES_FROM: f64 = 0.8;
+
 /// Requests the phone's router tells apart by meaning, as options of its
 /// own beside the intents, each by examples in several languages: news
-/// (searched first), a trip (guides searched first), the date (told the
-/// model) and whether a setting is on (answered by the phone). e5 could not
+/// (searched first), a trip (guides searched first) and whether a setting
+/// is on (answered by the phone). e5 could not
 /// answer them as yes-or-no questions: "set a timer" was news at 0.9
 /// (Pilot's evaluation).
 const LOCAL_INTENTS: &[(&str, &[&str])] = &[
@@ -568,19 +577,7 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
             "A day out with the kids.",
             "Plan a three-day trip.",
             "Ideas for a weekend away in the west.",
-        ],
-    ),
-    (
-        "dated",
-        &[
-            "What day is it today?",
-            "What's the date today?",
-            "How many days until Christmas?",
-            "How long until the weekend?",
-            "What year is it?",
-            "Welcher Tag ist heute?",
-            "¿Qué día es hoy?",
-            "Cén lá atá ann inniu?",
+            "Cad atá le déanamh i gCorcaigh ag an deireadh seachtaine?",
         ],
     ),
     (
@@ -601,6 +598,29 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
 /// above do not take requests by having more lines than they do. A
 /// contact is a placeholder by the time the router sees it.
 const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
+    (
+        "timer",
+        &[
+            "Time ten minutes for me.",
+            "Can you time twenty minutes?",
+            "Count down five minutes.",
+            "Stell einen Timer auf zehn Minuten.",
+            "Pon un temporizador de diez minutos.",
+            "Cuir amadóir ar siúl ar feadh deich nóiméad.",
+        ],
+    ),
+    (
+        "settings_page",
+        &[
+            "Where can I see how much storage is left?",
+            "My phone is full, where do I free up space?",
+            "Where do I check the battery health?",
+            "Open the display settings.",
+            "Where do I change the ringtone?",
+            "Wo sehe ich, wie viel Speicher frei ist?",
+            "¿Dónde veo el almacenamiento del teléfono?",
+        ],
+    ),
     (
         "device_toggle",
         &[
@@ -641,8 +661,14 @@ const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
         "note",
         &[
             "Make a note: the code is 4471.",
+            "Note down that the boiler is due a service in May.",
+            "Make a note: the spare key is under the mat.",
+            "Jot down that the gate code changed.",
             "Mach eine Notiz: Milch kaufen.",
+            "Notiere, dass das Auto im April zur Inspektion muss.",
             "Toma nota: comprar leche.",
+            "Apunta que la llave está debajo del felpudo.",
+            "Scríobh nóta: tá an eochair faoin mata.",
         ],
     ),
     (
@@ -682,12 +708,20 @@ const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
             "¿Qué tiempo hará el fin de semana?",
             "Cén chaoi a mbeidh an aimsir amárach?",
             "Will it rain later?",
+            "Should I bring an umbrella?",
+            "Is it cold out?",
+            "Brauche ich heute eine Jacke?",
+            "¿Necesito abrigo esta tarde?",
         ],
     ),
 ];
 
 /// The least share of the meaning a local option needs to count.
 const LOCAL_INTENT_FROM: f64 = 0.5;
+
+/// A handler's intent by meaning alone counts from this likely, when its
+/// details parse from the words: then it is as sure as the words.
+const DETERMINISTIC_BY_MEANING: f64 = 0.55;
 
 #[async_trait]
 impl JevClient for LocalJev {
@@ -784,6 +818,16 @@ impl JevClient for LocalJev {
             {
                 (top.clone(), *p, 0.0)
             }
+            // A handler's request by meaning, with every detail it needs in
+            // the words: "can you time half an hour for me" said no timer
+            // word, and the model without its tools said it had no timer.
+            (None, Some((top, p)))
+                if *p >= DETERMINISTIC_BY_MEANING
+                    && crate::intents::DETERMINISTIC.contains(&top.as_str())
+                    && crate::intents::slots_for(top, utterance).is_ok() =>
+            {
+                (top.clone(), 1.0, 0.0)
+            }
             // Reading the calendar changes nothing, so the meaning alone may
             // ask for it: "am I free tomorrow" names no calendar, and the
             // model without its tools said it had no access to one.
@@ -809,13 +853,6 @@ impl JevClient for LocalJev {
                 ("needs_generation", _) => Answer::Noul { p: generation },
                 ("needs_web", _) => Answer::Noul {
                     p: if local.as_deref() == Some("news") {
-                        0.9
-                    } else {
-                        0.0
-                    },
-                },
-                ("dated", _) => Answer::Noul {
-                    p: if local.as_deref() == Some("dated") {
                         0.9
                     } else {
                         0.0
@@ -868,8 +905,30 @@ impl JevClient for LocalJev {
                         rank(utterance, options, descriptions)
                     }
                 },
-                // The rest e5 cannot answer as yes or no (several things at
-                // once, thinking first, a reply that says it is done): no.
+                // These by meaning, the request against their yes and no
+                // examples, each on its own: as options beside the intents
+                // they took the intents' share ("will I need a coat today?"
+                // was weather at 0.30 and the date at 0.29).
+                (name, Question::Noul { yes, no, .. }) if BY_EXAMPLES.contains(&name) => {
+                    let options = ["yes".to_owned(), "no".to_owned()];
+                    match self
+                        .rank_by_meaning(utterance, &options, &[yes.clone(), no.clone()])
+                        .await
+                    {
+                        Ok(Answer::Choice { distribution, .. }) => {
+                            let p = distribution
+                                .iter()
+                                .find(|(o, _)| o == "yes")
+                                .map_or(0.0, |(_, p)| *p);
+                            Answer::Noul {
+                                p: if p >= BY_EXAMPLES_FROM { p } else { 0.0 },
+                            }
+                        }
+                        _ => Answer::Noul { p: 0.0 },
+                    }
+                }
+                // The rest e5 cannot answer as yes or no (thinking first, a
+                // reply that says it is done): no.
                 (_, Question::Noul { .. }) => Answer::Noul { p: 0.0 },
                 (_, Question::Score { .. }) => Answer::Score {
                     value: 0.0,

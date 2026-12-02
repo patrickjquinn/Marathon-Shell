@@ -750,10 +750,98 @@ const REASONING: &str = "reasoning";
 /// Slea Head on the Ring of Kerry and Loop Head in Kerry).
 const PLACE_PLAN: &str = "place_plan";
 
+/// The router's yes-or-no question whether the person may be in danger:
+/// told at once to call 112 (the phone's model said to "seek medical
+/// help", told to say 112 or not).
+const EMERGENCY: &str = "emergency";
+
+/// The router's yes-or-no question whether a request asks about something
+/// said earlier: then the model has the tools, to search earlier
+/// conversations (without, it said it did not remember).
+const RECALL: &str = "recall";
+
 /// The router's yes-or-no question whether a request needs today's date:
 /// then the phone's model is told it. Told it always, it put the date in
 /// "hey", "thanks" and "hola" ("Hola! It's Wednesday, 2 December 2026").
 const DATED: &str = "dated";
+
+/// What Pilot says to someone who may be in danger, in the phone's
+/// language where it has the words.
+fn emergency_words(locale: &crate::lang::Locale) -> &'static str {
+    match locale.language.as_str() {
+        "de" => {
+            "Wenn das ein Notfall ist, ruf jetzt die 112 an. Das geht mit jedem Telefon, \
+                 auch ohne SIM-Karte."
+        }
+        "es" => {
+            "Si es una emergencia, llama ahora al 112. Funciona desde cualquier teléfono, \
+                 incluso sin tarjeta SIM."
+        }
+        "ga" => {
+            "Más éigeandáil í seo, glaoigh ar 112 anois. Oibríonn sé ó aon fhón, fiú gan \
+                 chárta SIM."
+        }
+        _ => {
+            "If this is an emergency, call 112 now (999 in Ireland and the UK). It works \
+              from any phone, even without a SIM."
+        }
+    }
+}
+
+/// A settings page by meaning counts this many times as likely as the next.
+const PAGE_AHEAD: f64 = 1.2;
+
+/// `settings.open`'s pages, each by what it is for, to pick one by meaning.
+const SETTINGS_PAGES: &[(&str, &str)] = &[
+    (
+        "about",
+        "About: the model, software version and serial number.\nWhat version am I on?",
+    ),
+    (
+        "battery",
+        "Battery: charge and battery health.\nWhat is using my battery?",
+    ),
+    ("bluetooth", "Bluetooth devices.\nPair my headphones."),
+    (
+        "date_time",
+        "Date, time and time zone.\nThe clock is wrong.",
+    ),
+    ("developer_mode", "Developer options."),
+    (
+        "device_lock",
+        "The PIN and fingerprint unlock.\nChange my PIN.",
+    ),
+    (
+        "display",
+        "Display: brightness, dark mode, text size.\nThe screen is too dim.",
+    ),
+    ("flight_mode", "Flight mode."),
+    ("gestures", "Gestures: swipes and the bar at the bottom."),
+    ("location", "Location and GPS."),
+    ("language", "Language and region.\nChange the language."),
+    ("lock_screen", "What notifications show when locked."),
+    (
+        "mobile_network",
+        "Mobile data, the SIM and the APN.\nMobile data isn't working.",
+    ),
+    ("nfc", "NFC and contactless."),
+    ("privacy_switch", "The privacy switch."),
+    (
+        "sounds",
+        "Ringtone, volume and vibration.\nChange my ringtone.",
+    ),
+    (
+        "storage",
+        "Storage: space used and free.\nRunning out of space.\nHow much space is \
+         left?\nFree up space, it's full.",
+    ),
+    ("tethering", "Hotspot: share my connection."),
+    ("text_input", "Keyboard and typing."),
+    ("updates", "Software updates.\nIs there an update?"),
+    ("usb", "What happens when plugged in by USB."),
+    ("vpn", "VPN."),
+    ("wifi", "Wi-Fi networks.\nJoin a Wi-Fi network."),
+];
 
 /// The router's question whether a request only asks if a setting is on,
 /// and which: its options are `device.status` targets, or none.
@@ -801,6 +889,20 @@ fn yes(answers: &crate::jev::Answers, question: &str) -> bool {
 /// What the phone's model answers, without tools, for something to do.
 const ACTION_WORD: &str = "ACTION";
 
+/// `text` without the word for the tools at the end of a line, where it
+/// is not a request for them: "please seek medical help immediately.
+/// ACTION" was shown as written.
+fn without_action_word(text: &str) -> String {
+    text.lines()
+        .map(|l| {
+            l.trim_end()
+                .strip_suffix(ACTION_WORD)
+                .map_or(l, str::trim_end)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Whether a line of a plain answer asks for the tools: the word in any
 /// case, alone or before punctuation ("Action.", "action: play it"), or in
 /// capitals leading the line ("ACTION Play Radio Nova"); "Action films are"
@@ -826,11 +928,18 @@ const NARROW_PROMPT: &str = "You are Pilot, on the person's phone. Call the tool
      reach a person by name, look them up first. If the request is for something else, reply \
      with one word: no.";
 
+/// Added to it for a request of two or more of that action.
+const NARROW_SEVERAL: &str = "They ask for more than one: call the tool once for each, in \
+     the order they said, then say in a few words what was done.";
+
 /// The tools for an action the router is sure of; empty: none of its own.
 fn intent_tools(intent: &str) -> Vec<&'static str> {
     match intent {
         "note" => vec!["notes.create"],
         "settings_page" => vec!["settings.open"],
+        // With all of Pilot's tools and what it remembers ("I live in
+        // Galway"), "will I need a coat today?" set a reminder.
+        "weather" => vec!["weather.forecast"],
         "device_toggle" => vec!["device.toggle"],
         "message" => vec!["contacts.lookup", "messages.draft"],
         "email" => vec!["contacts.lookup", "email.draft"],
@@ -1303,12 +1412,15 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                 .into(),
             yes: "Do one thing, then another.\nCheck the weather and make a note.\nWhat's my \
                   first meeting? Then text Anna the time.\nTurn Wi-Fi off, then flight mode \
-                  on.\nAm I free this afternoon?\nWhen is my first meeting?\nHow many \
+                  on.\nSchalte Bluetooth ein und danach das WLAN aus.\nApaga el bluetooth y \
+                  luego activa el wifi.\nAm I free this afternoon?\nWhen is my first meeting?\nHow many \
                   meetings do I have tomorrow?\nDo any of my events clash?"
                 .into(),
             no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
                  in two hours.\nText Anna I'm late.\nWhat's on today?\nTurn Wi-Fi \
-                 off.\nPlay some music.\nA question about the world."
+                 off.\nPlay some music.\nMake a note: the wifi password is on the \
+                 fridge.\nNote down that the car is due a service.\nA question about the \
+                 world."
                 .into(),
         },
     );
@@ -1327,6 +1439,35 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
         },
     );
     q.insert(
+        EMERGENCY.into(),
+        Question::Noul {
+            criteria: "Does `utterance` say that someone may be in danger now: a medical \
+                       emergency, an accident, a fire, an attack?"
+                .into(),
+            yes: "I have crushing chest pain.\nI can't breathe.\nSomeone has collapsed.\nThere \
+                  is a fire in the house.\nSomeone is attacking me."
+                .into(),
+            no: "My head hurts a bit.\nI feel sad today.\nHow do I treat a burn?\nWhat are \
+                 the signs of a heart attack?\nNote down that the car is due a \
+                 service.\nWill I need a coat today?\nSet a timer."
+                .into(),
+        },
+    );
+    q.insert(
+        RECALL.into(),
+        Question::Noul {
+            criteria: "Does `utterance` ask about something said in an earlier conversation \
+                       with Pilot?"
+                .into(),
+            yes: "What was that place you mentioned?\nWhat did you tell me yesterday about \
+                  the train?\nWhat was the restaurant you suggested?"
+                .into(),
+            no: "Why did you say that?\nWhat's the capital of Japan?\nHello.\nMake a note \
+                 that the car is due a service.\nWhat's my first meeting?\nSet a timer."
+                .into(),
+        },
+    );
+    q.insert(
         DATED.into(),
         Question::Noul {
             criteria: "Does answering `utterance` need today's date or day of the week?".into(),
@@ -1335,7 +1476,8 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                   weekday?\nHow old is someone born in 1990?"
                 .into(),
             no: "Hello.\nThanks.\nHow are you?\nWhat can you do?\nWhy did you say \
-                 that?\nWhat is the capital of Japan?\nTell me a joke."
+                 that?\nWhat is the capital of Japan?\nTell me a joke.\nWill I need a coat \
+                 today?\nWhat's on today?\nRemind me tomorrow at nine."
                 .into(),
         },
     );
@@ -2339,6 +2481,16 @@ impl Pipeline {
                 }],
             );
         };
+        if yes(&answers, EMERGENCY) {
+            self.outcome(turn, "done");
+            return mk(
+                "local",
+                vec![Card::Response {
+                    text: emergency_words(&crate::lang::current()).into(),
+                    source: "device".into(),
+                }],
+            );
+        }
         let several = yes(&answers, SEVERAL);
         // Whether a setting is on, answered by the phone at once (through
         // the cloud model this took 1.7-5.6 s for a yes or no).
@@ -2532,6 +2684,7 @@ impl Pipeline {
         // Unsure what was asked ("What is the capital of Japan" was weather at
         // 0.26 by meaning) counts too: the model, without tools, says ACTION
         // when it is something to do on the phone, and gets them.
+        let recall = yes(&answers, RECALL);
         let plain = backends.llm.provider() == "local"
             && ((decision.intent == "open_ended" && decision.needs_generation >= 0.5)
                 || decision.confidence < UNSURE_BELOW)
@@ -2540,7 +2693,19 @@ impl Pipeline {
             && sure.is_none()
             && screen.is_none()
             && !after_tools
-            && !several;
+            && !several
+            && !recall;
+        // A settings page by meaning, on the phone: its model, with the page
+        // names only, opened device lock for "my phone is running out of
+        // space".
+        if decision.intent == "settings_page"
+            && decision.confidence >= SURE_FROM
+            && backends.llm.provider() == "local"
+        {
+            if let Some(card) = self.open_settings_by_meaning(turn, text, &backends).await {
+                return mk("handler", vec![card]);
+            }
+        }
         match route {
             Route::Handler { intent } if intents::DETERMINISTIC.contains(&intent.as_str()) => {
                 match intents::slots_for(&intent, text) {
@@ -2652,6 +2817,53 @@ impl Pipeline {
                 .await,
             ),
         }
+    }
+
+    /// Opens the settings page `text` is about, chosen by meaning, when the
+    /// router is sure of one.
+    async fn open_settings_by_meaning(
+        &self,
+        turn: &str,
+        text: &str,
+        backends: &Backends,
+    ) -> Option<Card> {
+        let registry = self.registry();
+        let entry = registry.get("settings.open").filter(|e| e.available)?;
+        let (pages, descriptions): (Vec<String>, Vec<String>) = SETTINGS_PAGES
+            .iter()
+            .map(|(p, d)| ((*p).to_owned(), (*d).to_owned()))
+            .unzip();
+        let mut questions = std::collections::BTreeMap::new();
+        questions.insert(
+            "page".to_owned(),
+            Question::Choice {
+                options: pages,
+                criteria: "Which settings page is `utterance` about?".into(),
+                descriptions,
+            },
+        );
+        let req = DecideRequest {
+            state: json!({"utterance": text, "local_time": ""}),
+            questions,
+        };
+        let answers = backends.jev.decide(&req, "decide").await.ok()?;
+        // The page most like it, clearly ahead of the next: "my phone says
+        // it's running out of space" was storage at 0.24, lock screen 0.19.
+        let page = match answers.get("page") {
+            Some(crate::jev::Answer::Choice { distribution, .. }) => {
+                match distribution.as_slice() {
+                    [(page, p), (_, next), ..] if *p >= PAGE_AHEAD * next => page.clone(),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let out = entry.run(&json!({ "page": page })).await.ok()?;
+        self.outcome(turn, "done");
+        Some(Card::Response {
+            text: out.summary,
+            source: "device".into(),
+        })
     }
 
     /// Whether `reply` says something was done on the phone, by meaning
@@ -3151,8 +3363,9 @@ impl Pipeline {
         let mut p = String::from(
             "You are Pilot, the assistant on the person's phone, talking with them. Reply in \
              one to three short, plain sentences, in the language of their latest message, no \
-             Markdown. Answer a question from what you know, the answer first; if you are not \
-             sure, give your best answer and say it is approximate. If they ask about \
+             Markdown. Answer a question from what you know, the answer first and not your \
+             working out; if you are not sure, give your best answer and say it is \
+             approximate. If they ask about \
              something you said, explain it from the conversation above. You can only talk \
              in this reply: never say you have done, or are doing, anything, such as placing \
              an order or sending a message.",
@@ -3228,6 +3441,19 @@ impl Pipeline {
         resume: Option<Resume>,
         answers: &crate::jev::Answers,
     ) -> Vec<Card> {
+        // An answer in words from the phone's model, to a message in a
+        // language it cannot read: it made one up ("Dia duit" is Dutch), so
+        // it is told instead. The router reads it, so actions, the news and
+        // searches still work.
+        if plain {
+            if let Some(reply) = crate::lang::not_read_by_phone_model(redacted) {
+                self.outcome(turn, "done");
+                return vec![Card::Response {
+                    text: reply.to_owned(),
+                    source: "device".into(),
+                }];
+            }
+        }
         let several = yes(answers, SEVERAL);
         // Asked to reason it through ("work this out step by step").
         let deep = yes(answers, REASONING);
@@ -3325,13 +3551,16 @@ impl Pipeline {
         let mut wide: Option<(Vec<Message>, Vec<crate::llm::ToolDef>)> = None;
         // The turn is the narrow action: only then does its confirmation
         // end it. From the whole prompt one call may be half of what was
-        // asked ("turn off Wi-Fi and Bluetooth").
+        // asked ("turn off Wi-Fi and Bluetooth"). Two settings ("Wi-Fi off,
+        // then flight mode on") are narrow too, one call each: with the
+        // whole prompt the phone's model checked Wi-Fi instead, or turned it
+        // on, and said both were done.
         let mut narrowed = false;
         if backends.llm.provider() == "local"
             && !plain
             && !web_first
             && screen.is_none()
-            && !several
+            && (!several || hints.iter().all(|(i, _)| i == "device_toggle"))
         {
             if let [(intent, p)] = hints {
                 let names = intent_tools(intent);
@@ -3344,7 +3573,12 @@ impl Pipeline {
                     let ask = messages.last().cloned();
                     if let Some(ask) = ask {
                         log::debug!("{intent}: the model fills in {}", names.join(", "));
-                        let mut short = vec![Message::text(Role::System, NARROW_PROMPT)];
+                        let system = if several && intent == "device_toggle" {
+                            format!("{NARROW_PROMPT} {NARROW_SEVERAL}")
+                        } else {
+                            NARROW_PROMPT.to_owned()
+                        };
+                        let mut short = vec![Message::text(Role::System, system)];
                         short.extend(last_exchange);
                         short.push(ask);
                         wide = Some((
@@ -3754,7 +3988,9 @@ impl Pipeline {
                 let raw = map.restore(&without_history_notes(&strip_reasoning(
                     resp.content.as_deref().unwrap_or(""),
                 )));
-                let (text, followups) = split_followups(&plain_punctuation(&raw.replace("**", "")));
+                let (text, followups) = split_followups(&plain_punctuation(&without_action_word(
+                    &raw.replace("**", ""),
+                )));
                 // Nothing more done after the allowed call: its confirmation.
                 let text = canned.take().filter(|_| !acted).unwrap_or(text);
                 self.outcome(turn, "done");
@@ -4067,7 +4303,7 @@ impl Pipeline {
                         // The phone's model asked again only to say it was
                         // done (five seconds on the Q25): the action's own
                         // confirmation ends the turn.
-                        if single && narrowed {
+                        if single && narrowed && !several {
                             if let Some(text) = confirmation(
                                 &entry.spec.name,
                                 &real,

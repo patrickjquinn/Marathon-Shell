@@ -22,6 +22,9 @@ async-io = "2.6.0"
 async-trait = "0.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 libc = "0.2"
+# Which language a message is in, to tell the phone's model's languages
+# from those it cannot read (Irish).
+lingua = { version = "1.8", default-features = false, features = ["english", "french", "german", "irish", "spanish"] }
 log = { version = "0.4", features = ["std"] }
 marathon-rt = { path = "../marathon-rt" }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-gencat", "unicode-perl"] }

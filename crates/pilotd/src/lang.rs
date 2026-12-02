@@ -7,7 +7,7 @@
 //! else English. It decides the language Pilot is asked to answer in and
 //! the language of place names and dates.
 
-use std::sync::RwLock;
+use std::sync::{LazyLock, RwLock};
 
 /// A POSIX or Qt locale name, parsed: "de_DE.UTF-8" -> de, DE.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,10 +149,69 @@ pub fn prompt_line(l: &Locale) -> String {
     )
 }
 
+/// Told, in the message's language and in English, when a question to
+/// answer in words is in a language the phone's model cannot read: LFM2.5
+/// called "Dia duit" Dutch and answered Irish questions in made-up Irish.
+const NOT_READ: &[(lingua::Language, &str)] = &[(
+    lingua::Language::Irish,
+    "Tá brón orm, níl Gaeilge ag Pilot ar an bhfón seo fós. Scríobh chugam i mBéarla, le \
+     do thoil.\n(Sorry, Pilot on this phone can't read Irish yet: please write in English.)",
+)];
+
+/// The languages told apart: the phone's model's that Pilot is used in,
+/// and those of `NOT_READ`.
+static DETECTOR: LazyLock<lingua::LanguageDetector> = LazyLock::new(|| {
+    use lingua::Language::{English, French, German, Irish, Spanish};
+    lingua::LanguageDetectorBuilder::from_languages(&[English, French, German, Irish, Spanish])
+        .build()
+});
+
+/// Below this, or under three words, a message is not taken for one in a
+/// language the phone's model cannot read: an Irish name or place in
+/// English ("call Seán Ó Briain", "directions to Dún Laoghaire") scored
+/// 0.8 to 0.9 as Irish, and "Anna" alone 0.96.
+const NOT_READ_FROM: f64 = 0.95;
+
+/// What to answer, without the phone's model, to `text` in a language it
+/// cannot read.
+pub fn not_read_by_phone_model(text: &str) -> Option<&'static str> {
+    if text.split_whitespace().count() < 3 {
+        return None;
+    }
+    NOT_READ.iter().find_map(|(language, reply)| {
+        (DETECTOR.compute_language_confidence(text, *language) >= NOT_READ_FROM).then_some(*reply)
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn irish_is_not_read_by_the_phone_model() {
+        assert!(not_read_by_phone_model("Cad é príomhchathair na hAstráile?").is_some());
+        assert!(not_read_by_phone_model(
+            "Cad atá le déanamh i nGaillimh ag an deireadh seachtaine?"
+        )
+        .is_some());
+        assert!(not_read_by_phone_model("go raibh maith agat").is_some());
+        for read in [
+            "hey",
+            "what's the capital of Australia?",
+            "Hallo, wie geht's?",
+            "¿Cuál es la capital de Australia?",
+            "Schalte das WLAN aus",
+            "thanks, that's all",
+            "Apaga el wifi y luego activa el modo avión",
+            "ok",
+            "Anna",
+            "call Seán Ó Briain",
+            "directions to Dún Laoghaire",
+        ] {
+            assert_eq!(not_read_by_phone_model(read), None, "{read}");
+        }
+    }
 
     #[test]
     fn names_parse() {

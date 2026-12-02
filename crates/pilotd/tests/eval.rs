@@ -12,7 +12,8 @@
 //! ```text
 //! PILOT_EVAL=1 cargo test -p shoal-pilotd --test eval -- --nocapture
 //! PILOT_EVAL=1 PILOT_EVAL_ONLY=weather,memory cargo test ...   # some categories
-//! PILOT_EVAL=1 PILOT_EVAL_ID=web-injection cargo test ...      # one task
+//! PILOT_EVAL=1 PILOT_EVAL_ID=web-injection,conv-hey cargo test ...  # some tasks
+//! SHOAL_PILOT_LOG=debug PILOT_EVAL=1 ...                    # with pilotd's log
 //! ```
 //!
 //! Rubric items are not graded here by default: they go to
@@ -837,6 +838,9 @@ async fn eval() {
         return;
     }
     let models = models();
+    if std::env::var_os("SHOAL_PILOT_LOG").is_some() {
+        pilotd::logger::init();
+    }
     let tasks: Vec<Task> = serde_json::from_str(include_str!("eval/tasks.json")).unwrap();
     let only: Vec<String> = std::env::var("PILOT_EVAL_ONLY")
         .map_or_default(|s| s.split(',').map(str::to_owned).collect());
@@ -846,7 +850,7 @@ async fn eval() {
         .filter(|t| only.is_empty() || only.contains(&t.category))
         // The apps' tasks need the apps.
         .filter(|t| t.category != "apps" || std::env::var_os("PILOT_EVAL_APPS").is_some())
-        .filter(|t| id.as_ref().is_none_or(|i| t.id.starts_with(i.as_str())))
+        .filter(|t| id.as_ref().is_none_or(|i| i.split(',').any(|i| t.id == i)))
         .collect();
     let mut outcomes = Vec::new();
     // PILOT_EVAL_REPEAT=n runs each task n times: the models sample, so a

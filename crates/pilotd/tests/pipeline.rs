@@ -684,7 +684,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -758,11 +758,11 @@ async fn the_phones_news_option_searches_first() {
     assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
 }
 
-/// The phone's router never asks e5 a yes-or-no question (several things
-/// at once, thinking first, a reply that says it is done): it could not
-/// tell, and it answers no.
+/// The phone's router asks e5 only the yes-or-no questions it has close
+/// examples of both answers for; not thinking first, nor whether a reply
+/// says it is done: it could not tell, and it answers no.
 #[tokio::test]
-async fn the_phones_router_asks_e5_no_yes_or_no_question() {
+async fn the_phones_router_asks_e5_few_yes_or_no_questions() {
     let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
         "/v1/embeddings" => common::embeddings(req, |_| vec![0]),
         _ => Reply::stamped(chat_text("Done, it is set."), "device"),
@@ -775,7 +775,7 @@ async fn the_phones_router_asks_e5_no_yes_or_no_question() {
     for e in srv.seen("/v1/embeddings") {
         let input = e.body["input"].to_string();
         assert!(
-            !input.contains("passage: yes ") && !input.contains("passage: no "),
+            !input.contains("Think it through") && !input.contains("All set."),
             "{input}"
         );
     }
@@ -1054,7 +1054,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 9, "one score request per question");
+    assert_eq!(calls.len(), 11, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
@@ -1395,7 +1395,7 @@ async fn an_unsure_weather_intent_does_not_block_the_web() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.24}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": [
@@ -1453,7 +1453,7 @@ async fn sources_are_pages_the_phone_read() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": (1..=5).map(|i| json!({
@@ -1602,4 +1602,31 @@ async fn the_answer_before_action_stays_on_screen() {
         1,
         "{stages:?}"
     );
+}
+
+/// A question in a language the phone's model cannot read is answered by
+/// saying so, without the model: it called "Dia duit" Dutch.
+#[tokio::test]
+async fn a_question_the_phone_model_cannot_read_is_said_so() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("open_ended", 0.9)], 0.9, 0.1),
+        |_| {
+            Reply::stamped(
+                chat_text("Is é príomhchathair na hAstráile agus an t-úrshtach."),
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    let r = d
+        .pipeline
+        .ask("Cad é príomhchathair na hAstráile?", false)
+        .await;
+    assert!(
+        text_of(r.cards.last().unwrap()).contains("Gaeilge"),
+        "{:?}",
+        r.cards
+    );
+    assert!(srv.seen("/v1/llm/chat/completions").is_empty());
 }
