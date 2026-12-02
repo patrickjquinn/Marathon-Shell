@@ -730,30 +730,6 @@ fn unscoped_tools(registry: &Registry, local: bool) -> Vec<crate::llm::ToolDef> 
     registry.defs(Some(&own))
 }
 
-/// Two answered questions before every conversation with the phone's
-/// model: LFM2.5, offered Pilot's tools, answered "What is the capital of
-/// Japan" with "I don't have access to a tool that can look up general
-/// facts", system prompt notwithstanding. Shown how, it answers. They never
-/// change, so the server keeps them read with the system prompt.
-fn local_examples() -> Vec<Message> {
-    vec![
-        Message::text(Role::User, "What is the capital of Australia?"),
-        Message::text(
-            Role::Assistant,
-            "Canberra.\nFOLLOWUPS: What is the largest city in Australia? | When did Canberra \
-             become the capital?",
-        ),
-        Message::text(Role::User, "Why do we have seasons?"),
-        Message::text(
-            Role::Assistant,
-            "Because Earth's axis is tilted: through the year each half of the planet leans \
-             toward the sun, getting more direct sunlight and longer days, then away from it.\n\
-             FOLLOWUPS: Why is it summer in Australia in December? | Do other planets have \
-             seasons?",
-        ),
-    ]
-}
-
 /// Below this confidence in an intent the router is unsure what was asked.
 const UNSURE_BELOW: f64 = 0.4;
 
@@ -773,6 +749,11 @@ const REASONING: &str = "reasoning";
 /// so the plan names real places in the right county (from memory it put
 /// Slea Head on the Ring of Kerry and Loop Head in Kerry).
 const PLACE_PLAN: &str = "place_plan";
+
+/// The router's yes-or-no question whether a request needs today's date:
+/// then the phone's model is told it. Told it always, it put the date in
+/// "hey", "thanks" and "hola" ("Hola! It's Wednesday, 2 December 2026").
+const DATED: &str = "dated";
 
 /// The router's question whether a request only asks if a setting is on,
 /// and which: its options are `device.status` targets, or none.
@@ -838,10 +819,6 @@ fn asks_for_tools(line: &str) -> bool {
         Some(c) => !c.is_alphanumeric(),
     }
 }
-
-/// Said to the phone's model without tools.
-const PLAIN_NOTE: &str = " Nothing on the phone is done in this reply: if they ask for \
-     something to be done on the phone, reply with only the word ACTION.";
 
 /// The phone's model's whole job when the router is sure of an action.
 const NARROW_PROMPT: &str = "You are Pilot, on the person's phone. Call the tool for their \
@@ -1350,6 +1327,19 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
         },
     );
     q.insert(
+        DATED.into(),
+        Question::Noul {
+            criteria: "Does answering `utterance` need today's date or day of the week?".into(),
+            yes: "What day is it?\nWhat's the date today?\nHow many days until \
+                  Christmas?\nHow long until the weekend?\nWhat year is it?\nIs it a \
+                  weekday?\nHow old is someone born in 1990?"
+                .into(),
+            no: "Hello.\nThanks.\nHow are you?\nWhat can you do?\nWhy did you say \
+                 that?\nWhat is the capital of Japan?\nTell me a joke."
+                .into(),
+        },
+    );
+    q.insert(
         PLACE_PLAN.into(),
         Question::Noul {
             criteria: "Does `utterance` ask for a plan around places: a trip, things to do \
@@ -1723,10 +1713,10 @@ impl Pipeline {
                 }
             }
             let ask = |system: String| {
-                let mut m = vec![Message::text(Role::System, system)];
-                m.extend(local_examples());
-                m.push(Message::text(Role::User, "."));
-                m
+                vec![
+                    Message::text(Role::System, system),
+                    Message::text(Role::User, "."),
+                ]
             };
             // The prompt without tools (a question answered from knowledge)
             // and the one with them, each in its own server slot. In this
@@ -1735,7 +1725,7 @@ impl Pipeline {
             // with the tools.
             let mut warmed = true;
             for (messages, tools) in [
-                (ask(Self::plain_system_prompt()), Vec::new()),
+                (ask(self.plain_system_prompt(false, false)), Vec::new()),
                 (ask(self.system_prompt()), tools),
             ] {
                 let req = ChatRequest {
@@ -3148,21 +3138,38 @@ impl Pipeline {
         p
     }
 
-    /// The phone's model's whole job when it answers from what it knows:
-    /// no word of tools. With Pilot's rules (tools for the phone, the web
-    /// for facts that change) it answered "How hot is the surface of the
-    /// sun" with "I'm sorry, but I don't have access to a tool", tools or
-    /// none.
-    fn plain_system_prompt() -> String {
+    /// The phone's model's whole job when it answers in words: a reply,
+    /// nothing more. Each thing added to it LFM2.5 put in its replies: the
+    /// date and time zone in a bracket before the message ("hey" answered
+    /// "It's 18:20 in Dublin"), a follow-up line (two more questions in the
+    /// reply, the line repeated), example questions (every greeting answered
+    /// about Australia), the word to say for an action (said for "hey" and
+    /// "Hallo"; now only when the router is unsure) and the date unasked
+    /// (`DATED`). Without a word on what it can't do, it said it would order
+    /// a pizza.
+    fn plain_system_prompt(&self, dated: bool, unsure: bool) -> String {
         let mut p = String::from(
-            "You are Pilot, the assistant on the person's phone. Answer their question from \
-             what you know, in one to three plain sentences, the answer first, no Markdown, in \
-             the language of their latest message. Give the answer itself; if you are not sure, \
-             give your best answer and say it is approximate.\n\
-             After the answer, add a last line: FOLLOWUPS: two short questions the person might \
-             ask next, separated by |.",
+            "You are Pilot, the assistant on the person's phone, talking with them. Reply in \
+             one to three short, plain sentences, in the language of their latest message, no \
+             Markdown. Answer a question from what you know, the answer first; if you are not \
+             sure, give your best answer and say it is approximate. If they ask about \
+             something you said, explain it from the conversation above. You can only talk \
+             in this reply: never say you have done, or are doing, anything, such as placing \
+             an order or sending a message.",
         );
-        p.push_str(&Self::place_and_language());
+        // Unsure what was asked ("What is the capital of Japan" was weather
+        // at 0.26), it may be something to do: the word that gets the tools.
+        if unsure {
+            p.push_str(
+                " You can't do anything on the phone in this reply: if they ask you to do \
+                 something on it (set, remind, send, call, play, open, turn on or off, save), \
+                 reply with only the word ACTION.",
+            );
+        }
+        if dated {
+            write!(p, "\nToday is {}.", (self.now)().long_date()).ok();
+        }
+        p.push_str(&crate::lang::prompt_line(&crate::lang::current()));
         p
     }
 
@@ -3244,15 +3251,16 @@ impl Pipeline {
         }
         let full_system = Message::text(Role::System, system.clone());
         if plain {
-            system = Self::plain_system_prompt();
+            let unsure = matches!(
+                answers.get("intent"),
+                Some(crate::jev::Answer::Choice { confidence, .. }) if *confidence < UNSURE_BELOW
+            );
+            system = self.plain_system_prompt(yes(answers, DATED), unsure);
             if self.spoken.load(Ordering::Relaxed) {
                 system.push_str(SPOKEN_NOTE);
             }
         }
         let mut messages = vec![Message::text(Role::System, system)];
-        if backends.llm.provider() == "local" {
-            messages.extend(local_examples());
-        }
         let earlier = self.history_messages(&mut map);
         // Details from the person's own words and conversation: what the
         // "Replaced ... before sending" line counts (not what web pages held).
@@ -3266,18 +3274,16 @@ impl Pipeline {
         // The narrow prompt's only history: "make a note of that".
         let last_exchange = earlier[earlier.len().saturating_sub(2)..].to_vec();
         messages.extend(earlier);
-        let mut context = self.turn_context(hints) + &memory;
+        let context = self.turn_context(hints) + &memory;
         let ask_full = Message::text(Role::User, format!("[{}]\n\n{redacted}", context.trim()));
-        // Without tools nothing on the phone can be done: said, so a request
-        // taken for a question is not answered "I've set a reminder", and
-        // the model says ACTION instead, to be given the tools.
-        if plain {
-            context.push_str(PLAIN_NOTE);
-        }
-        messages.push(Message::text(
-            Role::User,
-            format!("[{}]\n\n{redacted}", context.trim()),
-        ));
+        // In words only, the message as written, with what to remember if
+        // anything: the date and Jev's hints in front of it were answered
+        // instead of the message (`plain_system_prompt`).
+        messages.push(match (plain, memory.trim()) {
+            (true, "") => Message::text(Role::User, redacted.to_owned()),
+            (true, memory) => Message::text(Role::User, format!("[{memory}]\n\n{redacted}")),
+            (false, _) => ask_full.clone(),
+        });
         let registry = self.registry();
         let may_leave = self.may_leave();
         let mut tools = Self::select_tools(&registry, scope, backends.llm.provider() == "local");
