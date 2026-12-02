@@ -22,7 +22,7 @@ Item {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.bottom: parent.bottom
-    anchors.bottomMargin: Constants.navBarHeight
+    anchors.bottomMargin: Constants.safeAreaBottom
     z: Constants.zIndexKeyboard
     visible: shown > 0
     clip: shown < 1

@@ -38,6 +38,8 @@ pub mod qobject {
         #[qproperty(bool, camera_blocked, cxx_name = "cameraBlocked", READ, NOTIFY = state_changed)]
         /// The keyboard has a trackpad.
         #[qproperty(bool, has_trackpad, cxx_name = "hasTrackpad", READ, NOTIFY = state_changed)]
+        /// Back, home and switcher keys: the navigation bar may be hidden.
+        #[qproperty(bool, has_navigation_keys, cxx_name = "hasNavigationKeys", READ, NOTIFY = state_changed)]
         /// False once the shell refuses the system permission.
         #[qproperty(bool, permitted, READ, NOTIFY = state_changed)]
         /// UPower's battery history, oldest first: time (s since the epoch),
@@ -102,6 +104,7 @@ pub struct PowerRust {
     has_nfc: bool,
     camera_blocked: bool,
     has_trackpad: bool,
+    has_navigation_keys: bool,
     permitted: bool,
     charge_history: QList<f64>,
     rate_history: QList<f64>,
@@ -122,6 +125,7 @@ impl Default for PowerRust {
             has_nfc: false,
             camera_blocked: false,
             has_trackpad: false,
+            has_navigation_keys: false,
             permitted: false,
             charge_history: QList::default(),
             rate_history: QList::default(),
@@ -153,6 +157,7 @@ impl cxx_qt::Initialize for Power {
                     p.has_nfc = get(&s, "hasNfc");
                     p.camera_blocked = get(&s, "cameraBlocked");
                     p.has_trackpad = get(&s, "hasTrackpad");
+                    p.has_navigation_keys = get(&s, "hasNavigationKeys");
                 }
             }
             obj.state_changed();

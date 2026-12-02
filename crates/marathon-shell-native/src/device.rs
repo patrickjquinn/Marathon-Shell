@@ -55,6 +55,8 @@ mod ffi {
         panel_depth: i32,
         /// A physical key wakes a blanked screen.
         wake_on_key: bool,
+        /// Back, home and switcher keys: the navigation bar may be hidden.
+        navigation_keys: bool,
         /// Warm spare runners: 0, 1, or 2 (one per sandbox shape).
         runner_pool: i32,
         /// Qt's evdevtouch Kalman filter: even steps, ~60 ms more lag.
@@ -179,6 +181,10 @@ impl Values {
             .unwrap_or_default()
     }
 
+    pub fn navigation_keys(&self) -> bool {
+        self.flag("MARATHON_NAVIGATION_KEYS", "NAVIGATION_KEYS", false)
+    }
+
     pub fn runner_size(&self) -> (i32, i32) {
         (
             self.number("MARATHON_APP_WIDTH", "RUNNER_WIDTH", 540, |n| *n > 0),
@@ -245,6 +251,7 @@ fn profile() -> Profile {
             (4..=10).contains(n)
         }),
         wake_on_key: v.flag("MARATHON_WAKE_ON_KEY", "WAKE_ON_KEY", false),
+        navigation_keys: v.navigation_keys(),
         runner_pool: v.runner_pool(),
         touch_filter: v.flag("MARATHON_TOUCH_FILTER", "TOUCH_FILTER", false),
         touch_params: q(v.text("MARATHON_TOUCH_PARAMS", "TOUCH_PARAMS", "")),
