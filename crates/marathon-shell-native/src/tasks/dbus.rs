@@ -212,6 +212,20 @@ impl Navigation1 {
             .ok_or_else(|| {
                 fdo::Error::AccessDenied("Only a link or a file in the app's storage".into())
             })?;
+        // Marathon's own apps have no desktop files for the portal to find:
+        // a picture goes to Gallery.
+        if mime_guess::from_path(&path)
+            .first()
+            .is_some_and(|m| m.type_() == mime_guess::mime::IMAGE)
+        {
+            let params = serde_json::json!({ "path": path }).to_string();
+            let ok = ipc::on_gui(&self.qt, move |obj| {
+                obj.launch_app_with_route(&q("gallery"), &q("/image"), &q(&params))
+            })
+            .await?;
+            launched("gallery", "gallery", ok);
+            return Ok(());
+        }
         let file = std::fs::File::open(&path).map_err(|e| fdo::Error::Failed(e.to_string()))?;
         let fd = zbus::Fd::from(std::os::fd::OwnedFd::from(file));
         bus.call_method(Some(PORTAL), PATH, Some(OPEN_URI), "OpenFile", &("", fd, none))
