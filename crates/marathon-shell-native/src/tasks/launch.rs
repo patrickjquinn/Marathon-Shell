@@ -1174,6 +1174,23 @@ impl Tasks {
 
     /// Android's own rule for an activity in front: in answer to the
     /// user's input on the app in front.
+    /// An Android window that replaces the Android app in front was opened
+    /// by it (a picker, a settings panel, another app): as in Android's task
+    /// stack, it returns there when it closes.
+    fn note_android_caller(mut self: Pin<&mut Self>, app_id: &str) {
+        let front = self.current_app_id.clone();
+        if self.app_window_open
+            && front != app_id
+            && front.starts_with(app_ids::ANDROID)
+            && app_id.starts_with(app_ids::ANDROID)
+        {
+            self.as_mut()
+                .rust_mut()
+                .callers
+                .insert(app_id.to_owned(), front);
+        }
+    }
+
     fn take_front(
         mut self: Pin<&mut Self>,
         app_id: &str,
@@ -1181,6 +1198,7 @@ impl Tasks {
         icon: &str,
         surface_id: i32,
     ) -> bool {
+        self.as_mut().note_android_caller(app_id);
         let handoff_active = self
             .android_handoffs
             .get(app_id)
@@ -1444,6 +1462,7 @@ impl Tasks {
             return;
         }
         let Some(task) = task else { return };
+        self.as_mut().note_android_caller(&task.app_id);
         self.as_mut()
             .open_app_requested(&q(&task.app_id), &q(&task.title), &q(&task.icon), false);
         self.show_requested(

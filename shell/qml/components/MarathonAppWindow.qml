@@ -9,6 +9,8 @@ Rectangle {
     id: appWindow
 
     property string appId: ""
+    // The app that opened this one, taken as it closes: closing clears callers.
+    property string returnTo: ""
     property string appName: ""
     property string appIcon: ""
     property string appType: "marathon"
@@ -274,6 +276,7 @@ Rectangle {
             }
             activeDialogs = [];
         }
+        returnTo = Tasks.takeCaller(targetAppId);
         UIStore.closeApp();
         appContentLoader.source = "";
         isClosing = true;
