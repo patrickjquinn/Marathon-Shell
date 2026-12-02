@@ -50,6 +50,24 @@ Item {
         }
     }
 
+    // Content shorter than the view, with one menu each.
+    SilicaListView {
+        id: pullOnly
+        anchors.fill: parent
+        visible: false
+        model: 3
+        delegate: Label { text: "row " + index; height: Theme.itemSizeSmall }
+        PullDownMenu { MenuItem { text: "Add" } }
+    }
+    SilicaListView {
+        id: pushOnly
+        anchors.fill: parent
+        visible: false
+        model: 3
+        delegate: Label { text: "row " + index; height: Theme.itemSizeSmall }
+        PushUpMenu { MenuItem { text: "More" } }
+    }
+
     TestCase {
         name: "Pulley"
         when: windowShown
@@ -162,6 +180,32 @@ Item {
             mouseRelease(flick, x, y)
             tryCompare(root, "log", ["push:clicked"])
             tryCompare(pushMenu, "active", false)
+        }
+
+        // A drag away from the only menu leaves short content where it is,
+        // on every step; it used to spring back on every other one.
+        function test_short_content_drag_away_from_menu_data() {
+            return [
+                { tag: "pull-down only, drag up", view: pullOnly, distance: -240 },
+                { tag: "push-up only, drag down", view: pushOnly, distance: 240 }
+            ]
+        }
+        function test_short_content_drag_away_from_menu(data) {
+            var view = data.view
+            flick.visible = false
+            view.visible = true
+            wait(100)
+            var rest = view.contentY
+            var x = view.width / 2
+            var y = data.distance < 0 ? view.height - 100 : 100
+            mousePress(view, x, y)
+            for (var i = 1; i <= 30; ++i) {
+                mouseMove(view, x, y + data.distance * i / 30, 10)
+                compare(view.contentY, rest, "step " + i)
+            }
+            mouseRelease(view, x, y + data.distance)
+            view.visible = false
+            flick.visible = true
         }
 
         function test_busy_and_close() {

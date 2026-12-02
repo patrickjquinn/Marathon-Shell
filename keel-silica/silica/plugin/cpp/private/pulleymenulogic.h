@@ -68,6 +68,7 @@ private:
     qreal menuReal(const char *name) const;
     qreal contentY() const;
     void setActive(bool active);
+    bool stopAtFarEnd(qreal y, qreal inactive);
 
     QPointer<QQuickItem> m_flickable;
     QList<QMetaObject::Connection> m_connections;
