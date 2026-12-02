@@ -27,6 +27,10 @@ pub(super) fn foreground_changed(app_id: &str) {
     ipc::signal("Navigation", "ForegroundAppChanged", (app_id.to_owned(),));
 }
 
+pub(super) fn switcher_changed(app_id: &str) {
+    ipc::signal("Navigation", "SwitcherAppChanged", (app_id.to_owned(),));
+}
+
 pub(super) fn deep_link(app_id: &str, route: &str, params: &str) {
     ipc::signal(
         "Navigation",
@@ -188,6 +192,11 @@ impl Navigation1 {
     /// "" on the home screen, the switcher or the lock screen.
     async fn get_foreground_app(&self) -> fdo::Result<String> {
         ipc::on_gui(&self.qt, |obj| obj.foreground_app_id().to_string()).await
+    }
+
+    /// The Android app the switcher shows just minimised, else "".
+    async fn get_switcher_app(&self) -> fdo::Result<String> {
+        ipc::on_gui(&self.qt, |obj| obj.switcher_app.clone()).await
     }
 
     /// Services only (Deckard): the app's window comes in front now, or

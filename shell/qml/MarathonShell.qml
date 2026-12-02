@@ -16,6 +16,36 @@ Item {
     // not a property, so it is read again on locking, waking and swiping.
     property bool sessionOpen: false
     property bool isTransitioningToActiveFrames: false
+    // The app last minimised. While the switcher shows it, Deckard pauses an
+    // Android app rather than stopping it: it keeps its window for the card
+    // and opens again without a restart.
+    property string minimizedAppId: ""
+    property string openAppId: ""
+    readonly property string switcherApp: pageView.currentIndex === 1 && !UIStore.appWindowOpen ? minimizedAppId : ""
+    onSwitcherAppChanged: Tasks.setSwitcherApp(switcherApp)
+
+    Connections {
+        function onCurrentIndexChanged() {
+            if (pageView.currentIndex !== 1)
+                shell.minimizedAppId = "";
+        }
+        target: pageView
+    }
+    Connections {
+        function onCurrentAppIdChanged() {
+            if (UIStore.appWindowOpen && UIStore.currentAppId !== "")
+                shell.openAppId = UIStore.currentAppId;
+        }
+        function onAppWindowOpenChanged() {
+            if (UIStore.appWindowOpen) {
+                shell.openAppId = UIStore.currentAppId;
+                shell.minimizedAppId = "";
+            } else {
+                shell.minimizedAppId = shell.openAppId;
+            }
+        }
+        target: UIStore
+    }
     // The lock and PIN screens paint their own full-screen backdrop. While
     // one of them is at rest, the shell wallpaper below is never seen but
     // would still be drawn and blended every frame. It is hidden with
@@ -265,6 +295,12 @@ Item {
         HapticManager.light();
     }
 
+    function handleScreenshotKey() {
+        screenshotFlash.trigger();
+        ScreenshotService.captureScreen(shell);
+        HapticManager.medium();
+    }
+
     // Active Frames from an app, and between them and the grid.
     function handleSwitcherKey() {
         if (SessionStore.isLocked)
@@ -390,6 +426,7 @@ Item {
             compositor.systemEndTriggered.connect(handleEndKey);
             compositor.systemSwitcherTriggered.connect(handleSwitcherKey);
             compositor.systemHangupTriggered.connect(handleHangupKey);
+            compositor.systemScreenshotTriggered.connect(handleScreenshotKey);
             compositor.systemShortcut.connect(handleShortcut);
             // Also reset the idle-screen-off timer when the compositor
             // sees ANY input — without this the timer only resets on
@@ -646,12 +683,6 @@ Item {
             Logger.debug("Shell", "Menu key pressed - Toggling Virtual Keyboard");
             virtualKeyboard.active = !virtualKeyboard.active;
             HapticManager.light();
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Print || event.key === Qt.Key_SysReq) {
-            Logger.debug("Shell", "Print Screen pressed - Taking Screenshot");
-            screenshotFlash.trigger();
-            ScreenshotService.captureScreen(shell);
-            HapticManager.medium();
             event.accepted = true;
         } else if ((event.key === Qt.Key_3) && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)) {
             Logger.debug("Shell", "Ctrl+Shift+3 pressed - Taking Screenshot");
@@ -2168,7 +2199,10 @@ Item {
 
                 readonly property var app: appWindow.appContainer ? appWindow.appContainer["appInstance"] : null
                 readonly property Item surface: app && app.surfaceItemRef ? app.surfaceItemRef : null
-                readonly property bool active: appWindowContainer.dock > 0 && surface !== null
+                // Android draws in subsurfaces over a black 1x1 toplevel, whose
+                // own texture is all this could round: it lands unrounded.
+                readonly property bool drawsInSubsurfaces: surface !== null && surface.children.some(child => child.surface !== undefined && child.surface !== null) // qmllint disable missing-property
+                readonly property bool active: appWindowContainer.dock > 0 && surface !== null && !drawsInSubsurfaces
                 readonly property bool ready: surfaceCorners.ready && (backdropCorners.source === null || backdropCorners.ready)
                 // The cover's radius in the shrinking container's pixels.
                 readonly property real radius: WindowOrigins.cardRadius * appWindowContainer.dock / (1 + (appWindowContainer.dockScale - 1) * appWindowContainer.dock)

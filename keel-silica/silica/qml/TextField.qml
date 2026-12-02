@@ -122,6 +122,8 @@ TextBase {
         activeFocusOnPress: false
         activeFocusOnTab: !readOnly
         passwordCharacter: "\u2022"
+        // Modified by Marathon: the character just typed shows for a second, as on other phones.
+        passwordMaskDelay: 1000
         color: textField.color
         selectionColor: Theme.rgba(textField.palette.primaryColor, 0.3)
         selectedTextColor: textField.palette.highlightColor

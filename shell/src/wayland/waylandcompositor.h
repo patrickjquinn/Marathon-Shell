@@ -193,6 +193,7 @@ class WaylandCompositor : public QWaylandCompositor {
     // or Sym+Shift+V's clipboard.
     void systemShortcut(const QString &name);
     void systemHangupTriggered();
+    void systemScreenshotTriggered();
     void userActivity();
     void keyPressed();
     void nativeTextInputPanelRequested(bool show);

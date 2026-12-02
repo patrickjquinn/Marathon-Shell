@@ -60,7 +60,7 @@ pin() {
     done
 }
 
-events=/run/marathon-shell-oom-pin.fifo
+events=${RUNTIME_DIRECTORY:-/run/marathon-shell-oom}/events
 while true; do
     pinned=$(pin)
     apps=$(echo /sys/fs/cgroup/user.slice/user-*.slice/user@*.service/marathon.slice/marathon-apps)

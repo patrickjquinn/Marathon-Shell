@@ -18,6 +18,8 @@ User=root
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+# ProtectSystem=strict leaves /run read-only; the events fifo lives here.
+RuntimeDirectory=marathon-shell-oom
 # Read-only filesystem except /proc/<shell-pid>/oom_score_adj which
 # we need to write. ProtectKernelTunables=yes would block /proc/sys
 # but not /proc/<pid>/, so we keep it.

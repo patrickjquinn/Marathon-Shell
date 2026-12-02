@@ -590,6 +590,7 @@ Item {
                         font.family: Silica.Theme.fontFamily
                         inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                         echoMode: TextInput.Password
+                        passwordMaskDelay: 1000
                         onAccepted: pinScreen.verifyPasswordInput()
                         onTextChanged: {
                             pinScreen.password = text;
