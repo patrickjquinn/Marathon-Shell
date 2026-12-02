@@ -12,7 +12,8 @@ namespace KeyRouting {
         End,
         Switcher,
         // Ends a call, else the switcher: the Q25's end key.
-        Hangup
+        Hangup,
+        Screenshot
     };
 
     // xkbcommon scan codes are evdev's + 8. Qt has no keys for these, or
@@ -54,6 +55,8 @@ namespace KeyRouting {
     // an Escape nothing uses becomes back inside the app. A phone keyboard's
     // call, menu, back and end keys are the system's.
     inline Action systemAction(int key, const QString &focusedToolkit, quint32 scanCode = 0) {
+        if (key == Qt::Key_Print || key == Qt::Key_SysReq)
+            return Screenshot;
         if (key == Qt::Key_Super_L || key == Qt::Key_Meta)
             return Home;
         if (key == Qt::Key_Escape)

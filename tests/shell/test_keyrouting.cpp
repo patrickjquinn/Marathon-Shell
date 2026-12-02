@@ -55,6 +55,13 @@ class TestKeyRouting : public QObject {
         // KEY_COMPOSE also maps to Qt::Key_Menu.
         QCOMPARE(KeyRouting::systemAction(Qt::Key_Menu, QString(), 127 + 8), KeyRouting::None);
     }
+    void printScreenIsTheShells() {
+        // Never the focused app's too: Android takes its own screenshot.
+        QCOMPARE(KeyRouting::systemAction(Qt::Key_Print, QStringLiteral("keel")),
+                 KeyRouting::Screenshot);
+        QCOMPARE(KeyRouting::systemAction(Qt::Key_SysReq, QString(), 99 + 8),
+                 KeyRouting::Screenshot);
+    }
     void otherKeysPassThrough() {
         QCOMPARE(KeyRouting::systemAction(Qt::Key_A, QStringLiteral("keel")), KeyRouting::None);
     }
