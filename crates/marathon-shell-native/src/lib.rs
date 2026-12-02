@@ -20,6 +20,7 @@ pub mod app_ids;
 pub mod apps;
 pub mod audio;
 mod audit;
+mod automount;
 mod backdrop;
 pub mod bluetooth;
 mod boost;

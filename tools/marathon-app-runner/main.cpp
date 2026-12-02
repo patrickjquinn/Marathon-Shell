@@ -143,6 +143,7 @@ static void applyMainPriorityForActive(bool active) {
 #include "marathon-app-native/src/store.cxxqt.h"
 #include "marathon-app-native/src/stores.cxxqt.h"
 #include "marathon-app-native/src/telephony.cxxqt.h"
+#include "marathon-app-native/src/files.cxxqt.h"
 #include "marathon-app-native/src/terminal.cxxqt.h"
 #include "marathon-app-native/src/updates.cxxqt.h"
 #include "platformtypes.h"
@@ -891,6 +892,9 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonType<marathon::pilot::Pilot>(
         "MarathonOS.Pilot", 1, 0, "Pilot",
         [](QQmlEngine *, QJSEngine *) -> QObject * { return new marathon::pilot::Pilot(); });
+
+    // The Files app's folder listing.
+    qmlRegisterType<marathon::files::FolderModel>("MarathonOS.Files", 1, 0, "FolderModel");
 
     // The Terminal app's VT engine and painter.
     qmlRegisterType<marathon::terminal::TerminalEngine>("MarathonOS.Terminal", 1, 0,

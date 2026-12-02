@@ -3296,6 +3296,7 @@ dependencies = [
  "marathon-permissions",
  "marathon-qt",
  "marathon-rt",
+ "mime_guess",
  "polyline",
  "qrcode",
  "seccompiler",
@@ -3304,6 +3305,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "ureq",
+ "url",
  "walkdir",
  "zbus 6.1.0",
 ]
