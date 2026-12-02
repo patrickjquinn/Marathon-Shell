@@ -10,7 +10,7 @@
 pkgname=device-jolla-jp2601
 pkgdesc="Jolla Phone (2026)"
 pkgver=1
-pkgrel=5
+pkgrel=6
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="MIT"
 arch="aarch64"
@@ -47,7 +47,7 @@ package() {
 }
 
 sha512sums="
-79a53f236c2ea6e5bfbf0fa735818f39ab35db1eac6bc629e4089cac0d9e3c6db9be4121cbd9aae66bd94ca95ded51c77673219386af67830ecfb5f3099492fa  deviceinfo
+ea7bb17bca5ac9bed9d96346047f3bcc5d2dec0cf9bdd9c14a73157c4445cd92512e6c422fd92d1bab819407be9becfa9a3f16ed1b83d4d1598298d56fd14d54  deviceinfo
 da99542d8783ac0b53ae2dbe94e9a867f34c90f6a6b98331a4969b8a57bb51c31ff6ea1344667337ca25c3e986bc4ce313e3d7d91a2b9541d8eb6547f3ab98bc  kernel-cmdline.conf
 086613bf243f4fd95785314a0f5b834b38c02c3edea88a1de531e12441b0c5be73eb9da55de68a78d64dccfaf520df26a1fcbf6af430f219e596e1c2723ad5df  jp2601-mark-boot-successful
 3459fcfe05b6c0237994817649512014e13ff038d753a14e1d0beff90d0a08ee458f41382b01eafe8770c81e79b9a32b5094d943f84fcb62d9d58adc0151ddf3  jp2601-mark-boot-successful.service
