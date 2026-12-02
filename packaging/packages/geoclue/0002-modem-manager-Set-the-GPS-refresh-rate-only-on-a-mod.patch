@@ -1,0 +1,74 @@
+From d5cb8afcfe5a72bfb2e4a8f3dd7db5403d0415be Mon Sep 17 00:00:00 2001
+From: Pat Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 22:10:34 +0000
+Subject: [PATCH 2/2] modem-manager: Set the GPS refresh rate only on a modem
+ with a GPS
+
+A modem whose location interface has only 3GPP cell information answered every start with "Failed to set GPS refresh rate: ... GPS not supported".
+---
+ src/gclue-modem-manager.c | 35 ++++++++++++++++++++++-------------
+ 1 file changed, 22 insertions(+), 13 deletions(-)
+
+diff --git a/src/gclue-modem-manager.c b/src/gclue-modem-manager.c
+index af064b1..25f61b5 100644
+--- a/src/gclue-modem-manager.c
++++ b/src/gclue-modem-manager.c
+@@ -786,6 +786,25 @@ on_gps_refresh_rate_set (GObject      *source_object,
+         }
+ }
+ 
++/* Only a modem with a GPS has a GPS refresh rate to set. */
++static void
++set_gps_refresh_rate (GClueModemManager *manager)
++{
++        GClueModemManagerPrivate *priv = manager->priv;
++        MMModemLocationSource caps;
++
++        caps = mm_modem_location_get_capabilities (priv->modem_location);
++        if (!(caps & (MM_MODEM_LOCATION_SOURCE_GPS_RAW |
++                      MM_MODEM_LOCATION_SOURCE_GPS_NMEA)))
++                return;
++
++        mm_modem_location_set_gps_refresh_rate (priv->modem_location,
++                                                priv->time_threshold,
++                                                priv->cancellable,
++                                                on_gps_refresh_rate_set,
++                                                NULL);
++}
++
+ static gboolean
+ try_modem_location (GClueModemManager *manager,
+                     MMObject *mm_object)
+@@ -805,11 +824,7 @@ try_modem_location (GClueModemManager *manager,
+         g_assert (!manager->priv->modem_location);
+         manager->priv->modem_location = g_object_ref (modem_location);
+ 
+-        mm_modem_location_set_gps_refresh_rate (manager->priv->modem_location,
+-                                                manager->priv->time_threshold,
+-                                                manager->priv->cancellable,
+-                                                on_gps_refresh_rate_set,
+-                                                NULL);
++        set_gps_refresh_rate (manager);
+ 
+         g_signal_connect (G_OBJECT (manager->priv->modem_location),
+                           "notify::location",
+@@ -1161,14 +1176,8 @@ gclue_modem_manager_set_time_threshold (GClueModem *modem,
+         manager = GCLUE_MODEM_MANAGER (modem);
+         manager->priv->time_threshold = time_threshold;
+ 
+-        if (manager->priv->modem_location != NULL) {
+-                mm_modem_location_set_gps_refresh_rate
+-                        (manager->priv->modem_location,
+-                         time_threshold,
+-                         manager->priv->cancellable,
+-                         on_gps_refresh_rate_set,
+-                         NULL);
+-        }
++        if (manager->priv->modem_location != NULL)
++                set_gps_refresh_rate (manager);
+ 
+         g_object_notify_by_pspec (G_OBJECT (manager),
+                                   gParamSpecs[PROP_TIME_THRESHOLD]);
+-- 
+2.55.0
+

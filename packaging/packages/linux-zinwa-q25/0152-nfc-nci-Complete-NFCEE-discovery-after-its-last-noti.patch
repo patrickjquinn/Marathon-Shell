@@ -1,0 +1,88 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 23:56:08 +0000
+Subject: [PATCH] nfc: nci: Complete NFCEE discovery after its last
+ notification
+
+NFCEE_DISCOVER_RSP gives the number of NFCEEs found, and each of them is
+then reported with an NFCEE_DISCOVER_NTF, but the first notification
+completed the discovery request. The others arrived after it and
+completed whatever request was pending by then: on the ST21NFCD, which
+reports two NFCEEs, any command sent within the 2 ms between them would
+have been taken as answered.
+
+Count the notifications the response announces and complete the request
+with the last one.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ include/net/nfc/nci_core.h | 2 ++
+ net/nfc/nci/core.c         | 8 ++++++--
+ net/nfc/nci/ntf.c          | 4 +++-
+ net/nfc/nci/rsp.c          | 2 ++
+ 4 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/include/net/nfc/nci_core.h b/include/net/nfc/nci_core.h
+index 664d505..e3b4e5f 100644
+--- a/include/net/nfc/nci_core.h
++++ b/include/net/nfc/nci_core.h
+@@ -258,6 +258,8 @@ struct nci_dev {
+ 	struct dest_spec_params cur_params;
+ 	/* Save destination type under conn_create */
+ 	__u8			cur_dest_type;
++	/* NFCEE_DISCOVER_NTFs the pending NFCEE discovery still expects */
++	__u8			nfcee_discover_left;
+ 
+ 	/* stored during nci_data_exchange */
+ 	struct sk_buff		*rx_data_reassembly;
+diff --git a/net/nfc/nci/core.c b/net/nfc/nci/core.c
+index 5f46c4b..b4a73e7 100644
+--- a/net/nfc/nci/core.c
++++ b/net/nfc/nci/core.c
+@@ -679,9 +679,13 @@ static void nci_nfcee_discover_req(struct nci_dev *ndev, const void *opt)
+ int nci_nfcee_discover(struct nci_dev *ndev, u8 action)
+ {
+ 	unsigned long opt = action;
++	int r;
++
++	r = __nci_request(ndev, nci_nfcee_discover_req, (void *)opt,
++			  msecs_to_jiffies(NCI_CMD_TIMEOUT));
++	ndev->nfcee_discover_left = 0;
+ 
+-	return __nci_request(ndev, nci_nfcee_discover_req, (void *)opt,
+-				msecs_to_jiffies(NCI_CMD_TIMEOUT));
++	return r;
+ }
+ EXPORT_SYMBOL(nci_nfcee_discover);
+ 
+diff --git a/net/nfc/nci/ntf.c b/net/nfc/nci/ntf.c
+index c96512b..fe57384 100644
+--- a/net/nfc/nci/ntf.c
++++ b/net/nfc/nci/ntf.c
+@@ -958,7 +958,9 @@ static int nci_nfcee_discover_ntf_packet(struct nci_dev *ndev,
+ 	ndev->hci_dev->nfcee_id = nfcee_ntf->nfcee_id;
+ 	ndev->cur_params.id = nfcee_ntf->nfcee_id;
+ 
+-	nci_req_complete(ndev, status);
++	/* The discovery is done once every NFCEE it found has reported. */
++	if (ndev->nfcee_discover_left && !--ndev->nfcee_discover_left)
++		nci_req_complete(ndev, status);
+ 
+ 	return 0;
+ }
+diff --git a/net/nfc/nci/rsp.c b/net/nfc/nci/rsp.c
+index 9eeb862..eb54342 100644
+--- a/net/nfc/nci/rsp.c
++++ b/net/nfc/nci/rsp.c
+@@ -256,6 +256,8 @@ static void nci_nfcee_discover_rsp_packet(struct nci_dev *ndev,
+ 	if (discover_rsp->status != NCI_STATUS_OK ||
+ 	    discover_rsp->num_nfcee == 0)
+ 		nci_req_complete(ndev, discover_rsp->status);
++	else
++		ndev->nfcee_discover_left = discover_rsp->num_nfcee;
+ }
+ 
+ static void nci_nfcee_mode_set_rsp_packet(struct nci_dev *ndev,
+-- 
+2.55.0
+

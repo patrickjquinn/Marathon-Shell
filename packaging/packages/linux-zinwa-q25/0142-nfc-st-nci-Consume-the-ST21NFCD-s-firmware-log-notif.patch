@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 23:28:32 +0000
+Subject: [PATCH] nfc: st-nci: Consume the ST21NFCD's firmware log
+ notifications
+
+The ST21NFCD can be configured to report firmware debug traces as
+proprietary notifications (GID 0xf, OID 0x02), and a controller that
+shipped with them on sends a few every second while it polls. Nothing in
+the kernel reads them, and each one reached the NCI core as an
+unsupported notification and was logged as an error: about 70 a minute
+on the Zinwa Q25 with the screen on.
+
+Handle the notification and drop it.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/nfc/st-nci/core.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/nfc/st-nci/core.c b/drivers/nfc/st-nci/core.c
+index 6b6c1b8..b8ca1e9 100644
+--- a/drivers/nfc/st-nci/core.c
++++ b/drivers/nfc/st-nci/core.c
+@@ -128,6 +128,13 @@ static int st_nci_nfc_mode_rsp_packet(struct nci_dev *ndev,
+ 	return 0;
+ }
+ 
++/* Firmware debug traces, which nothing here reads. */
++static int st_nci_fw_log_ntf_packet(struct nci_dev *ndev,
++				    struct sk_buff *skb)
++{
++	return 0;
++}
++
+ static const struct nci_driver_ops st_nci_prop_ops[] = {
+ 	{
+ 		.opcode = nci_opcode_pack(NCI_GID_PROPRIETARY,
+@@ -138,6 +145,7 @@ static const struct nci_driver_ops st_nci_prop_ops[] = {
+ 		.opcode = nci_opcode_pack(NCI_GID_PROPRIETARY,
+ 					  ST_NCI_NFC_MODE_PROP),
+ 		.rsp = st_nci_nfc_mode_rsp_packet,
++		.ntf = st_nci_fw_log_ntf_packet,
+ 	},
+ };
+ 
+-- 
+2.55.0
+

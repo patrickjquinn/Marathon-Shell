@@ -97,13 +97,34 @@ static SESSION: Bus = Bus::new("session");
 /// The process's system bus connection. A failed connect is retried on the
 /// next call, and a connection the bus closed is replaced.
 pub async fn system_bus() -> zbus::Result<zbus::Connection> {
-    SYSTEM.get(zbus::Connection::system).await
+    SYSTEM
+        .get(|| connect(zbus::connection::Builder::system()))
+        .await
 }
 
 /// The process's session bus connection. A failed connect is retried on the
 /// next call, and a connection the bus closed is replaced.
 pub async fn session_bus() -> zbus::Result<zbus::Connection> {
-    SESSION.get(zbus::Connection::session).await
+    SESSION
+        .get(|| connect(zbus::connection::Builder::session()))
+        .await
+}
+
+/// Served from the start, so the connection's object server is listening
+/// before the connection reads anything. zbus otherwise starts it when the
+/// first object is exported, listening a moment later, and a call that
+/// arrives in between is never answered: `GeoClue`'s read of the location
+/// agent, sent as the shell registered it, timed out after 25 s.
+struct Listening;
+
+#[zbus::interface(name = "org.marathonos.Listening1")]
+impl Listening {}
+
+async fn connect(builder: zbus::connection::Builder<'static>) -> zbus::Result<zbus::Connection> {
+    builder
+        .serve_at("/org/marathonos/Listening", Listening)
+        .build()
+        .await
 }
 
 /// Runs `task` on the I/O thread with the system bus connection, and again

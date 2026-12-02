@@ -32,7 +32,10 @@ docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 | `ASoC: dt-bindings: awinic,aw87390: Add Orient Chip OCA72390`, `ASoC: codecs: aw87390: …`, `arm64: dts: … Use the aw87390 binding` | The speaker amplifier. | linux-sound (W11). |
 | `power: supply: core: Fix supplied_from…`, `dt-bindings: … MT6358 fuel gauge`, `mfd: mt6397: Add the MT6358 fuel gauge`, `power: supply: Add MediaTek MT6358 fuel gauge driver`, `arm64: dts: … Use the PMIC fuel gauge` | The battery gauge. | linux-pm, linux-mfd (W9). |
 | `dt-bindings: mfd: … MT6358 clock buffers`, `mfd: mt6397: Add the MT6358 clock buffers`, `clk: Add MediaTek MT6358 clock buffer driver`, `dt-bindings: net: nfc: st,st-nci: Add ST21NFCD`, `nfc: st-nci: …`, `arm64: dts: … Describe the NFC controller` | NFC with the PMIC's XO_NFC clock. | linux-clk, linux-mfd, netdev. |
+| `nfc: nci: Complete NFCEE discovery after its last notification` | A late NFCEE_DISCOVER_NTF completed an unrelated request. | netdev. |
 | `clk: mediatek: mt6789: Keep the SCP clock on` | The SCP's clock stays on without `clk_ignore_unused`. | MT6789 tree (W4). |
+| `dt-bindings: rng: mtk-rng: …`, `hwrng: mtk - add support for hw access via SMCC` | Backports of torvalds `7e04a638dee0`, `20f43e30b3f5`, `066d65adf83d`. | Drop when the base passes v7.4. |
+| `dt-bindings: rng: mtk-rng: Add MT6789`, `hwrng: mtk - Add MT6789 support`, `arm64: dts: mediatek: mt6789: Add the RNG` | The TRNG through the TF-A's SiP call: `/dev/hwrng` for Android's prng_seeder and the kernel's entropy. | linux-crypto, devicetree, MT6789 tree. |
 
 The release is `7.0.0-q25`; `CONFIG_MODULE_UNLOAD` is on and every configured
 module is built and shipped by the kernel package. The same build compiles
