@@ -20,6 +20,9 @@ class QWindow;
 class TrackpadInput : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
+    // In gesture mode, content follows the finger; off, it moves the other
+    // way, as a BlackBerry's trackpad scrolled.
+    Q_PROPERTY(bool naturalScroll MEMBER m_naturalScroll NOTIFY naturalScrollChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     // In use now or within the last moment: the touchscreen's bottom edge
     // sits just above it, where a thumb on the trackpad grazes the glass.
@@ -55,6 +58,7 @@ class TrackpadInput : public QObject {
 
   signals:
     void modeChanged();
+    void naturalScrollChanged();
     void availableChanged();
     void activeChanged();
     void strokesChanged();
@@ -78,6 +82,7 @@ class TrackpadInput : public QObject {
     QSocketNotifier  *m_notifier = nullptr;
     QTimer           *m_idle     = nullptr;
     bool              m_active   = false;
+    bool              m_naturalScroll = true;
     bool              m_strokes  = false;
     QPointF           m_strokeTravel;
     QChar             m_lastStroke;

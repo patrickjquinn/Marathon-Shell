@@ -15,6 +15,7 @@ QtObject {
     property string privacySwitch: "microphone,camera,location"
     property bool nfcEnabled: true
     property string trackpadMode: "gesture"
+    property bool trackpadNaturalScroll: true
     property var hiddenApps: []
     property int appGridColumns: 0
     property bool dndEnabled: false

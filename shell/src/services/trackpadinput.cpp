@@ -245,8 +245,8 @@ void TrackpadInput::gesture(int dx, int dy) {
         return;
     }
     m_steps = QPointF();
-    // Content follows the finger, as on the touchscreen.
-    const QPoint  pixels(qRound(dx * kScrollGain), qRound(dy * kScrollGain));
+    const qreal   gain = m_naturalScroll ? kScrollGain : -kScrollGain;
+    const QPoint  pixels(qRound(dx * gain), qRound(dy * gain));
     const QPointF centre(w->width() / 2.0, w->height() / 2.0);
     QWindowSystemInterface::handleWheelEvent(w, ulong(m_clock.elapsed()), m_device, centre,
                                              w->mapToGlobal(centre), pixels, pixels * 12);
