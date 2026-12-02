@@ -1,13 +1,15 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
-# Alpine's community/geoclue (2.8.2-r0) with two patches that stop two
+# Alpine's community/geoclue (2.8.2-r0) with three patches that stop three
 # errors a phone logs at every location start: 0001 skips Avahi browsing
 # when marathon-gnssd's NMEA socket is configured (phones run no Avahi
-# daemon), and 0002 sets the GPS refresh rate only on a modem that has a
-# GPS (the Zinwa Q25's MD1 gives ModemManager only 3GPP cell information).
-# pkgrel 99 so it outranks Alpine's; keep pkgver with Alpine's.
+# daemon), 0002 sets the GPS refresh rate only on a modem that has a
+# GPS (the Zinwa Q25's MD1 gives ModemManager only 3GPP cell information);
+# and 0003 enables assisted GPS only on such a modem too (the Jolla's
+# asserted at every start).
+# A pkgrel high enough to outrank Alpine's; keep pkgver with Alpine's.
 pkgname=geoclue
 pkgver=2.8.2
-pkgrel=99
+pkgrel=100
 pkgdesc="dbus geolocation service"
 url="https://gitlab.freedesktop.org/geoclue/geoclue/-/wikis/home"
 arch="all"
@@ -27,6 +29,7 @@ install="$pkgname.pre-install"
 source="https://gitlab.freedesktop.org/geoclue/geoclue/-/archive/$pkgver/geoclue-$pkgver.tar.bz2
 	0001-nmea-Don-t-browse-Avahi-when-an-NMEA-socket-is-confi.patch
 	0002-modem-manager-Set-the-GPS-refresh-rate-only-on-a-mod.patch
+	0003-modem-manager-Enable-assisted-GPS-only-on-a-modem-wi.patch
 	"
 
 build() {
@@ -55,4 +58,5 @@ sha512sums="
 2499fc50803addca4415d18f37795d8193c4f20058c73544ca934df4c613e18d3c8006e0d8b750d7156d81cba22eab23932b75b5659b2e1dee7eaf11d00750b4  geoclue-2.8.2.tar.bz2
 c5c1fd0e1ec050458a93cfc30d0d20752009c956b1a1834cde46068f646c2a026582874a93c14797fa4db16931c11d4aefbaa4be3ece91b414ae3b36bd0043fb  0001-nmea-Don-t-browse-Avahi-when-an-NMEA-socket-is-confi.patch
 04cd1a3ee9a3a4772e47696e60d3c8b45535798b1f4f55ef23da73f917be238136c0573a587636ee7fb81be0697acd46b537b7b0f6e3a750acd34e455734598f  0002-modem-manager-Set-the-GPS-refresh-rate-only-on-a-mod.patch
+843b55e2b0de457b40cc40ec5c8465e45e6652f6bb1c3e5fbd608e7ac1162756cfba3154e999a1e27c0a0acf8b43ec4daa0515349701d19c63db264c92756dcf  0003-modem-manager-Enable-assisted-GPS-only-on-a-modem-wi.patch
 "
