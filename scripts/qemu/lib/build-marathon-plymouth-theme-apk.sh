@@ -27,7 +27,7 @@ podman run --rm -i \
     -e PKGREL="$PKGREL" \
     -e TARGET="$TARGET" \
     -v "$APORTS_SRC:/aports-src:Z,ro" \
-    -v "$MKOSI_PKG_DIR:/out:Z" \
+    -v "$MKOSI_PKG_DIR:/out:z" \
     alpine:edge sh -s <<'CSCRIPT'
 set -euo pipefail
 apk add --no-cache --quiet abuild rsync 2>&1 | tail -2 || true
