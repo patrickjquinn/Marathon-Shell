@@ -440,6 +440,81 @@ fn bus() -> io::Result<Connection> {
     zbus::block_on(Connection::session()).map_err(io::Error::other)
 }
 
+/// How long Android may take to start for a package job.
+const ANDROID_START: std::time::Duration = std::time::Duration::from_secs(90);
+
+fn running(runtime: &HashMap<String, OwnedValue>) -> bool {
+    runtime
+        .get("state")
+        .and_then(|v| <&str>::try_from(&**v).ok())
+        == Some("running")
+}
+
+/// Starts Android if it isn't running, and waits until it is: Android reads
+/// and installs the packages.
+fn android(conn: &Connection) -> io::Result<()> {
+    let call = |method: &str| {
+        zbus::block_on(conn.call_method(
+            Some(DECKARD),
+            PACKAGES_PATH,
+            Some("org.marathonos.Deckard1"),
+            method,
+            &(),
+        ))
+        .map_err(io::Error::other)
+    };
+    let runtime: HashMap<String, OwnedValue> =
+        call("GetRuntime")?.body().deserialize().map_err(io::Error::other)?;
+    if running(&runtime) {
+        return Ok(());
+    }
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.marathonos.Deckard1")
+        .member("RuntimeChanged")
+        .build()
+        .map_err(io::Error::other)?;
+    let mut changes = zbus::block_on(MessageStream::for_match_rule(
+        rule,
+        conn,
+        std::num::NonZeroUsize::new(16),
+    ))
+    .map_err(io::Error::other)?;
+    // The user's own unit, as the shell starts it for an Android app;
+    // Deckard1.Start is Settings' alone.
+    zbus::block_on(conn.call_method(
+        Some("org.freedesktop.systemd1"),
+        "/org/freedesktop/systemd1",
+        Some("org.freedesktop.systemd1.Manager"),
+        "StartUnit",
+        &("deckard-session.service", "replace"),
+    ))
+    .map_err(io::Error::other)?;
+    let started = futures_lite::future::or(
+        async {
+            while let Some(Ok(message)) = futures_lite::StreamExt::next(&mut changes).await {
+                let body = message.body();
+                if body
+                    .deserialize::<(HashMap<String, OwnedValue>,)>()
+                    .is_ok_and(|(runtime,)| running(&runtime))
+                {
+                    return true;
+                }
+            }
+            false
+        },
+        async {
+            async_io::Timer::after(ANDROID_START).await;
+            false
+        },
+    );
+    if zbus::block_on(started) {
+        Ok(())
+    } else {
+        Err(io::Error::other("Android didn't start"))
+    }
+}
+
 fn packages_call<B>(conn: &Connection, method: &str, body: &B) -> io::Result<zbus::message::Message>
 where
     B: serde::ser::Serialize + zbus::DynamicType,
@@ -475,6 +550,7 @@ fn run_job(
         ))
         .map_err(io::Error::other)?,
     );
+    android(&conn)?;
     let job: String = packages_call(&conn, method, &(arg,))?
         .body()
         .deserialize()
@@ -725,7 +801,10 @@ fn finish(
 /// `apk-inspect`: what the Store's confirmation shows, as apk-inspect.json.
 pub fn inspect(state: &StateDir, path: &str) -> io::Result<()> {
     let info: HashMap<String, OwnedValue> = bus()
-        .and_then(|conn| packages_call(&conn, "InspectPackage", &(path,)))
+        .and_then(|conn| {
+            android(&conn)?;
+            packages_call(&conn, "InspectPackage", &(path,))
+        })
         .and_then(|reply| reply.body().deserialize().map_err(io::Error::other))
         .unwrap_or_else(|e| {
             HashMap::from([(
