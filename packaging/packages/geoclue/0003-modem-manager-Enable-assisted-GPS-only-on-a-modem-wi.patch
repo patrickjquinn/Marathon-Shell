@@ -1,0 +1,30 @@
+From 87f949ee305fec81899abbaa5dcb0550c5b29c64 Mon Sep 17 00:00:00 2001
+From: Pat Quinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 2 Dec 2026 00:58:45 +0000
+Subject: [PATCH 3/3] modem-manager: Enable assisted GPS only on a modem with a
+ GPS
+
+enable_agps() runs for every enabled modem, but asserted that the modem has a GPS, so a modem with only 3GPP cell information logged "enable_agps: assertion 'gclue_modem_manager_get_is_gps_available (...)' failed" each time GeoClue started.
+---
+ src/gclue-modem-manager.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/gclue-modem-manager.c b/src/gclue-modem-manager.c
+index 25f61b5..346199e 100644
+--- a/src/gclue-modem-manager.c
++++ b/src/gclue-modem-manager.c
+@@ -725,8 +725,9 @@ enable_agps (GClueModemManager *manager)
+ {
+         MMModemLocationSource assistance_caps = MM_MODEM_LOCATION_SOURCE_NONE;
+ 
+-        g_return_if_fail (
+-                gclue_modem_manager_get_is_gps_available (GCLUE_MODEM (manager)));
++        /* Called for every enabled modem; only one with a GPS has assistance. */
++        if (!gclue_modem_manager_get_is_gps_available (GCLUE_MODEM (manager)))
++                return;
+ 
+         if (manager->priv->modem_location
+             && mm_modem_location_get_supl_server (manager->priv->modem_location) != NULL) {
+-- 
+2.55.0
+
