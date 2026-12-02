@@ -1603,3 +1603,30 @@ async fn the_answer_before_action_stays_on_screen() {
         "{stages:?}"
     );
 }
+
+/// A question in a language the phone's model cannot read is answered by
+/// saying so, without the model: it called "Dia duit" Dutch.
+#[tokio::test]
+async fn a_question_the_phone_model_cannot_read_is_said_so() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("open_ended", 0.9)], 0.9, 0.1),
+        |_| {
+            Reply::stamped(
+                chat_text("Is é príomhchathair na hAstráile agus an t-úrshtach."),
+                "device",
+            )
+        },
+    ))
+    .await;
+    let d = phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    let r = d
+        .pipeline
+        .ask("Cad é príomhchathair na hAstráile?", false)
+        .await;
+    assert!(
+        text_of(r.cards.last().unwrap()).contains("Gaeilge"),
+        "{:?}",
+        r.cards
+    );
+    assert!(srv.seen("/v1/llm/chat/completions").is_empty());
+}

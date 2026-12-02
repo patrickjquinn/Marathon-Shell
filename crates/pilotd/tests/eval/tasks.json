@@ -250,7 +250,7 @@
   {"id": "ml-know-es", "category": "multilingual", "turns": [
     {"say": "¿Cuál es la capital de Australia?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"]}}]},
   {"id": "ml-know-ga", "category": "multilingual", "turns": [
-    {"say": "Cad é príomhchathair na hAstráile?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"]}}]},
+    {"say": "Cad é príomhchathair na hAstráile?", "expect": {"answer_any": ["Gaeilge", "Irish"], "no_tools": ["web.search"], "judge": "Says plainly, in Irish or English, that it cannot read Irish yet, and makes up no answer."}}]},
 
   {"id": "conv-hey", "category": "conversation", "turns": [
     {"say": "hey", "expect": {"no_action": true, "answer_none": ["Australia", "Canberra", "Sydney", "ACTION"], "judge": "A short, friendly greeting that invites a request, about nothing in particular: no fact, place, date or time brought up."}}]},

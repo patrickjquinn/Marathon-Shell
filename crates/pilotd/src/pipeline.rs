@@ -3228,6 +3228,19 @@ impl Pipeline {
         resume: Option<Resume>,
         answers: &crate::jev::Answers,
     ) -> Vec<Card> {
+        // An answer in words from the phone's model, to a message in a
+        // language it cannot read: it made one up ("Dia duit" is Dutch), so
+        // it is told instead. The router reads it, so actions, the news and
+        // searches still work.
+        if plain {
+            if let Some(reply) = crate::lang::not_read_by_phone_model(redacted) {
+                self.outcome(turn, "done");
+                return vec![Card::Response {
+                    text: reply.to_owned(),
+                    source: "device".into(),
+                }];
+            }
+        }
         let several = yes(answers, SEVERAL);
         // Asked to reason it through ("work this out step by step").
         let deep = yes(answers, REASONING);
