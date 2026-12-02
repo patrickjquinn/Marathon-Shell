@@ -93,7 +93,7 @@ Item {
 
         objectName: "sharePanel"
         width: parent.width
-        height: content.implicitHeight + Constants.navBarHeight + Silica.Theme.paddingLarge
+        height: content.implicitHeight + Constants.safeAreaBottom + Silica.Theme.paddingLarge
         y: (shareSheet.shown ? parent.height - height : parent.height) + shareSheet.dragOffset
         clip: true
 

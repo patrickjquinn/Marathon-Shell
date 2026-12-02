@@ -23,7 +23,7 @@ Rectangle {
     Item {
         anchors.fill: parent
         anchors.topMargin: Constants.statusBarHeight
-        anchors.bottomMargin: Constants.navBarHeight
+        anchors.bottomMargin: Constants.safeAreaBottom
 
         Silica.SilicaListView {
             id: clipList

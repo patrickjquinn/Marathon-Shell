@@ -856,7 +856,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: false
             }
         },
@@ -897,7 +897,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
@@ -1543,7 +1543,7 @@ Item {
 
         Item {
             width: parent.width
-            height: parent.height - Constants.statusBarHeight - Constants.navBarHeight
+            height: parent.height - Constants.statusBarHeight - Constants.safeAreaBottom
             z: Constants.zIndexMainContent + 10
 
             // Pages: 0 the Hub, 1 Active Frames (the task switcher), 2+ the app grid.
@@ -1674,7 +1674,7 @@ Item {
 
         Item {
             width: parent.width
-            height: Constants.navBarHeight
+            height: Constants.safeAreaBottom
         }
     }
 

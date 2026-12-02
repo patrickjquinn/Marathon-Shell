@@ -324,6 +324,15 @@ Page {
                     }
                 }
             }
+            TextSwitch {
+                objectName: "navigationBarSwitch"
+                visible: Power.hasNavigationKeys
+                text: qsTr("Navigation bar")
+                description: checked ? qsTr("The bar at the bottom of the screen: swipe for back, home and the switcher, and the search and keyboard buttons.") : qsTr("Hidden: the back, menu and end keys go back, home and to the switcher, and apps use the whole screen.")
+                automaticCheck: false
+                checked: Settings.showNavigationBar
+                onClicked: Settings.showNavigationBar = !checked
+            }
             // E-paper has no motion to reduce.
             TextSwitch {
                 objectName: "reduceMotionSwitch"
