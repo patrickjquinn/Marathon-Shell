@@ -311,13 +311,50 @@ pub fn request(verb: &str, id: &str, title: &str) -> std::io::Result<()> {
         url.push_str("?name=");
         url.push_str(&encode(title));
     }
-    // Run directly, as the shell does: xdg-open has no handler for the
-    // scheme on Marathon. Reaped off the GUI thread.
-    let mut child = Command::new("/usr/bin/marathon-store-handler")
-        .arg(url)
-        .spawn()?;
+    spawn(&url)
+}
+
+// Run directly, as the shell does: xdg-open has no handler for the scheme on
+// Marathon. Reaped off the GUI thread.
+fn spawn(url: &str) -> std::io::Result<()> {
+    let mut child = Command::new(HANDLER).arg(url).spawn()?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+const HANDLER: &str = "/usr/bin/marathon-store-handler";
+
+/// What the APK at `path` is, as Android reads it (the handler's
+/// apk-inspect.json); waits for the handler.
+pub fn inspect_apk(path: &str) -> std::io::Result<Value> {
+    let status = Command::new(HANDLER)
+        .arg(format!("marathon-store://apk-inspect/{}", encode(path)))
+        .status()?;
+    if !status.success() {
+        return Err(std::io::Error::other(format!("apk-inspect {status}")));
+    }
+    let dir = state_dir().ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
+    let record = json(&dir, "apk-inspect.json");
+    if record["path"].as_str() == Some(path) {
+        Ok(record)
+    } else {
+        Err(std::io::Error::other("apk-inspect answered for another file"))
+    }
+}
+
+/// Installs the APK at `path`, which Android read as `package`; its job is
+/// `android:<package>`.
+pub fn install_apk(path: &str, package: &str, title: &str) -> std::io::Result<()> {
+    spawn(&apk_install_url(path, package, title))
+}
+
+fn apk_install_url(path: &str, package: &str, title: &str) -> String {
+    format!(
+        "marathon-store://apk-install/{}?pkg={}&name={}",
+        encode(path),
+        encode(package),
+        encode(title)
+    )
 }
 
 fn encode(text: &str) -> String {
@@ -378,6 +415,14 @@ mod tests {
         assert_eq!(notes.origin, Origin::Flathub);
         assert_eq!(notes.size, Some(1_536_000));
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn an_apk_install_names_its_file_and_package() {
+        assert_eq!(
+            apk_install_url("/home/user/Downloads/F Droid.apk", "org.fdroid.fdroid", "F-Droid"),
+            "marathon-store://apk-install/%2Fhome%2Fuser%2FDownloads%2FF%20Droid.apk?pkg=org.fdroid.fdroid&name=F-Droid"
+        );
     }
 
     #[test]
