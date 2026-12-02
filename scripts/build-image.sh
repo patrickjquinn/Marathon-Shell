@@ -300,6 +300,9 @@ APORT=libcamera build_if_missing "libcamera" 'libcamera-[0-9]*.apk' \
 # every location start.
 APORT=geoclue build_if_missing "geoclue" 'geoclue-[0-9]*.apk' \
     "$LIB/build-aport-apk.sh" "$APORTS_DIR/geoclue/APKBUILD"
+# Qt without the shell's crash when a touchscreen goes as soon as it comes.
+APORT=qt6-qtbase build_if_missing "qt6-qtbase" 'qt6-qtbase-[0-9]*.apk' \
+    "$LIB/build-aport-apk.sh" "$APORTS_DIR/qt6-qtbase/APKBUILD"
 APORT=umtp-responder \
 build_if_missing "umtp-responder"            'umtp-responder-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/umtp-responder/APKBUILD"
 build_if_missing "marathon-shell"            'marathon-shell-*.apk'           "$LIB/build-marathon-shell-apk.sh"            "$APORTS_DIR/marathon-shell/APKBUILD"

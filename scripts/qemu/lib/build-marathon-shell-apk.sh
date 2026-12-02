@@ -129,6 +129,13 @@ apk add --no-cache --quiet --allow-untrusted \
     "/local-apks/libcamera-dev-$LIBCAMERA_VER.apk"
 echo "libcamera $LIBCAMERA_VER installed"
 
+# The shell links Qt's static InputSupport (evdevtouch), so it builds against
+# our qtbase; every installed qtbase subpackage moves to it together.
+QTBASE_VER="$(set +u; . /aports-src/qt6-qtbase/APKBUILD; echo "$pkgver-r$pkgrel")"
+apk add --no-cache --quiet --allow-untrusted $(apk info | grep -E '^qt6-qtbase(-[a-z0-9-]+)?$' |
+    sed "s|.*|/local-apks/&-$QTBASE_VER.apk|")
+echo "qt6-qtbase $QTBASE_VER installed"
+
 mkdir -p /root/.abuild
 abuild-keygen -a -n -q
 KEY_PRIV=$(ls /root/.abuild/*.rsa | head -1)

@@ -1,0 +1,221 @@
+# Alpine's community/qt6-qtbase (6.12.0-r0) with one patch: 0100 stops a
+# crash when a touchscreen is removed right after it appears (evdevtouch's
+# handler, built into libQt6EglFSDeviceIntegration, dereferenced its private
+# data in the destructor although the constructor never created it). The
+# shell segfaulted on the Zinwa Q25 this way. Sent upstream.
+# A pkgrel high enough to outrank Alpine's; keep pkgver with Alpine's.
+# The group tag is just to easily find this APKBUILD by some scripts for automation
+# group=qt6
+maintainer="Bart Ribbers <bribbers@disroot.org>"
+pkgname=qt6-qtbase
+pkgver=6.12.0
+pkgrel=100
+pkgdesc="A cross-platform application and UI framework"
+url="https://qt.io/"
+arch="all"
+license="LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0"
+_sub="
+	$pkgname-mysql
+	$pkgname-odbc
+	$pkgname-postgresql
+	$pkgname-sqlite
+	$pkgname-wayland
+	$pkgname-x11
+	"
+depends="tzdata"
+depends_dev="$_sub
+	at-spi2-core-dev
+	cups-dev
+	dbus-dev
+	double-conversion-dev
+	eudev-dev
+	fontconfig-dev
+	freetype-dev
+	glib-dev
+	harfbuzz-dev
+	icu-dev
+	libb2-dev
+	libinput-dev
+	libjpeg-turbo-dev
+	libpng-dev
+	libpq-dev
+	libproxy-dev
+	libxkbcommon-dev
+	mariadb-dev
+	mesa-dev
+	openssl-dev>3
+	pcre2-dev
+	sqlite-dev
+	tslib-dev
+	unixodbc-dev
+	vulkan-headers
+	vulkan-loader-dev
+	wayland-dev
+	xcb-util-cursor-dev
+	xcb-util-dev
+	xcb-util-image-dev
+	xcb-util-keysyms-dev
+	xcb-util-renderutil-dev
+	xcb-util-wm-dev
+	zlib-dev
+	"
+makedepends="$depends_dev
+	cmake
+	perl
+	samurai
+	xmlstarlet
+	"
+subpackages="
+	$pkgname-dbg
+	$pkgname-private-dev:private_dev
+	$pkgname-dev
+	$pkgname-doc
+	$_sub
+	"
+builddir="$srcdir/qtbase-everywhere-src-${pkgver/_/-}"
+
+case $pkgver in
+	*_alpha*|*_beta*|*_rc*) _rel=development_releases;;
+	*) _rel=official_releases;;
+esac
+
+source="https://download.qt.io/$_rel/qt/${pkgver%.*}/${pkgver/_/-}/submodules/qtbase-everywhere-src-${pkgver/_/-}.tar.xz
+	0001-qt6-qtbase-lfs64.patch
+	0002-qt6-qtbase-dns-resolver.patch
+	symlinks.patch
+	fix-wayland-deadlock.patch
+	0100-evdevtouch-Don-t-unregister-a-device-that-never-open.patch
+	"
+options="!check" # Tests don't currently run for some reason
+
+replaces="qt6-qtwayland<=6.9.3-r0"
+
+# secfixes:
+#   6.5.0-r5:
+#     - CVE-2023-32762
+#     - CVE-2023-32763
+#   6.7.2-r1:
+#     - CVE-2024-39936
+
+build() {
+	case "$CTARGET_ARCH" in
+	arm*|aarch64)
+		local opengl="-DQT_FEATURE_opengles2=ON"
+		;;
+	esac
+
+	# -g1: significantly reduce debug symbol size
+	export CFLAGS="$CFLAGS -g1 -flto=auto"
+	export CXXFLAGS="$CXXFLAGS -g1 -flto=auto"
+	cmake -B build -G Ninja -Wno-dev \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
+		-DINSTALL_BINDIR=lib/qt6/bin \
+		-DINSTALL_PUBLICBINDIR=bin \
+		-DINSTALL_DOCDIR=share/doc/qt6 \
+		-DINSTALL_ARCHDATADIR=lib/qt6 \
+		-DINSTALL_DATADIR=share/qt6 \
+		-DINSTALL_INCLUDEDIR=include/qt6 \
+		-DINSTALL_MKSPECSDIR=lib/qt6/mkspecs \
+		-DINSTALL_EXAMPLESDIR=share/doc/qt6/examples \
+		-DQT_FEATURE_journald=OFF \
+		-DFEATURE_libproxy=ON \
+		-DQT_FEATURE_openssl_linked=ON \
+		-DQT_FEATURE_reduce_relocations=OFF \
+		-DQT_FEATURE_system_sqlite=ON \
+		-DQT_FEATURE_system_xcb_xinput=ON \
+		-DQT_FEATURE_vulkan=ON \
+		-DQT_FEATURE_xcb=ON \
+		-DQT_FEATURE_relocatable=OFF \
+		-DQT_FEATURE_accessibility=ON \
+		-DQT_FEATURE_accessibility_atspi_bridge=ON \
+		$opengl
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+
+	# add symlinks for qt6 dev tools
+	mkdir -p "$pkgdir"/usr/bin
+	local target name
+	while read -r target name; do
+		ln -sv "$target" "$pkgdir/$name"
+	done < "$builddir"/build/user_facing_tool_links.txt
+}
+
+dev() {
+	default_dev
+
+	amove usr/bin
+	amove usr/lib/qt6/bin
+	amove usr/lib/qt6/sbom
+}
+
+private_dev() {
+	local file; find "$pkgdir"/usr/include -type d -name private | while read -r file; do
+		amove "${file#"$pkgdir"}"
+	done
+	amove usr/lib/cmake/*Private
+	amove usr/lib/qt6/modules/*Private.json
+}
+
+sqlite() {
+	pkgdesc="SQLite driver for Qt6's SQL classes"
+	amove usr/lib/qt6/plugins/sqldrivers/libqsqlite*
+}
+
+odbc() {
+	pkgdesc="ODBC driver for Qt6's SQL classes"
+	amove usr/lib/qt6/plugins/sqldrivers/libqsqlodbc*
+}
+
+postgresql() {
+	pkgdesc="PostgreSQL driver for Qt6's SQL classes"
+	amove usr/lib/qt6/plugins/sqldrivers/libqsqlpsql*
+}
+
+mysql() {
+	pkgdesc="MySQL driver for Qt6's SQL classes"
+	amove usr/lib/qt6/plugins/sqldrivers/libqsqlmysql*
+}
+
+x11() {
+	pkgdesc="Qt6 X11-related libraries"
+	depends="hicolor-icon-theme xdg-utils"
+	amove \
+		usr/lib/libQt6EglFSDeviceIntegration.so.* \
+		usr/lib/libQt6EglFsKms*Support.so.* \
+		usr/lib/libQt6Gui.so.* \
+		usr/lib/libQt6OpenGL*.so.* \
+		usr/lib/libQt6XcbQpa.so.* \
+		usr/lib/libQt6PrintSupport.so.* \
+		usr/lib/libQt6Widgets.so.* \
+		usr/lib/qt6/plugins/egldeviceintegrations \
+		usr/lib/qt6/plugins/generic \
+		usr/lib/qt6/plugins/image* \
+		usr/lib/qt6/plugins/platform* \
+		usr/lib/qt6/plugins/printsupport* \
+		usr/lib/qt6/plugins/xcbglintegrations/libqxcb*
+}
+
+wayland() {
+	pkgdesc="Qt6 Wayland-related libraries"
+	amove \
+		usr/lib/libQt6WaylandClient.so.* \
+		usr/lib/libQt6WlShellIntegration.so.* \
+		usr/lib/qt6/plugins/wayland* \
+		usr/lib/qt6/libexec/qtwaylandscanner \
+		usr/share/qt6/wayland \
+		usr/lib/qt6/plugins/platforms/*wayland.so
+}
+
+sha512sums="
+87b3bd96244e03ea6145e00d088cb1e0cfaa64a575bfe32c4ec5f0227bc7872a3777ccf29c8e54e567a6ea809a8ee894e88e659d14d96655b0730455d9869d7a  qtbase-everywhere-src-6.12.0.tar.xz
+390e2998483696e4af6f754be6611eb01f93b5185e81f8ad21c45cd267bab58a347902230b456b4c9fae339d6b8ecb6f7cf695e90fb086d92b9c5f7561993898  0001-qt6-qtbase-lfs64.patch
+aaa6336a2c58df647bd668fc9e4608eb362c1ef6212491938fc28f94590f4690c2c9bf3f995ad915f9ed70229cef66c45ca69fb3d693bdc3273e335a9d6ccca0  0002-qt6-qtbase-dns-resolver.patch
+89d324b8f8db6603a847d018680405a309917e95f49e2a7e611550be5caea681c8f06935b52214c089ea66bbea634cdf4bac86d92ae1b1def5c250be5b2ab3d8  symlinks.patch
+ad5a3afabb6af8c7c2eaa43dedf0eb81c9fe94051de2ae63fee77bae1aa6cf4b5f0b705380ad65d3f94339a6e7d1c21c2f83f276dd983110de1bd2a6e453c794  fix-wayland-deadlock.patch
+2e1deacc3e9d37766d0eda05445208eb5a14dc73d933d240fc059244fd1d033daea955c613eb428b598d052794fc06511a85f37cdc35207c5b8568a7755c28b0  0100-evdevtouch-Don-t-unregister-a-device-that-never-open.patch
+"

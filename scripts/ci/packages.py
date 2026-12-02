@@ -24,6 +24,7 @@ PILOT_SRC = [LIB + "build-pilot-apk.sh", "crates", "apps/pilot", "apps/reef", "t
 GROUPS = {
     "wpewebkit": (["wpewebkit"], AP, [], True),
     "linux-mt6858": (["linux-mt6858"], AP, [], True),
+    "qt6-qtbase": (["qt6-qtbase"], AP, [], True),
     "keel-silica": (["keel-silica"], [LIB + "build-keel-silica-apk.sh", LIB + "require-clean.sh",
                                       "keel-silica"], [], False),
     "libcamera": (["libcamera"], AP, [], False),
@@ -45,7 +46,7 @@ GROUPS = {
     ], AP + [LIB + f"build-{b}-apk.sh" for b in (
         "marathon-base-config", "marathon-plymouth-theme", "postmarketos-ui-marathon",
         "device-marathon")] + ["tools/devices", "devices"], [], False),
-    "marathon-shell": (["marathon-shell"], None, ["keel-silica", "libcamera"], False),
+    "marathon-shell": (["marathon-shell"], None, ["keel-silica", "libcamera", "qt6-qtbase"], False),
     "shipwright-reef": (["shipwright-reef"], PILOT_SRC, ["keel-silica"], False),
     "pacific": (["pacific"], [LIB + "build-pacific-apk.sh", "crates", "apps/pacific",
                               "apps/keel-actions.service.in", "tools/keel-launcher"],
