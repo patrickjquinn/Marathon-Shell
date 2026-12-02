@@ -324,21 +324,31 @@ fn spawn(url: &str) -> std::io::Result<()> {
 
 const HANDLER: &str = "/usr/bin/marathon-store-handler";
 
-/// What the APK at `path` is, as Android reads it (the handler's
-/// apk-inspect.json); waits for the handler.
+/// How long Android may take to read an APK.
+const INSPECT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What the APK at `path` is, as Android reads it: the handler's
+/// apk-inspect.json, which it writes from its own unit after it returns.
+/// Blocks until then; call it off the GUI thread.
 pub fn inspect_apk(path: &str) -> std::io::Result<Value> {
+    let dir = state_dir().ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
+    let asked = crate::jobs::unix_now();
     let status = Command::new(HANDLER)
         .arg(format!("marathon-store://apk-inspect/{}", encode(path)))
         .status()?;
     if !status.success() {
         return Err(std::io::Error::other(format!("apk-inspect {status}")));
     }
-    let dir = state_dir().ok_or_else(|| std::io::Error::other("no XDG_RUNTIME_DIR"))?;
-    let record = json(&dir, "apk-inspect.json");
-    if record["path"].as_str() == Some(path) {
-        Ok(record)
-    } else {
-        Err(std::io::Error::other("apk-inspect answered for another file"))
+    let deadline = std::time::Instant::now() + INSPECT_WAIT;
+    loop {
+        let record = json(&dir, "apk-inspect.json");
+        if record["path"].as_str() == Some(path) && record["ts"].as_i64() >= Some(asked) {
+            return Ok(record);
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(std::io::Error::other("Android didn't read the app in time"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
 }
 
