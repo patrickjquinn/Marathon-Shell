@@ -8,12 +8,13 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=48
-_commit=3546a8a7061547c3528bc4ab2979d897fc3a891a
+pkgrel=49
+_commit=c84a98d14bf90e941794674ee4ecf8b0d9d56d7c
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
-license="GPL-3.0-or-later AND GPL-3.0-only"
+# custom: Google's proprietary Widevine APEX (Marathon-Deckard docs/widevine.md).
+license="GPL-3.0-or-later AND GPL-3.0-only AND custom"
 # deckard-containerd runs lxc-*, dnsmasq, iptables, modprobe (kmod) and
 # iproute2's ip (its bridge; busybox ip has no link add);
 # deckard-boot-evidence runs ss and nsenter; deckard-migrate runs
@@ -26,7 +27,7 @@ depends="lxc dnsmasq iptables kmod iproute2 util-linux-misc libgcc libxkbcommon 
 # Cargo strips the binaries; abuild's strip would rewrite them after package()
 # and break the build manifest's digests.
 options="!tracedeps !strip net"
-makedepends="cargo unzip libxkbcommon-dev gstreamer-dev gst-plugins-base-dev"
+makedepends="cargo unzip libxkbcommon-dev gstreamer-dev gst-plugins-base-dev python3 e2fsprogs-extra"
 checkdepends="dbus"
 install="$pkgname.post-install $pkgname.post-upgrade"
 # microG's signed releases, unchanged (Marathon-Deckard docs/microg.md).
@@ -169,6 +170,12 @@ package() {
 	[ ! -x image/fdroid/install.sh ] ||
 		image/fdroid/install.sh "$srcdir/$_fdroid" "$srcdir/$_privext" \
 			"$srcdir/$_aurora" "$pkgdir"/usr/share/deckard/overlay $_abi
+	# Google's Widevine L3 APEX from the Android 16 arm64 emulator image,
+	# cached with the downloads (Marathon-Deckard docs/widevine.md).
+	if [ "$CARCH" = aarch64 ] && [ -x image/widevine/install.sh ]; then
+		python3 -I image/widevine/fetch.py "$SRCDEST/deckard-widevine" "$srcdir/widevine.apex"
+		image/widevine/install.sh "$srcdir/widevine.apex" "$pkgdir"/usr/share/deckard/overlay
+	fi
 	chmod -R u=rwX,go=rX "$pkgdir"/usr/share/deckard/overlay
 	[ ! -f image/whiteouts ] ||
 		install -Dm644 image/whiteouts "$pkgdir"/usr/share/deckard/whiteouts
