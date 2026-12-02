@@ -34,6 +34,21 @@ Page {
                     onClicked: Settings.trackpadMode = modelData.id
                 }
             }
+            SectionHeader {
+                visible: naturalScroll.visible
+                text: qsTr("Scrolling")
+            }
+            TextSwitch {
+                id: naturalScroll
+
+                objectName: "trackpadNaturalScroll"
+                visible: Settings.trackpadMode === "gesture"
+                automaticCheck: false
+                checked: Settings.trackpadNaturalScroll
+                text: qsTr("Natural scrolling")
+                description: checked ? qsTr("The page moves with your finger, as on the screen.") : qsTr("The page moves the other way, as on a BlackBerry: swipe down to go down.")
+                onClicked: Settings.trackpadNaturalScroll = !Settings.trackpadNaturalScroll
+            }
         }
 
         VerticalScrollDecorator {}

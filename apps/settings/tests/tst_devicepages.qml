@@ -487,6 +487,22 @@ TestCase {
         compare(child(s.page, "hapticSwitch").description, "Turn on Vibration in Sounds first");
     }
 
+    function test_trackpadScrollDirection() {
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadNaturalScroll = true;
+        const s = open("trackpad");
+        const natural = child(s.page, "trackpadNaturalScroll");
+        verify(natural.visible);
+        verify(natural.checked);
+        natural.clicked(null);
+        verify(!Settings.trackpadNaturalScroll);
+        verify(!natural.checked);
+        Settings.trackpadMode = "mouse";
+        verify(!natural.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadNaturalScroll = true;
+    }
+
     function test_navigationBarSwitch() {
         const s = open("display");
         const bar = child(s.page, "navigationBarSwitch");

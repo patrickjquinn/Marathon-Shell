@@ -3975,6 +3975,11 @@ Item {
         property: "mode"
         value: SettingsManagerCpp.trackpadMode
     }
+    Binding {
+        target: typeof TrackpadInput !== "undefined" ? TrackpadInput : null
+        property: "naturalScroll"
+        value: SettingsManagerCpp.trackpadNaturalScroll
+    }
 
     // The trackpad combination: strokes while locked unlock as the PIN does,
     // and Settings records a new one through the same recogniser.
