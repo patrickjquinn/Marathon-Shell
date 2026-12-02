@@ -12,7 +12,10 @@
 #               llama-server.
 #               Flash attention off: on the Q25's CPU it made each token 2.8x
 #               slower with Pilot's 2K-token prompt (llama-bench, tg32 @ d2048).
-#               Prompts are read on every core, written on four.
+#               Prompts are read on all cores but two, written on four:
+#               on all eight an app's frames took up to 1.7x as long
+#               through every read (Q25, Jolla); on six, no longer,
+#               for reads 20% slower.
 #               Read 512 tokens a batch: Pilot shows how far it has read
 #               after each (return_progress), and the CPU computes 512 at a
 #               time anyway.
@@ -130,9 +133,11 @@ chat)
 	else
 		reuse="--checkpoint-min-step 0 --ctx-size 32768 --parallel 4 --slot-prompt-similarity 0.5"
 	fi
+	batch_threads=$(($(nproc) - 2))
+	[ "$batch_threads" -ge 2 ] || batch_threads=2
 	# shellcheck disable=SC2086
 	exec "$server" --host 127.0.0.1 --port 8090 --model "$DIR/$model" --alias qwen3 \
-		--jinja --reasoning off --threads 4 --threads-batch "$(nproc)" \
+		--jinja --reasoning off --threads 4 --threads-batch "$batch_threads" \
 		--batch-size 512 --flash-attn off $sampling $reuse --no-webui
 	;;
 embed)
