@@ -74,12 +74,35 @@ void KeelPulleyMenuLogic::draggingChanged()
     update();
 }
 
+// A drag away from the view's only pulley menu stops at the content's end
+// (Sailfish's _maxDragPosition). Short content otherwise flips each frame:
+// off the rest position the view stops at its bounds, which put it back at
+// rest, where dragging over the bounds is permitted again.
+bool KeelPulleyMenuLogic::stopAtFarEnd(qreal y, qreal inactive)
+{
+    if (!m_flickable->property("dragging").toBool())
+        return false;
+    if (m_flickable->property(m_pullDown ? "pushUpMenu" : "pullDownMenu").value<QObject *>())
+        return false;
+    const qreal originY = m_flickable->property("originY").toReal();
+    const qreal end = m_pullDown
+        ? qMax(inactive, originY + m_flickable->property("contentHeight").toReal()
+                             + m_flickable->property("bottomMargin").toReal() - m_flickable->height())
+        : qMin(inactive, originY - m_flickable->property("topMargin").toReal());
+    if (m_pullDown ? y <= end + 0.5 : y >= end - 0.5)
+        return false;
+    m_flickable->setProperty("contentY", end);
+    return true;
+}
+
 void KeelPulleyMenuLogic::update()
 {
     if (!m_flickable || !menu())
         return;
-    const qreal y = contentY();
     const qreal inactive = menuReal("_inactivePosition");
+    if (stopAtFarEnd(contentY(), inactive))
+        return;
+    const qreal y = contentY();
     const qreal d = qMax<qreal>(0.0, m_pullDown ? inactive - y : y - inactive);
     if (!qFuzzyCompare(d + 1, m_dragDistance + 1)) {
         m_dragDistance = d;
