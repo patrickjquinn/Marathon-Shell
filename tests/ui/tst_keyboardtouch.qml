@@ -107,6 +107,7 @@ TestCase {
         cursorSpy.clear();
         deleteSpy.clear();
         touch.swipeEnabled = true;
+        touch._lastLetterAt = 0;
     }
 
     // The centre of letter key i, in the touch layer.
@@ -160,9 +161,36 @@ TestCase {
         const a = letter(0);
         const b = letter(1);
         touchEvent(touch).press(0, touch, a.x, a.y).commit();
-        touchEvent(touch).move(0, touch, b.x, b.y).commit();
+        for (let x = a.x + 8; x <= b.x; x += 8)
+            touchEvent(touch).move(0, touch, x, b.y).commit();
         touchEvent(touch).release(0, touch, b.x, b.y).commit();
         compare(typed, ["w"]);
+        compare(swipeSpy.count, 0);
+    }
+
+    // A panel that reports one finger lifting and the next landing in the
+    // same report keeps the touch: it jumps between two reports.
+    function test_aTouchThatJumpsIsTwoTaps() {
+        const a = letter(0);
+        const b = letter(3);
+        touchEvent(touch).press(0, touch, a.x, a.y).commit();
+        touchEvent(touch).move(0, touch, b.x, b.y).commit();
+        touchEvent(touch).release(0, touch, b.x, b.y).commit();
+        compare(typed, ["q", "r"]);
+        compare(swipeSpy.count, 0);
+    }
+
+    // Typing fast, a tap's drift onto the next key is no swipe.
+    function test_driftRightAfterTypingIsATap() {
+        const a = letter(0);
+        const b = letter(1);
+        touchEvent(touch).press(0, touch, a.x, a.y).commit();
+        touchEvent(touch).release(0, touch, a.x, a.y).commit();
+        touchEvent(touch).press(0, touch, b.x, b.y).commit();
+        for (let x = b.x + 8; x <= b.x + 80; x += 8)
+            touchEvent(touch).move(0, touch, x, b.y).commit();
+        touchEvent(touch).release(0, touch, b.x + 80, b.y).commit();
+        compare(typed, ["q", "w"]);
         compare(swipeSpy.count, 0);
     }
 

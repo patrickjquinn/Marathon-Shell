@@ -24,6 +24,8 @@ MultiPointTouchArea {
     property var _tracks: ({})
     property var _trail: []
     property string _letters: ""
+    // When the last letter was typed, by tap.
+    property double _lastLetterAt: 0
 
     // A letter goes down at (x, y), just before its key types it.
     signal letterTapped(real x, real y)
@@ -115,11 +117,25 @@ MultiPointTouchArea {
             var t = _tracks[id];
             if (id === except || t.mode !== "tap" || !t.key || t.key.showingAlternates || t.key.autoRepeat)
                 continue;
-            if (t.key.isLetter)
-                letterTapped(t.x0, t.y0);
-            t.key.pointerReleased(true);
+            _typed(t);
             t.mode = "done";
         }
+    }
+
+    function _typed(t) {
+        if (t.key.isLetter && !t.key.showingAlternates) {
+            letterTapped(t.x0, t.y0);
+            _lastLetterAt = Date.now();
+        }
+        t.key.pointerReleased(true);
+    }
+
+    // How far a letter's press slides before it swipes: right after a
+    // typed letter, three times as far, back to the usual over half a second,
+    // so a quick tap's drift never swipes while typing fast.
+    function _swipeDistance() {
+        var since = Math.min(1, (Date.now() - _lastLetterAt) / 500);
+        return pitch * (1.8 - 1.2 * since);
     }
 
     function _press(point) {
@@ -138,7 +154,7 @@ MultiPointTouchArea {
             "x0": point.x,
             "y0": point.y,
             "mode": key ? "tap" : "done",
-            "path": [],
+            "path": [Qt.point(point.x, point.y)],
             "anchor": point.x,
             "words": 0
         };
@@ -152,6 +168,18 @@ MultiPointTouchArea {
         var dy = point.y - t.y0;
         if (t.mode === "tap") {
             var key = t.key;
+            var last = t.path[t.path.length - 1];
+            // A finger at rest that is half a key away by the next report did
+            // not slide there: the panel took one finger lifting and the next
+            // landing as the same touch. That types the key and presses the
+            // next, as a second finger would.
+            if (!key.showingAlternates && !key.longPressTriggered && Math.hypot(last.x - t.x0, last.y - t.y0) < 0.25 * pitch && Math.hypot(point.x - last.x, point.y - last.y) > 0.5 * pitch) {
+                _typed(t);
+                delete _tracks[String(point.pointId)];
+                _press(point);
+                return;
+            }
+            t.path.push(Qt.point(point.x, point.y));
             if (key.showingAlternates) {
                 var local = key.mapFromItem(root, point.x, point.y);
                 key.pointerMoved(local.x, local.y);
@@ -165,10 +193,9 @@ MultiPointTouchArea {
             } else if (alone && key.text === "backspace" && dx < -0.6 * pitch) {
                 key.pointerCanceled();
                 t.mode = "delete";
-            } else if (alone && swipeEnabled && key.isLetter && Math.hypot(dx, dy) > 0.6 * pitch && _keyAt(point.x, point.y) !== key) {
+            } else if (alone && swipeEnabled && key.isLetter && Math.hypot(dx, dy) > _swipeDistance() && _keyAt(point.x, point.y) !== key) {
                 key.pointerCanceled();
                 t.mode = "swipe";
-                t.path = [Qt.point(t.x0, t.y0)];
             } else if (!key.longPressTriggered) {
                 var here = key.mapFromItem(root, point.x, point.y);
                 key.pointerMoved(here.x, here.y);
@@ -214,9 +241,7 @@ MultiPointTouchArea {
             return;
         delete _tracks[id];
         if (t.mode === "tap") {
-            if (t.key.isLetter && !t.key.showingAlternates)
-                letterTapped(t.x0, t.y0);
-            t.key.pointerReleased(true);
+            _typed(t);
         } else if (t.mode === "swipe") {
             t.path.push(Qt.point(point.x, point.y));
             trailFade.restart();
