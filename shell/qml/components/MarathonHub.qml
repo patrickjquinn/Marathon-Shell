@@ -7,6 +7,7 @@ import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 import "../core/Agenda.js" as Agenda
 import "../core/Clock.js" as Clock
+import "../ui/PhosphorGlyphs.js" as Phosphor
 
 // The Hub: today's date and calendar agenda,
 // then the notifications by day, on the lightly frosted ambience. Like
@@ -381,7 +382,9 @@ Rectangle {
             separator: ListView.section === ListView.nextSection
             avatarText: appIcon ? "" : hub.monogramFor(title, appKey)
             avatarIcon: appKey === "phone" ? "phone" : appKey === "messages" ? "user" : ""
-            image: icon || appIcon
+            // A person keeps their monogram over a theme icon ("mail-unread"),
+            // which draws dark on the disc; only a picture of them replaces it.
+            image: fromPerson && icon !== "" && !icon.startsWith("/") && icon.indexOf(":") < 0 && !Phosphor.Glyphs[icon] ? "" : icon || appIcon
             glyphReplacesMonogram: appKey !== "messages"
             actions: model.actions || []
             actionIcons: !!model.actionIcons

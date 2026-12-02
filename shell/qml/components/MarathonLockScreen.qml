@@ -668,6 +668,8 @@ Item {
                                         NotificationIcon {
                                             anchors.centerIn: parent
                                             source: notifCard.icon
+                                            // Mail's own icon ("mail-unread") is no glyph.
+                                            fallback: ["mail", "email"].indexOf(notifCard.appId.toLowerCase()) >= 0 ? "mail" : "bell"
                                             size: hasImage ? notifIcon.width : lockScreen.tallLayout ? Silica.Theme.iconSizeSmall : Silica.Theme.iconSizeExtraSmall
                                             color: Silica.Theme.highlightColor
                                         }
