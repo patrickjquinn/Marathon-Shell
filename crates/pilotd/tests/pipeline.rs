@@ -684,7 +684,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -949,7 +949,7 @@ async fn a_text_in_any_language_takes_the_short_prompt() {
 }
 
 /// The phone's model reads the whole prompt before its first word: it is
-/// sent the last four exchanges, not ten (after its two fixed examples).
+/// sent the last four exchanges, not ten.
 #[tokio::test]
 async fn the_phone_model_gets_a_short_conversation() {
     let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
@@ -968,8 +968,8 @@ async fn the_phone_model_gets_a_short_conversation() {
         .len();
     assert_eq!(
         messages,
-        1 + 2 * 2 + 4 * 2 + 1,
-        "system, two examples, four exchanges, the question"
+        1 + 4 * 2 + 1,
+        "system, four exchanges, the question"
     );
 }
 
@@ -1054,7 +1054,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 8, "one score request per question");
+    assert_eq!(calls.len(), 9, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
@@ -1395,7 +1395,7 @@ async fn an_unsure_weather_intent_does_not_block_the_web() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.24}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": [
@@ -1453,7 +1453,7 @@ async fn sources_are_pages_the_phone_read() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": (1..=5).map(|i| json!({
@@ -1544,5 +1544,62 @@ async fn two_likely_intents_are_not_one_narrow_action() {
             "toggle Bluetooth false",
             "settings system_settings/look_and_feel/display"
         ]
+    );
+}
+
+/// A message to answer in words goes to the phone's model as written, with
+/// nothing to copy into the answer: LFM2.5 answered "hey" with its example
+/// about Australia, the date in front of the message, and the word ACTION.
+#[tokio::test]
+async fn the_phone_model_reads_a_message_as_written() {
+    let srv = FakeHttp::start(route_server(
+        jev_reply(&[("open_ended", 0.9)], 0.9, 0.1),
+        |_| Reply::stamped(chat_text("Hi! What can I do for you?"), "device"),
+    ))
+    .await;
+    let d = phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    let r = d.pipeline.ask("hey", false).await;
+    assert_eq!(
+        text_of(r.cards.last().unwrap()),
+        "Hi! What can I do for you?"
+    );
+    let chats = srv.seen("/v1/llm/chat/completions");
+    let messages = chats[0].body["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(messages[1]["content"], "hey");
+    let system = messages[0]["content"].as_str().unwrap();
+    assert!(
+        !system.contains("ACTION") && !system.contains("FOLLOWUPS"),
+        "{system}"
+    );
+}
+
+/// After ACTION, the answer before it stays on screen while the tools'
+/// round runs: no stage over it, and that round's words are not shown.
+#[tokio::test]
+async fn the_answer_before_action_stays_on_screen() {
+    let srv = FakeHttp::start(move |req: &common::Seen, i| match req.path.as_str() {
+        "/v1/jev" => Reply::ok(jev_reply(&[("open_ended", 0.9)], 0.9, 0.1)),
+        _ if i == 0 => Reply::stamped(chat_text("Tokyo is the capital.\nACTION"), "device"),
+        _ => Reply::stamped(chat_text("Sorry, I have no tool for that."), "device"),
+    })
+    .await;
+    let d = common::phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    d.pipeline.set_progress(tx);
+    let r = d.pipeline.ask("capital of japan, noted", false).await;
+    assert_eq!(text_of(r.cards.last().unwrap()), "Tokyo is the capital.");
+    let mut stages = Vec::new();
+    while let Ok(p) = rx.try_recv() {
+        let p: serde_json::Value = serde_json::from_str(&p).unwrap();
+        stages.push(p["stage"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(
+        stages
+            .iter()
+            .filter(|s| *s == "thinking" || *s == "writing")
+            .count(),
+        1,
+        "{stages:?}"
     );
 }

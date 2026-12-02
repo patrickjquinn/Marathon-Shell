@@ -387,6 +387,8 @@ Page {
                     height: Math.min(implicitHeight, page.height / 4)
                     placeholderText: qsTr("Ask Pilot")
                     labelVisible: false
+                    // Send (or a tap anywhere) leaves the keyboard up for the next question.
+                    focusOutBehavior: FocusBehavior.KeepFocus
                     // Enter sends and its key also gave a new line: an empty field
                     // with the cursor on its second. Only blank, it is empty.
                     onTextChanged: if (text.length > 0 && text.trim() === "")

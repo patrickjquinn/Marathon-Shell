@@ -309,6 +309,8 @@ Page {
                 }
                 height: Math.min(implicitHeight, root.height / 3)
                 placeholderText: qsTr("Type message")
+                // Send (or a tap anywhere) leaves the keyboard up for the next message.
+                focusOutBehavior: FocusBehavior.KeepFocus
                 label: root.attachments.length > 0 ? qsTr("MMS") : text === "" ? qsTr("SMS") : sms.parts > 1 ? qsTr("SMS (%1) · %2/%3").arg(sms.parts).arg(sms.used).arg(sms.limit) : qsTr("SMS · %1/%2").arg(sms.used).arg(sms.limit)
                 EnterKey.enabled: root.canSend
                 EnterKey.iconSource: "image://theme/icon-m-send"
