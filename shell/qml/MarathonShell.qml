@@ -2187,7 +2187,13 @@ Item {
                 }
                 onClosed: {
                     Logger.info("AppWindow", "Closed: " + appWindow.appName);
+                    // An app another one opened (an Android picker that
+                    // finished) goes back to that app, as backOutOfApp does.
+                    const caller = appWindow.returnTo;
+                    appWindow.returnTo = "";
                     UIStore.closeApp();
+                    if (caller)
+                        Tasks.launchApp(caller);
                 }
             }
 
