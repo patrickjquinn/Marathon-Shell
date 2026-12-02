@@ -67,7 +67,7 @@ depends="
 	gst-plugins-good
 	iw
 	libcap-utils
-	keel-silica
+	keel-silica>=0.1.0-r21
 	marathon-icon-theme
 	zstd
 	"

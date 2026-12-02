@@ -225,6 +225,8 @@ Rectangle {
         }
 
         Silica.PullDownMenu {
+            // The status bar is drawn over the Hub's top.
+            topInset: Constants.statusBarHeight
             visible: list.count > 0
 
             Silica.MenuItem {
