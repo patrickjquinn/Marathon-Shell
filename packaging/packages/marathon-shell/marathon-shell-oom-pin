@@ -46,7 +46,7 @@ chown_cpu_files() {
 }
 
 pin() {
-    for pid in $(pgrep -f marathon-shell-bin 2>/dev/null); do
+    for pid in $(pidof marathon-shell-bin 2>/dev/null); do
         score_path="/proc/$pid/oom_score_adj"
         [ -w "$score_path" ] || continue
         read -r cur < "$score_path" 2>/dev/null || cur="?"
