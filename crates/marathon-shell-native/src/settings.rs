@@ -106,6 +106,7 @@ pub mod qobject {
         #[qproperty(QString, privacy_switch, cxx_name = "privacySwitch", READ, WRITE = set_privacy_switch, NOTIFY)]
         #[qproperty(QString, trackpad_mode, cxx_name = "trackpadMode", READ, WRITE = set_trackpad_mode, NOTIFY)]
         #[qproperty(bool, trackpad_natural_scroll, cxx_name = "trackpadNaturalScroll", READ, WRITE = set_trackpad_natural_scroll, NOTIFY)]
+        #[qproperty(bool, show_navigation_bar, cxx_name = "showNavigationBar", READ, WRITE = set_show_navigation_bar, NOTIFY)]
         #[qproperty(i32, app_grid_columns, cxx_name = "appGridColumns", READ, WRITE = set_app_grid_columns, NOTIFY)]
         #[qproperty(bool, search_native_apps, cxx_name = "searchNativeApps", READ, WRITE = set_search_native_apps, NOTIFY)]
         #[qproperty(bool, show_notification_badges, cxx_name = "showNotificationBadges", READ, WRITE = set_show_notification_badges, NOTIFY)]
@@ -222,6 +223,8 @@ pub mod qobject {
         fn set_trackpad_mode(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setTrackpadNaturalScroll"]
         fn set_trackpad_natural_scroll(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setShowNavigationBar"]
+        fn set_show_navigation_bar(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setAppGridColumns"]
         fn set_app_grid_columns(self: Pin<&mut Settings>, value: i32);
         #[cxx_name = "setSearchNativeApps"]
@@ -555,6 +558,8 @@ properties! {
     // The keyboard's trackpad: "gesture" (scroll, caret, Enter) or "mouse" (pointer).
     trackpad_mode: QString = QString::from("gesture"), "keys/trackpadMode", "trackpadMode", trackpad_mode_changed, on_trackpad_mode_changed, set_trackpad_mode(&QString);
     trackpad_natural_scroll: bool = true, "keys/trackpadNaturalScroll", "trackpadNaturalScroll", trackpad_natural_scroll_changed, on_trackpad_natural_scroll_changed, set_trackpad_natural_scroll(bool);
+    // Hidden at first where keys do its work.
+    show_navigation_bar: bool = !crate::device::VALUES.navigation_keys(), "ui/showNavigationBar", "showNavigationBar", show_navigation_bar_changed, on_show_navigation_bar_changed, set_show_navigation_bar(bool);
     app_grid_columns: i32 = 0, "apps/gridColumns", "appGridColumns", app_grid_columns_changed, on_app_grid_columns_changed, set_app_grid_columns(i32);
     search_native_apps: bool = true, "apps/searchNativeApps", "searchNativeApps", search_native_apps_changed, on_search_native_apps_changed, set_search_native_apps(bool);
     show_notification_badges: bool = true, "apps/showBadges", "showNotificationBadges", show_notification_badges_changed, on_show_notification_badges_changed, set_show_notification_badges(bool);

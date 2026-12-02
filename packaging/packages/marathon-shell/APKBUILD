@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-shell
 pkgver=1.0.0
-pkgrel=579
+pkgrel=581
 pkgdesc="Marathon Shell - Modern Wayland compositor with Qt6/QML"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -67,7 +67,7 @@ depends="
 	gst-plugins-good
 	iw
 	libcap-utils
-	keel-silica
+	keel-silica>=0.1.0-r21
 	marathon-icon-theme
 	zstd
 	"

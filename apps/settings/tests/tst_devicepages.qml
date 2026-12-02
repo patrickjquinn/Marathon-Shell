@@ -502,4 +502,16 @@ TestCase {
         Settings.trackpadMode = "gesture";
         Settings.trackpadNaturalScroll = true;
     }
+
+    function test_navigationBarSwitch() {
+        const s = open("display");
+        const bar = child(s.page, "navigationBarSwitch");
+        verify(bar.visible);
+        verify(bar.checked);
+        bar.clicked(null);
+        verify(!Settings.showNavigationBar);
+        verify(!bar.checked);
+        Power.hasNavigationKeys = false;
+        verify(!bar.visible);
+    }
 }

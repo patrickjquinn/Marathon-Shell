@@ -51,7 +51,7 @@ Keel ships the Qt 6 client side of every API; Marathon supplies services:
 Order (each device-validated with screenshots vs Sailfish references):
 1. Shell loads Marathon.Silica: measure shell start + RSS on PinePhone before/after (spec risk).
 2. Covers: compositor recognises `keel:cover` titled toplevels per appId (KeyRouting-style pure matcher + test), keeps them out of app windows, exposes the cover surface to TaskCard; runner sets KEEL_SHELL_COVER_ENABLED=1 and drives CoverStatus from switcher visibility (shell→runner over AppLifecycle1). Legacy apps keep live thumbnails.
-3. Task switcher: Sailfish-style cover grid (Theme.coverSizeLarge/Small, ambience glass), close by ✕/swipe kept.
+3. Task switcher: Sailfish-style cover grid (Theme.coverSizeLarge/Small, ambience glass), close by ✕ only: up and down scroll the grid (#175).
 4. Chrome: status bar + gesture bar in Silica typography/colours (Theme.*), ambience-tinted.
 5. Hub (Events view): Silica list/section headers, notifications as Silica ListItems.
 6. Quick settings (Top Menu): Silica switch grid + sliders.

@@ -16,6 +16,7 @@ QtObject {
     property bool nfcEnabled: true
     property string trackpadMode: "gesture"
     property bool trackpadNaturalScroll: true
+    property bool showNavigationBar: true
     property var hiddenApps: []
     property int appGridColumns: 0
     property bool dndEnabled: false
@@ -57,6 +58,7 @@ QtObject {
     }
 
     function reset() {
+        showNavigationBar = true;
         timeZone = "Europe/London";
         wallpaperPath = "file:///wallpapers/slate-aurora.svg";
         timeFormat = "24h";

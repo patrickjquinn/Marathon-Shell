@@ -51,6 +51,8 @@ namespace NativeBack {
 
     // How long a back has to show its effect before it counts as unhandled.
     constexpr int kWatchMs = 350;
+    // How long an app has to answer the ping that opens that window.
+    constexpr int kUnresponsiveMs = 3000;
 
     // A page, dialog or search bar going away repaints a tenth of the window
     // or more; a spinner, a blinking cursor or a level meter does not.

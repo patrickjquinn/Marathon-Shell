@@ -535,9 +535,10 @@ fn distribution(options: &[String], scores: &[f64]) -> Answer {
 
 /// Requests the phone's router tells apart by meaning, as options of its
 /// own beside the intents, each by examples in several languages: news
-/// (searched first), a trip (guides searched first) and whether a setting
-/// is on (answered by the phone). e5 could not answer them as yes-or-no
-/// questions: "set a timer" was news at 0.9 (Pilot's evaluation).
+/// (searched first), a trip (guides searched first), the date (told the
+/// model) and whether a setting is on (answered by the phone). e5 could not
+/// answer them as yes-or-no questions: "set a timer" was news at 0.9
+/// (Pilot's evaluation).
 const LOCAL_INTENTS: &[(&str, &[&str])] = &[
     (
         "news",
@@ -567,6 +568,19 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
             "A day out with the kids.",
             "Plan a three-day trip.",
             "Ideas for a weekend away in the west.",
+        ],
+    ),
+    (
+        "dated",
+        &[
+            "What day is it today?",
+            "What's the date today?",
+            "How many days until Christmas?",
+            "How long until the weekend?",
+            "What year is it?",
+            "Welcher Tag ist heute?",
+            "¿Qué día es hoy?",
+            "Cén lá atá ann inniu?",
         ],
     ),
     (
@@ -615,6 +629,12 @@ const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
             "What are you able to help with?",
             "Wer hat dieses Buch geschrieben?",
             "¿Por qué el cielo es azul?",
+            "How far away is the moon?",
+            "Hi, how are you?",
+            "Hallo, wie geht's?",
+            "Hola, ¿qué tal?",
+            "Dia duit.",
+            "Why did you say that?",
         ],
     ),
     (
@@ -789,6 +809,13 @@ impl JevClient for LocalJev {
                 ("needs_generation", _) => Answer::Noul { p: generation },
                 ("needs_web", _) => Answer::Noul {
                     p: if local.as_deref() == Some("news") {
+                        0.9
+                    } else {
+                        0.0
+                    },
+                },
+                ("dated", _) => Answer::Noul {
+                    p: if local.as_deref() == Some("dated") {
                         0.9
                     } else {
                         0.0

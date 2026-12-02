@@ -856,7 +856,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: false
             }
         },
@@ -897,7 +897,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
                 navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
@@ -1543,7 +1543,7 @@ Item {
 
         Item {
             width: parent.width
-            height: parent.height - Constants.statusBarHeight - Constants.navBarHeight
+            height: parent.height - Constants.statusBarHeight - Constants.safeAreaBottom
             z: Constants.zIndexMainContent + 10
 
             // Pages: 0 the Hub, 1 Active Frames (the task switcher), 2+ the app grid.
@@ -1674,7 +1674,7 @@ Item {
 
         Item {
             width: parent.width
-            height: Constants.navBarHeight
+            height: Constants.safeAreaBottom
         }
     }
 
@@ -3416,20 +3416,46 @@ Item {
         target: RemoteTextInput
     }
 
-    MouseArea {
+    // A tap outside the keyboard puts it away once the tap is done, never as
+    // it lands: going down gives the app or the dialog its height back, and a
+    // tap whose target moved under the finger was lost (Send only closed the
+    // keyboard). Over the app in front the app decides, by its field keeping
+    // or losing the focus; a tap there on Send sends and the keyboard stays.
+    Item {
         id: keyboardDismissArea
 
         anchors.fill: parent
         anchors.bottomMargin: virtualKeyboard.height
         z: Constants.zIndexKeyboard - 1
         visible: virtualKeyboard.active
-        enabled: virtualKeyboard.active
-        propagateComposedEvents: true
-        onPressed: function (mouse) {
-            Logger.info("Shell", "Tap outside keyboard - dismissing and forwarding tap");
-            virtualKeyboard.active = false;
-            mouse.accepted = false;
+
+        TapHandler {
+            // The shell's field with the focus as the tap landed: a tap that
+            // moved it to another field keeps the keyboard.
+            property var focusAtPress: null
+
+            gesturePolicy: TapHandler.DragThreshold
+            grabPermissions: PointerHandler.ApprovesTakeOverByAnything
+            onPressedChanged: if (pressed)
+                focusAtPress = shell.shellWindow ? shell.shellWindow["activeFocusItem"] : null
+            onTapped: function (eventPoint) {
+                if (shell.tapIsTheApps(eventPoint.scenePosition))
+                    return;
+                var item = shell.shellWindow ? shell.shellWindow["activeFocusItem"] : null;
+                var field = item && (item.toString().indexOf("TextInput") !== -1 || item.toString().indexOf("TextEdit") !== -1);
+                if (!field || item === focusAtPress)
+                    virtualKeyboard.active = false;
+            }
         }
+    }
+
+    // Whether a tap at this scene point is the front app's: no shell surface
+    // (the Hub, Quick Settings, search, a dialog) is over it.
+    function tapIsTheApps(point) {
+        if (shell.state !== "app" || UIStore.quickSettingsOpen || UIStore.searchOpen || peekFlow.isPeeking || peekFlow.isFullyOpen || keelDialogs.count > 0)
+            return false;
+        var local = appWindow.mapFromItem(null, point.x, point.y);
+        return appWindow.contains(local);
     }
 
     Binding {

@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import MarathonOS.Settings 1.0
+import "../SettingsLogic.js" as Logic
 
 // The mobile data APN. Automatic: the carrier's attach APN, which the modem
 // takes for the SIM from the device's APN database. Otherwise one of the
@@ -12,10 +13,21 @@ Page {
     id: page
 
     readonly property bool automatic: Modem.customApn === ""
+    property string pending
 
     function use(apn, user, password) {
+        pending = apn;
         Modem.setApn(apn, user, password);
-        Notices.show(apn === "" ? qsTr("Using the automatic APN") : qsTr("Using %1").arg(apn));
+    }
+
+    Connections {
+        target: Modem
+        function onApnApplied(applied) {
+            if (!applied)
+                Notices.show(qsTr("Couldn't use %1").arg(page.pending));
+            else
+                Notices.show(page.pending === "" ? qsTr("Using the automatic APN") : qsTr("Using %1").arg(page.pending));
+        }
     }
 
     readonly property bool connected: Modem.dataConnected
@@ -100,6 +112,8 @@ Page {
                 label: qsTr("APN")
                 placeholderText: qsTr("e.g. internet")
                 text: page.automatic ? "" : Modem.customApn
+                description: Logic.dataApnError(text)
+                errorHighlight: description !== ""
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhUrlCharactersOnly
                 EnterKey.onClicked: userField.focus = true
             }
@@ -123,7 +137,7 @@ Page {
                 objectName: "useApn"
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Use this APN")
-                enabled: apnField.text.trim() !== ""
+                enabled: apnField.text.trim() !== "" && !apnField.errorHighlight
                 onClicked: page.use(apnField.text.trim(), userField.text, passwordField.text)
             }
         }

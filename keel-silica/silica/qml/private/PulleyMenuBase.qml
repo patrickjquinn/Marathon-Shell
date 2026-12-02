@@ -125,9 +125,13 @@ SilicaMouseArea {
     property real _contentEnd
     property real _menuIndicatorPosition // The position of the highlight when the menu is closed
     property real _menuItemHeight: KeelSilica.Screen.sizeCategory <= KeelSilica.Screen.Medium ? Theme.itemSizeExtraSmall : Theme.itemSizeSmall // Modified by Shipwright for Qt 6: screen. read as KeelSilica.Screen.
+    // Modified by Shipwright for Qt 6: what covers the top of the flickable (the status bar over the
+    // shell's full-screen Hub) counts as a cutout: a pull-down item is picked only once out from under it.
+    property real topInset
     property real _menuItemActivationThreshold: _menuItemHeight
                                                 + ((_isPullDownMenu && KeelSilica.Screen.hasCutouts && _page && _page.isPortrait)
                                                    ? KeelSilica.Screen.topCutout.height : 0)
+                                                + (_isPullDownMenu ? topInset : 0)
 
     property bool _activationInhibited
     property bool _activationPermitted: visible && enabled && _atInitialPosition && !_activationInhibited

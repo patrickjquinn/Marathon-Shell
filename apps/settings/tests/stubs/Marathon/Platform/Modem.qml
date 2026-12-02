@@ -9,8 +9,12 @@ QtObject {
     function loadApn() {
         apnLoads++;
     }
+    property bool refuseApn: false
+    signal apnApplied(bool applied)
     function setApn(apn, user, password) {
-        customApn = apn;
+        if (!refuseApn)
+            customApn = apn;
+        apnApplied(!refuseApn);
     }
 
     property bool available: true
@@ -32,6 +36,7 @@ QtObject {
         customApn = "";
         carrierApns = [];
         apnLoads = 0;
+        refuseApn = false;
         available = true;
         simPresent = true;
         registered = true;

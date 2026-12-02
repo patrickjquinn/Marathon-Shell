@@ -45,6 +45,10 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "apnChanged"]
         fn apn_changed(self: Pin<&mut Self>);
+        /// setApn's outcome: false when the shell refused the APN.
+        #[qsignal]
+        #[cxx_name = "apnApplied"]
+        fn apn_applied(self: Pin<&mut Self>, applied: bool);
         #[qinvokable]
         #[cxx_name = "loadApn"]
         fn load_apn(self: &Modem);
@@ -171,10 +175,15 @@ impl Modem {
         let qt = self.qt_thread();
         let body = (apn.to_string(), user.to_string(), password.to_string());
         io::spawn(async move {
-            if let Err(e) = MODEM.reply("SetApn", &body).await {
+            let result = MODEM.reply("SetApn", &body).await;
+            if let Err(e) = &result {
                 marathon_rt::log::warn("modem", format_args!("SetApn: {e}"));
             }
-            qt.queue(|obj| obj.load_apn()).ok();
+            qt.queue(move |mut obj| {
+                obj.load_apn();
+                obj.as_mut().apn_applied(result.is_ok());
+            })
+            .ok();
         });
     }
 }

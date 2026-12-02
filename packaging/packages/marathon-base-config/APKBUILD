@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=71
+pkgrel=72
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -76,6 +76,7 @@ source="
 	marathon-session.target
 	marathon-portals.conf
 	50-marathon-timedate.rules
+	50-marathon-power.rules
 	50-marathon-watchdog.conf
 	marathon-sleep-log
 	marathon-modem-sleep
@@ -160,6 +161,8 @@ package() {
 		"$pkgdir/usr/share/xdg-desktop-portal/marathon-portals.conf"
 	install -Dm644 "$srcdir/50-marathon-timedate.rules" \
 		"$pkgdir/usr/share/polkit-1/rules.d/50-marathon-timedate.rules"
+	install -Dm644 "$srcdir/50-marathon-power.rules" \
+		"$pkgdir/usr/share/polkit-1/rules.d/50-marathon-power.rules"
 	install -Dm644 "$srcdir/greetd-marathon.toml" \
 		"$pkgdir/etc/greetd/config.toml"
 	# The shell runs outside any logind session, so polkit judges it by the
@@ -416,7 +419,8 @@ a608d0847faf9cf09f64602add5b994dfa04b4314e5cd4e9d315cd93c83ac02e6cec185379873fcb
 c1aab585b38acb3ed6ec7807fc741a2e28fd5bf3ad159703478eb81fe2c5359b0e897b632260e7382dfe277f28ea569785ff141407bee282cc0e95d5bbd5fa11  marathon.slice
 c02b29a3a33e11c1d9605ff96f272c5026d7958dd7acf6fff79a3826e5a83960c815707485e93259b8e47a813c91a9c5ac2cbe55e7eeb678c5c0968a1274ad41  marathon-session.target
 b148c49bccda50e83dcd8fa92341c21f3d277132c06979913cbc358956f9ebf66427763d663b0aa62588dac0263a6dcc34540cca5bbfd3d41e939e73e3e688b0  marathon-portals.conf
-1e39a3388046f760a23b9722803184e84210b99c97c2a0d42b72fd2e8380e6e85b148f379d8326ee2fb24f4c454a90c606bfb0a32afd5f3fce0828c7d02f0794  50-marathon-timedate.rules
+5e17a41e1c7dcde522ae54e7a31a12917dbf8f042980144c74d35218b31bb7b04360dec2f256cd8e4649bcf67fe78851d6298d250382570a810edcb4bba1cdd7  50-marathon-timedate.rules
+553682fc68efdc8998f84f688eadd02d67f37e2ad734868e1e0e01064d3ecf8e3811e89f780dc805c424f16c14bd6524672d7733e307f1f1eaf21571326034b8  50-marathon-power.rules
 db146f0f6ec6a0d78ce2436e2f390edd7d0c9c43b8857eb04b6d63d100da2a4e76dcfb95a58f91fe89a0c33ae3649d72ac553439cc95c4b64c77ef2df59b2445  50-marathon-watchdog.conf
 7179719bb41b61f57043bbaa1591d3a087a434f71374d80a1950aedce01c53df15bcda89a05d3abe45b03a3f967a1792067534e6548f706b9063daf098f6c73a  marathon-sleep-log
 59389161ed320b918a42ea453f384546bfc6e648fafa35681f7b08299e8a3e64589a88bb1b111ec441b6cc1384c6792d180f79972ac7707ada76f4e8fcb8a41c  marathon-modem-sleep

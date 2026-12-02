@@ -1,0 +1,11 @@
+// The phone's owner can restart and switch off from any of their sessions:
+// after greetd restarts, the shell's is a greeter session polkit doesn't count as active.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.login1.reboot" ||
+         action.id == "org.freedesktop.login1.reboot-multiple-sessions" ||
+         action.id == "org.freedesktop.login1.power-off" ||
+         action.id == "org.freedesktop.login1.power-off-multiple-sessions") &&
+        subject.user == "user") {
+        return polkit.Result.YES;
+    }
+});
