@@ -2168,7 +2168,10 @@ Item {
 
                 readonly property var app: appWindow.appContainer ? appWindow.appContainer["appInstance"] : null
                 readonly property Item surface: app && app.surfaceItemRef ? app.surfaceItemRef : null
-                readonly property bool active: appWindowContainer.dock > 0 && surface !== null
+                // Android draws in subsurfaces over a black 1x1 toplevel, whose
+                // own texture is all this could round: it lands unrounded.
+                readonly property bool drawsInSubsurfaces: surface !== null && surface.children.some(child => child.surface !== undefined && child.surface !== null) // qmllint disable missing-property
+                readonly property bool active: appWindowContainer.dock > 0 && surface !== null && !drawsInSubsurfaces
                 readonly property bool ready: surfaceCorners.ready && (backdropCorners.source === null || backdropCorners.ready)
                 // The cover's radius in the shrinking container's pixels.
                 readonly property real radius: WindowOrigins.cardRadius * appWindowContainer.dock / (1 + (appWindowContainer.dockScale - 1) * appWindowContainer.dock)
