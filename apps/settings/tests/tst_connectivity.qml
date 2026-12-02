@@ -591,6 +591,29 @@ TestCase {
         compare(Modem.apnLoads, loads + 2);
     }
 
+    function test_apnPageRefusesWhatNetworkManagerWould() {
+        const s = open("apn");
+        const field = child(s.page, "apnField");
+        field.text = "my apn";
+        verify(field.errorHighlight);
+        verify(field.description !== "");
+        verify(!child(s.page, "useApn").enabled);
+        field.text = "my.apn";
+        verify(!field.errorHighlight);
+        verify(child(s.page, "useApn").enabled);
+    }
+
+    function test_apnPageKeepsTheApnTheShellRefused() {
+        Modem.customApn = "data.mymeteor.ie";
+        Modem.refuseApn = true;
+        const s = open("apn");
+        const field = child(s.page, "apnField");
+        field.text = "other.apn";
+        child(s.page, "useApn").clicked(null);
+        compare(Modem.customApn, "data.mymeteor.ie");
+        verify(!child(s.page, "automaticSwitch").checked);
+    }
+
     function test_cellularWithoutSimOrModem() {
         Modem.simPresent = false;
         const s = open("cellular");

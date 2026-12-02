@@ -628,6 +628,16 @@ function apnError(text) {
     return "";
 }
 
+// "" when NetworkManager takes text as a mobile data APN.
+function dataApnError(text) {
+    const t = String(text || "").trim();
+    if (t.length > 64)
+        return qsTr("An APN is at most 64 characters");
+    if (!/^[A-Za-z0-9._-]*$/.test(t))
+        return qsTr("Use letters, digits, dots, hyphens and underscores only");
+    return "";
+}
+
 // Android refuses to remove its own Deckard packages.
 // Android refuses to remove its system apps and Deckard's own; the shell's
 // home grid uses the same rule.
