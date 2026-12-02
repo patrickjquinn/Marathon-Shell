@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 23:34:48 +0000
+Subject: [PATCH] dt-bindings: rng: mtk-rng: Add MT6789
+
+On the MT6789 the TRNG belongs to the trusted firmware, which hands out
+random numbers through a vendor-defined secure monitor call, so the node
+has no registers or clocks, as for the MT7981.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/rng/mtk-rng.yaml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/rng/mtk-rng.yaml b/Documentation/devicetree/bindings/rng/mtk-rng.yaml
+index 38e6786..4cf41b5 100644
+--- a/Documentation/devicetree/bindings/rng/mtk-rng.yaml
++++ b/Documentation/devicetree/bindings/rng/mtk-rng.yaml
+@@ -16,6 +16,7 @@ properties:
+   compatible:
+     oneOf:
+       - enum:
++          - mediatek,mt6789-rng
+           - mediatek,mt7623-rng
+           - mediatek,mt7981-rng
+       - items:
+@@ -50,7 +51,9 @@ allOf:
+       properties:
+         compatible:
+           contains:
+-            const: mediatek,mt7981-rng
++            enum:
++              - mediatek,mt6789-rng
++              - mediatek,mt7981-rng
+     then:
+       properties:
+         reg: false
+-- 
+2.55.0
+

@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 23:50:51 +0000
+Subject: [PATCH] nfc: st-nci: Let the NCI core close the device on removal
+
+st_nci_remove() turned the link off before unregistering the NCI
+device. When the device was up, unregistering closes it, and closing
+sends CORE_RESET over the link that is already off: no answer comes,
+removal waits out the 5 s reset timeout, and the link is then closed a
+second time.
+
+Unregistering closes the device through st_nci_close() when it is up,
+and the link is already off when it is not, so leave closing to it, and
+stop the NDLC timers and work only after it, as closing can use them.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/nfc/st-nci/core.c | 4 ----
+ drivers/nfc/st-nci/ndlc.c | 5 +++--
+ 2 files changed, 3 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/nfc/st-nci/core.c b/drivers/nfc/st-nci/core.c
+index b8ca1e9..3659d8f 100644
+--- a/drivers/nfc/st-nci/core.c
++++ b/drivers/nfc/st-nci/core.c
+@@ -220,10 +220,6 @@ EXPORT_SYMBOL_GPL(st_nci_probe);
+ 
+ void st_nci_remove(struct nci_dev *ndev)
+ {
+-	struct st_nci_info *info = nci_get_drvdata(ndev);
+-
+-	ndlc_close(info->ndlc);
+-
+ 	nci_unregister_device(ndev);
+ 	nci_free_device(ndev);
+ }
+diff --git a/drivers/nfc/st-nci/ndlc.c b/drivers/nfc/st-nci/ndlc.c
+index bfaff35..304a3eb 100644
+--- a/drivers/nfc/st-nci/ndlc.c
++++ b/drivers/nfc/st-nci/ndlc.c
+@@ -305,6 +305,9 @@ EXPORT_SYMBOL(ndlc_probe);
+ 
+ void ndlc_remove(struct llt_ndlc *ndlc)
+ {
++	/* Unregistering may close the device, which still uses the link. */
++	st_nci_remove(ndlc->ndev);
++
+ 	/* cancel timers */
+ 	timer_delete_sync(&ndlc->t1_timer);
+ 	timer_delete_sync(&ndlc->t2_timer);
+@@ -313,8 +316,6 @@ void ndlc_remove(struct llt_ndlc *ndlc)
+ 	/* cancel work */
+ 	cancel_work_sync(&ndlc->sm_work);
+ 
+-	st_nci_remove(ndlc->ndev);
+-
+ 	skb_queue_purge(&ndlc->rcv_q);
+ 	skb_queue_purge(&ndlc->send_q);
+ }
+-- 
+2.55.0
+

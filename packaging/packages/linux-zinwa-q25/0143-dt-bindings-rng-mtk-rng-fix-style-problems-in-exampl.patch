@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Daniel Golle <daniel@makrotopia.org>
+Date: Mon, 20 Apr 2026 17:34:45 +0100
+Subject: [PATCH] dt-bindings: rng: mtk-rng: fix style problems in example
+
+Use 4 spaces for each level indentation, remove unused label, and add
+missing empty line between header include and body.
+
+Signed-off-by: Daniel Golle <daniel@makrotopia.org>
+Acked-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Signed-off-by: Herbert Xu <herbert@gondor.apana.org.au>
+
+(cherry picked from commit 7e04a638dee0313db8b8ecd38be5d36ead22cbf5)
+---
+ Documentation/devicetree/bindings/rng/mtk-rng.yaml | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/rng/mtk-rng.yaml b/Documentation/devicetree/bindings/rng/mtk-rng.yaml
+index 7e8dc62..8f2f4c3 100644
+--- a/Documentation/devicetree/bindings/rng/mtk-rng.yaml
++++ b/Documentation/devicetree/bindings/rng/mtk-rng.yaml
+@@ -47,9 +47,10 @@ additionalProperties: false
+ examples:
+   - |
+     #include <dt-bindings/clock/mt2701-clk.h>
+-    rng: rng@1020f000 {
+-            compatible = "mediatek,mt7623-rng";
+-            reg = <0x1020f000 0x1000>;
+-            clocks = <&infracfg CLK_INFRA_TRNG>;
+-            clock-names = "rng";
++
++    rng@1020f000 {
++        compatible = "mediatek,mt7623-rng";
++        reg = <0x1020f000 0x1000>;
++        clocks = <&infracfg CLK_INFRA_TRNG>;
++        clock-names = "rng";
+     };
+-- 
+2.55.0
+
