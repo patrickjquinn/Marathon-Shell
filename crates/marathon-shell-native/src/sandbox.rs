@@ -344,7 +344,7 @@ pub(crate) fn shared_paths() -> Vec<PathBuf> {
     media_folders()
 }
 
-/// Where memory cards and USB drives mount.
+/// Where memory cards and USB drives mount (automount.rs).
 fn removable_media() -> PathBuf {
     PathBuf::from(format!("/run/media/{}", var_or("USER", "user")))
 }
@@ -601,6 +601,10 @@ fn sandbox(runner: &Runner, app: Option<&App<'_>>) -> Vec<String> {
         let thumbnails = runner.thumbnails.clone();
         fs::create_dir_all(&thumbnails).ok();
         args.bind("--ro-bind", &thumbnails);
+        // Memory cards and USB drives, as they mount (automount.rs).
+        let media = removable_media();
+        args.bind("--bind-try", &media.to_string_lossy());
+        writable.push(media);
     }
     // A path with a colon cannot be listed; it stays read-only.
     writable.retain(|p| !p.to_string_lossy().contains(':'));
