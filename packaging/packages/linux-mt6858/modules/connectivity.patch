@@ -170,10 +170,19 @@ index 1d4ac6a..7143362 100644
  		if (sch_ret != 0)
  			BTMTK_INFO("set RT thread failed");
 diff --git a/bt/btmtk_main.c b/bt/btmtk_main.c
-index cc2f7aa..23952c5 100644
+index cc2f7aa..219ed48 100644
 --- a/bt/btmtk_main.c
 +++ b/bt/btmtk_main.c
-@@ -3384,6 +3384,22 @@ unsigned long dummy_func(const char *ptr) {
+@@ -1923,6 +1923,8 @@ struct btmtk_dev *btmtk_allocate_dev_memory(struct device *dev)
+ 	if (!bdev)
+ 		return NULL;
+ 
++	/* BTIF probes g_sbdev directly, not through btmtk_get_dev. */
++	bdev->cif_state = (struct btmtk_cif_state *)g_cif_state;
+ 	btmtk_set_chip_state(bdev, BTMTK_STATE_INIT);
+ 
+ 	return bdev;
+@@ -3384,6 +3386,22 @@ unsigned long dummy_func(const char *ptr) {
  	return 0;
  }
  
@@ -196,7 +205,7 @@ index cc2f7aa..23952c5 100644
  static int bt_open(struct hci_dev *hdev)
  {
  	int ret = -1;
-@@ -3758,6 +3774,20 @@ int btmtk_allocate_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
+@@ -3758,6 +3776,20 @@ int btmtk_allocate_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
  	hdev->flush    = bt_flush;
  	hdev->send	   = bt_send_frame;
  	hdev->setup    = bt_setup;
@@ -217,6 +226,32 @@ index cc2f7aa..23952c5 100644
  
  	init_waitqueue_head(&bdev->p_wait_event_q);
  
+@@ -4005,16 +4037,18 @@ static int btmtk_reboot_notify(struct notifier_block *nb,
+ 				if (main_info.hif_hook.cif_mutex_lock)
+ 					main_info.hif_hook.cif_mutex_lock(bdev);
+ 
+-				ret = btmtk_send_deinit_cmds(bdev);
+-				if (ret < 0)
+-					BTMTK_ERR("%s, btmtk_send_deinit_cmds failed", __func__);
+-#if 0
++				/* As bt_close: the dongles' WMT power-off is not an
++				 * mt66xx command; the BTIF close powers it off.
++				 */
++				if (!is_mt66xx(bdev->chip_id)) {
++					ret = btmtk_send_deinit_cmds(bdev);
++					if (ret < 0)
++						BTMTK_ERR("%s, btmtk_send_deinit_cmds failed", __func__);
++				}
++
+ 				/* Flush RX works */
+ 				flush_work(&bdev->rx_work);
+ 
+-				/* Drop queues */
+-				skb_queue_purge(&bdev->rx_q);
+-#endif
+ 				main_info.hif_hook.close(bdev->hdev);
+ 
+ 				if (main_info.hif_hook.cif_mutex_unlock)
 diff --git a/bt/include/btmtk_chip_if.h b/bt/include/btmtk_chip_if.h
 index c48f083..e527368 100644
 --- a/bt/include/btmtk_chip_if.h
@@ -231,7 +266,7 @@ index c48f083..e527368 100644
  #if (CONNAC20_CHIPID == 6885)
  	#include "platform_6885.h"
 diff --git a/bt/include/btmtk_define.h b/bt/include/btmtk_define.h
-index 81ef1d9..f1bc453 100644
+index 81ef1d9..94d6f40 100644
 --- a/bt/include/btmtk_define.h
 +++ b/bt/include/btmtk_define.h
 @@ -28,7 +28,7 @@
@@ -243,6 +278,15 @@ index 81ef1d9..f1bc453 100644
  
  #include <linux/kthread.h>
  #include <linux/freezer.h>
+@@ -169,7 +169,7 @@ extern uint8_t btmtk_log_lvl;
+ 	} while (0)
+ 
+ #define BTMTK_CIF_IS_NULL(bdev, cif_event) \
+-	(!bdev || !(&bdev->cif_state[cif_event]))
++	(!bdev || !bdev->cif_state)
+ 
+ /**
+  *
 diff --git a/compat/include/dvfsrc-exp.h b/compat/include/dvfsrc-exp.h
 new file mode 100644
 index 0000000..10758c8
@@ -3364,6 +3408,19 @@ index eece574..e38a7d3 100644
  #if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
  	.ndo_siocdevprivate = wlanDoPrivIOCTL,
  #endif
+diff --git a/wlan/gen4m/os/linux/gl_kal.c b/wlan/gen4m/os/linux/gl_kal.c
+index 52940b9..30c1f7c 100644
+--- a/wlan/gen4m/os/linux/gl_kal.c
++++ b/wlan/gen4m/os/linux/gl_kal.c
+@@ -7198,7 +7198,7 @@ void kalHrtimerInit(struct hrtimer *prTimer)
+ #if (KERNEL_VERSION(6, 15, 0) > CFG80211_VERSION_CODE)
+ 	hrtimer_init(prTimer, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
+ #else
+-	hrtimer_setup(prTimer, NULL, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
++	hrtimer_setup(prTimer, kalHrtimerTimeout, CLOCK_BOOTTIME, HRTIMER_MODE_ABS);
+ #endif
+ }
+ 
 diff --git a/wlan/gen4m/os/linux/gl_nan.c b/wlan/gen4m/os/linux/gl_nan.c
 index 2669ef8..fc2cb78 100644
 --- a/wlan/gen4m/os/linux/gl_nan.c
