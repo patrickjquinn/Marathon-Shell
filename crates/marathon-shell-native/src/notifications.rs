@@ -677,12 +677,26 @@ impl Notifications {
         // it a reply being typed.
         if let Some(edits) = edits(&self.rows, &rows) {
             let root = QModelIndex::default();
-            for edit in edits {
+            let mut edits = edits.into_iter().peekable();
+            while let Some(edit) = edits.next() {
                 match edit {
-                    Edit::Remove(i) => {
-                        let at = i32::try_from(i).unwrap_or(i32::MAX);
-                        self.as_mut().begin_remove_rows(&root, at, at);
-                        self.as_mut().rust_mut().rows.remove(i);
+                    // Removals come last row first: a run of them is one
+                    // removal, so clearing the Hub lays it out once.
+                    Edit::Remove(hi) => {
+                        let mut lo = hi;
+                        while let Some(&Edit::Remove(next)) = edits.peek() {
+                            if next + 1 != lo {
+                                break;
+                            }
+                            lo = next;
+                            edits.next();
+                        }
+                        let (top, bottom) = (
+                            i32::try_from(lo).unwrap_or(i32::MAX),
+                            i32::try_from(hi).unwrap_or(i32::MAX),
+                        );
+                        self.as_mut().begin_remove_rows(&root, top, bottom);
+                        self.as_mut().rust_mut().rows.drain(lo..=hi);
                         self.as_mut().end_remove_rows();
                     }
                     Edit::Insert(i) => {
@@ -1014,15 +1028,32 @@ impl Notifications {
         self.dismiss(i64::from(id), Some(2));
     }
 
+    /// All at once: one write and one change of the list, where one by one
+    /// rebuilt the list and its bindings for each and held the shell still.
     fn dismiss_all_notifications(mut self: Pin<&mut Self>) {
-        let ids: Vec<i64> = self
-            .rows
-            .iter()
-            .filter(|r| !r.ongoing())
-            .map(|r| r.id)
-            .collect();
+        let (kept, gone): (Vec<Row>, Vec<Row>) = self.rows.iter().cloned().partition(Row::ongoing);
+        if gone.is_empty() {
+            return;
+        }
+        let ids: Vec<i64> = gone.iter().map(|r| r.id).collect();
+        if let Some(db) = &self.store {
+            let marks = vec!["?"; ids.len()].join(",");
+            db.execute(
+                &format!("UPDATE notifications SET dismissed = 1 WHERE id IN ({marks})"),
+                rusqlite::params_from_iter(&ids),
+            )
+            .ok();
+        }
+        for id in &ids {
+            self.as_mut().rust_mut().senders.remove(id);
+        }
+        self.as_mut().set_rows(kept);
         for id in ids {
-            self.as_mut().dismiss(id, Some(2));
+            self.as_mut()
+                .notification_dismissed(i32::try_from(id).unwrap_or_default());
+            if let Ok(id) = u32::try_from(id) {
+                emit("NotificationClosed", (id, 2_u32));
+            }
         }
     }
 
