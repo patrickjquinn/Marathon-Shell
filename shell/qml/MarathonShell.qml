@@ -3231,6 +3231,7 @@ Item {
     VirtualKeyboard {
         id: virtualKeyboard
 
+        appMakesRoom: shell.appMakesRoomForKeyboard
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -3343,7 +3344,14 @@ Item {
     // Windows of an input method service's apps (Deckard's Android apps) keep
     // their size: their IME gives the app the covered height instead.
     readonly property bool appKeyboardInsetByClient: RemoteTextInput.appIdPrefix !== "" && appWindow.appId.startsWith(RemoteTextInput.appIdPrefix)
-    readonly property real appKeyboardInset: appKeyboardInsetByClient ? 0 : virtualKeyboard.reservedHeight
+    // Marathon's own apps keep their size too, as on Sailfish: told where the
+    // keyboard is, Silica's window lays its pages out above it. A resize made
+    // the app draw a few broken frames as the keyboard came up.
+    readonly property bool appMakesRoomForKeyboard: {
+        const s = UIStore.appWindowOpen && appWindow.waylandSurface ? (appWindow.waylandSurface.surface || appWindow.waylandSurface) : null;
+        return s !== null && shell.compositor !== null && shell.compositor.isFirstParty(s);
+    }
+    readonly property real appKeyboardInset: appKeyboardInsetByClient || appMakesRoomForKeyboard ? 0 : virtualKeyboard.reservedHeight
 
     function reportKeyboardCover() {
         if (!appKeyboardInsetByClient)

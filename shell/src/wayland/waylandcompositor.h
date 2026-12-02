@@ -122,6 +122,8 @@ class WaylandCompositor : public QWaylandCompositor {
     // The user touched or typed in the last ms milliseconds.
     bool             recentUserInput(int ms) const;
     Q_INVOKABLE bool usesNativeScale(QWaylandSurface *surface) const;
+    // A client the shell started to run a Marathon (Silica) app.
+    Q_INVOKABLE bool isFirstParty(QWaylandSurface *surface) const;
     // An app that lays out for a desktop is sized to the panel in its own
     // pixels and scaled to fit.
     Q_INVOKABLE bool laysOutForDesktop(QWaylandSurface *surface) const;

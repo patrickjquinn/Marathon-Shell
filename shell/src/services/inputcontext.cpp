@@ -97,6 +97,18 @@ void InputContext::setKeyboardRectangle(const QRectF &rect) {
     emit keyboardRectangleChanged();
 }
 
+bool InputContext::appsGetKeyboardRectangle() const {
+    return m_appsGetKeyboardRectangle;
+}
+
+void InputContext::setAppsGetKeyboardRectangle(bool tell) {
+    if (m_appsGetKeyboardRectangle == tell)
+        return;
+    m_appsGetKeyboardRectangle = tell;
+    setMarathonKeyboardRectForClients(tell);
+    emit appsGetKeyboardRectangleChanged();
+}
+
 void InputContext::setInputMode(const QString &mode) {
     setInputModeInternal(mode);
 }

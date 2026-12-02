@@ -27,6 +27,9 @@ class InputContext : public QObject {
     // The keyboard's rect in its window, empty while it is down.
     Q_PROPERTY(QRectF keyboardRectangle READ keyboardRectangle WRITE setKeyboardRectangle NOTIFY
                    keyboardRectangleChanged)
+    // The app in front makes room for the keyboard itself, so hears its rect.
+    Q_PROPERTY(bool appsGetKeyboardRectangle READ appsGetKeyboardRectangle WRITE
+                   setAppsGetKeyboardRectangle NOTIFY appsGetKeyboardRectangleChanged)
 
   public:
     explicit InputContext(QObject *parent = nullptr);
@@ -53,6 +56,8 @@ class InputContext : public QObject {
     bool                shouldShowPredictions() const;
     bool                hasActiveFocus() const;
     QRectF              keyboardRectangle() const;
+    bool                appsGetKeyboardRectangle() const;
+    void                setAppsGetKeyboardRectangle(bool tell);
     void                setKeyboardRectangle(const QRectF &rect);
 
     Q_INVOKABLE void    insertText(const QString &text);
@@ -77,6 +82,7 @@ class InputContext : public QObject {
     void inputModeChanged();
     void hasActiveFocusChanged();
     void keyboardRectangleChanged();
+    void appsGetKeyboardRectangleChanged();
     void textInserted(const QString &text);
     void backspacePressed();
     void enterPressed();
@@ -93,4 +99,5 @@ class InputContext : public QObject {
     bool          m_autoCorrectEnabled    = true;
     bool          m_predictionsEnabled    = true;
     QRectF        m_keyboardRectangle;
+    bool          m_appsGetKeyboardRectangle = false;
 };

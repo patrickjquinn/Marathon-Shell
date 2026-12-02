@@ -1384,6 +1384,11 @@ void WaylandCompositor::setNativeScale(qreal scale) {
     m_nativeClientScale->setScale(scale);
 }
 
+bool WaylandCompositor::isFirstParty(QWaylandSurface *surface) const {
+    return surface && surface->client() &&
+        m_nativeClientScale->isFirstParty(surface->client()->client());
+}
+
 bool WaylandCompositor::usesNativeScale(QWaylandSurface *surface) const {
     return surface && surface->client() &&
         !m_nativeClientScale->isFirstParty(surface->client()->client());
