@@ -183,8 +183,8 @@ impl Navigation1 {
         Ok(ok)
     }
 
-    /// What a sandboxed app's `xdg-open` asks (marathon-xdg-open): a web
-    /// link, or a file of its storage, opened through the portal's
+    /// What a sandboxed app's `xdg-open` asks (marathon-xdg-open): a web,
+    /// mail or phone link, or a file of its storage, opened through the portal's
     /// `OpenURI` in the app that takes it. An app cannot reach the portal
     /// or start another app itself.
     async fn open_uri(&self, uri: String, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
@@ -193,7 +193,10 @@ impl Navigation1 {
         const OPEN_URI: &str = "org.freedesktop.portal.OpenURI";
         let none = HashMap::<&str, Value<'_>>::new();
         let bus = io::session_bus().await?;
-        if uri.starts_with("https://") || uri.starts_with("http://") {
+        if ["https://", "http://", "mailto:", "tel:"]
+            .iter()
+            .any(|scheme| uri.starts_with(scheme))
+        {
             known_caller(&h).await?;
             bus.call_method(Some(PORTAL), PATH, Some(OPEN_URI), "OpenURI", &("", uri, none))
                 .await?;
@@ -207,7 +210,7 @@ impl Navigation1 {
             .or_else(|| uri.starts_with('/').then(|| uri.clone().into()))
             .and_then(|p| crate::sandbox::storage_file(&p, &crate::sandbox::storage_paths()))
             .ok_or_else(|| {
-                fdo::Error::AccessDenied("Only a web link or a file in the app's storage".into())
+                fdo::Error::AccessDenied("Only a link or a file in the app's storage".into())
             })?;
         let file = std::fs::File::open(&path).map_err(|e| fdo::Error::Failed(e.to_string()))?;
         let fd = zbus::Fd::from(std::os::fd::OwnedFd::from(file));
