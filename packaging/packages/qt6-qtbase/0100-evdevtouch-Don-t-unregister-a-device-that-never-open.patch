@@ -1,0 +1,26 @@
+From: Pat Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] evdevtouch: Don't unregister a device that never opened
+
+QEvdevTouchScreenHandler's constructor returns before creating its
+private data when the device node can't be opened, as happens when a
+touch device is removed right after udev announces it. The destructor
+still calls unregisterPointingDevice(), which since 5185f3ef4f
+("evdev: add type B QPointingDevices for all ABS_MT_TOOL_TYPE")
+dereferences d->m_devices, and the application crashes with SIGSEGV
+right after "evdevtouch: Cannot open input device".
+
+Return early when there is no private data: nothing was registered.
+---
+--- a/src/platformsupport/input/evdevtouch/qevdevtouchhandler.cpp
++++ b/src/platformsupport/input/evdevtouch/qevdevtouchhandler.cpp
+@@ -532,6 +532,10 @@
+  */
+ void QEvdevTouchScreenHandler::unregisterPointingDevice()
+ {
++    // No d: the constructor couldn't open the device, so nothing is registered.
++    if (!d)
++        return;
++
+     if (!m_device && d->m_devices.isEmpty())
+         return;
+ 
