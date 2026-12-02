@@ -79,7 +79,9 @@ pub mod qobject {
 
 use qobject::FolderModel;
 
-const ROLES: [&str; 7] = ["name", "path", "url", "isDir", "size", "modified", "mimeType"];
+const ROLES: [&str; 7] = [
+    "name", "path", "url", "isDir", "size", "modified", "mimeType",
+];
 const USER_ROLE: i32 = 0x0100;
 
 struct Entry {
@@ -140,9 +142,10 @@ fn entry(path: PathBuf, meta: &std::fs::Metadata) -> Entry {
     let mime = if dir {
         "inode/directory".to_owned()
     } else {
-        mime_guess::from_path(&path)
-            .first()
-            .map_or_else(|| "application/octet-stream".to_owned(), |m| m.essence_str().to_owned())
+        mime_guess::from_path(&path).first().map_or_else(
+            || "application/octet-stream".to_owned(),
+            |m| m.essence_str().to_owned(),
+        )
     };
     Entry {
         name: path
@@ -163,7 +166,11 @@ fn list(folder: &Path, sort: &str) -> Vec<Entry> {
         .flatten()
         .filter_map(Result::ok)
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-        .filter_map(|e| std::fs::metadata(e.path()).ok().map(|m| entry(e.path(), &m)))
+        .filter_map(|e| {
+            std::fs::metadata(e.path())
+                .ok()
+                .map(|m| entry(e.path(), &m))
+        })
         .collect();
     sort_entries(&mut entries, sort);
     entries
@@ -194,7 +201,9 @@ fn failure(e: &std::io::Error) -> QString {
 
 impl cxx_qt::Initialize for FolderModel {
     fn initialize(mut self: Pin<&mut Self>) {
-        self.as_mut().on_folder_changed(FolderModel::refollow).release();
+        self.as_mut()
+            .on_folder_changed(FolderModel::refollow)
+            .release();
         self.as_mut().on_sort_changed(FolderModel::reload).release();
         let Ok(inotify) = Inotify::init() else {
             return;
@@ -233,7 +242,11 @@ impl FolderModel {
         match role - USER_ROLE - 1 {
             0 => text(&e.name),
             1 => text(&e.path.to_string_lossy()),
-            2 => text(&url::Url::from_file_path(&e.path).map(String::from).unwrap_or_default()),
+            2 => text(
+                &url::Url::from_file_path(&e.path)
+                    .map(String::from)
+                    .unwrap_or_default(),
+            ),
             3 => QVariant::from(&e.dir),
             4 => QVariant::from(&i64::try_from(e.size).unwrap_or(i64::MAX)),
             5 => QVariant::from(
@@ -372,7 +385,8 @@ mod tests {
         std::fs::write(dir.path().join("A.txt"), "1").unwrap();
         std::fs::create_dir(dir.path().join("z")).unwrap();
         std::fs::write(dir.path().join(".hidden"), "").unwrap();
-        let names = |sort| -> Vec<String> { list(dir.path(), sort).into_iter().map(|e| e.name).collect() };
+        let names =
+            |sort| -> Vec<String> { list(dir.path(), sort).into_iter().map(|e| e.name).collect() };
         assert_eq!(names("name"), ["z", "A.txt", "b.txt"]);
         assert_eq!(names("size"), ["z", "b.txt", "A.txt"]);
     }
