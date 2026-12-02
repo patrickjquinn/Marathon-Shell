@@ -10,7 +10,7 @@
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=postmarketos-ui-marathon
 pkgver=1.0.0
-pkgrel=24
+pkgrel=25
 pkgdesc="Marathon Shell — Qt 6 Wayland phone shell"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -74,6 +74,7 @@ source="
 	marathon-xwayland.service
 	marathon-x11.conf
 	marathon-wireplumber-cameras.conf
+	marathon-wireplumber-video-capture.conf
 	marathon-obex.conf
 	"
 options="!check pmb:drm pmb:systemd"
@@ -141,6 +142,8 @@ package() {
 	install -d "$pkgdir/usr/lib/systemd/user/pipewire.service.wants"
 	ln -sf ../wireplumber@.service \
 		"$pkgdir/usr/lib/systemd/user/pipewire.service.wants/wireplumber@video-capture.service"
+	install -Dm644 "$srcdir/marathon-wireplumber-video-capture.conf" \
+		"$pkgdir/usr/lib/systemd/user/wireplumber@video-capture.service.d/50-marathon.conf"
 
 	# Files over Bluetooth: obexd for the session, Object Push only (see
 	# the drop-in). It starts with the session, as the shell never starts
@@ -164,5 +167,6 @@ SKIP  marathon-xwayland.socket
 SKIP  marathon-xwayland.service
 SKIP  marathon-x11.conf
 SKIP  marathon-wireplumber-cameras.conf
+SKIP  marathon-wireplumber-video-capture.conf
 SKIP  marathon-obex.conf
 "
