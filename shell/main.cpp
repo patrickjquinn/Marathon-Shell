@@ -597,10 +597,12 @@ int main(int argc, char *argv[]) {
         (qEnvironmentVariable("QT_QPA_PLATFORM").startsWith(QLatin1String("linuxfb")) &&
          qEnvironmentVariableIntValue("QT_QPA_FB_DRM") != 0)) {
         const int waited = marathon::device::wait_for_drm_master(5000);
-        if (waited < 0)
-            qCritical()
-                << "[MarathonShell] DRM master still held after 5 s; the display will not update";
-        else if (waited > 0)
+        if (waited < 0) {
+            // greetd starts the session again, which waits for the old shell first.
+            qCritical() << "[MarathonShell] DRM master still held after 5 s; exiting";
+            return 1;
+        }
+        if (waited > 0)
             qWarning() << "[MarathonShell] waited" << waited << "ms for DRM master";
     }
 
