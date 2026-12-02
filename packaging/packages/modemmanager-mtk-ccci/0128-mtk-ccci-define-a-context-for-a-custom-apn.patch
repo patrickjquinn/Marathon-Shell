@@ -1,0 +1,229 @@
+From f420601833b41043d82f5932c7735b062cfa50b8 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 21:06:10 +0000
+Subject: [PATCH] mtk-ccci: define a context for an APN no context names
+
++EAPNACT activates only an APN some PDP context names. The stock RIL
+keeps them that way through its APN table (+EAPNSET). An APN set by
+hand, such as eir's data.mymeteor.ie, failed every time with
++CME ERROR: 5841, so mobile data never came up on a custom APN.
+
+Before activating an APN given for the bearer, find the context that
+names it. If none does, define one in the first free context from 3
+(0 and 1 are the attach's, 2 is the IMS one) with the bearer's IP type,
+and set the bearer's credentials on it with +CGAUTH.
+---
+ .../mtk-ccci/mm-broadband-bearer-mtk-ccci.c   | 169 +++++++++++++++++-
+ 1 file changed, 168 insertions(+), 1 deletion(-)
+
+diff --git a/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
+index 2b2e13b..7ca2781 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-bearer-mtk-ccci.c
+@@ -140,6 +140,9 @@ typedef enum {
+     CONNECT_STEP_ATTACH_APN,
+     CONNECT_STEP_STALE_CHECK,
+     CONNECT_STEP_STALE_DEACTIVATE,
++    CONNECT_STEP_CONTEXT,
++    CONNECT_STEP_DEFINE_CONTEXT,
++    CONNECT_STEP_AUTH,
+     CONNECT_STEP_EAPNACT,
+     CONNECT_STEP_CGCONTRDP,
+     CONNECT_STEP_EPDN_ADDR,
+@@ -160,6 +163,9 @@ typedef struct {
+     guint             aid;
+     /* The context the APN came from, if it came from one */
+     guint             apn_cid;
++    /* The context to define for an APN no context names (+EAPNACT refuses
++     * one, +CME ERROR: 5841), or UNKNOWN_AID */
++    guint             new_cid;
+     MMBearerIpConfig *ipv4_config;
+     MMBearerIpConfig *ipv6_config;
+     GPtrArray        *dns4;
+@@ -420,7 +426,93 @@ stale_check_ready (MMBaseModem  *modem,
+      * connected) must be released first, or the activation fails. aid 0 is
+      * the LTE attach PDN: never release it, activating its APN reuses it */
+     ctx->step = (ctx->stale_aid != UNKNOWN_AID && ctx->stale_aid != ATTACH_AID) ?
+-                CONNECT_STEP_STALE_DEACTIVATE : CONNECT_STEP_EAPNACT;
++                CONNECT_STEP_STALE_DEACTIVATE : CONNECT_STEP_CONTEXT;
++    connect_step (task);
++}
++
++/* +EAPNACT activates only an APN some PDP context names, as the stock RIL
++ * keeps them (its APN table): find this APN's, else the first free context
++ * from 3 (0 and 1 are the attach's, 2 the IMS one) to define for it. */
++static void
++context_ready (MMBaseModem  *modem,
++               GAsyncResult *res,
++               GTask        *task)
++{
++    ConnectContext *ctx;
++    const gchar    *response;
++    g_auto(GStrv)   lines = NULL;
++    guint64         used = 0;
++    guint           i;
++
++    ctx = g_task_get_task_data (task);
++    response = mm_base_modem_at_command_full_finish (modem, res, NULL);
++    lines = g_strsplit (response ? response : "", "\n", -1);
++    for (i = 0; lines[i]; i++) {
++        g_autoptr(GPtrArray)  fields = NULL;
++        const gchar          *line;
++        guint                 cid;
++
++        line = g_strstrip (lines[i]);
++        if (!g_str_has_prefix (line, "+CGDCONT:"))
++            continue;
++        fields = split_fields (line + strlen ("+CGDCONT:"));
++        if (fields->len < 3 || !mm_get_uint_from_str (g_ptr_array_index (fields, 0), &cid) || cid >= 64)
++            continue;
++        if (g_ascii_strcasecmp (g_ptr_array_index (fields, 2), ctx->apn) == 0) {
++            mm_obj_dbg (g_task_get_source_object (task), "APN '%s' is context %u's", ctx->apn, cid);
++            ctx->step = CONNECT_STEP_EAPNACT;
++            connect_step (task);
++            return;
++        }
++        used |= G_GUINT64_CONSTANT (1) << cid;
++    }
++    for (i = 3; i < 16 && (used & (G_GUINT64_CONSTANT (1) << i)); i++)
++        ;
++    if (i == 16) {
++        g_task_return_new_error (task, MM_CORE_ERROR, MM_CORE_ERROR_FAILED,
++                                 "no free PDP context for APN '%s'", ctx->apn);
++        g_object_unref (task);
++        return;
++    }
++    ctx->new_cid = i;
++    mm_obj_msg (g_task_get_source_object (task), "defining context %u for APN '%s'", i, ctx->apn);
++    ctx->step++;
++    connect_step (task);
++}
++
++static void
++define_context_ready (MMBaseModem  *modem,
++                      GAsyncResult *res,
++                      GTask        *task)
++{
++    ConnectContext *ctx;
++    GError         *error = NULL;
++
++    ctx = g_task_get_task_data (task);
++    if (!mm_base_modem_at_command_full_finish (modem, res, &error)) {
++        g_prefix_error (&error, "couldn't define context %u: ", ctx->new_cid);
++        g_task_return_error (task, error);
++        g_object_unref (task);
++        return;
++    }
++    ctx->step++;
++    connect_step (task);
++}
++
++static void
++auth_ready (MMBaseModem  *modem,
++            GAsyncResult *res,
++            GTask        *task)
++{
++    ConnectContext   *ctx;
++    g_autoptr(GError) error = NULL;
++
++    ctx = g_task_get_task_data (task);
++    /* Not fatal: most APNs take any credentials, or none */
++    if (!mm_base_modem_at_command_full_finish (modem, res, &error))
++        mm_obj_warn (g_task_get_source_object (task), "couldn't set context %u's credentials: %s",
++                     ctx->new_cid, error->message);
++    ctx->step++;
+     connect_step (task);
+ }
+ 
+@@ -723,6 +815,80 @@ connect_step (GTask *task)
+                                        task);
+         return;
+ 
++    case CONNECT_STEP_CONTEXT:
++        /* An APN from a context (or the attach PDN's) needs none defined */
++        if (ctx->apn_cid == UNKNOWN_AID) {
++            mm_base_modem_at_command_full (ctx->modem,
++                                           MM_IFACE_PORT_AT (ctx->primary),
++                                           "+CGDCONT?",
++                                           10,
++                                           FALSE, FALSE,
++                                           g_task_get_cancellable (task),
++                                           (GAsyncReadyCallback) context_ready,
++                                           task);
++            return;
++        }
++        ctx->step = CONNECT_STEP_EAPNACT;
++        connect_step (task);
++        return;
++
++    case CONNECT_STEP_DEFINE_CONTEXT: {
++        MMBearerProperties *config;
++        g_autofree gchar   *apn = NULL;
++        const gchar        *pdp;
++
++        config = mm_base_bearer_peek_config (MM_BASE_BEARER (self));
++        switch (mm_bearer_properties_get_ip_type (config)) {
++        case MM_BEARER_IP_FAMILY_IPV4: pdp = "IP"; break;
++        case MM_BEARER_IP_FAMILY_IPV6: pdp = "IPV6"; break;
++        default: pdp = "IPV4V6"; break;
++        }
++        apn = mm_at_quote_string (ctx->apn);
++        command = g_strdup_printf ("+CGDCONT=%u,\"%s\",%s", ctx->new_cid, pdp, apn);
++        mm_base_modem_at_command_full (ctx->modem,
++                                       MM_IFACE_PORT_AT (ctx->primary),
++                                       command,
++                                       10,
++                                       FALSE, FALSE,
++                                       g_task_get_cancellable (task),
++                                       (GAsyncReadyCallback) define_context_ready,
++                                       task);
++        return;
++    }
++
++    case CONNECT_STEP_AUTH: {
++        MMBearerProperties *config;
++        const gchar        *user;
++        const gchar        *password;
++        MMBearerAllowedAuth auth;
++
++        config = mm_base_bearer_peek_config (MM_BASE_BEARER (self));
++        user = mm_bearer_properties_get_user (config);
++        password = mm_bearer_properties_get_password (config);
++        auth = mm_bearer_properties_get_allowed_auth (config);
++        if (user && user[0]) {
++            g_autofree gchar *quoted_user = mm_at_quote_string (user);
++            g_autofree gchar *quoted_password = mm_at_quote_string (password ? password : "");
++
++            /* 27.007 +CGAUTH: 1 PAP, 2 CHAP; PAP unless only CHAP is allowed */
++            command = g_strdup_printf ("+CGAUTH=%u,%u,%s,%s", ctx->new_cid,
++                                       (auth & MM_BEARER_ALLOWED_AUTH_CHAP) &&
++                                       !(auth & MM_BEARER_ALLOWED_AUTH_PAP) ? 2 : 1,
++                                       quoted_user, quoted_password);
++        } else {
++            command = g_strdup_printf ("+CGAUTH=%u,0", ctx->new_cid);
++        }
++        mm_base_modem_at_command_full (ctx->modem,
++                                       MM_IFACE_PORT_AT (ctx->primary),
++                                       command,
++                                       10,
++                                       FALSE, FALSE,
++                                       g_task_get_cancellable (task),
++                                       (GAsyncReadyCallback) auth_ready,
++                                       task);
++        return;
++    }
++
+     case CONNECT_STEP_EAPNACT: {
+         g_autofree gchar *apn = NULL;
+ 
+@@ -834,6 +1000,7 @@ connect_3gpp (MMBroadbandBearer   *self,
+     ctx->ifid = -1;
+     ctx->stale_aid = UNKNOWN_AID;
+     ctx->apn_cid = UNKNOWN_AID;
++    ctx->new_cid = UNKNOWN_AID;
+     ctx->aid = UNKNOWN_AID;
+     ctx->dns4 = g_ptr_array_new_with_free_func (g_free);
+     ctx->dns6 = g_ptr_array_new_with_free_func (g_free);
+-- 
+2.55.0
+
