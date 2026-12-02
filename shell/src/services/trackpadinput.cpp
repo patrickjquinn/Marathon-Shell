@@ -244,7 +244,7 @@ void TrackpadInput::gesture(int dx, int dy) {
         }
         return;
     }
-    m_steps = QPointF();
+    m_steps            = QPointF();
     const qreal   gain = m_naturalScroll ? kScrollGain : -kScrollGain;
     const QPoint  pixels(qRound(dx * gain), qRound(dy * gain));
     const QPointF centre(w->width() / 2.0, w->height() / 2.0);

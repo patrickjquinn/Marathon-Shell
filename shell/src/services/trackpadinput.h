@@ -78,12 +78,12 @@ class TrackpadInput : public QObject {
     void              key(int qtKey, int evdevCode);
     QWindow          *window() const;
 
-    int               m_fd       = -1;
-    QSocketNotifier  *m_notifier = nullptr;
-    QTimer           *m_idle     = nullptr;
-    bool              m_active   = false;
+    int               m_fd            = -1;
+    QSocketNotifier  *m_notifier      = nullptr;
+    QTimer           *m_idle          = nullptr;
+    bool              m_active        = false;
     bool              m_naturalScroll = true;
-    bool              m_strokes  = false;
+    bool              m_strokes       = false;
     QPointF           m_strokeTravel;
     QChar             m_lastStroke;
     QPointingDevice  *m_device = nullptr;
