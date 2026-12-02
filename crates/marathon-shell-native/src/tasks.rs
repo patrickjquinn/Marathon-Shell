@@ -312,6 +312,11 @@ pub mod qobject {
             locked: bool,
             quick_settings_open: bool,
         );
+        /// The Android app the switcher shows just minimised, else "": Deckard
+        /// pauses it rather than stopping it (Navigation1.SwitcherAppChanged).
+        #[qinvokable]
+        #[cxx_name = "setSwitcherApp"]
+        fn set_switcher_app(self: Pin<&mut Tasks>, app_id: &QString);
 
         // The lifecycle.
         /// An app the shell draws itself (an in-shell QML app or a native
@@ -424,6 +429,8 @@ pub mod qobject {
 
 use qobject::Tasks;
 
+use crate::app_ids;
+
 type Qt = cxx_qt::CxxQtThread<Tasks>;
 type Map = QMap<QMapPair_QString_QVariant>;
 
@@ -507,6 +514,7 @@ pub struct TasksRust {
     current_app_id: String,
     locked: bool,
     quick_settings_open: bool,
+    switcher_app: String,
     // The launcher.
     launching: HashSet<String>,
     background_launches: HashSet<String>,
@@ -849,6 +857,15 @@ impl Tasks {
             if let Some(app_id) = self.as_mut().rust_mut().locked_handoff.take() {
                 self.show_android_app(&app_id);
             }
+        }
+    }
+
+    fn set_switcher_app(mut self: Pin<&mut Self>, app_id: &QString) {
+        let id = app_id.to_string();
+        let id = if id.starts_with(app_ids::ANDROID) { id } else { String::new() };
+        if self.switcher_app != id {
+            dbus::switcher_changed(&id);
+            self.as_mut().rust_mut().switcher_app = id;
         }
     }
 }

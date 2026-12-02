@@ -16,6 +16,36 @@ Item {
     // not a property, so it is read again on locking, waking and swiping.
     property bool sessionOpen: false
     property bool isTransitioningToActiveFrames: false
+    // The app last minimised. While the switcher shows it, Deckard pauses an
+    // Android app rather than stopping it: it keeps its window for the card
+    // and opens again without a restart.
+    property string minimizedAppId: ""
+    property string openAppId: ""
+    readonly property string switcherApp: pageView.currentIndex === 1 && !UIStore.appWindowOpen ? minimizedAppId : ""
+    onSwitcherAppChanged: Tasks.setSwitcherApp(switcherApp)
+
+    Connections {
+        function onCurrentIndexChanged() {
+            if (pageView.currentIndex !== 1)
+                shell.minimizedAppId = "";
+        }
+        target: pageView
+    }
+    Connections {
+        function onCurrentAppIdChanged() {
+            if (UIStore.appWindowOpen && UIStore.currentAppId !== "")
+                shell.openAppId = UIStore.currentAppId;
+        }
+        function onAppWindowOpenChanged() {
+            if (UIStore.appWindowOpen) {
+                shell.openAppId = UIStore.currentAppId;
+                shell.minimizedAppId = "";
+            } else {
+                shell.minimizedAppId = shell.openAppId;
+            }
+        }
+        target: UIStore
+    }
     // The lock and PIN screens paint their own full-screen backdrop. While
     // one of them is at rest, the shell wallpaper below is never seen but
     // would still be drawn and blended every frame. It is hidden with
