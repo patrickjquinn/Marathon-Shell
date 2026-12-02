@@ -64,6 +64,12 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(qreal nativeScale READ nativeScale NOTIFY nativeScaleChanged)
     // marathon_surface_v1 state by surface id (as a string key).
     Q_PROPERTY(QVariantMap marathonSurfaces READ marathonSurfaces NOTIFY marathonSurfacesChanged)
+    // Speed keys anywhere: the letters with an app, and whether what they are
+    // pressed with is down ("assist", the convenience key the shell reads
+    // from /dev/input), or Super when speedKeyModifier is "super".
+    Q_PROPERTY(QString speedKeyLetters MEMBER m_speedKeyLetters NOTIFY speedKeysChanged)
+    Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
+    Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -194,6 +200,9 @@ class WaylandCompositor : public QWaylandCompositor {
     // A Super shortcut: search, switcher, lock, quicksettings, close, keyboard,
     // or Sym+Shift+V's clipboard.
     void systemShortcut(const QString &name);
+    // A letter pressed with the speed key modifier: open its app.
+    void speedKeyRequested(const QString &letter);
+    void speedKeysChanged();
     void systemHangupTriggered();
     void systemScreenshotTriggered();
     void userActivity();
@@ -374,6 +383,11 @@ class WaylandCompositor : public QWaylandCompositor {
     QElapsedTimer           m_lastUserInput;
     QElapsedTimer           m_activityEmitted;
     bool                    m_superShortcut     = false;
+    QString                 m_speedKeyLetters;
+    QString                 m_speedKeyModifier = QStringLiteral("super");
+    bool                    m_speedModifierHeld = false;
+    // The letter a speed key took the press of: its release is taken too.
+    char                    m_speedLetterDown = 0;
     KeyboardModifiers      *m_keyboardModifiers = nullptr;
     SymControl              m_symControl;
     QElapsedTimer           m_keyboardFocusSince;
