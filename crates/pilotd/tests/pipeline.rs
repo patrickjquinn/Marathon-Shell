@@ -1573,3 +1573,33 @@ async fn the_phone_model_reads_a_message_as_written() {
         "{system}"
     );
 }
+
+/// After ACTION, the answer before it stays on screen while the tools'
+/// round runs: no stage over it, and that round's words are not shown.
+#[tokio::test]
+async fn the_answer_before_action_stays_on_screen() {
+    let srv = FakeHttp::start(move |req: &common::Seen, i| match req.path.as_str() {
+        "/v1/jev" => Reply::ok(jev_reply(&[("open_ended", 0.9)], 0.9, 0.1)),
+        _ if i == 0 => Reply::stamped(chat_text("Tokyo is the capital.\nACTION"), "device"),
+        _ => Reply::stamped(chat_text("Sorry, I have no tool for that."), "device"),
+    })
+    .await;
+    let d = common::phone_model_daemon(&srv.base, &Arc::new(Log::default()));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    d.pipeline.set_progress(tx);
+    let r = d.pipeline.ask("capital of japan, noted", false).await;
+    assert_eq!(text_of(r.cards.last().unwrap()), "Tokyo is the capital.");
+    let mut stages = Vec::new();
+    while let Ok(p) = rx.try_recv() {
+        let p: serde_json::Value = serde_json::from_str(&p).unwrap();
+        stages.push(p["stage"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(
+        stages
+            .iter()
+            .filter(|s| *s == "thinking" || *s == "writing")
+            .count(),
+        1,
+        "{stages:?}"
+    );
+}

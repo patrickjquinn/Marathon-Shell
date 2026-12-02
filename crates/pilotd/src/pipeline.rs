@@ -3567,22 +3567,28 @@ impl Pipeline {
                 },
                 require: must_call && !narrowed,
                 max_tokens: None,
-                // A narrow round's words are not the answer.
-                stream: if wide.is_some() {
+                // A narrow round's words are not the answer, nor a round
+                // after the model asked for the tools: its answer before is
+                // kept unless one is called, and stays on screen meanwhile
+                // (it went, the tools' round's words came and went, and it
+                // came back).
+                stream: if wide.is_some() || held.is_some() {
                     None
                 } else {
                     self.answer_stream(turn, &map)
                 },
             };
-            self.stage(
-                turn,
-                if found.is_empty() && round == 0 {
-                    "thinking"
-                } else {
-                    "writing"
-                },
-                "",
-            );
+            if held.is_none() {
+                self.stage(
+                    turn,
+                    if found.is_empty() && round == 0 {
+                        "thinking"
+                    } else {
+                        "writing"
+                    },
+                    "",
+                );
+            }
             // The provider could not parse the model's tool call (relay 422,
             // Groq's tool_use_failed): one more try, as the model often
             // gets it right the second time.
