@@ -691,11 +691,11 @@ impl Notifications {
                             lo = next;
                             edits.next();
                         }
-                        let (first, last) = (
+                        let (top, bottom) = (
                             i32::try_from(lo).unwrap_or(i32::MAX),
                             i32::try_from(hi).unwrap_or(i32::MAX),
                         );
-                        self.as_mut().begin_remove_rows(&root, first, last);
+                        self.as_mut().begin_remove_rows(&root, top, bottom);
                         self.as_mut().rust_mut().rows.drain(lo..=hi);
                         self.as_mut().end_remove_rows();
                     }
