@@ -297,8 +297,8 @@ mod tests {
         let mut learner = Learner::default();
         figure_eight(&mut learner);
         let c = learner.fit(None).expect("a fit");
-        for i in 0..3 {
-            assert!((c.centre[i] - MAGNET[i]).abs() < 0.002, "{c:?}");
+        for (centre, magnet) in c.centre.iter().zip(MAGNET) {
+            assert!((centre - magnet).abs() < 0.002, "{c:?}");
         }
         assert!((c.radius - 0.4898).abs() < 0.03, "{c:?}");
         for (yaw, pitch, roll) in [(0.0, 0.0, 0.0), (75.0, 10.0, 5.0), (300.0, -20.0, 15.0)] {
@@ -322,8 +322,8 @@ mod tests {
             learner.add([r[0] + noise(), r[1] + noise(), r[2] + noise()]);
         }
         let c = learner.fit(None).expect("a fit");
-        for i in 0..3 {
-            assert!((c.centre[i] - MAGNET[i]).abs() < 0.005, "{c:?}");
+        for (centre, magnet) in c.centre.iter().zip(MAGNET) {
+            assert!((centre - magnet).abs() < 0.005, "{c:?}");
         }
     }
 
