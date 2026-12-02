@@ -265,6 +265,12 @@ Item {
         HapticManager.light();
     }
 
+    function handleScreenshotKey() {
+        screenshotFlash.trigger();
+        ScreenshotService.captureScreen(shell);
+        HapticManager.medium();
+    }
+
     // Active Frames from an app, and between them and the grid.
     function handleSwitcherKey() {
         if (SessionStore.isLocked)
@@ -390,6 +396,7 @@ Item {
             compositor.systemEndTriggered.connect(handleEndKey);
             compositor.systemSwitcherTriggered.connect(handleSwitcherKey);
             compositor.systemHangupTriggered.connect(handleHangupKey);
+            compositor.systemScreenshotTriggered.connect(handleScreenshotKey);
             compositor.systemShortcut.connect(handleShortcut);
             // Also reset the idle-screen-off timer when the compositor
             // sees ANY input — without this the timer only resets on
@@ -646,12 +653,6 @@ Item {
             Logger.debug("Shell", "Menu key pressed - Toggling Virtual Keyboard");
             virtualKeyboard.active = !virtualKeyboard.active;
             HapticManager.light();
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Print || event.key === Qt.Key_SysReq) {
-            Logger.debug("Shell", "Print Screen pressed - Taking Screenshot");
-            screenshotFlash.trigger();
-            ScreenshotService.captureScreen(shell);
-            HapticManager.medium();
             event.accepted = true;
         } else if ((event.key === Qt.Key_3) && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)) {
             Logger.debug("Shell", "Ctrl+Shift+3 pressed - Taking Screenshot");

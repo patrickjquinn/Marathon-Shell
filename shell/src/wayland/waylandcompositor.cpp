@@ -3239,6 +3239,7 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                         case KeyRouting::End: emit systemEndTriggered(); break;
                         case KeyRouting::Switcher: emit systemSwitcherTriggered(); break;
                         case KeyRouting::Hangup: emit systemHangupTriggered(); break;
+                        case KeyRouting::Screenshot: emit systemScreenshotTriggered(); break;
                         case KeyRouting::None: break;
                     }
                 }
