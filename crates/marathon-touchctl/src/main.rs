@@ -5,9 +5,10 @@ use evdev::{
 use std::env;
 use std::error::Error;
 use std::io::{self, BufRead};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const ABS_MAX: i32 = 32_767;
 
@@ -201,10 +202,43 @@ fn run_command(
     Ok(())
 }
 
+/// Whether a process other than this one has `node` open.
+fn opened_elsewhere(node: &Path) -> bool {
+    let own = std::process::id().to_string();
+    let Ok(processes) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    processes.flatten().any(|process| {
+        process.file_name() != own.as_str()
+            && std::fs::read_dir(process.path().join("fd")).is_ok_and(|fds| {
+                fds.flatten()
+                    .any(|fd| std::fs::read_link(fd.path()).is_ok_and(|target| target == node))
+            })
+    })
+}
+
+/// Waits until the compositor has opened the device: touches sent before
+/// are lost, and a device gone before it is opened crashed Qt's evdevtouch.
+fn wait_until_opened(device: &mut VirtualDevice) {
+    let node: Option<PathBuf> = device
+        .enumerate_dev_nodes_blocking()
+        .ok()
+        .and_then(|mut nodes| nodes.find_map(Result::ok));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while let Some(node) = &node {
+        if opened_elsewhere(node) || Instant::now() >= deadline {
+            break;
+        }
+        sleep(Duration::from_millis(50));
+    }
+    let settle = if node.is_some() { 100 } else { 400 };
+    sleep(Duration::from_millis(settle));
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let size = screen_size()?;
     let mut device = touch_device(size.0, size.1)?;
-    sleep(Duration::from_millis(400));
+    wait_until_opened(&mut device);
     let mut keyboard = None;
     let arguments: Vec<String> = env::args().skip(1).collect();
     if arguments.is_empty() || arguments == ["-"] {
