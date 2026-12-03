@@ -1225,13 +1225,11 @@ enum Command {
 async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
     let mut led = Led { dir, written: None };
     let mut ramp: VecDeque<i32> = VecDeque::new();
-    // Checks left after a wake, and its level: a write racing the CRTC's
-    // power-up is dropped, and the panel stays dark.
-    let mut checks = (0u8, 0);
+    let mut relight = Relight::default();
     loop {
         let tick = if !ramp.is_empty() {
             Some(Duration::from_millis(20))
-        } else if checks.0 > 0 {
+        } else if relight.armed() {
             Some(Duration::from_millis(120))
         } else {
             None
@@ -1254,14 +1252,18 @@ async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
                             if !led.power_cycle(level, &commands).await {
                                 return;
                             }
-                            checks = (3, level);
+                            relight.wake(level);
                         }
                         Command::Sleep => {
                             ramp.clear();
-                            checks.0 = 0;
+                            relight.stop();
                             led.write("bl_power", "4");
                         }
                         Command::Blank(blank, level) => {
+                            if blank {
+                                ramp.clear();
+                                relight.stop();
+                            }
                             led.write("bl_power", if blank { "4" } else { "0" });
                             if !blank {
                                 led.written = None;
@@ -1274,20 +1276,52 @@ async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
             None => {
                 if let Some(level) = ramp.pop_front() {
                     led.level(level).await;
-                } else if read::<i32>(led.dir.join("bl_power")) == Some(0) {
-                    checks.0 = 0;
-                } else {
-                    checks.0 -= 1;
+                } else if let Some(level) =
+                    relight.tick(read::<i32>(led.dir.join("bl_power")) == Some(0))
+                {
                     log::warn(
                         "display",
                         "the panel is still dark after a wake; lighting it again",
                     );
-                    if !led.power_cycle(checks.1, &commands).await {
+                    if !led.power_cycle(level, &commands).await {
                         return;
                     }
                 }
             }
         }
+    }
+}
+
+/// Checks left after a wake, and its level: a write racing the CRTC's
+/// power-up is dropped, and the panel stays dark. A sleep or a blank since
+/// is meant to be dark.
+#[derive(Default)]
+struct Relight {
+    left: u8,
+    level: i32,
+}
+
+impl Relight {
+    fn wake(&mut self, level: i32) {
+        *self = Self { left: 3, level };
+    }
+
+    fn stop(&mut self) {
+        self.left = 0;
+    }
+
+    fn armed(&self) -> bool {
+        self.left > 0
+    }
+
+    /// The level to light the panel at again, if it is still dark.
+    fn tick(&mut self, lit: bool) -> Option<i32> {
+        if lit || self.left == 0 {
+            self.left = 0;
+            return None;
+        }
+        self.left -= 1;
+        Some(self.level)
     }
 }
 
@@ -1825,7 +1859,22 @@ async fn measure(path: PathBuf) -> Option<i32> {
 mod tests {
     use super::{
         boot_duty, collapse, front_light, kelvin, start_brightness, warmth, Command, Curve, Panel,
+        Relight,
     };
+
+    #[test]
+    fn a_blank_after_a_wake_is_not_lit_again() {
+        let mut relight = Relight::default();
+        relight.wake(40);
+        assert_eq!(relight.tick(false), Some(40));
+        relight.stop();
+        assert!(!relight.armed());
+        assert_eq!(relight.tick(false), None);
+
+        relight.wake(40);
+        assert_eq!(relight.tick(true), None);
+        assert!(!relight.armed());
+    }
     use crate::night_light::{self, Schedule};
 
     #[test]
