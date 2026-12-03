@@ -569,55 +569,6 @@ pub(super) async fn activate(app_id: &str) -> bool {
     call.await.is_ok()
 }
 
-#[zbus::proxy(
-    interface = "org.marathonos.Deckard1",
-    default_service = "org.marathonos.Deckard",
-    default_path = "/org/marathonos/Deckard"
-)]
-trait Deckard {
-    fn get_runtime(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
-    #[zbus(signal)]
-    fn runtime_changed(&self, runtime: HashMap<String, OwnedValue>) -> zbus::Result<()>;
-}
-
-fn running(runtime: &HashMap<String, OwnedValue>) -> bool {
-    runtime
-        .get("state")
-        .and_then(|v| <&str>::try_from(&**v).ok())
-        == Some("running")
-}
-
-/// Until deckard-bridge says Android runs. Without the bridge, or after
-/// 90 s, it waits no more.
-pub(super) async fn wait_for_android() {
-    let wait = async {
-        let bus = io::session_bus().await?;
-        if !fdo::DBusProxy::new(&bus)
-            .await?
-            .name_has_owner("org.marathonos.Deckard".try_into()?)
-            .await?
-        {
-            return Ok(());
-        }
-        let deckard = DeckardProxy::new(&bus).await?;
-        let mut changes = deckard.receive_runtime_changed().await?;
-        if running(&deckard.get_runtime().await?) {
-            return Ok(());
-        }
-        while let Some(change) = changes.next().await {
-            if change.args().is_ok_and(|a| running(&a.runtime)) {
-                break;
-            }
-        }
-        zbus::Result::Ok(())
-    };
-    let timeout = async {
-        async_io::Timer::after(Duration::from_secs(90)).await;
-        Ok(())
-    };
-    future::or(wait, timeout).await.ok();
-}
-
 /// MPRIS's playing player is an app's: by its bus name's process, else by
 /// its desktop entry (a flatpak's player reaches the bus through
 /// xdg-dbus-proxy, whose process is not the app's).

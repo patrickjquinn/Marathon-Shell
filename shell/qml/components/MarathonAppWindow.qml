@@ -392,8 +392,8 @@ Rectangle {
         }
     }
 
-    // Watchdog (the time Android takes to boot not counted): if the splash
-    // sits for 20 s without a surface arriving
+    // Watchdog (the time Deckard's launcher spends starting Android not
+    // counted): if the splash sits for 20 s without a surface arriving
     // (X11-only app on a Wayland-only stack, runner crash before
     // attaching, missing flatpak runtime, etc.), surface the error
     // state so the user isn't trapped on a forever-loading screen.
@@ -469,6 +469,15 @@ Rectangle {
                 size: Silica.BusyIndicatorSize.Small
                 running: loadingSplash.showing && slowLaunch.fired
                 opacity: running ? 1 : 0
+            }
+
+            Silica.Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                //: Under an Android app's launch splash while Android boots
+                text: qsTr("Starting Android…")
+                color: Silica.Theme.secondaryColor
+                font.pixelSize: Silica.Theme.fontSizeSmall
+                opacity: loadingSplash.showing && slowLaunch.fired && Tasks.androidStarting ? 1 : 0
             }
         }
 
