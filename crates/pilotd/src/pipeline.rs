@@ -674,20 +674,6 @@ const SPOKEN_NOTE: &str =
      say it again; nothing more (not what it might be from). Your answer is read aloud: one or two short spoken sentences, no lists, \
      symbols or links; the screen shows the rest only when asked for more.";
 
-/// Whether `text` reads as a follow-up to the last turn: a fragment of
-/// four words or fewer ("and tomorrow?", "in Cork"), or one that opens
-/// with a link ("what about the weekend") and stays short. A sentence that
-/// merely starts with "and" ("And so my fellow man has not...", misheard
-/// speech) is a new request.
-pub fn reads_as_followup(text: &str) -> bool {
-    let t = text.trim().to_lowercase();
-    let words = t.split_whitespace().count();
-    let linked = ["and ", "what about", "how about", "same for", "what of "]
-        .iter()
-        .any(|p| t.starts_with(p));
-    words > 0 && (words <= 4 || (linked && words <= 7))
-}
-
 /// How an earlier answer in the history says which tools it came from.
 const HISTORY_NOTE: &str = "[From tool calls then: ";
 
@@ -784,6 +770,11 @@ const EMERGENCY: &str = "emergency";
 /// said earlier: then the model has the tools, to search earlier
 /// conversations (without, it said it did not remember).
 const RECALL: &str = "recall";
+
+/// The router's yes-or-no question whether a request only goes on from the
+/// one before ("and tomorrow?", "what about Cork?"): then the last turn's
+/// tools are offered again.
+const FOLLOWUP: &str = "followup";
 
 /// The router's yes-or-no question whether a request needs today's date:
 /// then the phone's model is told it. Told it always, it put the date in
@@ -1501,6 +1492,21 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
         },
     );
     q.insert(
+        FOLLOWUP.into(),
+        Question::Noul {
+            criteria: "Does `utterance` only go on from the request before it, asking the \
+                       same about another day, place or thing?"
+                .into(),
+            yes: "And tomorrow?\nWhat about Cork?\nAnd the day after?\nSame for Galway.\nHow \
+                  about at the weekend?\nIn Cork.\nUnd morgen?\n¿Y mañana?\nAgus amárach?"
+                .into(),
+            no: "Hey.\nHello.\nHi, how are you?\nThanks, that's all.\nWhat's the capital of \
+                 France?\nSet a timer for ten minutes.\nWhat's 15% of 80?\nHallo.\nHola.\nDia \
+                 duit."
+                .into(),
+        },
+    );
+    q.insert(
         RECALL.into(),
         Question::Noul {
             criteria: "Does `utterance` ask about something said in an earlier conversation \
@@ -1838,11 +1844,10 @@ impl Pipeline {
         });
     }
 
-    /// The last turn's tool domains when `text` reads as a follow-up to it
-    /// (six words or fewer, or "and ..."/"what about ...") within three
-    /// minutes.
-    fn followup_domains(&self, text: &str) -> Option<Vec<String>> {
-        if !reads_as_followup(text) {
+    /// The last turn's tool domains when the router says the request goes
+    /// on from it, within three minutes.
+    fn followup_domains(&self, answers: &crate::jev::Answers) -> Option<Vec<String>> {
+        if !yes(answers, FOLLOWUP) {
             return None;
         }
         lock(&self.last_domains)
@@ -2646,7 +2651,7 @@ impl Pipeline {
         // what the last turn used tools for: they are offered again, and an
         // answer without them goes back once (the model made tomorrow's
         // weather up from today's answer).
-        let followup = self.followup_domains(text);
+        let followup = self.followup_domains(&answers);
         let after_tools = followup.is_some();
         let scope = match followup {
             Some(prev) => {
@@ -5400,26 +5405,6 @@ mod answer_tests {
             None,
             "said as typed"
         );
-    }
-
-    #[test]
-    fn follow_ups_are_short_or_linked() {
-        for t in [
-            "and tomorrow?",
-            "in Cork",
-            "what about the weekend in Galway?",
-            "And on Sunday",
-        ] {
-            assert!(reads_as_followup(t), "{t}");
-        }
-        for t in [
-            "And so my fellow man has not done what he said",
-            "What is the capital of Australia and why",
-            "Set a timer for ten minutes please",
-            "",
-        ] {
-            assert!(!reads_as_followup(t), "{t}");
-        }
     }
 
     #[test]

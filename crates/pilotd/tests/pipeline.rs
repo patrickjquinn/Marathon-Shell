@@ -684,7 +684,7 @@ async fn an_unsure_weather_guess_still_searches_first() {
         json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.2}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.5, "confidence": 0.9}
         }}),
         |_| Reply::stamped(chat_text("Busy enough."), "device"),
@@ -1054,7 +1054,7 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     assert_eq!(r.route, "handler");
     assert_eq!(log.all(), ["timer 900 None"]);
     let calls = srv.seen("/v1/score");
-    assert_eq!(calls.len(), 11, "one score request per question");
+    assert_eq!(calls.len(), 12, "one score request per question");
     assert!(calls.iter().all(|c| c.body["apply_softmax"] == true));
     let eg = d.store.egress(0).unwrap();
     assert!(eg.iter().all(|e| e.provider == "lighthouse-score"));
@@ -1395,7 +1395,7 @@ async fn an_unsure_weather_intent_does_not_block_the_web() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"weather": 0.26, "open_ended": 0.24}, "confidence": 0.26},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": [
@@ -1453,7 +1453,7 @@ async fn sources_are_pages_the_phone_read() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
             "needs_generation": {"noul": 0.9},
-            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.9}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1, "confidence": 0.9}
         }})),
         "/v1/search" => Reply::ok(json!({"items": (1..=5).map(|i| json!({
