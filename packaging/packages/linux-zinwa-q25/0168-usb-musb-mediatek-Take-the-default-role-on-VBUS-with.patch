@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 17:58:55 +0000
+Subject: [PATCH] usb: musb: mediatek: Take the default role on VBUS without a
+ Type-C attach
+
+With a role switch an OTG port takes only the roles its Type-C port
+controller sets. A legacy USB-A to USB-C cable to a computer brings VBUS
+but no Rp, so the controller never attaches, the port stays without a
+role and the computer never sees the phone.
+
+Read role-switch-default-mode. While the role switch has no role, take
+the default role; for a port that names its VBUS power supply, take it
+only while that supply is online, as a peripheral port already does, so
+the controller still suspends with nothing attached. The role switch and
+the VBUS notifier now share one reference on the controller under a
+mutex.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/usb/musb/mediatek.c | 77 ++++++++++++++++++++++++-------------
+ 1 file changed, 50 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/usb/musb/mediatek.c b/drivers/usb/musb/mediatek.c
+index 34fcde66f..3fe0d98d5 100644
+--- a/drivers/usb/musb/mediatek.c
++++ b/drivers/usb/musb/mediatek.c
+@@ -11,6 +11,7 @@
+ #include <linux/power_supply.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+@@ -52,13 +53,17 @@ struct mtk_glue {
+ 	struct clk_bulk_data clks[MTK_MUSB_CLKS_NUM];
+ 	enum usb_role role;
+ 	struct usb_role_switch *role_sw;
+-	/* The role switch holds the controller awake while it has a role. */
+-	bool role_held;
+-	/* A peripheral port's VBUS, from the charger, when the PHY forces it. */
++	/* The role switch's role, and the one to take without it. */
++	enum usb_role sw_role;
++	enum usb_role default_role;
++	/* The controller is held awake while the port has a role. */
++	bool held;
++	struct mutex lock;
++	/* The default role's VBUS, from the charger, as the PHY forces it. */
+ 	struct power_supply *vbus_psy;
+ 	struct notifier_block vbus_nb;
+ 	struct work_struct vbus_work;
+-	bool vbus_held;
++	bool vbus;
+ };
+ 
+ static int mtk_musb_clks_get(struct mtk_glue *glue)
+@@ -124,21 +129,29 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
+ 	return 0;
+ }
+ 
+-static int musb_usb_role_sx_set(struct usb_role_switch *sw, enum usb_role role)
++/*
++ * The role switch's role, else the default role while VBUS is there: a
++ * legacy cable to a computer brings VBUS but no Type-C attach.
++ */
++static int mtk_musb_update_role(struct mtk_glue *glue)
+ {
+-	struct mtk_glue *glue = usb_role_switch_get_drvdata(sw);
+ 	struct device *dev = glue->musb->controller;
++	enum usb_role role = glue->sw_role;
+ 	bool held;
+ 	int ret;
+ 
++	lockdep_assert_held(&glue->lock);
++	if (role == USB_ROLE_NONE && (!glue->vbus_psy || glue->vbus))
++		role = glue->default_role;
++
+ 	ret = pm_runtime_resume_and_get(dev);
+ 	if (ret)
+ 		return ret;
+ 
+ 	ret = mtk_otg_switch_set(glue, role);
+ 	held = glue->role != USB_ROLE_NONE;
+-	if (held != glue->role_held) {
+-		glue->role_held = held;
++	if (held != glue->held) {
++		glue->held = held;
+ 		/* Keep the reference just taken, or drop the one held. */
+ 		if (held)
+ 			return ret;
+@@ -149,6 +162,18 @@ static int musb_usb_role_sx_set(struct usb_role_switch *sw, enum usb_role role)
+ 	return ret;
+ }
+ 
++static int musb_usb_role_sx_set(struct usb_role_switch *sw, enum usb_role role)
++{
++	struct mtk_glue *glue = usb_role_switch_get_drvdata(sw);
++	int ret;
++
++	mutex_lock(&glue->lock);
++	glue->sw_role = role;
++	ret = mtk_musb_update_role(glue);
++	mutex_unlock(&glue->lock);
++	return ret;
++}
++
+ static enum usb_role musb_usb_role_sx_get(struct usb_role_switch *sw)
+ {
+ 	struct mtk_glue *glue = usb_role_switch_get_drvdata(sw);
+@@ -372,7 +397,7 @@ static int mtk_musb_exit(struct musb *musb)
+ 	if (glue->role != USB_ROLE_NONE)
+ 		phy_power_off(glue->phy);
+ 	phy_exit(glue->phy);
+-	if (glue->role_held)
++	if (glue->held)
+ 		pm_runtime_put_noidle(dev);
+ 
+ 	pm_runtime_put_sync(dev);
+@@ -433,32 +458,26 @@ static const struct platform_device_info mtk_dev_info = {
+ 
+ /*
+  * The PHY forces VBUS valid in device mode, so the controller never sees a
+- * cable go: hold the controller awake while the charger reports VBUS and
+- * let it, and with it its clocks and UNIVPLL, suspend while it does not.
++ * cable go: take the default role while the charger reports VBUS and let
++ * the controller, and with it its clocks and UNIVPLL, suspend while it does
++ * not.
+  */
+ static void mtk_musb_vbus_work(struct work_struct *work)
+ {
+ 	struct mtk_glue *glue = container_of(work, struct mtk_glue, vbus_work);
+-	struct device *dev = glue->musb ? glue->musb->controller : NULL;
+ 	union power_supply_propval val;
+ 	bool vbus;
+ 
+-	if (!dev)
++	if (!glue->musb)
+ 		return;
+ 	vbus = !power_supply_get_property(glue->vbus_psy, POWER_SUPPLY_PROP_ONLINE,
+ 					  &val) && val.intval;
+-	if (vbus == glue->vbus_held)
+-		return;
+-
+-	if (vbus) {
+-		pm_runtime_get_sync(dev);
+-		mtk_otg_switch_set(glue, USB_ROLE_DEVICE);
+-	} else {
+-		mtk_otg_switch_set(glue, USB_ROLE_NONE);
+-		pm_runtime_mark_last_busy(dev);
+-		pm_runtime_put_autosuspend(dev);
++	mutex_lock(&glue->lock);
++	if (vbus != glue->vbus) {
++		glue->vbus = vbus;
++		mtk_musb_update_role(glue);
+ 	}
+-	glue->vbus_held = vbus;
++	mutex_unlock(&glue->lock);
+ }
+ 
+ static int mtk_musb_vbus_notify(struct notifier_block *nb, unsigned long event,
+@@ -504,6 +523,7 @@ static int mtk_musb_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
+ 
+ 	glue->dev = dev;
++	mutex_init(&glue->lock);
+ 	pdata = devm_kzalloc(dev, sizeof(*pdata), GFP_KERNEL);
+ 	if (!pdata)
+ 		return -ENOMEM;
+@@ -530,14 +550,19 @@ static int mtk_musb_probe(struct platform_device *pdev)
+ 	case USB_DR_MODE_HOST:
+ 		glue->phy_mode = PHY_MODE_USB_HOST;
+ 		glue->role = USB_ROLE_HOST;
++		glue->default_role = USB_ROLE_HOST;
+ 		break;
+ 	case USB_DR_MODE_PERIPHERAL:
+ 		glue->phy_mode = PHY_MODE_USB_DEVICE;
+ 		glue->role = USB_ROLE_DEVICE;
++		glue->default_role = USB_ROLE_DEVICE;
+ 		break;
+ 	case USB_DR_MODE_OTG:
+ 		glue->phy_mode = PHY_MODE_USB_OTG;
+ 		glue->role = USB_ROLE_NONE;
++		glue->default_role = USB_ROLE_NONE;
++		if (usb_get_role_switch_default_mode(dev) == USB_DR_MODE_PERIPHERAL)
++			glue->default_role = USB_ROLE_DEVICE;
+ 		break;
+ 	default:
+ 		return dev_err_probe(&pdev->dev, -EINVAL,
+@@ -561,7 +586,7 @@ static int mtk_musb_probe(struct platform_device *pdev)
+ 		goto err_unregister_usb_phy;
+ 	}
+ 
+-	if (pdata->mode == USB_DR_MODE_PERIPHERAL &&
++	if (glue->default_role == USB_ROLE_DEVICE &&
+ 	    of_property_present(np, "power-supplies")) {
+ 		glue->vbus_psy = power_supply_get_by_reference(of_fwnode_handle(np),
+ 							       "power-supplies");
+@@ -624,8 +649,6 @@ static void mtk_musb_remove(struct platform_device *pdev)
+ 	if (glue->vbus_psy) {
+ 		power_supply_unreg_notifier(&glue->vbus_nb);
+ 		cancel_work_sync(&glue->vbus_work);
+-		if (glue->vbus_held)
+-			pm_runtime_put_noidle(glue->musb->controller);
+ 		power_supply_put(glue->vbus_psy);
+ 	}
+ 	platform_device_unregister(glue->musb_pdev);
+-- 
+2.55.0
+
