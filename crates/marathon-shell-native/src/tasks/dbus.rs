@@ -183,6 +183,68 @@ impl Navigation1 {
         Ok(ok)
     }
 
+    /// What a sandboxed app's `xdg-open` asks (marathon-xdg-open): a web,
+    /// mail or phone link, or a file of its storage, opened through the portal's
+    /// `OpenURI` in the app that takes it. An app cannot reach the portal
+    /// or start another app itself.
+    async fn open_uri(&self, uri: String, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        const PORTAL: &str = "org.freedesktop.portal.Desktop";
+        const PATH: &str = "/org/freedesktop/portal/desktop";
+        const OPEN_URI: &str = "org.freedesktop.portal.OpenURI";
+        let none = HashMap::<&str, Value<'_>>::new();
+        let bus = io::session_bus().await?;
+        if ["https://", "http://", "mailto:", "tel:"]
+            .iter()
+            .any(|scheme| uri.starts_with(scheme))
+        {
+            known_caller(&h).await?;
+            bus.call_method(
+                Some(PORTAL),
+                PATH,
+                Some(OPEN_URI),
+                "OpenURI",
+                &("", uri, none),
+            )
+            .await?;
+            return Ok(());
+        }
+        ipc::admit(&h, "Navigation", &["storage"]).await?;
+        let path = url::Url::parse(&uri)
+            .ok()
+            .filter(|u| u.scheme() == "file")
+            .and_then(|u| u.to_file_path().ok())
+            .or_else(|| uri.starts_with('/').then(|| uri.clone().into()))
+            .and_then(|p| crate::sandbox::storage_file(&p, &crate::sandbox::storage_paths()))
+            .ok_or_else(|| {
+                fdo::Error::AccessDenied("Only a link or a file in the app's storage".into())
+            })?;
+        // Marathon's own apps have no desktop files for the portal to find:
+        // a picture goes to Gallery.
+        if mime_guess::from_path(&path)
+            .first()
+            .is_some_and(|m| m.type_() == mime_guess::mime::IMAGE)
+        {
+            let params = serde_json::json!({ "path": path }).to_string();
+            let ok = ipc::on_gui(&self.qt, move |obj| {
+                obj.launch_app_with_route(&q("gallery"), &q("/image"), &q(&params))
+            })
+            .await?;
+            launched("gallery", "gallery", ok);
+            return Ok(());
+        }
+        let file = std::fs::File::open(&path).map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        let fd = zbus::Fd::from(std::os::fd::OwnedFd::from(file));
+        bus.call_method(
+            Some(PORTAL),
+            PATH,
+            Some(OPEN_URI),
+            "OpenFile",
+            &("", fd, none),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Services only: an app could otherwise list what else runs.
     async fn app_id_for_pid(&self, pid: u32, #[zbus(header)] h: Header<'_>) -> fdo::Result<String> {
         service(&h).await?;

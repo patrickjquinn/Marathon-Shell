@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-io = "2.6.0"
 futures-lite = "2.6.1"
 base64 = "0.23.1"
 flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }

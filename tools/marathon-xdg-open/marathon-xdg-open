@@ -1,0 +1,11 @@
+#!/bin/sh
+# xdg-open inside an app's sandbox, where Qt and GTK run it to open a link
+# or a file: the shell opens it (Navigation1.OpenUri) in the app that takes
+# it, as the sandbox can't.
+[ $# -eq 1 ] || { echo "usage: xdg-open { file | URL }" >&2; exit 1; }
+case "$1" in
+/* | file://* | http://* | https://* | mailto:* | tel:*) ;;
+*) echo "xdg-open: only a link or a file can be opened" >&2; exit 1 ;;
+esac
+exec busctl --user call org.marathonos.Shell /org/marathonos/Shell/Navigation \
+	org.marathonos.Shell.Navigation1 OpenUri s "$1"

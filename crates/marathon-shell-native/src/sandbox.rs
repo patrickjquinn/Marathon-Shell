@@ -336,9 +336,36 @@ fn shared_folders() -> QStringList {
         .collect()
 }
 
+/// A sandbox's xdg-open: the shell's Navigation1.OpenUri.
+const XDG_OPEN: &str = "/usr/libexec/marathon-xdg-open";
+
 /// The media folders an app with "storage" sees, at the same paths.
 pub(crate) fn shared_paths() -> Vec<PathBuf> {
     media_folders()
+}
+
+/// Where memory cards and USB drives mount.
+fn removable_media() -> PathBuf {
+    PathBuf::from(format!("/run/media/{}", var_or("USER", "user")))
+}
+
+/// Everything an app with "storage" may hand to another app: the media
+/// folders and removable media.
+pub(crate) fn storage_paths() -> Vec<PathBuf> {
+    let mut paths = media_folders();
+    paths.push(removable_media());
+    paths
+}
+
+/// `path` resolved, when it is a regular file under one of `roots` (links
+/// followed): what an app may ask the shell to open (Navigation1.OpenFile).
+pub(crate) fn storage_file(path: &Path, roots: &[PathBuf]) -> Option<PathBuf> {
+    let path = fs::canonicalize(path).ok()?;
+    let inside = roots
+        .iter()
+        .filter_map(|root| fs::canonicalize(root).ok())
+        .any(|root| path.starts_with(root));
+    (inside && path.is_file()).then_some(path)
 }
 
 fn media_folders() -> Vec<PathBuf> {
@@ -537,6 +564,8 @@ fn sandbox(runner: &Runner, app: Option<&App<'_>>) -> Vec<String> {
     }
     args.bind("--ro-bind-try", &dconf[0].to_string_lossy());
     args.bind("--bind-try", &dconf[1].to_string_lossy());
+    // Qt and GTK open links and files with xdg-open; the shell does it.
+    args.flags(&["--ro-bind-try", XDG_OPEN, "/usr/bin/xdg-open"]);
     // The app's own security-context socket where WAYLAND_DISPLAY points.
     let socket = runner.wayland_socket.clone();
     let display = var_or("MARATHON_WL_SOCKET_NAME", "marathon-wayland-0");
@@ -655,4 +684,31 @@ pub(crate) fn command_line(argv: &[String]) -> String {
         })
         .collect();
     quoted.join(" ")
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::storage_file;
+
+    #[test]
+    fn only_a_file_in_storage_can_be_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let (storage, outside) = (dir.path().join("Downloads"), dir.path().join(".config"));
+        std::fs::create_dir_all(storage.join("folder")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(storage.join("app.apk"), "").unwrap();
+        std::fs::write(outside.join("secrets"), "").unwrap();
+        std::os::unix::fs::symlink(outside.join("secrets"), storage.join("link")).unwrap();
+        let roots = [storage.clone()];
+        let open = |p: &str| storage_file(&storage.join(p), &roots);
+        assert_eq!(
+            open("app.apk"),
+            Some(storage.join("app.apk").canonicalize().unwrap())
+        );
+        assert_eq!(open("folder"), None);
+        assert_eq!(open("link"), None);
+        assert_eq!(open("../.config/secrets"), None);
+        assert_eq!(open("missing"), None);
+    }
 }
