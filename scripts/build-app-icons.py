@@ -355,6 +355,16 @@ def test(a):
           '<circle cx="43" cy="66" r="1.6" fill="{C}"/>')
 
 
+def files(a):
+    # A folder: its tab in the square corner, a page standing in it, the
+    # pocket in front.
+    a.fill("E")
+    a.plane("M40 0H86V30H46Z", "C")
+    a.plane(rrect(25, 33, 64, 52, 2), "T")
+    a.plane("M0 44H86V86H0Z", "D")
+    a.clip(line("M0 44H86", w=3.2, cap="butt"))
+
+
 def template(a):
     # A fresh sheet: the object ruled as a grid, a new app's plus on it.
     a.fill("T")
@@ -381,6 +391,7 @@ ICONS = {
     "calculator": ("Calculator: four keys", 8.0, TOOLS, calculator),
     "notes": ("Notes: a ruled page", 84.0, TIME, notes),
     "settings": ("Settings: a wheel", 36.0, TOOLS, settings),
+    "files": ("Files: a folder", 16.0, TOOLS, files),
     "terminal": ("Terminal: a prompt", 354.0, TOOLS, terminal),
     "template": ("Template: a blueprint", 46.0, TOOLS, template),
     "test": ("Test: a flask", 22.0, TOOLS, test),

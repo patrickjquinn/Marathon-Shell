@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 1,
+  "id": "files",
+  "name": "Files",
+  "description": "Find, open, share, rename and delete your files",
+  "version": "1.0.0",
+  "entryPoint": "FilesApp.qml",
+  "icon": "assets/icon.svg",
+  "author": "Marathon OS",
+  "permissions": ["storage"],
+  "permissionReasons": {
+    "storage": "Shows and changes the files in your Downloads, Documents, Pictures, Music and Videos"
+  },
+  "minShellVersion": "1.0.0",
+  "protected": true,
+  "categories": ["Utility"],
+  "handlesUriSchemes": [],
+  "defaultFor": ["files"],
+  "searchKeywords": [
+    "files",
+    "file manager",
+    "folders",
+    "downloads",
+    "documents",
+    "storage",
+    "memory card"
+  ],
+  "deepLinks": {
+    "downloads": { "title": "Downloads", "description": "Files you downloaded", "keywords": ["downloaded"] }
+  },
+  "testedOn": { "widths": [720], "inputModes": ["touch", "keyboard"] },
+  "dataLifecycle": { "appData": "remove", "cache": "remove", "userFiles": "preserve" }
+}

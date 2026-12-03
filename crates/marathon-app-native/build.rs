@@ -12,6 +12,7 @@ fn main() {
         .file("src/contacts.rs")
         .file("src/dav.rs")
         .file("src/display.rs")
+        .file("src/files.rs")
         .file("src/haptics.rs")
         .file("src/keel.rs")
         .file("src/history.rs")
