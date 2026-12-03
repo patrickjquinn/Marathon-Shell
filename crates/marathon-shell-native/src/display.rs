@@ -1292,6 +1292,11 @@ async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
     }
 }
 
+/// Whether waking the LED takes it down first: only when it isn't on.
+fn needs_power_down(bl_power: Option<i32>) -> bool {
+    bl_power != Some(0)
+}
+
 /// Checks left after a wake, and its level: a write racing the CRTC's
 /// power-up is dropped, and the panel stays dark. A sleep or a blank since
 /// is meant to be dark.
@@ -1390,12 +1395,16 @@ impl Led {
     /// a plain `bl_power` 0 leaves the panel dark. False if the display went
     /// while the LED was down.
     async fn power_cycle(&mut self, level: i32, commands: &Receiver<Command>) -> bool {
-        self.write("bl_power", "4");
-        Timer::after(Duration::from_millis(30)).await;
-        if commands.is_closed() {
-            return false;
+        // The CRTC's power-up has usually lit it already: taking it down
+        // again showed as a dip.
+        if needs_power_down(read::<i32>(self.dir.join("bl_power"))) {
+            self.write("bl_power", "4");
+            Timer::after(Duration::from_millis(30)).await;
+            if commands.is_closed() {
+                return false;
+            }
+            self.write("bl_power", "0");
         }
-        self.write("bl_power", "0");
         // Two stores, so pwm_backlight_update_status re-applies the duty:
         // one idempotent write can be skipped.
         self.write("brightness", "1");
@@ -1858,8 +1867,8 @@ async fn measure(path: PathBuf) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_duty, collapse, front_light, kelvin, start_brightness, warmth, Command, Curve, Panel,
-        Relight,
+        boot_duty, collapse, front_light, kelvin, needs_power_down, start_brightness, warmth,
+        Command, Curve, Panel, Relight,
     };
 
     #[test]
@@ -1874,6 +1883,13 @@ mod tests {
         relight.wake(40);
         assert_eq!(relight.tick(true), None);
         assert!(!relight.armed());
+    }
+
+    #[test]
+    fn a_lit_backlight_is_woken_without_going_dark() {
+        assert!(!needs_power_down(Some(0)));
+        assert!(needs_power_down(Some(4)));
+        assert!(needs_power_down(None));
     }
     use crate::night_light::{self, Schedule};
 
