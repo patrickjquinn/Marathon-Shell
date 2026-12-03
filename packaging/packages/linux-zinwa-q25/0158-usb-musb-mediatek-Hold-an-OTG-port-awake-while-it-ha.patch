@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:14:05 +0000
+Subject: [PATCH 158/163] usb: musb: mediatek: Hold an OTG port awake while it
+ has a role
+
+The role switch wrote the controller's registers without resuming it,
+which faults once the controller has runtime-suspended its clocks, and
+an OTG port's PHY was powered at init as well as on each role, so it
+stayed powered after the port went back to no role.
+
+Resume the controller for a role change and keep it awake while the
+port is a host or a device, as a peripheral port is while it has VBUS,
+and power the PHY of an OTG port only while it has a role.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/usb/musb/mediatek.c | 39 ++++++++++++++++++++++++++++++++-----
+ 1 file changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/usb/musb/mediatek.c b/drivers/usb/musb/mediatek.c
+index 345f681cb..34fcde66f 100644
+--- a/drivers/usb/musb/mediatek.c
++++ b/drivers/usb/musb/mediatek.c
+@@ -14,6 +14,7 @@
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/usb/role.h>
+ #include <linux/usb/usb_phy_generic.h>
+ #include "musb_core.h"
+@@ -51,6 +52,8 @@ struct mtk_glue {
+ 	struct clk_bulk_data clks[MTK_MUSB_CLKS_NUM];
+ 	enum usb_role role;
+ 	struct usb_role_switch *role_sw;
++	/* The role switch holds the controller awake while it has a role. */
++	bool role_held;
+ 	/* A peripheral port's VBUS, from the charger, when the PHY forces it. */
+ 	struct power_supply *vbus_psy;
+ 	struct notifier_block vbus_nb;
+@@ -123,7 +126,27 @@ static int mtk_otg_switch_set(struct mtk_glue *glue, enum usb_role role)
+ 
+ static int musb_usb_role_sx_set(struct usb_role_switch *sw, enum usb_role role)
+ {
+-	return mtk_otg_switch_set(usb_role_switch_get_drvdata(sw), role);
++	struct mtk_glue *glue = usb_role_switch_get_drvdata(sw);
++	struct device *dev = glue->musb->controller;
++	bool held;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret)
++		return ret;
++
++	ret = mtk_otg_switch_set(glue, role);
++	held = glue->role != USB_ROLE_NONE;
++	if (held != glue->role_held) {
++		glue->role_held = held;
++		/* Keep the reference just taken, or drop the one held. */
++		if (held)
++			return ret;
++		pm_runtime_put_noidle(dev);
++	}
++	pm_runtime_mark_last_busy(dev);
++	pm_runtime_put_autosuspend(dev);
++	return ret;
+ }
+ 
+ static enum usb_role musb_usb_role_sx_get(struct usb_role_switch *sw)
+@@ -284,9 +307,12 @@ static int mtk_musb_init(struct musb *musb)
+ 	if (ret)
+ 		goto err_phy_init;
+ 
+-	ret = phy_power_on(glue->phy);
+-	if (ret)
+-		goto err_phy_power_on;
++	/* An OTG port powers its PHY when it gets a role. */
++	if (glue->role != USB_ROLE_NONE) {
++		ret = phy_power_on(glue->phy);
++		if (ret)
++			goto err_phy_power_on;
++	}
+ 
+ 	phy_set_mode(glue->phy, glue->phy_mode);
+ 
+@@ -343,8 +369,11 @@ static int mtk_musb_exit(struct musb *musb)
+ 	struct mtk_glue *glue = dev_get_drvdata(dev->parent);
+ 
+ 	mtk_otg_switch_exit(glue);
+-	phy_power_off(glue->phy);
++	if (glue->role != USB_ROLE_NONE)
++		phy_power_off(glue->phy);
+ 	phy_exit(glue->phy);
++	if (glue->role_held)
++		pm_runtime_put_noidle(dev);
+ 
+ 	pm_runtime_put_sync(dev);
+ 	pm_runtime_disable(dev);
+-- 
+2.55.0
+

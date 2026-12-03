@@ -1,0 +1,32 @@
+From a01fdf18d3e3be7c512fca4aa535e8ee0bdabe17 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 11:39:23 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt8781-zinwa-q25: Swap the menu and end
+ keys
+
+The red end key reports matrix code 0x12 and the BlackBerry menu key
+0x11: on the phone the end key came out as KEY_MENU and the menu key
+as KEY_HANGUP_PHONE, so the end key went home in a call instead of
+hanging up. Map 0x11 to KEY_MENU and 0x12 to KEY_HANGUP_PHONE.
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+index 10fa7b3..2de02be 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+@@ -775,8 +775,8 @@
+ 				MATRIX_KEY(0, 0x07, KEY_BACK)
+ 				MATRIX_KEY(0, 0x08, KEY_BACKSPACE)
+ 				MATRIX_KEY(0, 0x0a, KEY_ENTER)
+-				MATRIX_KEY(0, 0x11, KEY_HANGUP_PHONE)
+-				MATRIX_KEY(0, 0x12, KEY_MENU)
++				MATRIX_KEY(0, 0x11, KEY_MENU)
++				MATRIX_KEY(0, 0x12, KEY_HANGUP_PHONE)
+ 				MATRIX_KEY(0, 0x1a, KEY_LEFTALT)
+ 				MATRIX_KEY(0, 0x1b, KEY_LEFTSHIFT)
+ 				MATRIX_KEY(0, 0x1c, KEY_RIGHTSHIFT)
+-- 
+2.55.0
+

@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:17:01 +0000
+Subject: [PATCH 159/163] dt-bindings: vendor-prefixes: Add Unisemipower
+
+Unisemipower makes chargers and USB Type-C port controllers, among them
+the UPM7610.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index d1d4e571f..70dcbe7bb 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1733,6 +1733,8 @@ patternProperties:
+     description: Ugoos Industrial Co., Ltd.
+   "^uni-t,.*":
+     description: Uni-Trend Technology (China) Co., Ltd.
++  "^unisemipower,.*":
++    description: Unisemipower
+   "^uniwest,.*":
+     description: United Western Technologies Corp (UniWest)
+   "^upisemi,.*":
+-- 
+2.55.0
+

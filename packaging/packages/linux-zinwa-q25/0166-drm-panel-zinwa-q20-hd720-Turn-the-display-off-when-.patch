@@ -1,0 +1,110 @@
+From e76eba87cba0ca5ac9c02cea49c86086210423b3 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 11:37:55 +0000
+Subject: [PATCH] drm/panel: zinwa-q20-hd720: Turn the display off when the
+ backlight is blanked
+
+The panel's brightness is its AVDD/AVEE bias, which has no off, so a
+blanked backlight did nothing: the screen stayed lit. During a call the
+phone blanks it at the ear and ignores touch, so the screen stayed on
+and wouldn't take a touch.
+
+Blanking now turns the display off, and unblanking turns it back on,
+while the panel is enabled; enable keeps the display off while the
+backlight is blank.
+---
+ drivers/gpu/drm/panel/panel-zinwa-q20-hd720.c | 39 +++++++++++++++++--
+ 1 file changed, 36 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-zinwa-q20-hd720.c b/drivers/gpu/drm/panel/panel-zinwa-q20-hd720.c
+index e858d9f..e3b3b13 100644
+--- a/drivers/gpu/drm/panel/panel-zinwa-q20-hd720.c
++++ b/drivers/gpu/drm/panel/panel-zinwa-q20-hd720.c
+@@ -11,6 +11,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/regulator/consumer.h>
+ 
+ #include <drm/drm_mipi_dsi.h>
+@@ -30,6 +31,10 @@ struct q20_panel {
+ 	struct regulator *avee;
+ 	struct gpio_desc *enable_gpio;
+ 	struct gpio_desc *reset_gpio;
++	/* Serialises display on and off between the panel and its backlight */
++	struct mutex lock;
++	bool enabled;
++	bool dark;
+ };
+ 
+ static inline struct q20_panel *to_q20_panel(struct drm_panel *panel)
+@@ -118,8 +123,14 @@ static int q20_enable(struct drm_panel *panel)
+ 	struct q20_panel *ctx = to_q20_panel(panel);
+ 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+ 
+-	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+-	mipi_dsi_msleep(&dsi_ctx, 20);
++	guard(mutex)(&ctx->lock);
++	/* A backlight blanked meanwhile keeps the display off. */
++	if (!backlight_is_blank(ctx->panel.backlight)) {
++		mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
++		mipi_dsi_msleep(&dsi_ctx, 20);
++	}
++	ctx->dark = backlight_is_blank(ctx->panel.backlight);
++	ctx->enabled = true;
+ 
+ 	return dsi_ctx.accum_err;
+ }
+@@ -129,6 +140,8 @@ static int q20_disable(struct drm_panel *panel)
+ 	struct q20_panel *ctx = to_q20_panel(panel);
+ 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+ 
++	guard(mutex)(&ctx->lock);
++	ctx->enabled = false;
+ 	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
+ 	mipi_dsi_msleep(&dsi_ctx, 20);
+ 
+@@ -167,11 +180,27 @@ static const struct drm_panel_funcs q20_panel_funcs = {
+ 	.get_modes = q20_get_modes,
+ };
+ 
++/*
++ * The bias sets the brightness but not off: blanking turns the display
++ * off, as for a call held to the ear, and unblanking turns it back on.
++ */
+ static int q20_bl_update_status(struct backlight_device *bl)
+ {
+ 	struct q20_panel *ctx = bl_get_data(bl);
++	bool blank = backlight_is_blank(bl);
++
++	scoped_guard(mutex, &ctx->lock) {
++		if (ctx->enabled && blank != ctx->dark) {
++			int ret = blank ? mipi_dsi_dcs_set_display_off(ctx->dsi) :
++					  mipi_dsi_dcs_set_display_on(ctx->dsi);
+ 
+-	if (backlight_is_blank(bl))
++			if (ret)
++				return ret;
++			ctx->dark = blank;
++		}
++	}
++
++	if (blank)
+ 		return 0;
+ 
+ 	return q20_set_bias(ctx, backlight_get_brightness(bl));
+@@ -208,6 +237,10 @@ static int q20_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+ 
++	ret = devm_mutex_init(dev, &ctx->lock);
++	if (ret)
++		return ret;
++
+ 	ctx->avdd = devm_regulator_get(dev, "avdd");
+ 	if (IS_ERR(ctx->avdd))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->avdd),
+-- 
+2.55.0
+
