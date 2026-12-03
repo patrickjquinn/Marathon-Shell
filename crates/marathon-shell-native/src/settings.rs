@@ -646,7 +646,7 @@ fn tiles() -> Vec<String> {
         "cellular",
         "bluetooth",
         "airplane",
-        "dnd",
+        "silent",
         "torch",
         "location",
         "hotspot",
@@ -1265,6 +1265,30 @@ fn storable(value: &QVariant) -> bool {
 }
 
 /// The file's older shapes, brought up to date; true if any was.
+/// Once only: the Silent tile was Do Not Disturb. What was turned on there
+/// becomes Silent, which mutes sounds and keeps banners and vibration.
+fn split_silent(ini: &mut Ini) -> bool {
+    if ini.0.get("audio/silentSplit").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    if ini.0.get("audio/dndEnabled").and_then(Value::as_bool) == Some(true) {
+        ini.0
+            .insert("audio/audioProfile".into(), Value::Text("silent".into()));
+        ini.0.insert("audio/dndEnabled".into(), Value::Bool(false));
+    }
+    for key in ["quicksettings/tiles", "quicksettings/tileOrder"] {
+        if let Some(tiles) = ini.0.get(key).map(Value::as_list) {
+            let tiles = tiles
+                .into_iter()
+                .map(|t| if t == "dnd" { "silent".to_owned() } else { t })
+                .collect();
+            ini.0.insert(key.into(), Value::List(tiles));
+        }
+    }
+    ini.0.insert("audio/silentSplit".into(), Value::Bool(true));
+    true
+}
+
 fn migrate(ini: &mut Ini) -> bool {
     let mut changed = false;
     let flag = |ini: &Ini, key: &str| ini.0.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -1317,6 +1341,7 @@ fn migrate(ini: &mut Ini) -> bool {
             .insert("quicksettings/trackpadTileAdded".into(), Value::Bool(true));
         changed = true;
     }
+    changed |= split_silent(ini);
     // Once only: the bar started hidden on phones with navigation keys,
     // saved as if chosen; it starts shown again.
     if !flag(ini, "ui/navigationBarShownByDefault") {
@@ -1733,6 +1758,34 @@ mod tests {
         assert_eq!(
             name("[system]\ndeviceName=Marathon OS\ndeviceNameModelDefault=true\n").as_deref(),
             Some("Marathon OS")
+        );
+    }
+
+    #[test]
+    fn the_old_silent_tile_becomes_silent_not_do_not_disturb_once() {
+        let migrated = |file: &str| {
+            let mut ini = Ini::parse(file);
+            migrate(&mut ini);
+            (
+                ini.0.get("audio/audioProfile").and_then(Value::as_text),
+                ini.0.get("audio/dndEnabled").and_then(Value::as_bool),
+                ini.0.get("quicksettings/tiles").map(|t| {
+                    t.as_list().contains(&"silent".to_owned())
+                        && !t.as_list().contains(&"dnd".to_owned())
+                }),
+            )
+        };
+        assert_eq!(
+            migrated("[audio]\ndndEnabled=true\n[quicksettings]\ntiles=wifi, dnd\n"),
+            (Some("silent".to_owned()), Some(false), Some(true))
+        );
+        assert_eq!(
+            migrated("[audio]\ndndEnabled=false\n"),
+            (None, Some(false), None)
+        );
+        assert_eq!(
+            migrated("[audio]\ndndEnabled=true\nsilentSplit=true\n"),
+            (None, Some(true), None)
         );
     }
 

@@ -250,11 +250,11 @@ Item {
             label: qsTr("Flight"),
             on: SystemControlStore.shown("airplane", SystemControlStore.isAirplaneModeOn)
         }, {
-            id: "dnd",
-            route: "notifications",
+            id: "silent",
+            route: "sound",
             icon: "bell-slash",
             label: qsTr("Silent"),
-            on: SystemControlStore.isDndMode
+            on: SystemControlStore.isSilent
         });
         if (FlashlightManagerCpp.available)
             t.push({
@@ -805,8 +805,8 @@ Item {
         case "airplane":
             SystemControlStore.toggleAirplaneMode();
             break;
-        case "dnd":
-            SystemControlStore.toggleDndMode();
+        case "silent":
+            SystemControlStore.toggleSilent();
             break;
         case "torch":
             SystemControlStore.toggleFlashlight();

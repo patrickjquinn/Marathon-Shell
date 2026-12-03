@@ -13,6 +13,7 @@ QtObject {
     readonly property bool isFlashlightOn: FlashlightManagerCpp.enabled
     readonly property bool isCellularDataOn: Modem.dataEnabled
     readonly property bool isDndMode: SettingsManagerCpp.dndEnabled
+    readonly property bool isSilent: SettingsManagerCpp.audioProfile === "silent"
     readonly property bool isAutoBrightnessOn: Display.autoBrightness
     readonly property bool isLocationOn: SettingsManagerCpp.locationEnabled
     readonly property bool isHotspotOn: Network.hotspotActive
@@ -138,6 +139,11 @@ QtObject {
 
     function toggleDndMode() {
         SettingsManagerCpp.dndEnabled = !isDndMode;
+    }
+
+    // Sounds only: banners and vibration stay.
+    function toggleSilent() {
+        SettingsManagerCpp.audioProfile = isSilent ? "normal" : "silent";
     }
 
     function toggleLowPowerMode() {

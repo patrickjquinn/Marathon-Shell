@@ -245,7 +245,7 @@ const tiles = [
     { id: "cellular", label: qsTr("Mobile data"), desc: qsTr("Toggle cellular data"), needs: "modem" },
     { id: "bluetooth", label: qsTr("Bluetooth"), desc: qsTr("Connect to devices") },
     { id: "airplane", label: qsTr("Airplane mode"), desc: qsTr("Disable all radios") },
-    { id: "dnd", label: qsTr("Do not disturb"), desc: qsTr("Silence notifications and calls") },
+    { id: "silent", label: qsTr("Silent"), desc: qsTr("Mute ring and notification sounds") },
     { id: "torch", label: qsTr("Torch"), desc: qsTr("Toggle flashlight"), needs: "torch" },
     { id: "location", label: qsTr("Location"), desc: qsTr("GPS and location services") },
     { id: "hotspot", label: qsTr("Hotspot"), desc: qsTr("Share internet connection") },

@@ -12,6 +12,7 @@ QtObject {
     property bool ethernetConnected: false
     property bool isAirplaneMode: false
     property bool isDndMode: false
+    property bool isSilent: false
     property bool isBluetoothOn: false
     property bool isBluetoothConnected: false
     property int batteryLevel: 82
