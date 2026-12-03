@@ -309,6 +309,7 @@ enum Action {
 
 impl cxx_qt::Initialize for Power {
     fn initialize(mut self: Pin<&mut Self>) {
+        crate::automount::start();
         let (tx, rx) = async_channel::bounded(64);
         let qt = self.qt_thread();
         POWER.set(qt.clone()).ok();

@@ -25,6 +25,7 @@ mod confine;
 pub mod contacts;
 pub mod dav;
 pub mod display;
+pub mod files;
 pub mod haptics;
 pub mod history;
 pub mod keel;
