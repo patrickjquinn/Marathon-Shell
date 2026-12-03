@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 17:58:55 +0000
+Subject: [PATCH] dt-bindings: usb: mediatek,musb: Add role-switch-default-mode
+ and power-supplies
+
+An OTG port behind a Type-C port controller has no role while the
+controller sees no attach, which a legacy USB-A to USB-C cable to a
+computer never gives: it brings VBUS and no Rp. Let such a port name the
+role it takes without one, and the charger that reports VBUS, so it can
+be a peripheral while VBUS is there.
+
+power-supplies was already used by a peripheral port to suspend without
+VBUS but was not described.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../devicetree/bindings/usb/mediatek,musb.yaml    | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/usb/mediatek,musb.yaml b/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
+index 1b69a70c9..c00498f1f 100644
+--- a/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
++++ b/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
+@@ -59,6 +59,21 @@ properties:
+       - otg
+       - peripheral
+ 
++  role-switch-default-mode:
++    description:
++      The role an OTG port takes while its role switch has none. As a
++      peripheral with power-supplies, it takes it while VBUS is there, for a
++      legacy cable that brings VBUS but no Type-C attach.
++    enum:
++      - host
++      - peripheral
++
++  power-supplies:
++    description:
++      The charger that reports VBUS for a peripheral port, or for an OTG
++      port's peripheral default role. The port suspends without VBUS.
++    maxItems: 1
++
+   power-domains:
+     description: A phandle to USB power domain node to control USB's MTCMOS
+     maxItems: 1
+-- 
+2.55.0
+
