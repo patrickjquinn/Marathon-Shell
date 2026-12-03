@@ -422,14 +422,6 @@ fn clean_exec(exec: &str) -> Option<String> {
     if cleaned.starts_with("snap run ") || cleaned.starts_with("/snap/bin/") {
         return Some(format!("SNAP:{cleaned}"));
     }
-    if cleaned.starts_with('/') {
-        let (binary, args) = cleaned.split_once(' ').unwrap_or((&cleaned, ""));
-        return Some(
-            format!("{} {args}", file_name(binary))
-                .trim_end()
-                .to_owned(),
-        );
-    }
     Some(cleaned)
 }
 
@@ -642,9 +634,14 @@ mod tests {
             exec_of("my-new-window-app --some-flag").as_deref(),
             Some("my-new-window-app --some-flag")
         );
+        // A path runs as it is: the program may not be on PATH.
         assert_eq!(
             exec_of("/usr/bin/my-program --arg").as_deref(),
-            Some("my-program --arg")
+            Some("/usr/bin/my-program --arg")
+        );
+        assert_eq!(
+            exec_of("/opt/tool/bin/tool %F").as_deref(),
+            Some("/opt/tool/bin/tool")
         );
         assert_eq!(
             exec_of("gapplication launch org.gnome.Calculator").as_deref(),

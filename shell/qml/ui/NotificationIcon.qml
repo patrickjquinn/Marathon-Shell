@@ -12,7 +12,9 @@ Item {
     property string fallback: "bell"
     property real size: 24
     property color color: MColors.textPrimary
-    readonly property bool hasImage: image.status === Image.Ready && image.implicitWidth > 0
+    // Kept through a reload at a new size: the lock screen sizes the icon by it.
+    readonly property bool hasImage: _loaded
+    property bool _loaded: false
     readonly property bool isGlyph: !!Phosphor.Glyphs[source]
     readonly property var categoryGlyphs: ({
             "call": "phone",
@@ -38,6 +40,13 @@ Item {
         fillMode: Image.PreserveAspectFit
         asynchronous: true
         visible: root.hasImage
+        onSourceChanged: root._loaded = false
+        onStatusChanged: {
+            if (status === Image.Ready && implicitWidth > 0)
+                root._loaded = true;
+            else if (status === Image.Error || status === Image.Null)
+                root._loaded = false;
+        }
     }
 
     GlyphIcon {
