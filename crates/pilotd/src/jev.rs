@@ -536,7 +536,14 @@ fn distribution(options: &[String], scores: &[f64]) -> Answer {
 /// The yes-or-no questions the phone's router answers by meaning, from
 /// their own examples, when each has examples of both answers close to
 /// what is asked.
-const BY_EXAMPLES: &[&str] = &["several", "emergency", "recall", "dated", "followup"];
+const BY_EXAMPLES: &[&str] = &[
+    "several",
+    "emergency",
+    "recall",
+    "dated",
+    "followup",
+    "refers",
+];
 
 /// Their yes counts from this likely: below it the request was as like a
 /// no as a yes, or alike only in a word.

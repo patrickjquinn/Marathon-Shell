@@ -776,6 +776,11 @@ const RECALL: &str = "recall";
 /// tools are offered again.
 const FOLLOWUP: &str = "followup";
 
+/// The router's yes-or-no question whether a request refers to the
+/// conversation before it ("why did you say that?"): only then does a reply
+/// in words see it. Seeing it, "hey" after a sum got the sum again.
+const REFERS: &str = "refers";
+
 /// The router's yes-or-no question whether a request needs today's date:
 /// then the phone's model is told it. Told it always, it put the date in
 /// "hey", "thanks" and "hola" ("Hola! It's Wednesday, 2 December 2026").
@@ -1503,6 +1508,22 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
             no: "Hey.\nHello.\nHi, how are you?\nThanks, that's all.\nWhat's the capital of \
                  France?\nSet a timer for ten minutes.\nWhat's 15% of 80?\nHallo.\nHola.\nDia \
                  duit."
+                .into(),
+        },
+    );
+    q.insert(
+        REFERS.into(),
+        Question::Noul {
+            criteria: "Does `utterance` refer to someone, something or an answer from the \
+                       conversation before it?"
+                .into(),
+            yes: "Where was she born?\nWhy do you say that?\nTell me more about it.\nWhat did \
+                  you mean?\nMake it shorter.\nSomething cheaper.\nIs he still alive?\nAnd \
+                  the second one?\nWarum sagst du das?\n¿Dónde nació ella?\nCén fáth?"
+                .into(),
+            no: "Hey.\nHello.\nHi, how are you?\nGood morning.\nThanks.\nWhat's the capital \
+                 of France?\nHow many feet are in a mile?\nWhat's 15% of 80?\nTell me a \
+                 joke.\nHallo.\nHola.\nDia duit."
                 .into(),
         },
     );
@@ -3539,7 +3560,11 @@ impl Pipeline {
             }
         }
         let mut messages = vec![Message::text(Role::System, system)];
-        let earlier = self.history_messages(&mut map);
+        let earlier = if plain && !yes(answers, REFERS) && !yes(answers, FOLLOWUP) {
+            Vec::new()
+        } else {
+            self.history_messages(&mut map)
+        };
         // Details from the person's own words and conversation: what the
         // "Replaced ... before sending" line counts (not what web pages held).
         let own_details = map.len();

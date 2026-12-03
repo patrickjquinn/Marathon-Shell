@@ -193,7 +193,7 @@ fn jev(req: &common::Seen, pick: &str) -> Reply {
     Reply::ok(json!({"answers": {
         "intent": {"probabilities": {"open_ended": 0.7, "calendar_add": 0.2}, "confidence": 0.7},
         "needs_generation": {"noul": 0.4},
-        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
         "ambiguity": {"score": 0.2},
         "domain": {"probabilities": {"org.example.notes": 0.9, "system": 0.1}, "confidence": 0.9}
     }}))
@@ -538,7 +538,7 @@ async fn the_shoal_apps_real_actions() {
         }
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"open_ended": 0.8}, "confidence": 0.8},
-            "needs_generation": {"noul": 0.5}, "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}}, "ambiguity": {"score": 0.1},
+            "needs_generation": {"noul": 0.5}, "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}}, "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"org.shipwright.shoal-keys": 0.9}, "confidence": 0.9}}})),
         _ if i == 0 => Reply::us(chat_tool(
             "org_shipwright_shoal-keys_keys_search",
@@ -813,7 +813,7 @@ async fn the_screen_goes_only_with_questions_about_it() {
             Reply::ok(json!({"answers": {
                 "intent": {"probabilities": {"open_ended": 0.9}, "confidence": 0.9},
                 "needs_generation": {"noul": 0.9},
-                "needs_web": {"noul": 0.0}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+                "needs_web": {"noul": 0.0}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
                 "ambiguity": {"score": 0.0},
                 "domain": {"probabilities": {"general": 0.9, "org.example.notes": 0.1}, "confidence": 0.9},
                 "about_screen": {"probabilities": about},
@@ -900,7 +900,7 @@ async fn the_narrow_round_may_answer_no() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"device_toggle": 0.9, "open_ended": 0.1}, "confidence": 0.9},
             "needs_generation": {"noul": 0.1},
-            "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"system": 0.9, "org.example.notes": 0.1}, "confidence": 0.9}
         }})),
@@ -928,7 +928,7 @@ async fn no_call_is_required_after_a_narrow_lookup() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"call": 0.9, "open_ended": 0.1}, "confidence": 0.9},
             "needs_generation": {"noul": 0.1},
-            "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"messaging": 0.9, "org.example.notes": 0.1}, "confidence": 0.9}
         }})),
@@ -956,7 +956,7 @@ async fn the_rest_of_a_request_goes_on_after_the_yes() {
         "/v1/jev" => Reply::ok(json!({"answers": {
             "intent": {"probabilities": {"device_toggle": 0.9, "settings_page": 0.1}, "confidence": 0.9},
             "needs_generation": {"noul": 0.1},
-            "needs_web": {"noul": 0.0}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+            "needs_web": {"noul": 0.0}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
             "ambiguity": {"score": 0.1},
             "domain": {"probabilities": {"org.marathonos.settings": 0.9, "system": 0.1}, "confidence": 0.9}
         }})),
