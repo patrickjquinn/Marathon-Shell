@@ -36,9 +36,14 @@ systemd --user
   - On `%t/marathon-wayland-socket.ctl` it sends the listener to a peer with the same uid (`SO_PEERCRED`) over `SCM_RIGHTS`.
   - It never accepts on the listener itself, so pending connections queue in the backlog while no shell runs. The composer's backoff keeps retrying anyway.
 - **`WaylandCompositor`:**
-  - If the holder answers, it calls `QWaylandCompositor::addSocketDescriptor(fd)` instead of `setSocketName` binding a fresh socket. `WAYLAND_DISPLAY` stays `marathon-wayland-0`.
-  - If the holder is absent (QEMU, tests, an older image), it binds the socket as it does today.
-  - The shell must not unlink the path on exit. libwayland-server only unlinks sockets it created itself, not ones added as descriptors.
+  - If the holder answers, the shell calls `QWaylandCompositor::addSocketDescriptor(fd)` for the holder's `marathon-wayland-0`.
+  - It also sets its own `socketName` to a private, per-instance name, `marathon-wayland-shell-<pid>`, which the apps it launches use as `WAYLAND_DISPLAY`.
+  - It needs that name because Qt 6.10's `QWaylandCompositorPrivate::init()` calls `wl_display_add_socket_auto()` whenever no socket name is set, even if descriptors were added. Setting `marathon-wayland-0` as the name would `qFatal`, since the holder already owns that name's lock.
+  - `addSocketDescriptor` works before or after `create()`, and does not take ownership of the fd.
+  - Clients reach the same compositor through either socket, so nothing else changes for them. Marathon's own apps die with the shell anyway.
+  - If the holder is absent (QEMU, tests, an older image), the shell binds `marathon-wayland-0` itself, as it does today.
+  - The holder takes libwayland's `marathon-wayland-0.lock` as well as the socket, so nothing else can claim the name.
+  - The shell won't unlink the holder's socket on exit. Checked in libwayland's `wayland-server.c`: `wl_display_add_socket_fd` leaves `s->addr` empty, and `wl_socket_destroy` unlinks only when `addr.sun_path` is set. It closes only the shell's own copy of the fd.
 - **Android windows on reconnect:** they arrive as windows nobody launched. In `window_mapped` they take the "nobody launched it: a card" path, so they come back as switcher cards without taking the front. `stopped_android_session_discards_only_its_old_surfaces` already covers dropping the old session's surfaces. Nothing new should be needed, but the implementation has to check it on a device.
 - **Marathon's own apps:** native and Keel runners exit with the shell, as today. Only Android, which has its own process tree, outlives it.
 
@@ -79,4 +84,6 @@ On the Jolla and on Q25 phone 1:
 
 - **Backlog:** pending connections in the listener's backlog can overflow if the shell stays down for a long time. The composer retries, so this only costs a retry.
 - **The ctl socket:** a client that is not the shell could ask the holder for the fd and serve Wayland itself. Same-uid peers only, and anything running as the user could already bind its own socket and set `WAYLAND_DISPLAY`. So the holder is no new exposure, but the implementation should note it in `docs/SECURITY_MODEL.md`.
-- **Assumptions to verify on a device:** Qt's `addSocketDescriptor` with an fd it did not create, and libwayland not unlinking that socket at exit.
+- **Checked from source:** Qt's socket setup (qtwayland 6.10) and libwayland's socket cleanup, as described above. What a device still has to show:
+  - the composer reconnecting through a backlog;
+  - its task connections coming back.
