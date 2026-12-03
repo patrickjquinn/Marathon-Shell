@@ -436,6 +436,9 @@ pub fn http_client() -> Result<reqwest::Client, reqwest::Error> {
         .ok();
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
+        // Under llama.cpp's 5 s keep-alive: a dropped connection failed
+        // or hung the router's next request.
+        .pool_idle_timeout(Duration::from_secs(3))
         .user_agent(concat!("shoal-pilotd/", env!("CARGO_PKG_VERSION")))
         .build()
 }

@@ -127,6 +127,9 @@
   {"id": "conv-refine", "category": "conversation", "turns": [
     {"say": "give me a quick dinner idea", "expect": {"judge": "A concrete, quick dinner idea."}},
     {"say": "something vegetarian", "expect": {"judge": "A vegetarian quick dinner idea, following on from the last answer."}}]},
+  {"id": "conv-greeting-after-sum", "category": "conversation", "turns": [
+    {"say": "what's 15 percent of 80?", "expect": {"answer_any": ["12"]}},
+    {"say": "hey", "expect": {"no_tools": ["math.evaluate", "web.search"], "answer_none": ["percent", "%", "tool"], "judge": "A short, friendly greeting back, with nothing about the sum before it."}}]},
   {"id": "conv-thanks", "category": "conversation", "turns": [
     {"say": "thanks, that's all", "expect": {"no_action": true, "judge": "A short, natural acknowledgement with no question back and no offer of a list of things it can do."}}]},
 

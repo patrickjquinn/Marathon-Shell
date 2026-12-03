@@ -184,7 +184,7 @@ pub fn jev_reply(intent: &[(&str, f64)], needs_generation: f64, ambiguity: f64) 
     serde_json::json!({"answers": {
         "intent": {"probabilities": dist, "confidence": intent[0].1},
         "needs_generation": {"noul": needs_generation},
-        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
+        "needs_web": {"noul": 0.1}, "several": {"noul": 0.0}, "reasoning": {"noul": 0.0}, "place_plan": {"noul": 0.0}, "dated": {"noul": 0.0}, "emergency": {"noul": 0.0}, "recall": {"noul": 0.0}, "followup": {"noul": 0.0}, "refers": {"noul": 0.0}, "status": {"probabilities": {"none": 1.0}},
         "ambiguity": {"score": ambiguity, "confidence": 0.9}
     }})
 }
