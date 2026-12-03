@@ -11,7 +11,7 @@ Page {
     id: page
 
     property var places: []
-    required property Shelf shelf
+    property Shelf shelf
 
     function title(place) {
         switch (place.id) {

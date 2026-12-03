@@ -1,0 +1,3 @@
+module MarathonOS.Files
+FolderModel 1.0 FolderModel.qml
+FileTransfer 1.0 FileTransfer.qml
