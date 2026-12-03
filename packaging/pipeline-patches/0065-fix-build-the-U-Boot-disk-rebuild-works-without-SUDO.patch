@@ -1,0 +1,180 @@
+From 9f2b42484f77b5732921e6a26784bce311343b7a Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 19:19:37 +0000
+Subject: [PATCH] fix(build): the U-Boot disk rebuild works without
+ SUDO_ASKPASS; openSUSE tools tree
+
+sudo -A needs SUDO_ASKPASS. Without it sudo now asks on the terminal, and
+with neither a terminal nor cached credentials the build stops with what
+to set, instead of a sudo failure deep in the Librem 5 / PinePhone disk
+rebuild.
+
+On an openSUSE host the tools tree also needs apk-tools, libcryptsetup12
+and cryptsetup (reported from Tumbleweed, Marathon-Shell #272).
+---
+ mkosi.conf.d/30-tools-opensuse.conf | 10 +++++
+ scripts/build-image.py              | 65 ++++++++++++++++++-----------
+ 2 files changed, 50 insertions(+), 25 deletions(-)
+ create mode 100644 mkosi.conf.d/30-tools-opensuse.conf
+
+diff --git a/mkosi.conf.d/30-tools-opensuse.conf b/mkosi.conf.d/30-tools-opensuse.conf
+new file mode 100644
+index 0000000..f79cfbe
+--- /dev/null
++++ b/mkosi.conf.d/30-tools-opensuse.conf
+@@ -0,0 +1,10 @@
++# openSUSE's default tools tree lacks what building an Alpine image needs:
++# apk itself, and cryptsetup for the encrypted /home.
++[Match]
++ToolsTreeDistribution=opensuse
++
++[Build]
++ToolsTreePackages=
++	apk-tools
++	libcryptsetup12
++	cryptsetup
+diff --git a/scripts/build-image.py b/scripts/build-image.py
+index 8ebb18e..7982825 100755
+--- a/scripts/build-image.py
++++ b/scripts/build-image.py
+@@ -6,6 +6,20 @@ import os
+ import argparse
+ import time
+ from typing import List
++
++# The U-Boot devices' disk rebuild mounts the image: sudo asks through
++# SUDO_ASKPASS when it is set, else on the terminal.
++SUDO = ["sudo", "-A"] if os.environ.get("SUDO_ASKPASS") else ["sudo"]
++
++
++def check_sudo():
++    if os.environ.get("SUDO_ASKPASS") or sys.stdin.isatty():
++        return
++    if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
++        return
++    sys.exit("error: rebuilding the U-Boot disk layout needs sudo (losetup, mount): "
++             "set SUDO_ASKPASS to an askpass program, run from a terminal, "
++             "or run `sudo -v` first")
+ from pmaports import resolve
+ 
+ 
+@@ -210,6 +224,7 @@ def build_image(components: List[str], extra_args: List[str]):
+             uboot_boot = ("usr/share/u-boot/pine64-pinephone/u-boot-sunxi-with-spl-528.bin",
+                           8, "mbr")
+         if uboot_boot:
++            check_sudo()
+             blob_rel, blob_kib, table = uboot_boot
+             raw_path = os.path.join(
+                 "mkosi.output", image_id,
+@@ -244,21 +259,21 @@ def build_image(components: List[str], extra_args: List[str]):
+ 
+                 # Stage 1: extract /boot + phone-boot.img from the
+                 # mkosi-default layout (ESP @ p1, root @ p2).
+-                lo_dev = sh(["sudo", "-A", "losetup", "-fP", "--show", raw_path],
++                lo_dev = sh([*SUDO, "losetup", "-fP", "--show", raw_path],
+                             capture_output=True, text=True, check=True).stdout.strip()
+                 try:
+-                    sh(["sudo", "-A", "mount", "-o", "ro", f"{lo_dev}p1", esp_mnt], check=True)
+-                    sh(["sudo", "-A", "cp", "-a", f"{esp_mnt}/.", boot_stage], check=True)
+-                    sh(["sudo", "-A", "chown", "-R", f"{os.getuid()}:{os.getgid()}", boot_stage], check=True)
+-                    sh(["sudo", "-A", "umount", esp_mnt], check=True)
++                    sh([*SUDO, "mount", "-o", "ro", f"{lo_dev}p1", esp_mnt], check=True)
++                    sh([*SUDO, "cp", "-a", f"{esp_mnt}/.", boot_stage], check=True)
++                    sh([*SUDO, "chown", "-R", f"{os.getuid()}:{os.getgid()}", boot_stage], check=True)
++                    sh([*SUDO, "umount", esp_mnt], check=True)
+ 
+-                    sh(["sudo", "-A", "mount", "-o", "ro", f"{lo_dev}p2", root_mnt], check=True)
++                    sh([*SUDO, "mount", "-o", "ro", f"{lo_dev}p2", root_mnt], check=True)
+                     phone_src = os.path.join(root_mnt, blob_rel)
+-                    sh(["sudo", "-A", "cp", phone_src, phone_boot_tmp], check=True)
+-                    sh(["sudo", "-A", "chmod", "0644", phone_boot_tmp], check=True)
+-                    sh(["sudo", "-A", "umount", root_mnt], check=True)
++                    sh([*SUDO, "cp", phone_src, phone_boot_tmp], check=True)
++                    sh([*SUDO, "chmod", "0644", phone_boot_tmp], check=True)
++                    sh([*SUDO, "umount", root_mnt], check=True)
+                 finally:
+-                    sh(["sudo", "-A", "losetup", "-d", lo_dev], check=False)
++                    sh([*SUDO, "losetup", "-d", lo_dev], check=False)
+ 
+                 # PinePhone: U-Boot (arm64 sunxi) sets fdtfile=allwinner/<board>.dtb
+                 # and boot.scr loads it from partition 1's root; boot-deploy
+@@ -285,9 +300,9 @@ def build_image(components: List[str], extra_args: List[str]):
+                 # to ~245 MiB. 256 MiB was too tight (cp ran out of space).
+                 # 512 MiB keeps margin for future kernel growth without
+                 # touching the root partition (still sectors 2099200..end).
+-                sh(["sudo", "-A", "sgdisk", "-d", "1", raw_path], check=True)
++                sh([*SUDO, "sgdisk", "-d", "1", raw_path], check=True)
+                 sh([
+-                    "sudo", "-A", "sgdisk",
++                    *SUDO, "sgdisk",
+                     "-n", "1:4096:1052671",
+                     "-t", "1:8300",
+                     "-c", "1:pmOS_boot",
+@@ -295,29 +310,29 @@ def build_image(components: List[str], extra_args: List[str]):
+                 ], check=True)
+ 
+                 # Stage 3: format + restore.
+-                lo_dev = sh(["sudo", "-A", "losetup", "-fP", "--show", raw_path],
++                lo_dev = sh([*SUDO, "losetup", "-fP", "--show", raw_path],
+                             capture_output=True, text=True, check=True).stdout.strip()
+                 try:
+-                    sh(["sudo", "-A", "partprobe", lo_dev], check=False)
+-                    sh(["sudo", "-A", "mkfs.ext4", "-F", "-L", "pmOS_boot", f"{lo_dev}p1"], check=True)
+-                    sh(["sudo", "-A", "mount", f"{lo_dev}p1", esp_mnt], check=True)
+-                    sh(["sudo", "-A", "cp", "-a", f"{boot_stage}/.", esp_mnt], check=True)
+-                    sh(["sudo", "-A", "umount", esp_mnt], check=True)
++                    sh([*SUDO, "partprobe", lo_dev], check=False)
++                    sh([*SUDO, "mkfs.ext4", "-F", "-L", "pmOS_boot", f"{lo_dev}p1"], check=True)
++                    sh([*SUDO, "mount", f"{lo_dev}p1", esp_mnt], check=True)
++                    sh([*SUDO, "cp", "-a", f"{boot_stage}/.", esp_mnt], check=True)
++                    sh([*SUDO, "umount", esp_mnt], check=True)
+                 finally:
+-                    sh(["sudo", "-A", "losetup", "-d", lo_dev], check=False)
++                    sh([*SUDO, "losetup", "-d", lo_dev], check=False)
+ 
+                 # Stage 3b (MBR devices): replace the GPT with a pure MBR
+                 # describing the same two partitions, before the blob lands
+                 # where the GPT's partition entries were.
+                 if table == "mbr":
+                     import json
+-                    parts = json.loads(sh(["sudo", "-A", "sfdisk", "--json", raw_path],
++                    parts = json.loads(sh([*SUDO, "sfdisk", "--json", raw_path],
+                                           capture_output=True, text=True, check=True).stdout
+                                        )["partitiontable"]["partitions"]
+                     sectors = os.path.getsize(raw_path) // 512
+-                    sh(["sudo", "-A", "dd", "if=/dev/zero", f"of={raw_path}", "bs=512",
++                    sh([*SUDO, "dd", "if=/dev/zero", f"of={raw_path}", "bs=512",
+                         "seek=1", "count=33", "conv=notrunc"], check=True)
+-                    sh(["sudo", "-A", "dd", "if=/dev/zero", f"of={raw_path}", "bs=512",
++                    sh([*SUDO, "dd", "if=/dev/zero", f"of={raw_path}", "bs=512",
+                         f"seek={sectors - 33}", "count=33", "conv=notrunc"], check=True)
+                     sfdisk_input = (
+                         "label: dos\n"
+@@ -325,13 +340,13 @@ def build_image(components: List[str], extra_args: List[str]):
+                         f"start={parts[0]['start']}, size={parts[0]['size']}, type=83, bootable\n"
+                         f"start={parts[1]['start']}, size={parts[1]['size']}, type=83\n"
+                     )
+-                    sh(["sudo", "-A", "sfdisk", "--no-reread", "--no-tell-kernel", raw_path],
++                    sh([*SUDO, "sfdisk", "--no-reread", "--no-tell-kernel", raw_path],
+                        input=sfdisk_input.encode(), check=True)
+                     print(f"{device_name}: GPT replaced with pure MBR (boot + root)")
+ 
+                 # Stage 4: dd the U-Boot blob to its ROM's offset.
+                 sh([
+-                    "sudo", "-A", "dd",
++                    *SUDO, "dd",
+                     f"if={phone_boot_tmp}",
+                     f"of={raw_path}",
+                     "bs=1024", f"seek={blob_kib}",
+@@ -340,7 +355,7 @@ def build_image(components: List[str], extra_args: List[str]):
+                 print(f"{device_name}: dd {os.path.basename(blob_rel)} to byte {blob_kib} KiB of {raw_path}")
+ 
+                 # Cleanup
+-                sh(["sudo", "-A", "rm", "-rf", boot_stage], check=False)
++                sh([*SUDO, "rm", "-rf", boot_stage], check=False)
+                 for d in [esp_mnt, root_mnt]:
+                     try: os.rmdir(d)
+                     except OSError: pass
+-- 
+2.55.0
+

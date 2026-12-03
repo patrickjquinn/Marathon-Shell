@@ -8,7 +8,7 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=53
+pkgrel=54
 _commit=db0c8a876d314b9d644728f01a309970d069cd96
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
@@ -77,9 +77,20 @@ build() {
 check() {
 	export CARGO_TARGET_DIR="$builddir/target"
 	export RUSTFLAGS="-C target-feature=-crt-static"
-	dbus-run-session -- env DECKARD_BRIDGE_PRIVATE_BUS=1 \
-		DECKARD_RUNTIME_PRIVATE_BUS=1 DECKARD_IME_PRIVATE_BUS=1 \
-		cargo test --release --locked -p deckard-host-tools -p deckard-fonts-sync \
+	# The bus tests own names on a private session bus. Where the build
+	# container's D-Bus refuses that (AccessDenied), they skip, as they
+	# do without DECKARD_*_PRIVATE_BUS.
+	set -- dbus-run-session -- env DECKARD_BRIDGE_PRIVATE_BUS=1 \
+		DECKARD_RUNTIME_PRIVATE_BUS=1 DECKARD_IME_PRIVATE_BUS=1
+	if ! dbus-run-session -- dbus-send --session --print-reply \
+		--dest=org.freedesktop.DBus /org/freedesktop/DBus \
+		org.freedesktop.DBus.RequestName string:org.marathonos.DeckardCheck \
+		uint32:4 >/dev/null 2>&1; then
+		warning "no private D-Bus session bus here: Deckard's bus tests are skipped"
+		set --
+		dbus-run-session -- true 2>/dev/null && set -- dbus-run-session --
+	fi
+	"$@" cargo test --release --locked -p deckard-host-tools -p deckard-fonts-sync \
 		-p deckard-overlay-sync -p deckard-runtime -p deckard-launch \
 		-p deckard-container -p deckard-bridge -p deckard-core \
 		-p deckard-mpris -p deckard-packages -p deckard-camera \

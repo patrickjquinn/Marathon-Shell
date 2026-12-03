@@ -40,6 +40,7 @@ EFI_CANDIDATES=(
     /usr/share/AAVMF/AAVMF_CODE.fd
     /usr/share/qemu-efi-aarch64/QEMU_EFI.fd
     /usr/share/qemu/edk2-aarch64-code.fd
+    /usr/share/qemu/aavmf-aarch64-code.bin
 )
 HAVE_EFI=0
 for c in "${EFI_CANDIDATES[@]}"; do
@@ -47,7 +48,7 @@ for c in "${EFI_CANDIDATES[@]}"; do
 done
 if [ "$HAVE_EFI" -eq 0 ]; then
     echo "missing host data: aarch64 EFI firmware for QEMU" >&2
-    echo "  dnf install edk2-aarch64 / apt install qemu-efi-aarch64 / pacman -S edk2-armvirt" >&2
+    echo "  dnf install edk2-aarch64 / apt install qemu-efi-aarch64 / pacman -S edk2-armvirt / zypper install qemu-uefi-aarch64" >&2
     missing=1
 fi
 

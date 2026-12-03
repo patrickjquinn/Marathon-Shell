@@ -15,7 +15,7 @@
 # the moment pmaports' linux-purism-librem5 carries the same patch.
 pkgname=linux-purism-librem5-marathon
 pkgver=6.6.139
-pkgrel=2
+pkgrel=3
 _purismrel=1
 # Vivante galcore GPU kernel module, built out-of-tree against this kernel and
 # shipped in modules/<kver>/extra/. Not auto-loaded — the L5 device overlay
@@ -105,13 +105,21 @@ build() {
 }
 
 package() {
-	make dtbs_install install modules_install \
+	local _kver
+	_kver="$(cat "$builddir"/include/config/kernel.release)"
+
+	make dtbs_install modules_install \
 		ARCH="$_carch" \
 		LLVM=1 \
-		INSTALL_PATH="$pkgdir"/boot \
 		INSTALL_MOD_PATH="$pkgdir"/usr \
 		INSTALL_MOD_STRIP=1 \
 		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+
+	# The Image itself, as pmaports' kernels install it: `make install`
+	# named it vmlinux-<kver> without the host's installkernel, which
+	# mkinitfs (vmlinuz*) didn't find. boot.scr loads the unversioned one.
+	install -Dm644 "$builddir"/arch/"$_carch"/boot/Image "$pkgdir"/boot/vmlinuz-"$_kver"
+	install -Dm644 "$builddir"/arch/"$_carch"/boot/Image "$pkgdir"/boot/vmlinuz
 
 	rm -f "$pkgdir"/usr/lib/modules/*/build "$pkgdir"/usr/lib/modules/*/source
 
@@ -120,8 +128,6 @@ package() {
 
 	# Ship galcore in modules/<kver>/extra/ and refresh modules.dep so the L5
 	# overlay can `modprobe galcore`. Not auto-loaded (no modules-load.d here).
-	local _kver
-	_kver="$(cat "$builddir"/include/config/kernel.release)"
 	install -Dm644 "$srcdir/$_galcoredir/kernel-module-imx-gpu-viv-src/galcore.ko" \
 		"$pkgdir/usr/lib/modules/$_kver/extra/galcore.ko"
 	depmod -b "$pkgdir/usr" "$_kver"
