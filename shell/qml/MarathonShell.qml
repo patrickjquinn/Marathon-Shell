@@ -265,13 +265,13 @@ Item {
     // A letter pressed with the speed key modifier (the convenience key, or
     // Super), from any app: its speed key's app.
     function openSpeedKey(letter) {
-        const id = speedKey.app(letter);
-        if (id === "" || SessionStore.isLocked)
-            return;
         if (compositor && compositor.speedModifierHeld) {
             shell.assistOpenedApp = true;
             assistHoldTimer.stop();
         }
+        const id = speedKey.app(letter);
+        if (id === "" || SessionStore.isLocked)
+            return;
         const entry = AppModel.findById(id);
         HapticManager.medium();
         UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");

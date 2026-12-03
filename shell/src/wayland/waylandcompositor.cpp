@@ -3263,8 +3263,11 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
             }
             const bool viaSuper = m_speedKeyModifier == QLatin1String("super") &&
                 (keyEvent->modifiers() & Qt::MetaModifier);
-            if (letter && type == QEvent::KeyPress && (m_speedModifierHeld || viaSuper) &&
-                m_speedKeyLetters.contains(QLatin1Char(letter))) {
+            // With the convenience key held every letter is a speed key's,
+            // assigned or not; with Super only an assigned one.
+            if (letter && type == QEvent::KeyPress &&
+                (m_speedModifierHeld ||
+                 (viaSuper && m_speedKeyLetters.contains(QLatin1Char(letter))))) {
                 if (!keyEvent->isAutoRepeat()) {
                     m_speedLetterDown = letter;
                     m_superShortcut   = m_superShortcut || viaSuper;

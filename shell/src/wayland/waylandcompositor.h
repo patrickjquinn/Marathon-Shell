@@ -200,7 +200,7 @@ class WaylandCompositor : public QWaylandCompositor {
     // A Super shortcut: search, switcher, lock, quicksettings, close, keyboard,
     // or Sym+Shift+V's clipboard.
     void systemShortcut(const QString &name);
-    // A letter pressed with the speed key modifier: open its app.
+    // A letter pressed with the speed key modifier: its app, if it has one.
     void speedKeyRequested(const QString &letter);
     void speedKeysChanged();
     void systemHangupTriggered();
