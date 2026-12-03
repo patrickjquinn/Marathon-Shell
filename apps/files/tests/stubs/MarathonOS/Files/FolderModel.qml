@@ -27,7 +27,11 @@ ListModel {
     function remove(paths) {
         return "";
     }
+    // The last name createFolder was asked for.
+    property string created
+
     function createFolder(name) {
+        created = name;
         return "";
     }
     function readText(path) {
