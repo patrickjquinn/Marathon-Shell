@@ -568,8 +568,8 @@ properties! {
     // The keyboard's trackpad: "gesture" (scroll, caret, Enter) or "mouse" (pointer).
     trackpad_mode: QString = QString::from("gesture"), "keys/trackpadMode", "trackpadMode", trackpad_mode_changed, on_trackpad_mode_changed, set_trackpad_mode(&QString);
     trackpad_natural_scroll: bool = true, "keys/trackpadNaturalScroll", "trackpadNaturalScroll", trackpad_natural_scroll_changed, on_trackpad_natural_scroll_changed, set_trackpad_natural_scroll(bool);
-    // Hidden at first where keys do its work.
-    show_navigation_bar: bool = !crate::device::VALUES.navigation_keys(), "ui/showNavigationBar", "showNavigationBar", show_navigation_bar_changed, on_show_navigation_bar_changed, set_show_navigation_bar(bool);
+    // Shown at first, as setup teaches it; hidden from Settings where keys do its work.
+    show_navigation_bar: bool = true, "ui/showNavigationBar", "showNavigationBar", show_navigation_bar_changed, on_show_navigation_bar_changed, set_show_navigation_bar(bool);
     app_grid_columns: i32 = 0, "apps/gridColumns", "appGridColumns", app_grid_columns_changed, on_app_grid_columns_changed, set_app_grid_columns(i32);
     search_native_apps: bool = true, "apps/searchNativeApps", "searchNativeApps", search_native_apps_changed, on_search_native_apps_changed, set_search_native_apps(bool);
     show_notification_badges: bool = true, "apps/showBadges", "showNotificationBadges", show_notification_badges_changed, on_show_notification_badges_changed, set_show_notification_badges(bool);
@@ -1317,6 +1317,14 @@ fn migrate(ini: &mut Ini) -> bool {
             .insert("quicksettings/trackpadTileAdded".into(), Value::Bool(true));
         changed = true;
     }
+    // Once only: the bar started hidden on phones with navigation keys,
+    // saved as if chosen; it starts shown again.
+    if !flag(ini, "ui/navigationBarShownByDefault") {
+        ini.0.remove("ui/showNavigationBar");
+        ini.0
+            .insert("ui/navigationBarShownByDefault".into(), Value::Bool(true));
+        changed = true;
+    }
     // Once only: speed keys shipped after the list was saved are added
     // where the person has none of their own.
     if !flag(ini, "keys/speedKeysAdded") {
@@ -1725,6 +1733,20 @@ mod tests {
         assert_eq!(
             name("[system]\ndeviceName=Marathon OS\ndeviceNameModelDefault=true\n").as_deref(),
             Some("Marathon OS")
+        );
+    }
+
+    #[test]
+    fn the_navigation_bar_is_shown_again_once() {
+        let shown = |file: &str| {
+            let mut ini = Ini::parse(file);
+            migrate(&mut ini);
+            ini.0.get("ui/showNavigationBar").and_then(Value::as_bool)
+        };
+        assert_eq!(shown("[ui]\nshowNavigationBar=false\n"), None);
+        assert_eq!(
+            shown("[ui]\nshowNavigationBar=false\nnavigationBarShownByDefault=true\n"),
+            Some(false)
         );
     }
 
