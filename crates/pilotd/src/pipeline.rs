@@ -983,6 +983,8 @@ fn intent_tools(intent: &str) -> Vec<&'static str> {
         "message" => vec!["contacts.lookup", "messages.draft"],
         "email" => vec!["contacts.lookup", "email.draft"],
         "call" => vec!["contacts.lookup", "call.dial"],
+        // The phone's model said 6 ounces of butter is 86 grams.
+        "calculate" => vec!["math.evaluate"],
         _ => Vec::new(),
     }
 }
@@ -1326,7 +1328,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// When each intent applies, for Jev (parallel to [`intents::INTENTS`]).
-const INTENT_DESCRIPTIONS: [(&str, &str); 17] = [
+const INTENT_DESCRIPTIONS: [(&str, &str); 18] = [
     (
         "alarm",
         "Set an alarm for a time of day: \"wake me at 7\", \"alarm for 6:30\".",
@@ -1382,8 +1384,12 @@ const INTENT_DESCRIPTIONS: [(&str, &str); 17] = [
         "Open a page of the phone's settings to look at or change something: \"open the display settings\", \"show me battery settings\".",
     ),
     (
+        "calculate",
+        "Work out a sum, a percentage or a conversion between units: \"what's 15% of 80?\", \"how many grams is 6 ounces?\".",
+    ),
+    (
         "open_ended",
-        "Anything else: a question, a fact to look up, advice, writing, a sum, or conversation.",
+        "Anything else: a question, a fact to look up, advice, writing, or conversation.",
     ),
     (
         "cancel",
@@ -3630,6 +3636,18 @@ impl Pipeline {
                     }
                 }
             }
+        }
+        // The calculator only for what the router took for a sum: offered
+        // it among all the tools, the phone's model looked up "the Thai
+        // restaurant we talked about" as a contact instead of its memory.
+        if backends.llm.provider() == "local" && hints.first().is_none_or(|(i, _)| i != "calculate")
+        {
+            let calculator = registry.get("math.evaluate").map(|e| e.model_name.clone());
+            let whole = match wide.as_mut() {
+                Some((_, whole)) => whole,
+                None => &mut tools,
+            };
+            whole.retain(|t| Some(&t.name) != calculator.as_ref());
         }
         // A tool call is required in the first round with the whole prompt,
         // not in the narrow ones: there a required call makes llama.cpp's

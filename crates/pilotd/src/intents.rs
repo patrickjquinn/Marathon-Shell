@@ -35,6 +35,7 @@ pub const INTENTS: &[&str] = &[
     "note",
     "email",
     "settings_page",
+    "calculate",
     "open_ended",
     "cancel",
 ];
@@ -1111,7 +1112,7 @@ mod tests {
 
     #[test]
     fn intent_list_matches_spec() {
-        assert_eq!(INTENTS.len(), 17);
+        assert_eq!(INTENTS.len(), 18);
         assert!(DETERMINISTIC.iter().all(|d| INTENTS.contains(d)));
     }
 

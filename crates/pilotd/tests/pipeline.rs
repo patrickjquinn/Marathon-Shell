@@ -97,7 +97,7 @@ async fn confident_intent_runs_the_handler_without_an_llm() {
             .as_object()
             .unwrap()
             .len(),
-        17
+        18
     );
     assert!(sent["questions"]["ambiguity"]["criteria"][2]
         .as_str()
@@ -1030,9 +1030,9 @@ async fn lighthouse_scorer_drives_the_same_routing() {
     let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
         "/v1/score" => {
             let n = req.body["label_token_ids"].as_array().unwrap().len();
-            let probs: Vec<f64> = if n == 17 {
-                (0..17)
-                    .map(|i| if i == 1 { 0.9 } else { 0.1 / 16.0 })
+            let probs: Vec<f64> = if n == 18 {
+                (0..18)
+                    .map(|i| if i == 1 { 0.9 } else { 0.1 / 17.0 })
                     .collect()
             } else if req.body["label_token_ids"] == json!([100, 101]) {
                 vec![0.05, 0.95]

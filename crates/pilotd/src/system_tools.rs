@@ -53,6 +53,34 @@ fn spec(
         domain: domain.into(),
     }
 }
+/// `expression` worked out, numbers and operators only, rounded for
+/// reading: "6 * 28.3495" is 170.1. Words are dropped: the phone's model
+/// wrote "6 ounces * 28.3495".
+fn calculate(expression: &str) -> Result<String, String> {
+    use exmex::prelude::*;
+    let expression: String = expression
+        .replace('×', "*")
+        .replace('÷', "/")
+        .chars()
+        .filter(|c| !c.is_alphabetic())
+        .collect();
+    let parsed = exmex::parse::<f64>(&expression).map_err(|e| e.to_string())?;
+    if !parsed.var_names().is_empty() {
+        return Err("numbers only: write a conversion as its factor".into());
+    }
+    let value = parsed.eval(&[]).map_err(|e| e.to_string())?;
+    if !value.is_finite() {
+        return Err("no finite answer".into());
+    }
+    let places = if value.abs() >= 1.0 { 2 } else { 4 };
+    let text = format!("{value:.places$}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    Ok(if text == "-0" {
+        "0".into()
+    } else {
+        text.to_owned()
+    })
+}
 
 /// Section 6.2's table. The bool is whether this build can execute it;
 /// unavailable tools are not offered to the model.
@@ -307,6 +335,21 @@ pub fn specs() -> Vec<(ToolSpec, bool)> {
                 false,
                 false,
                 "messaging",
+            ),
+            true,
+        ),
+        (
+            spec(
+                "math.evaluate",
+                "Work it out",
+                "Work out a sum, a percentage or a conversion between units exactly. Write it with numbers and + - * / ^ ( ) only, a conversion as its factor: 6 ounces in grams is 6 * 28.3495, 15% of 80 is 0.15 * 80.",
+                &json!({"type": "object", "properties": {
+                    "expression": {"type": "string", "minLength": 1, "maxLength": 200}},
+                    "required": ["expression"], "additionalProperties": false}),
+                Confirm::Never,
+                true,
+                false,
+                "system",
             ),
             true,
         ),
@@ -628,6 +671,18 @@ impl ToolExecutor for SystemTools {
                     data: json!({}),
                 })
             }
+            "math.evaluate" => {
+                let expression = arg(args, "expression")
+                    .ok_or_else(|| ToolError::Failed("expression".into()))?;
+                let result = calculate(expression).map_err(ToolError::Invalid)?;
+                Ok(ToolOutput {
+                    private: false,
+                    untrusted: false,
+                    answers: false,
+                    summary: format!("{expression} = {result}"),
+                    data: json!({"result": result}),
+                })
+            }
             "device.status" => {
                 let target = arg(args, "target")
                     .and_then(Toggle::parse)
@@ -740,6 +795,17 @@ pub fn card_detail(tool: &str, args: &Value) -> String {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sum_is_worked_out_with_numbers_only() {
+        assert_eq!(calculate("6 * 28.3495").unwrap(), "170.1");
+        assert_eq!(calculate("0.15 × 80").unwrap(), "12");
+        assert_eq!(calculate("500 / 240").unwrap(), "2.08");
+        assert_eq!(calculate("1 / 8").unwrap(), "0.125");
+        assert_eq!(calculate("6 ounces * 28.3495").unwrap(), "170.1");
+        assert!(calculate("ounces * 28").is_err());
+        assert!(calculate("1 / 0").is_err());
+    }
 
     #[test]
     fn every_spec_schema_compiles_and_rejects_junk() {
