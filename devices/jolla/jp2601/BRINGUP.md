@@ -591,6 +591,17 @@ differently:
   the decoder's binding and node (at the root: it has no registers; larb4
   ports 0-9, VDE0, the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`),
   enabled on the JP2601.
+- **Series: `linux-mt6858` r35, 0333 (microSD card detect).** GPIO9 reads 1
+  with a card in and 0 with the slot empty (read through the GPIO chardev
+  with mtk-msdc unbound, 2026-12-03), as the stock DT has it
+  (`cd-gpios = <&pio 9 0>`). 0247 had taken it as active low from one
+  reading, so a card already in was never started, and one put in was tried
+  only while its contacts bounced (CMD8/CMD55 timeouts), then never again.
+  With it active high a card at boot and a hot-plugged one both come up as
+  high-speed SDHC with no command errors; taking one out logs four CMD13
+  timeouts and "card removed", and the empty slot stays quiet. Stock's
+  VMCH_EINT_LOW gate and MSDC1's extra clocks (pad macro, bus/AXI/AHB) were
+  not needed for this.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first
