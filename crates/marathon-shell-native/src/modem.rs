@@ -220,6 +220,40 @@ struct LoggedCall {
     rejected: bool,
 }
 
+impl LoggedCall {
+    /// Follows a call's state: an outgoing call is logged from its dialing,
+    /// answered or not.
+    fn track(logged: &mut Option<Self>, state: &str, number: &str, now: i64) {
+        if !matches!(state, "dialing" | "ringing" | "active") {
+            return;
+        }
+        let call = logged.get_or_insert_with(|| Self {
+            number: number.to_owned(),
+            incoming: false,
+            started_ms: now,
+            answered_ms: None,
+            rejected: false,
+        });
+        if state == "active" {
+            call.answered_ms.get_or_insert(now);
+        }
+    }
+
+    fn kind(&self) -> &'static str {
+        match (self.incoming, self.answered_ms, self.rejected) {
+            (true, None, true) => "rejected",
+            (true, None, false) => "missed",
+            (true, Some(_), _) => "incoming",
+            (false, _, _) => "outgoing",
+        }
+    }
+
+    fn duration(&self, now: i64) -> i32 {
+        self.answered_ms
+            .map_or(0, |at| i32::try_from((now - at) / 1000).unwrap_or(0))
+    }
+}
+
 const SIMULATED_CALL: &str = "/org/freedesktop/ModemManager1/Call/simulate";
 
 fn now_ms() -> i64 {
@@ -458,18 +492,13 @@ impl Modem {
         } else if ended {
             self.command(Command::Inhibit(false));
         }
-        if state == "active" {
-            let number = self.active_number.to_string();
-            let mut rust = self.as_mut().rust_mut();
-            let logged = rust.logged.get_or_insert_with(|| LoggedCall {
-                number,
-                incoming: false,
-                started_ms: now_ms(),
-                answered_ms: None,
-                rejected: false,
-            });
-            logged.answered_ms.get_or_insert_with(now_ms);
-        }
+        let number = self.active_number.to_string();
+        LoggedCall::track(
+            &mut self.as_mut().rust_mut().logged,
+            state,
+            &number,
+            now_ms(),
+        );
         if ended {
             // The next call starts on the earpiece with the microphone open.
             self.as_mut().set_speakerphone(false);
@@ -477,20 +506,11 @@ impl Modem {
             self.as_mut().rust_mut().call = None;
             self.as_mut().set_active_number("");
             if let Some(call) = self.as_mut().rust_mut().logged.take() {
-                let kind = match (call.incoming, call.answered_ms, call.rejected) {
-                    (true, None, true) => "rejected",
-                    (true, None, false) => "missed",
-                    (true, Some(_), _) => "incoming",
-                    (false, _, _) => "outgoing",
-                };
-                let duration = call
-                    .answered_ms
-                    .map_or(0, |at| i32::try_from((now_ms() - at) / 1000).unwrap_or(0));
                 self.call_ended(
                     &QString::from(call.number.as_str()),
-                    &QString::from(kind),
+                    &QString::from(call.kind()),
                     call.started_ms,
-                    duration,
+                    call.duration(now_ms()),
                 );
             }
         }
@@ -2128,7 +2148,8 @@ trait Call {
 #[cfg(test)]
 mod tests {
     use super::{
-        call_change, gsm_settings, mm_enum, network_type, set_data, Event, SavedSettings, Snapshot,
+        call_change, gsm_settings, mm_enum, network_type, set_data, Event, LoggedCall,
+        SavedSettings, Snapshot,
     };
 
     #[test]
@@ -2150,6 +2171,25 @@ mod tests {
         assert!(matches!(&events[..], [Event::CallChanged(_, Some(4))]));
         let events = call_change("/c/1", &changed("Number", zbus::Variant::from("")));
         assert!(events.is_empty());
+    }
+
+    #[test]
+    fn an_outgoing_call_is_logged_from_its_dialing_answered_or_not() {
+        let mut unanswered = None;
+        LoggedCall::track(&mut unanswered, "dialing", "1234", 1_000);
+        LoggedCall::track(&mut unanswered, "ringing", "1234", 3_000);
+        assert_eq!(
+            unanswered.map(|c| (c.kind(), c.started_ms, c.duration(9_000))),
+            Some(("outgoing", 1_000, 0))
+        );
+
+        let mut answered = None;
+        LoggedCall::track(&mut answered, "dialing", "1234", 1_000);
+        LoggedCall::track(&mut answered, "active", "1234", 11_000);
+        assert_eq!(
+            answered.map(|c| (c.kind(), c.started_ms, c.duration(28_000))),
+            Some(("outgoing", 1_000, 17))
+        );
     }
 
     #[test]
