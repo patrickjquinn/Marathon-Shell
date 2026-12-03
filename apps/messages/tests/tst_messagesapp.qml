@@ -250,10 +250,42 @@ TestCase {
         const field = findChild(conv, "messageField");
         field.text = "Hello";
         conv.send();
-        Sms.sendFailed("+15551234567", "No modem");
+        Sms.sendFailed("+15551234567", "network");
         compare(field.text, "Hello");
         verify(/No mobile network/.test(findChild(conv, "sendStatus").text));
         verify(findChild(conv, "sendButton").enabled);
+    }
+
+    // The reason is telephonyd's code, never what the modem said: "modem"
+    // in ModemManager's error name read as "no network".
+    function test_sendFailureSaysWhy_data() {
+        return [
+            {
+                tag: "no-smsc",
+                reason: "no-smsc",
+                text: /message centre/
+            },
+            {
+                tag: "no-modem",
+                reason: "no-modem",
+                text: /modem isn't ready/
+            },
+            {
+                tag: "unknown",
+                reason: "org.freedesktop.ModemManager1.Error.Core.Failed",
+                text: /^Not sent. Try again.$/
+            }
+        ];
+    }
+
+    function test_sendFailureSaysWhy(data) {
+        const app = makeApp();
+        app.openConversation(sample()[0]);
+        const conv = waitForPage(app, "conversation");
+        findChild(conv, "messageField").text = "Hello";
+        conv.send();
+        Sms.sendFailed("+15551234567", data.reason);
+        verify(data.text.test(findChild(conv, "sendStatus").text), findChild(conv, "sendStatus").text);
     }
 
     function test_draftIsKeptPerConversation() {

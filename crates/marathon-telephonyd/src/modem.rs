@@ -375,41 +375,107 @@ pub async fn watch(core: &Core) {
     }
 }
 
-async fn send_through_modem(recipient: &str, text: &str) -> Result<(), String> {
-    let bus = io::system_bus()
-        .await
-        .map_err(|e| format!("No modem available: {e}"))?;
-    let modem = modems(&bus)
-        .await
-        .map_err(|e| format!("No modem available: {e}"))?;
-    let modem = modem
-        .into_iter()
-        .next()
-        .ok_or("No SMS-capable modem available")?;
+/// Why a text was not sent, as `SendFailed` names it: the app words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendError {
+    /// No modem, or none with messaging yet.
+    NoModem,
+    /// The SIM has no message centre number.
+    NoSmsc,
+    /// No network, or it did not answer.
+    Network,
+    /// The SIM is missing, locked or failing.
+    Sim,
+    /// The network or modem refused it.
+    Refused,
+    /// Anything else.
+    Failed,
+}
+
+impl SendError {
+    pub fn code(self) -> &'static str {
+        match self {
+            SendError::NoModem => "no-modem",
+            SendError::NoSmsc => "no-smsc",
+            SendError::Network => "network",
+            SendError::Sim => "sim",
+            SendError::Refused => "refused",
+            SendError::Failed => "failed",
+        }
+    }
+
+    /// `ModemManager`'s error, by its D-Bus name (`...Error.Message.<name>`,
+    /// the modem's CMS error).
+    fn of(e: &zbus::Error) -> SendError {
+        let name = match e {
+            zbus::Error::MethodError(name, _, _) => name.as_str(),
+            _ => return SendError::Failed,
+        };
+        match name.rsplit('.').next().unwrap_or_default() {
+            "SmscAddressUnknown" => SendError::NoSmsc,
+            "NoNetwork" | "NetworkTimeout" => SendError::Network,
+            "SimNotInserted" | "SimPin" | "PhSimPin" | "SimFailure" | "SimBusy" | "SimWrong"
+            | "SimPuk" | "SimPin2" | "SimPuk2" => SendError::Sim,
+            "NotAllowed" | "NotSupported" | "SmsServiceReserved" => SendError::Refused,
+            _ => SendError::Failed,
+        }
+    }
+}
+
+/// How long a send waits for a modem with messaging: `ModemManager` adds it
+/// a few seconds after the modem, and again after it restarts.
+const MESSAGING_WAIT: Duration = Duration::from_secs(10);
+
+async fn messaging_modem(bus: &zbus::Connection) -> Option<MessagingProxy<'static>> {
+    let until = std::time::Instant::now() + MESSAGING_WAIT;
+    loop {
+        match modems(bus).await {
+            Ok(m) if !m.is_empty() => return m.into_iter().next(),
+            Ok(_) => {}
+            Err(e) => log::warn("Sms", format_args!("no modem: {e}")),
+        }
+        if std::time::Instant::now() >= until {
+            return None;
+        }
+        Timer::after(Duration::from_secs(1)).await;
+    }
+}
+
+async fn send_through_modem(recipient: &str, text: &str) -> Result<(), SendError> {
+    let bus = io::system_bus().await.map_err(|e| {
+        log::warn("Sms", format_args!("no system bus: {e}"));
+        SendError::NoModem
+    })?;
+    let modem = messaging_modem(&bus).await.ok_or(SendError::NoModem)?;
     let properties = HashMap::from([
         ("number", Value::from(recipient)),
         ("text", Value::from(text)),
     ]);
-    let path = modem
-        .create(properties)
-        .await
-        .map_err(|e| format!("Failed to create SMS: {e}"))?;
+    let path = modem.create(properties).await.map_err(|e| {
+        log::warn(
+            "Sms",
+            format_args!("the modem would not take the text: {e}"),
+        );
+        SendError::of(&e)
+    })?;
     let sms = SmsProxy::builder(&bus)
         .path(path)
         .build()
         .await
-        .map_err(|e| e.to_string())?;
-    sms.send()
-        .await
-        .map_err(|e| format!("Failed to send SMS: {e}"))
+        .map_err(|e| {
+            log::warn("Sms", format_args!("{e}"));
+            SendError::Failed
+        })?;
+    sms.send().await.map_err(|e| {
+        log::warn("Sms", format_args!("the text was not sent: {e}"));
+        SendError::of(&e)
+    })
 }
 
 /// Sends a text and stores it as sent, or as failed with `SendFailed`.
 pub async fn send(core: &Core, recipient: String, text: String) {
     if recipient.is_empty() || text.is_empty() {
-        return core
-            .send_failed(&recipient, "Message text or recipient is empty")
-            .await;
+        return core.send_failed(&recipient, SendError::Failed.code()).await;
     }
     let sent = send_through_modem(&recipient, &text).await;
     let timestamp = now_ms();
@@ -440,18 +506,51 @@ pub async fn send(core: &Core, recipient: String, text: String) {
         Ok(()) => SmsService::message_sent(&core.sms(), &recipient, timestamp)
             .await
             .ok(),
-        Err(reason) => {
-            log::warn("Sms", format_args!("{reason}"));
-            SmsService::send_failed(&core.sms(), &recipient, &reason)
-                .await
-                .ok()
-        }
+        Err(reason) => SmsService::send_failed(&core.sms(), &recipient, reason.code())
+            .await
+            .ok(),
     };
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{carrier_of, country, country_of, iso_ms, Carrier};
+    use super::{carrier_of, country, country_of, iso_ms, Carrier, SendError};
+
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "tests")]
+    fn a_modem_error_is_named_by_its_cms_error() {
+        let error = |name: &str| {
+            zbus::Error::MethodError(
+                zbus::names::OwnedErrorName::try_from(name.to_owned()).unwrap(),
+                Some("text the app never shows".into()),
+                zbus::message::Message::method_call("/", "x")
+                    .build(&())
+                    .unwrap(),
+            )
+        };
+        let prefix = "org.freedesktop.ModemManager1.Error.Message.";
+        assert_eq!(
+            SendError::of(&error(&format!("{prefix}SmscAddressUnknown"))),
+            SendError::NoSmsc
+        );
+        assert_eq!(
+            SendError::of(&error(&format!("{prefix}NetworkTimeout"))),
+            SendError::Network
+        );
+        assert_eq!(
+            SendError::of(&error(&format!("{prefix}SimPin"))),
+            SendError::Sim
+        );
+        assert_eq!(
+            SendError::of(&error(&format!("{prefix}NotAllowed"))),
+            SendError::Refused
+        );
+        assert_eq!(
+            SendError::of(&error("org.freedesktop.ModemManager1.Error.Core.Failed")),
+            SendError::Failed
+        );
+        assert_eq!(SendError::NoSmsc.code(), "no-smsc");
+    }
 
     #[test]
     fn an_mcc_names_its_carriers_country() {

@@ -83,10 +83,28 @@ Page {
         pageStack.push(pickerComponent);
     }
 
+    // telephonyd's SendFailed codes.
     function failureText(reason) {
-        if (/modem/i.test(reason))
-            return qsTr("Not sent. No mobile network is available; check the SIM card and signal.");
-        return qsTr("Not sent. Check your mobile signal and try again.");
+        switch (reason) {
+        case "no-modem":
+            return qsTr("Not sent. The phone's modem isn't ready yet; try again in a moment.");
+        case "no-smsc":
+            return qsTr("Not sent. This SIM has no message centre number; your carrier can set one.");
+        case "network":
+            return qsTr("Not sent. No mobile network is available; check the signal and try again.");
+        case "sim":
+            return qsTr("Not sent. Check the SIM card.");
+        case "refused":
+            return qsTr("Not sent. The network refused the message.");
+        case "attachment":
+            return qsTr("Not sent. An attachment couldn't be read.");
+        case "too-large":
+            return qsTr("Not sent. It's too large to send as a picture message.");
+        case "mms-unavailable":
+            return qsTr("Not sent. Picture messages aren't set up for this SIM.");
+        default:
+            return qsTr("Not sent. Try again.");
+        }
     }
 
     onReadingChanged: markRead()
