@@ -13,7 +13,7 @@
   },
   "minShellVersion": "1.0.0",
   "protected": true,
-  "categories": ["Utilities"],
+  "categories": ["Utility"],
   "handlesUriSchemes": [],
   "defaultFor": ["files"],
   "searchKeywords": [
