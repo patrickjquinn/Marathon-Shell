@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:21:48 +0000
+Subject: [PATCH 153/163] dt-bindings: mmc: mtk-sd: Add MT6789
+
+The MT6789's MSDC controllers are compatible with the MT8183's.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/mmc/mtk-sd.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/mmc/mtk-sd.yaml b/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
+index 6dd26ad31..d036953fa 100644
+--- a/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
++++ b/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
+@@ -32,6 +32,7 @@ properties:
+           - const: mediatek,mt2701-mmc
+       - items:
+           - enum:
++              - mediatek,mt6789-mmc
+               - mediatek,mt6893-mmc
+               - mediatek,mt8186-mmc
+               - mediatek,mt8188-mmc
+-- 
+2.55.0
+

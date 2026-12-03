@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:12:08 +0000
+Subject: [PATCH 155/163] dt-bindings: power: supply: bq256xx: Describe the OTG
+ VBUS regulator
+
+The BQ25600, BQ25601 and their D variants boost the battery to VBUS for
+a USB OTG device: 4.85 V to 5.3 V, limited to 0.5 A or 1.2 A. Describe
+it as a usb-otg-vbus regulator child, as the BQ24190 binding does.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/power/supply/bq256xx.yaml           | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/power/supply/bq256xx.yaml b/Documentation/devicetree/bindings/power/supply/bq256xx.yaml
+index 8cee37b98..fc40dd6db 100644
+--- a/Documentation/devicetree/bindings/power/supply/bq256xx.yaml
++++ b/Documentation/devicetree/bindings/power/supply/bq256xx.yaml
+@@ -70,6 +70,12 @@ properties:
+     type: boolean
+     description: Indicates that no thermistor is connected to the TS pin
+ 
++  usb-otg-vbus:
++    $ref: /schemas/regulator/regulator.yaml#
++    unevaluatedProperties: false
++    description: |
++      The charger's boost converter, which supplies VBUS to a USB OTG device.
++
+ required:
+   - compatible
+   - reg
+@@ -89,6 +95,9 @@ allOf:
+     then:
+       properties:
+         ti,no-thermistor: false
++    else:
++      properties:
++        usb-otg-vbus: false
+ 
+ additionalProperties: false
+ 
+@@ -121,6 +130,13 @@ examples:
+ 
+         input-voltage-limit-microvolt = <4500000>;
+         input-current-limit-microamp = <2400000>;
++
++        usb-otg-vbus {
++          regulator-min-microvolt = <5000000>;
++          regulator-max-microvolt = <5000000>;
++          regulator-min-microamp = <1200000>;
++          regulator-max-microamp = <1200000>;
++        };
+        };
+     };
+ ...
+-- 
+2.55.0
+

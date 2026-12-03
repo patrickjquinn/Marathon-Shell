@@ -1,0 +1,350 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:17:01 +0000
+Subject: [PATCH 161/163] usb: typec: tcpci: Add the Unisemipower UPM7610
+ driver
+
+The UPM7610 is a TCPCI port controller. On top of the TCPCI core it
+needs its shutdown request cleared, its vendor alerts masked so they
+cannot hold the interrupt line, and, on parts without a factory trim,
+the vendor's CC comparator trims, as the vendor's own driver writes
+them. VBUS is switched through a regulator, such as a charger's boost
+converter.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ MAINTAINERS                            |   7 +
+ drivers/usb/typec/tcpm/Kconfig         |  10 +
+ drivers/usb/typec/tcpm/Makefile        |   1 +
+ drivers/usb/typec/tcpm/tcpci_upm7610.c | 268 +++++++++++++++++++++++++
+ 4 files changed, 286 insertions(+)
+ create mode 100644 drivers/usb/typec/tcpm/tcpci_upm7610.c
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 856e3c1e4..b59c6da76 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -27148,6 +27148,13 @@ F:	Documentation/translations/zh_CN/core-api/union_find.rst
+ F:	include/linux/union_find.h
+ F:	lib/union_find.c
+ 
++UNISEMIPOWER UPM7610 TYPE-C PORT CONTROLLER DRIVER
++M:	Patrick Quinn <patrick.jm.quinn@gmail.com>
++L:	linux-usb@vger.kernel.org
++S:	Maintained
++F:	Documentation/devicetree/bindings/usb/unisemipower,upm7610.yaml
++F:	drivers/usb/typec/tcpm/tcpci_upm7610.c
++
+ UNIVERSAL FLASH STORAGE HOST CONTROLLER DRIVER
+ R:	Alim Akhtar <alim.akhtar@samsung.com>
+ R:	Avri Altman <avri.altman@wdc.com>
+diff --git a/drivers/usb/typec/tcpm/Kconfig b/drivers/usb/typec/tcpm/Kconfig
+index 8cdd84ca5..3a99e4a94 100644
+--- a/drivers/usb/typec/tcpm/Kconfig
++++ b/drivers/usb/typec/tcpm/Kconfig
+@@ -27,6 +27,16 @@ config TYPEC_RT1711H
+ 	  Type-C Port Controller Manager to provide USB PD and USB
+ 	  Type-C functionalities.
+ 
++config TYPEC_UPM7610
++	tristate "Unisemipower UPM7610 Type-C chip driver"
++	help
++	  Unisemipower UPM7610 Type-C port controller driver that works
++	  with Type-C Port Controller Manager to provide USB PD and USB
++	  Type-C functionalities.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called tcpci_upm7610.
++
+ config TYPEC_MT6360
+ 	tristate "Mediatek MT6360 Type-C driver"
+ 	depends on MFD_MT6360
+diff --git a/drivers/usb/typec/tcpm/Makefile b/drivers/usb/typec/tcpm/Makefile
+index 7a8cad0c0..7c3bf737d 100644
+--- a/drivers/usb/typec/tcpm/Makefile
++++ b/drivers/usb/typec/tcpm/Makefile
+@@ -5,6 +5,7 @@ obj-$(CONFIG_TYPEC_WCOVE)		+= typec_wcove.o
+ typec_wcove-y				:= wcove.o
+ obj-$(CONFIG_TYPEC_TCPCI)		+= tcpci.o
+ obj-$(CONFIG_TYPEC_RT1711H)		+= tcpci_rt1711h.o
++obj-$(CONFIG_TYPEC_UPM7610)		+= tcpci_upm7610.o
+ obj-$(CONFIG_TYPEC_MT6360)		+= tcpci_mt6360.o
+ obj-$(CONFIG_TYPEC_TCPCI_MT6370)	+= tcpci_mt6370.o
+ obj-$(CONFIG_TYPEC_TCPCI_MAXIM)		+= tcpci_maxim.o
+diff --git a/drivers/usb/typec/tcpm/tcpci_upm7610.c b/drivers/usb/typec/tcpm/tcpci_upm7610.c
+new file mode 100644
+index 000000000..88aed7fd4
+--- /dev/null
++++ b/drivers/usb/typec/tcpm/tcpci_upm7610.c
+@@ -0,0 +1,268 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Unisemipower UPM7610 USB Type-C Port Controller Interface Driver
++ *
++ * The UPM7610 is a TCPCI port controller with a few vendor registers;
++ * VBUS comes from an external source, such as a charger's boost converter.
++ */
++
++#include <linux/bits.h>
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++#include <linux/usb/tcpci.h>
++#include <linux/usb/tcpm.h>
++
++#define UPM7610_VID			0x362f
++#define UPM7610_PID			0x7610
++
++#define UPM7610_FAULT_CTRL_VCONN_OCP_DIS	BIT(0)
++
++#define UPM7610_CC_CTRL			0x92
++#define UPM7610_CC_CTRL_DISABLED	BIT(6)
++#define UPM7610_VENDOR_ALERT		0x98
++#define UPM7610_VENDOR_ALERT_MASK	0x99
++#define UPM7610_RESET_CTRL		0xa0
++#define UPM7610_TEST_MODE		0xb0
++#define UPM7610_TEST_MODE_UNLOCK	0x6e
++#define UPM7610_TRIM_ID			0xb9
++#define UPM7610_TRIM_ID_TRIMMED		0x1
++#define UPM7610_TRIM_C5			0xc5
++#define UPM7610_TRIM_C5_MASK		GENMASK(2, 0)
++#define UPM7610_TRIM_C5_VAL		0x3
++#define UPM7610_TRIM_C6			0xc6
++#define UPM7610_TRIM_C6_MASK		GENMASK(1, 0)
++#define UPM7610_TRIM_C6_VAL		0x2
++
++struct upm7610_chip {
++	struct tcpci_data data;
++	struct tcpci *tcpci;
++	struct device *dev;
++	struct regulator *vbus;
++	bool src_en;
++};
++
++static const struct regmap_config upm7610_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = 0xff, /* 0x80 .. 0xff are vendor defined */
++};
++
++static struct upm7610_chip *tdata_to_upm7610(struct tcpci_data *tdata)
++{
++	return container_of(tdata, struct upm7610_chip, data);
++}
++
++/*
++ * Parts whose CC comparators were not trimmed at the factory get the
++ * vendor's trim values, as its own driver writes them.
++ */
++static int upm7610_trim(struct regmap *regmap)
++{
++	unsigned int id;
++	int ret, err;
++
++	ret = regmap_write(regmap, UPM7610_TEST_MODE, UPM7610_TEST_MODE_UNLOCK);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(regmap, UPM7610_TRIM_ID, &id);
++	if (ret || (id >> 4) == UPM7610_TRIM_ID_TRIMMED)
++		goto lock;
++
++	ret = regmap_update_bits(regmap, UPM7610_TRIM_C5, UPM7610_TRIM_C5_MASK,
++				 UPM7610_TRIM_C5_VAL);
++	if (ret)
++		goto lock;
++
++	ret = regmap_update_bits(regmap, UPM7610_TRIM_C6, UPM7610_TRIM_C6_MASK,
++				 UPM7610_TRIM_C6_VAL);
++lock:
++	err = regmap_write(regmap, UPM7610_TEST_MODE, 0);
++	return ret ?: err;
++}
++
++static int upm7610_init(struct tcpci *tcpci, struct tcpci_data *tdata)
++{
++	struct regmap *regmap = tdata->regmap;
++	int ret;
++
++	ret = regmap_clear_bits(regmap, UPM7610_CC_CTRL, UPM7610_CC_CTRL_DISABLED);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(regmap, TCPC_FAULT_CTRL, UPM7610_FAULT_CTRL_VCONN_OCP_DIS);
++	if (ret)
++		return ret;
++
++	/* The vendor alerts are not used: keep them from holding the IRQ. */
++	ret = regmap_write(regmap, UPM7610_VENDOR_ALERT_MASK, 0);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(regmap, UPM7610_VENDOR_ALERT, 0xff);
++	if (ret)
++		return ret;
++
++	return upm7610_trim(regmap);
++}
++
++static int upm7610_set_vbus(struct tcpci *tcpci, struct tcpci_data *tdata,
++			    bool src, bool snk)
++{
++	struct upm7610_chip *chip = tdata_to_upm7610(tdata);
++	int ret;
++
++	if (chip->src_en != src) {
++		if (src)
++			ret = regulator_enable(chip->vbus);
++		else
++			ret = regulator_disable(chip->vbus);
++		if (ret)
++			return ret;
++		chip->src_en = src;
++	}
++
++	/* VBUS is switched outside the port controller. */
++	return 1;
++}
++
++static irqreturn_t upm7610_irq(int irq, void *dev_id)
++{
++	struct upm7610_chip *chip = dev_id;
++
++	if (!chip->tcpci)
++		return IRQ_HANDLED;
++
++	return tcpci_irq(chip->tcpci);
++}
++
++static int upm7610_check_revision(struct i2c_client *client)
++{
++	int ret;
++
++	ret = i2c_smbus_read_word_data(client, TCPC_VENDOR_ID);
++	if (ret < 0)
++		return ret;
++	if (ret != UPM7610_VID)
++		return dev_err_probe(&client->dev, -ENODEV, "vid is not correct, 0x%04x\n", ret);
++
++	ret = i2c_smbus_read_word_data(client, TCPC_PRODUCT_ID);
++	if (ret < 0)
++		return ret;
++	if (ret != UPM7610_PID)
++		return dev_err_probe(&client->dev, -ENODEV, "pid is not correct, 0x%04x\n", ret);
++
++	ret = i2c_smbus_read_word_data(client, TCPC_BCD_DEV);
++	if (ret < 0)
++		return ret;
++	dev_dbg(&client->dev, "did is 0x%04x\n", ret);
++	return 0;
++}
++
++static int upm7610_write16(struct upm7610_chip *chip, unsigned int reg, u16 val)
++{
++	return regmap_raw_write(chip->data.regmap, reg, &val, sizeof(u16));
++}
++
++static int upm7610_probe(struct i2c_client *client)
++{
++	const u16 alert_mask = TCPC_ALERT_TX_SUCCESS | TCPC_ALERT_TX_DISCARDED |
++			       TCPC_ALERT_TX_FAILED | TCPC_ALERT_RX_HARD_RST |
++			       TCPC_ALERT_RX_STATUS | TCPC_ALERT_POWER_STATUS |
++			       TCPC_ALERT_CC_STATUS | TCPC_ALERT_RX_BUF_OVF |
++			       TCPC_ALERT_FAULT;
++	struct device *dev = &client->dev;
++	struct upm7610_chip *chip;
++	int ret;
++
++	chip = devm_kzalloc(dev, sizeof(*chip), GFP_KERNEL);
++	if (!chip)
++		return -ENOMEM;
++
++	ret = upm7610_check_revision(client);
++	if (ret)
++		return ret;
++
++	chip->data.regmap = devm_regmap_init_i2c(client, &upm7610_regmap_config);
++	if (IS_ERR(chip->data.regmap))
++		return PTR_ERR(chip->data.regmap);
++
++	chip->dev = dev;
++	i2c_set_clientdata(client, chip);
++
++	ret = regmap_write(chip->data.regmap, UPM7610_RESET_CTRL, 1);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++
++	/* Disable chip interrupts before requesting irq */
++	ret = upm7610_write16(chip, TCPC_ALERT_MASK, 0);
++	if (ret)
++		return ret;
++
++	chip->vbus = devm_regulator_get(dev, "vbus");
++	if (IS_ERR(chip->vbus))
++		return PTR_ERR(chip->vbus);
++
++	chip->data.init = upm7610_init;
++	chip->data.set_vbus = upm7610_set_vbus;
++	chip->tcpci = tcpci_register_port(dev, &chip->data);
++	if (IS_ERR(chip->tcpci))
++		return PTR_ERR(chip->tcpci);
++
++	ret = devm_request_threaded_irq(dev, client->irq, NULL, upm7610_irq,
++					IRQF_ONESHOT, dev_name(dev), chip);
++	if (ret)
++		goto unregister_port;
++
++	ret = upm7610_write16(chip, TCPC_ALERT_MASK, alert_mask);
++	if (ret)
++		goto unregister_port;
++
++	device_init_wakeup(dev, true);
++	enable_irq_wake(client->irq);
++
++	return 0;
++
++unregister_port:
++	tcpci_unregister_port(chip->tcpci);
++	return ret;
++}
++
++static void upm7610_remove(struct i2c_client *client)
++{
++	struct upm7610_chip *chip = i2c_get_clientdata(client);
++
++	tcpci_unregister_port(chip->tcpci);
++}
++
++static const struct i2c_device_id upm7610_id[] = {
++	{ "upm7610" },
++	{}
++};
++MODULE_DEVICE_TABLE(i2c, upm7610_id);
++
++static const struct of_device_id upm7610_of_match[] = {
++	{ .compatible = "unisemipower,upm7610" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, upm7610_of_match);
++
++static struct i2c_driver upm7610_i2c_driver = {
++	.driver = {
++		.name = "upm7610",
++		.of_match_table = upm7610_of_match,
++	},
++	.probe = upm7610_probe,
++	.remove = upm7610_remove,
++	.id_table = upm7610_id,
++};
++module_i2c_driver(upm7610_i2c_driver);
++
++MODULE_DESCRIPTION("Unisemipower UPM7610 USB Type-C Port Controller Interface Driver");
++MODULE_LICENSE("GPL");
+-- 
+2.55.0
+
