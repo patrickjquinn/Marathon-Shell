@@ -19,6 +19,7 @@ QtObject {
     readonly property bool isBluetoothConnected: BluetoothManagerCpp.pairedDevices.some(d => d.connected)
     readonly property bool isAirplaneMode: Network.airplaneModeEnabled
     readonly property bool isDndMode: SettingsManagerCpp.dndEnabled
+    readonly property bool isSilent: SettingsManagerCpp.audioProfile === "silent"
     readonly property int cellularStrength: Modem.signalStrength
     readonly property string carrier: Modem.operatorName
     readonly property string dataType: Modem.networkType

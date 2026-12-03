@@ -7,6 +7,7 @@ QtObject {
     property bool isBluetoothOn: false
     property bool isAirplaneModeOn: false
     property bool isDndMode: false
+    property bool isSilent: false
     property bool isFlashlightOn: false
     property bool isLocationOn: false
     property bool isHotspotOn: false

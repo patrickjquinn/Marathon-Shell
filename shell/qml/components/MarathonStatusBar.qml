@@ -42,8 +42,13 @@ Item {
             });
         if (SystemStatusStore.isDndMode)
             shown.push({
-                "glyph": "bell-slash",
+                "glyph": "moon",
                 "label": qsTr("Do not disturb")
+            });
+        if (SystemStatusStore.isSilent)
+            shown.push({
+                "glyph": "bell-slash",
+                "label": qsTr("Silent")
             });
         // The privacy switch is cutting the microphones, cameras or location.
         if (Privacy.blocked.length > 0)
