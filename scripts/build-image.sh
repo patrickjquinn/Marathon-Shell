@@ -316,12 +316,14 @@ build_if_missing "postmarketos-ui-marathon"  'postmarketos-ui-marathon-*.apk' "$
 # right packages directly. Real devices need this.
 DEVICE_OVERLAY_APORT="$APORTS_DIR/device-$MARATHON_TARGET_DEVICE-marathon"
 if [ -d "$DEVICE_OVERLAY_APORT" ]; then
-    # Forks the overlay depends on (kernel, U-Boot, ...); apk takes them
-    # from mkosi.packages in place of the pmaports packages they replace.
+    # Forks the overlay depends on (kernel, U-Boot, ...) and the packages
+    # only packaging/ has (the Librem 5's librem5-vivante-blobs); apk takes
+    # them from mkosi.packages in place of, or beside, pmaports'.
     # shellcheck source=/dev/null disable=SC2154 # depends comes from the APKBUILD
     for fork in $(set +u; . "$DEVICE_OVERLAY_APORT/APKBUILD"; echo $depends); do
         # A device overlay it depends on (CM5 on Pi 5) has its own builder.
-        case "$fork" in device-*) continue ;; *-marathon) [ -d "$APORTS_DIR/$fork" ] || continue ;; *) continue ;; esac
+        case "$fork" in device-*) continue ;; esac
+        [ -f "$APORTS_DIR/$fork/APKBUILD" ] || continue
         APORT="$fork" build_if_missing "$fork" "$fork-*.apk" \
             "$LIB/build-aport-apk.sh" "$APORTS_DIR/$fork/APKBUILD"
     done
