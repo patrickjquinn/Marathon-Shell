@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:21:49 +0000
+Subject: [PATCH 157/163] dt-bindings: usb: mediatek,musb: Add MT6789 and a
+ USB-C port
+
+Add the MT6789's controller, and let a dual role switch be set through
+the controller's graph port from a USB Type-C connector, whose port
+controller drives the role, as well as from a connector child.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/usb/mediatek,musb.yaml           | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/usb/mediatek,musb.yaml b/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
+index a39d38db7..1b69a70c9 100644
+--- a/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
++++ b/Documentation/devicetree/bindings/usb/mediatek,musb.yaml
+@@ -17,6 +17,7 @@ properties:
+   compatible:
+     items:
+       - enum:
++          - mediatek,mt6789-musb
+           - mediatek,mt8516-musb
+           - mediatek,mt2701-musb
+           - mediatek,mt7623-musb
+@@ -67,9 +68,25 @@ properties:
+     description: Connector for dual role switch
+     type: object
+ 
++  port:
++    $ref: /schemas/graph.yaml#/properties/port
++    description:
++      The high-speed data link of a USB Type-C connector, whose port
++      controller sets the dual role switch.
++
+ dependencies:
+-  usb-role-switch: [ connector ]
+   connector: [ usb-role-switch ]
++  port: [ usb-role-switch ]
++
++if:
++  required:
++    - usb-role-switch
++then:
++  oneOf:
++    - required:
++        - connector
++    - required:
++        - port
+ 
+ required:
+   - compatible
+-- 
+2.55.0
+

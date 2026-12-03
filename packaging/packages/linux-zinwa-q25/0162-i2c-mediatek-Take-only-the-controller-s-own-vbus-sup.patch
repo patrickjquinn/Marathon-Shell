@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 10:47:47 +0000
+Subject: [PATCH 162/163] i2c: mediatek: Take only the controller's own
+ vbus-supply
+
+devm_regulator_get_optional() also finds a vbus-supply in the
+controller's child nodes, so a device on the bus that names its own
+VBUS supply, such as a USB Type-C port controller fed by a charger on
+the same bus, became the bus regulator. The controller then deferred
+its probe until that regulator registered, which it never could with
+the bus down: nothing on the bus probed.
+
+Look the bus regulator up only when the controller's node has its own
+vbus-supply.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/i2c/busses/i2c-mt65xx.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-mt65xx.c b/drivers/i2c/busses/i2c-mt65xx.c
+index 30fe7f020..59486b3c7 100644
+--- a/drivers/i2c/busses/i2c-mt65xx.c
++++ b/drivers/i2c/busses/i2c-mt65xx.c
+@@ -1426,11 +1426,14 @@ static int mtk_i2c_probe(struct platform_device *pdev)
+ 	i2c->adap.quirks = i2c->dev_comp->quirks;
+ 	i2c->adap.timeout = 2 * HZ;
+ 	i2c->adap.retries = 1;
+-	i2c->adap.bus_regulator = devm_regulator_get_optional(&pdev->dev, "vbus");
+-	if (IS_ERR(i2c->adap.bus_regulator)) {
+-		if (PTR_ERR(i2c->adap.bus_regulator) == -ENODEV)
+-			i2c->adap.bus_regulator = NULL;
+-		else
++	/*
++	 * Only the controller's own vbus-supply: the regulator core also
++	 * finds one in child nodes, where a device on the bus, such as a USB
++	 * Type-C port controller, names its own VBUS supply.
++	 */
++	if (of_property_present(pdev->dev.of_node, "vbus-supply")) {
++		i2c->adap.bus_regulator = devm_regulator_get(&pdev->dev, "vbus");
++		if (IS_ERR(i2c->adap.bus_regulator))
+ 			return PTR_ERR(i2c->adap.bus_regulator);
+ 	}
+ 
+-- 
+2.55.0
+

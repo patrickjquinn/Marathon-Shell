@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 07:17:46 +0000
+Subject: [PATCH 163/163] arm64: dts: mediatek: mt8781-zinwa-q25: Describe the
+ USB-C port
+
+The USB-C port has a UPM7610 port controller on I2C5, its alert on
+GPIO35, and the BQ25601's boost converter sources VBUS, at 5 V and up
+to 1.2 A as the phone's own firmware sets it. Describe the port as a
+dual-role USB-C connector linked to the USB2 controller's role switch,
+so the port works as a host as well as a device; the controller is now
+dual-role.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/mediatek/mt8781-zinwa-q25.dts    | 60 +++++++++++++++++--
+ 1 file changed, 55 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+index ff720ea6c..a2a6a46ae 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+@@ -25,6 +25,7 @@
+ #include <dt-bindings/clock/mediatek,mt6789-clk.h>
+ #include <dt-bindings/power/mediatek,mt6789-power.h>
+ #include <dt-bindings/regulator/mediatek,mt6397-regulator.h>
++#include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/pinctrl/mediatek,mt6789-pinfunc.h>
+ #include <dt-bindings/iio/adc/mediatek,mt6358-auxadc.h>
+ #include "mt6789.dtsi"
+@@ -1037,6 +1038,43 @@
+ 		input-voltage-limit-microvolt = <4600000>;
+ 		input-current-limit-microamp = <3000000>;
+ 		monitored-battery = <&battery>;
++
++		otg_vbus: usb-otg-vbus {
++			regulator-name = "usb-otg-vbus";
++			regulator-min-microvolt = <5000000>;
++			regulator-max-microvolt = <5000000>;
++			regulator-min-microamp = <1200000>;
++			regulator-max-microamp = <1200000>;
++		};
++	};
++
++	typec@60 {
++		compatible = "unisemipower,upm7610";
++		reg = <0x60>;
++		interrupts-extended = <&pio 35 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&typec_pins>;
++		vbus-supply = <&otg_vbus>;
++		wakeup-source;
++
++		connector {
++			compatible = "usb-c-connector";
++			label = "USB-C";
++			data-role = "dual";
++			power-role = "dual";
++			try-power-role = "sink";
++			source-pdos = <PDO_FIXED(5000, 500,
++						 PDO_FIXED_DUAL_ROLE | PDO_FIXED_DATA_SWAP)>;
++			sink-pdos = <PDO_FIXED(5000, 3000,
++					       PDO_FIXED_DUAL_ROLE | PDO_FIXED_DATA_SWAP)>;
++			op-sink-microwatt = <15000000>;
++
++			port {
++				typec_hs: endpoint {
++					remote-endpoint = <&usb_hs>;
++				};
++			};
++		};
+ 	};
+ };
+ 
+@@ -1446,7 +1484,7 @@
+ };
+ 
+ /* ------------------------------------------------------------------ *
+- * Internal storage — UFS on ufs@11270000 (+ its PHY) and the peripheral
++ * Internal storage — UFS on ufs@11270000 (+ its PHY) and the dual-role
+  * USB2 controller. The SoC mt6789.dtsi defines both fully (incl. the
+  * mediatek,ufs-disable-mcq + ufs-broken-vcc quirks) but leaves them
+  * status="disabled"; the board must enable them. Without this, the compiled
+@@ -1488,10 +1526,14 @@
+ 
+ &usb2 {
+ 	status = "okay";
+-	dr_mode = "peripheral";
+-	maximum-speed = "high-speed";
+-	/* VBUS, which the port's PHY forces in device mode. */
+-	power-supplies = <&charger>;
++	dr_mode = "otg";
++	usb-role-switch;
++
++	port {
++		usb_hs: endpoint {
++			remote-endpoint = <&typec_hs>;
++		};
++	};
+ };
+ 
+ /* ------------------------------------------------------------------ *
+@@ -1538,6 +1580,14 @@
+ 		};
+ 	};
+ 
++	typec_pins: typec-default-state {
++		pins {
++			pinmux = <PINMUX_GPIO35__FUNC_GPIO35>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++
+ 	keypad_pins: keypad-default-state {
+ 		pins-cols {
+ 			pinmux = <Q25_PINMUX(66, 1)>, <Q25_PINMUX(67, 1)>;
+-- 
+2.55.0
+
