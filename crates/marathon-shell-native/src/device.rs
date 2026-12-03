@@ -57,6 +57,9 @@ mod ffi {
         wake_on_key: bool,
         /// Back, home and switcher keys: the navigation bar may be hidden.
         navigation_keys: bool,
+        /// What a letter is pressed with to open its app anywhere: "assist"
+        /// (a convenience key held) or "super".
+        speed_key: QString,
         /// Warm spare runners: 0, 1, or 2 (one per sandbox shape).
         runner_pool: i32,
         /// Qt's evdevtouch Kalman filter: even steps, ~60 ms more lag.
@@ -181,6 +184,15 @@ impl Values {
             .unwrap_or_default()
     }
 
+    pub fn speed_key(&self) -> String {
+        let key = self.text("MARATHON_SPEED_KEY", "SPEED_KEY", "super");
+        if key == "assist" {
+            key
+        } else {
+            "super".to_owned()
+        }
+    }
+
     pub fn navigation_keys(&self) -> bool {
         self.flag("MARATHON_NAVIGATION_KEYS", "NAVIGATION_KEYS", false)
     }
@@ -252,6 +264,7 @@ fn profile() -> Profile {
         }),
         wake_on_key: v.flag("MARATHON_WAKE_ON_KEY", "WAKE_ON_KEY", false),
         navigation_keys: v.navigation_keys(),
+        speed_key: q(v.speed_key()),
         runner_pool: v.runner_pool(),
         touch_filter: v.flag("MARATHON_TOUCH_FILTER", "TOUCH_FILTER", false),
         touch_params: q(v.text("MARATHON_TOUCH_PARAMS", "TOUCH_PARAMS", "")),

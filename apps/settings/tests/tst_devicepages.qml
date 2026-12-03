@@ -514,4 +514,19 @@ TestCase {
         Power.hasNavigationKeys = false;
         verify(!bar.visible);
     }
+
+    function test_speedKeysAssignByPressingAKey() {
+        Settings.speedKeys = {
+            "c": "camera"
+        };
+        const s = open("speedkeys");
+        verify(child(s.page, "speedKey-c") !== null);
+        child(s.page, "assignSpeedKey").clicked(null);
+        const capture = pushed(s.app, s.page);
+        compare(capture.objectName, "speedKeyCapture");
+        keyClick(Qt.Key_F);
+        const apps = pushed(s.app, capture);
+        compare(apps.objectName, "speedKeyApps");
+        compare(apps.letter, "f");
+    }
 }

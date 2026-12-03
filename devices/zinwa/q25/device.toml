@@ -76,3 +76,5 @@ brightness_dim = 0.35
 runner_pool = 2
 # Back, the menu key (home) and the end key (the switcher, out of a call).
 navigation_keys = true
+# Hold the convenience key and press a letter: its speed key, anywhere.
+speed_key = "assist"

@@ -109,7 +109,7 @@ Page {
                         truncationMode: TruncationMode.Fade
                         font.pixelSize: Theme.fontSizeExtraSmall
                         color: Theme.secondaryColor
-                        text: qsTr("Hold a letter on the home screen to open an app")
+                        text: qsTr("Open an app with a letter, from anywhere")
                     }
                 }
             }

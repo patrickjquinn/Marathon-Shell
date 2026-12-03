@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=80
+pkgrel=81
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -187,7 +187,7 @@ package() {
     done
 }
 sha512sums="
-e5d8d4ee0f2a6422907c2eb0c614df9a410ac972b4c4009eabe9976bf030e5f7c7755ebc289137a81c6479837e01959a957d1b83745d04adcf8dcb3655912fd3  device-profile.conf
+bea1b4b623f4079f9c6a0a7fd6f1dd347f30a3ce486bc238d392d3bd098bf103c6f455d4f0a3c5637239810ddb14c2cf89887e7c88ba1fd2ff7468d9e355dbb9  device-profile.conf
 7a460ddc32973d60bab221c3ded8934e67e4a8bed2e86f9ae5512238fc1fc6c498f9b0e732846d299417d44cecf710692532e6fe774479f057bcfbf81baa5bcd  q25-shell-session
 c378432befaf0b54fe3b4d72230634f48f6a344f74f217f1d475da7be6f834bc82ea30ec4dd8ff24bd3808906b8eced5cf3ea0e13eaddcb1d61b936835971e44  q25-shell-session.software
 56babfe06ed3da7ff72569304d9984adba8d77878cacf27435cb0a83d025bacae203e544e366c4d0490880bcdb7425ac67122b40ae3d46534a1104b76ba7157d  greetd-q25.toml
