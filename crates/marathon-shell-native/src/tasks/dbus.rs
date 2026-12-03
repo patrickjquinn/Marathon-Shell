@@ -7,12 +7,12 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use cxx_qt_lib::QString;
-use futures_lite::{future, StreamExt as _};
+use futures_lite::future;
 use serde::Serialize;
 use zbus::fdo;
 use zbus::message::Header;
 use zbus::proxy::{CacheProperties, MethodFlags};
-use zbus::{DynamicType, OwnedVariant as OwnedValue, Variant as Value};
+use zbus::{DynamicType, Variant as Value};
 
 use super::{q, Qt, Tasks};
 use crate::{apps, gate, io, ipc, log};
