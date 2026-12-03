@@ -895,6 +895,7 @@ int main(int argc, char *argv[]) {
 
     // The Files app's folder listing.
     qmlRegisterType<marathon::files::FolderModel>("MarathonOS.Files", 1, 0, "FolderModel");
+    qmlRegisterType<marathon::files::FileTransfer>("MarathonOS.Files", 1, 0, "FileTransfer");
 
     // The Terminal app's VT engine and painter.
     qmlRegisterType<marathon::terminal::TerminalEngine>("MarathonOS.Terminal", 1, 0,
