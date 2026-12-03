@@ -86,10 +86,14 @@ QtObject {
             shellRef.bluetoothReconnectTimer.start();
     }
 
+    // The display is off with the screen, and at the ear in a call.
+    function applyDisplayPower() {
+        if (root.compositor)
+            root.compositor.setCompositorActive(Display.screenOn && !Display.proximityBlanked);
+    }
+
     Component.onCompleted: {
-        Display.screenStateChanged.connect(function (on) {
-            if (root.compositor)
-                root.compositor.setCompositorActive(on);
-        });
+        Display.screenStateChanged.connect(applyDisplayPower);
+        Display.proximityBlankedChanged.connect(applyDisplayPower);
     }
 }

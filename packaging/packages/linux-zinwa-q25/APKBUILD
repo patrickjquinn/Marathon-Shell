@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=72
+pkgrel=75
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -213,6 +213,20 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0150-nfc-st-nci-Wait-for-the-ST21NFCD-to-announce-itself-.patch
 	0151-nfc-st-nci-Skip-SE-discovery-without-secure-elements.patch
 	0152-nfc-nci-Complete-NFCEE-discovery-after-its-last-noti.patch
+	0153-dt-bindings-mmc-mtk-sd-Add-MT6789.patch
+	0154-arm64-dts-mediatek-mt8781-zinwa-q25-Enable-the-micro.patch
+	0155-dt-bindings-power-supply-bq256xx-Describe-the-OTG-VB.patch
+	0156-power-supply-bq256xx-Register-the-OTG-VBUS-regulator.patch
+	0157-dt-bindings-usb-mediatek-musb-Add-MT6789-and-a-USB-C.patch
+	0158-usb-musb-mediatek-Hold-an-OTG-port-awake-while-it-ha.patch
+	0159-dt-bindings-vendor-prefixes-Add-Unisemipower.patch
+	0160-dt-bindings-usb-Add-the-Unisemipower-UPM7610-Type-C-.patch
+	0161-usb-typec-tcpci-Add-the-Unisemipower-UPM7610-driver.patch
+	0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
+	0163-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-USB.patch
+	0164-usb-typec-tcpm-Act-on-a-partner-already-attached-aft.patch
+	0165-arm64-dts-mediatek-mt8781-zinwa-q25-Swap-the-menu-an.patch
+	0166-drm-panel-zinwa-q20-hd720-Turn-the-display-off-when-.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -299,7 +313,7 @@ sha512sums="
 9183fc331fc7d6e19bde84f932a8be7d239b35cc6d7cca5d067e17d248bf6c2035be46e615d44401f21d59979c3d72d7a602ff1110dc4f0eaf8939f6ecde6480  mtk_g99-mainline-978b8b672d68e43b08c891132b974255489889aa.tar.gz
 36633b752a148bf5c6b4b7f255f6d0ef134d2a17029e1e74827a3387c3ce0ae58b363cf00e275ffad4506e43caf4ee6978b536659bdbb9ebab1728c65cd274f8  android_kernel_ikko_mindone-9cd73c15f312cfd1e40a22d871de65a2fb2c5791.tar.gz
 9b17c10f1183073a818d5bb211751c2535f582865f4d9150ed0c417e84b9494c7a944c57dc67bf77da176898c653bc36d709f138cdd5ae36c64a1867f16f17d3  android_kernel_gigaset_mt6789-extras-6a574a88769691ee4d1da23c80226cf5e237f607.tar.gz
-1660d66c18f7324ebd8a3f342418ea41bf74c97dbb91a65c35150bdf0cc4626302dc99469c128d835e1a2cf3ae2d4f8efe4e89ded9f0d02cd2c69fbd88b6fee6  config-zinwa-q25.aarch64
+6ed9fbc178661bb29d89190607bf73ca65fcd356fbabb99f6a7636ef7d9592943436b3f1d23ad91a732fccc650874195efaceddca4f1c33c0a5356b4bfe7acfe  config-zinwa-q25.aarch64
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 fae7d50d65607e43f9dbafa5613f134ce4bb9b3954ac34b82f25a4d6c868578de9a5582eaccd7885284c50df644fd1f9d57cd5221dd210e9fe36976a351afb34  0002-power-supply-bq256xx-ensure-charging-is-enabled-at-p.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
@@ -452,6 +466,20 @@ bb58887ee3b6754507a8e50c623fac022fd366416976db7cea722218b7d8999c4ea1cf6a241b458e
 6f0830cad046778430a4e88676c5f76d4fd5c31b1c58551cf1f572cdff43ed9d39e6a4a1517038f53797fa41a499f7d374767595d07ab0da08663c86e63efbe8  0150-nfc-st-nci-Wait-for-the-ST21NFCD-to-announce-itself-.patch
 6750e3fa9c83ef72db2c388ebb9e040f4a1b76daf5a58a929ce271c0036e40377104fdc3a44ded89c3752a878a7519ea3220697972eefdeb86b6c88c8e5cbe0a  0151-nfc-st-nci-Skip-SE-discovery-without-secure-elements.patch
 5344a3c4bdd1c1521fab38d862827eabe43a8d508b7da27860d86aec087aa788eaa6373cfc574f9308740c5dbde9331e5321e12d7245e724211bd384c9f53df7  0152-nfc-nci-Complete-NFCEE-discovery-after-its-last-noti.patch
+406a681fdc787becdcf18fb9589051418afd9eda143d60d8c89dafd15f04395f969d72521236d6d99245d19b4587587a622f46e8a05c4614147e5341bdfa3220  0153-dt-bindings-mmc-mtk-sd-Add-MT6789.patch
+ebd58f8630111204562557ed6e6c4e07a29fc0bf284f2e230f29bb962084881e6a15d5f69ea72cc55e99d80c5febfe1b30b0c6d40e3a47bc1eef9434448b6ade  0154-arm64-dts-mediatek-mt8781-zinwa-q25-Enable-the-micro.patch
+e8ec3b8463f7dfa059b923934b8afd76509826994d3fc02752cb4fa9602e93f37359a9f9a72a084148c5b9a8c2a4293d2b946ca89338227a7e97bbcd04bc2179  0155-dt-bindings-power-supply-bq256xx-Describe-the-OTG-VB.patch
+1d3565df0d82dac9f94c79fa38d961e65048fd8d7feca76e474b0f012a44fa547c55d7f6af6f827d7f0d618b8cabb3bdb0cbbf4c54510c428b21979d35c2a071  0156-power-supply-bq256xx-Register-the-OTG-VBUS-regulator.patch
+00a5a3f0995387d2ee8292de38778ff1b1f6e95f010c6fb08f80be2b8fbd1ecd199b451d3127ea2d21d5c2ecf581b706f0b413c2c9cf684915656b7e89ed678f  0157-dt-bindings-usb-mediatek-musb-Add-MT6789-and-a-USB-C.patch
+6a9cc1f90deaabfd76f4bb8ac70c2234cb7fb35352dfdec8ea6ac526eb52d8077b40599a0af23441851edb938878a0f80a03ec088e7663f0674948aa8d2e0508  0158-usb-musb-mediatek-Hold-an-OTG-port-awake-while-it-ha.patch
+e786b036e011a93324a4a9bb5c62b15c846dbf876cc7f694929532a47ef98578b28c9cd36ce827172e9e18fd853196dad79dc22d62cb2e047acf89935469b596  0159-dt-bindings-vendor-prefixes-Add-Unisemipower.patch
+0c7ef828f3214dc916b668b5bd994ce7571de0fbe8e1b90e063ac2e0b59a612d674db7dbc91495281a5d7c135862df02676bad99c8247e19bd7a1e12e36541d1  0160-dt-bindings-usb-Add-the-Unisemipower-UPM7610-Type-C-.patch
+2ec725b5bacd2b31fdedee61986dc7b9bba4832463ae6def9390490469aaa6c520114b06f0cdf54ceccc0908d24c2445eb6a1d5952ab6650b1422a2264a1cb9c  0161-usb-typec-tcpci-Add-the-Unisemipower-UPM7610-driver.patch
+2670b487ce4646594813e6d86e233129d8fc3fec2fc9c3ee56cc3a7af9aadbe8ec2cb770ca64eaa6f317383008d12cb8464597277026811be9d7a25bd31ab7b7  0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
+a7d3e16844676d1eb141c97fae9af268821664fd4c84774d63eaf77159c3f8e4d62f2fa9c36487bfa202de718de9e80f917b021010bbc9808cb068c82161de11  0163-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-USB.patch
+25b02f093b6f93c5ebb31b56261b39276759691ed0a7251dcccaace48a1fe1d379bdcae260f53db20190150527a77b768ad3770f8e9e7d9550a11be20a310616  0164-usb-typec-tcpm-Act-on-a-partner-already-attached-aft.patch
+617f8d5425fe7344f37f6fc877b19a17a278463431646d21fe19ea105758a2f1454fa35afbcae65cae88d5fd1926ce4a6e9f906e538d0921c11e66338573db80  0165-arm64-dts-mediatek-mt8781-zinwa-q25-Swap-the-menu-an.patch
+a5aab84ac9c3d1055b19c5ebcbce52165693eac6bdfc36eaba7cb32c0e67c0d0971769b39ef4f71de1ff199273ae0b81d4b023ce823bafec2d35cdfc70693fce  0166-drm-panel-zinwa-q20-hd720-Turn-the-display-off-when-.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

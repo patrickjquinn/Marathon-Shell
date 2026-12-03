@@ -29,18 +29,25 @@ ApplicationWindow {
         if (pageStack.currentPage !== first)
             pageStack.pop(first, PageStackAction.Immediate);
         pageStack.push(Qt.resolvedUrl("pages/FolderPage.qml"), {
-            folder: path
+            folder: path,
+            shelf: shelf
         }, PageStackAction.Immediate);
     }
 
     appId: "files"
     initialPage: Component {
-        PlacesPage {}
+        PlacesPage {
+            shelf: shelf
+        }
     }
     Component.onCompleted: openRoute(route, routeParams)
 
     FolderModel {
         id: placeList
+    }
+
+    Shelf {
+        id: shelf
     }
 
     FilesActions {

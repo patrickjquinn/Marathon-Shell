@@ -6,11 +6,12 @@ import Marathon.Silica 1.0
 import MarathonOS.Files 1.0
 
 // The folders Files starts from: the media folders, then memory cards and
-// USB drives while they are mounted.
+// USB drives while they are mounted; press and hold a drive to eject it.
 Page {
     id: page
 
     property var places: []
+    required property Shelf shelf
 
     function title(place) {
         switch (place.id) {
@@ -50,6 +51,11 @@ Page {
 
     FolderModel {
         id: model
+
+        onEjected: (path, error) => {
+            page.places = model.places();
+            Notices.show(error === "" ? qsTr("Safe to remove") : error);
+        }
     }
 
     SilicaListView {
@@ -72,8 +78,22 @@ Page {
             Accessible.name: page.title(modelData)
             onClicked: pageStack.push(Qt.resolvedUrl("FolderPage.qml"), {
                 folder: item.modelData.path,
-                title: page.title(item.modelData)
+                title: page.title(item.modelData),
+                shelf: page.shelf
             })
+            menu: item.modelData.removable ? ejectMenu : null
+
+            Component {
+                id: ejectMenu
+
+                ContextMenu {
+                    MenuItem {
+                        objectName: "ejectPlace"
+                        text: qsTr("Eject")
+                        onClicked: model.eject(item.modelData.path)
+                    }
+                }
+            }
 
             Icon {
                 id: placeIcon

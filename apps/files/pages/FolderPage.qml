@@ -6,13 +6,34 @@ import Sailfish.Share 1.0
 import Marathon.Silica 1.0
 import MarathonOS.Files 1.0
 
-// One folder: its folders, then its files. A tap opens a folder here and a
-// file in the app that takes it; press and hold to share, rename or delete.
+// One folder: its folders, then its files. A tap opens a folder here, a text
+// file in a preview and any other file in the app that takes it; press and
+// hold to share, copy, move, rename or delete.
 Page {
     id: page
 
     property alias folder: entries.folder
     property string title: folder.substring(folder.lastIndexOf("/") + 1)
+    required property Shelf shelf
+
+    readonly property var textTypes: ["application/json", "application/xml", "application/x-yaml", "application/toml", "application/x-sh", "application/javascript"]
+
+    // A text file in the preview; anything else, or a file that turns out
+    // not to be text, in the app that takes it.
+    function open(item) {
+        const text = item.mimeType.startsWith("text/") || textTypes.includes(item.mimeType) || item.mimeType === "application/octet-stream";
+        const read = text ? entries.readText(item.path) : {
+            "error": "not text"
+        };
+        if (read.error === undefined)
+            pageStack.push(Qt.resolvedUrl("TextPage.qml"), {
+                name: item.name,
+                text: read.text,
+                truncated: read.truncated
+            });
+        else
+            Qt.openUrlExternally(item.url);
+    }
 
     function sortTitle(sort) {
         return sort === "modified" ? qsTr("Sort by date") : sort === "size" ? qsTr("Sort by size") : qsTr("Sort by name");
@@ -52,6 +73,12 @@ Page {
         }
 
         PullDownMenu {
+            MenuItem {
+                objectName: "paste"
+                visible: page.shelf.paths.length > 0 && !page.shelf.transfer.busy
+                text: page.shelf.moving ? qsTr("Move here") : qsTr("Paste")
+                onClicked: page.report(page.shelf.paste(page.folder))
+            }
             MenuItem {
                 objectName: "newFolder"
                 text: qsTr("New folder")
@@ -93,10 +120,11 @@ Page {
             onClicked: {
                 if (isDir)
                     pageStack.push(Qt.resolvedUrl("FolderPage.qml"), {
-                        folder: path
+                        folder: path,
+                        shelf: page.shelf
                     });
                 else
-                    Qt.openUrlExternally(url);
+                    page.open(item);
             }
             menu: Component {
                 ContextMenu {
@@ -109,6 +137,16 @@ Page {
                             share.resources = [item.path];
                             share.trigger();
                         }
+                    }
+                    MenuItem {
+                        objectName: "copyItem"
+                        text: qsTr("Copy")
+                        onClicked: page.shelf.put([item.path], false)
+                    }
+                    MenuItem {
+                        objectName: "moveItem"
+                        text: qsTr("Move")
+                        onClicked: page.shelf.put([item.path], true)
                     }
                     MenuItem {
                         objectName: "renameItem"
@@ -174,5 +212,38 @@ Page {
         }
 
         VerticalScrollDecorator {}
+    }
+
+    DockedPanel {
+        objectName: "transferPanel"
+        width: parent.width
+        height: Theme.itemSizeLarge
+        dock: Dock.Bottom
+        open: page.shelf.transfer.busy
+
+        ProgressBar {
+            anchors {
+                left: parent.left
+                right: cancelButton.left
+                verticalCenter: parent.verticalCenter
+            }
+            minimumValue: 0
+            maximumValue: 1
+            value: page.shelf.transfer.progress
+            label: page.shelf.transfer.current
+        }
+        IconButton {
+            id: cancelButton
+
+            objectName: "cancelTransfer"
+            anchors {
+                right: parent.right
+                rightMargin: Theme.horizontalPageMargin
+                verticalCenter: parent.verticalCenter
+            }
+            icon.source: "image://theme/icon-m-clear"
+            Accessible.name: qsTr("Stop")
+            onClicked: page.shelf.transfer.cancel()
+        }
     }
 }

@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 11:37:33 +0000
+Subject: [PATCH] usb: typec: tcpm: Act on a partner already attached after a
+ port reset
+
+A port reset, such as setting port_type, ignores CC changes while it
+runs. A partner whose termination shows up then, as a sink's Rd does as
+soon as a source-only port presents Rp, gives no CC change once the port
+is unattached and not toggling, so the port stays unattached until the
+cable is unplugged.
+
+Once the unattached state has set its own termination, check the CC
+lines the port already sees, as a CC change would.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/usb/typec/tcpm/tcpm.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index 8e0e14a27..8ee86340b 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -4808,7 +4808,11 @@ static void run_state_machine(struct tcpm_port *port)
+ 			break;
+ 		}
+ 		tcpm_set_cc(port, tcpm_rp_cc(port));
+-		if (port->port_type == TYPEC_PORT_DRP)
++		/* A partner that attached during a port reset left no CC change to act on. */
++		if (tcpm_port_is_debug(port) || tcpm_port_is_audio(port) ||
++		    tcpm_port_is_source(port))
++			tcpm_set_state(port, SRC_ATTACH_WAIT, 0);
++		else if (port->port_type == TYPEC_PORT_DRP)
+ 			tcpm_set_state(port, SNK_UNATTACHED, PD_T_DRP_SNK);
+ 		break;
+ 	case SRC_ATTACH_WAIT:
+@@ -5066,7 +5070,10 @@ static void run_state_machine(struct tcpm_port *port)
+ 			break;
+ 		}
+ 		tcpm_set_cc(port, TYPEC_CC_RD);
+-		if (port->port_type == TYPEC_PORT_DRP)
++		/* A partner that attached during a port reset left no CC change to act on. */
++		if (tcpm_port_is_sink(port))
++			tcpm_set_state(port, SNK_ATTACH_WAIT, 0);
++		else if (port->port_type == TYPEC_PORT_DRP)
+ 			tcpm_set_state(port, SRC_UNATTACHED, PD_T_DRP_SRC);
+ 		break;
+ 	case SNK_ATTACH_WAIT:
+-- 
+2.55.0
+

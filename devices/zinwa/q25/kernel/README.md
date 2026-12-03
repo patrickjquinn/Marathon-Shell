@@ -33,6 +33,8 @@ docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 | `power: supply: core: Fix supplied_from…`, `dt-bindings: … MT6358 fuel gauge`, `mfd: mt6397: Add the MT6358 fuel gauge`, `power: supply: Add MediaTek MT6358 fuel gauge driver`, `arm64: dts: … Use the PMIC fuel gauge` | The battery gauge. | linux-pm, linux-mfd (W9). |
 | `dt-bindings: mfd: … MT6358 clock buffers`, `mfd: mt6397: Add the MT6358 clock buffers`, `clk: Add MediaTek MT6358 clock buffer driver`, `dt-bindings: net: nfc: st,st-nci: Add ST21NFCD`, `nfc: st-nci: …`, `arm64: dts: … Describe the NFC controller` | NFC with the PMIC's XO_NFC clock. | linux-clk, linux-mfd, netdev. |
 | `nfc: nci: Complete NFCEE discovery after its last notification` | A late NFCEE_DISCOVER_NTF completed an unrelated request. | netdev. |
+| `arm64: dts: … Swap the menu and end keys` | The red end key reports 0x12 and the menu key 0x11; mapped the other way round, end went home in a call. | With the keyboard DT (linux-input). |
+| `drm/panel: zinwa-q20-hd720: Turn the display off when the backlight is blanked` | The bias brightness has no off, so a call blanked at the ear stayed lit. | With the panel driver (dri-devel). |
 | `clk: mediatek: mt6789: Keep the SCP clock on` | The SCP's clock stays on without `clk_ignore_unused`. | MT6789 tree (W4). |
 | `dt-bindings: rng: mtk-rng: …`, `hwrng: mtk - add support for hw access via SMCC` | Backports of torvalds `7e04a638dee0`, `20f43e30b3f5`, `066d65adf83d`. | Drop when the base passes v7.4. |
 | `dt-bindings: rng: mtk-rng: Add MT6789`, `hwrng: mtk - Add MT6789 support`, `arm64: dts: mediatek: mt6789: Add the RNG` | The TRNG through the TF-A's SiP call: `/dev/hwrng` for Android's prng_seeder and the kernel's entropy. | linux-crypto, devicetree, MT6789 tree. |
