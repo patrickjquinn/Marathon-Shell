@@ -364,30 +364,30 @@ class WaylandCompositor : public QWaylandCompositor {
     bool m_passUpdate   = false;
     // Since when a synced frame has been rendering or waiting for its flip,
     // CLOCK_MONOTONIC us (-1: none); updates asked for meanwhile are held.
-    QAtomicInteger<qint64>  m_frameBusySince{-1};
-    bool                    m_holdUpdates = false;
-    bool                    m_updateHeld  = false;
-    QTimer                  m_heldUpdateTimer;
-    void                    releaseHeldUpdate();
-    QTimer                  m_gateTimer;
-    QTimer                  m_callbackTimer;
-    qint64                  nextVblankUs();
-    void                    resolveOutputRefresh();
-    void                    advertiseRefresh();
-    qreal                   m_refreshHz      = 0;
-    qint64                  m_softPeriodUs   = 0; // Without a vblank, frames start this apart.
-    qint64                  m_softFrameUs    = 0;
-    bool                    m_hiddenThrottle = true;
-    HiddenFrameThrottle     m_frameThrottle;
-    QElapsedTimer           m_frameClock;
-    QElapsedTimer           m_lastUserInput;
-    QElapsedTimer           m_activityEmitted;
-    bool                    m_superShortcut     = false;
-    QString                 m_speedKeyLetters;
-    QString                 m_speedKeyModifier = QStringLiteral("super");
-    bool                    m_speedModifierHeld = false;
+    QAtomicInteger<qint64> m_frameBusySince{-1};
+    bool                   m_holdUpdates = false;
+    bool                   m_updateHeld  = false;
+    QTimer                 m_heldUpdateTimer;
+    void                   releaseHeldUpdate();
+    QTimer                 m_gateTimer;
+    QTimer                 m_callbackTimer;
+    qint64                 nextVblankUs();
+    void                   resolveOutputRefresh();
+    void                   advertiseRefresh();
+    qreal                  m_refreshHz      = 0;
+    qint64                 m_softPeriodUs   = 0; // Without a vblank, frames start this apart.
+    qint64                 m_softFrameUs    = 0;
+    bool                   m_hiddenThrottle = true;
+    HiddenFrameThrottle    m_frameThrottle;
+    QElapsedTimer          m_frameClock;
+    QElapsedTimer          m_lastUserInput;
+    QElapsedTimer          m_activityEmitted;
+    bool                   m_superShortcut = false;
+    QString                m_speedKeyLetters;
+    QString                m_speedKeyModifier  = QStringLiteral("super");
+    bool                   m_speedModifierHeld = false;
     // The letter a speed key took the press of: its release is taken too.
-    char                    m_speedLetterDown = 0;
+    char                    m_speedLetterDown   = 0;
     KeyboardModifiers      *m_keyboardModifiers = nullptr;
     SymControl              m_symControl;
     QElapsedTimer           m_keyboardFocusSince;
