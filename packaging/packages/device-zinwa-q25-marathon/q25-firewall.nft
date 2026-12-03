@@ -40,16 +40,22 @@ table inet marathon {
 		# IMS-AKA SA, and the SIP it carries.
 		iifname "ccmni*" meta l4proto esp accept
 		meta secpath exists accept
+
+		# mDNS, which Deckard relays between Android and local networks.
+		iifname { "usb0", "wlan*", "eth*", "en*" } ip daddr 224.0.0.251 udp dport 5353 accept
+		iifname "deckard0" udp dport 5353 accept
 	}
 
 	# Deckard turns on IPv4 forwarding: forward only Android's and the
 	# hotspot clients' own connections, so nothing on a network the phone
-	# joins can route into Android.
+	# joins can route into Android, except to the ports Deckard forwards
+	# while an Android app advertises a service there.
 	chain forward {
 		type filter hook forward priority filter; policy drop;
 
 		ct state established,related accept
 		iifname "deckard0" accept
 		iifname "wlan*" ip saddr 10.42.0.0/16 accept
+		ct status dnat oifname "deckard0" accept
 	}
 }
