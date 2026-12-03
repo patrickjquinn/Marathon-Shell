@@ -150,8 +150,7 @@ fn entry(path: PathBuf, meta: &std::fs::Metadata) -> Entry {
     Entry {
         name: path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|n| n.to_string_lossy().into_owned()),
         dir,
         size: meta.len(),
         modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
@@ -244,8 +243,7 @@ impl FolderModel {
             1 => text(&e.path.to_string_lossy()),
             2 => text(
                 &url::Url::from_file_path(&e.path)
-                    .map(String::from)
-                    .unwrap_or_default(),
+                    .map_or_default(String::from),
             ),
             3 => QVariant::from(&e.dir),
             4 => QVariant::from(&i64::try_from(e.size).unwrap_or(i64::MAX)),
