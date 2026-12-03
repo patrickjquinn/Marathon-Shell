@@ -11,12 +11,12 @@ Page {
     component ActionCombo: ComboBox {
         id: combo
 
-        required property string value
+        required property string current
         signal chosen(string action)
 
         width: parent.width
         Binding on currentIndex {
-            value: Logic.assistKeyActions.findIndex(a => a.id === combo.value)
+            value: Logic.assistKeyActions.findIndex(a => a.id === combo.current)
         }
         menu: ContextMenu {
             Repeater {
@@ -55,13 +55,13 @@ Page {
             ActionCombo {
                 objectName: "assistPressCombo"
                 label: qsTr("Press")
-                value: Settings.assistKeyPress
+                current: Settings.assistKeyPress
                 onChosen: action => Settings.assistKeyPress = action
             }
             ActionCombo {
                 objectName: "assistHoldCombo"
                 label: qsTr("Press and hold")
-                value: Settings.assistKeyHold
+                current: Settings.assistKeyHold
                 onChosen: action => Settings.assistKeyHold = action
             }
         }

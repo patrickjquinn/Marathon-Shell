@@ -22,7 +22,7 @@ Item {
     property string pin: ""
     property string error: ""
     // 0: Plymouth's frame; 1: the pad.
-    property real lift: 0
+    property real lift
 
     // MarathonPinScreen's sizes, compact on short or square screens.
     readonly property bool compactLayout: Constants.isSquareScreen || Constants.screenHeight < 800

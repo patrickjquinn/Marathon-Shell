@@ -20,7 +20,7 @@ Page {
             return "";
         if (radio.onFm) {
             const parts = [qsTr("FM %1").arg(radio.megahertz(radio.frequency))];
-            if (radio.state.stereo)
+            if (radio.info.stereo)
                 parts.push(qsTr("stereo"));
             return parts.join(" · ");
         }

@@ -18,6 +18,8 @@ Item {
     Accessible.name: qsTr("Step %1 of %2").arg(current).arg(count)
 
     Row {
+        id: bar
+
         x: Silica.Theme.horizontalPageMargin
         width: parent.width - 2 * x
         anchors.verticalCenter: parent.verticalCenter
@@ -29,7 +31,7 @@ Item {
             Rectangle {
                 required property int index
 
-                width: (parent.width - (root.count - 1) * parent.spacing) / root.count
+                width: (bar.width - (root.count - 1) * bar.spacing) / root.count
                 height: Math.max(2, Math.round(Silica.Theme.paddingSmall / 2))
                 radius: height / 2
                 color: index < root.current ? Silica.Theme.highlightColor : Silica.Theme.rgba(Silica.Theme.primaryColor, 0.2)
