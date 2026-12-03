@@ -846,6 +846,9 @@ impl Display {
         let was_on = self.screen_on;
         self.as_mut().set_screen(true);
         if was_on {
+            if let Some(panel) = &self.panel {
+                panel.send(Command::Wake(panel.level(self.brightness)));
+            }
             self.screen_on_changed();
         }
     }
@@ -854,6 +857,7 @@ impl Display {
     // backlight write while the display's power domain is gated is dropped:
     // so the LED goes down before the CRTC, and comes up after it.
     fn set_screen(mut self: Pin<&mut Self>, on: bool) {
+        let was_on = self.screen_on;
         if !on {
             self.as_mut().set_keyboards_lit(false);
         }
@@ -874,7 +878,8 @@ impl Display {
         }
         crate::power::state_changed();
         self.as_mut().screen_state_changed(on);
-        if let (true, Some(panel)) = (on, &self.panel) {
+        // Waking power-cycles the LED: a lit screen would blink.
+        if let (true, false, Some(panel)) = (on, was_on, &self.panel) {
             panel.send(Command::Wake(panel.level(self.brightness)));
         }
         if let (true, Some(plans)) = (on, &self.night_plans) {

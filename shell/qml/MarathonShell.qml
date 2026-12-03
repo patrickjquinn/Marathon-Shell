@@ -3859,7 +3859,9 @@ Item {
 
     Connections {
         function onMessageReceived(sender, text, timestamp, thread) {
-            Display.turnScreenOn("text message");
+            // Silent shows no banner: the screen would wake to nothing.
+            if (!NotificationService.isDndEnabled)
+                Display.turnScreenOn("text message");
             NotificationService.sendNotification("messages", calls.nameOf(sender), text, {
                 "icon": "message-circle",
                 "category": "message",
