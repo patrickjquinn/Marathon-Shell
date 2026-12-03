@@ -436,7 +436,7 @@ pub fn config(base: &str) -> pilotd::config::Config {
                   {{ text = "J", token_id = 10 }}, {{ text = "K", token_id = 11 }}, {{ text = "L", token_id = 12 }},
                   {{ text = "M", token_id = 13 }}, {{ text = "N", token_id = 14 }},
                   {{ text = "O", token_id = 15 }}, {{ text = "P", token_id = 16 }},
-                  {{ text = "Q", token_id = 17 }}]
+                  {{ text = "Q", token_id = 17 }}, {{ text = "R", token_id = 18 }}]
         yes = {{ text = "yes", token_id = 100 }}
         no = {{ text = "no", token_id = 101 }}
         [backends.lighthouse.llm]

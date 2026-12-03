@@ -645,7 +645,6 @@ const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
             "Was ist die Hauptstadt von Frankreich?",
             "¿Cuál es la capital de Francia?",
             "Cad é príomhchathair na Fraince?",
-            "What's 12 times 14?",
             "Explain why the sky is blue.",
             "How long do I boil an egg?",
             "Who wrote this book?",
@@ -660,6 +659,19 @@ const LOCAL_EXAMPLES: &[(&str, &[&str])] = &[
             "Hola, ¿qué tal?",
             "Dia duit.",
             "Why did you say that?",
+        ],
+    ),
+    (
+        "calculate",
+        &[
+            "How many grams is half a pound of flour?",
+            "What's 12 times 14?",
+            "What's 15% of 80?",
+            "How many cups is 500 ml?",
+            "Convert 5 miles to kilometres.",
+            "Wie viel sind 20 Prozent von 150?",
+            "¿Cuántos gramos son 8 onzas?",
+            "Cé mhéad é 12 faoi 14?",
         ],
     ),
     (

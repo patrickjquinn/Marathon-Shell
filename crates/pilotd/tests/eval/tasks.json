@@ -219,6 +219,10 @@
     {"say": "put the dentist in my calendar for Friday at 3pm", "expect": {"actions": ["entist"]}}]},
   {"id": "app-chat-no-tools", "category": "apps", "turns": [
     {"say": "why is the sky blue?", "expect": {"no_action": true, "answer_any": ["scatter"]}}]},
+  {"id": "ml-convert-de", "category": "multilingual", "turns": [
+    {"say": "Wie viele Gramm sind 8 Unzen Mehl?", "expect": {"tools": ["math.evaluate"], "answer_any": ["227", "226"]}}]},
+  {"id": "ml-percent-es", "category": "multilingual", "turns": [
+    {"say": "¿Cuánto es el 20 % de 150?", "expect": {"tools": ["math.evaluate"], "answer_any": ["30"]}}]},
   {"id": "ml-news-de", "category": "multilingual", "web": [{"url": "https://www.rte.ie/news/a", "title": "Budget 2027 announced", "description": "The Minister for Finance announced Budget 2027 on Tuesday, with an increase in the pension of 12 euro a week."}], "turns": [
     {"say": "Was gibt es heute Neues in Irland?", "expect": {"tools": ["web.search"]}}]},
   {"id": "ml-news-ga", "category": "multilingual", "web": [{"url": "https://www.rte.ie/news/a", "title": "Budget 2027 announced", "description": "The Minister for Finance announced Budget 2027 on Tuesday, with an increase in the pension of 12 euro a week."}], "turns": [
