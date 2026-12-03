@@ -28,6 +28,8 @@ const EXPECT_WINDOW: Duration = Duration::from_secs(10);
 const ANDROID_HANDOFF_GRACE: Duration = Duration::from_secs(45);
 /// A second tap within this of the first starts no second copy.
 const LAUNCH_HOLD: Duration = Duration::from_secs(10);
+/// How long a launcher may take to start before its launch is dropped.
+const LAUNCHER_START_LIMIT: Duration = Duration::from_secs(10);
 
 /// Flatpak hands a sandbox the accessibility bus, and Qt then runs as if a
 /// screen reader were on (Telegram's "Screen Reader mode"). The shell's
@@ -183,6 +185,11 @@ pub(super) fn descends_from(pid: i64, ancestor: i64) -> bool {
         cursor = parent;
     }
     false
+}
+
+/// Whether any of `commands` is Deckard's launcher.
+fn android_launcher_runs<'a>(mut commands: impl Iterator<Item = &'a String>) -> bool {
+    commands.any(|command| command.starts_with(app_ids::LAUNCHER))
 }
 
 /// An entry kept off the grid (Waydroid's stock Android apps) still
@@ -658,7 +665,20 @@ impl Tasks {
                 .insert(exec.clone(), launch);
             if exec.starts_with(app_ids::LAUNCHER) {
                 self.as_mut().wake(&app.id);
-                self.as_mut().while_android_starts();
+                self.as_mut().refresh_android_starting();
+                // A launcher that never started has no exit to wait for.
+                let command = exec.clone();
+                later(self.qt_thread(), LAUNCHER_START_LIMIT, move |mut obj| {
+                    if obj
+                        .as_mut()
+                        .rust_mut()
+                        .pending_by_command
+                        .remove(&command)
+                        .is_some()
+                    {
+                        obj.refresh_android_starting();
+                    }
+                });
             }
             self.as_mut().spawn_requested(&q(&exec), &Map::default());
         }
@@ -670,23 +690,20 @@ impl Tasks {
         true
     }
 
-    /// `deckard-launch` starts the session and waits for Android itself;
-    /// until Android runs, the launch watchdog is held off.
-    fn while_android_starts(mut self: Pin<&mut Self>) {
-        if self.android_starting {
-            return;
+    /// Android is starting while a `deckard-launch` the shell ran still
+    /// runs: it starts the session, waits for Android to boot (and boots it
+    /// again if the boot hangs) and only then hands the app over. The
+    /// launch watchdog waits on that, not on a fixed guess.
+    pub(super) fn refresh_android_starting(mut self: Pin<&mut Self>) {
+        let starting = android_launcher_runs(
+            self.pending_by_command
+                .keys()
+                .chain(self.active_by_pid.values().map(|launch| &launch.command)),
+        );
+        if starting != self.android_starting {
+            self.as_mut().rust_mut().android_starting = starting;
+            self.as_mut().android_starting_changed();
         }
-        self.as_mut().rust_mut().android_starting = true;
-        self.as_mut().android_starting_changed();
-        let qt = self.qt_thread();
-        io::spawn(async move {
-            dbus::wait_for_android().await;
-            qt.queue(|mut obj| {
-                obj.as_mut().rust_mut().android_starting = false;
-                obj.as_mut().android_starting_changed();
-            })
-            .ok();
-        });
     }
 
     /// `org.freedesktop.Application.Activate` on the desktop id; anything
@@ -957,6 +974,9 @@ impl Tasks {
         let Some(launch) = self.as_mut().rust_mut().active_by_pid.remove(&pid) else {
             return;
         };
+        if launch.command.starts_with(app_ids::LAUNCHER) {
+            self.as_mut().refresh_android_starting();
+        }
         if !launch.sandbox_instance.is_empty() {
             self.as_mut().close_sandbox(&launch.sandbox_instance);
         }
@@ -1159,6 +1179,7 @@ impl Tasks {
             && !self
                 .foreground_launches
                 .owns_foreground(launch.foreground_generation)
+            && !self.waits_in_front(&launch.app_id)
         {
             return false;
         }
@@ -1170,6 +1191,13 @@ impl Tasks {
             surface_id,
         );
         true
+    }
+
+    /// The app's window is open in front, waiting for this window: its
+    /// splash, or its error after a slow start (Android's window 1 s after
+    /// "didn't respond" was mapped with no view, and never showed).
+    fn waits_in_front(&self, app_id: &str) -> bool {
+        !app_id.is_empty() && self.app_window_open && !self.locked && self.current_app_id == app_id
     }
 
     /// Android's own rule for an activity in front: in answer to the
@@ -1262,6 +1290,7 @@ impl Tasks {
             .android_handoffs
             .get(&xdg)
             .is_some_and(|handoff| handoff.active(Instant::now(), &self.foreground_launches));
+        front_input |= self.waits_in_front(&xdg);
         if pid > 0 {
             if let Some(launch) = self.active_by_pid.get(&pid).cloned() {
                 if self.background_launches.contains(&launch.app_id) || launch.kind == "native" {
@@ -1510,9 +1539,18 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        discard_app_windows, electron_base, flatpak_exec, is_android_app_id,
+        android_launcher_runs, discard_app_windows, electron_base, flatpak_exec, is_android_app_id,
         is_foreground_flatpak_run, AndroidHandoff, ForegroundLaunches,
     };
+
+    #[test]
+    fn android_starts_while_its_launcher_runs() {
+        let launcher = "/usr/libexec/deckard-launch app launch org.fdroid.fdroid".to_owned();
+        let native = "/usr/bin/marathon-calculator".to_owned();
+        assert!(android_launcher_runs([&native, &launcher].into_iter()));
+        assert!(!android_launcher_runs([&native].into_iter()));
+        assert!(!android_launcher_runs(std::iter::empty()));
+    }
 
     #[test]
     fn a_flatpak_runs_without_the_accessibility_bus() {
