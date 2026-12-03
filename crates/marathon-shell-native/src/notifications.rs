@@ -269,6 +269,13 @@ impl Row {
         self.hints.contains_key("value")
     }
 
+    /// Clearing the Hub leaves it: progress, and a resident notification
+    /// that stands for a state ("Connected to a computer" while the cable is
+    /// in), which nothing posts again until that state changes.
+    fn stays_on_clear(&self) -> bool {
+        self.ongoing() || self.hint("resident").as_bool().unwrap_or(false)
+    }
+
     /// 0..1, or -1 while unknown.
     fn progress(&self) -> f64 {
         self.hint("value")
@@ -1031,7 +1038,8 @@ impl Notifications {
     /// All at once: one write and one change of the list, where one by one
     /// rebuilt the list and its bindings for each and held the shell still.
     fn dismiss_all_notifications(mut self: Pin<&mut Self>) {
-        let (kept, gone): (Vec<Row>, Vec<Row>) = self.rows.iter().cloned().partition(Row::ongoing);
+        let (kept, gone): (Vec<Row>, Vec<Row>) =
+            self.rows.iter().cloned().partition(Row::stays_on_clear);
         if gone.is_empty() {
             return;
         }
@@ -1557,6 +1565,18 @@ mod tests {
             Some("org.gnome.Fractal")
         );
         assert_eq!(found(&["Telegram Desktop"]), None);
+    }
+
+    #[test]
+    fn clearing_the_hub_keeps_progress_and_resident_rows() {
+        let row = |hints: serde_json::Value| Row {
+            hints: hints.as_object().unwrap().clone(),
+            ..Row::default()
+        };
+        assert!(row(json!({"resident": true, "tag": "usb"})).stays_on_clear());
+        assert!(row(json!({"value": 40})).stays_on_clear());
+        assert!(!row(json!({"resident": false})).stays_on_clear());
+        assert!(!row(json!({"category": "im.received"})).stays_on_clear());
     }
 
     #[test]
