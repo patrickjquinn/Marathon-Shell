@@ -883,17 +883,25 @@ impl Display {
         self.want_sensors();
     }
 
+    // As the screen does: the LED goes down before the compositor powers the
+    // display off, and comes back after it powers it on.
     fn set_proximity_blank(mut self: Pin<&mut Self>, blank: bool) {
         if self.proximity_blanked == blank {
             return;
         }
         let Some(panel) = &self.panel else { return };
+        let level = panel.level(self.brightness);
         if blank {
             log::warn("display", "screen off by proximity during a call");
+            panel.send(Command::Blank(true, level));
         }
-        panel.send(Command::Blank(blank, panel.level(self.brightness)));
         self.as_mut().rust_mut().proximity_blanked = blank;
-        self.proximity_blanked_changed();
+        self.as_mut().proximity_blanked_changed();
+        if !blank {
+            if let Some(panel) = &self.panel {
+                panel.send(Command::Wake(level));
+            }
+        }
     }
 
     fn set_rotation_wanted(mut self: Pin<&mut Self>, wanted: bool) {
