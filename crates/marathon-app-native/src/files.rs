@@ -241,10 +241,7 @@ impl FolderModel {
         match role - USER_ROLE - 1 {
             0 => text(&e.name),
             1 => text(&e.path.to_string_lossy()),
-            2 => text(
-                &url::Url::from_file_path(&e.path)
-                    .map_or_default(String::from),
-            ),
+            2 => text(&url::Url::from_file_path(&e.path).map_or_default(String::from)),
             3 => QVariant::from(&e.dir),
             4 => QVariant::from(&i64::try_from(e.size).unwrap_or(i64::MAX)),
             5 => QVariant::from(
