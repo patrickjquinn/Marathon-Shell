@@ -1,0 +1,33 @@
+From 446d4f5c6d6e2ab4a09961e392994198a561d183 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 09:57:18 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858-jolla-jp2601: Take the card
+ detect as active high
+
+GPIO9 reads 1 with a card in the slot and 0 with the slot empty, as the
+stock device tree has it (cd-gpios = <&pio 9 0>). Taken as active low,
+a card in looked like an empty slot: MMC never started a card already in
+at boot, and one put in was tried only while its contacts bounced, where
+every command timed out, and never again.
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index d2c2996..8bf37d7 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1093,8 +1093,8 @@
+ 	bus-width = <4>;
+ 	max-frequency = <50000000>;
+ 	cap-sd-highspeed;
+-	/* GPIO9, high with the slot empty */
+-	cd-gpios = <&pio 9 GPIO_ACTIVE_LOW>;
++	/* GPIO9, high with a card in */
++	cd-gpios = <&pio 9 GPIO_ACTIVE_HIGH>;
+ 	cd-debounce-delay-ms = <0>;
+ 	vmmc-supply = <&mt6369_vmch>;
+ 	vqmmc-supply = <&mt6369_vmc>;
+-- 
+2.55.0
+
