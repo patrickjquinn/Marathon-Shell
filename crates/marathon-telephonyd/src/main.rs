@@ -488,10 +488,12 @@ impl CallHistory {
         duration: i32,
     ) -> fdo::Result<()> {
         admit(&self.bus, &h, "CallHistory", PHONE).await?;
-        if number.is_empty() {
-            return Err(fdo::Error::InvalidArgs("A call needs a number".into()));
-        }
-        let name = self.name_for(&number).await;
+        // A caller who withholds their number is logged too, without one.
+        let name = if number.is_empty() {
+            String::new()
+        } else {
+            self.name_for(&number).await
+        };
         let id = self
             .log
             .with(move |l| l.add(&number, &name, &kind, timestamp, duration))

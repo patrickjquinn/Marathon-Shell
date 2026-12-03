@@ -128,6 +128,28 @@ TestCase {
         compare(item.Accessible.name, "Declined call from +15551234567");
     }
 
+    function test_withheldCallIsLoggedAndNotCalledBack() {
+        CallHistory.history = [
+            {
+                id: 11,
+                number: "",
+                type: "incoming",
+                timestamp: 1700000300,
+                duration: 42
+            }
+        ];
+        const app = createTemporaryObject(appComponent, testCase, {
+            callLogSeen: seenStub
+        });
+        app.pageStack.currentPage.tabs.moveTo(1);
+        let list = null;
+        tryVerify(() => (list = findChild(app.pageStack.currentPage, "callLog")) !== null && list.count === 1);
+        const item = itemAt(list, 0);
+        compare(findChild(item, "callerLabel").text, "Unknown number");
+        item.clicked(null);
+        compare(Telephony.log, []);
+    }
+
     function test_tapCalls() {
         const t = openLog();
         itemAt(t.list, 0).clicked(null);

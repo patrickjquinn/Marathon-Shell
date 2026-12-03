@@ -72,11 +72,13 @@ TabItem {
                 ContextMenu {
                     MenuItem {
                         objectName: "editMenuItem"
+                        visible: item.number !== ""
                         text: qsTr("Edit before calling")
                         onClicked: root.openInDialer(item.number)
                     }
                     MenuItem {
                         objectName: "messageMenuItem"
+                        visible: item.number !== ""
                         text: qsTr("Send message")
                         onClicked: root.phone.sendMessage(item.number)
                     }
@@ -87,7 +89,9 @@ TabItem {
                     }
                 }
             }
-            onClicked: root.phone.call(number)
+            // A withheld number can't be called back.
+            onClicked: if (number !== "")
+                root.phone.call(number)
 
             Icon {
                 id: typeIcon
