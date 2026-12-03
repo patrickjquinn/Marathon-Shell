@@ -7,24 +7,24 @@ import Nemo.DBus 2.0
 Item {
     id: radio
 
-    property var state: ({})
+    property var info: ({})
     // [latitude, longitude, name, stations] per place, for the globe.
     property var places: []
-    readonly property bool ready: state.catalogue === "ready"
-    readonly property bool failed: state.catalogue === "failed"
-    readonly property var station: state.station || null
-    readonly property bool playing: state.playing === true
-    readonly property bool connecting: state.status === "connecting"
-    readonly property bool broken: state.status === "failed"
-    readonly property string title: state.title || ""
-    readonly property string artist: state.artist || ""
-    readonly property bool onFm: state.onFm === true
-    readonly property bool headset: state.headset === true
-    readonly property bool tuner: state.available === true
-    readonly property bool scanning: state.scanning === true
-    readonly property int frequency: state.frequency || 0
+    readonly property bool ready: info.catalogue === "ready"
+    readonly property bool failed: info.catalogue === "failed"
+    readonly property var station: info.station || null
+    readonly property bool playing: info.playing === true
+    readonly property bool connecting: info.status === "connecting"
+    readonly property bool broken: info.status === "failed"
+    readonly property string title: info.title || ""
+    readonly property string artist: info.artist || ""
+    readonly property bool onFm: info.onFm === true
+    readonly property bool headset: info.headset === true
+    readonly property bool tuner: info.available === true
+    readonly property bool scanning: info.scanning === true
+    readonly property int frequency: info.frequency || 0
     // Where the phone's time zone puts it: the globe starts there.
-    readonly property var home: state.home && state.home.length === 2 ? state.home : null
+    readonly property var home: info.home && info.home.length === 2 ? info.home : null
 
     signal placesLoaded
 
@@ -40,7 +40,7 @@ Item {
 
     function refresh() {
         bus.call("GetState", [], s => {
-            return radio.state = s;
+            return radio.info = s;
         });
     }
 
@@ -160,7 +160,7 @@ Item {
         id: bus
 
         function stateChanged(s) {
-            radio.state = s;
+            radio.info = s;
         }
 
         service: "org.marathonos.Radio"

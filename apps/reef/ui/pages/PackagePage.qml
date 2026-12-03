@@ -44,7 +44,10 @@ Page {
 
     // The row carries the store handler's progress on this app, and knows
     // a finished install before installed.json does.
-    readonly property var row: (Reef.revision, Reef.appRow(packageName))
+    readonly property var row: {
+        void Reef.revision;
+        return Reef.appRow(packageName);
+    }
     readonly property string installState: row.installState || pkg.installState || ""
     readonly property bool installed: installState !== "" && installState !== "not_installed"
     readonly property bool updatable: installState === "update_available"

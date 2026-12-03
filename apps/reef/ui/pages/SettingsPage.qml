@@ -152,7 +152,10 @@ Page {
         automaticCheck: false
         text: modelData.text
         description: modelData.description
-        checked: (Reef.revision, Reef.handlerSetting(modelData.key))
+        checked: {
+            void Reef.revision;
+            return Reef.handlerSetting(modelData.key);
+        }
         onClicked: Reef.setHandlerSetting(modelData.key, !checked)
     }
 }

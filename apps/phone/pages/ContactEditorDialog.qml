@@ -34,7 +34,7 @@ Dialog {
             fields.itemAt(index).forceActiveFocus();
         }
 
-        function add() {
+        function addEntry() {
             entries = entries.concat([
                 {
                     type: kinds[0],
@@ -111,7 +111,7 @@ Dialog {
             id: addItem
 
             objectName: details.fieldName + "Add"
-            onClicked: details.add()
+            onClicked: details.addEntry()
 
             Label {
                 x: Theme.horizontalPageMargin

@@ -35,7 +35,7 @@ MouseArea {
             id: glyph
 
             anchors.fill: parent
-            visible: source != ""
+            visible: source.toString() !== ""
             color: root._color
         }
 

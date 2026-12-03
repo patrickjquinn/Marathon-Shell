@@ -17,7 +17,10 @@ Page {
     id: page
 
     property string path
-    readonly property var apk: (Reef.revision, Reef.apkDetails())
+    readonly property var apk: {
+        void Reef.revision;
+        return Reef.apkDetails();
+    }
     readonly property bool loading: apk.path !== page.path || apk.loading === true
     readonly property string job: apk.jobState || ""
     readonly property bool working: job === "pending" || job === "installing"
