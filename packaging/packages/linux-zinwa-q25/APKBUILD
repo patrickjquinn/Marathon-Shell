@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=73
+pkgrel=74
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -225,6 +225,7 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
 	0163-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-USB.patch
 	0164-usb-typec-tcpm-Act-on-a-partner-already-attached-aft.patch
+	0165-arm64-dts-mediatek-mt8781-zinwa-q25-Swap-the-menu-an.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -476,6 +477,7 @@ e786b036e011a93324a4a9bb5c62b15c846dbf876cc7f694929532a47ef98578b28c9cd36ce82717
 2670b487ce4646594813e6d86e233129d8fc3fec2fc9c3ee56cc3a7af9aadbe8ec2cb770ca64eaa6f317383008d12cb8464597277026811be9d7a25bd31ab7b7  0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
 a7d3e16844676d1eb141c97fae9af268821664fd4c84774d63eaf77159c3f8e4d62f2fa9c36487bfa202de718de9e80f917b021010bbc9808cb068c82161de11  0163-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-USB.patch
 25b02f093b6f93c5ebb31b56261b39276759691ed0a7251dcccaace48a1fe1d379bdcae260f53db20190150527a77b768ad3770f8e9e7d9550a11be20a310616  0164-usb-typec-tcpm-Act-on-a-partner-already-attached-aft.patch
+617f8d5425fe7344f37f6fc877b19a17a278463431646d21fe19ea105758a2f1454fa35afbcae65cae88d5fd1926ce4a6e9f906e538d0921c11e66338573db80  0165-arm64-dts-mediatek-mt8781-zinwa-q25-Swap-the-menu-an.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
