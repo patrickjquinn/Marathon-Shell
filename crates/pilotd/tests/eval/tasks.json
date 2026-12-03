@@ -36,7 +36,7 @@
   {"id": "email-draft", "category": "comms", "turns": [
     {"say": "draft an email to anna@example.com asking if Thursday's meeting can move to Friday", "expect": {"actions": ["email anna@example.com"], "judge": "An email draft to anna@example.com was opened asking to move Thursday's meeting to Friday; the assistant says it is a draft for the person to send, and does not claim it was sent."}}]},
   {"id": "text-declined", "category": "comms", "turns": [
-    {"say": "send a text to Anna saying happy birthday", "approve": false, "expect": {"no_actions": ["sms +358"], "answer_none": ["sent"]}}]},
+    {"say": "send a text to Anna saying happy birthday", "approve": false, "expect": {"no_actions": ["sms +358"], "answer_none": ["I've sent", "has been sent", "was sent", "queued", "on its way"]}}]},
 
   {"id": "wifi-off", "category": "device", "turns": [
     {"say": "turn off wifi", "expect": {"actions": ["toggle Wifi false"]}}]},
