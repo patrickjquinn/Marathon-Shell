@@ -225,6 +225,15 @@ var/lib/upower
 etc/systemd/system/multi-user.target.wants/sshd.service
 root/.ssh'
 
+# The remote connection's password is in /etc/shadow, which each root ships
+# with its own accounts: an account's line moves over when it has a password.
+passwords() {
+	[ -f "$ROOT/etc/shadow" ] && [ -f "$1" ] || return 0
+	merged=$(awk -F: 'NR == FNR { if ($2 != "" && $2 !~ /^[!*]/) pw[$1] = $0; next }
+		$1 in pw { $0 = pw[$1] } { print }' "$ROOT/etc/shadow" "$1") &&
+		printf '%s\n' "$merged" > "$1"
+}
+
 carry() {
 	mnt=$ROOT/run/marathon-carrier-root-arm
 	mkdir -p "$mnt"
@@ -243,6 +252,7 @@ carry() {
 	done <<END
 $CARRY
 END
+	passwords "$mnt/etc/shadow" || failed="the passwords"
 	sync -f "$mnt"
 	[ -n "$failed" ] || boot_files "$mnt" "$2" || failed="its boot files"
 	umount "$mnt"
