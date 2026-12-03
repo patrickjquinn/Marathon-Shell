@@ -79,6 +79,9 @@ static void on_signal(int sig) { (void)sig; stop = 1; }
 static volatile sig_atomic_t in_call;
 static void on_call(int sig) { in_call = sig == SIGUSR1; }
 
+/* Set while a call waits for its routes: the PCM errors are expected. */
+static int retrying;
+
 static long now_ms(void)
 {
 	struct timespec t;
@@ -289,7 +292,8 @@ static int pcm_open(int dev, int capture, unsigned int rate)
 	snprintf(path, sizeof(path), "/dev/snd/pcmC%dD%d%c", CARD, dev, capture ? 'c' : 'p');
 	f = open(path, O_RDWR);
 	if (f < 0) {
-		fprintf(stderr, "%s: %s\n", path, strerror(errno));
+		if (!retrying)
+			fprintf(stderr, "%s: %s\n", path, strerror(errno));
 		return -1;
 	}
 	memset(&p, 0, sizeof(p));
@@ -465,11 +469,14 @@ out_free:
 
 /* As the HAL: prefill the hostless playback with silence, start it, then
  * the capture; neither is fed or read afterwards. It only clocks the modem's
- * speech path, so nothing is heard from it. */
+ * speech path, so nothing is heard from it. The capture, which powers the
+ * mic and PCM 2, waits for the playback: that opens only once routed. */
 static int hostless_start(unsigned int rate, int *hp, int *hc)
 {
+	*hc = -1;
 	*hp = pcm_open(DEV_HOSTLESS, 0, rate);
-	*hc = pcm_open(DEV_HOSTLESS, 1, rate);
+	if (*hp >= 0)
+		*hc = pcm_open(DEV_HOSTLESS, 1, rate);
 	if (*hp < 0 || *hc < 0 ||
 	    pcm_sw(*hp, 4 * (rate * PERIOD_MS / 1000), ~0ul >> 2) < 0 ||
 	    pcm_sw(*hc, 4 * (rate * PERIOD_MS / 1000), ~0ul >> 2) < 0 ||
@@ -477,21 +484,26 @@ static int hostless_start(unsigned int rate, int *hp, int *hc)
 			      rate / 5 : 4 * rate * PERIOD_MS / 1000) < 0 ||
 	    ioctl(*hp, SNDRV_PCM_IOCTL_START) < 0 ||
 	    ioctl(*hc, SNDRV_PCM_IOCTL_START) < 0) {
-		fprintf(stderr, "Hostless_Speech start: %s\n", strerror(errno));
+		if (!retrying)
+			fprintf(stderr, "Hostless_Speech start: %s\n", strerror(errno));
 		return -1;
 	}
 	return 0;
 }
 
 /* The speech path for a call: the Hostless_Speech front end, retried while
- * WirePlumber switches to the Voice Call verb that gives it its routes, then
- * SPH_ON. Plays nothing itself. */
+ * WirePlumber switches to the Voice Call verb that gives it its routes
+ * (half a second after the call starts), then SPH_ON. Only the last try's
+ * error is logged. Plays nothing itself. */
 static int call_start(unsigned int rate, int *hp, int *hc)
 {
-	int tries;
+	int tries, ok;
 
 	for (tries = 0; tries < 30 && !stop; tries++) {
-		if (hostless_start(rate, hp, hc) == 0)
+		retrying = tries < 29;
+		ok = hostless_start(rate, hp, hc) == 0;
+		retrying = 0;
+		if (ok)
 			return speech_on(APP_NORMAL, rate / 1000);
 		if (*hp >= 0)
 			close(*hp);
