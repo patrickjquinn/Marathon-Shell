@@ -193,10 +193,10 @@ impl Auto {
         Some(state.join("marathon/power-auto"))
     }
 
+    /// Saver only: performance is a hold, which ends with the shell.
     fn load() -> Option<Self> {
         match std::fs::read_to_string(Self::file()?).ok()?.trim() {
             "saver" => Some(Self::Saver),
-            "performance" => Some(Self::Performance),
             _ => None,
         }
     }
@@ -204,20 +204,11 @@ impl Auto {
     fn store(auto: Option<Self>) {
         let Some(file) = Self::file() else { return };
         let written = match auto {
-            Some(a) => file
+            Some(Self::Saver) => file
                 .parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| {
-                    std::fs::write(
-                        &file,
-                        if a == Self::Saver {
-                            "saver"
-                        } else {
-                            "performance"
-                        },
-                    )
-                }),
-            None => std::fs::remove_file(&file).or_else(|e| {
+                .and_then(|()| std::fs::write(&file, "saver")),
+            Some(Self::Performance) | None => std::fs::remove_file(&file).or_else(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     Ok(())
                 } else {
@@ -295,6 +286,9 @@ enum Command {
     ReleaseInhibitor,
     Act(Action),
     Profile(String),
+    /// Hold performance (or end the hold) while full on the charger with
+    /// the screen on; the hold ends with the shell and is never kept.
+    Boost(bool),
     WakeTimer(String, i64),
 }
 
@@ -569,7 +563,7 @@ impl Power {
             }
             Some(Auto::Performance) if !self.charged || !display::screen_on() => {
                 self.as_mut().set_auto(None);
-                self.request_profile("balanced");
+                self.send(Command::Boost(false));
             }
             None if low && !self.saver_spent && !self.is_power_save_mode => {
                 self.as_mut().set_auto(Some(Auto::Saver));
@@ -586,7 +580,7 @@ impl Power {
                 && self.power_profile.to_string() == "balanced" =>
             {
                 self.as_mut().set_auto(Some(Auto::Performance));
-                self.request_profile("performance");
+                self.send(Command::Boost(true));
             }
             _ => {}
         }
@@ -943,6 +937,8 @@ struct Actor {
     battery: Battery,
     alarm: i64,
     wake_timers: HashMap<String, WakeTimer>,
+    /// The performance hold's cookie.
+    boost: Option<u32>,
 }
 
 async fn run(qt: Qt, commands: Receiver<Command>) {
@@ -966,6 +962,7 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
         battery: Battery::default(),
         alarm: 0,
         wake_timers: HashMap::new(),
+        boost: None,
     };
     actor.lifelong = actor.inhibit("marathon-shell", "Handle wake events").await;
     actor.read_critical_action(&qt).await;
@@ -1033,7 +1030,12 @@ impl Actor {
             Command::Inhibit(who, why) => self.lifelong = self.inhibit(&who, &why).await,
             Command::ReleaseInhibitor => self.lifelong = None,
             Command::Act(action) => self.act(qt, action).await,
-            Command::Profile(name) => self.set_profile(qt, name).await,
+            // A choice by hand ends the daemon's holds.
+            Command::Profile(name) => {
+                self.boost = None;
+                self.set_profile(qt, name).await;
+            }
+            Command::Boost(on) => self.boost(on).await,
             Command::WakeTimer(key, epoch_secs) => {
                 if key == "alarm" {
                     self.alarm = epoch_secs;
@@ -1219,6 +1221,44 @@ impl Actor {
         {
             Ok(()) => queue_profile(qt, name),
             Err(e) => log::warn("power", format_args!("power profile {name} refused: {e}")),
+        }
+    }
+
+    async fn boost(&mut self, on: bool) {
+        let result = match (on, self.boost) {
+            (true, None) => self
+                .bus
+                .call_method(
+                    Some(PROFILES),
+                    PROFILES_PATH,
+                    Some(PROFILES),
+                    "HoldProfile",
+                    &(
+                        "performance",
+                        "Full on the charger with the screen on",
+                        "marathon-shell",
+                    ),
+                )
+                .await
+                .and_then(|reply| reply.body().deserialize::<u32>())
+                .map(|cookie| self.boost = Some(cookie)),
+            (false, Some(cookie)) => {
+                self.boost = None;
+                self.bus
+                    .call_method(
+                        Some(PROFILES),
+                        PROFILES_PATH,
+                        Some(PROFILES),
+                        "ReleaseProfile",
+                        &cookie,
+                    )
+                    .await
+                    .map(drop)
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            log::warn("power", format_args!("performance hold: {e}"));
         }
     }
 
