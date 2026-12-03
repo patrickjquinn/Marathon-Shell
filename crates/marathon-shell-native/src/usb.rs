@@ -1,7 +1,8 @@
 //! `Usb`: whether a computer is on the USB port, and what the port offers
-//! it: charging only, file transfer (MTP) or the developer network. The
-//! charger's BC1.2 detection tells a computer (SDP, CDP) from a wall
-//! charger. A computer gets charging only, or the developer network while
+//! it: charging only, file transfer (MTP) or the developer network. A
+//! computer is one that enumerated the phone or that BC1.2 names (SDP,
+//! CDP), and stays until the cable is out. A computer gets charging
+//! only, or the developer network while
 //! remote connection is on; file transfer is picked per connection, ends
 //! with it, and hides the files while the phone is locked. The root helper
 //! switches the gadget.
@@ -71,7 +72,63 @@ pub struct UsbRust {
     applied: Option<bool>,
 }
 
-/// The connected port's BC1.2 type ("SDP", "DCP", ...), once detected.
+/// What the port shows now.
+struct Port {
+    /// A USB supply is online.
+    online: bool,
+    /// Its type ("SDP", "DCP", "C", ...), once detected.
+    kind: Option<String>,
+    /// The device controller's bus state ("configured", "not attached", ...).
+    bus: Option<String>,
+}
+
+impl Port {
+    fn now() -> Self {
+        Self {
+            online: usb_online(),
+            kind: port_type(),
+            bus: fs::read_dir("/sys/class/udc")
+                .ok()
+                .and_then(|mut udcs| udcs.next()?.ok())
+                .and_then(|udc| fs::read_to_string(udc.path().join("state")).ok())
+                .map(|state| state.trim().to_owned()),
+        }
+    }
+
+    fn enumerated(&self) -> bool {
+        matches!(
+            self.bus.as_deref(),
+            Some("default" | "addressed" | "configured" | "suspended")
+        )
+    }
+
+    /// Nothing more to wait for: unplugged, enumerated, or a BC1.2 type.
+    fn settled(&self) -> bool {
+        !self.online
+            || self.enumerated()
+            || matches!(self.kind.as_deref(), Some("SDP" | "CDP" | "DCP"))
+    }
+
+    /// A computer is on the port; one seen before stays until the cable is
+    /// out, through a later detection that can't tell.
+    fn computer(&self, before: bool) -> bool {
+        self.online
+            && (before || self.enumerated() || matches!(self.kind.as_deref(), Some("SDP" | "CDP")))
+    }
+}
+
+fn usb_online() -> bool {
+    fs::read_dir("/sys/class/power_supply")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|s| {
+            fs::read_to_string(s.path().join("type")).is_ok_and(|t| t.trim() == "USB")
+                && fs::read_to_string(s.path().join("online")).is_ok_and(|o| o.trim() == "1")
+        })
+}
+
+/// The connected port's type ("SDP", "DCP", "C", ...), once detected.
 fn port_type() -> Option<String> {
     let supplies = fs::read_dir("/sys/class/power_supply").ok()?;
     supplies.flatten().find_map(|s| {
@@ -119,8 +176,12 @@ fn helper(qt: cxx_qt::CxxQtThread<Usb>, command: &'static str) {
         }
         if matches!(command, "charging" | "files" | "developer") {
             let mode = QString::from(gadget_mode());
-            qt.queue(move |mut obj| set!(obj, mode, mode_changed, mode))
-                .ok();
+            // A computer enumerates the phone once the gadget is bound.
+            qt.queue(move |mut obj| {
+                set!(obj, mode, mode_changed, mode);
+                obj.refresh();
+            })
+            .ok();
         }
     });
 }
@@ -129,18 +190,21 @@ impl Usb {
     fn refresh(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         io::spawn(async move {
-            // Detection ends a moment after the supply comes online.
-            let mut kind = port_type();
+            // Detection and enumeration end a moment after the supply comes online.
+            let mut port = Port::now();
             for wait in [300, 700, 1500] {
-                if kind.is_some() {
+                if port.settled() {
                     break;
                 }
                 async_io::Timer::after(Duration::from_millis(wait)).await;
-                kind = port_type();
+                port = Port::now();
             }
-            let host = matches!(kind.as_deref(), Some("SDP" | "CDP"));
             let developer = security::remote_connection_state().await == "on";
-            qt.queue(move |obj| obj.apply(host, developer)).ok();
+            qt.queue(move |obj| {
+                let host = port.computer(obj.host);
+                obj.apply(host, developer);
+            })
+            .ok();
         });
     }
 
@@ -187,5 +251,42 @@ impl cxx_qt::Initialize for Usb {
         rust.mode = QString::from(gadget_mode());
         USB.set(self.qt_thread()).ok();
         self.refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Port;
+
+    fn port(online: bool, kind: Option<&str>, bus: Option<&str>) -> Port {
+        Port {
+            online,
+            kind: kind.map(str::to_owned),
+            bus: bus.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_computer_is_one_that_enumerated_the_phone_or_bc12_says_so() {
+        assert!(port(true, Some("C"), Some("configured")).computer(false));
+        assert!(port(true, Some("SDP"), Some("not attached")).computer(false));
+        assert!(port(true, Some("CDP"), None).computer(false));
+        assert!(!port(true, Some("DCP"), Some("not attached")).computer(false));
+        assert!(!port(true, Some("C"), Some("not attached")).computer(false));
+    }
+
+    #[test]
+    fn a_computer_stays_until_the_cable_is_out() {
+        assert!(port(true, Some("C"), Some("not attached")).computer(true));
+        assert!(port(true, None, None).computer(true));
+        assert!(!port(false, None, Some("not attached")).computer(true));
+    }
+
+    #[test]
+    fn a_type_c_current_waits_for_enumeration() {
+        assert!(!port(true, Some("C"), Some("not attached")).settled());
+        assert!(port(true, Some("C"), Some("configured")).settled());
+        assert!(port(true, Some("DCP"), None).settled());
+        assert!(port(false, None, None).settled());
     }
 }
