@@ -3609,14 +3609,21 @@ impl Pipeline {
             && screen.is_none()
             && (!several || hints.iter().all(|(i, _)| i == "device_toggle"))
         {
-            if let [(intent, p)] = hints {
-                let names = intent_tools(intent);
+            // Something said earlier, from Pilot's memory alone: among all
+            // the tools, the phone's model looked up "the Thai restaurant we
+            // talked about" as a contact, or set a reminder for it.
+            let picked = match hints {
+                _ if yes(answers, RECALL) => Some(("recall", vec![crate::memory::SEARCH])),
+                [(intent, p)] if *p >= SURE_FROM => Some((intent.as_str(), intent_tools(intent))),
+                _ => None,
+            };
+            if let Some((intent, names)) = picked {
                 let narrow: Vec<crate::llm::ToolDef> = names
                     .iter()
                     .filter_map(|n| registry.get(n).filter(|e| e.available))
                     .filter_map(|e| tools.iter().find(|t| t.name == e.model_name).cloned())
                     .collect();
-                if *p >= SURE_FROM && !names.is_empty() && narrow.len() == names.len() {
+                if !names.is_empty() && narrow.len() == names.len() {
                     let ask = messages.last().cloned();
                     if let Some(ask) = ask {
                         log::debug!("{intent}: the model fills in {}", names.join(", "));
