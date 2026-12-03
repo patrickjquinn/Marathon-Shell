@@ -52,6 +52,10 @@ impl cxx_qt::Initialize for Flashlight {
         rust.available = led.is_some();
         AVAILABLE.store(rust.available, Ordering::Relaxed);
         rust.led = led;
+        // Android's torch follows the shell's (Deckard's camera HAL).
+        self.as_mut()
+            .on_enabled_changed(|obj| ipc::signal("Flashlight", "TorchChanged", (obj.enabled,)))
+            .release();
         ipc::export(
             "Flashlight",
             Flashlight1 {
@@ -103,6 +107,12 @@ impl Flashlight1 {
     async fn is_available(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
         ipc::admit(&h, "Flashlight", &["camera"]).await?;
         Ok(available())
+    }
+
+    /// Whether the torch is on now; `TorchChanged` follows it.
+    async fn is_on(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
+        ipc::admit(&h, "Flashlight", &["camera"]).await?;
+        ipc::on_gui(&self.qt, |obj| obj.enabled).await
     }
 
     /// Whether the torch is on after the call.

@@ -97,6 +97,8 @@ package() {
 	install -Dm644 $p/deckard-bridge.service.json \
 		"$pkgdir"/usr/share/marathon-shell/services/deckard-bridge.service.json
 	install -Dm755 target/release/deckard-camera "$pkgdir"/usr/libexec/deckard-camera
+	install -Dm644 $p/deckard-camera.service.json \
+		"$pkgdir"/usr/share/marathon-shell/services/deckard-camera.service.json
 	install -Dm644 $p/deckard-camera.service \
 		"$pkgdir"/usr/lib/systemd/user/deckard-camera.service
 	ln -s ../deckard-camera.service \
