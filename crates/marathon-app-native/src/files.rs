@@ -282,7 +282,7 @@ fn free_name(folder: &Path, name: &std::ffi::OsStr) -> PathBuf {
     let ext = path
         .extension()
         .map_or_default(|e| format!(".{}", e.to_string_lossy()));
-    (2..)
+    (2..=9999)
         .map(|n| folder.join(format!("{stem} ({n}){ext}")))
         .find(|p| p.symlink_metadata().is_err())
         .unwrap_or(first)
@@ -303,13 +303,16 @@ fn bytes_in(path: &Path) -> u64 {
 
 const CANCELLED: &str = "cancelled";
 
+/// Tells the GUI how far a job is: the fraction done and the file now.
+type Report = Box<dyn FnMut(f64, &str)>;
+
 /// One copy or move, run off the GUI thread.
 struct Job {
     cancel: Arc<AtomicBool>,
     total: u64,
     done: u64,
     reported: Instant,
-    report: Box<dyn FnMut(f64, &str)>,
+    report: Report,
 }
 
 impl Job {
