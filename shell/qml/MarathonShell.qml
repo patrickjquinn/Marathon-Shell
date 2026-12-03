@@ -3762,6 +3762,18 @@ Item {
                 incomingCallOverlayLoader.active = true;
         }
 
+        // The network can give the caller's number after the call rings.
+        function onActiveNumberChanged(number) {
+            if (!active || number === "")
+                return;
+            if (Modem.callState === "incoming")
+                ringing = number;
+            if (shell.incomingCallOverlay) {
+                shell.incomingCallOverlay.callerNumber = number;
+                shell.incomingCallOverlay.callerName = contactName(number);
+            }
+        }
+
         function onCallStateChanged(state) {
             active = state === "incoming" || state === "ringing" || state === "active";
             Power.hasActiveCalls = active;

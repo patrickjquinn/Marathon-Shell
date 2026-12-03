@@ -519,6 +519,16 @@ impl Modem {
         }
     }
 
+    fn call_number(mut self: Pin<&mut Self>, path: &str, number: &str) {
+        if self.call.as_deref() != Some(path) {
+            return;
+        }
+        if let Some(logged) = self.as_mut().rust_mut().logged.as_mut() {
+            number.clone_into(&mut logged.number);
+        }
+        self.set_active_number(number);
+    }
+
     fn call_changed(self: Pin<&mut Self>, path: &str, state: Option<u32>) {
         if self.call.as_deref() != Some(path) {
             return;
@@ -1181,6 +1191,8 @@ enum Event {
     BroadcastGone(OwnedObjectPath),
     CallAdded(OwnedObjectPath),
     CallChanged(String, Option<u32>),
+    /// The caller's number, which can come after the call does.
+    CallNumber(String, String),
     NmDevices,
     NmState(OwnedObjectPath, u32),
     /// `NetworkManager`'s WWAN switch, off in airplane mode.
@@ -1358,10 +1370,7 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                         props.len()
                     ),
                 );
-                let number = props
-                    .get("Number")
-                    .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
-                    .unwrap_or_else(|| "Unknown".to_owned());
+                let number = props.get("Number").and_then(text).unwrap_or_default();
                 // The state it had before this saw it: a change may have come first.
                 let followed = path.to_string();
                 qt.queue(move |obj| obj.call_added(path.to_string(), incoming, &number))
@@ -1373,6 +1382,9 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
             Some(Event::CallChanged(path, state)) => {
                 qt.queue(move |obj| obj.call_changed(&path, state)).ok();
+            }
+            Some(Event::CallNumber(path, number)) => {
+                qt.queue(move |obj| obj.call_number(&path, &number)).ok();
             }
         }
         let registered = matches!(state.registration, 1 | 5);
@@ -1625,13 +1637,14 @@ async fn call_events(bus: &zbus::Connection, modem: OwnedObjectPath) -> stream::
         .interface("org.freedesktop.DBus.Properties")
         .path_namespace("/org/freedesktop/ModemManager1/Call");
     if let Some(states) = signals(bus, states).await {
-        let states = states.filter_map(|m| {
-            let m = m.ok()?;
-            let path = m.header().path()?.to_string();
-            let (interface, changed, _): (String, HashMap<String, OwnedValue>, Vec<String>) =
-                m.body().deserialize().ok()?;
-            let state = mm_enum(changed.get("State")?)?;
-            (interface == CALL).then_some(Event::CallChanged(path, Some(state)))
+        let states = states.flat_map(|m| {
+            let changes = m.ok().and_then(|m| {
+                let path = m.header().path()?.to_string();
+                let (interface, changed, _): (String, HashMap<String, OwnedValue>, Vec<String>) =
+                    m.body().deserialize().ok()?;
+                (interface == CALL).then(|| call_change(&path, &changed))
+            });
+            stream::iter(changes.unwrap_or_default())
         });
         events = events.or(states).boxed();
     }
@@ -1649,6 +1662,27 @@ async fn signals(
 
 /// A `ModemManager` enum: int32 on the bus for calls (`MMCallState`,
 /// `MMCallDirection`), uint32 elsewhere.
+fn text(value: &OwnedValue) -> Option<String> {
+    String::try_from(value.try_clone().ok()?).ok()
+}
+
+/// A call's changed properties as events: its state, and its number once
+/// the network has given it (caller ID can follow the call).
+fn call_change(path: &str, changed: &HashMap<String, OwnedValue>) -> Vec<Event> {
+    let mut events = Vec::new();
+    if let Some(number) = changed
+        .get("Number")
+        .and_then(text)
+        .filter(|n| !n.is_empty())
+    {
+        events.push(Event::CallNumber(path.to_owned(), number));
+    }
+    if let Some(state) = changed.get("State").and_then(mm_enum) {
+        events.push(Event::CallChanged(path.to_owned(), Some(state)));
+    }
+    events
+}
+
 fn mm_enum(value: &OwnedValue) -> Option<u32> {
     u32::try_from(value).ok().or_else(|| {
         i32::try_from(value)
@@ -2093,7 +2127,30 @@ trait Call {
 
 #[cfg(test)]
 mod tests {
-    use super::{gsm_settings, mm_enum, network_type, set_data, SavedSettings, Snapshot};
+    use super::{
+        call_change, gsm_settings, mm_enum, network_type, set_data, Event, SavedSettings, Snapshot,
+    };
+
+    #[test]
+    fn a_callers_number_that_comes_after_the_call_is_taken() {
+        use std::collections::HashMap;
+        let changed =
+            |key: &str, value: zbus::Variant<'_>| -> HashMap<String, zbus::OwnedVariant> {
+                zbus::OwnedVariant::try_from(value)
+                    .ok()
+                    .map(|v| (key.to_owned(), v))
+                    .into_iter()
+                    .collect()
+            };
+        let events = call_change("/c/1", &changed("Number", zbus::Variant::from("+15550100")));
+        assert!(
+            matches!(&events[..], [Event::CallNumber(p, n)] if p == "/c/1" && n == "+15550100")
+        );
+        let events = call_change("/c/1", &changed("State", zbus::Variant::from(4_i32)));
+        assert!(matches!(&events[..], [Event::CallChanged(_, Some(4))]));
+        let events = call_change("/c/1", &changed("Number", zbus::Variant::from("")));
+        assert!(events.is_empty());
+    }
 
     #[test]
     fn call_enums_read_as_either_width() {
