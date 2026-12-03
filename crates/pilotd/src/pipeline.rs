@@ -597,6 +597,31 @@ pub fn plain_punctuation(text: &str) -> String {
         .replace(" ,", ",")
 }
 
+/// The one number this turn's contact lookups (`tool_data`, a JSON value a
+/// line) found for the contact `name`: one contact by that name, one phone.
+fn contact_number(name: &str, tool_data: &str) -> Option<String> {
+    let name = name.to_lowercase();
+    let mut found = tool_data
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|v| v.get("contacts").and_then(Value::as_array).cloned())
+        .flatten()
+        .filter(|c| {
+            c.get("name").and_then(Value::as_str).is_some_and(|n| {
+                n.to_lowercase().split_whitespace().any(|w| w == name) || n.to_lowercase() == name
+            })
+        })
+        .filter_map(|c| {
+            let phones = c.get("phones")?.as_array()?.clone();
+            match phones.as_slice() {
+                [one] => one.as_str().map(str::to_owned),
+                _ => None,
+            }
+        });
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
 /// The recipient of an outbound tool call when it is not grounded: not in
 /// the person's words (the placeholder map's originals, or `seen`: their
 /// message as typed, where a short number like 112 stays unredacted) nor in
@@ -860,6 +885,20 @@ fn status_target(answers: &crate::jev::Answers) -> Option<String> {
         _ => None,
     }
 }
+
+/// Intents that change something on the phone or send something.
+const ACTING_INTENTS: &[&str] = &[
+    "alarm",
+    "timer",
+    "reminder",
+    "call",
+    "message",
+    "calendar_add",
+    "media",
+    "device_toggle",
+    "note",
+    "email",
+];
 
 /// The router's yes-or-no question whether a reply says something was done.
 const SAYS_DONE: &str = "says_done";
@@ -1417,7 +1456,9 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                   meetings do I have tomorrow?\nDo any of my events clash?"
                 .into(),
             no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
-                 in two hours.\nText Anna I'm late.\nWhat's on today?\nTurn Wi-Fi \
+                 in two hours.\nText Anna I'm late.\nSend a text to Tom saying happy \
+                 birthday.\nSchick Tom eine Nachricht, dass ich später komme.\nThanks, \
+                 that's all.\nDanke, das war's.\nWhat's on today?\nTurn Wi-Fi \
                  off.\nPlay some music.\nMake a note: the wifi password is on the \
                  fridge.\nNote down that the car is due a service.\nA question about the \
                  world."
@@ -3745,6 +3786,20 @@ impl Pipeline {
         // Music" four times instead of playing anything.
         let mut made: Vec<String> = Vec::new();
         let mut nudged = false;
+        // The tools that changed something on the phone this turn.
+        let mut acted_tools: Vec<String> = Vec::new();
+        // What the lookups this turn said, in their own words.
+        let mut found_so_far: Vec<String> = Vec::new();
+        // Two things asked, the router's likeliest one to do on the phone
+        // (a text, a note, a call): "what's my first meeting? then text Anna
+        // the time" looked at the calendar, then said the text was sent.
+        let to_do_after = match answers.get("intent") {
+            Some(crate::jev::Answer::Choice { distribution, .. }) if several => distribution
+                .first()
+                .map(|(i, _)| i.clone())
+                .filter(|i| ACTING_INTENTS.contains(&i.as_str())),
+            _ => None,
+        };
         let mut empty_retried = false;
         // After the person allowed a call: the turn goes on where it was.
         let mut canned = None;
@@ -3949,6 +4004,70 @@ impl Pipeline {
                 ));
                 continue;
             }
+            if let Some(intent) = to_do_after
+                .as_deref()
+                .filter(|_| resp.tool_calls.is_empty() && !nudged && !tools.is_empty())
+                // A reminder made instead of the text asked for is not it.
+                .filter(|i| {
+                    !intent_tools(i)
+                        .iter()
+                        .any(|t| acted_tools.iter().any(|a| a == t))
+                })
+            {
+                nudged = true;
+                // With only that action's tools: offered all of them, the
+                // phone's model said it had no number for the contact it had
+                // just looked up.
+                let narrow: Vec<crate::llm::ToolDef> = intent_tools(intent)
+                    .iter()
+                    .filter_map(|n| registry.get(n).filter(|e| e.available))
+                    .filter_map(|e| tools.iter().find(|t| t.name == e.model_name).cloned())
+                    .collect();
+                if !narrow.is_empty() {
+                    // The request and what was found, without the model's
+                    // own account of it ("no contacts available", after it
+                    // had looked up the meeting's name as a contact).
+                    tools = narrow;
+                    // The people the request names, looked up by the phone:
+                    // the model looked up "first meeting today" instead.
+                    let named: Vec<String> = redacted
+                        .split(['<', '>'])
+                        .filter(|t| t.starts_with("CONTACT_"))
+                        .filter_map(|t| map.original(&format!("<{t}>")).map(str::to_owned))
+                        .collect();
+                    if let Some(lookup) = registry.get("contacts.lookup").filter(|e| {
+                        e.available && intent_tools(intent).contains(&"contacts.lookup")
+                    }) {
+                        for name in named {
+                            if let Ok(out) = lookup.run(&json!({ "query": name })).await {
+                                tool_data.push_str(&out.data.to_string());
+                                tool_data.push('\n');
+                                found_so_far.push(out.summary);
+                            }
+                        }
+                    }
+                    let found = self
+                        .redactor
+                        .redact_with(&found_so_far.join("\n"), &mut map);
+                    messages = vec![
+                        Message::text(Role::System, NARROW_PROMPT),
+                        Message::text(Role::User, redacted.to_owned()),
+                        Message::text(Role::Assistant, found),
+                        Message::text(
+                            Role::User,
+                            "Now do the rest of what I asked, with the tool, using that.",
+                        ),
+                    ];
+                    continue;
+                }
+                messages.push(Message::text(
+                    Role::User,
+                    "Nothing has been done on the phone yet in this turn: so far it was only \
+                     looked up. Do the rest of the request now with the tool, or say plainly \
+                     that you can't.",
+                ));
+                continue;
+            }
             if resp.tool_calls.is_empty() && app_chosen && !acted && !nudged && !tools.is_empty() {
                 // As the person's words, without the made-up answer: after
                 // it, a system note read as a new start ("I'm here, what can
@@ -4073,7 +4192,7 @@ impl Pipeline {
                 // Placeholders back to real values, on the device, just
                 // before a local action; never into a web search, which
                 // leaves the device.
-                let real = if entry.spec.name == crate::web::TOOL {
+                let mut real = if entry.spec.name == crate::web::TOOL {
                     args.clone()
                 } else {
                     map.restore_json(&args)
@@ -4086,6 +4205,22 @@ impl Pipeline {
                             .to_string(),
                     ));
                     continue;
+                }
+                // A text or call to a contact by name, the name as the person
+                // wrote it: the number this turn's lookup found for them (the
+                // phone's model wrote the name where the number goes).
+                if let Some(field) = match entry.spec.name.as_str() {
+                    "messages.draft" | "messages.send" => Some("to"),
+                    "call.dial" => Some("number"),
+                    _ => None,
+                } {
+                    let named = real.get(field).and_then(Value::as_str).map(str::to_owned);
+                    if let Some(number) = named
+                        .filter(|n| map.originals().any(|o| o == n))
+                        .and_then(|n| contact_number(&n, &tool_data))
+                    {
+                        real[field] = Value::String(number);
+                    }
                 }
                 // Whoever a message, e-mail or call goes to must come from the
                 // person or a lookup, never from the model: it addressed
@@ -4266,6 +4401,12 @@ impl Pipeline {
                 if let Ok(out) = &ran {
                     tool_data.push_str(&out.data.to_string());
                     tool_data.push('\n');
+                    if !entry.spec.read_only {
+                        acted_tools.push(entry.spec.name.clone());
+                    }
+                    if entry.spec.read_only && !out.summary.is_empty() {
+                        found_so_far.push(out.summary.clone());
+                    }
                 }
                 let reply = match ran {
                     // For the person only: shown on a card, never to the model.
@@ -5135,6 +5276,17 @@ mod answer_tests {
         };
         assert_eq!(names(&["org.example.notes"]).len(), 1);
         assert_eq!(names(&["weather", "org.example.notes"]).len(), 2);
+    }
+
+    #[test]
+    fn a_named_contact_is_their_one_number() {
+        let found = r#"{"contacts":[{"name":"Anna Virtanen","phones":["+358401234567"]},{"name":"Tom","phones":["1","2"]}]}"#;
+        assert_eq!(
+            contact_number("Anna", found).as_deref(),
+            Some("+358401234567")
+        );
+        assert_eq!(contact_number("tom", found), None);
+        assert_eq!(contact_number("Bob", found), None);
     }
 
     #[test]
