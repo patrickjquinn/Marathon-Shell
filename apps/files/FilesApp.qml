@@ -30,14 +30,14 @@ ApplicationWindow {
             pageStack.pop(first, PageStackAction.Immediate);
         pageStack.push(Qt.resolvedUrl("pages/FolderPage.qml"), {
             folder: path,
-            shelf: shelf
+            shelf: shelfStore
         }, PageStackAction.Immediate);
     }
 
     appId: "files"
     initialPage: Component {
         PlacesPage {
-            shelf: shelf
+            shelf: shelfStore
         }
     }
     Component.onCompleted: openRoute(route, routeParams)
@@ -47,7 +47,7 @@ ApplicationWindow {
     }
 
     Shelf {
-        id: shelf
+        id: shelfStore
     }
 
     FilesActions {

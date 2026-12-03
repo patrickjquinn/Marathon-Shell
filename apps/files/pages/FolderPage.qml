@@ -14,7 +14,7 @@ Page {
 
     property alias folder: entries.folder
     property string title: folder.substring(folder.lastIndexOf("/") + 1)
-    required property Shelf shelf
+    property Shelf shelf
 
     readonly property var textTypes: ["application/json", "application/xml", "application/x-yaml", "application/toml", "application/x-sh", "application/javascript"]
 

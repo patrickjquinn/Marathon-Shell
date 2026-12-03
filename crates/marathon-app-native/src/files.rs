@@ -303,6 +303,17 @@ fn bytes_in(path: &Path) -> u64 {
 
 const CANCELLED: &str = "cancelled";
 
+/// `e`, saying which file it was about: the copy stops at it.
+fn named(e: std::io::Error, path: &Path) -> std::io::Error {
+    if e.to_string() == CANCELLED {
+        return e;
+    }
+    let name = path
+        .file_name()
+        .map_or_default(|n| n.to_string_lossy().into_owned());
+    std::io::Error::new(e.kind(), format!("{name}: {e}"))
+}
+
 /// Tells the GUI how far a job is: the fraction done and the file now.
 type Report = Box<dyn FnMut(f64, &str)>;
 
@@ -352,19 +363,22 @@ impl Job {
         copied
     }
 
+    /// Copies `from` to `to`; an error names the file it stopped at.
     fn copy(&mut self, from: &Path, to: &Path) -> std::io::Result<()> {
-        let meta = from.symlink_metadata()?;
+        let meta = from.symlink_metadata().map_err(|e| named(e, from))?;
         if meta.is_symlink() {
-            std::os::unix::fs::symlink(std::fs::read_link(from)?, to)
+            std::fs::read_link(from)
+                .and_then(|target| std::os::unix::fs::symlink(target, to))
+                .map_err(|e| named(e, from))
         } else if meta.is_dir() {
-            std::fs::create_dir(to)?;
-            for e in std::fs::read_dir(from)? {
-                let e = e?;
+            std::fs::create_dir(to).map_err(|e| named(e, from))?;
+            for e in std::fs::read_dir(from).map_err(|e| named(e, from))? {
+                let e = e.map_err(|e| named(e, from))?;
                 self.copy(&e.path(), &to.join(e.file_name()))?;
             }
             Ok(())
         } else {
-            self.copy_file(from, to)
+            self.copy_file(from, to).map_err(|e| named(e, from))
         }
     }
 
@@ -433,12 +447,18 @@ impl FileTransfer {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let qt = self.qt_thread();
+        let first = items
+            .first()
+            .and_then(|(from, _)| from.file_name())
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         let mut rust = self.as_mut().rust_mut();
         rust.cancel = Arc::clone(&cancel);
         rust.busy = true;
         rust.progress = 0.0;
+        rust.current = QString::from(&first);
         self.as_mut().busy_changed();
         self.as_mut().progress_changed();
+        self.as_mut().current_changed();
         std::thread::spawn(move || {
             let progress = qt.clone();
             let mut job = Job {
@@ -773,6 +793,20 @@ mod tests {
         job.transfer(&dir.path().join("big"), &dir.path().join("copy"), false)
             .unwrap();
         assert_eq!(std::fs::read(dir.path().join("copy")).unwrap().len(), 4096);
+    }
+
+    #[test]
+    fn a_copy_that_stops_says_at_which_file() {
+        let (from, to) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let tree = from.path().join("tree");
+        std::fs::create_dir(&tree).unwrap();
+        std::os::unix::fs::symlink("x", tree.join("taken")).unwrap();
+        std::fs::create_dir(to.path().join("copy")).unwrap();
+        std::os::unix::fs::symlink("y", to.path().join("copy/taken")).unwrap();
+        let e = job(false)
+            .copy(&tree.join("taken"), &to.path().join("copy/taken"))
+            .unwrap_err();
+        assert!(e.to_string().starts_with("taken: "), "{e}");
     }
 
     #[test]
