@@ -38,6 +38,11 @@ namespace KeyRouting {
             key == Qt::Key_Z;
     }
 
+    // The letter a speed key is ('a' to 'z'), or 0.
+    inline char speedKeyLetter(int key) {
+        return key >= Qt::Key_A && key <= Qt::Key_Z ? char('a' + (key - Qt::Key_A)) : 0;
+    }
+
     // A key a touchscreen reports beside its touch (the MP01's under the
     // panel), as the Qt key libinput would give; -1 for buttons (BTN_*).
     inline int touchscreenKey(quint16 code) {

@@ -180,9 +180,9 @@ TestCase {
             to: "0871234567",
             text: "x"
         });
-        Sms.sendFailed("", "No modem available");
+        Sms.sendFailed("", "no-modem");
         compare(call.errorCode, "Failed");
-        compare(call.errorMessage, "No modem available");
+        compare(call.errorMessage, "no-modem");
     }
 
     function test_sendRefused() {

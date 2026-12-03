@@ -354,20 +354,30 @@ impl Field for QString {
     }
 }
 
+const SPEED_KEYS: [(&str, &str); 15] = [
+    ("a", "maps"),
+    ("b", "shipwright-pacific"),
+    ("c", "camera"),
+    ("e", "email"),
+    ("f", "files"),
+    ("g", "gallery"),
+    ("k", "clock"),
+    ("l", "calendar"),
+    ("m", "messages"),
+    ("n", "notes"),
+    ("p", "phone"),
+    ("r", "shipwright-reef"),
+    ("s", "settings"),
+    ("u", "music"),
+    ("x", "calculator"),
+];
+
+/// The speed keys added after the first ten shipped.
+const SPEED_KEYS_ADDED: [&str; 5] = ["a", "f", "r", "u", "x"];
+
 fn speed_key_defaults() -> Map {
     let mut keys = Map::default();
-    for (letter, app) in [
-        ("b", "shipwright-pacific"),
-        ("c", "camera"),
-        ("e", "email"),
-        ("g", "gallery"),
-        ("k", "clock"),
-        ("l", "calendar"),
-        ("m", "messages"),
-        ("n", "notes"),
-        ("p", "phone"),
-        ("s", "settings"),
-    ] {
+    for (letter, app) in SPEED_KEYS {
         keys.insert(QString::from(letter), QVariant::from(&QString::from(app)));
     }
     keys
@@ -1307,6 +1317,21 @@ fn migrate(ini: &mut Ini) -> bool {
             .insert("quicksettings/trackpadTileAdded".into(), Value::Bool(true));
         changed = true;
     }
+    // Once only: speed keys shipped after the list was saved are added
+    // where the person has none of their own.
+    if !flag(ini, "keys/speedKeysAdded") {
+        if let Some(Value::Map(keys)) = ini.0.get_mut("keys/speed") {
+            for (letter, app) in SPEED_KEYS {
+                if SPEED_KEYS_ADDED.contains(&letter) {
+                    keys.entry(letter.to_owned())
+                        .or_insert_with(|| Value::Text(app.to_owned()));
+                }
+            }
+        }
+        ini.0
+            .insert("keys/speedKeysAdded".into(), Value::Bool(true));
+        changed = true;
+    }
     // Once only, so a developer who unhides the Test Suite keeps it.
     if !flag(ini, "apps/testHiddenByDefault") {
         let mut hidden = ini
@@ -1719,6 +1744,36 @@ mod tests {
             hidden("[apps]\nhiddenApps=@Invalid()\ntestHiddenByDefault=true\n").unwrap_or_default(),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn new_speed_keys_join_a_saved_list_once() {
+        let mut ini = Ini::parse("");
+        ini.0.insert(
+            "keys/speed".into(),
+            Value::Map(
+                [("a", "terminal"), ("c", "camera")]
+                    .into_iter()
+                    .map(|(k, v)| (k.to_owned(), Value::Text(v.to_owned())))
+                    .collect(),
+            ),
+        );
+        migrate(&mut ini);
+        let keys = match ini.0.get("keys/speed") {
+            Some(Value::Map(keys)) => keys.clone(),
+            _ => std::collections::BTreeMap::new(),
+        };
+        let app = |letter: &str| keys.get(letter).and_then(Value::as_text);
+        assert_eq!(app("a").as_deref(), Some("terminal"));
+        assert_eq!(app("f").as_deref(), Some("files"));
+        assert_eq!(app("p"), None);
+        ini.0.remove("keys/speed");
+        ini.0.insert(
+            "keys/speed".into(),
+            Value::Map(std::collections::BTreeMap::new()),
+        );
+        migrate(&mut ini);
+        assert!(matches!(ini.0.get("keys/speed"), Some(Value::Map(k)) if k.is_empty()));
     }
 
     #[test]

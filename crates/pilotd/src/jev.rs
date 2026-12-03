@@ -544,7 +544,7 @@ const BY_EXAMPLES_FROM: f64 = 0.8;
 
 /// Requests the phone's router tells apart by meaning, as options of its
 /// own beside the intents, each by examples in several languages: news
-/// (searched first), a trip (guides searched first) and whether a setting
+/// and recipes (searched first), a trip (guides searched first) and whether a setting
 /// is on (answered by the phone). e5 could not
 /// answer them as yes-or-no questions: "set a timer" was news at 0.9
 /// (Pilot's evaluation).
@@ -563,6 +563,11 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
             "When does a shop or market open on Saturday?",
             "¿Qué ha pasado en el mundo esta semana?",
             "Was ist heute in der Welt passiert?",
+            "How do I make brown bread?",
+            "A recipe for a dish.",
+            "Wie backe ich einen Apfelkuchen?",
+            "¿Cómo se hace una tortilla de patatas?",
+            "Conas a dhéanaim arán donn?",
         ],
     ),
     (

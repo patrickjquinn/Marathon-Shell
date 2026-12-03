@@ -1573,6 +1573,10 @@ fn state(power: &Power) -> State {
             "hasNavigationKeys".to_owned(),
             value(crate::device::VALUES.navigation_keys()),
         ),
+        (
+            "speedKey".to_owned(),
+            value(crate::device::VALUES.speed_key()),
+        ),
     ])
 }
 

@@ -66,6 +66,8 @@ Item {
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
+    // The convenience key opened a speed key while held: its release is not a press.
+    property bool assistOpenedApp: false
     // Pilot for the assistant key, waiting for the PIN: "pilot" or "pilot-voice".
     property string pendingAssist: ""
     property bool powerButtonPressed: false
@@ -260,6 +262,21 @@ Item {
     }
 
     // Super shortcuts from an external keyboard.
+    // A letter pressed with the speed key modifier (the convenience key, or
+    // Super), from any app: its speed key's app.
+    function openSpeedKey(letter) {
+        if (compositor && compositor.speedModifierHeld) {
+            shell.assistOpenedApp = true;
+            assistHoldTimer.stop();
+        }
+        const id = speedKey.app(letter);
+        if (id === "" || SessionStore.isLocked)
+            return;
+        const entry = AppModel.findById(id);
+        HapticManager.medium();
+        UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");
+    }
+
     function handleShortcut(name) {
         if (SessionStore.isLocked)
             return;
@@ -428,6 +445,7 @@ Item {
             compositor.systemHangupTriggered.connect(handleHangupKey);
             compositor.systemScreenshotTriggered.connect(handleScreenshotKey);
             compositor.systemShortcut.connect(handleShortcut);
+            compositor.speedKeyRequested.connect(openSpeedKey);
             // Also reset the idle-screen-off timer when the compositor
             // sees ANY input — without this the timer only resets on
             // events that bubble up to the shell's own cursorTracker
@@ -1289,6 +1307,8 @@ Item {
     Connections {
         function onSideKeyPressed(key) {
             if (key === "assist") {
+                if (shell.compositor)
+                    shell.compositor.speedModifierHeld = DeviceProfile.speedKey === "assist";
                 assistHoldTimer.restart();
                 return;
             }
@@ -1313,6 +1333,12 @@ Item {
 
         function onSideKeyReleased(key) {
             if (key === "assist") {
+                if (shell.compositor)
+                    shell.compositor.speedModifierHeld = false;
+                if (shell.assistOpenedApp) {
+                    shell.assistOpenedApp = false;
+                    return;
+                }
                 if (assistHoldTimer.running) {
                     assistHoldTimer.stop();
                     shell.runAssistAction(SettingsManagerCpp.assistKeyPress);
@@ -3967,6 +3993,20 @@ Item {
                 easing.type: Easing.InOutQuad
             }
         }
+    }
+
+    // The letters the compositor opens apps for with the speed key modifier.
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "speedKeyLetters"
+        value: Object.keys(SettingsManagerCpp.speedKeys || {}).join("")
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "speedKeyModifier"
+        value: DeviceProfile.speedKey || "super"
     }
 
     // Settings > Trackpad: "gesture" (scroll and caret) or "mouse" (pointer).

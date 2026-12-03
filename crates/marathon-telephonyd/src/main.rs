@@ -273,7 +273,7 @@ impl SmsService {
         }
         let to = recipients.join(",");
         if text.is_empty() && parts.is_empty() {
-            self.0.send_failed(&to, "Nothing to send").await;
+            self.0.send_failed(&to, "failed").await;
             return Ok(-1);
         }
         let (recipient, body) = (to.clone(), text.clone());
@@ -312,9 +312,7 @@ impl SmsService {
         let (id, attachments) = stored;
         let Some(attachments) = attachments else {
             self.0.set_status(id, "failed").await;
-            self.0
-                .send_failed(&to, "An attachment could not be read")
-                .await;
+            self.0.send_failed(&to, "attachment").await;
             return Ok(id);
         };
         let core = self.0.clone();
@@ -378,6 +376,9 @@ impl SmsService {
         recipient: &str,
         timestamp: i64,
     ) -> zbus::Result<()>;
+    /// `reason` is a code for the app to word: no-modem, no-smsc, network,
+    /// sim, refused, attachment, too-large, mms-unavailable or failed. What
+    /// the modem said goes to the journal.
     #[zbus(signal)]
     async fn send_failed(e: &SignalEmitter<'_>, recipient: &str, reason: &str) -> zbus::Result<()>;
     #[zbus(signal)]

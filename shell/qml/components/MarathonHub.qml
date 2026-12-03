@@ -126,6 +126,17 @@ Rectangle {
             value: hub.filterApp
             enabled: hub.filterApp !== ""
         }
+        // Newest first; the same second, the later one first.
+        sorters: [
+            RoleSorter {
+                roleName: "timestamp"
+                sortOrder: Qt.DescendingOrder
+            },
+            RoleSorter {
+                roleName: "id"
+                sortOrder: Qt.DescendingOrder
+            }
+        ]
     }
 
     // clickNotification opens the sender's app, if one is installed.

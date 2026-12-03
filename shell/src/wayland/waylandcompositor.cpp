@@ -3254,6 +3254,29 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                 return true;
         }
         if (type == QEvent::KeyPress || type == QEvent::KeyRelease) {
+            const auto *keyEvent = static_cast<QKeyEvent *>(event);
+            const char  letter   = KeyRouting::speedKeyLetter(keyEvent->key());
+            if (letter && type == QEvent::KeyRelease && letter == m_speedLetterDown) {
+                if (!keyEvent->isAutoRepeat())
+                    m_speedLetterDown = 0;
+                return true;
+            }
+            const bool viaSuper = m_speedKeyModifier == QLatin1String("super") &&
+                (keyEvent->modifiers() & Qt::MetaModifier);
+            // With the convenience key held every letter is a speed key's,
+            // assigned or not; with Super only an assigned one.
+            if (letter && type == QEvent::KeyPress &&
+                (m_speedModifierHeld ||
+                 (viaSuper && m_speedKeyLetters.contains(QLatin1Char(letter))))) {
+                if (!keyEvent->isAutoRepeat()) {
+                    m_speedLetterDown = letter;
+                    m_superShortcut   = m_superShortcut || viaSuper;
+                    emit speedKeyRequested(QString(QLatin1Char(letter)));
+                }
+                return true;
+            }
+        }
+        if (type == QEvent::KeyPress || type == QEvent::KeyRelease) {
             const auto              *keyEvent = static_cast<QKeyEvent *>(event);
             const KeyRouting::Action action   = KeyRouting::systemAction(
                 keyEvent->key(), focusedToolkit(), keyEvent->nativeScanCode());

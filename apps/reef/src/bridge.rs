@@ -262,6 +262,26 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "updateAll"]
         fn update_all(self: Pin<&mut Reef>);
+        /// Reads what the APK at `path` is, for `apkDetails()`.
+        #[qinvokable]
+        #[cxx_name = "inspectApk"]
+        fn inspect_apk(self: Pin<&mut Reef>, path: &QString);
+        /// The APK `inspectApk` read: path, loading, ok, message, pkg,
+        /// name, versionName, versionCode, installedVersionName,
+        /// installedVersionCode, permissions, icon, size, and its
+        /// install's jobState, jobPercent and jobError; bind through
+        /// `revision`.
+        #[qinvokable]
+        #[cxx_name = "apkDetails"]
+        fn apk_details(self: &Reef) -> QMap_QString_QVariant;
+        /// Installs the APK `inspectApk` read.
+        #[qinvokable]
+        #[cxx_name = "installApk"]
+        fn install_apk(self: Pin<&mut Reef>);
+        /// Opens the Android app the APK installed.
+        #[qinvokable]
+        #[cxx_name = "openApk"]
+        fn open_apk(self: Pin<&mut Reef>);
         /// Reads what is installed and how running operations are going;
         /// the window calls it every second while `jobsRunning`.
         #[qinvokable]
@@ -474,6 +494,9 @@ pub struct Core {
     sources: Vec<reef_backend::catalogue::Package>,
     /// What the handler says is installed and running.
     status: crate::handler::Status,
+    /// The APK `inspectApk` asked about, and Android's answer once read.
+    apk_path: String,
+    apk: Option<serde_json::Value>,
     /// Reef's catalogue with `sources` merged in, as the models show it.
     merged: Option<Catalogue>,
     /// When the handler's catalogue files last changed (`handler::sources_stamp`).
@@ -1266,6 +1289,128 @@ impl qobject::Reef {
             return;
         }
         set_notify!(self, jobs_running, jobs_running_changed, true);
+    }
+
+    pub fn inspect_apk(mut self: Pin<&mut Self>, path: &QString) {
+        let path = path.to_string();
+        {
+            let mut r = self.as_mut().rust_mut();
+            r.core.apk_path.clone_from(&path);
+            r.core.apk = None;
+        }
+        self.as_mut().bump_revision();
+        let thread = self.qt_thread();
+        let spawned = std::thread::Builder::new()
+            .name("reef-apk".into())
+            .spawn(move || {
+                let record = crate::handler::inspect_apk(&path).unwrap_or_else(
+                    |e| serde_json::json!({"path": path, "ok": false, "message": e.to_string()}),
+                );
+                queue_or_log(&thread, move |mut q| {
+                    if record["path"].as_str() != Some(q.core.apk_path.as_str()) {
+                        return;
+                    }
+                    q.as_mut().rust_mut().core.apk = Some(record);
+                    q.as_mut().bump_revision();
+                });
+            });
+        if let Err(e) = spawned {
+            self.as_mut().set_error(&e.to_string());
+        }
+    }
+
+    pub fn apk_details(&self) -> QMap<QMapPair_QString_QVariant> {
+        let path = self.core.apk_path.as_str();
+        let Some(apk) = &self.core.apk else {
+            return to_map(&[
+                ("path", path.into()),
+                ("loading", (!path.is_empty()).into()),
+            ]);
+        };
+        let text = |k: &str| Value::from(apk[k].as_str().unwrap_or_default());
+        let number = |k: &str| Value::Int(apk[k].as_i64().unwrap_or(-1));
+        let pkg = apk["pkg"].as_str().unwrap_or_default();
+        let job = self.core.status.jobs.get(&format!("android:{pkg}"));
+        let size = std::fs::metadata(path).map_or(-1, |m| i64::try_from(m.len()).unwrap_or(-1));
+        let permissions = apk["permissions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| Some(p.as_str()?.to_owned()))
+            .collect();
+        to_map(&[
+            ("path", path.into()),
+            ("loading", false.into()),
+            ("ok", apk["ok"].as_bool().unwrap_or(false).into()),
+            ("message", text("message")),
+            ("pkg", pkg.into()),
+            ("name", text("name")),
+            ("versionName", text("versionName")),
+            ("versionCode", number("versionCode")),
+            ("installedVersionName", text("installedVersionName")),
+            ("installedVersionCode", number("installedVersionCode")),
+            ("permissions", Value::List(permissions)),
+            ("icon", text("icon")),
+            ("size", Value::Int(size)),
+            (
+                "jobState",
+                job.map(|j| j.state.clone()).unwrap_or_default().into(),
+            ),
+            (
+                "jobPercent",
+                Value::Int(job.map_or(-1, |j| i64::from(j.percent))),
+            ),
+            (
+                "jobError",
+                job.map(|j| j.error.clone()).unwrap_or_default().into(),
+            ),
+        ])
+    }
+
+    pub fn install_apk(mut self: Pin<&mut Self>) {
+        let Some(apk) = &self.core.apk else {
+            return;
+        };
+        let pkg = apk["pkg"].as_str().unwrap_or_default().to_owned();
+        let name = apk["name"].as_str().unwrap_or_default().to_owned();
+        if pkg.is_empty() {
+            return;
+        }
+        let path = self.core.apk_path.clone();
+        if let Err(e) = crate::handler::install_apk(&path, &pkg, &name) {
+            self.as_mut().set_error(&e.to_string());
+            return;
+        }
+        let job = crate::handler::Job {
+            state: "pending".to_owned(),
+            percent: -1,
+            error: String::new(),
+            requested: Some(std::time::Instant::now()),
+        };
+        self.as_mut()
+            .rust_mut()
+            .core
+            .status
+            .jobs
+            .insert(format!("android:{pkg}"), job);
+        set_notify!(self, jobs_running, jobs_running_changed, true);
+        self.as_mut().bump_revision();
+    }
+
+    pub fn open_apk(mut self: Pin<&mut Self>) {
+        let Some(pkg) = self.core.apk.as_ref().and_then(|a| a["pkg"].as_str()) else {
+            return;
+        };
+        let id = crate::handler::open_id(&format!("android:{pkg}"));
+        if let Err(e) = crate::handler::request("open", &id, "") {
+            self.as_mut().set_error(&e.to_string());
+        }
+    }
+
+    fn bump_revision(mut self: Pin<&mut Self>) {
+        let revision = self.revision.wrapping_add(1);
+        self.as_mut().rust_mut().revision = revision;
+        self.as_mut().revision_changed();
     }
 
     pub fn handler_setting(&self, key: &QString) -> bool {

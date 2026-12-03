@@ -167,6 +167,36 @@ Item {
         }
     }
 
+    // An APK from a download or a file manager (Deckard's handler for
+    // application/vnd.android.package-archive asks): its install page,
+    // which installs only on a tap.
+    KeelAction {
+        name: "reef.open_apk"
+        title: qsTr("Install an app from a file")
+        description: "Show the install page for an Android app (.apk) file on the phone: what it is and may use, and Install."
+        idempotent: true
+        parameters: [
+            KeelParam {
+                name: "path"
+                type: "string"
+                description: "The .apk file's absolute path"
+                required: true
+            }
+        ]
+        onInvoked: (args, call) => {
+            const path = String(args.path);
+            if (path.charAt(0) !== "/" || !/\.apk$/i.test(path)) {
+                call.fail("InvalidArguments", "Not an absolute .apk path");
+                return;
+            }
+            actions.showPage("ApkPage.qml", "", {
+                path: path
+            });
+            actions.window.activate();
+            call.reply();
+        }
+    }
+
     KeelAction {
         name: "reef.install"
         title: qsTr("Install an app")

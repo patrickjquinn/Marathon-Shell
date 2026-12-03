@@ -14,6 +14,7 @@ QtObject {
     property bool hasNfc: true
     property bool hasTrackpad: true
     property bool hasNavigationKeys: true
+    property string speedKey: "assist"
     property var chargeHistory: []
     property var rateHistory: []
     signal historyChanged

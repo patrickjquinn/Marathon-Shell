@@ -428,6 +428,7 @@ static QVariantMap deviceProfileMap(const marathon::device::Profile &device) {
     return QVariantMap{
         {QStringLiteral("panelDither"), device.panel_dither},
         {QStringLiteral("navigationKeys"), device.navigation_keys},
+        {QStringLiteral("speedKey"), device.speed_key},
         {QStringLiteral("liveBlur"), device.live_blur},
         {QStringLiteral("panelDepth"), device.panel_depth},
         {QStringLiteral("panelDpi"), device.panel_dpi},

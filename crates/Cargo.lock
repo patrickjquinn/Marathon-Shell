@@ -3761,6 +3761,7 @@ dependencies = [
 name = "marathon-store-handler"
 version = "0.1.0"
 dependencies = [
+ "async-io",
  "base64 0.23.1",
  "flate2",
  "futures-lite",

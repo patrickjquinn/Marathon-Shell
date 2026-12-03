@@ -388,7 +388,7 @@ pub async fn send(
         core.send_failed(&to, reason).await;
     };
     let Some(service) = service(core) else {
-        return fail("MMS isn't available").await;
+        return fail("mms-unavailable").await;
     };
     let limit = match core
         .mms
@@ -454,7 +454,7 @@ pub async fn send(
             None
         }
     }) else {
-        return fail("Too big to send as MMS").await;
+        return fail("too-large").await;
     };
     let body = (!text.is_empty())
         .then(|| std::env::temp_dir().join(format!("marathon/mms-out/text-{id}.txt")));
@@ -465,7 +465,7 @@ pub async fn send(
             .transpose()
             .and_then(|_| std::fs::write(file, &text));
         if written.is_err() {
-            return fail("The message could not be prepared").await;
+            return fail("failed").await;
         }
         parts.insert(
             0,
@@ -495,7 +495,11 @@ pub async fn send(
         }
         Err(e) => {
             core.set_status(id, "failed").await;
-            core.send_failed("", &crate::reason(&e)).await;
+            log::warn(
+                "Mms",
+                format_args!("mmsd-tng did not take the message: {}", crate::reason(&e)),
+            );
+            core.send_failed("", "failed").await;
         }
     }
 }
