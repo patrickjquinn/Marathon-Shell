@@ -1,0 +1,36 @@
+From 889b88b6c956f56c3bb5f8497aa1592057f27686 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:20:22 +0000
+Subject: [PATCH 337/339] clk: mediatek: mt6858: Let MSDC1's host and bus gates
+ turn off
+
+perao_p_msdc1_h, _mst_f and _slv_h were kept on for want of a user in
+the DT. Their MSDC1 node now takes them, and the host gates them when it
+runtime-suspends; kept on, the host gate held top_msdc30_1_h_sel and its
+PLL with the SD card idle or absent.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/clk/mediatek/clk-mt6858-peri_ao.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/mediatek/clk-mt6858-peri_ao.c b/drivers/clk/mediatek/clk-mt6858-peri_ao.c
+index 423723f2b..8dc2156fa 100644
+--- a/drivers/clk/mediatek/clk-mt6858-peri_ao.c
++++ b/drivers/clk/mediatek/clk-mt6858-peri_ao.c
+@@ -107,9 +107,9 @@ static const struct mtk_gate peri_ao_clks[] = {
+ 	GATE_HWV_PERAO0(CLK_PERAO_P_SPI7_B, "perao_p_spi7_b", "top_spi7_ck", 19),
+ 	GATE_PERAO0(CLK_PERAO_P_DMA_B, "perao_p_dma_b", "top_axi_p_ck", 29),
+ 	GATE_PERAO1(CLK_PERAO_P_MSDC1, "perao_p_msdc1", "top_msdc30_1_ck", 12),
+-	GATE_PERAO1_FLAGS(CLK_PERAO_P_MSDC1_H, "perao_p_msdc1_h", "top_msdc30_1_h_ck", 13, CLK_IGNORE_UNUSED),
+-	GATE_PERAO1_FLAGS(CLK_PERAO_P_MSDC1_MST_F, "perao_p_msdc1_mst_f", "top_axi_p_ck", 14, CLK_IGNORE_UNUSED),
+-	GATE_PERAO1_FLAGS(CLK_PERAO_P_MSDC1_SLV_H, "perao_p_msdc1_slv_h", "top_axi_p_ck", 15, CLK_IGNORE_UNUSED),
++	GATE_PERAO1(CLK_PERAO_P_MSDC1_H, "perao_p_msdc1_h", "top_msdc30_1_h_ck", 13),
++	GATE_PERAO1(CLK_PERAO_P_MSDC1_MST_F, "perao_p_msdc1_mst_f", "top_axi_p_ck", 14),
++	GATE_PERAO1(CLK_PERAO_P_MSDC1_SLV_H, "perao_p_msdc1_slv_h", "top_axi_p_ck", 15),
+ 	GATE_PERAO2(CLK_PERAO_P_AUDIO0, "perao_p_audio0", "top_axi_p_ck", 0),
+ 	GATE_PERAO2(CLK_PERAO_P_AUDIO1, "perao_p_audio1", "top_axi_p_ck", 1),
+ 	GATE_PERAO2(CLK_PERAO_P_AUDIO2, "perao_p_audio2", "top_aud_intbus_ck", 2),
+-- 
+2.55.0
+
