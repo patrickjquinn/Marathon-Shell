@@ -1,0 +1,1 @@
+obj-m += mtk_lpm_stats.o
