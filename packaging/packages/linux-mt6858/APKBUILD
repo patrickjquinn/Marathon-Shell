@@ -28,11 +28,14 @@
 # then 0334-0335 (the battery monitor reads its ADCs once per burst, and
 # takes the current and charge from the gauge's coulomb counter), then
 # 0336-0339 (MSDC1's host and bus gates turn off with it, and the UFS
-# M-PHY is powered through its guarded helper)
+# M-PHY is powered through its guarded helper), then 0340-0341 (the MFG
+# EB is checked before each GPUFreq IPI, and Panthor powers its cores off
+# before the L2; safe, not sufficient: GPU runtime PM stays off), then
+# 0342-0343 (the AW2023 status LED breathes through the pattern trigger)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=39
+pkgrel=42
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -411,6 +414,10 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0337-clk-mediatek-mt6858-Let-MSDC1-s-host-and-bus-gates-t.patch
 	0338-arm64-dts-mediatek-mt6858-Give-MSDC1-its-host-and-bu.patch
 	0339-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
+	0340-pmdomain-mediatek-mtk-mfg-Check-that-MT6858-s-EB-is-.patch
+	0341-drm-panthor-Power-the-cores-off-before-the-L2-on-a-f.patch
+	0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
+	0343-arm64-configs-mt6858-Add-the-LED-pattern-trigger.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -845,5 +852,9 @@ c287f4fe65f42ed714058bdb19ba8c9d1e1a7c6e2f8c94dcdce0984604edd52ad84beb23f85682b8
 68f7e1796e84f156cf160930b74156f626af3d7fc453ee701c379adf13e712a05a36575d7a7f9e58fd4ad7244c9c89df4b9afa8d6ac53cb81d77547e2a386683  0337-clk-mediatek-mt6858-Let-MSDC1-s-host-and-bus-gates-t.patch
 03364eb4d00cb23b60aa90bff77257395fcd8110e2c007d4a511f9590303fdf87c8e7019ab298ef28b6ab9c2098332189bf4ed955290a07054a0b340e305469b  0338-arm64-dts-mediatek-mt6858-Give-MSDC1-its-host-and-bu.patch
 7e046518db3a2f5904ca40902f87030c2be08b687ce1e80db0d8ac7ea0a7bf7755228bcc07e09dac9fc3a3f2ed8c2dc633e0efb37e50609bc7e4c99b63d49415  0339-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
+e25bfa515800aac09dce4b8ca22403cecbfa7f97e7d556812483e05d9398847355200f7fc8ca2239b688fa05056daca18c5c4fb06516d15e58369e0657ee6e1c  0340-pmdomain-mediatek-mtk-mfg-Check-that-MT6858-s-EB-is-.patch
+4c3372d272748d6849a349bd167a1606d5fd110c4bdc355dd0e3c1a57ddb50ebc90d514c98b7c4d1b6f23b2c00ba4b4dcf4b025778a4b977c8eb1d6e495be940  0341-drm-panthor-Power-the-cores-off-before-the-L2-on-a-f.patch
+cdd1c31c5392b183da28f5688610e9d5c78e0cfb7483eae55267c8b150fc36bf0002ab1398a4ebb3670faea9ab7d7039821a45eb8cbf7166055a4c3140cd8f20  0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
+e80cb05192fe3d7d8b1beabb1403cbd42a8bfebb6a5373550b2748b21c6f718edc06a0adbd501ee416b0088ef09d6e502f775cca81a5a79990c812342a802b03  0343-arm64-configs-mt6858-Add-the-LED-pattern-trigger.patch
 d7e4adbe251221c99b8e4d507b21d5c4c782eba3f9061e785ac7a60189bd0d1dc61021a1d6e5445d0d02e10ac2368032adc3986e9fccdb316184a1ac31b41268  marathon.config
 "

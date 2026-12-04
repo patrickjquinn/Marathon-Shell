@@ -1,0 +1,26 @@
+From 351e60d78d023100640918c78bebee9b20a035b0 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 13:05:52 +0000
+Subject: [PATCH 2/2] arm64: configs: mt6858: Add the LED pattern trigger
+
+The JP2601's status LED, an AW2023, breathes through the pattern
+trigger's hw_pattern.
+---
+ arch/arm64/configs/mt6858.config | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/configs/mt6858.config b/arch/arm64/configs/mt6858.config
+index 240170932..23b65e661 100644
+--- a/arch/arm64/configs/mt6858.config
++++ b/arch/arm64/configs/mt6858.config
+@@ -54,6 +54,7 @@ CONFIG_CHARGER_MT6720=y
+ CONFIG_MTK_CMDQ=y
+ CONFIG_MTK_MMSYS=y
+ CONFIG_LEDS_AW2013=y
++CONFIG_LEDS_TRIGGER_PATTERN=y
+ CONFIG_PWM_MEDIATEK=y
+ CONFIG_RC_CORE=y
+ CONFIG_LIRC=y
+-- 
+2.55.0
+

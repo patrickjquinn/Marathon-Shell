@@ -621,6 +621,25 @@ differently:
   only the vcore (id 0) and bus26m (id 1) constraints, vcore is the deeper
   one (26 MHz off and vcore low) and it is entered about 13 times a second
   with the screen off; bus26m only takes MCUSYS-level entries.
+- **Series: `linux-mt6858` r42, 0340-0341 (GPU runtime PM): safe, not
+  sufficient.** With `power/control` at `auto`, the phone hard-hangs within
+  a few screen power-key cycles, silently (no panic, no pstore record).
+  0340 waits for MFG0's power ack before each GPUFreq IPI and will not
+  touch the EB while MFG0 is off; 0341 powers Panthor's shader cores and
+  tiler off before the L2 on a fast suspend. With both plus a debug trace
+  in the power path (r41 test build, 2026-12-04), 100 cycles passed; without
+  the trace (r42) the phone hung on cycle 6. The trace's delays hide a race
+  these do not close, so the GPU stays powered (`control=on`). The prize is
+  8-11 mA at screen-off idle (66.5 and 63.3 against 74.7 mA with the GPU
+  runtime-suspended).
+- **Series: `linux-mt6858` r42, 0342-0343 (status LED).** The AW2023 runs
+  its breathing in hardware through the pattern trigger's `hw_pattern`.
+- **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
+  PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
+  first screen-on after it timed out on vblank and the panel showed white.
+  It needs an SMI common and larb driver that restores that state, as the
+  Q25 did. Measured at screen-off idle it saved nothing (77.9 against 74.7
+  mA), so it is parked.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first

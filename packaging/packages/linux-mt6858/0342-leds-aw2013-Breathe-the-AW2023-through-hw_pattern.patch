@@ -1,0 +1,243 @@
+From 324ac6bdd6a792cbde57087d954c00bd8ea23e8a Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 13:05:52 +0000
+Subject: [PATCH 1/2] leds: aw2013: Breathe the AW2023 through hw_pattern
+
+The AW2023 runs each channel's breathing in hardware: LEDxT0-2 hold the
+rise, hold, fall and off stage codes and a repeat count, LCFGx.MD selects
+the pattern and PWMx its peak. Its stage times follow their own table,
+40 ms to 8.3 s, so the AW2013's blink_set doesn't fit it.
+
+Take the pattern trigger's four-stage pattern "0 rise level hold level
+fall 0 off", round each stage to the nearest code, and keep the chip
+powered while a channel breathes. Userspace can then breathe a status LED
+without waking the CPU for each step.
+---
+ Documentation/leds/index.rst       |   1 +
+ Documentation/leds/leds-aw2013.rst |  24 ++++++
+ drivers/leds/leds-aw2013.c         | 124 ++++++++++++++++++++++++++++-
+ 3 files changed, 146 insertions(+), 3 deletions(-)
+ create mode 100644 Documentation/leds/leds-aw2013.rst
+
+diff --git a/Documentation/leds/index.rst b/Documentation/leds/index.rst
+index 23fa9ff7a..0b8f235eb 100644
+--- a/Documentation/leds/index.rst
++++ b/Documentation/leds/index.rst
+@@ -16,6 +16,7 @@ LEDs
+ 
+    uleds
+ 
++   leds-aw2013
+    leds-blinkm
+    leds-cht-wcove
+    leds-el15203000
+diff --git a/Documentation/leds/leds-aw2013.rst b/Documentation/leds/leds-aw2013.rst
+new file mode 100644
+index 000000000..352009fef
+--- /dev/null
++++ b/Documentation/leds/leds-aw2013.rst
+@@ -0,0 +1,24 @@
++.. SPDX-License-Identifier: GPL-2.0
++
++======================================
++Kernel driver for Awinic AW2013/AW2023
++======================================
++
++/sys/class/leds/<led>/hw_pattern
++--------------------------------
++
++The AW2023 breathes on its own, through the "pattern" trigger's hw_pattern
++attribute: it ramps up to a level, holds it, ramps down and stays off, then
++repeats. The pattern has those four stages, the level the same in the two
++middle ones::
++
++    "0 rise_duration level hold_duration level fall_duration 0 off_duration"
++
++Each duration becomes the nearest of 40, 130, 260, 380, 510, 770, 1040, 1600,
++2100, 2600, 3100, 4200, 5200, 6200, 7300 or 8300 ms. The "repeat" attribute
++takes -1 for forever, or 1 to 15.
++
++For example, a breath every 4.2 seconds::
++
++    echo pattern > trigger
++    echo "0 1040 255 40 255 1040 0 2100" > hw_pattern
+diff --git a/drivers/leds/leds-aw2013.c b/drivers/leds/leds-aw2013.c
+index f565e8fc4..54f52b2ac 100644
+--- a/drivers/leds/leds-aw2013.c
++++ b/drivers/leds/leds-aw2013.c
+@@ -57,12 +57,22 @@
+ 
+ #define AW2013_TIME_STEP 130 /* ms */
+ 
++/* AW2023 pattern stage times by register code, in milliseconds */
++static const unsigned int aw2023_stage_ms[] = {
++	40, 130, 260, 380, 510, 770, 1040, 1600,
++	2100, 2600, 3100, 4200, 5200, 6200, 7300, 8300,
++};
++
++#define AW2023_REPEAT_MAX 15
++
+ struct aw2013;
+ 
+ struct aw2013_chip_info {
+ 	unsigned int chip_id;
+ 	/* AW2023: one maximum current for all channels, a fraction per channel */
+ 	bool global_imax;
++	/* AW2023: breathes through hw_pattern rather than blinking */
++	bool hw_pattern;
+ };
+ 
+ struct aw2013_led {
+@@ -70,6 +80,7 @@ struct aw2013_led {
+ 	struct led_classdev cdev;
+ 	u32 num;
+ 	unsigned int imax;
++	bool pattern;
+ };
+ 
+ struct aw2013 {
+@@ -173,7 +184,7 @@ static bool aw2013_chip_in_use(struct aw2013 *chip)
+ 	int i;
+ 
+ 	for (i = 0; i < chip->num_leds; i++)
+-		if (chip->leds[i].cdev.brightness)
++		if (chip->leds[i].cdev.brightness || chip->leds[i].pattern)
+ 			return true;
+ 
+ 	return false;
+@@ -289,6 +300,109 @@ static int aw2013_blink_set(struct led_classdev *cdev,
+ 	return ret;
+ }
+ 
++static unsigned int aw2023_stage_code(u32 *ms)
++{
++	unsigned int code, best = 0;
++
++	for (code = 1; code < ARRAY_SIZE(aw2023_stage_ms); code++)
++		if (abs_diff(aw2023_stage_ms[code], *ms) <
++		    abs_diff(aw2023_stage_ms[best], *ms))
++			best = code;
++
++	*ms = aw2023_stage_ms[best];
++	return best;
++}
++
++/*
++ * The AW2023 breathes on its own: up to the channel's PWM level, held, down
++ * and off, each stage from its table, forever or up to 15 times. That is the
++ * pattern "0 rise level hold level fall 0 off".
++ */
++static int aw2023_pattern_set(struct led_classdev *cdev,
++			      struct led_pattern *pattern, u32 len, int repeat)
++{
++	struct aw2013_led *led = container_of(cdev, struct aw2013_led, cdev);
++	struct aw2013 *chip = led->chip;
++	unsigned int rise, hold, fall, off, num = led->num;
++	int ret;
++
++	if (len != 4 || pattern[0].brightness || pattern[3].brightness ||
++	    !pattern[1].brightness ||
++	    pattern[1].brightness != pattern[2].brightness ||
++	    repeat > AW2023_REPEAT_MAX)
++		return -EINVAL;
++
++	rise = aw2023_stage_code(&pattern[0].delta_t);
++	hold = aw2023_stage_code(&pattern[1].delta_t);
++	fall = aw2023_stage_code(&pattern[2].delta_t);
++	off = aw2023_stage_code(&pattern[3].delta_t);
++
++	mutex_lock(&chip->mutex);
++
++	led->pattern = true;
++	ret = aw2013_chip_enable(chip);
++	if (ret)
++		goto error;
++
++	/* The pattern starts when the channel is enabled with MD set */
++	ret = regmap_update_bits(chip->regmap, AW2013_LCTR,
++				 AW2013_LCTR_LE(num), 0);
++	if (ret)
++		goto error;
++	ret = regmap_update_bits(chip->regmap, AW2013_LCFG(num),
++				 AW2013_LCFG_MD, 0);
++	if (ret)
++		goto error;
++	ret = regmap_write(chip->regmap, AW2013_REG_PWM(num),
++			   pattern[1].brightness);
++	if (ret)
++		goto error;
++	ret = regmap_write(chip->regmap, AW2013_LEDT0(num),
++			   AW2013_LEDT0_T1(rise) | AW2013_LEDT0_T2(hold));
++	if (ret)
++		goto error;
++	ret = regmap_write(chip->regmap, AW2013_LEDT1(num),
++			   AW2013_LEDT1_T3(fall) | AW2013_LEDT1_T4(off));
++	if (ret)
++		goto error;
++	/* 0 repeats forever, as the trigger's default 0 and its -1 mean */
++	ret = regmap_write(chip->regmap, AW2013_LEDT2(num),
++			   AW2013_LEDT2_REPEAT(max(repeat, 0)));
++	if (ret)
++		goto error;
++	ret = regmap_update_bits(chip->regmap, AW2013_LCFG(num),
++				 AW2013_LCFG_MD, AW2013_LCFG_MD);
++	if (ret)
++		goto error;
++	ret = regmap_update_bits(chip->regmap, AW2013_LCTR,
++				 AW2013_LCTR_LE(num), AW2013_LCTR_LE(num));
++	if (ret)
++		goto error;
++
++	mutex_unlock(&chip->mutex);
++
++	return 0;
++
++error:
++	led->pattern = false;
++	if (!aw2013_chip_in_use(chip))
++		aw2013_chip_disable(chip);
++	mutex_unlock(&chip->mutex);
++
++	return ret;
++}
++
++static int aw2023_pattern_clear(struct led_classdev *cdev)
++{
++	struct aw2013_led *led = container_of(cdev, struct aw2013_led, cdev);
++
++	mutex_lock(&led->chip->mutex);
++	led->pattern = false;
++	mutex_unlock(&led->chip->mutex);
++
++	return aw2013_brightness_set(cdev, LED_OFF);
++}
++
+ /*
+  * The AW2023 takes the smallest maximum current that covers every channel,
+  * and each channel's current as a fifteenth of it.
+@@ -353,9 +467,12 @@ static int aw2013_probe_dt(struct aw2013 *chip)
+ 		ua[i] = imax;
+ 
+ 		led->cdev.brightness_set_blocking = aw2013_brightness_set;
+-		/* The AW2023's pattern timings differ: let the LED core blink it */
+-		if (!chip->info->global_imax)
++		if (chip->info->hw_pattern) {
++			led->cdev.pattern_set = aw2023_pattern_set;
++			led->cdev.pattern_clear = aw2023_pattern_clear;
++		} else {
+ 			led->cdev.blink_set = aw2013_blink_set;
++		}
+ 
+ 		ret = devm_led_classdev_register_ext(&chip->client->dev,
+ 						     &led->cdev, &init_data);
+@@ -484,6 +601,7 @@ static const struct aw2013_chip_info aw2013_info = {
+ static const struct aw2013_chip_info aw2023_info = {
+ 	.chip_id = AW2023_RSTR_CHIP_ID,
+ 	.global_imax = true,
++	.hw_pattern = true,
+ };
+ 
+ static const struct of_device_id aw2013_match_table[] = {
+-- 
+2.55.0
+
