@@ -7,6 +7,8 @@
 #
 # Stages, top to bottom:
 #
+#   0. scripts/ci/check-power-regressions.py: stop before anything is
+#      built if the tree lost a power fix.
 #   1. Check host tools (podman, qemu, mkosi, EFI firmware) and print
 #      install hints per package manager when missing.
 #   2. Resolve in-tree packaging/ and run its pipeline-patches/
@@ -107,6 +109,11 @@ for a in "$@"; do
         *) echo "unknown arg: $a (try --help)" >&2; exit 64 ;;
     esac
 done
+
+if [ "$BOOT_ONLY" = 0 ]; then
+    echo "==> stage 0: power regressions"
+    python3 "$SCRIPT_DIR/ci/check-power-regressions.py"
+fi
 
 echo "==> stage 1: host prerequisites"
 bash "$LIB/check-host.sh"

@@ -58,6 +58,7 @@ TestCase {
         lockScreen.opacity = 1;
         SessionStore.isLocked = false;
         Display.screenOn = true;
+        lockScreen.glancing = false;
         Security.fingerprintAvailable = false;
         Security.fingerprintBlocked = "";
     }
@@ -289,6 +290,67 @@ TestCase {
             "alerts": true
         });
         verify(Display.screenOn);
+    }
+
+    // As Android's notification wake: left alone, the screen goes back off
+    // long before the screen timeout.
+    function test_aNotificationWakeGoesBackOffSoon() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 100;
+        Display.turnScreenOff("test");
+        Display.offReasons = [];
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        verify(Display.screenOn);
+        tryVerify(() => Display.offReasons.length === 1, 1000);
+        compare(Display.offReasons[0], "lock-screen idle timer (100ms)");
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_aTouchAfterANotificationWakeKeepsTheScreenTimeout() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 100;
+        Display.turnScreenOff("test");
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        mousePress(lockScreen, 360, 400);
+        mouseRelease(lockScreen, 360, 400);
+        wait(300);
+        verify(Display.screenOn);
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    // Someone already looking at the screen keeps it for the full timeout.
+    function test_aNotificationOnALitScreenKeepsTheScreenTimeout() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 100;
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        wait(300);
+        verify(Display.screenOn);
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_theNextWakeIsNotAGlance() {
+        lockScreen.glanceMs = 100;
+        Display.turnScreenOff("test");
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        Display.turnScreenOff("power key");
+        Display.turnScreenOn();
+        verify(!lockScreen.glancing);
+        lockScreen.glanceMs = 10000;
     }
 
     function test_tapStillReachesWhatIsBelow() {
