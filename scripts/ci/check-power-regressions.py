@@ -23,6 +23,9 @@ CONFIG = {
         ("CONFIG_ARM_PSCI_CPUIDLE_DOMAIN=y", "the cluster and SoC idle states, bus26m among them"),
         ("CONFIG_UCLAMP_TASK=y", "RT tasks don't run a cluster at fmax"),
         ("CONFIG_UCLAMP_TASK_GROUP=y", "the shell's per-slice clamps"),
+        ("CONFIG_RCU_NOCB_CPU=y", "lazy RCU needs offloaded callbacks (#283)"),
+        ("CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y", "callbacks offloaded on every CPU (#283)"),
+        ("CONFIG_RCU_LAZY=y", "rcu_preempt wakes 0.84/s, not 9.7 (#283)"),
     ],
     JOLLA_CONFIG: [
         ("CONFIG_UCLAMP_TASK=y", "RT tasks don't run a cluster at fmax (#279)"),
