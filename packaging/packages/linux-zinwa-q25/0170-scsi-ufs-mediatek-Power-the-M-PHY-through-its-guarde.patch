@@ -1,0 +1,52 @@
+From 849c609b12f7c3c6770ffc1d0091a96d20f75eaf Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 3 Dec 2026 23:02:51 +0000
+Subject: [PATCH] scsi: ufs: mediatek: Power the M-PHY through its guarded
+ helper
+
+ufs_mtk_pwr_ctrl(), the setup_clocks hook's power control since
+"scsi: ufs-mediatek: Support performance boosting", calls phy_power_on()
+and phy_power_off() directly. The UFS core calls setup_clocks on every
+clock gate and ungate and again around runtime suspend and resume,
+without regard to whether the clocks already are in that state, so the
+M-PHY's power_count drifts. Once it stays above zero the PHY's clocks,
+and with them ufs_ck and its PLL, never turn off: on MT6789 that kept
+MSDCPLL on and the SoC out of its 26 MHz-off idle for good.
+
+ufs_mtk_mphy_power_on() tracks the M-PHY's state for exactly this, as
+"scsi: ufs-mediatek: Fix unbalanced clock on/off" introduced it; use it
+from ufs_mtk_pwr_ctrl() as well.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/ufs/host/ufs-mediatek.c | 6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
+index b3daaa07e..27096d2c5 100644
+--- a/drivers/ufs/host/ufs-mediatek.c
++++ b/drivers/ufs/host/ufs-mediatek.c
+@@ -729,10 +729,8 @@ static void ufs_mtk_scale_perf(struct ufs_hba *hba, bool scale_up)
+ 
+ static void ufs_mtk_pwr_ctrl(struct ufs_hba *hba, bool on)
+ {
+-	struct ufs_mtk_host *host = ufshcd_get_variant(hba);
+-
+ 	if (on) {
+-		phy_power_on(host->mphy);
++		ufs_mtk_mphy_power_on(hba, on);
+ 		ufs_mtk_setup_ref_clk(hba, on);
+ 		if (!ufshcd_is_clkscaling_supported(hba))
+ 			ufs_mtk_scale_perf(hba, on);
+@@ -740,7 +738,7 @@ static void ufs_mtk_pwr_ctrl(struct ufs_hba *hba, bool on)
+ 		if (!ufshcd_is_clkscaling_supported(hba))
+ 			ufs_mtk_scale_perf(hba, on);
+ 		ufs_mtk_setup_ref_clk(hba, on);
+-		phy_power_off(host->mphy);
++		ufs_mtk_mphy_power_on(hba, on);
+ 	}
+ }
+ 
+-- 
+2.55.0
+
