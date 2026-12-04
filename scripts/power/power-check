@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""power-check HOST [--minutes N]: a phone's screen-off drain against its
+budget (budgets.conf), before an image is built or published.
+
+Reads the phone over ssh twice, N minutes apart (default 10), and judges
+the battery drain by its charge counter, SPM bus26m entries a second
+(when q25_lpm_stats is loaded and readable), interrupts a second, and the
+CPU governor and power profile, which must never be performance. Only
+reads; changes nothing on the phone.
+
+The screen must be off and the phone on battery: plugged in, it measures
+but judges only the governor and profile.
+
+Exit 0 within budget, 1 over it, 2 a budget could not be judged.
+MARATHON_SSH_OPTS adds ssh options.
+"""
+import argparse
+import configparser
+import os
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+BUDGETS = Path(__file__).resolve().with_name("budgets.conf")
+
+SNAPSHOT = r"""
+echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
+echo "device=$(sed -n 's/^DEVICE_ID=//p' /etc/marathon/device-profile.conf 2>/dev/null)"
+echo "intr=$(awk '/^intr/{print $2}' /proc/stat)"
+for d in /sys/class/power_supply/*; do
+    n=${d##*/}
+    for a in type online status charge_counter charge_now; do
+        [ -r "$d/$a" ] && echo "supply.$n.$a=$(cat "$d/$a" 2>/dev/null)"
+    done
+done
+for c in /sys/class/drm/card*-*; do
+    [ "$(cat "$c/status" 2>/dev/null)" = connected ] && echo "dpms=$(cat "$c/dpms")"
+done
+for b in /sys/class/backlight/*; do
+    [ -r "$b/bl_power" ] && echo "bl_power=$(cat "$b/bl_power")"
+done
+echo "governor=$(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_governor | sort -u | tr '\n' ' ')"
+echo "profile=$(busctl get-property org.freedesktop.UPower.PowerProfiles \
+    /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles \
+    ActiveProfile 2>/dev/null | cut -d'"' -f2)"
+p=/var/lib/marathon-power-profiles/profile
+if [ -r "$p" ]; then echo "kept=$(cat "$p")"
+elif [ -e "$p" ] || [ ! -x "${p%/*}" ]; then echo "kept=?"
+else echo kept=none; fi
+pgrep -x system_server >/dev/null && echo android=yes || echo android=no
+if [ ! -d /sys/module/q25_lpm_stats ]; then
+    echo "lpm=not loaded"
+elif [ ! -r /sys/kernel/debug/q25_lpm_stats ]; then
+    echo "lpm=not readable (needs root and debugfs)"
+else
+    sed -n 's/^bus26m:.* count=\([0-9]*\).*/lpm.bus26m=\1/p' /sys/kernel/debug/q25_lpm_stats
+fi
+"""
+
+
+def snapshot(ssh):
+    r = subprocess.run([*ssh, "sh", "-s"], input=SNAPSHOT, capture_output=True,
+                       text=True, check=False)
+    if r.returncode != 0:
+        sys.exit(f"power-check: ssh failed: {r.stderr.strip()}")
+    out = {}
+    for line in r.stdout.splitlines():
+        key, _, value = line.partition("=")
+        out.setdefault(key, []).append(value.strip())
+    return out
+
+
+def one(snap, key, default=""):
+    return snap.get(key, [default])[0]
+
+
+def screen(snap):
+    if snap.get("dpms"):
+        return "on" if "On" in snap["dpms"] else "off"
+    if snap.get("bl_power"):
+        return "on" if "0" in snap["bl_power"] else "off"
+    return "unknown"
+
+
+def plugged(snap):
+    """Why the phone is not on battery, or None."""
+    for key, value in snap.items():
+        if not key.startswith("supply."):
+            continue
+        name, _, attr = key[len("supply."):].rpartition(".")
+        kind = one(snap, f"supply.{name}.type")
+        if attr == "online" and kind != "Battery" and value[0] == "1":
+            return f"{name} is online"
+        if attr == "status" and kind == "Battery" and value[0] in ("Charging", "Full"):
+            return f"{name} is {value[0]}"
+    return None
+
+
+def counter(snap, attr):
+    for key, value in snap.items():
+        if key.startswith("supply.") and key.endswith("." + attr) and value[0].lstrip("-").isdigit():
+            return key, int(value[0])
+    return None, None
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("host")
+    parser.add_argument("--minutes", type=float, default=10.0)
+    args = parser.parse_args(argv)
+    ssh = ["ssh", *shlex.split(os.environ.get("MARATHON_SSH_OPTS", "")), args.host]
+
+    a = snapshot(ssh)
+    device = one(a, "device")
+    budgets = configparser.ConfigParser()
+    budgets.read(BUDGETS)
+    if not budgets.has_section(device):
+        sys.exit(f"power-check: no budget for {device or 'this phone'!r} in {BUDGETS}")
+    budget = budgets[device]
+
+    def unfit(snap):
+        if screen(snap) != "off":
+            return f"the screen must be off (it is {screen(snap)})"
+        if budget.getboolean("android", False) and one(snap, "android") != "yes":
+            return "Android must be running: the budgets are with it"
+        return None
+
+    if why := unfit(a):
+        print(f"power-check: {why}")
+        return 2
+    if why := plugged(a):
+        print(f"power-check: plugged in ({why}): measuring, but the drain and rates are not judged")
+    print(f"{args.host}: {device}, measuring {args.minutes:g} min")
+    time.sleep(args.minutes * 60)
+    b = snapshot(ssh)
+    dt = float(one(b, "uptime")) - float(one(a, "uptime"))
+    if dt <= 0:
+        print("power-check: the phone restarted during the window")
+        return 2
+
+    results = []
+
+    def judge(name, ok, detail):
+        results.append("PASS" if ok else "FAIL")
+        print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}")
+
+    def refuse(name, why):
+        results.append("SKIP")
+        print(f"SKIP {name}: {why}")
+
+    refusal = unfit(b)
+    if not refusal and (why := plugged(a) or plugged(b)):
+        refusal = f"plugged in ({why}): the budgets are for a phone on battery"
+
+    attr = budget.get("counter", "charge_counter")
+    key, c0 = counter(a, attr)
+    _, c1 = counter(b, attr)
+    ma = None if c0 is None or c1 is None else (c0 - c1) / 1000 / (dt / 3600)
+    measured = (f"the battery has no {attr}" if ma is None
+                else f"{ma:.1f} mA by {key[len('supply.'):]}")
+    if "drain_ma" not in budget:
+        print(f"note drain: {refusal or measured}; no budget for {device} yet")
+    elif refusal:
+        refuse("drain", refusal)
+    elif ma is None:
+        refuse("drain", measured)
+    else:
+        judge("drain", ma <= budget.getfloat("drain_ma"),
+              f"{measured} (budget {budget['drain_ma']})")
+
+    if "bus26m_min" in budget:
+        if "lpm.bus26m" not in a or "lpm.bus26m" not in b:
+            refuse("bus26m", f"unavailable: q25_lpm_stats is {one(b, 'lpm', 'not loaded')}")
+        else:
+            rate = (int(one(b, "lpm.bus26m")) - int(one(a, "lpm.bus26m"))) / dt
+            if refusal:
+                refuse("bus26m", f"{rate:.2f}/s, not judged: {refusal}")
+            else:
+                judge("bus26m", rate >= budget.getfloat("bus26m_min"),
+                      f"{rate:.2f} entries/s (budget at least {budget['bus26m_min']})")
+
+    if "irq_max" in budget:
+        rate = (int(one(b, "intr")) - int(one(a, "intr"))) / dt
+        if refusal:
+            refuse("irqs", f"{rate:.0f}/s, not judged: {refusal}")
+        else:
+            judge("irqs", rate <= budget.getfloat("irq_max"),
+                  f"{rate:.0f}/s (budget {budget['irq_max']})")
+
+    governors = set(one(a, "governor").split()) | set(one(b, "governor").split())
+    judge("governor", "performance" not in governors, " ".join(sorted(governors)) or "none")
+    profiles = {one(a, "profile"), one(b, "profile")} - {""}
+    if profiles:
+        judge("profile", "performance" not in profiles, " ".join(sorted(profiles)))
+    else:
+        print("note profile: no power-profiles service answered")
+    kept = one(b, "kept")
+    if kept == "?":
+        print("note kept profile: not readable as this user")
+    else:
+        judge("kept profile", kept != "performance", kept)
+
+    if "FAIL" in results:
+        return 1
+    return 2 if "SKIP" in results else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

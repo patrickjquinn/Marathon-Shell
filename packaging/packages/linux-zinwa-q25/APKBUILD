@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=76
+pkgrel=78
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -230,6 +230,7 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0167-dt-bindings-usb-mediatek-musb-Add-role-switch-defaul.patch
 	0168-usb-musb-mediatek-Take-the-default-role-on-VBUS-with.patch
 	0169-arm64-dts-mediatek-mt8781-zinwa-q25-Be-a-USB-device-.patch
+	0170-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -316,7 +317,7 @@ sha512sums="
 9183fc331fc7d6e19bde84f932a8be7d239b35cc6d7cca5d067e17d248bf6c2035be46e615d44401f21d59979c3d72d7a602ff1110dc4f0eaf8939f6ecde6480  mtk_g99-mainline-978b8b672d68e43b08c891132b974255489889aa.tar.gz
 36633b752a148bf5c6b4b7f255f6d0ef134d2a17029e1e74827a3387c3ce0ae58b363cf00e275ffad4506e43caf4ee6978b536659bdbb9ebab1728c65cd274f8  android_kernel_ikko_mindone-9cd73c15f312cfd1e40a22d871de65a2fb2c5791.tar.gz
 9b17c10f1183073a818d5bb211751c2535f582865f4d9150ed0c417e84b9494c7a944c57dc67bf77da176898c653bc36d709f138cdd5ae36c64a1867f16f17d3  android_kernel_gigaset_mt6789-extras-6a574a88769691ee4d1da23c80226cf5e237f607.tar.gz
-6ed9fbc178661bb29d89190607bf73ca65fcd356fbabb99f6a7636ef7d9592943436b3f1d23ad91a732fccc650874195efaceddca4f1c33c0a5356b4bfe7acfe  config-zinwa-q25.aarch64
+97b4e2dba97a3f13a5b99431f7e524aa770af47d64e40cb73d6f9012fd25affb2e3ccf5a381ca7f465fd00fa4ca4dc7d075d52115bc8cadc57634b5b0be9e909  config-zinwa-q25.aarch64
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 fae7d50d65607e43f9dbafa5613f134ce4bb9b3954ac34b82f25a4d6c868578de9a5582eaccd7885284c50df644fd1f9d57cd5221dd210e9fe36976a351afb34  0002-power-supply-bq256xx-ensure-charging-is-enabled-at-p.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
@@ -486,6 +487,7 @@ a5aab84ac9c3d1055b19c5ebcbce52165693eac6bdfc36eaba7cb32c0e67c0d0971769b39ef4f71d
 fa07df1ee8141e53a4d2db96b17388ae14e93f30f22aec9c5a080351690c1f1cbd3b22f3240214bfdd21f82fe5fecde76c56b3653085c8f71a6e9d8307bedcb5  0167-dt-bindings-usb-mediatek-musb-Add-role-switch-defaul.patch
 44e1a349a0482b62eb0d5b6e80b38960392a0f4b26bf190918e6b2c29d655156f8421c0b07d60499a93c11cd06d4fcc1c646539b118317f5616abe4ad8a13194  0168-usb-musb-mediatek-Take-the-default-role-on-VBUS-with.patch
 75e4cd65863c0bb5b1badf2e5e7afe687f4d04ac34b7e26364a49aa4b527f17cc9ac80e68e42db141480ef98436154fb336e2bdeeaeff370bd2e4db8bea4afbc  0169-arm64-dts-mediatek-mt8781-zinwa-q25-Be-a-USB-device-.patch
+97a4fd49c25f577be256de0a2428606f7a311b32f330ac3e46e1924f39910b09adb44f7785dd2ecb075dd23e657b9d36168085e67d5bdef14bf445d80c9cfd62  0170-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

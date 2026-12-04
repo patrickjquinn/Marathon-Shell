@@ -1174,8 +1174,7 @@ Item {
         ignoreUnknownSignals: true
         function onUserActivity() {
             dimState.restore();
-            if (shell.showPinScreen)
-                lockScreen.resetIdleTimer();
+            lockScreen.userActive();
         }
 
         function onKeyPressed() {
@@ -3861,7 +3860,7 @@ Item {
         function onMessageReceived(sender, text, timestamp, thread) {
             // Silent shows no banner: the screen would wake to nothing.
             if (!NotificationService.isDndEnabled)
-                Display.turnScreenOn("text message");
+                lockScreen.wakeFor("text message");
             NotificationService.sendNotification("messages", calls.nameOf(sender), text, {
                 "icon": "message-circle",
                 "category": "message",
