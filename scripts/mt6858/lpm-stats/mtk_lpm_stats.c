@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Reads the BL31's low-power statistics on MediaTek SoCs with the lpm v2
- * SiP interface (MT6789, MT6858): for each SPM constraint (bus26m, syspll,
- * dram, cpu-buck-ldo, ...) whether it is enabled, how often the SoC entered
- * it and what blocks it now. Read-only firmware calls, as MediaTek's lpm
+ * Reads the BL31's low-power statistics on MediaTek SoCs with the lpm SiP
+ * interface (MT6789, MT6858): for each SPM constraint (MT6789: bus26m,
+ * syspll, dram, cpu-buck-ldo; MT6858: vcore, bus26m, syspll) whether it is
+ * enabled, how often the SoC entered it and what blocks it now. Read-only firmware calls, as MediaTek's lpm
  * debug driver makes them, one value per file in /sys/kernel/mtk_lpm/.
  */
 #include <linux/arm-smccc.h>
 #include <linux/kobject.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/sysfs.h>
 
 #define SIP_LPM_CONTROL		ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_64, \
@@ -21,9 +22,14 @@ enum { IDLE_CNT = 1, RC_SWITCH = 5, RC_CNT = 6, COND_CHECK = 7, COND_BLOCK = 8,
        BLOCK_DETAIL = 10 };
 
 #define NR_RC 6
-static const char * const rc_name[NR_RC] = {
+/* The BL31's constraint order: MT6789's lpm, and MT6858's lpm v2 (as mt8189). */
+static const char * const rc_mt6789[NR_RC] = {
 	"bus26m", "syspll", "dram", "cpu_buck_ldo", "rc4", "rc5"
 };
+static const char * const rc_mt6858[NR_RC] = {
+	"vcore", "bus26m", "syspll", "rc3", "rc4", "rc5"
+};
+static const char * const *rc_name = rc_mt6789;
 
 static unsigned long lpm_get(u32 uid, unsigned long a, unsigned long b)
 {
@@ -78,6 +84,8 @@ static int __init mtk_lpm_stats_init(void)
 	static const u32 uid[] = { RC_SWITCH, RC_CNT, COND_CHECK, COND_BLOCK };
 	int n = 0, rc, i, ret;
 
+	if (of_machine_is_compatible("mediatek,mt6858"))
+		rc_name = rc_mt6858;
 	add(&n, "idle_count", IDLE_CNT, 0, 0);
 	add(&n, "idle_duration", IDLE_CNT, 1, 0);
 	for (rc = 0; rc < NR_RC; rc++) {
