@@ -124,8 +124,9 @@ TestCase {
         compare(Logic.batteryStatus(true, true, 0), "Charging");
         compare(Logic.batteryStatus(false, true, 0), "Charged");
         compare(Logic.batteryStatus(false, false, 0), "Discharging");
-        compare(Logic.batteryStatus(false, false, 2 * 3600 + 5 * 60), "2 h 5 min left");
-        compare(Logic.batteryStatus(false, false, 40 * 60), "40 min left");
+        compare(Logic.batteryStatus(false, false, 2 * 60 + 5), "2 h 5 min left");
+        compare(Logic.batteryStatus(false, false, 40), "40 min left");
+        compare(Logic.batteryStatus(false, false, 1296), "21 h 36 min left");
     }
 
     function test_networkSubtitle() {
