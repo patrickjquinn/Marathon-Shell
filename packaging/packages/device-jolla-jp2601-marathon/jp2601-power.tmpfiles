@@ -1,0 +1,3 @@
+# TEO, not menu: it predicted idles too long for the deepest state 60 % of
+# the time on a screen-off phone (needs CONFIG_CPU_IDLE_GOV_TEO).
+w- /sys/devices/system/cpu/cpuidle/current_governor - - - - teo
