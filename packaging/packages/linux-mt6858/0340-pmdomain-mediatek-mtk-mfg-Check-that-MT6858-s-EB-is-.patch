@@ -1,0 +1,82 @@
+From 011504493d17db1c01d795bff3091164dc0f9327 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 13:00:15 +0000
+Subject: [PATCH 349/352] pmdomain: mediatek: mtk-mfg: Check that MT6858's EB
+ is up before an IPI
+
+The JP2601 froze without a trace on about the 20th runtime power cycle
+of its GPU, which had always been held on until then. Now that the GPU
+domain turns off, the SoC can idle deeper with the screen off, and the
+first IPI after that may reach the EB's block while MFG0 is still not
+back: a mailbox or GPR access with MFG0 off stalls the bus, which fits
+a hang with no lockup report.
+
+On MT8196, mtk_mfg_eb_on() powers the EB and waits for its power ack
+and for GPR_LP_STATE to read EB_ON_RESUME before the driver talks to
+it. The MT6858's EB has no such sequence: the vendor driver runs it
+without GHPM, so its gpueb_ctrl() does nothing before each IPI, and
+Linux has no way to wake MFG0. Before each IPI, wait for the SPM to
+report MFG0 on, and refuse with an error if it does not come on within
+10 ms, rather than hang the bus. Then wait the same time for the EB to
+report it has resumed; if it does not, send anyway, as an unanswered
+IPI only times out, but warn.
+---
+ drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c | 35 ++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+index dc2f285e7..6f77fc23d 100644
+--- a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
++++ b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+@@ -462,6 +462,34 @@ static int mtk_mfg_eb_off(struct mtk_mfg *mfg)
+ 	return 0;
+ }
+ 
++/*
++ * An EB that the bootloader started has no power sequence of its own, but
++ * MFG0 may still be on its way back from a low-power state: the EB's
++ * registers and mailbox hang the bus until MFG0 is on, and an EB that has
++ * not resumed does not answer.
++ */
++static int mtk_mfg_eb_wait_ready(struct mtk_mfg *mfg)
++{
++	struct device *dev = &mfg->pdev->dev;
++	u32 val;
++	int ret;
++
++	ret = regmap_read_poll_timeout(mfg->spm, SPM_MFG0_PWR_CON, val,
++				       (val & MFG0_PWR_ACK_M) == MFG0_PWR_ACK_M,
++				       GPUEB_POLL_US, GPUEB_TIMEOUT_US);
++	if (ret) {
++		dev_err(dev, "MFG0 is off (0x%08x), not touching the EB\n", val);
++		return ret;
++	}
++
++	ret = readl_poll_timeout(mfg->gpr + GPR_LP_STATE, val, val == EB_ON_RESUME,
++				 GPUEB_POLL_US, GPUEB_TIMEOUT_US);
++	if (ret)
++		dev_warn_ratelimited(dev, "EB not resumed (LP state 0x%x)\n", val);
++
++	return 0;
++}
++
+ /**
+  * mtk_mfg_send_ipi - synchronously send an IPI message on the gpufreq channel
+  * @mfg: pointer to this driver instance's private &struct mtk_mfg
+@@ -482,6 +510,13 @@ static int mtk_mfg_send_ipi(struct mtk_mfg *mfg, struct mtk_mfg_ipi_msg *msg)
+ 	msg->magic = mfg->ipi_magic;
+ 
+ 	guard(mutex)(&mfg->gf_mbox->lock);
++
++	if (mfg->variant->eb_always_on) {
++		ret = mtk_mfg_eb_wait_ready(mfg);
++		if (ret)
++			return ret;
++	}
++
+ 	reinit_completion(&mfg->gf_mbox->rx_done);
+ 
+ 	ret = mbox_send_message(mfg->gf_mbox->ch, msg);
+-- 
+2.55.0
+

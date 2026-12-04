@@ -1,0 +1,48 @@
+From da61db7a5bac83412ca28bcd1433b86c84af9e8d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 13:00:53 +0000
+Subject: [PATCH 350/352] drm/panthor: Power the cores off before the L2 on a
+ fast suspend
+
+On a fast suspend, Panthor halts the MCU and powers only the L2 down,
+trusting the firmware to have powered the shader and tiler cores off
+as it halted. Nothing checks that, and on a SoC whose power domain is
+cut by a microcontroller, such as MediaTek's GPUEB, a core still on, or
+an L2 that did not go down, leaves the GPU with bus traffic in flight
+when its power goes: MediaTek's gpufreq dumps the MFG-to-EMI bridge and
+EMI idle state when the EB stops answering for that reason. The JP2601
+froze without a trace on about the 20th runtime power cycle.
+
+With the MCU halted and disabled, the host owns core power. Power the
+shader and tiler cores off, then the L2, waiting for each transition,
+and soft-reset the GPU if any of them does not go down, so that nothing
+is running when the domain is cut. The extra writes are no-ops for
+cores that are already off.
+---
+ drivers/gpu/drm/panthor/panthor_gpu.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panthor/panthor_gpu.c b/drivers/gpu/drm/panthor/panthor_gpu.c
+index a383b04f1..1def55550 100644
+--- a/drivers/gpu/drm/panthor/panthor_gpu.c
++++ b/drivers/gpu/drm/panthor/panthor_gpu.c
+@@ -290,7 +290,15 @@ int panthor_gpu_block_power_on(struct panthor_device *ptdev,
+ 
+ void panthor_gpu_l2_power_off(struct panthor_device *ptdev)
+ {
+-	panthor_gpu_power_off(ptdev, L2, ptdev->gpu_info.l2_present, 20000);
++	/*
++	 * The MCU powers the cores down as it halts, but the L2 must not go
++	 * down under a core still on, and nothing may still be on when the
++	 * power domain is cut: if a block does not go down, reset the GPU.
++	 */
++	if (panthor_gpu_power_off(ptdev, SHADER, ptdev->gpu_info.shader_present, 20000) ||
++	    panthor_gpu_power_off(ptdev, TILER, ptdev->gpu_info.tiler_present, 20000) ||
++	    panthor_gpu_power_off(ptdev, L2, ptdev->gpu_info.l2_present, 20000))
++		panthor_gpu_soft_reset(ptdev);
+ }
+ 
+ /**
+-- 
+2.55.0
+
