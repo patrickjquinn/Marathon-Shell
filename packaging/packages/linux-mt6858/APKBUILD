@@ -28,7 +28,7 @@
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=35
+pkgrel=36
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -401,6 +401,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0331-dt-bindings-media-Add-the-MediaTek-MT6858-video-deco.patch
 	0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 	0333-arm64-dts-mediatek-mt6858-jolla-jp2601-Take-the-card.patch
+	0334-power-supply-mt6720-battery-Read-the-ADCs-once-per-b.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -829,5 +830,6 @@ c6011b428e5745b2947b127c1400f2e6fb03281bee41ceebcf6c88e5e1411043de0beebd6850e4ea
 2ccde06e10cc3ae69454b58b07157c2bf279571def94ed0fd93f9345f2d5c68f4924de50c7a57ddc3b6a0ac212462299989895f14f4ca179080c6e21faa7a1ae  0331-dt-bindings-media-Add-the-MediaTek-MT6858-video-deco.patch
 fd975f5f55efe85ea33106a5eabaa60334ee4c04c6c3da172dcb8d458696b392f25e32c71f7ac5e722fce37a7dc681256310507b5b9f949538855d682cc30f42  0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 c6e2f1aa4461de60d9eaddce2cc9ce9402ccc95d7fd5fef8a5df7f150ac8304d887976ee02feecddfbb2c270a72a91cf8342936bdebaa22819ddd5f4ba6e76f1  0333-arm64-dts-mediatek-mt6858-jolla-jp2601-Take-the-card.patch
-bf958f1beda52fdb10793bbf8d6d61182405e4c2a7f50874f7fe0b9a6ce0e614220a37757a35bf363438062a278cd61ef0ca27b05d840aa37784e92803ac756b  marathon.config
+d679e39d82ff36bc6b924110e5c2d23be4f13f3b4bdc820e00d35c1a3eb0e3f2d571291c4afe713ed24e3d8ff4c1557520a7ddb3849b9d4a21f11822e1bf1b46  0334-power-supply-mt6720-battery-Read-the-ADCs-once-per-b.patch
+37249e4f70f9976e5167e8bed001515a53ef84827780ce20f5a7b7ebf06e05aef606c51a343b8c0a749ed1092d9d8597a282ad66333a10e2491a001e717dce94  marathon.config
 "
