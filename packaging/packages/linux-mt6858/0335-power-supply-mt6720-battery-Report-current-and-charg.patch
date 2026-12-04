@@ -1,0 +1,247 @@
+From 5db2b9e433486f73902e431cea9844252d344f6f Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 09:22:14 +0000
+Subject: [PATCH] power: supply: mt6720-battery: Report current and charge from
+ the gauge
+
+The battery current came from the charger ADC, which only sees the
+charge current: unplugged, current_now read 0. The fuel gauge has a
+coulomb counter with its own ADC across the sense resistor. Latch and
+read both once per sample: current_now is now the battery current,
+negative while discharging as the ABI asks, and the new charge_counter
+is the counter in uAh, signed, from its last reset (the boot loader's).
+
+Registers and scales are from MediaTek's mt6379-gauge driver, which
+drives the MT6720 gauge as the MT6379's first battery (mt6720_bat_desc,
+bat_idx 0), in OnePlus's GPL kernel_device_modules-6.12 release [1]:
+
+  FGADC_CON1 0x76e      bit 0 FG_ON
+  FGADC_CON2 0x76f      bit 7 FG_LATCHDATA_ST
+  FGADC_CON3 0x770      bit 0 FG_SW_READ_PRE, bit 3 FG_SW_CLEAR
+                        (pre_gauge_update(), post_gauge_update())
+  FGADC_CAR_CON0 0x778  32 bits, MT6379_UNIT_CHARGE 0.128 uAh
+                        (coulomb_calculate())
+  FGADC_CUR_CON0 0x7e7  CIC1, 16 bits, MT6379_UNIT_FGCURRENT 915.527 uA
+                        (instant_current(), reg_to_current())
+
+Both are positive when charging. Both are two's complement; the vendor
+conversion is one LSB off for negative values. The 0x7xx registers are
+bank 7, at I2C address 0x1a, as in MediaTek's mt6720 MFD driver
+(mt6720_slaves[]).
+
+The stock LK turns the gauge on, selects the range for the 1 mOhm sense
+resistor and loads the gain trim on every boot (mt6720_gauge_init,
+mt6720_config_rfg_gain_error), and the units hold for the range it
+selects. Leave that alone, and keep the charger ADC's current if FG_ON
+is clear. Not taken: the stock car-tune-value (99, a 1 % trim) and the
+vendor's retry on the internal 32 kHz clock after a latch timeout.
+
+The capacity estimate is unchanged.
+
+Link: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_mt6993/blob/366500c5f2c1b45764722d20b2d923b3816e7bda/kernel/kernel_device_modules-6.12/drivers/power/supply/mt6379-gauge.c [1]
+---
+ drivers/power/supply/mt6720-battery.c | 122 ++++++++++++++++++++++++--
+ 1 file changed, 115 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/power/supply/mt6720-battery.c b/drivers/power/supply/mt6720-battery.c
+index 950a10ee6..58cf2af32 100644
+--- a/drivers/power/supply/mt6720-battery.c
++++ b/drivers/power/supply/mt6720-battery.c
+@@ -2,12 +2,16 @@
+ /*
+  * MediaTek MT6720 SubPMIC battery monitor.
+  *
+- * Voltage and thermistor come from the fuel gauge AUXADC, the charge
+- * current from the charger ADC. The capacity is estimated from the
+- * open-circuit voltage table of the monitored battery, after taking out
+- * the drop across its internal resistance. The coulomb counter is not
+- * used yet.
++ * Voltage and thermistor come from the fuel gauge AUXADC, the battery
++ * current and charge from the fuel gauge's coulomb counter. The capacity is
++ * estimated from the open-circuit voltage table of the monitored battery,
++ * after taking out the drop across its internal resistance at the charge
++ * current the charger ADC reads.
++ *
++ * The boot loader sets up the coulomb counter: it turns it on, selects the
++ * sense resistor's range and loads the gain trim.
+  */
++#include <linux/bits.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/jiffies.h>
+ #include <linux/kernel.h>
+@@ -17,8 +21,24 @@
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/property.h>
++#include <linux/regmap.h>
+ #include <linux/units.h>
+ 
++/* Fuel gauge registers and scales, from MediaTek's mt6379-gauge driver */
++#define MT6720_REG_FGADC_CON1		0x76e
++#define MT6720_FG_ON			BIT(0)
++#define MT6720_REG_FGADC_CON2		0x76f
++#define MT6720_FG_LATCHDATA_ST		BIT(7)
++#define MT6720_REG_FGADC_CON3		0x770
++#define MT6720_FG_SW_READ_PRE		BIT(0)
++#define MT6720_FG_SW_CLEAR		BIT(3)
++/* Coulomb counter: 32 bits, two's complement, 0.128 uAh per bit */
++#define MT6720_REG_FGADC_CAR_CON0	0x778
++#define MT6720_FG_CAR_NAH		128
++/* Current: 16 bits, two's complement, 915.527 uA per bit */
++#define MT6720_REG_FGADC_CUR_CON0	0x7e7
++#define MT6720_FG_CUR_NA		915527
++
+ /*
+  * The thermistor sits between BATON and ground, pulled up through
+  * 24 kOhm to the AUXADC reference (the stock gauge defaults).
+@@ -37,6 +57,7 @@ static const unsigned int mt6720_ntc_ohm[] = {
+ 
+ struct mt6720_bat {
+ 	struct device *dev;
++	struct regmap *regmap;
+ 	struct iio_channel *batsns;
+ 	struct iio_channel *baton;
+ 	struct iio_channel *vref;
+@@ -50,6 +71,9 @@ struct mt6720_bat {
+ 	unsigned long sampled;
+ 	bool valid;
+ 	int mv, ma, temp, temp_err;
++	/* From the coulomb counter, if the boot loader turned it on */
++	bool has_cc;
++	int cc_ua, cc_uah, cc_err;
+ 
+ 	/* The last capacity reported, when it changed, and whether a charger was there */
+ 	int cap;
+@@ -69,6 +93,56 @@ static int mt6720_bat_read(struct iio_channel *chan, int *val)
+ 	return ret < 0 ? ret : 0;
+ }
+ 
++/* Freeze the gauge's outputs for reading, or let them run again. */
++static int mt6720_bat_latch(struct mt6720_bat *bat, bool latch)
++{
++	unsigned int val;
++	int ret;
++
++	ret = regmap_update_bits(bat->regmap, MT6720_REG_FGADC_CON3,
++				 MT6720_FG_SW_READ_PRE | MT6720_FG_SW_CLEAR,
++				 latch ? MT6720_FG_SW_READ_PRE : MT6720_FG_SW_CLEAR);
++	if (ret)
++		return ret;
++
++	ret = regmap_read_poll_timeout(bat->regmap, MT6720_REG_FGADC_CON2, val,
++				       !!(val & MT6720_FG_LATCHDATA_ST) == latch,
++				       100, 2 * USEC_PER_MSEC);
++	if (ret || latch)
++		return ret;
++
++	return regmap_update_bits(bat->regmap, MT6720_REG_FGADC_CON3,
++				  MT6720_FG_SW_CLEAR, 0);
++}
++
++/* Battery current in uA and charge in uAh, positive into the battery */
++static int mt6720_bat_read_cc(struct mt6720_bat *bat, int *ua, int *uah)
++{
++	__le32 car;
++	__le16 cur;
++	int ret, err;
++
++	ret = mt6720_bat_latch(bat, true);
++	if (!ret)
++		ret = regmap_raw_read(bat->regmap, MT6720_REG_FGADC_CAR_CON0,
++				      &car, sizeof(car)) ?:
++		      regmap_raw_read(bat->regmap, MT6720_REG_FGADC_CUR_CON0,
++				      &cur, sizeof(cur));
++
++	/* Release the latch even after a failed read. */
++	err = mt6720_bat_latch(bat, false);
++	ret = ret ?: err;
++	if (ret) {
++		dev_err_ratelimited(bat->dev, "Failed to read the coulomb counter: %d\n",
++				    ret);
++		return ret;
++	}
++
++	*ua = div_s64((s64)(s16)le16_to_cpu(cur) * MT6720_FG_CUR_NA, MILLI);
++	*uah = div_s64((s64)(s32)le32_to_cpu(car) * MT6720_FG_CAR_NAH, MILLI);
++	return 0;
++}
++
+ /* Battery temperature in tenths of a degree C */
+ static int mt6720_bat_read_temp(struct mt6720_bat *bat, int *temp)
+ {
+@@ -127,6 +201,8 @@ static int mt6720_bat_sample(struct mt6720_bat *bat)
+ 	}
+ 
+ 	bat->temp_err = mt6720_bat_read_temp(bat, &bat->temp);
++	if (bat->has_cc)
++		bat->cc_err = mt6720_bat_read_cc(bat, &bat->cc_ua, &bat->cc_uah);
+ 	bat->sampled = jiffies;
+ 	bat->valid = true;
+ 	return 0;
+@@ -248,8 +324,26 @@ static int mt6720_bat_get_property(struct power_supply *psy,
+ 		return ret;
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		ret = mt6720_bat_sample(bat);
+-		val->intval = bat->ma * MILLI;
+-		return ret;
++		if (ret)
++			return ret;
++		if (!bat->has_cc) {
++			val->intval = bat->ma * MILLI;
++			return 0;
++		}
++		if (bat->cc_err)
++			return bat->cc_err;
++		val->intval = bat->cc_ua;
++		return 0;
++	case POWER_SUPPLY_PROP_CHARGE_COUNTER:
++		if (!bat->has_cc)
++			return -ENODATA;
++		ret = mt6720_bat_sample(bat);
++		if (ret)
++			return ret;
++		if (bat->cc_err)
++			return bat->cc_err;
++		val->intval = bat->cc_uah;
++		return 0;
+ 	case POWER_SUPPLY_PROP_TEMP:
+ 		return mt6720_bat_get_temp(bat, &val->intval);
+ 	case POWER_SUPPLY_PROP_HEALTH:
+@@ -285,6 +379,7 @@ static const enum power_supply_property mt6720_bat_properties[] = {
+ 	POWER_SUPPLY_PROP_TECHNOLOGY,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
++	POWER_SUPPLY_PROP_CHARGE_COUNTER,
+ 	POWER_SUPPLY_PROP_TEMP,
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+@@ -307,6 +402,7 @@ static int mt6720_bat_probe(struct platform_device *pdev)
+ 	struct device *dev = &pdev->dev;
+ 	struct power_supply_config cfg = {};
+ 	struct mt6720_bat *bat;
++	unsigned int val;
+ 	int ret;
+ 
+ 	bat = devm_kzalloc(dev, sizeof(*bat), GFP_KERNEL);
+@@ -320,6 +416,18 @@ static int mt6720_bat_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
++	bat->regmap = dev_get_regmap(dev->parent, NULL);
++	if (!bat->regmap)
++		return dev_err_probe(dev, -ENODEV, "Failed to get regmap\n");
++
++	ret = regmap_read(bat->regmap, MT6720_REG_FGADC_CON1, &val);
++	if (ret)
++		return dev_err_probe(dev, ret, "Failed to read the gauge state\n");
++
++	bat->has_cc = val & MT6720_FG_ON;
++	if (!bat->has_cc)
++		dev_warn(dev, "Coulomb counter off: current is the charge current only\n");
++
+ 	bat->batsns = devm_iio_channel_get(dev, "batsns");
+ 	if (IS_ERR(bat->batsns))
+ 		return dev_err_probe(dev, PTR_ERR(bat->batsns),
+-- 
+2.55.0
+

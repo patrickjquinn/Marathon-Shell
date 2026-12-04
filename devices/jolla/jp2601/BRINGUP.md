@@ -602,6 +602,16 @@ differently:
   timeouts and "card removed", and the empty slot stays quiet. Stock's
   VMCH_EINT_LOW gate and MSDC1's extra clocks (pad macro, bus/AXI/AHB) were
   not needed for this.
+- **Series: `linux-mt6858` r38, 0335 (coulomb counter).** `current_now`
+  came from the charger ADC, so it read 0 unplugged. It now comes from the
+  gauge's CIC1 current (BM 0x7e7, 16 bits, 915.527 uA/bit) and the new
+  `charge_counter` from its coulomb counter (BM 0x778, 32 bits, 0.128
+  uAh/bit), both latched together through FGADC_CON3 0x770 and positive
+  into the battery. Registers and scales are from MediaTek's
+  `mt6379-gauge.c` (its `mt6720-gauge` entry is BAT1). The stock LK turns
+  the gauge on and sets its 1 mOhm range and gain trim every boot; the
+  driver only reads, and keeps the charger ADC if FG_ON (0x76e bit 0) is
+  clear. The capacity estimate is unchanged. Not yet tested on the phone.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first
