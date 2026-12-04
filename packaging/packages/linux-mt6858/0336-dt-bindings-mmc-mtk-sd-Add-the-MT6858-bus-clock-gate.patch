@@ -1,0 +1,60 @@
+From 54466ef51db2e60d70904e743a4e93a42a89ab3b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:20:22 +0000
+Subject: [PATCH 336/339] dt-bindings: mmc: mtk-sd: Add the MT6858 bus clock
+ gates
+
+MT6858's MSDC hosts have AXI and AHB bus clock gates of their own beside
+the host and source gates; describe them, as for MT7988.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../devicetree/bindings/mmc/mtk-sd.yaml       | 25 ++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/mmc/mtk-sd.yaml b/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
+index 0fda64b6f..0a671417c 100644
+--- a/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
++++ b/Documentation/devicetree/bindings/mmc/mtk-sd.yaml
+@@ -186,7 +186,6 @@ allOf:
+             - mediatek,mt2701-mmc
+             - mediatek,mt6779-mmc
+             - mediatek,mt6795-mmc
+-            - mediatek,mt6858-mmc
+             - mediatek,mt7620-mmc
+             - mediatek,mt7622-mmc
+             - mediatek,mt7623-mmc
+@@ -213,6 +212,30 @@ allOf:
+             - const: hclk
+             - const: source_cg
+ 
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: mediatek,mt6858-mmc
++    then:
++      properties:
++        clocks:
++          minItems: 3
++          items:
++            - description: source clock
++            - description: HCLK which used for host
++            - description: independent source clock gate
++            - description: AXI bus clock gate
++            - description: AHB bus clock gate
++        clock-names:
++          minItems: 3
++          items:
++            - const: source
++            - const: hclk
++            - const: source_cg
++            - const: axi_cg
++            - const: ahb_cg
++
+   - if:
+       properties:
+         compatible:
+-- 
+2.55.0
+

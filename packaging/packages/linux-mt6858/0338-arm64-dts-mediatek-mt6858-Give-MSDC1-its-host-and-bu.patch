@@ -1,0 +1,37 @@
+From c67bf0a99db3c36f734c783657a493b858631b8c Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:20:22 +0000
+Subject: [PATCH 338/339] arm64: dts: mediatek: mt6858: Give MSDC1 its host and
+ bus clock gates
+
+The host clock was the top_msdc30_1_h_sel mux itself and the AXI and
+AHB gates were missing, so nothing gated them when the host suspended.
+Take the pericfg_ao gates, as MT8188 takes its infracfg_ao ones.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 239e81610..417bf4d6e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -623,9 +623,11 @@ mmc1: mmc@11240000 {
+ 			reg = <0 0x11240000 0 0x1000>, <0 0x11e90000 0 0x1000>;
+ 			interrupts = <GIC_SPI 406 IRQ_TYPE_LEVEL_HIGH 0>;
+ 			clocks = <&topckgen CLK_TOP_MSDC30_1_SEL>,
+-				 <&topckgen CLK_TOP_MSDC30_1_H_SEL>,
+-				 <&pericfg_ao CLK_PERAO_P_MSDC1>;
+-			clock-names = "source", "hclk", "source_cg";
++				 <&pericfg_ao CLK_PERAO_P_MSDC1_H>,
++				 <&pericfg_ao CLK_PERAO_P_MSDC1>,
++				 <&pericfg_ao CLK_PERAO_P_MSDC1_MST_F>,
++				 <&pericfg_ao CLK_PERAO_P_MSDC1_SLV_H>;
++			clock-names = "source", "hclk", "source_cg", "axi_cg", "ahb_cg";
+ 			status = "disabled";
+ 		};
+ 
+-- 
+2.55.0
+
