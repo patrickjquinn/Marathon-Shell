@@ -611,7 +611,16 @@ differently:
   `mt6379-gauge.c` (its `mt6720-gauge` entry is BAT1). The stock LK turns
   the gauge on and sets its 1 mOhm range and gain trim every boot; the
   driver only reads, and keeps the charger ADC if FG_ON (0x76e bit 0) is
-  clear. The capacity estimate is unchanged. Not yet tested on the phone.
+  clear. The capacity estimate is unchanged. On the phone (2026-12-04):
+  negative while discharging, and `charge_counter` deltas agree with the
+  averaged `current_now` to 11 %; screen-off idle read 76.5 mA.
+- **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
+  host and bus gates are its real `pericfg_ao` clocks and turn off when
+  mtk-sd runtime-suspends. No measurable change in screen-off drain. The
+  BL31 statistics (`scripts/mt6858/lpm-stats`) show why: MT6858's lpm v2 has
+  only the vcore (id 0) and bus26m (id 1) constraints, vcore is the deeper
+  one (26 MHz off and vcore low) and it is entered about 13 times a second
+  with the screen off; bus26m only takes MCUSYS-level entries.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first
