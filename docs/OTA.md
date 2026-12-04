@@ -421,12 +421,16 @@ taken from `scripts/q25/explain/per-phone-state.toml`: `machine-id`,
 `hostname`, `machine-info`, `locale.conf`, `localtime`, `adjtime`, the SSH
 host keys, NetworkManager's connections and `/var/lib/NetworkManager`, the
 APN in `/etc/q25-modem/modem.conf`, `/var/lib/bluetooth`,
-`/var/lib/q25-modem` (the modem's NV overlay) and systemd's rfkill and
-timesync state. Everything else comes fresh from the image, including
-`/etc/shadow`, sshd enablement and `/root/.ssh` (a build without
-`MARATHON_DEV_SSH_KEY` has no SSH), `/var/lib/deckard` (Android's data is
-in `/home`) and system-wide Flatpaks in `/var/lib/flatpak` (Reef installs
-per user, in `/home`).
+`/var/lib/q25-modem` (the modem's NV overlay), systemd's rfkill and
+timesync state, the journal, crash dumps and battery history, and remote
+login: sshd enablement, `/root/.ssh`, and each password in `/etc/shadow`,
+moved onto the same account in the new root's own `/etc/shadow`.
+Everything else comes fresh from the image, including the accounts
+themselves, `/var/lib/deckard` (Android's data is in `/home`) and
+system-wide Flatpaks in `/var/lib/flatpak` (Reef installs per user, in
+`/home`). The running root arms the update, so an update from 26120301 or
+earlier drops the password: with Remote connection on, save it again in
+Settings > Developer tools afterwards.
 
 ### U-Boot
 

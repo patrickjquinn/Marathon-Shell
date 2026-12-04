@@ -170,6 +170,17 @@ class Arm(unittest.TestCase):
         self.assertEqual((shipped / 'etc/q25-modem/properties').read_text(), 'defaults\n')
         self.assertFalse((self.bin / 'systemctl.log').exists())
 
+    def test_the_remote_connection_password_moves_to_the_new_root(self):
+        shipped = self.image('26110201')
+        (self.root / 'etc/shadow').write_text('root:*:20400::::::\nuser:$6$salt$hash:20420:0:99999:7:::\n'
+                                              'gone:$6$old$hash:20420::::::\n')
+        (shipped / 'etc/shadow').write_text('root:*:20500::::::\nuser:!:20500::::::\nnew:!:20500::::::\n')
+        (shipped / 'etc/shadow').chmod(0o640)
+        self.arm()
+        self.assertEqual((shipped / 'etc/shadow').read_text(),
+                         'root:*:20500::::::\nuser:$6$salt$hash:20420:0:99999:7:::\nnew:!:20500::::::\n')
+        self.assertEqual((shipped / 'etc/shadow').stat().st_mode & 0o777, 0o640)
+
     def test_reboot_restarts_once_armed(self):
         self.image('26110201')
         self.arm('--reboot')
