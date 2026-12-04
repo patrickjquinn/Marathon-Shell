@@ -28,11 +28,13 @@
 # then 0334-0335 (the battery monitor reads its ADCs once per burst, and
 # takes the current and charge from the gauge's coulomb counter), then
 # 0336-0339 (MSDC1's host and bus gates turn off with it, and the UFS
-# M-PHY is powered through its guarded helper)
+# M-PHY is powered through its guarded helper), then 0340-0345 (the
+# display mutex runs the display's bus clocks with each pipeline, the
+# mutex and mmsys take runtime PM, so DIS0 powers off with the screen)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=39
+pkgrel=40
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -411,6 +413,12 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0337-clk-mediatek-mt6858-Let-MSDC1-s-host-and-bus-gates-t.patch
 	0338-arm64-dts-mediatek-mt6858-Give-MSDC1-its-host-and-bu.patch
 	0339-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
+	0340-dt-bindings-soc-mediatek-mutex-Add-MT6858-s-display-.patch
+	0341-soc-mediatek-mtk-mutex-Take-all-the-clocks-the-DT-gi.patch
+	0342-soc-mediatek-mtk-mutex-Enable-runtime-PM.patch
+	0343-soc-mediatek-mtk-mmsys-Enable-runtime-PM-in-a-power-.patch
+	0344-clk-mediatek-mt6858-Let-the-display-s-bus-clocks-tur.patch
+	0345-arm64-dts-mediatek-mt6858-Run-the-display-s-bus-cloc.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -845,5 +853,11 @@ c287f4fe65f42ed714058bdb19ba8c9d1e1a7c6e2f8c94dcdce0984604edd52ad84beb23f85682b8
 68f7e1796e84f156cf160930b74156f626af3d7fc453ee701c379adf13e712a05a36575d7a7f9e58fd4ad7244c9c89df4b9afa8d6ac53cb81d77547e2a386683  0337-clk-mediatek-mt6858-Let-MSDC1-s-host-and-bus-gates-t.patch
 03364eb4d00cb23b60aa90bff77257395fcd8110e2c007d4a511f9590303fdf87c8e7019ab298ef28b6ab9c2098332189bf4ed955290a07054a0b340e305469b  0338-arm64-dts-mediatek-mt6858-Give-MSDC1-its-host-and-bu.patch
 7e046518db3a2f5904ca40902f87030c2be08b687ce1e80db0d8ac7ea0a7bf7755228bcc07e09dac9fc3a3f2ed8c2dc633e0efb37e50609bc7e4c99b63d49415  0339-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
+d62d51d593babe58d6feabbf40d785b6c269f3fee18a4f8b2c74c1dfb2718783d362591e466e24973c1ed3de4b0f51bb111d9a04d5fa16e32d5da251ce981698  0340-dt-bindings-soc-mediatek-mutex-Add-MT6858-s-display-.patch
+43d2b899a18424bb7d4eb5856d329e7e746aff02198c67e97589b28531a6f708eb2c2804a1f43811a9dd8ce21a730df0c233dcac87aede6995ffdb02d5a3c0de  0341-soc-mediatek-mtk-mutex-Take-all-the-clocks-the-DT-gi.patch
+7612a46445a92914969df7194e453f2640590e7cafa85aeb15caa7f1db58cdaa3315fbd343f8967ada2c2fe5930a056cdac5cb04b7653b7347caaeed142f1f65  0342-soc-mediatek-mtk-mutex-Enable-runtime-PM.patch
+b6f83cc856cca3e56385f3f709d56691da220b4809a114701c3ae4217d39771ed064e3077fae2e067c965d9c16e841694e3168465b0feb7337c43bd6d5c43c8e  0343-soc-mediatek-mtk-mmsys-Enable-runtime-PM-in-a-power-.patch
+42063fca1b492d5b1235c246634455cd761c2f134b5c3af1b937beff3afab90dc988361bb2b87f7822651da705d8aaf769d0bee3242703a4dbf59651b315ed3c  0344-clk-mediatek-mt6858-Let-the-display-s-bus-clocks-tur.patch
+4a80d7347bac0dc84757e1b9914f20b38fab2de28cbcb1758eb3f5ecc2a3c6233b1b7ecf549869b83d83648beb73baf05020be019960244196372dfdcb312b31  0345-arm64-dts-mediatek-mt6858-Run-the-display-s-bus-cloc.patch
 d7e4adbe251221c99b8e4d507b21d5c4c782eba3f9061e785ac7a60189bd0d1dc61021a1d6e5445d0d02e10ac2368032adc3986e9fccdb316184a1ac31b41268  marathon.config
 "

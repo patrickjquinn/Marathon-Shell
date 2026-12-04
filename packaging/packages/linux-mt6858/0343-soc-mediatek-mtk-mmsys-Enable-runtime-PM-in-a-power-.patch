@@ -1,0 +1,46 @@
+From 78117296ff013da4f44470b0542eb34eaae52208 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:28:43 +0000
+Subject: [PATCH 343/345] soc: mediatek: mtk-mmsys: Enable runtime PM in a
+ power domain
+
+An mmsys node in a power domain counted as in use without runtime PM,
+so its domain (MT6858's DIS0) never powered off while the system ran,
+screen off or not. Its registers are only touched by the display
+pipeline, which keeps the domain on through its components while it
+runs, so enabling runtime PM lets the domain go off with it, as the
+MT8196 mmsys support does.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/soc/mediatek/mtk-mmsys.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/soc/mediatek/mtk-mmsys.c b/drivers/soc/mediatek/mtk-mmsys.c
+index ebe764773..716376969 100644
+--- a/drivers/soc/mediatek/mtk-mmsys.c
++++ b/drivers/soc/mediatek/mtk-mmsys.c
+@@ -10,6 +10,7 @@
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/reset-controller.h>
+ #include <linux/soc/mediatek/mtk-mmsys.h>
+ 
+@@ -453,6 +454,12 @@ static int mtk_mmsys_probe(struct platform_device *pdev)
+ 	mmsys->drm_pdev = drm;
+ 
+ out_probe_done:
++	/*
++	 * In a power domain, let it go off: the display pipeline keeps it on
++	 * through its components while it uses these registers.
++	 */
++	if (of_property_present(dev->of_node, "power-domains"))
++		return devm_pm_runtime_enable(dev);
+ 	return 0;
+ }
+ 
+-- 
+2.55.0
+

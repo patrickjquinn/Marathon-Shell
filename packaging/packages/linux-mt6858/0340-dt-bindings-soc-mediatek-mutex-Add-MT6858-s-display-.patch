@@ -1,0 +1,52 @@
+From 2303ea393afa8b815514d4d2cab0b744f4744240 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:27:51 +0000
+Subject: [PATCH 340/345] dt-bindings: soc: mediatek: mutex: Add MT6858's
+ display bus clocks
+
+On MT6858 the display's APB bus, SMI common and 26 MHz clocks gate in
+mmsys like its modules' and have nothing else to own them. Let the
+mutex, which every display pipeline prepares, take them too.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/soc/mediatek/mediatek,mutex.yaml      | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/soc/mediatek/mediatek,mutex.yaml b/Documentation/devicetree/bindings/soc/mediatek/mediatek,mutex.yaml
+index 1bdaa118a..d4f6d2ba5 100644
+--- a/Documentation/devicetree/bindings/soc/mediatek/mediatek,mutex.yaml
++++ b/Documentation/devicetree/bindings/soc/mediatek/mediatek,mutex.yaml
+@@ -55,8 +55,12 @@ properties:
+       Documentation/devicetree/bindings/power/power-domain.yaml for details.
+ 
+   clocks:
++    minItems: 1
+     items:
+       - description: MUTEX Clock
++      - description: display APB bus clock
++      - description: display SMI common clock
++      - description: display 26 MHz clock
+ 
+   mediatek,gce-events:
+     description:
+@@ -95,6 +99,16 @@ allOf:
+     then:
+       required:
+         - clocks
++  - if:
++      properties:
++        compatible:
++          not:
++            contains:
++              const: mediatek,mt6858-disp-mutex
++    then:
++      properties:
++        clocks:
++          maxItems: 1
+ 
+ required:
+   - compatible
+-- 
+2.55.0
+

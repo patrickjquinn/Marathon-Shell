@@ -1,0 +1,45 @@
+From 34670e4cc0eea7633aabec32b4194d137e7de183 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:28:50 +0000
+Subject: [PATCH 344/345] clk: mediatek: mt6858: Let the display's bus clocks
+ turn off
+
+mm_disp_apb_bus, mm_smi_common and mm_26m_ck were kept on, and
+top_disp0_ck with them, for want of a user. The display mutex now takes
+them with every pipeline, and the boot framebuffer holds them until the
+display driver takes over, so they can gate with the screen off.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/clk/mediatek/clk-mt6858-mm.c | 11 +++--------
+ 1 file changed, 3 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/clk/mediatek/clk-mt6858-mm.c b/drivers/clk/mediatek/clk-mt6858-mm.c
+index a229756d4..0a1c243b7 100644
+--- a/drivers/clk/mediatek/clk-mt6858-mm.c
++++ b/drivers/clk/mediatek/clk-mt6858-mm.c
+@@ -76,18 +76,13 @@ static const struct mtk_gate mm_clks[] = {
+ 	GATE_MM0(CLK_MM_DISP_DSC_WRAP0, "mm_disp_dsc_wrap0", "top_disp0_ck", 23),
+ 	GATE_MM0(CLK_MM_DISP_DSI0, "mm_disp_dsi0", "top_disp0_ck", 24),
+ 	GATE_MM0(CLK_MM_DISP_WDMA1, "mm_disp_wdma1", "top_disp0_ck", 26),
+-	/*
+-	 * The display's register bus, its memory port and its 26 MHz clock
+-	 * have no driver of their own yet (no SMI common driver): keep them
+-	 * as the bootloader left them, running.
+-	 */
+-	GATE_MM0_FLAGS(CLK_MM_DISP_APB_BUS, "mm_disp_apb_bus", "top_disp0_ck", 27, CLK_IGNORE_UNUSED),
++	GATE_MM0(CLK_MM_DISP_APB_BUS, "mm_disp_apb_bus", "top_disp0_ck", 27),
+ 	GATE_MM0(CLK_MM_DISP_FAKE_ENG0, "mm_disp_fake_eng0", "top_disp0_ck", 28),
+ 	GATE_MM0(CLK_MM_DISP_FAKE_ENG1, "mm_disp_fake_eng1", "top_disp0_ck", 29),
+ 	GATE_MM0(CLK_MM_DISP_MUTEX0, "mm_disp_mutex0", "top_disp0_ck", 30),
+-	GATE_MM0_FLAGS(CLK_MM_SMI_COMMON, "mm_smi_common", "top_disp0_ck", 31, CLK_IGNORE_UNUSED),
++	GATE_MM0(CLK_MM_SMI_COMMON, "mm_smi_common", "top_disp0_ck", 31),
+ 	GATE_MM1(CLK_MM_DSI0_CK, "mm_dsi0_ck", "top_disp0_ck", 0),
+-	GATE_MM1_FLAGS(CLK_MM_26M_CK, "mm_26m_ck", "top_disp0_ck", 11, CLK_IGNORE_UNUSED),
++	GATE_MM1(CLK_MM_26M_CK, "mm_26m_ck", "top_disp0_ck", 11),
+ };
+ 
+ static const struct mtk_clk_desc mm_desc = {
+-- 
+2.55.0
+

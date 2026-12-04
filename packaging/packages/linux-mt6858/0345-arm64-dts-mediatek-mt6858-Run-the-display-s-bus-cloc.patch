@@ -1,0 +1,50 @@
+From f1ef6f5e6fb63ff31f0362a6161db65e2facb5c5 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:28:50 +0000
+Subject: [PATCH 345/345] arm64: dts: mediatek: mt6858: Run the display's bus
+ clocks with its pipeline
+
+Give the display mutex the display APB bus, SMI common and 26 MHz
+clocks, which every pipeline needs while it runs, and the Jolla's boot
+framebuffer the same clocks, so simpledrm holds them until mediatek-drm
+takes the display over.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 3 +++
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi             | 5 ++++-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 8bf37d7da..6780e9666 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -83,6 +83,9 @@ framebuffer@fe450000 {
+ 			compatible = "simple-framebuffer";
+ 			reg = <0 0xfe450000 0 (1056 * 2272 * 4)>;
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_DIS0>;
++			clocks = <&mmsys CLK_MM_DISP_APB_BUS>,
++				 <&mmsys CLK_MM_SMI_COMMON>,
++				 <&mmsys CLK_MM_26M_CK>;
+ 			width = <1032>;
+ 			height = <2272>;
+ 			stride = <(1056 * 4)>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 417bf4d6e..a6d1af02d 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -904,7 +904,10 @@ mutex: mutex@14001000 {
+ 			compatible = "mediatek,mt6858-disp-mutex";
+ 			reg = <0 0x14001000 0 0x1000>;
+ 			interrupts = <GIC_SPI 303 IRQ_TYPE_LEVEL_HIGH 0>;
+-			clocks = <&mmsys CLK_MM_DISP_MUTEX0>;
++			clocks = <&mmsys CLK_MM_DISP_MUTEX0>,
++				 <&mmsys CLK_MM_DISP_APB_BUS>,
++				 <&mmsys CLK_MM_SMI_COMMON>,
++				 <&mmsys CLK_MM_26M_CK>;
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_DIS0>;
+ 		};
+ 
+-- 
+2.55.0
+

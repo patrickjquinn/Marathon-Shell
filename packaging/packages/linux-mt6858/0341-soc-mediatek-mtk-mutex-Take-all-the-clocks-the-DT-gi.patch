@@ -1,0 +1,67 @@
+From b6dd7e9159d11d8efc9078d6c2bd6775a41858b1 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 11:28:11 +0000
+Subject: [PATCH 341/345] soc: mediatek: mtk-mutex: Take all the clocks the DT
+ gives
+
+Prepare and unprepare every clock of the node with the mutex, not only
+the first, so a SoC can hand the mutex the display bus clocks that only
+matter while a pipeline runs; with one clock nothing changes.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/soc/mediatek/mtk-mutex.c | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/soc/mediatek/mtk-mutex.c b/drivers/soc/mediatek/mtk-mutex.c
+index c757121f9..7fdfc32a6 100644
+--- a/drivers/soc/mediatek/mtk-mutex.c
++++ b/drivers/soc/mediatek/mtk-mutex.c
+@@ -381,7 +381,8 @@ struct mtk_mutex_data {
+ 
+ struct mtk_mutex_ctx {
+ 	struct device			*dev;
+-	struct clk			*clk;
++	struct clk_bulk_data		*clks;
++	int				num_clks;
+ 	void __iomem			*regs;
+ 	struct mtk_mutex		mutex[MTK_MUTEX_MAX_HANDLES];
+ 	const struct mtk_mutex_data	*data;
+@@ -929,7 +930,7 @@ int mtk_mutex_prepare(struct mtk_mutex *mutex)
+ 						 mutex[mutex->id]);
+ 	int ret;
+ 
+-	ret = clk_prepare_enable(mtx->clk);
++	ret = clk_bulk_prepare_enable(mtx->num_clks, mtx->clks);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -954,7 +955,7 @@ void mtk_mutex_unprepare(struct mtk_mutex *mutex)
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+ 						 mutex[mutex->id]);
+-	clk_disable_unprepare(mtx->clk);
++	clk_bulk_disable_unprepare(mtx->num_clks, mtx->clks);
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_unprepare);
+ 
+@@ -1182,10 +1183,13 @@ static int mtk_mutex_probe(struct platform_device *pdev)
+ 
+ 	mtx->data = of_device_get_match_data(dev);
+ 
++	/* The mutex clock first; on some SoCs the display's bus clocks too. */
+ 	if (!mtx->data->no_clk) {
+-		mtx->clk = devm_clk_get(dev, NULL);
+-		if (IS_ERR(mtx->clk))
+-			return dev_err_probe(dev, PTR_ERR(mtx->clk), "Failed to get clock\n");
++		mtx->num_clks = devm_clk_bulk_get_all(dev, &mtx->clks);
++		if (mtx->num_clks < 0)
++			return dev_err_probe(dev, mtx->num_clks, "Failed to get clocks\n");
++		if (!mtx->num_clks)
++			return dev_err_probe(dev, -ENOENT, "Failed to get clock\n");
+ 	}
+ 
+ 	mtx->regs = devm_platform_get_and_ioremap_resource(pdev, 0, &regs);
+-- 
+2.55.0
+
