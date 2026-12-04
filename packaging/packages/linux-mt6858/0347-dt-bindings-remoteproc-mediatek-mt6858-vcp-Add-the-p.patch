@@ -1,0 +1,32 @@
+From daf08621157cdc417208aab195418322b870cf2a Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:05:43 +0000
+Subject: [PATCH 347/349] dt-bindings: remoteproc: mediatek,mt6858-vcp: Add the
+ panel
+
+The VCP runs the multimedia DVFS, where the display has to be voted for
+while it runs. Name the panel so the vote can follow it.
+---
+ .../devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
+index 96ec570..e2ea540 100644
+--- a/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
+@@ -68,6 +68,12 @@ properties:
+   power-domains:
+     maxItems: 1
+ 
++  panel:
++    description:
++      The display panel. The VCP runs the multimedia DVFS, and the display
++      is voted for there only while this panel is prepared.
++    $ref: /schemas/types.yaml#/definitions/phandle
++
+ required:
+   - compatible
+   - reg
+-- 
+2.55.0
+

@@ -1,0 +1,32 @@
+From 48897fbedd58380c95f62634ebef3ca7892a8507 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:04:58 +0000
+Subject: [PATCH 344/349] dt-bindings: input: touchscreen: hynitron,cst66xx:
+ Add the panel
+
+The controller sits under a display panel and has nothing to do while
+that panel is off. Name the panel so the driver can follow its power.
+---
+ .../bindings/input/touchscreen/hynitron,cst66xx.yaml        | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/hynitron,cst66xx.yaml b/Documentation/devicetree/bindings/input/touchscreen/hynitron,cst66xx.yaml
+index 6ff1dc9..c83fc51 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/hynitron,cst66xx.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/hynitron,cst66xx.yaml
+@@ -30,6 +30,12 @@ properties:
+ 
+   vddio-supply: true
+ 
++  panel:
++    description:
++      The display panel over the touch surface. The controller is powered
++      down while the panel is off.
++    $ref: /schemas/types.yaml#/definitions/phandle
++
+ required:
+   - compatible
+   - reg
+-- 
+2.55.0
+

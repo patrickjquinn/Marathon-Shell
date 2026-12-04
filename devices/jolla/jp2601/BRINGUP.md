@@ -634,6 +634,15 @@ differently:
   runtime-suspended).
 - **Series: `linux-mt6858` r42, 0342-0343 (status LED).** The AW2023 runs
   its breathing in hardware through the pattern trigger's `hw_pattern`.
+- **Series: `linux-mt6858` r44, 0344-0349 (touch and display vote follow
+  the panel).** The CST66xx kept scanning and interrupting with the screen
+  off. As a `drm_panel_follower` it now drops its interrupt, reset and
+  supplies when the panel is unprepared: unbinding it at screen-off read
+  78.3 mA against 82.1 mA (2026-12-04). The VCP drops the display's MMDVFS
+  vote the same way and votes again before the display starts.
+- **Series: `linux-mt6858` r44, 0350 (Panthor read-back).** Reads back
+  before the GPU's power domain goes down on suspend; the candidate fix
+  for the GPU runtime-PM hang. Runtime PM stays off until its device rule.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.
