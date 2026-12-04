@@ -23,6 +23,11 @@ SUBSYSTEM=="backlight", RUN+="/bin/chmod 0666 /sys/class/backlight/%k/brightness
 # LEDs (notification LED, torch, etc.)
 SUBSYSTEM=="leds", KERNEL!="*:frontlight", RUN+="/bin/chmod 0666 /sys/class/leds/%k/brightness"
 
+# Status LEDs breathe in their controller: the pattern trigger, whose
+# hw_pattern the session writes. Without one they stay on none, steady.
+ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*:status", \
+	RUN+="/bin/sh -c 'cd /sys/class/leds/%k && echo pattern 2>/dev/null >trigger && test -e hw_pattern && chmod 0666 hw_pattern || echo none >trigger'"
+
 # A front light's LEDs, which the night light drives (FRONTLIGHT_WARM):
 # group video, which the session user is in; nobody else.
 ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*:frontlight", \

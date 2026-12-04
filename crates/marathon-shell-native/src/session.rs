@@ -161,6 +161,7 @@ impl Session {
             0
         };
         self.is_locked_changed();
+        crate::status_led::locked(locked);
     }
 
     fn set_lock_delay(mut self: Pin<&mut Self>, seconds: i32) {
