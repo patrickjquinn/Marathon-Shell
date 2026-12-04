@@ -194,6 +194,25 @@ transfers, so they never go stale. Images are built for one release
 Publishing a device-tested build from the test feed to stable is the manual
 equivalent.
 
+### Before publishing: the power check
+
+Required before any publish, to `test` or `stable`. Every image build first
+runs `scripts/ci/check-power-regressions.py` (CI runs it on every pull
+request too), which stops it when the tree lost a kernel option, patch or
+device rule that a measured power win depends on. Then, on a test phone
+running the candidate, unplugged, screen off, settled for a few minutes:
+
+```sh
+scripts/power/power-check <phone> --minutes 10    # ssh host or alias
+```
+
+It judges the drain by the battery's charge counter, bus26m entries, and
+interrupts a second against `scripts/power/budgets.conf`, and fails on a
+performance governor or profile. Exit 0 is a pass; 1 is over budget, so do
+not publish; 2 means a budget could not be judged (plugged in, Android not
+running, or bus26m unreadable: load `scripts/q25/lpm-stats` and run it as
+root), so fix that and run it again.
+
 ### Hosting: GitHub releases
 
 The feeds are releases of the public repository
@@ -483,6 +502,8 @@ does not start.
 
 ```sh
 MARATHON_OTA_CHANNEL=test scripts/build-zinwa-q25-image.sh --bump
+# on a test phone running it (Before publishing: the power check, above)
+scripts/power/power-check <phone> --minutes 10
 scripts/ota/marathon-ota publish --image-dir ~/.cache/marathon-build/q25/zinwa-q25_marathon_edge \
     --version <IMAGE_VERSION> --feed /mnt/deckard-build/marathon-feeds/test --gnupghome ~/.marathon-secrets/ota/gnupg \
     --notes notes.txt --github patrickjquinn/marathon-updates --channel test
