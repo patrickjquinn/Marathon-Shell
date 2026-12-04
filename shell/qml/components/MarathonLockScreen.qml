@@ -46,6 +46,9 @@ Item {
     // (handled below in idleTimer.running). Falls back to the previous
     // hard-coded 30 s when the singleton hasn't published yet.
     property int idleTimeoutMs: (typeof SettingsManagerCpp !== 'undefined' && SettingsManagerCpp.screenTimeout > 0) ? SettingsManagerCpp.screenTimeout : 30000
+    // A screen woken by a notification or text, untouched, goes off soon.
+    property int glanceMs: 10000
+    property bool glancing: false
     readonly property int roleIsRead: roleId("isRead")
     readonly property int roleAppId: roleId("appId")
     readonly property int roleIcon: roleId("icon")
@@ -87,6 +90,19 @@ Item {
     }
 
     function resetIdleTimer() {
+        idleTimer.rearm();
+    }
+
+    function wakeFor(reason) {
+        if (!Display.screenOn) {
+            glancing = true;
+            Display.turnScreenOn(reason);
+        }
+        idleTimer.rearm();
+    }
+
+    function userActive() {
+        glancing = false;
         idleTimer.rearm();
     }
 
@@ -176,6 +192,7 @@ Item {
             SessionStore.isOnLockScreen = true;
         } else {
             SessionStore.isOnLockScreen = false;
+            lockScreen.glancing = false;
         }
     }
     // A new touch starts a fresh read.
@@ -211,7 +228,7 @@ Item {
     Timer {
         id: idleTimer
 
-        interval: lockScreen.idleTimeoutMs
+        interval: lockScreen.glancing ? Math.min(lockScreen.glanceMs, lockScreen.idleTimeoutMs) : lockScreen.idleTimeoutMs
         // "Never" (SettingsManager.screenTimeout == 0) gates the timer off
         // — same logic as MarathonShell.idleScreenTimer. Otherwise a 0
         // interval fires every tick and blanks the lock screen immediately.
@@ -244,11 +261,8 @@ Item {
             if (lockScreen.visible) {
                 // Only one that sounds lights the screen: not under Do Not
                 // Disturb, nor a silent, low-urgency or transient one.
-                if (notification.alerts) {
-                    if (!Display.screenOn)
-                        Display.turnScreenOn("notification from " + notification.appId);
-                    lockScreen.resetIdleTimer();
-                }
+                if (notification.alerts)
+                    lockScreen.wakeFor("notification from " + notification.appId);
                 lockScreen.refreshNotifications();
             }
         }
@@ -261,6 +275,8 @@ Item {
             if (isOn && lockScreen.visible) {
                 Logger.info("LockScreen", "Screen turned on - starting idle timer");
                 lockScreen.resetIdleTimer();
+            } else if (!isOn) {
+                lockScreen.glancing = false;
             }
         }
 
@@ -1098,7 +1114,7 @@ Item {
             unlockDrag.value = lockScreen.swipeProgress * lockScreen.swipeTravel;
             unlockDrag.press();
             base = unlockDrag.value;
-            lockScreen.resetIdleTimer();
+            lockScreen.userActive();
         }
         onPositionChanged: mouse => {
             const totalDelta = startY - mouse.y;
