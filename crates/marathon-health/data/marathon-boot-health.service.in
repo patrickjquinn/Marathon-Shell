@@ -2,6 +2,8 @@
 Description=Hold boot assessment until Marathon Shell draws its first frame
 Documentation=man:systemd-bless-boot.service(8)
 Before=boot-complete.target
+# The 300 s deadline starts once the boot PIN has opened /home.
+After=marathon-carrier-home.target
 # Only a boot systemd-boot is counting can be rolled back. marathon-health
 # reboots on failure itself, and only when that can reach a better entry.
 ConditionPathExists=/sys/firmware/efi/efivars/LoaderBootCountPath-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
