@@ -24,11 +24,13 @@
 # then 0319-0332 (the VCP's own IOVA region and GenieZone share region,
 # the VCP mailbox and remoteproc, the MT21S format, the stateful drain
 # fix, the vcodec VCP backend and its stateful decoder, the decoder's
-# binding and node), then 0333 (the microSD card detect is active high)
+# binding and node), then 0333 (the microSD card detect is active high),
+# then 0334-0335 (the battery monitor reads its ADCs once per burst, and
+# takes the current and charge from the gauge's coulomb counter)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=37
+pkgrel=38
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -402,6 +404,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 	0333-arm64-dts-mediatek-mt6858-jolla-jp2601-Take-the-card.patch
 	0334-power-supply-mt6720-battery-Read-the-ADCs-once-per-b.patch
+	0335-power-supply-mt6720-battery-Report-current-and-charg.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -831,5 +834,6 @@ c6011b428e5745b2947b127c1400f2e6fb03281bee41ceebcf6c88e5e1411043de0beebd6850e4ea
 fd975f5f55efe85ea33106a5eabaa60334ee4c04c6c3da172dcb8d458696b392f25e32c71f7ac5e722fce37a7dc681256310507b5b9f949538855d682cc30f42  0332-arm64-dts-mediatek-mt6858-Add-the-video-decoder.patch
 c6e2f1aa4461de60d9eaddce2cc9ce9402ccc95d7fd5fef8a5df7f150ac8304d887976ee02feecddfbb2c270a72a91cf8342936bdebaa22819ddd5f4ba6e76f1  0333-arm64-dts-mediatek-mt6858-jolla-jp2601-Take-the-card.patch
 d679e39d82ff36bc6b924110e5c2d23be4f13f3b4bdc820e00d35c1a3eb0e3f2d571291c4afe713ed24e3d8ff4c1557520a7ddb3849b9d4a21f11822e1bf1b46  0334-power-supply-mt6720-battery-Read-the-ADCs-once-per-b.patch
+089dbe17b229ca9f9cdf34df174b3bc7aadacfe5cc517047834384d4d58b99e7e1dc69d9aae721155bb89d47e5cc4cc3fdfca6b9796582780e77710f74db0895  0335-power-supply-mt6720-battery-Report-current-and-charg.patch
 d7e4adbe251221c99b8e4d507b21d5c4c782eba3f9061e785ac7a60189bd0d1dc61021a1d6e5445d0d02e10ac2368032adc3986e9fccdb316184a1ac31b41268  marathon.config
 "
