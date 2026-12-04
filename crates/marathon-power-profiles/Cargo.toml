@@ -6,7 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-zbus = { version = "=6.1.0", default-features = false, features = ["default-rt", "service"] }
+futures-lite = "2.6.1"
+zbus = { version = "=6.1.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 
 [lints]
 workspace = true
