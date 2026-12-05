@@ -1,0 +1,42 @@
+# Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
+# marathon-tohd (crates/marathon-tohd): The Other Half on the Jolla Phone
+# (2026). It identifies a back cover on the pogo connector by its ID
+# resistor and JTOH descriptor, publishes it on D-Bus (org.marathonos.Toh)
+# and starts the cover's handler from /usr/share/marathon/tohs/<vendor>/
+# <product>/handler.toml, lending it the bus. Ships the handler for The
+# Other Half devkit's template cover. Needs linux-mt6858's TOH_INT line,
+# I2C0, the MT6363's VIN6 and the toh-5v-output regulator.
+# scripts/qemu/lib/build-pilot-apk.sh stages this repository's tree as the
+# source tarball, so the URL below is fetched only by a standalone abuild,
+# and it follows a branch.
+pkgname=marathon-tohd
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="The Other Half back-cover service for the Jolla Phone (2026)"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0"
+makedepends="cargo"
+source="$pkgname-$pkgver.tar.gz::https://github.com/patrickjquinn/Marathon-Shell/archive/main.tar.gz"
+builddir="$srcdir/Marathon-Shell-main"
+# The tests run with the workspace's (crates/), on the build host.
+options="!check net"
+
+build() {
+	cargo build --manifest-path crates/Cargo.toml --profile release --locked -p marathon-tohd
+}
+
+package() {
+	local d=crates/marathon-tohd/data b=crates/target/release
+	install -Dm755 $b/marathon-tohd "$pkgdir"/usr/libexec/marathon/marathon-tohd
+	install -Dm755 $b/marathon-toh-template "$pkgdir"/usr/libexec/marathon/marathon-toh-template
+	install -Dm644 -t "$pkgdir"/usr/lib/systemd/system $d/marathon-tohd.service $d/marathon-toh-template.service
+	install -d "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
+	ln -s ../marathon-tohd.service "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/marathon-tohd.service
+	install -Dm644 -t "$pkgdir"/usr/share/dbus-1/system.d $d/org.marathonos.Toh.conf $d/org.marathonos.Toh.Template.conf
+	install -Dm644 $d/tohs/0000/0001/handler.toml "$pkgdir"/usr/share/marathon/tohs/0000/0001/handler.toml
+}
+
+sha512sums="
+SKIP  marathon-tohd-0.1.0.tar.gz
+"

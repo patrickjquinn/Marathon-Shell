@@ -291,6 +291,9 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     # Satellite positioning (mt6858-platform depends on it), from this tree.
     PILOT_PKGS=marathon-gnssd build_if_missing "marathon-gnssd" 'marathon-gnssd-[0-9]*.apk' \
         "$LIB/build-pilot-apk.sh" "$APORTS_DIR/marathon-gnssd/APKBUILD"
+    # The Other Half's back covers (device-jolla-jp2601-marathon depends on it).
+    PILOT_PKGS=marathon-tohd build_if_missing "marathon-tohd" 'marathon-tohd-[0-9]*.apk' \
+        "$LIB/build-pilot-apk.sh" "$APORTS_DIR/marathon-tohd/APKBUILD"
     # fprintd's, with the fingerprint sensor's goodixmilan driver.
     APORT=libfprint build_if_missing "libfprint" 'libfprint-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/libfprint/APKBUILD"
