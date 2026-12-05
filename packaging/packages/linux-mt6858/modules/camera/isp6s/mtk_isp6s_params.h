@@ -13,6 +13,7 @@
 enum mtk_isp6s_params_block_type {
 	MTK_ISP6S_PARAMS_BLC,
 	MTK_ISP6S_PARAMS_WB,
+	MTK_ISP6S_PARAMS_CCM,
 };
 
 /**
@@ -37,7 +38,21 @@ struct mtk_isp6s_params_wb {
 	__u16 gain[4];
 } __attribute__((aligned(8)));
 
+/**
+ * struct mtk_isp6s_params_ccm - colour correction matrix
+ * @header: block header, type MTK_ISP6S_PARAMS_CCM
+ * @coeff: rows give the R, G and B outputs, columns weigh the R, G and B
+ *	   inputs; signed Q9 (512 is 1.0), from -8.0 to just under 8.0
+ *
+ * The matrix applies after demosaicing. Without the block it is the identity.
+ */
+struct mtk_isp6s_params_ccm {
+	struct v4l2_isp_params_block_header header;
+	__s16 coeff[3][3];
+} __attribute__((aligned(8)));
+
 #define MTK_ISP6S_PARAMS_MAX_SIZE					\
-	(sizeof(struct mtk_isp6s_params_blc) + sizeof(struct mtk_isp6s_params_wb))
+	(sizeof(struct mtk_isp6s_params_blc) + sizeof(struct mtk_isp6s_params_wb) + \
+	 sizeof(struct mtk_isp6s_params_ccm))
 
 #endif /* __MTK_ISP6S_PARAMS_H__ */

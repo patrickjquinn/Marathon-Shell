@@ -255,12 +255,29 @@ static int mtk_raw_params_blc_validate(struct device *dev,
 	return 0;
 }
 
+static int mtk_raw_params_ccm_validate(struct device *dev,
+				       const struct v4l2_isp_block_header *block)
+{
+	const struct mtk_isp6s_params_ccm *ccm = (const void *)block;
+	unsigned int i, j;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			if (ccm->coeff[i][j] < MTK_RAW_CCM_MIN || ccm->coeff[i][j] > MTK_RAW_CCM_MAX)
+				return -EINVAL;
+
+	return 0;
+}
+
 static const struct v4l2_isp_params_block_type_info mtk_raw_params_blocks[] = {
 	[MTK_ISP6S_PARAMS_BLC] = {
 		sizeof(struct mtk_isp6s_params_blc), mtk_raw_params_blc_validate,
 	},
 	[MTK_ISP6S_PARAMS_WB] = {
 		sizeof(struct mtk_isp6s_params_wb), mtk_raw_params_wb_validate,
+	},
+	[MTK_ISP6S_PARAMS_CCM] = {
+		sizeof(struct mtk_isp6s_params_ccm), mtk_raw_params_ccm_validate,
 	},
 };
 
@@ -302,9 +319,12 @@ static int mtk_raw_params_prepare(struct mtk_raw *raw, struct mtk_raw_buffer *bu
 		if (h->type == MTK_ISP6S_PARAMS_BLC)
 			memcpy(buf->params.blc, ((const struct mtk_isp6s_params_blc *)h)->level,
 			       sizeof(buf->params.blc));
-		else
+		else if (h->type == MTK_ISP6S_PARAMS_WB)
 			memcpy(buf->params.wb, ((const struct mtk_isp6s_params_wb *)h)->gain,
 			       sizeof(buf->params.wb));
+		else
+			memcpy(buf->params.ccm, ((const struct mtk_isp6s_params_ccm *)h)->coeff,
+			       sizeof(buf->params.ccm));
 	}
 
 out:

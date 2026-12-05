@@ -202,6 +202,7 @@
 #define DM_BASE				0x1800
 #define DM_TILE_EDGE			0x1838
 #define CCM_CNV_1			0x1880
+#define CCM_COEF_MASK			GENMASK(12, 0)	/* signed Q9 */
 #define CCM_CTRL			0x1898
 #define CCM_CFC_CTRL1			0x189c
 #define CCM_CFC_CTRL2			0x18a0

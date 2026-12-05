@@ -42,12 +42,15 @@ struct mtk_raw_fmt {
 
 #define MTK_RAW_WB_GAIN_MAX	4095	/* Q9, just under 8.0 */
 #define MTK_RAW_BLC_MAX		1023	/* 12-bit; a quarter of the range */
+#define MTK_RAW_CCM_MIN		-4096	/* 13-bit signed Q9 */
+#define MTK_RAW_CCM_MAX		4095
 
 /* Pipe parameters set through the params node */
 struct mtk_raw_params {
 	u32 enabled;		/* BIT(MTK_ISP6S_PARAMS_*) */
 	u16 blc[4];		/* R, Gr, Gb, B black level, 12-bit */
 	u16 wb[4];		/* R, Gr, Gb, B gain, Q9 */
+	s16 ccm[3][3];		/* rows R, G, B out, signed Q9 */
 };
 
 struct mtk_raw_buffer {
