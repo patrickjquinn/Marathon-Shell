@@ -1,0 +1,123 @@
+From a4c8446d09b7de76cda79c1cdfb81390ce65ad68 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 23:28:52 +0000
+Subject: [PATCH 62/62] ipa: mtk-isp6s: Apply the AGC's digital gain on WB
+
+With the sensor at its longest exposure and highest analogue gain, the
+AGC's digital gain was dropped, and a dim room came out about four times
+darker than through the software ISP. The pipe has no gain stage of its
+own after the statistics, but WB_R1 applies its gains after AAO samples
+the frame and clips at full scale: scale all of its gains by the digital
+gain, as far as the largest one goes, which keeps the balance.
+
+The digital gain is capped at 3: in the JP2601's dim test room that
+matches the software ISP's brightness (a mean of 31 against 30 on the
+viewfinder), at 30 fps.
+---
+ src/ipa/mtk-isp6s/algorithms/agc.cpp | 13 ++++++++++++-
+ src/ipa/mtk-isp6s/algorithms/awb.cpp | 22 ++++++++++++++++++----
+ src/ipa/mtk-isp6s/ipa_context.h      |  3 +++
+ 3 files changed, 33 insertions(+), 5 deletions(-)
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/agc.cpp b/src/ipa/mtk-isp6s/algorithms/agc.cpp
+index e4cfe6f4..f9075e5c 100644
+--- a/src/ipa/mtk-isp6s/algorithms/agc.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/agc.cpp
+@@ -17,6 +17,8 @@ namespace ipa::mtk_isp6s::algorithms {
+ namespace {
+ 
+ constexpr unsigned int kHistogramBins = 256;
++/* Noise grows with it; 3 brings a dim room to the software ISP's level. */
++constexpr double kMaxDigitalGain = 3.0;
+ 
+ class AgcTraits final : public AgcMeanLuminance::Traits
+ {
+@@ -72,7 +74,16 @@ void Agc::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		  IPAFrameContext &frameContext,
+ 		  [[maybe_unused]] MtkIsp6sParams *params)
+ {
++	const agc::ActiveState &state = context.activeState.agc;
++
+ 	agc_.prepare(context.activeState.agc, frameContext.agc);
++
++	/* Beyond the sensor's exposure and gain, the rest goes on WB (Awb). */
++	frameContext.digitalGain = 1.0;
++	if (frameContext.agc.autoExposureEnabled && frameContext.agc.autoGainEnabled)
++		frameContext.digitalGain =
++			std::clamp(state.automatic.digitalGain * state.automatic.quantizationGain,
++				   1.0, kMaxDigitalGain);
+ }
+ 
+ void Agc::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+@@ -86,7 +97,7 @@ void Agc::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		bins[std::min(bin, kHistogramBins - 1)]++;
+ 	}
+ 
+-	/* The pipe has no digital gain, so the AGC's digital gain is dropped. */
++	/* The statistics come before WB, so the digital gain needs no undoing. */
+ 	agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc,
+ 		     { {
+ 			     .traits = AgcTraits(*stats),
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+index dda9112f..099d567e 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -5,12 +5,17 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
++
+ namespace libcamera {
+ 
+ namespace ipa::mtk_isp6s::algorithms {
+ 
+ namespace {
+ 
++/* WB_R1's largest gain, unsigned Q9 */
++constexpr double kMaxWbGain = 4095.0 / 512;
++
+ class MtkIsp6sAwbStats final : public AwbStats
+ {
+ public:
+@@ -80,10 +85,19 @@ void Awb::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	auto block = params->block<BlockType::Wb>();
+ 	const RGB<double> &gains = frameContext.awb.gains;
+ 
+-	block->gain[0] = UQ<3, 9>(static_cast<float>(gains.r())).quantized();
+-	block->gain[1] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
+-	block->gain[2] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
+-	block->gain[3] = UQ<3, 9>(static_cast<float>(gains.b())).quantized();
++	/*
++	 * The AGC's digital gain scales all the gains alike, as far as the
++	 * largest can go, so the balance holds.
++	 */
++	double largest = std::max({ gains.r(), gains.g(), gains.b() });
++	double digitalGain = std::clamp(frameContext.digitalGain, 1.0,
++					std::max(kMaxWbGain / largest, 1.0));
++	RGB<double> wb = gains * digitalGain;
++
++	block->gain[0] = UQ<3, 9>(static_cast<float>(wb.r())).quantized();
++	block->gain[1] = UQ<3, 9>(static_cast<float>(wb.g())).quantized();
++	block->gain[2] = UQ<3, 9>(static_cast<float>(wb.g())).quantized();
++	block->gain[3] = UQ<3, 9>(static_cast<float>(wb.b())).quantized();
+ }
+ 
+ /* The AA statistics come before the gains, so the means need no undoing. */
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index 54166a1c..ff570027 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -41,6 +41,9 @@ struct IPAFrameContext : public FrameContext {
+ 		uint32_t exposure;
+ 		double gain;
+ 	} sensor;
++
++	/* The gain the AGC wants past the sensor's limits, applied on WB */
++	double digitalGain = 1.0;
+ };
+ 
+ struct IPAContext {
+-- 
+2.55.0
+
