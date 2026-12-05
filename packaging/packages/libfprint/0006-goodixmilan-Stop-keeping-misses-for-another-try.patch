@@ -1,0 +1,169 @@
+From 373b2c2b61abb92c5638e9ab175015f9bc082519 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 12:33:48 +0000
+Subject: [PATCH 6/6] goodixmilan: Stop keeping misses for another try
+
+A miss with enough skin was kept, and tried again each time a sure
+match grew the print; one that then verified surely joined it. Keeping
+images of failed attempts to include them in the template later is
+what the Fingerprint Cards template-update patents (US 9,471,765,
+EP 3 317 811) claim, so the driver no longer does it.
+
+A miss now joins the print only when the owner's PIN confirms it.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c | 71 +++++----------------
+ 1 file changed, 16 insertions(+), 55 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index 8e0b37f..a556308 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -50,16 +50,14 @@
+ #define LEARNED_MAX       20
+ /* A touch joins only if this share of its skin is new to the print */
+ #define NEW_SKIN          0.10
+-/* Misses kept for another try after the template grows */
+-#define BANK_MAX          5
+-#define BANK_SKIN         0.5
+ /*
+  * A miss the owner's PIN confirms within PIN_WINDOW is learned, if it
+- * scored PIN_FLOOR or more and shows skin over BANK_SKIN of the sensor.
++ * scored PIN_FLOOR or more and shows skin over PIN_SKIN of the sensor.
+  * The shell writes the username to PIN_FILE when a PIN unlocks the phone.
+  */
+ #define PIN_FILE          "/run/marathon/fingerprint/pin-unlock"
+ #define PIN_WINDOW_US     (30 * G_USEC_PER_SEC)
++#define PIN_SKIN          0.5
+ #define PIN_FLOOR         38.0
+ #define PENDING_MAX       5
+ 
+@@ -93,8 +91,6 @@ struct _FpiDeviceGoodixMilan
+   GArray             *links;
+   guint               touches;
+ 
+-  /* growth: recent misses' images, and the lock one learning job at a time holds */
+-  GPtrArray          *bank;
+   /* misses since the last match, for a PIN to confirm; when PIN_FILE last changed */
+   GPtrArray          *pending;
+   GFileMonitor       *pin_monitor;
+@@ -786,55 +782,23 @@ probes_score (FpiDeviceGoodixMilan *self, Touches *t, Capture *cap)
+   return score;
+ }
+ 
+-/* With growth on: a sure match joins the print, and then banked misses get another try */
++/* With growth on: a sure match that shows new skin joins the print */
+ static void
+-grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, const guint8 *img)
++grow (FpPrint *print, Touches *t, double score, const guint8 *img)
+ {
+-  guint i;
++  float fresh = 0;
+ 
+-  if (score >= threshold (t))
++  if (score < threshold (t))
++    return;
++  /* the learned touch this match used is marked, against the touches as they are now */
++  score = touches_score (t, img, &fresh, NULL, NULL, TRUE);
++  if (score < threshold (t) + GROWTH_MARGIN || fresh < NEW_SKIN)
+     {
+-      float fresh = 0;
+-
+-      /* the learned touches this match used are marked, against the touches as they are now */
+-      score = touches_score (t, img, &fresh, NULL, NULL, TRUE);
+-      if (score < threshold (t) + GROWTH_MARGIN || fresh < NEW_SKIN)
+-        {
+-          if (t->learned)
+-            save_hits (print, t);
+-          return;
+-        }
+-      learn (print, t, img);
+-      for (i = 0; i < self->bank->len;)
+-        {
+-          const guint8 *banked = g_ptr_array_index (self->bank, i);
+-
+-          if (touches_score (t, banked, &fresh, NULL, NULL, FALSE) >= threshold (t) + GROWTH_MARGIN && fresh >= NEW_SKIN)
+-            {
+-              fp_dbg ("a banked miss joins the print");
+-              learn (print, t, banked);
+-              g_ptr_array_remove_index (self->bank, i);
+-            }
+-          else
+-            {
+-              i++;
+-            }
+-        }
++      if (t->learned)
++        save_hits (print, t);
+       return;
+     }
+-  /* a miss with enough skin is banked */
+-  {
+-    const guint8 *mask = img + MILAN_MATCH_W * MILAN_MATCH_H;
+-    guint skin = 0;
+-
+-    for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
+-      skin += mask[i] != 0;
+-    if (skin < BANK_SKIN * MILAN_MATCH_W * MILAN_MATCH_H)
+-      return;
+-    if (self->bank->len == BANK_MAX)
+-      g_ptr_array_remove_index (self->bank, 0);
+-    g_ptr_array_add (self->bank, g_memdup2 (img, MILAN_IMAGE_SIZE));
+-  }
++  learn (print, t, img);
+ }
+ 
+ typedef struct
+@@ -863,7 +827,7 @@ skin_enough (const guint8 *img)
+ 
+   for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
+     skin += mask[i] != 0;
+-  return skin >= BANK_SKIN * MILAN_MATCH_W * MILAN_MATCH_H;
++  return skin >= PIN_SKIN * MILAN_MATCH_W * MILAN_MATCH_H;
+ }
+ 
+ /*
+@@ -890,7 +854,7 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
+           learn (g->print, t, g->img);
+         }
+       else if (t)
+-        grow (self, g->print, t, g->score, g->img);
++        grow (g->print, t, g->score, g->img);
+     }
+   g_mutex_unlock (&self->growing);
+   fp_dbg ("growth took %" G_GINT64_FORMAT " ms", (g_get_monotonic_time () - start) / 1000);
+@@ -1130,7 +1094,7 @@ remove_learned (const char *path)
+ }
+ 
+ /*
+- * A deleted print's learned touches go, and the banked misses with them.
++ * A deleted print's learned touches go.
+  * Clearing the storage, with no print given, removes every user's.
+  */
+ static void
+@@ -1140,7 +1104,6 @@ delete_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancel
+   int err = 0;
+ 
+   g_mutex_lock (&self->growing);
+-  g_ptr_array_set_size (self->bank, 0);
+   if (data)
+     {
+       g_autofree char *path = learned_path (data);
+@@ -1243,7 +1206,6 @@ fpi_device_goodixmilan_init (FpiDeviceGoodixMilan *self)
+ {
+   g_autoptr(GFile) pin = g_file_new_for_path (PIN_FILE);
+ 
+-  self->bank = g_ptr_array_new_with_free_func (g_free);
+   self->pending = g_ptr_array_new_with_free_func ((GDestroyNotify) growth_free);
+   g_mutex_init (&self->growing);
+   self->pin_seen = g_get_real_time ();
+@@ -1260,7 +1222,6 @@ finalize (GObject *object)
+   g_clear_pointer (&self->context, g_main_context_unref);
+   g_clear_pointer (&self->sensor.background, g_free);
+   g_clear_pointer (&self->sensor.raw, g_free);
+-  g_ptr_array_unref (self->bank);
+   g_ptr_array_unref (self->pending);
+   g_clear_object (&self->pin_monitor);
+   g_mutex_clear (&self->growing);
+-- 
+2.55.0
+
