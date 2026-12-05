@@ -1,0 +1,9 @@
+[Unit]
+Description=Fingerprint store on the encrypted home
+RequiresMountsFor=/home/.marathon-private /.jp2601-carrier/root
+Before=fprintd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/jp2601-fprint-home
