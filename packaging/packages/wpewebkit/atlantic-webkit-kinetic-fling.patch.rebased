@@ -1,0 +1,333 @@
+# Touch fling: make kinetic scrolling behave like a phone.
+# Merged from 5 patches: webkit-kinetic-decel-friction-env,
+# webkit-kinetic-jank-resilient-end, webkit-touch-gesture-began-phase,
+# webkit-wheel-coalesce-phase-split, webkit-kinetic-fling-velocity-fixes.
+# Device-verified together on franceinfo.fr / YouTube (build 589-590).
+#
+# ROOT CAUSE of dead flings: the WPE touch recogniser never emitted
+# Phase::Began, so isGestureStart() was never true and the scrolling tree never
+# latched a flick to a node — every wheel event hit-tested independently, so on
+# a page with nested scrollers the motion events built one scroll controller's
+# velocity history while the Ended event that arms the fling landed on a
+# different, empty one. The fling then saw a single sample, velocity 0, and the
+# page stopped dead. Emitting Began on the first scroll event of each gesture
+# binds the whole gesture to one node: dead flings 8/9 -> ~1/9.
+#
+# The other four:
+#  - canCoalesce()'s phase guard is Cocoa-only upstream, so on a busy page the
+#    coalescer could merge a whole flick's motion events and its zero-delta
+#    Ended event into ONE Phase::Ended event — the same single-sample dead fling
+#    by a second route (WEBKIT_WHEEL_COALESCE_PHASE_SPLIT=0 restores stock).
+#  - deceleration friction is desktop tuning at 4; WEBKIT_KINETIC_DECEL_FRICTION
+#    lowers it for the longer, smoother glide phone flicking expects (the
+#    browser sets the device default in apps/browser/main.cpp).
+#  - a catch-up tick after a main-thread stall has near-zero dt, so the per-tick
+#    "moved < 1px" stop-test fired at high velocity and killed the fling; only
+#    trust that test over a real frame interval.
+#  - velocity-estimate corrections: measure across motion samples only
+#    (WEBKIT_KINETIC_END_EVENT_FIX), drop the 1.09-1.12x N/(N-1) inflation
+#    (WEBKIT_KINETIC_VELOCITY_BIAS_FIX), and bound stacked-flick accumulation so
+#    feed-scrolling stops running away (WEBKIT_KINETIC_VELOCITY_ACCUM_MAX /
+#    WEBKIT_KINETIC_MAX_VELOCITY).
+#
+# Only heavy real sites reproduce the dead-fling case; a synthetic page will not.
+#
+# Marathon (replaces Atlantic's at a91f8ec for WPE WebKit 2.54.4): 2.54.4
+# checks the phase and momentum phase in canCoalesce() on WPE itself, so the
+# WebWheelEventCoalescer.cpp part and WEBKIT_WHEEL_COALESCE_PHASE_SPLIT are
+# dropped; nothing else changed.
+#
+# ---
+diff -ruN --no-dereference sq-A/Source/WebCore/platform/ScrollAnimationKinetic.cpp sq-B/Source/WebCore/platform/ScrollAnimationKinetic.cpp
+--- a/Source/WebCore/platform/ScrollAnimationKinetic.cpp
++++ b/Source/WebCore/platform/ScrollAnimationKinetic.cpp
+@@ -29,6 +29,11 @@
+ 
+ #include "PlatformWheelEvent.h"
+ #include "ScrollExtents.h"
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++#include <optional>
++#include <optional>
+ #include <wtf/TZoneMallocInlines.h>
+ #include <wtf/text/TextStream.h>
+ 
+@@ -65,7 +70,25 @@
+  *   f2(x) = t exp(-mx / 2)
+  */
+ 
+-static constexpr double decelFriction = 4;
++// Kinetic (fling) deceleration friction. Total coast distance = velocity/friction
++// and the fling time-constant = 1/friction, so a larger value makes the fling
++// shorter and more abrupt. Upstream hardcodes 4, which is tuned for desktop
++// trackpad/wheel kinetic and feels like "no momentum" for phone touch flicking
++// (a hard flick coasts barely half a screen then stops dead). Make it tunable
++// via WEBKIT_KINETIC_DECEL_FRICTION (range 0.3..8) so touch flinging can use a
++// lower friction (longer, smoother glide). See webkit-kinetic-decel-friction-env.patch.
++static double decelFrictionValue()
++{
++    static double value = [] {
++        if (const char* env = getenv("WEBKIT_KINETIC_DECEL_FRICTION")) {
++            double v = atof(env);
++            if (v >= 0.3 && v <= 8.0)
++                return v;
++        }
++        return 4.0;
++    }();
++    return value;
++}
+ static constexpr double velocityAccumulationFloor = 0.33;
+ static constexpr double velocityAccumulationCeil = 1.0;
+ static constexpr double velocityAccumulationMax = 6.0;
+@@ -78,8 +101,8 @@
+ ScrollAnimationKinetic::PerAxisData::PerAxisData(double lower, double upper, double initialOffset, double initialVelocity)
+     : m_lower(lower)
+     , m_upper(upper)
+-    , m_coef1(initialVelocity / decelFriction + initialOffset)
+-    , m_coef2(-initialVelocity / decelFriction)
++    , m_coef1(initialVelocity / decelFrictionValue() + initialOffset)
++    , m_coef2(-initialVelocity / decelFrictionValue())
+     , m_offset(clampTo(initialOffset, lower, upper))
+     , m_velocity(initialOffset < lower || initialOffset > upper ? 0 : initialVelocity)
+ {
+@@ -91,9 +114,9 @@
+     auto lastTime = m_elapsedTime;
+     m_elapsedTime = elapsedTime;
+ 
+-    double exponentialPart = exp(-decelFriction * m_elapsedTime.value());
++    double exponentialPart = exp(-decelFrictionValue() * m_elapsedTime.value());
+     m_offset = m_coef1 + m_coef2 * exponentialPart;
+-    m_velocity = -decelFriction * m_coef2 * exponentialPart;
++    m_velocity = -decelFrictionValue() * m_coef2 * exponentialPart;
+ 
+     if (m_offset < m_lower) {
+         m_velocity = m_lower - m_offset;
+@@ -103,7 +126,18 @@
+         m_offset = m_upper;
+     }
+ 
+-    if (std::abs(m_velocity) < 1 || (lastTime > 0_s && std::abs(m_offset - lastOffset) < 1)) {
++    // The second test ("moved less than 1px since the last tick") is meant to
++    // detect that the fling has effectively stopped. But it assumes regular frame
++    // spacing: a tick with an abnormally small dt moves sub-pixel by definition,
++    // regardless of velocity. After a main-thread jank stall the scrolling thread
++    // fires a catch-up tick immediately (dt ~0.2ms) — its sub-pixel delta would
++    // wrongly end the fling mid-flight (observed: killed at ~2000px/s right after
++    // a 217ms stall). Only trust the per-tick delta over a real frame interval;
++    // otherwise rely on the dt-independent velocity test. (4ms is well under one
++    // 60Hz frame yet far above a clustered catch-up tick.)
++    auto tickInterval = m_elapsedTime - lastTime;
++    bool movedTooLittle = lastTime > 0_s && tickInterval >= 4_ms && std::abs(m_offset - lastOffset) < 1;
++    if (std::abs(m_velocity) < 1 || movedTooLittle) {
+         m_offset = round(m_offset);
+         m_velocity = 0;
+     }
+@@ -118,8 +152,78 @@
+ 
+ ScrollAnimationKinetic::~ScrollAnimationKinetic() = default;
+ 
++// A gesture's end (touch-up) event carries a zero delta, and on a busy page it can
++// arrive long after the last real finger motion — the main thread stalls, and the
++// synthesized end event lands hundreds of ms late. Pruning the history against
++// *that* timestamp discards every motion sample that preceded it, leaving a single
++// zero-delta event: one sample, zero span, zero delta, and therefore zero velocity.
++// The fling does not merely weaken, it never starts, and the page stops dead under
++// the finger. Device-measured on franceinfo.fr: 3 of 8 flicks (0 of 5 on an idle
++// local page). Only let events that actually carry motion age out the history.
++// WEBKIT_KINETIC_END_EVENT_FIX=0 restores the upstream behaviour for A/B.
++static bool kineticEndEventFixEnabled()
++{
++    static bool enabled = [] {
++        const char* v = getenv("WEBKIT_KINETIC_END_EVENT_FIX");
++        return !v || (*v && *v != '0');
++    }();
++    return enabled;
++}
++
++static bool wheelEventHasMotion(const PlatformWheelEvent& event)
++{
++    return event.deltaX() || event.deltaY();
++}
++
++// Cap on how much of the previous fling's velocity a stacked flick may add.
++// Upstream's 6.0 is desktop trackpad tuning; on touch, feed-scrolling with repeated
++// flicks compounds it into a runaway. 1.0 still lets a deliberate second flick add
++// roughly the previous fling's velocity (the familiar "flick harder to go faster"),
++// without the geometric blow-up. WEBKIT_KINETIC_VELOCITY_ACCUM_MAX (0..6) tunes it;
++// 6 restores upstream.
++static double kineticAccumulationMax()
++{
++    static double value = [] {
++        if (const char* env = getenv("WEBKIT_KINETIC_VELOCITY_ACCUM_MAX")) {
++            double v = atof(env);
++            // velocityAccumulationMax is upstream's value and the upper bound here,
++            // so setting it explicitly restores stock behaviour.
++            if (v >= 0.0 && v <= velocityAccumulationMax)
++                return v;
++        }
++        return 1.0;
++    }();
++    return value;
++}
++
++// Absolute ceiling on accumulated fling velocity, in px/s. 0 disables the clamp.
++// WEBKIT_KINETIC_MAX_VELOCITY tunes it.
++static double kineticMaxVelocity()
++{
++    static double value = [] {
++        if (const char* env = getenv("WEBKIT_KINETIC_MAX_VELOCITY")) {
++            double v = atof(env);
++            if (v >= 0.0 && v <= 100000.0)
++                return v;
++        }
++        return 10000.0;
++    }();
++    return value;
++}
++
+ void ScrollAnimationKinetic::appendToScrollHistory(const PlatformWheelEvent& event)
+ {
++    if (kineticEndEventFixEnabled() && !wheelEventHasMotion(event)) {
++        // Keep the end event (its timestamp still bounds the gesture) but never let
++        // zero-delta events pile up: they age out nothing, so without this a run of
++        // starved gestures leaves one stale end event behind per flick.
++        m_scrollHistory.removeAllMatching([] (PlatformWheelEvent& otherEvent) -> bool {
++            return !wheelEventHasMotion(otherEvent);
++        });
++        m_scrollHistory.append(event);
++        return;
++    }
++
+     m_scrollHistory.removeAllMatching([&event] (PlatformWheelEvent& otherEvent) -> bool {
+         return (event.timestamp() - otherEvent.timestamp()) > scrollCaptureThreshold;
+     });
+@@ -137,20 +241,56 @@
+     if (m_scrollHistory.isEmpty())
+         return { };
+ 
+-    auto first = m_scrollHistory[0].timestamp();
+-    auto last = m_scrollHistory.rbegin()->timestamp();
++    // Velocity is defined by the samples that carry motion. A trailing zero-delta
++    // end event contributes nothing to the numerator, so letting its timestamp set
++    // `last` would stretch the denominator and under-report the fling — the same
++    // late-end-event problem that appendToScrollHistory() guards against.
++    size_t motionCount = 0;
++    std::optional<MonotonicTime> firstMotion;
++    std::optional<MonotonicTime> lastMotion;
++    for (const auto& scrollEvent : m_scrollHistory) {
++        if (!wheelEventHasMotion(scrollEvent))
++            continue;
++        ++motionCount;
++        if (!firstMotion)
++            firstMotion = scrollEvent.timestamp();
++        lastMotion = scrollEvent.timestamp();
++    }
+ 
+-    if (last == first)
+-        return { };
++    auto first = kineticEndEventFixEnabled() && firstMotion ? *firstMotion : m_scrollHistory[0].timestamp();
++    auto last = kineticEndEventFixEnabled() && lastMotion ? *lastMotion : m_scrollHistory.rbegin()->timestamp();
+ 
+     FloatPoint accumDelta;
+     for (const auto& scrollEvent : m_scrollHistory)
+         accumDelta += FloatPoint(scrollEvent.deltaX(), scrollEvent.deltaY());
+ 
++    size_t samples = m_scrollHistory.size();
++
+     // FIXME: It's odd that computeVelocity() has the side effect of clearing history.
+     m_scrollHistory.clear();
+ 
+-    return FloatSize(accumDelta.x() * -1 / (last - first).value(), accumDelta.y() * -1 / (last - first).value());
++    // Only one (or zero) motion sample reached us, so there is no interval to divide
++    // by. Report no velocity rather than dividing by a degenerate span.
++    if (last == first)
++        return { };
++
++    // N samples contribute N deltas, but (last - first) spans only the N-1 intervals
++    // *between* them: the first sample's delta covers motion that happened before
++    // `first`. Dividing by the short denominator inflates every fling by N/(N-1) —
++    // device-measured at a consistent 1.09-1.12x on real gestures. Charge each delta
++    // one mean interval so the estimate is sample-count independent.
++    // WEBKIT_KINETIC_VELOCITY_BIAS_FIX=0 restores the upstream arithmetic.
++    static const bool biasFixEnabled = [] {
++        const char* v = getenv("WEBKIT_KINETIC_VELOCITY_BIAS_FIX");
++        return !v || (*v && *v != '0');
++    }();
++
++    size_t deltaSamples = kineticEndEventFixEnabled() ? motionCount : samples;
++    double spanSeconds = (last - first).value();
++    if (biasFixEnabled && deltaSamples > 1)
++        spanSeconds *= static_cast<double>(deltaSamples) / (deltaSamples - 1);
++
++    return FloatSize(accumDelta.x() * -1 / spanSeconds, accumDelta.y() * -1 / spanSeconds);
+ }
+ 
+ bool ScrollAnimationKinetic::startAnimatedScrollWithInitialVelocity(const FloatPoint& initialOffset, const FloatSize& velocity, const FloatSize& previousVelocity, bool mayHScroll, bool mayVScroll)
+@@ -174,9 +314,21 @@
+             double minVelocity = previousVelocity * velocityAccumulationFloor;
+             double maxVelocity = previousVelocity * velocityAccumulationCeil;
+             double accumulationMultiplier = (velocity - minVelocity) / (maxVelocity - minVelocity);
+-            velocity += previousVelocity * std::min(accumulationMultiplier, velocityAccumulationMax);
++            velocity += previousVelocity * std::min(accumulationMultiplier, kineticAccumulationMax());
+         }
+ 
++        // Flick-stacking compounds: each flick that lands while the previous fling
++        // is still coasting adds a multiple of the previous velocity, and the result
++        // becomes the next flick's previousVelocity. With the upstream cap of 6 a
++        // second flick can already reach 7x, and repeated feed-scrolling (YouTube)
++        // runs away into a scroll far faster than the finger ever asked for. Bound
++        // the accumulated result so stacking still feels responsive without becoming
++        // unbounded. A single unstacked flick measures ~4400 px/s on this device, so
++        // the default ceiling permits roughly two honest flicks' worth.
++        double ceiling = kineticMaxVelocity();
++        if (ceiling > 0 && std::abs(velocity) > ceiling)
++            velocity = std::copysign(ceiling, velocity);
++
+         return velocity;
+     };
+ 
+diff -ruN --no-dereference sq-A/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.cpp sq-B/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.cpp
+--- a/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.cpp
++++ b/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.cpp
+@@ -52,6 +52,7 @@
+         m_start = { true, touchPoint->time, touchPoint->x, touchPoint->y };
+         m_offset = { touchPoint->x, touchPoint->y };
+         m_xAxisLockBroken = m_yAxisLockBroken = false;
++        m_axisGestureStarted = false;
+         break;
+     case wpe_input_touch_event_type_motion:
+     {
+@@ -81,7 +82,16 @@
+         case GesturedEvent::Axis:
+         {
+             AxisEvent generatedEvent;
+-            generatedEvent.phase = WebWheelEvent::Phase::Changed;
++            // The first scroll event of a gesture must be Phase::Began so the scrolling
++            // tree latches the whole gesture (motion events and the terminal Ended
++            // event alike) to a single node. Upstream WPE only ever emitted Changed,
++            // so isGestureStart() was never true, latching never engaged, and each
++            // event was hit-tested independently — device-traced on franceinfo.fr,
++            // the motion events built one controller's velocity history while the
++            // Ended event armed a different, empty controller, so the fling saw one
++            // sample and the page stopped dead. See webkit-touch-gesture-began-phase.patch.
++            generatedEvent.phase = m_axisGestureStarted ? WebWheelEvent::Phase::Changed : WebWheelEvent::Phase::Began;
++            m_axisGestureStarted = true;
+ 
+ #if WPE_CHECK_VERSION(1, 5, 0)
+             generatedEvent.event.base = {
+diff -ruN --no-dereference sq-A/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.h sq-B/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.h
+--- a/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.h
++++ b/Source/WebKit/UIProcess/API/libwpe/TouchGestureController.h
+@@ -86,6 +86,11 @@
+ 
+     bool m_xAxisLockBroken { false };
+     bool m_yAxisLockBroken { false };
++    // True once this gesture has emitted its first axis (scroll) event. The first is
++    // sent with Phase::Began so the scrolling tree latches the gesture to one node;
++    // without it every event hit-tests independently and a flick splits across nodes,
++    // killing the kinetic fling. See webkit-touch-gesture-began-phase.patch.
++    bool m_axisGestureStarted { false };
+ };
+ 
+ } // namespace WebKit

@@ -5,8 +5,8 @@
 # atlantic-wpe-features.cmake), with its patches: Atlantic's stack and
 # Pacific's own (shoal/pacific/engine/build/patches, as pacific-*.patch).
 pkgname=wpewebkit
-pkgver=2.54.2
-pkgrel=1
+pkgver=2.54.4
+pkgrel=0
 _atlantic=a91f8ecdea2e4fe8fa017d6a28503a4d01edf381
 pkgdesc="WebKit port optimized for embedded devices"
 url="https://wpewebkit.org/"
@@ -51,6 +51,7 @@ source="https://wpewebkit.org/releases/wpewebkit-$pkgver.tar.xz
 	atlantic-engine-$_atlantic.tar.gz::https://github.com/specsierra/atlantic-engine/archive/$_atlantic.tar.gz
 	gettext.patch
 	atlantic-webkit-gst-media.patch.rebased
+	atlantic-webkit-kinetic-fling.patch.rebased
 	atlantic-webkit-portability-wtf-pal.patch.rebased
 	atlantic-webkit-wpe-dark-mode-runtime.patch.rebased
 	pacific-0001-compositor-offscreen-animations-at-10hz.patch
@@ -176,10 +177,11 @@ package() {
 }
 
 sha512sums="
-9af0718a7306c8051a9751802c434c8d66441abc515d839b53b736752f7a9e711f24188f61933ec90bbb486c5fad0f73a35f8c67669c626c4cff6d7f87165cd1  wpewebkit-2.54.2.tar.xz
+155f7f61711ecd7291db2c2df9d680efec0aa1b5f515542df152ddbe1fd92290440ca68bfe9909b7e2120e0d5c983f7cfce74465e33edb251559177c8f164767  wpewebkit-2.54.4.tar.xz
 86e4545df3335d7a7cb9ebc01938fc00661b208926bfbfd627e3afb8d63c27988c7206c1ea125c57c6b785bec22a9470f34aedd8973fd86760fe1dc064149934  atlantic-engine-a91f8ecdea2e4fe8fa017d6a28503a4d01edf381.tar.gz
 26f30d09037b11f1196273b0fcdb392d52d1f86dc8595ec8a6470198750b5915ead7f74a7e3bda5d6955237d49212e6d38fe98db427fbbd441bde6ee7bc85f3c  gettext.patch
 38a0f9bf9e4958c4a2de932aa8ea0eb4f00c6f4dc5903ee78ca62fea5bc7b74953fd2e69caa675da1a42212a84bfc56a4b2bdfaf80750d6cf8f20f985a19393e  atlantic-webkit-gst-media.patch.rebased
+9f53a3f4eeac88c93591cc9acc186dbe22117c3c8e0bfeed50452008875da45a4bf90fc6b03946073c7103c7a7e5f6048007efb1b6e14ce6fab8e8c342641ee6  atlantic-webkit-kinetic-fling.patch.rebased
 699f04dd79fcf09176f19d671eba2c78007218b323ccbca9dfd5f7dde2b1a167827a6b80e40ecd1b4ed9eac24bdd71800a7945956115aaddb5d500305d0e2668  atlantic-webkit-portability-wtf-pal.patch.rebased
 cdcf5ff20fea8d62f32a3aafa0c1358e670a1023552067a894f04cf12936cb4ceffb6062836982f552c1f9202da89cb1c0efcc7989022fe68833741f307586f7  atlantic-webkit-wpe-dark-mode-runtime.patch.rebased
 2c5b913e8f1403a30dd4a5df2b966f2744d0723791269ab431ff0b6a6083e562b67149e79d03ed4d48c463f88d933ee2cba658f46d1a5d5e3ed93db7f1459d3c  pacific-0001-compositor-offscreen-animations-at-10hz.patch
