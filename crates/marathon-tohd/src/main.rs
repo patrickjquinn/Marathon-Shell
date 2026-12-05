@@ -290,7 +290,7 @@ struct Toh {
 
 impl Toh {
     fn get<T: Default>(&self, f: impl Fn(&Descriptor) -> T) -> T {
-        self.cover.as_ref().map(f).unwrap_or_default()
+        self.cover.as_ref().map_or_default(f)
     }
 }
 
