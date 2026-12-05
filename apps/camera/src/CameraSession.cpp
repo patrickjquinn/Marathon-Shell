@@ -42,23 +42,41 @@ namespace {
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
     }
 
-    // BT.601 full range NV12 to RGBX, one pixel per step x step luma block.
+    // BT.601 full range NV12 to RGBX, one pixel per step x step luma block
+    // (1 or 2). Halving filters the luma with a [1 3 3 1] kernel each way:
+    // picking one pixel per block, or averaging only the block, left the
+    // dim-light viewfinder about twice as noisy as the software ISP's.
     void nv12ToRgbx(const uchar *src, unsigned int stride, int height, int step, QImage &dst) {
         const uchar *chroma = src + size_t(stride) * size_t(height);
+        const int    width  = dst.width() * step;
         for (int y = 0; y < dst.height(); ++y) {
-            const int    sy   = y * step;
-            const uchar *luma = src + size_t(sy) * stride;
-            const uchar *uv   = chroma + size_t(sy / 2) * stride;
-            auto        *out  = reinterpret_cast<uchar *>(dst.scanLine(y));
+            const int    sy = y * step;
+            const uchar *rows[4];
+            for (int i = 0; i < 4; ++i)
+                rows[i] = src + size_t(std::clamp(sy - 1 + i, 0, height - 1)) * stride;
+            const uchar *uv  = chroma + size_t(sy / 2) * stride;
+            auto        *out = reinterpret_cast<uchar *>(dst.scanLine(y));
             for (int x = 0; x < dst.width(); ++x) {
                 const int sx = x * step;
-                const int l  = luma[sx] << 10;
-                const int u  = uv[sx & ~1] - 128;
-                const int v  = uv[sx | 1] - 128;
-                out[0]       = uchar(std::clamp((l + 1436 * v) >> 10, 0, 255));
-                out[1]       = uchar(std::clamp((l - 352 * u - 731 * v) >> 10, 0, 255));
-                out[2]       = uchar(std::clamp((l + 1815 * u) >> 10, 0, 255));
-                out[3]       = 255;
+                int       l;
+                if (step == 2) {
+                    const int c0 = std::max(sx - 1, 0), c3 = std::min(sx + 2, width - 1);
+                    int       sum = 0;
+                    for (int i = 0; i < 4; ++i) {
+                        const uchar *r = rows[i];
+                        const int    h = r[c0] + 3 * (r[sx] + r[sx + 1]) + r[c3];
+                        sum += (i == 0 || i == 3) ? h : 3 * h;
+                    }
+                    l = sum << 4;
+                } else {
+                    l = rows[1][sx] << 10;
+                }
+                const int u = uv[sx & ~1] - 128;
+                const int v = uv[sx | 1] - 128;
+                out[0]      = uchar(std::clamp((l + 1436 * v) >> 10, 0, 255));
+                out[1]      = uchar(std::clamp((l - 352 * u - 731 * v) >> 10, 0, 255));
+                out[2]      = uchar(std::clamp((l + 1815 * u) >> 10, 0, 255));
+                out[3]      = 255;
                 out += 4;
             }
         }
