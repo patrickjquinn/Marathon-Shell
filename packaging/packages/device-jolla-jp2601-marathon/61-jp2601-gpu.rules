@@ -1,0 +1,6 @@
+# Panthor suspends the GPU after 50 ms idle, which powers it down between
+# animation frames and hides their load from devfreq: wait a second.
+ACTION=="add|bind", SUBSYSTEM=="platform", KERNEL=="13000000.gpu", ATTR{power/autosuspend_delay_ms}="1000"
+# The GPU's devfreq load poll runs every 50 ms: deferrable, it no longer
+# wakes an idle CPU for it.
+ACTION=="add", SUBSYSTEM=="devfreq", KERNEL=="13000000.gpu", ATTR{timer}="deferrable"
