@@ -168,6 +168,10 @@ static void mtk_raw_dma_setup(struct mtk_raw *raw, u32 dma, u32 xsize, u32 ysize
 	raw_write(raw, p->fbc + FBC_CTL1, FBC_CTL1_EN | FBC_CTL1_MODE);
 }
 
+static const s16 mtk_raw_ccm_identity[3][3] = {
+	{ 512, 0, 0 }, { 0, 512, 0 }, { 0, 0, 512 },
+};
+
 /*
  * Black level: OBC adds the (negative) offset and scales the remaining range
  * back to 12 bits (OBG, Q9). Its own white balance pair (WBG/WBIG) stays at
@@ -177,6 +181,7 @@ static void mtk_raw_dma_setup(struct mtk_raw *raw, u32 dma, u32 xsize, u32 ysize
 static void mtk_raw_params_write(struct mtk_raw *raw)
 {
 	const struct mtk_raw_params *p = &raw->params;
+	const s16 (*ccm)[3];
 	u32 obg[4], en = 0;
 	unsigned int i;
 
@@ -204,6 +209,13 @@ static void mtk_raw_params_write(struct mtk_raw *raw)
 		en |= CAMCTL_EN_WB;
 	}
 	raw_update(raw, CAMCTL_EN, CAMCTL_EN_OBC | CAMCTL_EN_WB, en);
+
+	ccm = p->enabled & BIT(MTK_ISP6S_PARAMS_CCM) ? p->ccm : mtk_raw_ccm_identity;
+	for (i = 0; i < 3; i++) {
+		raw_write(raw, CCM_CNV_1 + 8 * i, (ccm[i][1] & CCM_COEF_MASK) << 16 |
+			  (ccm[i][0] & CCM_COEF_MASK));
+		raw_write(raw, CCM_CNV_1 + 8 * i + 4, ccm[i][2] & CCM_COEF_MASK);
+	}
 }
 
 /*
@@ -227,6 +239,8 @@ static void mtk_raw_params_next(struct mtk_raw *raw, u32 frame)
 		memcpy(raw->params.blc, buf->params.blc, sizeof(raw->params.blc));
 	if (buf->params.enabled & BIT(MTK_ISP6S_PARAMS_WB))
 		memcpy(raw->params.wb, buf->params.wb, sizeof(raw->params.wb));
+	if (buf->params.enabled & BIT(MTK_ISP6S_PARAMS_CCM))
+		memcpy(raw->params.ccm, buf->params.ccm, sizeof(raw->params.ccm));
 	raw->params.enabled = (raw->params.enabled & ~buf->params_set) | buf->params.enabled;
 	mtk_raw_params_write(raw);
 
