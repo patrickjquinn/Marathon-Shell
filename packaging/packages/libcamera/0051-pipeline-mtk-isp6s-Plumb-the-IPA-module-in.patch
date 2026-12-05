@@ -1,0 +1,504 @@
+From bb68a81f8482561a0f6eaad2cfbb236050cf9191 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:20:29 +0000
+Subject: [PATCH 51/57] pipeline: mtk-isp6s: Plumb the IPA module in
+
+Run the mtk-isp6s IPA for each camera. The handler allocates the AA
+statistics and parameters buffers on the pipe's stats and params meta
+nodes, maps them to the IPA, and per request asks the IPA for the
+parameters before queueing them with the statistics and capture
+buffers. Statistics go to the IPA with the sensor controls they were
+taken with, and the request completes once its capture buffer, its
+parameters buffer and the IPA metadata are all in.
+
+The stats node only produces data when it streams before the pipe
+starts, and the meta nodes never start or stop the pipe, so stream them
+on before the capture node and off after it.
+
+Sensor exposure, gain and vertical blanking go through DelayedControls.
+The pipe emits no frame start event, so each completed capture frame
+applies the controls for the next one.
+
+The parameters and statistics buffers bound the number of requests in
+flight, so cap the queued requests to that count.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 315 +++++++++++++++++-
+ 1 file changed, 297 insertions(+), 18 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index bd649bab..de06252e 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -4,7 +4,8 @@
+  *
+  * The graph is sensor -> SENINF CSI port -> raw pipe subdev ("*.cam1"),
+  * whose processed output ("*.cam1 yuv") gives NV12 and raw output
+- * ("*.cam1 raw") the unprocessed Bayer frame.
++ * ("*.cam1 raw") the unprocessed Bayer frame. The "*.cam1 stats" and
++ * "*.cam1 params" meta nodes carry the AA statistics and the parameters.
+  */
+ 
+ #include <algorithm>
+@@ -12,22 +13,31 @@
+ #include <memory>
+ #include <queue>
+ #include <span>
++#include <unordered_map>
+ #include <vector>
+ 
+ #include <linux/dma-buf.h>
+ #include <linux/media-bus-format.h>
++#include <linux/v4l2-controls.h>
+ #include <sys/ioctl.h>
+ 
+ #include <libcamera/base/log.h>
++#include <libcamera/base/utils.h>
+ 
+ #include <libcamera/camera.h>
+ #include <libcamera/control_ids.h>
+ #include <libcamera/formats.h>
+ #include <libcamera/stream.h>
+ 
++#include <libcamera/ipa/core_ipa_interface.h>
++#include <libcamera/ipa/mtk-isp6s_ipa_interface.h>
++#include <libcamera/ipa/mtk-isp6s_ipa_proxy.h>
++
+ #include "libcamera/internal/camera.h"
+ #include "libcamera/internal/camera_sensor.h"
++#include "libcamera/internal/delayed_controls.h"
+ #include "libcamera/internal/device_enumerator.h"
++#include "libcamera/internal/framebuffer.h"
+ #include "libcamera/internal/mapped_framebuffer.h"
+ #include "libcamera/internal/media_device.h"
+ #include "libcamera/internal/pipeline_handler.h"
+@@ -55,6 +65,14 @@ const std::map<uint32_t, PixelFormat> kRawFormats = {
+ 
+ } /* namespace */
+ 
++struct MtkIsp6sFrameInfo {
++	Request *request;
++	FrameBuffer *paramBuffer;
++	FrameBuffer *statBuffer;
++	bool paramDequeued;
++	bool metadataProcessed;
++};
++
+ class MtkIsp6sCameraData : public Camera::Private
+ {
+ public:
+@@ -69,6 +87,8 @@ public:
+ 	MediaEntity *seninfEntity_;
+ 	std::unique_ptr<CameraSensor> sensor_;
+ 	std::unique_ptr<V4L2Subdevice> seninf_;
++	std::unique_ptr<DelayedControls> delayedCtrls_;
++	std::unique_ptr<ipa::mtk_isp6s::IPAProxyMtkIsp6s> ipa_;
+ 
+ 	Stream yuvStream_;
+ 	Stream rawStream_;
+@@ -82,6 +102,14 @@ int MtkIsp6sCameraData::init()
+ 		return -ENODEV;
+ 	sensor_ = std::move(sensor);
+ 
++	const CameraSensorProperties::SensorDelays &delays = sensor_->sensorDelays();
++	std::unordered_map<uint32_t, DelayedControls::ControlParams> params = {
++		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
++		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
++		{ V4L2_CID_VBLANK, { delays.vblankDelay, true } },
++	};
++	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
++
+ 	seninf_ = std::make_unique<V4L2Subdevice>(seninfEntity_);
+ 	return seninf_->open();
+ }
+@@ -168,7 +196,7 @@ class PipelineHandlerMtkIsp6s : public PipelineHandler
+ {
+ public:
+ 	PipelineHandlerMtkIsp6s(CameraManager *manager)
+-		: PipelineHandler(manager)
++		: PipelineHandler(manager, kBufferCount)
+ 	{
+ 	}
+ 
+@@ -193,7 +221,19 @@ private:
+ 		return stream == &data->yuvStream_ ? yuv_.get() : raw_.get();
+ 	}
+ 
++	int loadIPA(MtkIsp6sCameraData *data);
++	int allocateBuffers(MtkIsp6sCameraData *data);
++	void freeBuffers(MtkIsp6sCameraData *data);
++
++	void paramsComputed(unsigned int frame, unsigned int bytesused);
++	void setSensorControls(unsigned int frame, const ControlList &sensorControls);
++	void metadataReady(unsigned int frame, const ControlList &metadata);
++
++	MtkIsp6sFrameInfo *findFrameInfo(FrameBuffer *buffer);
++	void tryCompleteRequest(MtkIsp6sFrameInfo &info);
+ 	void bufferReady(FrameBuffer *buffer);
++	void statsReady(FrameBuffer *buffer);
++	void paramsReady(FrameBuffer *buffer);
+ 	void fixChroma(FrameBuffer *buffer);
+ 
+ 	std::shared_ptr<MediaDevice> media_;
+@@ -201,7 +241,15 @@ private:
+ 	std::unique_ptr<V4L2Subdevice> pipe_;
+ 	std::unique_ptr<V4L2VideoDevice> yuv_;
+ 	std::unique_ptr<V4L2VideoDevice> raw_;
++	std::unique_ptr<V4L2VideoDevice> stats_;
++	std::unique_ptr<V4L2VideoDevice> params_;
+ 	MtkIsp6sCameraData *active_ = nullptr;
++
++	std::vector<std::unique_ptr<FrameBuffer>> statsBuffers_;
++	std::vector<std::unique_ptr<FrameBuffer>> paramsBuffers_;
++	std::queue<FrameBuffer *> availableStatsBuffers_;
++	std::queue<FrameBuffer *> availableParamsBuffers_;
++	std::map<unsigned int, MtkIsp6sFrameInfo> frameInfo_;
+ };
+ 
+ std::unique_ptr<CameraConfiguration>
+@@ -272,6 +320,19 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 
+ 	data->stream_ = cfg.stream();
+ 
++	IPACameraSensorInfo sensorInfo;
++	ret = data->sensor_->sensorInfo(&sensorInfo);
++	if (ret)
++		return ret;
++
++	ControlInfoMap ipaControls;
++	ret = data->ipa_->configure({ sensorInfo, data->sensor_->controls() }, &ipaControls);
++	if (ret) {
++		LOG(MtkIsp6s, Error) << "Failed to configure the IPA: " << ret;
++		return ret;
++	}
++	data->controlInfo_ = std::move(ipaControls);
++
+ 	return 0;
+ }
+ 
+@@ -282,23 +343,102 @@ int PipelineHandlerMtkIsp6s::exportFrameBuffers(Camera *camera, Stream *stream,
+ 		->exportBuffers(stream->configuration().bufferCount, buffers);
+ }
+ 
++int PipelineHandlerMtkIsp6s::allocateBuffers(MtkIsp6sCameraData *data)
++{
++	std::vector<IPABuffer> ipaBuffers;
++	unsigned int ipaBufferId = 1;
++	int ret;
++
++	ret = stats_->allocateBuffers(kBufferCount, &statsBuffers_);
++	if (ret < 0)
++		return ret;
++
++	ret = params_->allocateBuffers(kBufferCount, &paramsBuffers_);
++	if (ret < 0) {
++		statsBuffers_.clear();
++		stats_->releaseBuffers();
++		return ret;
++	}
++
++	auto pushBuffers = [&](const std::vector<std::unique_ptr<FrameBuffer>> &buffers,
++			       std::queue<FrameBuffer *> &queue) {
++		for (const std::unique_ptr<FrameBuffer> &buffer : buffers) {
++			std::span<const FrameBuffer::Plane> planes = buffer->planes();
++
++			buffer->setCookie(ipaBufferId++);
++			ipaBuffers.emplace_back(buffer->cookie(),
++						std::vector<FrameBuffer::Plane>{ planes.begin(),
++										 planes.end() });
++			queue.push(buffer.get());
++		}
++	};
++
++	pushBuffers(statsBuffers_, availableStatsBuffers_);
++	pushBuffers(paramsBuffers_, availableParamsBuffers_);
++
++	data->ipa_->mapBuffers(ipaBuffers);
++
++	return 0;
++}
++
++void PipelineHandlerMtkIsp6s::freeBuffers(MtkIsp6sCameraData *data)
++{
++	std::vector<unsigned int> ids;
++
++	for (const auto &buffers : { &statsBuffers_, &paramsBuffers_ })
++		for (const std::unique_ptr<FrameBuffer> &buffer : *buffers)
++			ids.push_back(buffer->cookie());
++	data->ipa_->unmapBuffers(ids);
++
++	availableStatsBuffers_ = {};
++	availableParamsBuffers_ = {};
++	statsBuffers_.clear();
++	paramsBuffers_.clear();
++	stats_->releaseBuffers();
++	params_->releaseBuffers();
++}
++
+ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const ControlList *controls)
+ {
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+ 	V4L2VideoDevice *video = videoForStream(data, data->stream_);
++	utils::ScopeExitActions actions;
+ 	int ret;
+ 
++	ret = allocateBuffers(data);
++	if (ret)
++		return ret;
++	actions += [&]() { freeBuffers(data); };
++
+ 	ret = video->importBuffers(data->stream_->configuration().bufferCount);
+ 	if (ret)
+ 		return ret;
++	actions += [&]() { video->releaseBuffers(); };
++
++	ret = data->ipa_->start();
++	if (ret)
++		return ret;
++	actions += [&]() { data->ipa_->stop(); };
++
++	data->delayedCtrls_->reset();
++
++	/* The stats node gives data only if it streams before the pipe starts. */
++	ret = stats_->streamOn();
++	if (ret)
++		return ret;
++	actions += [&]() { stats_->streamOff(); };
++
++	ret = params_->streamOn();
++	if (ret)
++		return ret;
++	actions += [&]() { params_->streamOff(); };
+ 
+ 	ret = video->streamOn();
+-	if (ret) {
+-		video->releaseBuffers();
++	if (ret)
+ 		return ret;
+-	}
+ 
+ 	active_ = data;
++	actions.release();
+ 
+ 	return 0;
+ }
+@@ -308,9 +448,17 @@ void PipelineHandlerMtkIsp6s::stopDevice(Camera *camera)
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+ 	V4L2VideoDevice *video = videoForStream(data, data->stream_);
+ 
++	data->ipa_->stop();
++
+ 	video->streamOff();
++	stats_->streamOff();
++	params_->streamOff();
++
++	ASSERT(frameInfo_.empty());
++
+ 	chromaMaps_.clear();
+ 	video->releaseBuffers();
++	freeBuffers(data);
+ 	active_ = nullptr;
+ }
+ 
+@@ -318,13 +466,86 @@ int PipelineHandlerMtkIsp6s::queueRequestDevice(Camera *camera, Request *request
+ {
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+ 
++	ASSERT(!availableParamsBuffers_.empty() && !availableStatsBuffers_.empty());
++
++	MtkIsp6sFrameInfo &info = frameInfo_[request->sequence()];
++	info.request = request;
++	info.paramBuffer = availableParamsBuffers_.front();
++	info.statBuffer = availableStatsBuffers_.front();
++	info.paramDequeued = false;
++	info.metadataProcessed = false;
++	availableParamsBuffers_.pop();
++	availableStatsBuffers_.pop();
++
++	data->ipa_->queueRequest(request->sequence(), request->controls());
++	data->ipa_->computeParams(request->sequence(), info.paramBuffer->cookie());
++
++	return 0;
++}
++
++void PipelineHandlerMtkIsp6s::paramsComputed(unsigned int frame, unsigned int bytesused)
++{
++	MtkIsp6sFrameInfo &info = frameInfo_.at(frame);
++	Request *request = info.request;
++
++	info.paramBuffer->_d()->metadata().planes()[0].bytesused = bytesused;
++	if (params_->queueBuffer(info.paramBuffer) < 0) {
++		LOG(MtkIsp6s, Error) << "Failed to queue the parameters of frame " << frame;
++		info.paramDequeued = true;
++	}
++
++	if (stats_->queueBuffer(info.statBuffer) < 0) {
++		LOG(MtkIsp6s, Error) << "Failed to queue the statistics of frame " << frame;
++		info.metadataProcessed = true;
++	}
++
+ 	for (auto &[stream, buffer] : request->buffers()) {
+-		int ret = videoForStream(data, stream)->queueBuffer(buffer);
+-		if (ret)
+-			return ret;
++		if (videoForStream(active_, stream)->queueBuffer(buffer) < 0) {
++			buffer->_d()->cancel();
++			completeBuffer(request, buffer);
++		}
+ 	}
+ 
+-	return 0;
++	tryCompleteRequest(info);
++}
++
++void PipelineHandlerMtkIsp6s::setSensorControls([[maybe_unused]] unsigned int frame,
++						const ControlList &sensorControls)
++{
++	active_->delayedCtrls_->push(sensorControls);
++}
++
++void PipelineHandlerMtkIsp6s::metadataReady(unsigned int frame, const ControlList &metadata)
++{
++	MtkIsp6sFrameInfo &info = frameInfo_.at(frame);
++
++	info.request->_d()->metadata().merge(metadata);
++	info.metadataProcessed = true;
++	tryCompleteRequest(info);
++}
++
++MtkIsp6sFrameInfo *PipelineHandlerMtkIsp6s::findFrameInfo(FrameBuffer *buffer)
++{
++	for (auto &[frame, info] : frameInfo_)
++		if (info.paramBuffer == buffer || info.statBuffer == buffer)
++			return &info;
++
++	LOG(MtkIsp6s, Fatal) << "No frame for the meta buffer";
++	return nullptr;
++}
++
++void PipelineHandlerMtkIsp6s::tryCompleteRequest(MtkIsp6sFrameInfo &info)
++{
++	Request *request = info.request;
++
++	if (request->hasPendingBuffers() || !info.paramDequeued || !info.metadataProcessed)
++		return;
++
++	availableParamsBuffers_.push(info.paramBuffer);
++	availableStatsBuffers_.push(info.statBuffer);
++	frameInfo_.erase(request->sequence());
++
++	completeRequest(request);
+ }
+ 
+ /*
+@@ -360,20 +581,73 @@ void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
+ void PipelineHandlerMtkIsp6s::bufferReady(FrameBuffer *buffer)
+ {
+ 	Request *request = buffer->request();
++	const FrameMetadata &metadata = buffer->metadata();
+ 
+-	if (active_ && buffer->metadata().status == FrameMetadata::FrameSuccess &&
+-	    request->findBuffer(&active_->yuvStream_) == buffer)
+-		fixChroma(buffer);
++	if (metadata.status == FrameMetadata::FrameSuccess) {
++		if (request->findBuffer(&active_->yuvStream_) == buffer)
++			fixChroma(buffer);
++
++		/* The pipe gives no frame start event, so take the next frame from here. */
++		active_->delayedCtrls_->applyControls(metadata.sequence + 1);
++	}
+ 
+ 	if (!request->metadata().contains(controls::SensorTimestamp.id()))
+-		request->_d()->metadata().set(controls::SensorTimestamp,
+-					      buffer->metadata().timestamp);
++		request->_d()->metadata().set(controls::SensorTimestamp, metadata.timestamp);
+ 
+ 	completeBuffer(request, buffer);
+-	if (request->hasPendingBuffers())
++	tryCompleteRequest(frameInfo_.at(request->sequence()));
++}
++
++void PipelineHandlerMtkIsp6s::statsReady(FrameBuffer *buffer)
++{
++	MtkIsp6sFrameInfo *info = findFrameInfo(buffer);
++	const FrameMetadata &metadata = buffer->metadata();
++
++	if (metadata.status == FrameMetadata::FrameCancelled) {
++		info->metadataProcessed = true;
++		tryCompleteRequest(*info);
+ 		return;
++	}
+ 
+-	completeRequest(request);
++	active_->ipa_->processStats(info->request->sequence(), buffer->cookie(),
++				    active_->delayedCtrls_->get(metadata.sequence));
++}
++
++void PipelineHandlerMtkIsp6s::paramsReady(FrameBuffer *buffer)
++{
++	MtkIsp6sFrameInfo *info = findFrameInfo(buffer);
++
++	info->paramDequeued = true;
++	tryCompleteRequest(*info);
++}
++
++int PipelineHandlerMtkIsp6s::loadIPA(MtkIsp6sCameraData *data)
++{
++	data->ipa_ = createIPA<ipa::mtk_isp6s::IPAProxyMtkIsp6s>(1, 1);
++	if (!data->ipa_)
++		return -ENOENT;
++
++	data->ipa_->paramsComputed.connect(this, &PipelineHandlerMtkIsp6s::paramsComputed);
++	data->ipa_->setSensorControls.connect(this, &PipelineHandlerMtkIsp6s::setSensorControls);
++	data->ipa_->metadataReady.connect(this, &PipelineHandlerMtkIsp6s::metadataReady);
++
++	IPACameraSensorInfo sensorInfo;
++	int ret = data->sensor_->sensorInfo(&sensorInfo);
++	if (ret)
++		return ret;
++
++	std::string tuningFile = data->ipa_->configurationFile(data->sensor_->model() + ".yaml",
++							       "uncalibrated.yaml");
++	ControlInfoMap ipaControls;
++	ret = data->ipa_->init({ tuningFile, data->sensor_->model() },
++			       { sensorInfo, data->sensor_->controls() }, &ipaControls);
++	if (ret) {
++		LOG(MtkIsp6s, Error) << "Failed to initialise the IPA: " << ret;
++		return ret;
++	}
++	data->controlInfo_ = std::move(ipaControls);
++
++	return 0;
+ }
+ 
+ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+@@ -398,10 +672,15 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 		return false;
+ 	yuv_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " yuv");
+ 	raw_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " raw");
+-	if (!yuv_ || !raw_ || yuv_->open() || raw_->open())
++	stats_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " stats");
++	params_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " params");
++	if (!yuv_ || !raw_ || !stats_ || !params_ || yuv_->open() || raw_->open() ||
++	    stats_->open() || params_->open())
+ 		return false;
+ 	yuv_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::bufferReady);
+ 	raw_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::bufferReady);
++	stats_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::statsReady);
++	params_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::paramsReady);
+ 
+ 	bool registered = false;
+ 	for (MediaLink *link : pipeEntity->getPadByIndex(0)->links()) {
+@@ -415,7 +694,7 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 			continue;
+ 
+ 		auto data = std::make_unique<MtkIsp6sCameraData>(this, sensor, seninf);
+-		if (data->init())
++		if (data->init() || loadIPA(data.get()))
+ 			continue;
+ 
+ 		std::set<Stream *> streams{ &data->yuvStream_, &data->rawStream_ };
+-- 
+2.55.0
+

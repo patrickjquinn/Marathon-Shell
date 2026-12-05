@@ -1,0 +1,70 @@
+From f3a4534f1fcbfa59d0c4c9930effbaf61f6cce3b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:11:51 +0000
+Subject: [PATCH 46/57] include: linux: Add the MediaTek ISP 6s P1 parameters
+ header
+
+Add a copy of the parameters uAPI of the MediaTek ISP 6s P1 raw pipe
+driver. The driver is not in mainline yet, so the header comes from the
+out-of-tree driver rather than a kernel release. It describes the black
+level and white balance blocks of the V4L2 ISP extensible parameters
+format the pipe's params node takes.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ include/linux/mtk_isp6s_params.h | 43 ++++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+ create mode 100644 include/linux/mtk_isp6s_params.h
+
+diff --git a/include/linux/mtk_isp6s_params.h b/include/linux/mtk_isp6s_params.h
+new file mode 100644
+index 00000000..e400fec8
+--- /dev/null
++++ b/include/linux/mtk_isp6s_params.h
+@@ -0,0 +1,43 @@
++/* SPDX-License-Identifier: ((GPL-2.0+ WITH Linux-syscall-note) OR MIT) */
++/*
++ * MediaTek ISP 6s P1 raw pipe: parameters buffer format, in the V4L2 ISP
++ * extensible layout (struct v4l2_isp_params_buffer holding typed blocks).
++ */
++
++#ifndef __MTK_ISP6S_PARAMS_H__
++#define __MTK_ISP6S_PARAMS_H__
++
++#include <linux/media/v4l2-isp.h>
++#include <linux/types.h>
++
++enum mtk_isp6s_params_block_type {
++	MTK_ISP6S_PARAMS_BLC,
++	MTK_ISP6S_PARAMS_WB,
++};
++
++/**
++ * struct mtk_isp6s_params_blc - black level correction (OBC)
++ * @header: block header, type MTK_ISP6S_PARAMS_BLC
++ * @level: black level of the R, Gr, Gb and B channels, 12-bit
++ *
++ * The pipe subtracts the level and stretches the rest back to full range.
++ */
++struct mtk_isp6s_params_blc {
++	struct v4l2_isp_params_block_header header;
++	__u16 level[4];
++} __attribute__((aligned(8)));
++
++/**
++ * struct mtk_isp6s_params_wb - white balance gains
++ * @header: block header, type MTK_ISP6S_PARAMS_WB
++ * @gain: gains of the R, Gr, Gb and B channels, Q9 (512 is 1.0), up to 8.0
++ */
++struct mtk_isp6s_params_wb {
++	struct v4l2_isp_params_block_header header;
++	__u16 gain[4];
++} __attribute__((aligned(8)));
++
++#define MTK_ISP6S_PARAMS_MAX_SIZE					\
++	(sizeof(struct mtk_isp6s_params_blc) + sizeof(struct mtk_isp6s_params_wb))
++
++#endif /* __MTK_ISP6S_PARAMS_H__ */
+-- 
+2.55.0
+

@@ -1,0 +1,91 @@
+From 2f685cbe7570fbd7e9db6f1d432a2c455473121e Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:31:22 +0000
+Subject: [PATCH 52/57] ipa: mtk-isp6s: Parse the AAO window records
+
+The AAO record layout is now decoded from the hardware: per window, the
+12-bit R, G and B means at offsets 0, 4 and 8 and the 12-bit AE luma at
+offset 24. AA samples after the black level correction and before the
+white balance, so AWB can use the means as they are.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/algorithms/awb.cpp |  5 +----
+ src/ipa/mtk-isp6s/stats.cpp          | 22 ++++++++++------------
+ 2 files changed, 11 insertions(+), 16 deletions(-)
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+index cd152a69..727f94ee 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -82,10 +82,7 @@ void Awb::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	block->gain[3] = UQ<3, 9>(static_cast<float>(gains.b())).quantized();
+ }
+ 
+-/*
+- * \todo This takes the AA statistics as measured before the WB gains. If the
+- * AA tap turns out to follow WB, divide the means by the frame's gains.
+- */
++/* The AA statistics come before the WB gains, so the means need no undoing. */
+ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		  IPAFrameContext &frameContext, const AaStats *stats,
+ 		  ControlList &metadata)
+diff --git a/src/ipa/mtk-isp6s/stats.cpp b/src/ipa/mtk-isp6s/stats.cpp
+index dfac92f7..85ff20a2 100644
+--- a/src/ipa/mtk-isp6s/stats.cpp
++++ b/src/ipa/mtk-isp6s/stats.cpp
+@@ -7,7 +7,6 @@
+ 
+ #include <libcamera/base/log.h>
+ 
+-#include "libipa/colours.h"
+ 
+ namespace libcamera {
+ 
+@@ -17,17 +16,18 @@ namespace {
+ 
+ constexpr size_t kRecordSize = 32;
+ 
+-uint32_t readLe32(const uint8_t *p)
++uint16_t readLe16(const uint8_t *p)
+ {
+-	return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24;
++	return p[0] | p[1] << 8;
+ }
+ 
+ } /* namespace */
+ 
+ /*
+- * \todo PROVISIONAL: the AAO record layout is not decoded yet. Each 32-byte
+- * window record is read as little-endian u32 sums of R, G and B, then a u32
+- * pixel count, the rest ignored, with 12-bit samples.
++ * AAO holds one 32-byte record per window, in raster order. The fields used
++ * are the 12-bit R, G and B means at offsets 0, 4 and 8 and the 12-bit AE
++ * luma, (5R + 9G + 2B) / 16, at offset 24. AA samples the pipe after the
++ * black level correction and before the white balance gains.
+  */
+ void parseAaStats(std::span<const uint8_t> data, AaStats &stats)
+ {
+@@ -39,15 +39,13 @@ void parseAaStats(std::span<const uint8_t> data, AaStats &stats)
+ 	for (size_t i = 0; i < stats.windows.size(); i++) {
+ 		const uint8_t *record = data.data() + i * kRecordSize;
+ 		AaWindow &window = stats.windows[i];
+-		uint32_t count = readLe32(record + 12);
+-		double scale = count ? 1.0 / (count * kFullScale) : 0.0;
+ 
+ 		window.mean = RGB<double>{ {
+-			readLe32(record) * scale,
+-			readLe32(record + 4) * scale,
+-			readLe32(record + 8) * scale,
++			readLe16(record) / kFullScale,
++			readLe16(record + 4) / kFullScale,
++			readLe16(record + 8) / kFullScale,
+ 		} };
+-		window.y = rec601LuminanceFromRGB(window.mean);
++		window.y = readLe16(record + 24) / kFullScale;
+ 	}
+ }
+ 
+-- 
+2.55.0
+

@@ -1,0 +1,66 @@
+From 3b65a7ddaa584894bd3edd900c0d78004708bd8b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:46:44 +0000
+Subject: [PATCH 54/57] pipeline: mtk-isp6s: Enable the sensor link and take
+ each SENINF port once
+
+SENINF sets its cam mux up only once its sensor link is enabled, so the
+pipe link failed with -EINVAL. Each SENINF port also links its four
+source pads to the pipe, which registered every camera four times.
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index f02866fd..1f9192de 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -13,6 +13,7 @@
+ #include <map>
+ #include <memory>
+ #include <queue>
++#include <set>
+ #include <span>
+ #include <unordered_map>
+ #include <vector>
+@@ -293,9 +294,18 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 	V4L2SubdeviceFormat format = config->sensorFormat_;
+ 	int ret;
+ 
+-	/* Route this sensor's SENINF port to the raw pipe, and only that one. */
++	/*
++	 * Route this sensor's SENINF port to the raw pipe, and only that one.
++	 * SENINF sets its cam mux up only once its sensor link is enabled.
++	 */
++	for (MediaLink *link : data->seninfEntity_->getPadByIndex(0)->links()) {
++		ret = link->setEnabled(link->source()->entity() == data->sensorEntity_);
++		if (ret)
++			return ret;
++	}
+ 	for (MediaLink *link : pipe_->entity()->getPadByIndex(0)->links())
+-		if (link->source()->entity() != data->seninfEntity_)
++		if (link->source()->entity() != data->seninfEntity_ ||
++		    link->source()->index() != 1)
+ 			link->setEnabled(false);
+ 	for (MediaLink *link : data->seninfEntity_->getPadByIndex(1)->links()) {
+ 		ret = link->setEnabled(link->sink()->entity() == pipe_->entity());
+@@ -735,11 +745,16 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 	params_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::paramsReady);
+ 	pipe_->frameStart.connect(this, &PipelineHandlerMtkIsp6s::frameStart);
+ 
++	/* Each SENINF port links all its source pads to the pipe: take it once. */
++	std::set<MediaEntity *> seninfs;
+ 	bool registered = false;
+ 	for (MediaLink *link : pipeEntity->getPadByIndex(0)->links()) {
+ 		MediaEntity *seninf = link->source()->entity();
+ 		const MediaPad *seninfSink = seninf->getPadByIndex(0);
+ 
++		if (!seninfs.insert(seninf).second)
++			continue;
++
+ 		if (!seninfSink || seninfSink->links().empty())
+ 			continue;
+ 		MediaEntity *sensor = seninfSink->links()[0]->source()->entity();
+-- 
+2.55.0
+

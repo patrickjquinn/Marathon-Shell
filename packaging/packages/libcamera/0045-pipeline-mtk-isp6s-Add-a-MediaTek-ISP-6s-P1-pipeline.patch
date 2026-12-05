@@ -1,0 +1,534 @@
+From 165e5dc430e66d9e93175e3200717196b34ad995 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 06:46:00 +0000
+Subject: [PATCH 45/57] pipeline: mtk-isp6s: Add a MediaTek ISP 6s P1 pipeline
+ handler
+
+Add a pipeline handler for the MediaTek ISP 6s P1 raw pipe found on the
+MT6858 and MT6789. Each sensor reaches the raw pipe through a SENINF CSI
+port; the pipe gives a demosaiced NV12 stream from its YUV output and the
+unprocessed Bayer frame from its raw output.
+
+The YUV output carries two's complement chroma because the hardware
+made it to feed the DIP, so the handler flips the sign bit of each chroma
+byte before it completes the buffer.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ meson.build                                   |   1 +
+ meson_options.txt                             |   1 +
+ src/libcamera/pipeline/mtk-isp6s/meson.build  |   5 +
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 465 ++++++++++++++++++
+ 4 files changed, 472 insertions(+)
+ create mode 100644 src/libcamera/pipeline/mtk-isp6s/meson.build
+ create mode 100644 src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+
+diff --git a/meson.build b/meson.build
+index 6d54fc7a..23821c78 100644
+--- a/meson.build
++++ b/meson.build
+@@ -218,6 +218,7 @@ pipelines_support = {
+     'imx8-isi':     arch_arm,
+     'ipu3':         arch_x86,
+     'mali-c55':     arch_arm,
++    'mtk-isp6s':    arch_arm,
+     'rkisp1':       arch_arm,
+     'rpi/pisp':     arch_arm,
+     'rpi/vc4':      arch_arm,
+diff --git a/meson_options.txt b/meson_options.txt
+index e829ebe6..1fd0a715 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -81,6 +81,7 @@ option('pipelines',
+             'imx8-isi',
+             'ipu3',
+             'mali-c55',
++            'mtk-isp6s',
+             'rkisp1',
+             'rpi/pisp',
+             'rpi/vc4',
+diff --git a/src/libcamera/pipeline/mtk-isp6s/meson.build b/src/libcamera/pipeline/mtk-isp6s/meson.build
+new file mode 100644
+index 00000000..e5c4eaad
+--- /dev/null
++++ b/src/libcamera/pipeline/mtk-isp6s/meson.build
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: CC0-1.0
++
++libcamera_internal_sources += files([
++    'mtk-isp6s.cpp',
++])
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+new file mode 100644
+index 00000000..086224bb
+--- /dev/null
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -0,0 +1,465 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * Pipeline handler for the MediaTek ISP 6s P1 raw pipe (MT6858, MT6789)
++ *
++ * The graph is sensor -> SENINF CSI port -> raw pipe subdev ("*.cam1"),
++ * whose processed output ("*.cam1 yuv") gives NV12 and raw output
++ * ("*.cam1 raw") the unprocessed Bayer frame.
++ */
++
++#include <algorithm>
++#include <map>
++#include <memory>
++#include <queue>
++#include <span>
++#include <vector>
++
++#include <linux/dma-buf.h>
++#include <linux/media-bus-format.h>
++#include <sys/ioctl.h>
++
++#include <libcamera/base/log.h>
++
++#include <libcamera/camera.h>
++#include <libcamera/control_ids.h>
++#include <libcamera/formats.h>
++#include <libcamera/stream.h>
++
++#include "libcamera/internal/camera.h"
++#include "libcamera/internal/camera_sensor.h"
++#include "libcamera/internal/device_enumerator.h"
++#include "libcamera/internal/mapped_framebuffer.h"
++#include "libcamera/internal/media_device.h"
++#include "libcamera/internal/pipeline_handler.h"
++#include "libcamera/internal/request.h"
++#include "libcamera/internal/v4l2_subdevice.h"
++#include "libcamera/internal/v4l2_videodevice.h"
++
++namespace libcamera {
++
++LOG_DEFINE_CATEGORY(MtkIsp6s)
++
++namespace {
++
++constexpr unsigned int kBufferCount = 4;
++constexpr unsigned int kMaxWidth = 4224;
++constexpr unsigned int kRawPad = 1;
++constexpr unsigned int kYuvPad = 2;
++
++const std::map<uint32_t, PixelFormat> kRawFormats = {
++	{ MEDIA_BUS_FMT_SBGGR10_1X10, formats::SBGGR16 },
++	{ MEDIA_BUS_FMT_SGBRG10_1X10, formats::SGBRG16 },
++	{ MEDIA_BUS_FMT_SGRBG10_1X10, formats::SGRBG16 },
++	{ MEDIA_BUS_FMT_SRGGB10_1X10, formats::SRGGB16 },
++};
++
++} /* namespace */
++
++class MtkIsp6sCameraData : public Camera::Private
++{
++public:
++	MtkIsp6sCameraData(PipelineHandler *pipe, MediaEntity *sensor, MediaEntity *seninf)
++		: Camera::Private(pipe), sensorEntity_(sensor), seninfEntity_(seninf)
++	{
++	}
++
++	int init();
++
++	MediaEntity *sensorEntity_;
++	MediaEntity *seninfEntity_;
++	std::unique_ptr<CameraSensor> sensor_;
++	std::unique_ptr<V4L2Subdevice> seninf_;
++
++	Stream yuvStream_;
++	Stream rawStream_;
++};
++
++int MtkIsp6sCameraData::init()
++{
++	auto sensor = CameraSensorFactoryBase::create(sensorEntity_);
++	if (!sensor)
++		return -ENODEV;
++	sensor_ = std::move(sensor);
++
++	seninf_ = std::make_unique<V4L2Subdevice>(seninfEntity_);
++	return seninf_->open();
++}
++
++class MtkIsp6sCameraConfiguration : public CameraConfiguration
++{
++public:
++	MtkIsp6sCameraConfiguration(MtkIsp6sCameraData *data)
++		: data_(data)
++	{
++	}
++
++	Status validate() override;
++
++	V4L2SubdeviceFormat sensorFormat_;
++
++private:
++	const MtkIsp6sCameraData *data_;
++};
++
++CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
++{
++	Status status = Valid;
++
++	if (config_.empty())
++		return Invalid;
++	if (config_.size() > 2) {
++		config_.resize(2);
++		status = Adjusted;
++	}
++
++	/* The pipe runs at the sensor size, so pick the largest mode that fits a single pipe. */
++	std::vector<unsigned int> codes;
++	for (const auto &[code, fmt] : kRawFormats)
++		codes.push_back(code);
++
++	Size best;
++	for (const Size &s : data_->sensor_->sizes(codes.front()))
++		if (s.width <= kMaxWidth && s > best)
++			best = s;
++	for (unsigned int code : codes) {
++		for (const Size &s : data_->sensor_->sizes(code))
++			if (s.width <= kMaxWidth && s > best)
++				best = s;
++	}
++	if (best.isNull())
++		return Invalid;
++
++	sensorFormat_ = data_->sensor_->getFormat(codes, best);
++	if (!sensorFormat_.code)
++		return Invalid;
++
++	bool haveYuv = false, haveRaw = false;
++	for (StreamConfiguration &cfg : config_) {
++		bool raw = kRawFormats.count(sensorFormat_.code) &&
++			   cfg.pixelFormat == kRawFormats.at(sensorFormat_.code);
++
++		if (raw && !haveRaw) {
++			haveRaw = true;
++			cfg.setStream(const_cast<Stream *>(&data_->rawStream_));
++		} else {
++			if (haveYuv) {
++				cfg.pixelFormat = kRawFormats.at(sensorFormat_.code);
++				haveRaw = true;
++				cfg.setStream(const_cast<Stream *>(&data_->rawStream_));
++				status = Adjusted;
++			} else {
++				if (cfg.pixelFormat != formats::NV12) {
++					cfg.pixelFormat = formats::NV12;
++					status = Adjusted;
++				}
++				haveYuv = true;
++				cfg.setStream(const_cast<Stream *>(&data_->yuvStream_));
++			}
++		}
++
++		if (cfg.size != sensorFormat_.size) {
++			cfg.size = sensorFormat_.size;
++			status = Adjusted;
++		}
++		if (cfg.pixelFormat == formats::NV12) {
++			cfg.stride = (cfg.size.width + 15) & ~15;
++			cfg.frameSize = cfg.stride * cfg.size.height * 3 / 2;
++			cfg.colorSpace = ColorSpace::Sycc;
++		} else {
++			cfg.stride = ((cfg.size.width * 2) + 15) & ~15;
++			cfg.frameSize = cfg.stride * cfg.size.height;
++			cfg.colorSpace = ColorSpace::Raw;
++		}
++		cfg.bufferCount = std::max(cfg.bufferCount, kBufferCount);
++	}
++
++	return status;
++}
++
++class PipelineHandlerMtkIsp6s : public PipelineHandler
++{
++public:
++	PipelineHandlerMtkIsp6s(CameraManager *manager)
++		: PipelineHandler(manager)
++	{
++	}
++
++	std::unique_ptr<CameraConfiguration>
++	generateConfiguration(Camera *camera, std::span<const StreamRole> roles) override;
++	int configure(Camera *camera, CameraConfiguration *config) override;
++	int exportFrameBuffers(Camera *camera, Stream *stream,
++			       std::vector<std::unique_ptr<FrameBuffer>> *buffers) override;
++	int start(Camera *camera, const ControlList *controls) override;
++	void stopDevice(Camera *camera) override;
++	int queueRequestDevice(Camera *camera, Request *request) override;
++	bool match(DeviceEnumerator *enumerator) override;
++
++private:
++	MtkIsp6sCameraData *cameraData(Camera *camera)
++	{
++		return static_cast<MtkIsp6sCameraData *>(camera->_d());
++	}
++
++	V4L2VideoDevice *videoForStream(MtkIsp6sCameraData *data, const Stream *stream)
++	{
++		return stream == &data->yuvStream_ ? yuv_.get() : raw_.get();
++	}
++
++	void bufferReady(FrameBuffer *buffer);
++	void fixChroma(FrameBuffer *buffer);
++
++	std::shared_ptr<MediaDevice> media_;
++	std::map<FrameBuffer *, MappedFrameBuffer> chromaMaps_;
++	std::unique_ptr<V4L2Subdevice> pipe_;
++	std::unique_ptr<V4L2VideoDevice> yuv_;
++	std::unique_ptr<V4L2VideoDevice> raw_;
++	MtkIsp6sCameraData *active_ = nullptr;
++};
++
++std::unique_ptr<CameraConfiguration>
++PipelineHandlerMtkIsp6s::generateConfiguration(Camera *camera, std::span<const StreamRole> roles)
++{
++	MtkIsp6sCameraData *data = cameraData(camera);
++	auto config = std::make_unique<MtkIsp6sCameraConfiguration>(data);
++
++	for (StreamRole role : roles) {
++		StreamConfiguration cfg;
++
++		cfg.pixelFormat = formats::NV12;
++		if (role == StreamRole::Raw) {
++			/* validate() turns this into the sensor's Bayer order. */
++			cfg.pixelFormat = formats::SRGGB16;
++		}
++		cfg.bufferCount = kBufferCount;
++		config->addConfiguration(cfg);
++	}
++
++	if (config->validate() == CameraConfiguration::Invalid)
++		return nullptr;
++
++	return config;
++}
++
++int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
++{
++	MtkIsp6sCameraData *data = cameraData(camera);
++	auto *config = static_cast<MtkIsp6sCameraConfiguration *>(c);
++	V4L2SubdeviceFormat format = config->sensorFormat_;
++	int ret;
++
++	/* Route this sensor's SENINF port to the raw pipe, and only that one. */
++	for (MediaLink *link : pipe_->entity()->getPadByIndex(0)->links())
++		if (link->source()->entity() != data->seninfEntity_)
++			link->setEnabled(false);
++	for (MediaLink *link : data->seninfEntity_->getPadByIndex(1)->links()) {
++		ret = link->setEnabled(link->sink()->entity() == pipe_->entity());
++		if (ret)
++			return ret;
++	}
++
++	ret = data->sensor_->setFormat(&format);
++	if (ret)
++		return ret;
++	ret = data->seninf_->setFormat(0, &format);
++	if (ret)
++		return ret;
++	ret = data->seninf_->setFormat(1, &format);
++	if (ret)
++		return ret;
++	ret = pipe_->setFormat(0, &format);
++	if (ret)
++		return ret;
++
++	for (const StreamConfiguration &cfg : *config) {
++		V4L2DeviceFormat vfmt;
++
++		vfmt.fourcc = videoForStream(data, cfg.stream())->toV4L2PixelFormat(cfg.pixelFormat);
++		vfmt.size = cfg.size;
++		vfmt.planesCount = 1;
++		vfmt.planes[0].bpl = cfg.stride;
++		ret = videoForStream(data, cfg.stream())->setFormat(&vfmt);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++int PipelineHandlerMtkIsp6s::exportFrameBuffers(Camera *camera, Stream *stream,
++						std::vector<std::unique_ptr<FrameBuffer>> *buffers)
++{
++	return videoForStream(cameraData(camera), stream)
++		->exportBuffers(stream->configuration().bufferCount, buffers);
++}
++
++int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const ControlList *controls)
++{
++	MtkIsp6sCameraData *data = cameraData(camera);
++	std::vector<V4L2VideoDevice *> started;
++	int ret;
++
++	active_ = data;
++	for (Stream *stream : { &data->yuvStream_, &data->rawStream_ }) {
++		if (!stream->configuration().bufferCount)
++			continue;
++		V4L2VideoDevice *video = videoForStream(data, stream);
++
++		ret = video->importBuffers(stream->configuration().bufferCount);
++		if (ret)
++			goto err;
++	}
++
++	/*
++	 * The raw pipe starts its hardware with the first node that streams
++	 * and includes only the nodes already streaming, so start the raw node
++	 * before the YUV one.
++	 */
++	for (Stream *stream : { &data->rawStream_, &data->yuvStream_ }) {
++		if (!stream->configuration().bufferCount)
++			continue;
++		V4L2VideoDevice *video = videoForStream(data, stream);
++
++		ret = video->streamOn();
++		if (ret)
++			goto err;
++		started.push_back(video);
++	}
++
++	return 0;
++
++err:
++	for (V4L2VideoDevice *video : started)
++		video->streamOff();
++	yuv_->releaseBuffers();
++	raw_->releaseBuffers();
++	active_ = nullptr;
++	return ret;
++}
++
++void PipelineHandlerMtkIsp6s::stopDevice([[maybe_unused]] Camera *camera)
++{
++	yuv_->streamOff();
++	chromaMaps_.clear();
++	raw_->streamOff();
++	yuv_->releaseBuffers();
++	raw_->releaseBuffers();
++	active_ = nullptr;
++}
++
++int PipelineHandlerMtkIsp6s::queueRequestDevice(Camera *camera, Request *request)
++{
++	MtkIsp6sCameraData *data = cameraData(camera);
++
++	for (auto &[stream, buffer] : request->buffers()) {
++		int ret = videoForStream(data, stream)->queueBuffer(buffer);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++/*
++ * The raw pipe's YUV output carries two's complement chroma (it is made to
++ * feed the DIP), so flip each chroma byte's sign bit to give standard NV12.
++ */
++void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
++{
++	const StreamConfiguration &cfg = active_->yuvStream_.configuration();
++	auto it = chromaMaps_.find(buffer);
++
++	if (it == chromaMaps_.end()) {
++		MappedFrameBuffer map(buffer, MappedFrameBuffer::MapFlag::ReadWrite);
++		if (!map.isValid())
++			return;
++		it = chromaMaps_.emplace(buffer, std::move(map)).first;
++	}
++
++	std::span<uint8_t> plane = it->second.planes()[0];
++	size_t offset = static_cast<size_t>(cfg.stride) * cfg.size.height;
++	size_t size = std::min<size_t>(plane.size(), offset + offset / 2);
++	int fd = buffer->planes()[0].fd.get();
++	struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW };
++
++	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++	uint64_t *p = reinterpret_cast<uint64_t *>(plane.data() + offset);
++	for (size_t i = 0; i < (size - offset) / 8; i++)
++		p[i] ^= 0x8080808080808080ULL;
++	sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
++	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++}
++
++void PipelineHandlerMtkIsp6s::bufferReady(FrameBuffer *buffer)
++{
++	Request *request = buffer->request();
++
++	if (active_ && buffer->metadata().status == FrameMetadata::FrameSuccess &&
++	    request->findBuffer(&active_->yuvStream_) == buffer)
++		fixChroma(buffer);
++
++	if (!request->metadata().contains(controls::SensorTimestamp.id()))
++		request->_d()->metadata().set(controls::SensorTimestamp,
++					      buffer->metadata().timestamp);
++
++	completeBuffer(request, buffer);
++	if (request->hasPendingBuffers())
++		return;
++
++	completeRequest(request);
++}
++
++bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
++{
++	DeviceMatch dm("mtk-seninf");
++
++	media_ = acquireMediaDevice(enumerator, dm);
++	if (!media_)
++		return false;
++
++	MediaEntity *pipeEntity = nullptr;
++	for (MediaEntity *entity : media_->entities()) {
++		const std::string &name = entity->name();
++		if (name.size() > 5 && name.compare(name.size() - 5, 5, ".cam1") == 0)
++			pipeEntity = entity;
++	}
++	if (!pipeEntity)
++		return false;
++
++	pipe_ = std::make_unique<V4L2Subdevice>(pipeEntity);
++	if (pipe_->open())
++		return false;
++	yuv_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " yuv");
++	raw_ = V4L2VideoDevice::fromEntityName(media_.get(), pipeEntity->name() + " raw");
++	if (!yuv_ || !raw_ || yuv_->open() || raw_->open())
++		return false;
++	yuv_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::bufferReady);
++	raw_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::bufferReady);
++
++	bool registered = false;
++	for (MediaLink *link : pipeEntity->getPadByIndex(0)->links()) {
++		MediaEntity *seninf = link->source()->entity();
++		const MediaPad *seninfSink = seninf->getPadByIndex(0);
++
++		if (!seninfSink || seninfSink->links().empty())
++			continue;
++		MediaEntity *sensor = seninfSink->links()[0]->source()->entity();
++		if (sensor->function() != MEDIA_ENT_F_CAM_SENSOR)
++			continue;
++
++		auto data = std::make_unique<MtkIsp6sCameraData>(this, sensor, seninf);
++		if (data->init())
++			continue;
++
++		std::set<Stream *> streams{ &data->yuvStream_, &data->rawStream_ };
++		const std::string &id = data->sensor_->id();
++		std::shared_ptr<Camera> camera = Camera::create(std::move(data), id, streams);
++		registerCamera(std::move(camera));
++		registered = true;
++	}
++
++	return registered;
++}
++
++REGISTER_PIPELINE_HANDLER(PipelineHandlerMtkIsp6s, "mtk-isp6s")
++
++} /* namespace libcamera */
+-- 
+2.55.0
+

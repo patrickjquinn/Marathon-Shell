@@ -9,9 +9,11 @@
 # exposure kept across its viewfinder and photo modes (0040), sensor
 # modes picked by the stream's aspect ratio (0041) and an exposure that
 # comes down quickly from a clipped image (0042, 0043), and an autofocus
-# scan that noisy statistics don't end early (0044); each is written for
-# upstream. 0013-0020 are
-# Milan Zamazal's software ISP autofocus series v2, still in review.
+# scan that noisy statistics don't end early (0044), plus the pipeline
+# handler and IPA for the JP2601's MT6858 hardware ISP, which the Camera
+# app's hardware ISP setting picks (0045-0054); each is written for
+# upstream. 0013-0020 are Milan Zamazal's software ISP autofocus series
+# v2, still in review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
 # otherwise takes the same version and wins. _git sorts above 0.8.0 and
 # below the next release.
@@ -20,7 +22,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=8
+pkgrel=9
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -94,6 +96,16 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0042-libcamera-software_isp-Count-clipped-samples-as-whit.patch
 	0043-ipa-libipa-agc_mean_luminance-Bring-an-overexposed-i.patch
 	0044-ipa-libipa-af-Make-the-drop-that-ends-a-scan-tunable.patch
+	0045-pipeline-mtk-isp6s-Add-a-MediaTek-ISP-6s-P1-pipeline.patch
+	0046-include-linux-Add-the-MediaTek-ISP-6s-P1-parameters-.patch
+	0047-ipa-mtk-isp6s-Add-an-IPA-module-for-the-MediaTek-ISP.patch
+	0048-ipa-mtk-isp6s-Add-an-AGC-algorithm.patch
+	0049-ipa-mtk-isp6s-Add-an-AWB-algorithm.patch
+	0050-pipeline-mtk-isp6s-Stream-one-capture-node-at-a-time.patch
+	0051-pipeline-mtk-isp6s-Plumb-the-IPA-module-in.patch
+	0052-ipa-mtk-isp6s-Parse-the-AAO-window-records.patch
+	0053-pipeline-mtk-isp6s-Stream-NV12-and-raw-together-time.patch
+	0054-pipeline-mtk-isp6s-Enable-the-sensor-link-and-take-e.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -117,7 +129,7 @@ subpackages="$subpackages $pkgname-ipa"
 # What "auto" picks, less the virtual test camera: it needs libyuv, which
 # Alpine ships as headers only.
 case "$CARCH" in
-aarch64) _pipelines="imx8-isi,mali-c55,rkisp1,rpi/pisp,rpi/vc4,simple,uvcvideo" ;;
+aarch64) _pipelines="imx8-isi,mali-c55,rkisp1,rpi/pisp,rpi/vc4,simple,uvcvideo,mtk-isp6s" ;;
 x86_64) _pipelines="ipu3,simple,uvcvideo" ;;
 esac
 
@@ -235,6 +247,16 @@ b347db2ac7d997259e5e395ba28d6406cd7fa0b74aff5fab91bb533e2187f5ad44a24411c68b9ee4
 0ba7c07e35a4d78d68f9d8c863c045a30fd09f79b26cc351949e737ceeb7ac3fc2f38572ed93d8858704f2314b478ebd92a650d6c8d561def43e3981c1935318  0042-libcamera-software_isp-Count-clipped-samples-as-whit.patch
 983759d307a2994f594afe82fe4a2c867b43eaff92355cd8b5d3372b1672df52529a7999308f42b8e076a9844d69147661470845ff0d39f818ef4b9414dbe4b9  0043-ipa-libipa-agc_mean_luminance-Bring-an-overexposed-i.patch
 bee83042087c9cbd01753342c50a338c316ca78b25c8b7303ef4453c10e3aad1edb46ee11ad23e2fa15e41c190926e3098c8a465d99107e66f9f42c01e28f830  0044-ipa-libipa-af-Make-the-drop-that-ends-a-scan-tunable.patch
+0b7652b5223c436aec10e3706feb634e37540cae4ed3fd9a62dc994beba1c79e739c25bcc92f873cf74a40b40613ff1d8d46117ee82e0cfab987c7369d365eb6  0045-pipeline-mtk-isp6s-Add-a-MediaTek-ISP-6s-P1-pipeline.patch
+db6d7aa2895636f3678368a1fd44344053aca902e61511111761fb04028b4c9f54e2f66942e298831ee891fca92e66f2ad47373cc306c0a4d4ca6bb6dd2bbc11  0046-include-linux-Add-the-MediaTek-ISP-6s-P1-parameters-.patch
+0ec8d4bf05d9eea253b2a5258248f5f0196f5b4179a97cc33e20bb9bde61c961303823c62c24b391ea4fda72dd996676d943afa88bbace7e656623e3dcf99319  0047-ipa-mtk-isp6s-Add-an-IPA-module-for-the-MediaTek-ISP.patch
+a0d78da1ff35270d433cfaadc9543141f511385869f88ecf8b0f53944cd02520a9fa1d1d3f05f1c289b249668fc6907e9c177827f933481eeb51333b98e4adb4  0048-ipa-mtk-isp6s-Add-an-AGC-algorithm.patch
+e66a980e44d9b8e64141321d630d45bcc3039af35ff323d1e2eb7f79fc22ff7d1c72a3673d044ffcf9a3fd99fe489d0d3d59f27ddf92c1803129e429f70a5843  0049-ipa-mtk-isp6s-Add-an-AWB-algorithm.patch
+08fbfafbf893b1f44d589d1dfb93863257fb58a44546233ea498a2f5aff9f7d96ae2b56f7581754f19b7fffb5a074c4ecbfd4c488674b683d4117c914403e866  0050-pipeline-mtk-isp6s-Stream-one-capture-node-at-a-time.patch
+3963b0863165b3c2c7e146117447c73a61d24877916100b71fede24c2ef0807e7264fb0a9d0da929e5f47bddc4029a5b78ed5abd383638828f514f80add628d2  0051-pipeline-mtk-isp6s-Plumb-the-IPA-module-in.patch
+cd2e4bceaca189ae17bc696a7fa2b308b5373a9b1183b302778243bb5eccf57b524545c8fcd37d70aba891b14cc949d1e502cea77a93487acdece7f69e010011  0052-ipa-mtk-isp6s-Parse-the-AAO-window-records.patch
+f1d079bbc9927b481d08414f2d73f97e6f5c4cbf522bea1758cfba8768f35ed4dee50eeddb6bac72bde806eab595ff158077c5d1cf24b8a00e34b46e58f36010  0053-pipeline-mtk-isp6s-Stream-NV12-and-raw-together-time.patch
+7aef143573dc85884ad90b873df42a2dd96f00d7d71c05282cdd48f846efa9b0dfbff0e61dc5d805f6d2b86cd3a355cbf3fb3c903ca42c0de20fdf706468d767  0054-pipeline-mtk-isp6s-Enable-the-sensor-link-and-take-e.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml

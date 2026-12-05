@@ -1,0 +1,298 @@
+From 56979f5ed95c99547e89bc37a90d13fa706c46ee Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:42:53 +0000
+Subject: [PATCH 53/57] pipeline: mtk-isp6s: Stream NV12 and raw together, time
+ controls on frame start
+
+The driver now starts the pipe once every capture node with an enabled
+link streams. Accept one processed and one raw stream, enable the links
+of the configured streams, and stream them all. Apply the delayed sensor
+controls on the subdev's frame start event instead of at frame end, and
+log when a params buffer applies from another frame than its request's.
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 165 ++++++++++++------
+ 1 file changed, 109 insertions(+), 56 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index de06252e..f02866fd 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -4,8 +4,9 @@
+  *
+  * The graph is sensor -> SENINF CSI port -> raw pipe subdev ("*.cam1"),
+  * whose processed output ("*.cam1 yuv") gives NV12 and raw output
+- * ("*.cam1 raw") the unprocessed Bayer frame. The "*.cam1 stats" and
+- * "*.cam1 params" meta nodes carry the AA statistics and the parameters.
++ * ("*.cam1 raw") the unprocessed Bayer frame; the two can stream together.
++ * The "*.cam1 stats" and "*.cam1 params" meta nodes carry the AA statistics
++ * and the parameters.
+  */
+ 
+ #include <algorithm>
+@@ -92,7 +93,7 @@ public:
+ 
+ 	Stream yuvStream_;
+ 	Stream rawStream_;
+-	Stream *stream_ = nullptr;
++	std::vector<Stream *> streams_;
+ };
+ 
+ int MtkIsp6sCameraData::init()
+@@ -136,9 +137,9 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 
+ 	if (config_.empty())
+ 		return Invalid;
+-	/* The pipe streams one capture node at a time. */
+-	if (config_.size() > 1) {
+-		config_.resize(1);
++	/* One processed and one raw output. */
++	if (config_.size() > 2) {
++		config_.resize(2);
+ 		status = Adjusted;
+ 	}
+ 
+@@ -163,31 +164,39 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 	if (!sensorFormat_.code)
+ 		return Invalid;
+ 
+-	StreamConfiguration &cfg = config_[0];
+-	bool raw = std::any_of(kRawFormats.begin(), kRawFormats.end(),
+-			       [&](const auto &f) { return f.second == cfg.pixelFormat; });
+-	PixelFormat pixelFormat = raw ? kRawFormats.at(sensorFormat_.code) : formats::NV12;
+-
+-	if (cfg.pixelFormat != pixelFormat) {
+-		cfg.pixelFormat = pixelFormat;
+-		status = Adjusted;
+-	}
+-	cfg.setStream(const_cast<Stream *>(raw ? &data_->rawStream_ : &data_->yuvStream_));
++	bool rawTaken = false;
++	for (unsigned int i = 0; i < config_.size(); i++) {
++		StreamConfiguration &cfg = config_[i];
++		bool raw = std::any_of(kRawFormats.begin(), kRawFormats.end(),
++				       [&](const auto &f) { return f.second == cfg.pixelFormat; });
++
++		/* A second output of the same kind becomes the other kind. */
++		if (i == 1 && raw == rawTaken)
++			raw = !rawTaken;
++		rawTaken = raw;
++
++		PixelFormat pixelFormat = raw ? kRawFormats.at(sensorFormat_.code) : formats::NV12;
++		if (cfg.pixelFormat != pixelFormat) {
++			cfg.pixelFormat = pixelFormat;
++			status = Adjusted;
++		}
++		cfg.setStream(const_cast<Stream *>(raw ? &data_->rawStream_ : &data_->yuvStream_));
+ 
+-	if (cfg.size != sensorFormat_.size) {
+-		cfg.size = sensorFormat_.size;
+-		status = Adjusted;
+-	}
+-	if (cfg.pixelFormat == formats::NV12) {
+-		cfg.stride = (cfg.size.width + 15) & ~15;
+-		cfg.frameSize = cfg.stride * cfg.size.height * 3 / 2;
+-		cfg.colorSpace = ColorSpace::Sycc;
+-	} else {
+-		cfg.stride = ((cfg.size.width * 2) + 15) & ~15;
+-		cfg.frameSize = cfg.stride * cfg.size.height;
+-		cfg.colorSpace = ColorSpace::Raw;
++		if (cfg.size != sensorFormat_.size) {
++			cfg.size = sensorFormat_.size;
++			status = Adjusted;
++		}
++		if (cfg.pixelFormat == formats::NV12) {
++			cfg.stride = (cfg.size.width + 15) & ~15;
++			cfg.frameSize = cfg.stride * cfg.size.height * 3 / 2;
++			cfg.colorSpace = ColorSpace::Sycc;
++		} else {
++			cfg.stride = ((cfg.size.width * 2) + 15) & ~15;
++			cfg.frameSize = cfg.stride * cfg.size.height;
++			cfg.colorSpace = ColorSpace::Raw;
++		}
++		cfg.bufferCount = std::max(cfg.bufferCount, kBufferCount);
+ 	}
+-	cfg.bufferCount = std::max(cfg.bufferCount, kBufferCount);
+ 
+ 	return status;
+ }
+@@ -231,6 +240,7 @@ private:
+ 
+ 	MtkIsp6sFrameInfo *findFrameInfo(FrameBuffer *buffer);
+ 	void tryCompleteRequest(MtkIsp6sFrameInfo &info);
++	void frameStart(uint32_t sequence);
+ 	void bufferReady(FrameBuffer *buffer);
+ 	void statsReady(FrameBuffer *buffer);
+ 	void paramsReady(FrameBuffer *buffer);
+@@ -306,19 +316,36 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 	if (ret)
+ 		return ret;
+ 
+-	const StreamConfiguration &cfg = config->at(0);
+-	V4L2VideoDevice *video = videoForStream(data, cfg.stream());
+-	V4L2DeviceFormat vfmt;
++	/* The pipe starts once every capture node with an enabled link streams. */
++	data->streams_.clear();
++	for (const StreamConfiguration &cfg : *config)
++		data->streams_.push_back(cfg.stream());
++	for (Stream *stream : { &data->yuvStream_, &data->rawStream_ }) {
++		bool used = std::find(data->streams_.begin(), data->streams_.end(), stream) !=
++			    data->streams_.end();
++		unsigned int pad = stream == &data->yuvStream_ ? kYuvPad : kRawPad;
++		MediaLink *link = pipe_->entity()->getPadByIndex(pad)->links()[0];
++
++		/* Older drivers fix both links on and stream one node at a time. */
++		if (link->flags() & MEDIA_LNK_FL_IMMUTABLE)
++			continue;
++		ret = link->setEnabled(used);
++		if (ret)
++			return ret;
++	}
+ 
+-	vfmt.fourcc = video->toV4L2PixelFormat(cfg.pixelFormat);
+-	vfmt.size = cfg.size;
+-	vfmt.planesCount = 1;
+-	vfmt.planes[0].bpl = cfg.stride;
+-	ret = video->setFormat(&vfmt);
+-	if (ret)
+-		return ret;
++	for (const StreamConfiguration &cfg : *config) {
++		V4L2VideoDevice *video = videoForStream(data, cfg.stream());
++		V4L2DeviceFormat vfmt;
+ 
+-	data->stream_ = cfg.stream();
++		vfmt.fourcc = video->toV4L2PixelFormat(cfg.pixelFormat);
++		vfmt.size = cfg.size;
++		vfmt.planesCount = 1;
++		vfmt.planes[0].bpl = cfg.stride;
++		ret = video->setFormat(&vfmt);
++		if (ret)
++			return ret;
++	}
+ 
+ 	IPACameraSensorInfo sensorInfo;
+ 	ret = data->sensor_->sensorInfo(&sensorInfo);
+@@ -401,7 +428,6 @@ void PipelineHandlerMtkIsp6s::freeBuffers(MtkIsp6sCameraData *data)
+ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const ControlList *controls)
+ {
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+-	V4L2VideoDevice *video = videoForStream(data, data->stream_);
+ 	utils::ScopeExitActions actions;
+ 	int ret;
+ 
+@@ -410,10 +436,14 @@ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const Contro
+ 		return ret;
+ 	actions += [&]() { freeBuffers(data); };
+ 
+-	ret = video->importBuffers(data->stream_->configuration().bufferCount);
+-	if (ret)
+-		return ret;
+-	actions += [&]() { video->releaseBuffers(); };
++	for (Stream *stream : data->streams_) {
++		V4L2VideoDevice *video = videoForStream(data, stream);
++
++		ret = video->importBuffers(stream->configuration().bufferCount);
++		if (ret)
++			return ret;
++		actions += [video]() { video->releaseBuffers(); };
++	}
+ 
+ 	ret = data->ipa_->start();
+ 	if (ret)
+@@ -433,9 +463,20 @@ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const Contro
+ 		return ret;
+ 	actions += [&]() { params_->streamOff(); };
+ 
+-	ret = video->streamOn();
++	ret = pipe_->setFrameStartEnabled(true);
+ 	if (ret)
+ 		return ret;
++	actions += [&]() { pipe_->setFrameStartEnabled(false); };
++
++	/* The pipe starts with the last of them. */
++	for (Stream *stream : data->streams_) {
++		V4L2VideoDevice *video = videoForStream(data, stream);
++
++		ret = video->streamOn();
++		if (ret)
++			return ret;
++		actions += [video]() { video->streamOff(); };
++	}
+ 
+ 	active_ = data;
+ 	actions.release();
+@@ -446,18 +487,20 @@ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const Contro
+ void PipelineHandlerMtkIsp6s::stopDevice(Camera *camera)
+ {
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+-	V4L2VideoDevice *video = videoForStream(data, data->stream_);
+ 
+ 	data->ipa_->stop();
+ 
+-	video->streamOff();
++	for (Stream *stream : data->streams_)
++		videoForStream(data, stream)->streamOff();
+ 	stats_->streamOff();
+ 	params_->streamOff();
++	pipe_->setFrameStartEnabled(false);
+ 
+ 	ASSERT(frameInfo_.empty());
+ 
+ 	chromaMaps_.clear();
+-	video->releaseBuffers();
++	for (Stream *stream : data->streams_)
++		videoForStream(data, stream)->releaseBuffers();
+ 	freeBuffers(data);
+ 	active_ = nullptr;
+ }
+@@ -578,18 +621,20 @@ void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
+ 	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+ }
+ 
++void PipelineHandlerMtkIsp6s::frameStart(uint32_t sequence)
++{
++	if (active_)
++		active_->delayedCtrls_->applyControls(sequence);
++}
++
+ void PipelineHandlerMtkIsp6s::bufferReady(FrameBuffer *buffer)
+ {
+ 	Request *request = buffer->request();
+ 	const FrameMetadata &metadata = buffer->metadata();
+ 
+-	if (metadata.status == FrameMetadata::FrameSuccess) {
+-		if (request->findBuffer(&active_->yuvStream_) == buffer)
+-			fixChroma(buffer);
+-
+-		/* The pipe gives no frame start event, so take the next frame from here. */
+-		active_->delayedCtrls_->applyControls(metadata.sequence + 1);
+-	}
++	if (metadata.status == FrameMetadata::FrameSuccess &&
++	    request->findBuffer(&active_->yuvStream_) == buffer)
++		fixChroma(buffer);
+ 
+ 	if (!request->metadata().contains(controls::SensorTimestamp.id()))
+ 		request->_d()->metadata().set(controls::SensorTimestamp, metadata.timestamp);
+@@ -616,6 +661,13 @@ void PipelineHandlerMtkIsp6s::statsReady(FrameBuffer *buffer)
+ void PipelineHandlerMtkIsp6s::paramsReady(FrameBuffer *buffer)
+ {
+ 	MtkIsp6sFrameInfo *info = findFrameInfo(buffer);
++	uint32_t applied = buffer->metadata().sequence;
++
++	/* The driver returns each params buffer with the frame it applies from. */
++	if (buffer->metadata().status == FrameMetadata::FrameSuccess &&
++	    applied != info->request->sequence())
++		LOG(MtkIsp6s, Debug) << "Parameters of frame " << info->request->sequence()
++				     << " apply from frame " << applied;
+ 
+ 	info->paramDequeued = true;
+ 	tryCompleteRequest(*info);
+@@ -681,6 +733,7 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 	raw_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::bufferReady);
+ 	stats_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::statsReady);
+ 	params_->bufferReady.connect(this, &PipelineHandlerMtkIsp6s::paramsReady);
++	pipe_->frameStart.connect(this, &PipelineHandlerMtkIsp6s::frameStart);
+ 
+ 	bool registered = false;
+ 	for (MediaLink *link : pipeEntity->getPadByIndex(0)->links()) {
+-- 
+2.55.0
+
