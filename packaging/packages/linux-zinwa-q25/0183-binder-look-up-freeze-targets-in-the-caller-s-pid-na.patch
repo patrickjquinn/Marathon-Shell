@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 23:00:00 +0000
+Subject: [PATCH] binder: look up freeze targets in the caller's pid namespace
+
+binder_proc->pid is the tgid in the initial pid namespace, but
+BINDER_FREEZE and BINDER_GET_FROZEN_INFO compare it with a pid the caller
+passes from its own namespace. Android in a container (Waydroid and the
+like) cannot freeze anything: its ActivityManager's freezer self-test asks
+for its own frozen info, gets -EINVAL, and turns the cached app freezer
+off, so closed apps keep running until they are killed. A pid that does
+match may also name some other process outside the caller's namespace.
+
+Translate the pid through the caller's namespace first. In the initial
+namespace this changes nothing.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+--- a/drivers/android/binder.c
++++ b/drivers/android/binder.c
+@@ -5724,19 +5724,43 @@
+ 	return ret;
+ }
+ 
++/*
++ * binder_proc->pid is a tgid in the initial pid namespace, while the pid a
++ * caller passes to BINDER_FREEZE and BINDER_GET_FROZEN_INFO is one it sees in
++ * its own namespace. Translate it, so a caller in a container finds its own
++ * processes and never matches a process outside its namespace.
++ */
++static pid_t binder_caller_pid_to_tgid(pid_t nr)
++{
++	struct task_struct *task;
++	pid_t tgid = 0;
++
++	rcu_read_lock();
++	task = find_task_by_vpid(nr);
++	if (task)
++		tgid = task_tgid_nr(task);
++	rcu_read_unlock();
++
++	return tgid;
++}
++
+ static int binder_ioctl_get_freezer_info(
+ 				struct binder_frozen_status_info *info)
+ {
+ 	struct binder_proc *target_proc;
+ 	bool found = false;
+ 	__u32 txns_pending;
++	pid_t tgid = binder_caller_pid_to_tgid(info->pid);
+ 
+ 	info->sync_recv = 0;
+ 	info->async_recv = 0;
+ 
++	if (!tgid)
++		return -EINVAL;
++
+ 	mutex_lock(&binder_procs_lock);
+ 	hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
+-		if (target_proc->pid == info->pid) {
++		if (target_proc->pid == tgid) {
+ 			found = true;
+ 			binder_inner_proc_lock(target_proc);
+ 			txns_pending = binder_txns_pending_ilocked(target_proc);
+@@ -5882,6 +5906,7 @@
+ 		struct binder_freeze_info info;
+ 		struct binder_proc **target_procs = NULL, *target_proc;
+ 		int target_procs_count = 0, i = 0;
++		pid_t tgid;
+ 
+ 		ret = 0;
+ 
+@@ -5890,9 +5915,15 @@
+ 			goto err;
+ 		}
+ 
++		tgid = binder_caller_pid_to_tgid(info.pid);
++		if (!tgid) {
++			ret = -EINVAL;
++			goto err;
++		}
++
+ 		mutex_lock(&binder_procs_lock);
+ 		hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
+-			if (target_proc->pid == info.pid)
++			if (target_proc->pid == tgid)
+ 				target_procs_count++;
+ 		}
+ 
+@@ -5912,7 +5943,7 @@
+ 		}
+ 
+ 		hlist_for_each_entry(target_proc, &binder_procs, proc_node) {
+-			if (target_proc->pid != info.pid)
++			if (target_proc->pid != tgid)
+ 				continue;
+ 
+ 			binder_inner_proc_lock(target_proc);

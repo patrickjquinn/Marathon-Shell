@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:40:00 +0000
+Subject: [PATCH] thermal/drivers/mediatek/lvts: Scale the calibration by a fused RC count
+
+On the SoCs supported so far the sensors run with automatic RC
+calibration (RCK), and the efuse value of each sensor goes into its
+EDATA register as it is. The MT6789 runs its sensors with software RC
+calibration instead: MediaTek's driver writes EDATA as the sensor's
+fused count scaled by its controller's RC count, (count_rc * count_r)
+>> 14. It measures count_rc at boot, but falls back to the fused
+per-controller value whenever the measurement reads zero or is more
+than 6.1% away from it.
+
+Let a controller name the efuse offset of its 24-bit RC count and
+scale the sensor values by it, which is that fallback. A zero RC count
+is treated like a zero golden temperature: the controller gets the
+default calibration rather than an EDATA of zero.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/thermal/mediatek/lvts_thermal.c | 22 +++++++++++++++++++++-
+ 1 file changed, 21 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/thermal/mediatek/lvts_thermal.c b/drivers/thermal/mediatek/lvts_thermal.c
+--- a/drivers/thermal/mediatek/lvts_thermal.c
++++ b/drivers/thermal/mediatek/lvts_thermal.c
+@@ -17,6 +17,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/reset.h>
+ #include <linux/thermal.h>
++#include <linux/unaligned.h>
+ #include <dt-bindings/thermal/mediatek,lvts-thermal.h>
+ 
+ #include "../thermal_hwmon.h"
+@@ -121,6 +122,11 @@
+ struct lvts_ctrl_data {
+ 	struct lvts_sensor_data lvts_sensor[LVTS_SENSOR_MAX];
+ 	u8 valid_sensor_mask;
++	/*
++	 * Byte offset of the controller's 24-bit RC count in the efuse
++	 * stream when the sensor values must be scaled by it, else 0.
++	 */
++	u8 rc_cal_offset;
+ 	int offset;
+ 	enum lvts_msr_mode mode;
+ };
+@@ -834,12 +840,23 @@
+ 					size_t calib_len)
+ {
+ 	const struct lvts_data *lvts_data = lvts_ctrl->lvts_data;
++	u8 rc_offset = lvts_ctrl_data->rc_cal_offset;
+ 	int i, ret;
+-	u32 gt;
++	u32 gt, rc = 0;
+ 
+ 	/* A zero value for gt means that device has invalid efuse data */
+ 	gt = (((u32 *)efuse_calibration)[0] >> lvts_data->gt_calib_bit_offset) & 0xff;
+ 
++	if (gt && rc_offset) {
++		if (rc_offset + 3 > calib_len)
++			return -EINVAL;
++
++		/* Without its RC count the controller is uncalibrated too */
++		rc = get_unaligned_le24(efuse_calibration + rc_offset);
++		if (!rc)
++			gt = 0;
++	}
++
+ 	lvts_for_each_valid_sensor(i, lvts_ctrl_data) {
+ 		const struct lvts_sensor_data *sensor =
+ 					&lvts_ctrl_data->lvts_sensor[i];
+@@ -853,6 +870,9 @@
+ 			return ret;
+ 
+ 		if (gt) {
++			if (rc_offset)
++				calib = ((u64)calib * rc) >> 14;
++
+ 			lvts_ctrl->calibration[i] = calib;
+ 			if (lvts_ctrl->lvts_data->msr_offset)
+ 				lvts_ctrl->calibration[i] += lvts_ctrl->lvts_data->msr_offset;
+-- 
+2.55.0
+

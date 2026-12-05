@@ -43,6 +43,7 @@ docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 | `dt-bindings: rng: mtk-rng: …`, `hwrng: mtk - add support for hw access via SMCC` | Backports of torvalds `7e04a638dee0`, `20f43e30b3f5`, `066d65adf83d`. | Drop when the base passes v7.4. |
 | `dt-bindings: rng: mtk-rng: Add MT6789`, `hwrng: mtk - Add MT6789 support`, `arm64: dts: mediatek: mt6789: Add the RNG` | The TRNG through the TF-A's SiP call: `/dev/hwrng` for Android's prng_seeder and the kernel's entropy. | linux-crypto, devicetree, MT6789 tree. |
 | `arm64: dts: … Describe the status LED` | The RGB status LED on GPIO46/48/49 as `red:status`, `green:status`, `blue:status` gpio-leds; on/off only, no PWM on those pins. | ellyq's DTS, then devicetree. |
+| `dt-bindings: thermal: mediatek: Add MT6789 LVTS`, `thermal/drivers/mediatek/lvts: …` (timing, RC count, MT6789), `dt-bindings: nvmem: … efuse`, `dt-bindings: iio: adc: … auxadc`, `arm64: dts: mediatek: mt6789: …` (efuse, LVTS, thermal zones, AUXADC), `arm64: dts: … Add the board NTC thermal zones` | Die and board temperatures, CPU/GPU throttling and the critical trip; [THERMAL.md](THERMAL.md). | linux-pm, devicetree, MT6789 tree (W17); supersedes `mt6789-next` `609b2c598786`. |
 
 The release is `7.0.0-q25`; `CONFIG_MODULE_UNLOAD` is on and every configured
 module is built and shipped by the kernel package. The same build compiles

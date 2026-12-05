@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:50:00 +0000
+Subject: [PATCH] dt-bindings: nvmem: mediatek,efuse: Add MT6789
+
+The MT6789 efuse at 0x11c10000 is read like the other generic MediaTek
+efuses; the LVTS thermal calibration is the first consumer.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/nvmem/mediatek,efuse.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/nvmem/mediatek,efuse.yaml b/Documentation/devicetree/bindings/nvmem/mediatek,efuse.yaml
+--- a/Documentation/devicetree/bindings/nvmem/mediatek,efuse.yaml
++++ b/Documentation/devicetree/bindings/nvmem/mediatek,efuse.yaml
+@@ -44,6 +44,7 @@
+ 
+       - items:
+           - enum:
++              - mediatek,mt6789-efuse
+               - mediatek,mt7622-efuse
+               - mediatek,mt7623-efuse
+               - mediatek,mt7981-efuse
+-- 
+2.55.0
+

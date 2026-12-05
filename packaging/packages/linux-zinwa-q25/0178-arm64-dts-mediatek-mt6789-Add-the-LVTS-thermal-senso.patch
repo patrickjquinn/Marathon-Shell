@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 23:00:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6789: Add the LVTS thermal sensor
+
+Describe the LVTS controller with the interrupt, thermal clock and
+infracfg_ao reset of the stock device tree, and the efuse calibration
+block.
+
+Everything it needs is on the SoC, so it is enabled here, like the
+other LVTS SoCs. It reports no zone until thermal zones point at its
+sensors.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -1741,5 +1741,16 @@
+ 				reg = <0x1a4 0x30>;
+ 			};
+ 		};
++
++		lvts: thermal-sensor@1100b000 {
++			compatible = "mediatek,mt6789-lvts";
++			reg = <0 0x1100b000 0 0x1000>;
++			interrupts = <GIC_SPI 201 IRQ_TYPE_LEVEL_HIGH &ppi_cluster0>;
++			clocks = <&infracfg_ao CLK_IFRAO_THERM>;
++			resets = <&infracfg_ao MT6789_INFRA_RST0_LVTS_AP_SWRST>;
++			nvmem-cells = <&lvts_efuse_data>;
++			nvmem-cell-names = "lvts-calib-data-1";
++			#thermal-sensor-cells = <1>;
++		};
+ 	};
+ };
+-- 
+2.55.0
+
