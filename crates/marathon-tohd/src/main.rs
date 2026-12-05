@@ -10,6 +10,7 @@
 use std::error::Error;
 use std::fs::{self, OpenOptions};
 use std::io;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -35,6 +36,9 @@ const POWER: &str = "/sys/devices/platform/toh-5v-output/state";
 const ADC: (&str, &str) = ("MT6363", "in6_open_v");
 const HANDLERS: &str = "/usr/share/marathon/tohs";
 const MEMORY: u8 = 0x50;
+/// The ID input with nothing on the pads (JP2601: 955 mV, 1006 mV with the
+/// PMIC's pull-up).
+const NO_COVER_MV: RangeInclusive<u32> = 930..=1030;
 
 #[allow(clippy::print_stderr, reason = "journald collects stderr")]
 fn log(message: &str) {
@@ -42,7 +46,8 @@ fn log(message: &str) {
 }
 
 /// The ID resistor to ground, read against the phone's 1.8 V pull-up
-/// (JP2601; the vendor stack's thresholds).
+/// (JP2601; the vendor stack's thresholds). Uncalibrated: needs a real
+/// cover (BRINGUP.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Id {
     /// 6.2 kOhm: a development cover with no memory chip.
@@ -56,6 +61,9 @@ enum Id {
 }
 
 fn identify(mv: u32) -> Id {
+    if NO_COVER_MV.contains(&mv) {
+        return Id::Absent;
+    }
     match mv {
         600..=799 => Id::NoMemory,
         800..=999 => Id::Small,
@@ -123,8 +131,9 @@ impl Adc {
         Ok((mv[4] - mv[0] <= mv[2] / 50).then_some(mv[2]))
     }
 
-    fn present(&self) -> io::Result<bool> {
-        Ok(identify(self.millivolts()?) != Id::Absent)
+    /// Whether the ID still reads as `id`; anything else is a cover gone.
+    fn reads(&self, id: Id) -> io::Result<bool> {
+        Ok(identify(self.millivolts()?) == id)
     }
 }
 
@@ -192,9 +201,9 @@ fn read_memory(bus: &mut impl Bus, id: Id) -> Res<Vec<u8>> {
     Err("the descriptor runs past the memory".into())
 }
 
-/// Identifies an attached cover, or `None` if it left or is not one this
-/// daemon can identify.
-async fn attach(c: &Connector) -> Res<Option<Descriptor>> {
+/// Identifies an attached cover, or `None` if it left, is not one this
+/// daemon can identify, or nothing is there.
+async fn attach(c: &Connector) -> Res<Option<(Id, Descriptor)>> {
     let mv = loop {
         if c.int()? == Value::Active {
             return Ok(None);
@@ -204,12 +213,19 @@ async fn attach(c: &Connector) -> Res<Option<Descriptor>> {
         }
     };
     let id = identify(mv);
+    if id == Id::Absent {
+        log(&format!("no cover, ID {mv} mV"));
+        return Ok(None);
+    }
     log(&format!("cover attached, ID {mv} mV: {id:?}"));
     match id {
-        Id::NoMemory => Ok(Some(Descriptor {
-            leave_power_on: true,
-            ..Descriptor::default()
-        })),
+        Id::NoMemory => Ok(Some((
+            id,
+            Descriptor {
+                leave_power_on: true,
+                ..Descriptor::default()
+            },
+        ))),
         Id::Unknown | Id::Absent => Ok(None),
         Id::Small | Id::Large => {
             power(true)?;
@@ -219,7 +235,7 @@ async fn attach(c: &Connector) -> Res<Option<Descriptor>> {
             if !read.as_ref().is_ok_and(|d| d.leave_power_on) {
                 power(false)?;
             }
-            read.map(Some).or_else(|e| {
+            read.map(|d| Some((id, d))).or_else(|e| {
                 log(&format!("no descriptor: {e}"));
                 Ok(None)
             })
@@ -228,10 +244,10 @@ async fn attach(c: &Connector) -> Res<Option<Descriptor>> {
 }
 
 /// Returns once the cover has left, signalling its interrupts until then.
-async fn watch(c: &Connector, emitter: &SignalEmitter<'_>) -> Res<()> {
+async fn watch(c: &Connector, id: Id, emitter: &SignalEmitter<'_>) -> Res<()> {
     loop {
         c.wait(Value::Active).await?;
-        if !c.adc.present()? {
+        if !c.adc.reads(id)? {
             return Ok(());
         }
         Toh::interrupt(emitter).await?;
@@ -248,7 +264,7 @@ async fn watch(c: &Connector, emitter: &SignalEmitter<'_>) -> Res<()> {
             if cleared {
                 break;
             }
-            if !c.adc.present()? {
+            if !c.adc.reads(id)? {
                 return Ok(());
             }
         }
@@ -384,7 +400,7 @@ async fn run(conn: &zbus::Connection, c: &Connector) -> Res<()> {
     let systemd = SystemdProxy::new(conn).await?;
     loop {
         c.wait(Value::Inactive).await?;
-        let Some(cover) = attach(c).await? else {
+        let Some((id, cover)) = attach(c).await? else {
             c.wait(Value::Active).await?;
             continue;
         };
@@ -403,7 +419,7 @@ async fn run(conn: &zbus::Connection, c: &Connector) -> Res<()> {
                 log(&format!("{u}: {e}"));
             }
         }
-        watch(c, iface.signal_emitter()).await?;
+        watch(c, id, iface.signal_emitter()).await?;
         log("cover detached");
         power(false)?;
         if let Some(u) = &unit {
@@ -448,6 +464,28 @@ mod tests {
         assert_eq!(identify(mv(15_000)), Id::Large);
         assert_eq!(identify(1800), Id::Absent);
         assert_eq!(identify(400), Id::Unknown);
+    }
+
+    /// Nothing on the bus: every address NACKs.
+    struct Nack;
+
+    impl Bus for Nack {
+        fn write(&mut self, _: u8, _: &[u8]) -> io::Result<()> {
+            Err(io::Error::from_raw_os_error(libc::ENXIO))
+        }
+        fn read(&mut self, _: u8, _: usize) -> io::Result<Vec<u8>> {
+            Err(io::Error::from_raw_os_error(libc::ENXIO))
+        }
+    }
+
+    #[test]
+    fn bare_pads_are_no_cover() {
+        // JP2601 with no cover: VIN6 955 mV open, 1006 mV with the PMIC's
+        // pull-up, and 0x50 NACKs.
+        assert_eq!(identify(955), Id::Absent);
+        assert_eq!(identify(1006), Id::Absent);
+        assert!(read_memory(&mut Nack, Id::Small).is_err());
+        assert!(read_memory(&mut Nack, Id::Large).is_err());
     }
 
     /// A 24C16: 256 bytes at each of 0x50-0x57.
