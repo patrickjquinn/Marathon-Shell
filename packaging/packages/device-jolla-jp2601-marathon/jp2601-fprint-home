@@ -1,15 +1,34 @@
 #!/bin/sh
-# Makes fprintd's store on the encrypted home, and moves a store left on
-# the root filesystem into it once, while the new one is still empty.
+# Makes fprintd's store on the encrypted home. While it is still empty, a
+# store an older image kept on its own root moves in: from this root's
+# /var/lib/fprint, else from the newest other root image on the carrier.
 set -e
 home=/home/.marathon-private/fprint
 old=/var/lib/fprint
+images=/.jp2601-carrier/root/var/lib/marathon/images
 
 [ -d "${home%/*}" ] || mkdir -m 0700 "${home%/*}"
 [ -d "$home" ] || mkdir -m 0700 "$home"
-mkdir -p "$old"
-if [ -n "$(ls -A "$old")" ] && [ -z "$(ls -A "$home")" ]; then
+chmod 0700 "$home"
+[ -z "$(ls -A "$home")" ] || exit 0
+
+if [ -d "$old" ] && [ -n "$(ls -A "$old")" ]; then
 	cp -a "$old"/. "$home"/
 	find "$old" -mindepth 1 -delete
+	exit 0
 fi
-chmod 0700 "$home"
+
+running=$(sed -n 's/.*jp2601\.rootfs_file=[^ ]*\/\([^ /]*\.ext4\).*/\1/p' /proc/cmdline)
+mnt=/run/jp2601-fprint-old-root
+for img in $(ls -1 "$images"/*.ext4 2>/dev/null | sort -rV); do
+	[ "${img##*/}" != "$running" ] || continue
+	mkdir -p "$mnt"
+	mount -o loop,ro,noload "$img" "$mnt" || continue
+	if [ -d "$mnt$old" ] && [ -n "$(ls -A "$mnt$old")" ]; then
+		cp -a "$mnt$old"/. "$home"/
+		umount "$mnt"
+		break
+	fi
+	umount "$mnt"
+done
+rmdir "$mnt" 2>/dev/null || true

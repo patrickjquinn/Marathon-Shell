@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=39
+pkgrel=40
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -27,7 +27,7 @@ source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-se
  jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules
  jp2601-camera.dconf dconf-profile-user
  jp2601-usb.modules-load.conf
- fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf jp2601-fprint-home fingerprint.tmpfiles"
+ fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf jp2601-fprint-home jp2601-fprint-home.service fingerprint.tmpfiles"
 
 package() {
 	install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
@@ -103,6 +103,7 @@ package() {
 	# Its prints and learned touches live on the encrypted home.
 	install -Dm644 "$srcdir/fprintd-home.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-jp2601-home.conf"
 	install -Dm755 "$srcdir/jp2601-fprint-home" "$pkgdir/usr/libexec/marathon/jp2601-fprint-home"
+	install -Dm644 "$srcdir/jp2601-fprint-home.service" "$pkgdir/usr/lib/systemd/system/jp2601-fprint-home.service"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../fprintd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/fprintd.service"
 	install -Dm644 "$srcdir/fingerprint.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-fingerprint.conf"
@@ -183,7 +184,8 @@ e9c210b2febd3e0e8a258a6807a8ccf01ae0dd9635821f852b148d51dc30c90af74d8912da49d95c
 ca25d386f2471ce820cc61375d0c9e255f731f9d485a687aec2201057f523e7710c640c1ac15a24bef955305222888dd29d2d00fcff8d703beedca5b934d9737  fprintd-gpio.conf
 807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
 affb87b27065f0d492287e5bce82b83afaa56b4b1ce1bfef6cb66af7a4cdc6546ad4f1d70dcc6ed9d938a86f0daf5d7b8dd002ff372fe7841bd7a5a581906f44  fprintd-trace.conf
-861c4b38180e24fac29664d1d642e2ac3a23813b5ab7c2157098fb4240f4f8ea259289b8a7564855a298328774138de2d78a6e4e1c284ea63063de2e73932796  fprintd-home.conf
-79ffc085bb6537ff3587fcc9a209018cd54a9d743a387030bd7d4786e6c873ec45af10c56479f416762c9e7ec3a6757bc06db1af2ab94e0f16323bb3f6077daf  jp2601-fprint-home
+32312abac0a46ad1f0016c880163b497340e7fa83402860bec0dfcc57cec0f8b721f948c15397841122b1a3febfccb64915aff740f0cd4cc493070f249d21f19  fprintd-home.conf
+130e69b055d8e9fd805f431525609677feccc3e6fa95d9ef632a3bffd9c6f661953992a887cd5eee831353d83d56b0963d5220116fd981d02f46e8cf9379537e  jp2601-fprint-home
+83e26ea4ff0a251e2a5e4aa9dc00c1beeb63a0903ae96f9bc74613bf15735422e7ce06410010d4a469a2667ec79619709c6c416a1aaf7f39faf7acd5307a5d08  jp2601-fprint-home.service
 60bac336fc967fddf18dcdc820891451444ca1df638ae29053c58888af669c70743635331466eb9df46e8bc75a443f92cd77218f3069de31042850b4ba0cb778  fingerprint.tmpfiles
 "
