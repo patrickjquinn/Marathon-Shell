@@ -1,0 +1,89 @@
+From c82b6e8ea393cc4247a59399fc7fc92aa5e70325 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 16:39:27 +0000
+Subject: [PATCH] iio: adc: mt6359-auxadc: Fix the MT6363's result registers
+ and VIN select
+
+On the MT6363 only a few channels read: the VIN inputs and VSYSSNS
+time out, and VCORE_TEMP and VPROC_TEMP time out while VGPU_TEMP
+returns VSYSSNS's last result.
+
+Requesting each channel on a JP2601 (MT6858) and watching which result
+register drops its ready bit shows where they land: VCORE_TEMP,
+VPROC_TEMP and VGPU_TEMP in ADC30-32, VSYSSNS in ADC40 and the VIN
+inputs in ADC37. ADC37 at 0x10d2 is the ADC_OUT_CH12 that coreboot's
+MT6363 SDMADC driver reads them from, whose source select register,
+PMIC_SDMADC_EXT_THR_SRC_SEL at 0x11c4, the MT6363 never named, so the
+VIN select went to register 0.
+
+Read each channel from where it lands, and select VIN in 0x11c4. With
+this all of the MT6363's channels read; VSYSSNS gives 4278 mV against
+the gauge's 4281 mV.
+
+The MT6373 shares these tables, so its VIN select now goes to 0x11c4
+too; its other result registers are left as they were, untested.
+---
+ drivers/iio/adc/mt6359-auxadc.c | 37 +++++++++++++++++----------------
+ 1 file changed, 19 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
+index b7699bb58..40d2443cf 100644
+--- a/drivers/iio/adc/mt6359-auxadc.c
++++ b/drivers/iio/adc/mt6359-auxadc.c
+@@ -360,27 +360,27 @@ static const struct iio_chan_spec mt6363_auxadc_channels[] = {
+ 	MTK_PMIC_IIO_CHAN(MT6363, cdt_v, VCDT, 2, 12, IIO_TEMP),
+ 	MTK_PMIC_IIO_CHAN(MT6363, batt_temp, BAT_TEMP, 3, 12, IIO_TEMP),
+ 	MTK_PMIC_IIO_CHAN(MT6363, chip_temp, CHIP_TEMP, 4, 12, IIO_TEMP),
+-	MTK_PMIC_IIO_CHAN(MT6363, sys_sns_v, VSYSSNS, 6, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, sys_sns_v, VSYSSNS, 40, 15, IIO_VOLTAGE),
+ 	MTK_PMIC_IIO_CHAN(MT6363, tref_v, VTREF, 11, 12, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, vcore_temp, VCORE_TEMP, 38, 12, IIO_TEMP),
+-	MTK_PMIC_IIO_CHAN(MT6363, vproc_temp, VPROC_TEMP, 39, 12, IIO_TEMP),
+-	MTK_PMIC_IIO_CHAN(MT6363, vgpu_temp, VGPU_TEMP, 40, 12, IIO_TEMP),
++	MTK_PMIC_IIO_CHAN(MT6363, vcore_temp, VCORE_TEMP, 30, 12, IIO_TEMP),
++	MTK_PMIC_IIO_CHAN(MT6363, vproc_temp, VPROC_TEMP, 31, 12, IIO_TEMP),
++	MTK_PMIC_IIO_CHAN(MT6363, vgpu_temp, VGPU_TEMP, 32, 12, IIO_TEMP),
+ 
+ 	/* For VIN, ADC12 holds the result depending on which GPIO was activated */
+-	MTK_PMIC_IIO_CHAN(MT6363, in1_v, VIN1, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in2_v, VIN2, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in3_v, VIN3, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in4_v, VIN4, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in5_v, VIN5, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in6_v, VIN6, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in7_v, VIN7, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in1_open_v, VIN1_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in2_open_v, VIN2_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in3_open_v, VIN3_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in4_open_v, VIN4_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in5_open_v, VIN5_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in6_open_v, VIN6_OPEN, 45, 15, IIO_VOLTAGE),
+-	MTK_PMIC_IIO_CHAN(MT6363, in7_open_v, VIN7_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in1_v, VIN1, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in2_v, VIN2, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in3_v, VIN3, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in4_v, VIN4, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in5_v, VIN5, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in6_v, VIN6, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in7_v, VIN7, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in1_open_v, VIN1_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in2_open_v, VIN2_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in3_open_v, VIN3_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in4_open_v, VIN4_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in5_open_v, VIN5_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in6_open_v, VIN6_OPEN, 37, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in7_open_v, VIN7_OPEN, 37, 15, IIO_VOLTAGE),
+ };
+ 
+ #define MT6363_ADC_VIN_OPEN(_n)							\
+@@ -436,6 +436,7 @@ static const u16 mt6363_auxadc_regs[] = {
+ 	[PMIC_AUXADC_ADC0]	= 0x1088,
+ 	[PMIC_AUXADC_IMP0]	= 0x1208,
+ 	[PMIC_AUXADC_IMP1]	= 0x1209,
++	[PMIC_AUXADC_SDMADC_CON0]	= 0x11c4,
+ };
+ 
+ static const struct iio_chan_spec mt6373_auxadc_channels[] = {
+-- 
+2.55.0
+
