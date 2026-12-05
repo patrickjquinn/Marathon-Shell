@@ -78,18 +78,20 @@ find "$o/modem" -name '*.ko' -exec sh -c \
 	'llvm-strip --strip-debug -o "$0/$(basename "$1")" "$1"' "$out/modem" {} \;
 
 # Cameras: MediaTek's Genio ISP6s SENINF, CAMSV and CSI PHY drivers with
-# the Q25's port and camera/*.patch, the overlay loader, and the overlay,
-# which resolves its targets through the base DTB's symbols.
+# the Q25's port and camera/*.patch, the raw pipe (camera/isp6s), the
+# overlay loader, and the overlay, which resolves its targets through the
+# base DTB's symbols.
 m=$out/src/camera
 rm -rf "$m"
 mkdir -p "$m"
 cp -r "$here/camera/Kbuild" "$here/camera/seninf" "$here/camera/camsv" "$here/camera/phy" \
-	"$here/cam-dt" "$m/"
+	"$here/camera/isp6s" "$here/cam-dt" "$m/"
 cp "$ksrc/drivers/phy/mediatek/phy-mtk-io.h" "$m/phy/"
 for p in "$here"/camera/0*.patch; do
 	(cd "$m" && patch -p1 -s < "$p")
 done
-kmake "$m" "$o/camera" CONFIG_MTK_SENINF6S=m CONFIG_MTK_CAMSV6S=m CONFIG_PHY_MTK_MIPI_CSI_2_1=m
+kmake "$m" "$o/camera" CONFIG_MTK_SENINF6S=m CONFIG_MTK_CAMSV6S=m CONFIG_PHY_MTK_MIPI_CSI_2_1=m \
+	CONFIG_MTK_ISP6S_P1=m
 kmake "$m/cam-dt" "$o/cam-dt"
 mkdir -p "$out/camera"
 find "$o/camera" "$o/cam-dt" -name '*.ko' -exec sh -c \
