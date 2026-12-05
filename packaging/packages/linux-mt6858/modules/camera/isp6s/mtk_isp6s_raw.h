@@ -96,6 +96,7 @@ struct mtk_raw {
 	int irq;
 	struct clk_bulk_data *clks;
 	int num_clks;
+	struct mtk_vcp *vcp;		/* votes for the pipe's clock, if set */
 
 	struct v4l2_subdev sd;
 	struct media_pad pads[MTK_RAW_NUM_PADS];
