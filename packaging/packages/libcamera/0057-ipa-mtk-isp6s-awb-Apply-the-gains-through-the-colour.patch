@@ -1,0 +1,74 @@
+From 71a03959d253bef48299b5bf6dd38ec7587a58ff Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 15:49:05 +0000
+Subject: [PATCH 57/57] ipa: mtk-isp6s: awb: Apply the gains through the colour
+ matrix
+
+In daylight the colours wrapped: a white wall came out orange, with
+pink and green bands that cycled with brightness, although AWB had
+converged. WB_R1 multiplies without clipping, so every value its gains
+push past full scale wraps around.
+
+Put the gains on the diagonal of the colour matrix instead, which
+follows demosaicing and has to saturate, since real matrices push
+saturated colours out of range too. The statistics are unaffected:
+they are taken before both.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/algorithms/awb.cpp | 14 ++++++++------
+ src/ipa/mtk-isp6s/params.h           |  2 ++
+ 2 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+index 727f94ee..c42a72a1 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -73,16 +73,18 @@ void Awb::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ {
+ 	awbAlgo_.prepare(context.activeState.awb, frameContext.awb);
+ 
+-	auto block = params->block<BlockType::Wb>();
++	/*
++	 * WB wraps the values it pushes past full scale: the gains go on the
++	 * colour matrix's diagonal instead.
++	 */
++	auto block = params->block<BlockType::Ccm>();
+ 	const RGB<double> &gains = frameContext.awb.gains;
+ 
+-	block->gain[0] = UQ<3, 9>(static_cast<float>(gains.r())).quantized();
+-	block->gain[1] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
+-	block->gain[2] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
+-	block->gain[3] = UQ<3, 9>(static_cast<float>(gains.b())).quantized();
++	for (unsigned int i = 0; i < 3; i++)
++		block->coeff[i][i] = Q<4, 9>(static_cast<float>(gains[i])).quantized();
+ }
+ 
+-/* The AA statistics come before the WB gains, so the means need no undoing. */
++/* The AA statistics come before the gains, so the means need no undoing. */
+ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		  IPAFrameContext &frameContext, const AaStats *stats,
+ 		  ControlList &metadata)
+diff --git a/src/ipa/mtk-isp6s/params.h b/src/ipa/mtk-isp6s/params.h
+index 447a0c35..0e3f0820 100644
+--- a/src/ipa/mtk-isp6s/params.h
++++ b/src/ipa/mtk-isp6s/params.h
+@@ -18,6 +18,7 @@ namespace ipa::mtk_isp6s {
+ enum class BlockType : uint16_t {
+ 	Blc,
+ 	Wb,
++	Ccm,
+ };
+ 
+ namespace details {
+@@ -36,6 +37,7 @@ struct block_type<BlockType::id> {					\
+ 
+ MTK_ISP6S_DEFINE_BLOCK_TYPE(Blc, blc, BLC);
+ MTK_ISP6S_DEFINE_BLOCK_TYPE(Wb, wb, WB);
++MTK_ISP6S_DEFINE_BLOCK_TYPE(Ccm, ccm, CCM);
+ 
+ struct params_traits {
+ 	using id_type = BlockType;
+-- 
+2.55.0
+
