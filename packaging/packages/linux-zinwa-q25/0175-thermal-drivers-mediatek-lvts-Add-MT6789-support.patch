@@ -1,0 +1,180 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:45:00 +0000
+Subject: [PATCH] thermal/drivers/mediatek/lvts: Add MT6789 support
+
+Without a driver for its LVTS the kernel on an MT6789 sees no die
+temperature at all, and nothing throttles the CPUs or the GPU.
+
+The controller is the same generation as the MT8195's: the same
+registers, controller offsets and conversion coefficient (-250460), so
+the existing raw/temperature conversion applies. What differs is the
+calibration:
+
+ - the efuse block holds the golden temperature in the top byte of
+   word 0, thirteen 16-bit sensor counts and one 24-bit RC count per
+   controller; the default sensor count is 35000 and the default RC
+   count 2750;
+ - the sensors run with software RC calibration, so the device is left
+   in manual-RCK mode (RG_TSV2F_CTRL_6 = 0) with no sensor selected for
+   RC counting (RG_TSV2F_CTRL_5 = 0x10) and in low-power single mode
+   (RG_TSFM_CTRL_3 = 0xb8), the state MediaTek's driver leaves it in,
+   after the same analog set-up writes as its v5 initialisation;
+ - EDATA is scaled by the fused RC count of the controller.
+
+The controllers run at MediaTek's 118 us period unit (12 x 256 cycles
+of 26 MHz) with one unit between rounds, samples and sensors.
+
+The stock device tree points its calibration cells at 0x1b4 and 0x2f8
+in the devinfo copy of the efuse that the bootloader passes; in the
+efuse itself the block starts at 0x1a4. Denys Vitali's DC-1 tree found
+that by reading the fuses of an MT6789, which hold a golden temperature
+of 60, plausible sensor counts and RC counts in exactly this layout,
+and runs the sensors with the fused RC count on hardware. Prior art:
+that tree and MediaTek's soc_temp_lvts driver for the register
+sequences.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/thermal/mediatek/lvts_thermal.c | 98 ++++++++++++++++++++++++++
+ 1 file changed, 98 insertions(+)
+
+diff --git a/drivers/thermal/mediatek/lvts_thermal.c b/drivers/thermal/mediatek/lvts_thermal.c
+--- a/drivers/thermal/mediatek/lvts_thermal.c
++++ b/drivers/thermal/mediatek/lvts_thermal.c
+@@ -102,6 +102,7 @@
+ #define LVTS_MINIMUM_THRESHOLD		20000
+ 
+ #define LVTS_MAX_CAL_OFFSETS		3
++#define LVTS_NUM_CAL_OFFSETS_MT6789	2
+ #define LVTS_NUM_CAL_OFFSETS_MT7988	3
+ #define LVTS_NUM_CAL_OFFSETS_MT8196	2
+ 
+@@ -1530,6 +1531,72 @@
+ 		lvts_ctrl_set_enable(&lvts_td->lvts_ctrl[i], false);
+ }
+ 
++/*
++ * The MT6789 calibration stream holds the golden temperature in the top
++ * byte of word 0, then 16-bit sensor values from byte 4 in sensor order,
++ * then the 24-bit RC count of each controller in words 8 to 11.
++ */
++static const struct lvts_ctrl_data mt6789_lvts_data_ctrl[] = {
++	{
++		.lvts_sensor = {
++			{ .dt_id = MT6789_LITTLE_CPU0,
++			  .cal_offsets = { 0x04, 0x05 } },
++			{ .dt_id = MT6789_LITTLE_CPU1,
++			  .cal_offsets = { 0x06, 0x07 } },
++			{ .dt_id = MT6789_LITTLE_CPU2,
++			  .cal_offsets = { 0x08, 0x09 } },
++			{ .dt_id = MT6789_LITTLE_CPU3,
++			  .cal_offsets = { 0x0a, 0x0b } }
++		},
++		VALID_SENSOR_MAP(1, 1, 1, 1),
++		.rc_cal_offset = 0x20,
++		.offset = 0x0,
++		.mode = LVTS_MSR_FILTERED_MODE,
++	},
++	{
++		.lvts_sensor = {
++			{ .dt_id = MT6789_BIG_CPU0,
++			  .cal_offsets = { 0x0c, 0x0d } },
++			{ .dt_id = MT6789_BIG_CPU1,
++			  .cal_offsets = { 0x0e, 0x0f } },
++			{ .dt_id = MT6789_BIG_CPU2,
++			  .cal_offsets = { 0x10, 0x11 } },
++			{ .dt_id = MT6789_BIG_CPU3,
++			  .cal_offsets = { 0x12, 0x13 } }
++		},
++		VALID_SENSOR_MAP(1, 1, 1, 1),
++		.rc_cal_offset = 0x24,
++		.offset = 0x100,
++		.mode = LVTS_MSR_FILTERED_MODE,
++	},
++	{
++		.lvts_sensor = {
++			{ .dt_id = MT6789_GPU0,
++			  .cal_offsets = { 0x14, 0x15 } },
++			{ .dt_id = MT6789_GPU1,
++			  .cal_offsets = { 0x16, 0x17 } },
++			{ .dt_id = MT6789_SOC0,
++			  .cal_offsets = { 0x18, 0x19 } },
++			{ .dt_id = MT6789_SOC1,
++			  .cal_offsets = { 0x1a, 0x1b } }
++		},
++		VALID_SENSOR_MAP(1, 1, 1, 1),
++		.rc_cal_offset = 0x28,
++		.offset = 0x200,
++		.mode = LVTS_MSR_FILTERED_MODE,
++	},
++	{
++		.lvts_sensor = {
++			{ .dt_id = MT6789_MD,
++			  .cal_offsets = { 0x1c, 0x1d } }
++		},
++		VALID_SENSOR_MAP(1, 0, 0, 0),
++		.rc_cal_offset = 0x2c,
++		.offset = 0x300,
++		.mode = LVTS_MSR_FILTERED_MODE,
++	}
++};
++
+ static const struct lvts_ctrl_data mt7987_lvts_ap_data_ctrl[] = {
+ 	{
+ 		.lvts_sensor = {
+@@ -1626,6 +1693,16 @@
+ 	0xC10300FC, 0xC103009D, 0xC10300F1, 0xC10300E1
+ };
+ 
++/*
++ * MT6789 runs its sensors with software RC calibration (no automatic RCK),
++ * so the fused RC count scales the calibration data instead.
++ */
++static const u32 mt6789_init_cmds[] = {
++	0xC1030300, 0xC1030420, 0xC1030500, 0xC10307A6, 0xC1030CFC,
++	0xC1030A8C, 0xC103098D, 0xC10308F1, 0xC1030E00, 0xC1030D10,
++	0xC10306B8
++};
++
+ static const u32 mt7987_init_cmds[] = {
+ 	0xC1030300, 0xC1030420, 0xC1030500, 0xC10307A6, 0xC10308C7,
+ 	0xC103098D, 0xC1030C7C, 0xC1030AA8, 0xC10308CE, 0xC10308C7,
+@@ -2036,6 +2113,26 @@
+ 	.lvts_temp_to_raw = lvts_temp_to_raw_mt8196,
+ };
+ 
++static const struct lvts_data mt6789_lvts_data = {
++	.lvts_ctrl	= mt6789_lvts_data_ctrl,
++	.conn_cmd	= default_conn_cmds,
++	.init_cmd	= mt6789_init_cmds,
++	.num_lvts_ctrl	= ARRAY_SIZE(mt6789_lvts_data_ctrl),
++	.num_conn_cmd	= ARRAY_SIZE(default_conn_cmds),
++	.num_init_cmd	= ARRAY_SIZE(mt6789_init_cmds),
++	.temp_factor	= LVTS_COEFF_A_MT8195,
++	.temp_offset	= LVTS_COEFF_B_MT8195,
++	.gt_calib_bit_offset = 24,
++	/* 35000 scaled by the default RC count, 2750 */
++	.def_calibration = 5874,
++	.num_cal_offsets = LVTS_NUM_CAL_OFFSETS_MT6789,
++	.period_unit	= 12,
++	.group_interval	= 1,
++	.filter_interval = 1,
++	.sensor_interval = 1,
++	.ops = &lvts_platform_ops_mt7988,
++};
++
+ static const struct lvts_data mt7987_lvts_ap_data = {
+ 	.lvts_ctrl	= mt7987_lvts_ap_data_ctrl,
+ 	.num_lvts_ctrl	= ARRAY_SIZE(mt7987_lvts_ap_data_ctrl),
+@@ -2193,6 +2290,7 @@
+ };
+ 
+ static const struct of_device_id lvts_of_match[] = {
++	{ .compatible = "mediatek,mt6789-lvts", .data = &mt6789_lvts_data },
+ 	{ .compatible = "mediatek,mt7987-lvts-ap", .data = &mt7987_lvts_ap_data },
+ 	{ .compatible = "mediatek,mt7988-lvts-ap", .data = &mt7988_lvts_ap_data },
+ 	{ .compatible = "mediatek,mt8186-lvts", .data = &mt8186_lvts_data },
+-- 
+2.55.0
+

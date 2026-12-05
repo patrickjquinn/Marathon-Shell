@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:35:00 +0000
+Subject: [PATCH] thermal/drivers/mediatek/lvts: Make the measurement timing per SoC
+
+The driver programs the same period unit and group, filter and sensor
+intervals (all zero) for every SoC, so each controller samples as fast
+as it can. MediaTek's driver for the MT6789 instead runs its controllers
+at a 118 us period unit with one unit between rounds, samples and
+sensors.
+
+Move the four values into the SoC data. Every SoC supported so far
+leaves them at zero and keeps the timing it has.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/thermal/mediatek/lvts_thermal.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/thermal/mediatek/lvts_thermal.c b/drivers/thermal/mediatek/lvts_thermal.c
+--- a/drivers/thermal/mediatek/lvts_thermal.c
++++ b/drivers/thermal/mediatek/lvts_thermal.c
+@@ -63,10 +63,6 @@
+ #define LVTS_PROTTC(__base)		(__base + 0x00CC)
+ #define LVTS_CLKEN(__base)		(__base + 0x00E4)
+ 
+-#define LVTS_PERIOD_UNIT			0
+-#define LVTS_GROUP_INTERVAL			0
+-#define LVTS_FILTER_INTERVAL		0
+-#define LVTS_SENSOR_INTERVAL		0
+ #define LVTS_HW_FILTER				0x0
+ #define LVTS_TSSEL_CONF				0x13121110
+ #define LVTS_CALSCALE_CONF			0x300
+@@ -160,6 +156,10 @@
+ 	int gt_calib_bit_offset;
+ 	unsigned int def_calibration;
+ 	u16 msr_offset;
++	u16 period_unit;
++	u16 group_interval;
++	u16 filter_interval;
++	u16 sensor_interval;
+ };
+ 
+ struct lvts_sensor {
+@@ -1179,6 +1179,7 @@
+ 
+ static int lvts_ctrl_configure(struct device *dev, struct lvts_ctrl *lvts_ctrl)
+ {
++	const struct lvts_data *lvts_data = lvts_ctrl->lvts_data;
+ 	u32 value;
+ 
+ 	/*
+@@ -1263,7 +1264,7 @@
+ 	 *       9 - 0  : Period unit
+ 	 *
+ 	 */
+-	value = LVTS_GROUP_INTERVAL << 20 | LVTS_PERIOD_UNIT;
++	value = lvts_data->group_interval << 20 | lvts_data->period_unit;
+ 	writel(value, LVTS_MONCTL1(lvts_ctrl->base));
+ 
+ 	/*
+@@ -1276,7 +1277,7 @@
+ 	 *       9-0  : Interval unit in PERIOD_UNIT between each sensor
+ 	 *
+ 	 */
+-	value = LVTS_FILTER_INTERVAL << 16 | LVTS_SENSOR_INTERVAL;
++	value = lvts_data->filter_interval << 16 | lvts_data->sensor_interval;
+ 	writel(value, LVTS_MONCTL2(lvts_ctrl->base));
+ 
+ 	return lvts_irq_init(lvts_ctrl);
+-- 
+2.55.0
+

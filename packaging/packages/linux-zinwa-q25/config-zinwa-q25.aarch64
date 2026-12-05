@@ -3505,7 +3505,10 @@ CONFIG_THERMAL_GOV_STEP_WISE=y
 #
 # Mediatek thermal drivers
 #
-# CONFIG_MTK_THERMAL is not set
+CONFIG_MTK_THERMAL=y
+# CONFIG_MTK_SOC_THERMAL is not set
+CONFIG_MTK_LVTS_THERMAL=y
+# CONFIG_MTK_LVTS_THERMAL_DEBUGFS is not set
 # end of Mediatek thermal drivers
 
 # CONFIG_GENERIC_ADC_THERMAL is not set
