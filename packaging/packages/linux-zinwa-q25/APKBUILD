@@ -243,6 +243,7 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0180-dt-bindings-iio-adc-mediatek-mt2701-auxadc-Add-MT6789.patch
 	0181-arm64-dts-mediatek-mt6789-Add-the-AUXADC.patch
 	0182-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-board-NT.patch
+	0183-binder-look-up-freeze-targets-in-the-caller-s-pid-na.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -512,6 +513,7 @@ c6c08f075554971eee5fb8f2248776b93b50ecdea59c56280293e7fb567d301433b77001feb0acfd
 b720a6b26f439636a9e09481c223671119076d0a62ff571cefc0b8238b071f7454e482a7a0b05c7eda41cc7fc7f00f528bff48927410a8d484a8e89511411ed6  0180-dt-bindings-iio-adc-mediatek-mt2701-auxadc-Add-MT6789.patch
 23c93cb8440cc9aba2079ea2c186432a1344ce5f11e06abfd86d07d4509859333161303e3811d88334ef56d46c4ecafa0ade9772b651d02aeeeeb7d544e57d3a  0181-arm64-dts-mediatek-mt6789-Add-the-AUXADC.patch
 40496f0001755f909544838be4ee2e3470ab064a11b4da04f6f6bcaaed62ce875d6ac5d8bf49bfc0de7bcb2d6c3d2987108198923b61f329d8db8527bec708a4  0182-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-board-NT.patch
+5aa54a2cd47d0375183550759f7663fbb0668ae3dfc1b3c44c7e881f60752cfdf5664260c4c1e75dbba742c312eaeaee229294522d5ad0fccc2015f939bf0596  0183-binder-look-up-freeze-targets-in-the-caller-s-pid-na.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
