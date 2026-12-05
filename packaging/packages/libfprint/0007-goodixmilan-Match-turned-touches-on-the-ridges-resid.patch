@@ -1,0 +1,735 @@
+From 0e0dea3775571c27eb0fefed06ff1122ea8b0e20 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 20:17:54 +0000
+Subject: [PATCH] goodixmilan: Match turned touches on the ridges' residue
+
+A thumb on the side key lands up to 30 degrees round from one session
+to the next, beyond the 8 the matcher searched, and correlation then
+found no pose at all. The turns tried now follow the two touches' ridge
+directions: those within 8 degrees of the turn that lines the ridges
+up, upright or upside down, when that turn is within 40 of either. A
+turned probe keeps its ends in a taller frame.
+
+At the right pose a turned thumb correlated little better than another
+finger whose ridges run the same way. A pose is now judged on the
+ridges' residue instead of their fine detail: what smoothing along the
+ridges takes away, where endings, forks, bends and uneven ridge edges
+show, less the array's own row pattern. Each block of the overlap may
+move a pixel for the skin's stretch, and the blocks in place add a
+quarter each.
+
+The half-resolution correlations run on half as wide a transform: the
+columns wrap round, and only shifts whose overlap the wrap leaves alone
+are taken, which the minimum overlap already demanded.
+
+Scores are on the new scale: a touch verifies at 19.1 and grows the
+print at 3 over, a learned touch must link at 14.5, and a miss the PIN
+confirms is learned from 12.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c |  17 +-
+ libfprint/drivers/goodixmilan/milan-match.c | 385 ++++++++++++++------
+ libfprint/drivers/goodixmilan/milan-match.h |   8 +-
+ 3 files changed, 284 insertions(+), 126 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index a556308..c852922 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -31,10 +31,15 @@
+ #define ENROLL_STAGES     39
+ /* The identify touch is the enrolment's own when the enrolment starts this soon after */
+ #define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
+-/* A learned touch must register this surely on a touch already kept; other fingers reached 25.8 */
+-#define LINK_THRESHOLD    30.0
+-/* A touch verifies at this score, its best single touch's correlation plus twice the blocks in place there */
+-#define MATCH_THRESHOLD   58.0
++/* A learned touch must register this surely on a touch already kept; other fingers reached 12.2 */
++#define LINK_THRESHOLD    14.5
++/*
++ * A touch verifies at this score, its best single touch's residue
++ * correlation plus a quarter of the blocks in place there. On 96,000
++ * synthetic touches the best reached 16.9; an exponential fit to their
++ * top 1% expects 0.1 of 272,000 to reach this.
++ */
++#define MATCH_THRESHOLD   19.1
+ /* 5: touch images and their links; matching no longer uses the links */
+ #define PRINT_VERSION     5
+ 
+@@ -45,7 +50,7 @@
+  * 20,000 synthetic fingers it held flat over 4 added touches). On unless
+  * GOODIXMILAN_GROWTH=0.
+  */
+-#define GROWTH_MARGIN     10.0
++#define GROWTH_MARGIN     3.0
+ #define GROWTH_STEP       0.0
+ #define LEARNED_MAX       20
+ /* A touch joins only if this share of its skin is new to the print */
+@@ -58,7 +63,7 @@
+ #define PIN_FILE          "/run/marathon/fingerprint/pin-unlock"
+ #define PIN_WINDOW_US     (30 * G_USEC_PER_SEC)
+ #define PIN_SKIN          0.5
+-#define PIN_FLOOR         38.0
++#define PIN_FLOOR         12.0
+ #define PENDING_MAX       5
+ 
+ /*
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index e75632c..a1a25a5 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -12,12 +12,18 @@
+  * mostly parallel ridges: too few minutiae for a minutiae matcher, and
+  * too little texture for keypoints to survive a touch landing elsewhere.
+  * Touches are registered densely instead. A pose comes from the masked
+- * normalised cross-correlation over every shift (Padfield, 2012), at a few
+- * turns, found at half resolution and refined at full. It is then judged
+- * on the ridges' fine detail alone, a band any two fingers' ridges share
+- * far less of than the ridges themselves, with each part of the overlap
+- * free to move a pixel for the skin's stretch, as a correlation weighed by
+- * the overlap's size.
++ * normalised cross-correlation over every shift (Padfield, 2012), at the
++ * turns that bring the two touches' ridge directions together, upright
++ * or upside down, found at half resolution and refined at full.
++ *
++ * Any two fingers' parallel ridges correlate well at some pose, so the
++ * pose is judged on what the ridges do besides run parallel: each touch
++ * keeps the residue left when its ridges are smoothed along their own
++ * direction (the complement of oriented ridge enhancement, after O'Gorman
++ * and Nickerson, 1989, and Hong, Wan and Jain, 1998), where endings,
++ * forks, bends and uneven ridge edges show. The residues' correlation over
++ * the overlap, each part free to move a pixel for the skin's stretch, is
++ * weighed by the overlap's size.
+  *
+  * A probe is scored against each stored touch on its own, and the best
+  * single touch decides. Touches are never stitched together: a larger
+@@ -25,8 +31,7 @@
+  * with the print's size. At the best pose a second check, independent of
+  * the correlation, counts the probe's blocks whose own best fit lands
+  * where the pose puts them (after Bazen et al., "A correlation-based
+- * fingerprint verification system", ProRISC 2000): another finger's
+- * ridges line up in places, but rarely block after block.
++ * fingerprint verification system", ProRISC 2000).
+  */
+ 
+ #include <complex.h>
+@@ -43,23 +48,47 @@
+ /* Half resolution, for the pose search */
+ #define W2              (W / 2)
+ #define H2              (H / 2)
+-#define ROT_MIN         (-8)
++/*
++ * Turns are tried ROT_STEP apart, within ROT_SPAN of the one that brings
++ * the probe's ridge direction onto the touch's, either way round, and only
++ * within ROT_MAX of upright or upside down. A thumb on a side key lands up
++ * to 30 degrees round between sessions.
++ */
+ #define ROT_STEP        2
+-#define N_ROT           9
++#define ROT_SPAN        8
++#define ROT_MAX         40
++#define N_SLOTS         (360 / ROT_STEP)
++#define N_SPAN          (2 * (ROT_SPAN / ROT_STEP) + 1)
++/* A turned probe's frame: room above and below for its ends */
++#define TPAD            24
++#define TH              (H + 2 * TPAD)
++#define TH2             (TH / 2)
+ /* A pose needs this share of a touch's area in common */
+ #define MIN_OVERLAP     0.25f
+ #define PROPOSALS       3
+ #define REFINE          2
+-/* The detail band, as a difference of Gaussians */
+-#define DETAIL_SIGMA1   0.6f
+-#define DETAIL_SIGMA2   1.15f
++/*
++ * The ridges' residue: what smoothing along the ridges, over RES_ALONG,
++ * takes away, blurred by RES_BLUR. The ridge direction is the gradients'
++ * over ORI_SIGMA.
++ */
++#define RES_ALONG       3.0f
++#define RES_BLUR        1.0f
++#define ORI_SIGMA       4.0f
++/*
++ * Less its mean along each row over ROW_SIGMA: the array's own row
++ * pattern, which no finger carries, otherwise lines up between any two
++ * touches held upright
++ */
++#define ROW_SIGMA       8.0f
++/* The residue is compared in blocks, each free to move ELASTIC pixels */
+ #define BLOCKS_X        6
+ #define BLOCKS_Y        3
+-#define ELASTIC         0
+-/* Pixels per independent sample of the detail band */
++#define ELASTIC         1
++/* Pixels per independent sample of the residue */
+ #define SAMPLE_AREA     4.0f
+ #define MIN_PIXELS      200
+-/* Touches searched at every turn, of those ranked best at three */
++/* Touches searched at every turn, of those ranked best at their middle turn */
+ #define KEEP            16
+ #define MARGIN          4
+ /*
+@@ -71,16 +100,17 @@
+ #define CHECK_SEARCH    4
+ #define CHECK_TOL       1
+ #define CHECK_R         0.6
+-#define CHECK_WEIGHT    2
++#define CHECK_WEIGHT    0.25f
+ /* A touch counts as covering the probe's skin when it registers this surely */
+-#define COVER_Z         30.0f
++#define COVER_Z         14.5f
+ #define THREADS         4
+ 
+ struct milan_view
+ {
+   float f[H * W];       /* (image - 128) / 48 under skin, else 0 */
+   float m[H * W];       /* 1 under skin */
+-  float d[H * W];       /* the detail band */
++  float d[H * W];       /* the ridges' residue */
++  float ori;            /* the ridges' mean gradient direction, in degrees */
+ };
+ 
+ /* Rotation about the touch's centre, as OpenCV's getRotationMatrix2D: x' = M x */
+@@ -163,7 +193,7 @@ static void
+ gauss (const float *src, float *dst, float sigma)
+ {
+   int r = (int) lrintf (sigma * 4 * 2 + 1) / 2, x, y, k;
+-  float *tmp = malloc (sizeof (float) * W * H), kern[32], sum = 0;
++  float *tmp = malloc (sizeof (float) * W * H), kern[64], sum = 0;
+ 
+   for (k = -r; k <= r; k++)
+     sum += kern[k + r] = expf (-k * k / (2 * sigma * sigma));
+@@ -204,21 +234,76 @@ struct milan_view *
+ milan_view_new (const uint8_t *img)
+ {
+   struct milan_view *v = calloc (1, sizeof (*v));
+-  float *raw = malloc (sizeof (float) * W * H), *b1 = malloc (sizeof (float) * W * H);
+-  int i;
++  float *gxx = calloc (W * H, sizeof (float)), *gyy = calloc (W * H, sizeof (float));
++  float *gxy = calloc (W * H, sizeof (float)), *res = malloc (sizeof (float) * W * H), wt[32], rw[64];
++  double sxx = 0, syy = 0, sxy = 0;
++  int i, x, y, t, R = (int) ceilf (2.5f * RES_ALONG), RR = (int) lrintf (3 * ROW_SIGMA);
+ 
+   for (i = 0; i < W * H; i++)
+     {
+       v->m[i] = img[W * H + i] ? 1 : 0;
+-      raw[i] = img[i];
+       v->f[i] = v->m[i] * (img[i] - 128) / 48.0f;
+     }
+-  gauss (raw, b1, DETAIL_SIGMA1);
+-  gauss (raw, v->d, DETAIL_SIGMA2);
+-  for (i = 0; i < W * H; i++)
+-    v->d[i] = b1[i] - v->d[i];
+-  free (b1);
+-  free (raw);
++  /* the gradients' structure tensor, summed for the touch and smoothed for each pixel */
++  for (y = 1; y < H - 1; y++)
++    for (x = 1; x < W - 1; x++)
++      {
++        int k = y * W + x;
++        float gx, gy;
++
++        if (!(v->m[k] > 0 && v->m[k - 1] > 0 && v->m[k + 1] > 0 && v->m[k - W] > 0 && v->m[k + W] > 0))
++          continue;
++        gx = v->f[k + 1] - v->f[k - 1];
++        gy = v->f[k + W] - v->f[k - W];
++        gxx[k] = gx * gx; gyy[k] = gy * gy; gxy[k] = gx * gy;
++        sxx += gxx[k]; syy += gyy[k]; sxy += gxy[k];
++      }
++  v->ori = 0.5 * atan2 (2 * sxy, sxx - syy) * 180 / M_PI;
++  gauss (gxx, gxx, ORI_SIGMA);
++  gauss (gyy, gyy, ORI_SIGMA);
++  gauss (gxy, gxy, ORI_SIGMA);
++  for (t = -R; t <= R; t++)
++    wt[t + R] = expf (-t * t / (2 * RES_ALONG * RES_ALONG));
++  /* each pixel less the skin's mean along the ridge through it */
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        int k = y * W + x;
++        double th = 0.5 * atan2 (2 * gxy[k], gxx[k] - gyy[k]), tx = -sin (th), ty = cos (th), acc = 0, ws = 0;
++
++        res[k] = 0;
++        if (v->m[k] == 0)
++          continue;
++        for (t = -R; t <= R; t++)
++          {
++            acc += wt[t + R] * sample (v->f, W, H, x + t * tx, y + t * ty);
++            ws += wt[t + R] * sample (v->m, W, H, x + t * tx, y + t * ty);
++          }
++        res[k] = v->f[k] - (ws > 1e-3 ? acc / ws : 0);
++      }
++  gauss (res, res, RES_BLUR);
++  for (t = -RR; t <= RR; t++)
++    rw[t + RR] = expf (-t * t / (2 * ROW_SIGMA * ROW_SIGMA));
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        int k = y * W + x;
++        double acc = 0, ws = 0;
++
++        if (v->m[k] == 0)
++          continue;
++        for (t = -RR; t <= RR; t++)
++          if (x + t >= 0 && x + t < W && v->m[k + t] > 0)
++            {
++              acc += rw[t + RR] * res[k + t];
++              ws += rw[t + RR];
++            }
++        v->d[k] = res[k] - acc / ws;
++      }
++  free (res);
++  free (gxx);
++  free (gyy);
++  free (gxy);
+   return v;
+ }
+ 
+@@ -417,7 +502,9 @@ best_shift (const Spectra *p, const Spectra *t, float area, int *dx, int *dy)
+       float sgg = crealf (c[k]), sfg = cimagf (c[k]), z, den;
+       int u = k / Q, v = k % Q, ddy = u < t->h ? u : u - P, ddx = v < t->w ? v : v - Q;
+ 
+-      if ((u >= t->h && u < P - p->h) || N < MIN_OVERLAP * area || ddy <= -p->h || ddx <= -p->w)
++      /* columns wrap round: only shifts whose overlap the wrap leaves alone */
++      if ((u >= t->h && u < P - p->h) || N < MIN_OVERLAP * area || ddy <= -p->h || ddx <= -p->w ||
++          ddx > Q - p->w || ddx < t->w - Q)
+         continue;
+       den = (sff - sf * sf / N) * (sgg - sg * sg / N);
+       if (den <= 1e-9f)
+@@ -441,6 +528,7 @@ typedef struct
+ {
+   int     w, h, w2, h2;
+   double  ox, oy;       /* the canvas's origin in the touch's frame */
++  float   ori;
+   float  *f, *m, *d;
+   float  *f2, *m2;
+   Spectra s2;
+@@ -467,6 +555,7 @@ component_build (Component *c, const struct milan_view *v)
+ {
+   int x, y;
+ 
++  c->ori = v->ori;
+   c->ox = -MARGIN;
+   c->oy = -MARGIN;
+   c->w = W + 2 * MARGIN;
+@@ -488,7 +577,7 @@ component_build (Component *c, const struct milan_view *v)
+   c->f2 = malloc (sizeof (float) * c->w2 * c->h2);
+   c->m2 = malloc (sizeof (float) * c->w2 * c->h2);
+   halve (c->f, c->m, c->w, c->h, c->f2, c->m2);
+-  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + H2), pow2 (c->w2 + W2), &c->s2);
++  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + TH2), pow2 (c->w2 + W2 / 2), &c->s2);
+ }
+ 
+ static void
+@@ -502,60 +591,79 @@ component_free (Component *c)
+   free (c->m2);
+ }
+ 
+-/* The probe turned, at full and half resolution, with its half-resolution spectra per canvas size */
++/* The probe turned, at full and half resolution, with its half-resolution spectra */
+ typedef struct
+ {
+   float   a;
+-  float   f[H * W], m[H * W];
+-  float   f2[H2 * W2], m2[H2 * W2];
+-  Spectra s2[4];
+-  int     ns;
++  float   f[TH * W], m[TH * W];
++  float   f2[TH2 * W2], m2[TH2 * W2];
++  Spectra s2;
+ } Turn;
+ 
+-static const Spectra *
+-turn_spectra (Turn *t, int P, int Q)
++/* The probe's turns round the whole circle, ROT_STEP apart, each made when first wanted */
++typedef struct
+ {
+-  int k;
++  const struct milan_view *p;
++  int                      P, Q;
++  Turn                    *slot[N_SLOTS];
++} Turns;
+ 
+-  for (k = 0; k < t->ns; k++)
+-    if (t->s2[k].P == P && t->s2[k].Q == Q)
+-      return &t->s2[k];
+-  if (t->ns == 4)
+-    {
+-      spectra_free (&t->s2[0]);
+-      memmove (&t->s2[0], &t->s2[1], sizeof (Spectra) * 3);
+-      t->ns = 3;
+-    }
+-  spectra (t->f2, t->m2, H2, W2, P, Q, &t->s2[t->ns]);
+-  return &t->s2[t->ns++];
++static int
++slot_of (float a)
++{
++  int k = (int) lrintf (a / ROT_STEP) % N_SLOTS;
++
++  return k < 0 ? k + N_SLOTS : k;
+ }
+ 
+ static void
+-turns_new (const struct milan_view *p, Turn *turns)
++turn_make (Turns *ts, int k)
+ {
+-  int r;
++  Turn *t;
++  double M[9];
+ 
+-  for (r = 0; r < N_ROT; r++)
+-    {
+-      Turn *t = &turns[r];
+-      double M[9];
+-
+-      t->a = ROT_MIN + r * ROT_STEP;
+-      t->ns = 0;
+-      rotation (t->a, M);
+-      warp (p->f, p->m, W, H, M, t->f, t->m, W, H);
+-      halve (t->f, t->m, W, H, t->f2, t->m2);
+-    }
++  if (ts->slot[k])
++    return;
++  t = malloc (sizeof (*t));
++  t->a = k * ROT_STEP > 180 ? k * ROT_STEP - 360 : k * ROT_STEP;
++  rotation (t->a, M);
++  M[5] += TPAD;
++  warp (ts->p->f, ts->p->m, W, H, M, t->f, t->m, W, TH);
++  halve (t->f, t->m, W, TH, t->f2, t->m2);
++  spectra (t->f2, t->m2, TH2, W2, ts->P, ts->Q, &t->s2);
++  ts->slot[k] = t;
+ }
+ 
+ static void
+-turns_free (Turn *turns)
++turns_free (Turns *ts)
+ {
+-  int r, k;
++  int k;
++
++  for (k = 0; k < N_SLOTS; k++)
++    if (ts->slot[k])
++      {
++        spectra_free (&ts->slot[k]->s2);
++        free (ts->slot[k]);
++      }
++}
+ 
+-  for (r = 0; r < N_ROT; r++)
+-    for (k = 0; k < turns[r].ns; k++)
+-      spectra_free (&turns[r].s2[k]);
++/*
++ * The turns a probe is tried at on a touch: those that bring its ridges'
++ * direction within ROT_SPAN of the touch's, either way round, when that
++ * turn is within ROT_MAX of upright or upside down
++ */
++static int
++turns_for (const struct milan_view *p, float ori, int *slots)
++{
++  float a0 = remainderf (p->ori - ori, 180);
++  int n = 0, h, s;
++
++  if (fabsf (a0) > ROT_MAX)
++    return 0;
++  for (h = 0; h < 2; h++)
++    for (s = -ROT_SPAN; s <= ROT_SPAN; s += ROT_STEP)
++      slots[n++] = slot_of (a0 + 180 * h + s);
++  return n;
+ }
+ 
+ /* Masked correlation of the turned probe moved by (dx, dy) on the canvas, at full resolution */
+@@ -565,7 +673,7 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+   double sf = 0, sg = 0, sff = 0, sgg = 0, sfg = 0, n = 0, den;
+   int x, y;
+ 
+-  for (y = 0; y < H; y++)
++  for (y = 0; y < TH; y++)
+     for (x = 0; x < W; x++)
+       {
+         int cx = x - dx, cy = y - dy;
+@@ -585,9 +693,9 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+ }
+ 
+ /*
+- * The probe's detail against the canvas's under it at the pose, each block
+- * free to move ELASTIC pixels: atanh of their correlation, weighed by the
+- * root of the samples it rests on
++ * The probe's residue against the canvas's under it at the pose, each
++ * block free to move ELASTIC pixels: atanh of their correlation, weighed
++ * by the root of the samples it rests on
+  */
+ static float
+ verify (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
+@@ -699,29 +807,38 @@ by_proposal (const void *a, const void *b)
+   return (za < zb) - (za > zb);
+ }
+ 
+-/* The probe's best pose on the canvas: proposed at half resolution, refined at full, judged on detail */
++/*
++ * The probe's best pose on the canvas at the given turns: proposed at half
++ * resolution, refined at full, judged on the residue
++ */
+ static float
+-score_component (Turn *turns, const struct milan_view *p, const Component *c, const Proposal *known,
+-                 struct milan_pose *best)
++score_component (Turns *ts, const struct milan_view *p, const Component *c, const int *slots, int ns,
++                 const Proposal *known, int nk, struct milan_pose *best)
+ {
+-  Proposal prop[N_ROT];
++  Proposal prop[2 * N_SPAN];
+   int r, k, n = 0;
+   float top = -9;
+ 
+-  for (r = 0; r < N_ROT; r++)
++  for (r = 0; r < ns; r++)
+     {
+-      Proposal q = { -2, r, 0, 0 };
++      Proposal q = { -2, slots[r], 0, 0 };
++      int seen = 0;
+ 
+-      if (known && known[r].r == r)
+-        q = known[r];
+-      else
+-        q.z = best_shift (turn_spectra (&turns[r], c->s2.P, c->s2.Q), &c->s2, H2 * W2, &q.dx, &q.dy);
++      for (k = 0; k < nk; k++)
++        if (known[k].r == slots[r])
++          {
++            q = known[k];
++            seen = 1;
++          }
++      if (!seen)
++        q.z = best_shift (&ts->slot[slots[r]]->s2, &c->s2, H2 * W2, &q.dx, &q.dy);
+       if (q.z > -2)
+         prop[n++] = q;
+     }
+   qsort (prop, n, sizeof (*prop), by_proposal);
+   for (k = 0; k < n && k < PROPOSALS; k++)
+     {
++      const Turn *t = ts->slot[prop[k].r];
+       int sx, sy, fdx = 0, fdy = 0;
+       float bz = -2, ov;
+       struct milan_pose pose;
+@@ -730,7 +847,7 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+         for (sx = -REFINE; sx <= REFINE; sx++)
+           {
+             int dx = 2 * prop[k].dx + sx, dy = 2 * prop[k].dy + sy;
+-            float z = shift_ncc (&turns[prop[k].r], c, dx, dy, &ov);
++            float z = shift_ncc (t, c, dx, dy, &ov);
+ 
+             if (ov >= MIN_OVERLAP * W * H && z > bz)
+               {
+@@ -742,9 +859,9 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+       if (bz <= -2)
+         continue;
+       /* on the canvas q = R p - d; in the component's frame the origin comes off d */
+-      pose.a = turns[prop[k].r].a;
++      pose.a = t->a;
+       pose.dx = fdx - c->ox;
+-      pose.dy = fdy - c->oy;
++      pose.dy = fdy - TPAD - c->oy;
+       pose.z = verify (p, c, &pose);
+       if (pose.z > top)
+         {
+@@ -760,14 +877,19 @@ float
+ milan_register (const struct milan_view *a, const struct milan_view *b, struct milan_pose *pose)
+ {
+   Component c;
+-  Turn *turns = malloc (sizeof (Turn) * N_ROT);
+-  float z;
++  Turns ts = { a };
++  int slots[2 * N_SPAN], n, k;
++  float z = -9;
+ 
+   component_build (&c, b);
+-  turns_new (a, turns);
+-  z = score_component (turns, a, &c, NULL, pose);
+-  turns_free (turns);
+-  free (turns);
++  ts.P = c.s2.P;
++  ts.Q = c.s2.Q;
++  n = turns_for (a, b->ori, slots);
++  for (k = 0; k < n; k++)
++    turn_make (&ts, slots[k]);
++  if (n)
++    z = score_component (&ts, a, &c, slots, n, NULL, 0, pose);
++  turns_free (&ts);
+   component_free (&c);
+   return z;
+ }
+@@ -880,11 +1002,12 @@ typedef struct
+ {
+   const struct milan_template *t;
+   const struct milan_view     *probe;
+-  Turn                        *turns;
++  Turns                        turns;
+   Proposal                    *rank;
+-  Proposal                   (*known)[N_ROT];
++  Proposal                   (*known)[2];
+   float                       *z;
+   struct milan_pose           *pose;
++  int                         *todo, ntodo;
+   int                          stage, next;
+   pthread_mutex_t              lock;
+ } Match;
+@@ -893,7 +1016,6 @@ static void *
+ match_worker (void *data)
+ {
+   Match *m = data;
+-  static const int rr[3] = { N_ROT / 2 - 3, N_ROT / 2, N_ROT / 2 + 3 };
+ 
+   for (;;)
+     {
+@@ -902,29 +1024,31 @@ match_worker (void *data)
+       pthread_mutex_lock (&m->lock);
+       i = m->next++;
+       pthread_mutex_unlock (&m->lock);
+-      if (m->stage == 0 && i < m->t->n)
++      if (m->stage == 0 && i < m->ntodo)
++        turn_make (&m->turns, m->todo[i]);
++      else if (m->stage == 1 && i < m->t->n)
+         {
+-          /* cheap first: the touch against the probe at three turns */
++          /* cheap first: the touch against the probe at the turn that lines their ridges up, either way round */
+           const Component *c = &m->t->c[i];
++          int slots[2 * N_SPAN], n = turns_for (m->probe, c->ori, slots);
+ 
+           m->rank[i] = (Proposal) { -2, i, 0, 0 };
+-          for (q = 0; q < N_ROT; q++)
+-            m->known[i][q].r = -1;
+-          for (q = 0; q < 3; q++)
++          m->known[i][0].r = m->known[i][1].r = -1;
++          for (q = 0; q < 2 && n; q++)
+             {
+-              Proposal *kn = &m->known[i][rr[q]];
++              Proposal *kn = &m->known[i][q];
+ 
+-              *kn = (Proposal) { -2, rr[q], 0, 0 };
+-              kn->z = best_shift (turn_spectra (&m->turns[rr[q]], c->s2.P, c->s2.Q), &c->s2, H2 * W2, &kn->dx, &kn->dy);
++              *kn = (Proposal) { -2, slots[q * N_SPAN + N_SPAN / 2], 0, 0 };
++              kn->z = best_shift (&m->turns.slot[kn->r]->s2, &c->s2, H2 * W2, &kn->dx, &kn->dy);
+               if (kn->z > m->rank[i].z)
+                 m->rank[i].z = kn->z;
+             }
+         }
+-      else if (m->stage == 1 && i < m->t->n && i < KEEP)
++      else if (m->stage == 2 && i < m->t->n && i < KEEP)
+         {
+-          int v = m->rank[i].r;
++          int v = m->rank[i].r, slots[2 * N_SPAN], n = turns_for (m->probe, m->t->c[v].ori, slots);
+ 
+-          m->z[i] = score_component (m->turns, m->probe, &m->t->c[v], m->known[v], &m->pose[i]);
++          m->z[i] = n ? score_component (&m->turns, m->probe, &m->t->c[v], slots, n, m->known[v], 2, &m->pose[i]) : -9;
+         }
+       else
+         return NULL;
+@@ -946,30 +1070,59 @@ match_run (Match *m, int stage)
+     pthread_join (th[k], NULL);
+ }
+ 
++/*
++ * Makes, across the threads, the turns the first n touches want: all of
++ * theirs, or only the middle one each way
++ */
++static void
++match_turns (Match *m, int n, int middle)
++{
++  uint8_t want[N_SLOTS] = { 0 };
++  int i, k;
++
++  m->ntodo = 0;
++  for (i = 0; i < n; i++)
++    {
++      int v = middle ? i : m->rank[i].r, slots[2 * N_SPAN], ns = turns_for (m->probe, m->t->c[v].ori, slots);
++
++      for (k = 0; k < ns; k++)
++        if ((!middle || k % N_SPAN == N_SPAN / 2) && !want[slots[k]] && !m->turns.slot[slots[k]])
++          {
++            want[slots[k]] = 1;
++            m->todo[m->ntodo++] = slots[k];
++          }
++    }
++  match_run (m, 0);
++}
++
+ float
+ milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *view,
+                       struct milan_pose *pose_out)
+ {
+   Match m = { t, probe };
+-  int keep = t->n < KEEP ? t->n : KEEP, i, r, k, top = -1, skin = 0, held = 0;
++  int keep = t->n < KEEP ? t->n : KEEP, i, k, top = -1, skin = 0, held = 0;
+   float best = -9;
+   uint8_t covered[W * H] = { 0 };
+ 
+-  m.turns = malloc (sizeof (Turn) * N_ROT);
++  m.turns.p = probe;
++  if (t->n)
++    {
++      /* every touch's canvas is the same size */
++      m.turns.P = t->c[0].s2.P;
++      m.turns.Q = t->c[0].s2.Q;
++    }
++  m.todo = malloc (sizeof (int) * N_SLOTS);
+   m.rank = malloc (sizeof (Proposal) * (t->n ? t->n : 1));
+   /* the ranking's poses, which the scoring then need not find again */
+   m.known = calloc (t->n ? t->n : 1, sizeof (*m.known));
+   m.z = malloc (sizeof (float) * KEEP);
+   m.pose = calloc (KEEP, sizeof (struct milan_pose));
+   pthread_mutex_init (&m.lock, NULL);
+-  turns_new (probe, m.turns);
+-  /* every touch's canvas is the same size: each turn's spectra are made once, then only read */
+-  if (t->n)
+-    for (r = 0; r < N_ROT; r++)
+-      turn_spectra (&m.turns[r], t->c[0].s2.P, t->c[0].s2.Q);
+-  match_run (&m, 0);
+-  qsort (m.rank, t->n, sizeof (*m.rank), by_proposal);
++  match_turns (&m, t->n, 1);
+   match_run (&m, 1);
++  qsort (m.rank, t->n, sizeof (*m.rank), by_proposal);
++  match_turns (&m, keep, 0);
++  match_run (&m, 2);
+   for (k = 0; k < keep; k++)
+     if (m.z[k] > best)
+       {
+@@ -1029,11 +1182,11 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+         *new_share = skin ? 1 - (float) held / skin : 0;
+     }
+   pthread_mutex_destroy (&m.lock);
+-  turns_free (m.turns);
++  turns_free (&m.turns);
+   free (m.pose);
+   free (m.z);
+   free (m.known);
+   free (m.rank);
+-  free (m.turns);
++  free (m.todo);
+   return best;
+ }
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+index 4a2062b..7365c0d 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.h
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -31,7 +31,7 @@ void milan_view_free (struct milan_view *v);
+ /*
+  * Where one touch lies on another: turned by a degrees about its centre,
+  * then moved back by (dx, dy) pixels; z is how surely, as an
+- * overlap-normalised correlation of their ridge detail
++ * overlap-normalised correlation of their ridges' residue
+  */
+ struct milan_pose
+ {
+@@ -55,9 +55,9 @@ struct milan_template *milan_template_new (struct milan_view **views, int n);
+ void milan_template_free (struct milan_template *t);
+ 
+ /*
+- * The best single view's score: the correlation at its pose plus twice the
+- * blocks in place there. Also the share of the probe's skin that no view
+- * it registers with covers, that view, and the pose on it.
++ * The best single view's score: the correlation at its pose plus a
++ * quarter of the blocks in place there. Also the share of the probe's skin
++ * that no view it registers with covers, that view, and the pose on it.
+  */
+ float milan_template_match (const struct milan_template *t, const struct milan_view *probe,
+                             float *new_share, int *view, struct milan_pose *pose);
+-- 
+2.55.0
+
