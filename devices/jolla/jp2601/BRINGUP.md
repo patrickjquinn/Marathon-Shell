@@ -653,6 +653,16 @@ differently:
   it off until a transfer. 0351 makes the PMIC AUXADC's IIO scale millivolts
   per count (it was the full-scale voltage). `marathon-tohd` identifies a
   cover from these and lends the bus to its handler.
+- **Series: `linux-mt6858` r47, 0362 (MT6363 AUXADC registers).** Upstream
+  reads VSYSSNS, the VIN inputs and the VCORE/VPROC/VGPU temperatures from
+  the wrong result registers, and sends the VIN select to register 0, so
+  those channels timed out ("Resetting stuck ADC!") and `vgpu_temp` returned
+  VSYSSNS. Each request clears the ready bit where its result lands: temps
+  ADC30-32, VIN ADC37 (0x10d2, coreboot's ADC_OUT_CH12), VSYSSNS ADC40; VIN
+  is selected in 0x11c4 (coreboot's SDMADC_EXT_THR_SRC_SEL). All channels
+  read on the phone: `sys_sns_v` 4278 mV against the gauge's 4281 mV. With
+  no cover, `in6_open_v` reads 955 mV (`in6_v` 1006 mV): about 6 kOhm to
+  about 0.95 V, not the open 1.8 V `marathon-tohd` takes as absent.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.
