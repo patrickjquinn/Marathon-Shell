@@ -189,7 +189,8 @@ fn number(props: &Props, key: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// obexd's `member` signals of `interface`, from obexd itself.
+/// obexd's `member` signals of `interface`, by path: zbus can't match a
+/// well-known sender.
 async fn from_obexd(
     bus: &zbus::Connection,
     interface: &'static str,
@@ -199,8 +200,13 @@ async fn from_obexd(
         .msg_type(MessageType::Signal)
         .sender(OBEX)
         .interface(interface)
-        .member(member)
-        .build()?;
+        .member(member);
+    let rule = if interface == "org.freedesktop.DBus.ObjectManager" {
+        rule.path("/")
+    } else {
+        rule.path_namespace("/org/bluez/obex")
+    }
+    .build()?;
     MessageStream::for_match_rule(rule, bus, std::num::NonZeroUsize::new(64)).await
 }
 
