@@ -653,6 +653,18 @@ differently:
   it off until a transfer. 0351 makes the PMIC AUXADC's IIO scale millivolts
   per count (it was the full-scale voltage). `marathon-tohd` identifies a
   cover from these and lends the bus to its handler.
+- **`marathon-tohd` and the bare pads (2026-12-05).** With no cover the ID
+  input (VIN6) reads 955 mV open and 1006 mV with the PMIC's 100 kOhm
+  pull-up, so the pads already sit at about 0.95 V through about 6 kOhm. That
+  is not the open 1.8 V the vendor thresholds assume, and it fell in their
+  10 kOhm band. INT also reads low with no cover. So tohd took the bare pads
+  for a cover: it switched the 5 V on and probed 0x50, which NACKed. tohd now
+  treats 930-1030 mV as no cover. A cover counts as present only while the ID
+  reads the band it was identified in. Covers with memory also need the
+  descriptor at 0x50. The resistor table (6.2, 10 and 15 kOhm) is the
+  vendor's and is uncalibrated. Against the measured 0.95 V through about
+  6 kOhm, those resistors would read nearer 480, 590 and 680 mV. Calibrate it
+  with a real cover, and check which INT edge an attaching cover gives.
 - **Series: `linux-mt6858` r47, 0362 (MT6363 AUXADC registers).** Upstream
   reads VSYSSNS, the VIN inputs and the VCORE/VPROC/VGPU temperatures from
   the wrong result registers, and sends the VIN select to register 0, so
