@@ -1,0 +1,225 @@
+From 3b764b1506bad4e5104e02d16f7fb9bff279704f Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:16:02 +0000
+Subject: [PATCH 49/57] ipa: mtk-isp6s: Add an AWB algorithm
+
+Add an AWB algorithm built on the libipa AwbAlgorithm, grey world by
+default. It averages the R, G and B means of the AA windows and writes
+the resulting gains to the WB block in Q9, the same gain to both green
+channels.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/algorithms/awb.cpp     | 101 +++++++++++++++++++++++
+ src/ipa/mtk-isp6s/algorithms/awb.h       |  41 +++++++++
+ src/ipa/mtk-isp6s/algorithms/meson.build |   1 +
+ src/ipa/mtk-isp6s/data/uncalibrated.yaml |   1 +
+ src/ipa/mtk-isp6s/ipa_context.h          |   3 +
+ 5 files changed, 147 insertions(+)
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/awb.cpp
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/awb.h
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+new file mode 100644
+index 00000000..cd152a69
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -0,0 +1,101 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 auto white balance algorithm
++ */
++
++#include "awb.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++namespace {
++
++class MtkIsp6sAwbStats final : public AwbStats
++{
++public:
++	MtkIsp6sAwbStats(const AaStats &stats)
++	{
++		RGB<double> sum{ 0.0 };
++
++		for (const AaWindow &window : stats.windows)
++			sum += window.mean;
++		rgbMeans_ = sum / stats.windows.size();
++	}
++
++	double computeColourError(const RGB<double> &gains) const override
++	{
++		double deltaR = gains.r() * rgbMeans_.r() / rgbMeans_.g() - 1.0;
++		double deltaB = gains.b() * rgbMeans_.b() / rgbMeans_.g() - 1.0;
++
++		return deltaR * deltaR + deltaB * deltaB;
++	}
++
++	RGB<double> rgbMeans() const override
++	{
++		return rgbMeans_;
++	}
++
++	bool valid() const override
++	{
++		constexpr double kMinMean = 0.01;
++
++		return rgbMeans_.r() > kMinMean || rgbMeans_.g() > kMinMean ||
++		       rgbMeans_.b() > kMinMean;
++	}
++
++private:
++	RGB<double> rgbMeans_;
++};
++
++} /* namespace */
++
++int Awb::init(IPAContext &context, const ValueNode &tuningData)
++{
++	return awbAlgo_.init(tuningData, context.ctrlMap);
++}
++
++int Awb::configure(IPAContext &context,
++		   [[maybe_unused]] const IPACameraSensorInfo &configInfo)
++{
++	return awbAlgo_.configure(context.activeState.awb);
++}
++
++void Awb::queueRequest(IPAContext &context, const uint32_t frame,
++		       IPAFrameContext &frameContext, const ControlList &controls)
++{
++	awbAlgo_.queueRequest(context.activeState.awb, frame, frameContext.awb,
++			      controls);
++}
++
++void Awb::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		  IPAFrameContext &frameContext, MtkIsp6sParams *params)
++{
++	awbAlgo_.prepare(context.activeState.awb, frameContext.awb);
++
++	auto block = params->block<BlockType::Wb>();
++	const RGB<double> &gains = frameContext.awb.gains;
++
++	block->gain[0] = UQ<3, 9>(static_cast<float>(gains.r())).quantized();
++	block->gain[1] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
++	block->gain[2] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
++	block->gain[3] = UQ<3, 9>(static_cast<float>(gains.b())).quantized();
++}
++
++/*
++ * \todo This takes the AA statistics as measured before the WB gains. If the
++ * AA tap turns out to follow WB, divide the means by the frame's gains.
++ */
++void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		  IPAFrameContext &frameContext, const AaStats *stats,
++		  ControlList &metadata)
++{
++	awbAlgo_.process(context.activeState.awb, frameContext.awb,
++			 MtkIsp6sAwbStats(*stats), 0, metadata);
++}
++
++REGISTER_IPA_ALGORITHM(Awb, "Awb")
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.h b/src/ipa/mtk-isp6s/algorithms/awb.h
+new file mode 100644
+index 00000000..179c68c5
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/awb.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 auto white balance algorithm
++ */
++
++#pragma once
++
++#include "libipa/awb.h"
++#include "libipa/fixedpoint.h"
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++class Awb : public Algorithm
++{
++public:
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	int configure(IPAContext &context,
++		      const IPACameraSensorInfo &configInfo) override;
++	void queueRequest(IPAContext &context, const uint32_t frame,
++			  IPAFrameContext &frameContext,
++			  const ControlList &controls) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     MtkIsp6sParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     const AaStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	/* The WB block's Q9 gains */
++	AwbAlgorithm<UQ<3, 9>> awbAlgo_;
++};
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/meson.build b/src/ipa/mtk-isp6s/algorithms/meson.build
+index 991449ac..7629325b 100644
+--- a/src/ipa/mtk-isp6s/algorithms/meson.build
++++ b/src/ipa/mtk-isp6s/algorithms/meson.build
+@@ -2,5 +2,6 @@
+ 
+ mtk_isp6s_ipa_algorithms = files([
+     'agc.cpp',
++    'awb.cpp',
+     'blc.cpp',
+ ])
+diff --git a/src/ipa/mtk-isp6s/data/uncalibrated.yaml b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+index 4a2b3e63..60901296 100644
+--- a/src/ipa/mtk-isp6s/data/uncalibrated.yaml
++++ b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+@@ -4,5 +4,6 @@
+ version: 1
+ algorithms:
+   - Agc:
++  - Awb:
+   - BlackLevelCorrection:
+ ...
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index 5beae117..cb6fed0f 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -13,6 +13,7 @@
+ #include <libcamera/ipa/core_ipa_interface.h>
+ 
+ #include <libipa/agc.h>
++#include <libipa/awb.h>
+ #include <libipa/camera_sensor_helper.h>
+ #include <libipa/fc_queue.h>
+ 
+@@ -26,10 +27,12 @@ struct IPASessionConfiguration {
+ 
+ struct IPAActiveState {
+ 	agc::ActiveState agc;
++	awb::ActiveState awb;
+ };
+ 
+ struct IPAFrameContext : public FrameContext {
+ 	agc::FrameContext agc;
++	awb::FrameContext awb;
+ 
+ 	struct {
+ 		uint32_t exposure;
+-- 
+2.55.0
+

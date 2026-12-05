@@ -1,0 +1,217 @@
+From 2e510be641855fa433725ae2d59ef86c2dabf88a Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:16:47 +0000
+Subject: [PATCH 50/57] pipeline: mtk-isp6s: Stream one capture node at a time
+
+The raw pipe starts with the first capture node that streams, and a
+second capture node returns -EBUSY from STREAMON, so a configuration
+with both the YUV and the raw stream can never start. Limit the
+configuration to one stream and start and stop only the configured
+node, rather than any stream left with a buffer count by an earlier
+configuration.
+
+Accept any of the Bayer formats for the raw stream and adjust it to the
+sensor's order, as generateConfiguration() expects, instead of turning
+a raw request in another order into NV12.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 140 +++++++-----------
+ 1 file changed, 54 insertions(+), 86 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 086224bb..bd649bab 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -72,6 +72,7 @@ public:
+ 
+ 	Stream yuvStream_;
+ 	Stream rawStream_;
++	Stream *stream_ = nullptr;
+ };
+ 
+ int MtkIsp6sCameraData::init()
+@@ -107,8 +108,9 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 
+ 	if (config_.empty())
+ 		return Invalid;
+-	if (config_.size() > 2) {
+-		config_.resize(2);
++	/* The pipe streams one capture node at a time. */
++	if (config_.size() > 1) {
++		config_.resize(1);
+ 		status = Adjusted;
+ 	}
+ 
+@@ -133,45 +135,31 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 	if (!sensorFormat_.code)
+ 		return Invalid;
+ 
+-	bool haveYuv = false, haveRaw = false;
+-	for (StreamConfiguration &cfg : config_) {
+-		bool raw = kRawFormats.count(sensorFormat_.code) &&
+-			   cfg.pixelFormat == kRawFormats.at(sensorFormat_.code);
+-
+-		if (raw && !haveRaw) {
+-			haveRaw = true;
+-			cfg.setStream(const_cast<Stream *>(&data_->rawStream_));
+-		} else {
+-			if (haveYuv) {
+-				cfg.pixelFormat = kRawFormats.at(sensorFormat_.code);
+-				haveRaw = true;
+-				cfg.setStream(const_cast<Stream *>(&data_->rawStream_));
+-				status = Adjusted;
+-			} else {
+-				if (cfg.pixelFormat != formats::NV12) {
+-					cfg.pixelFormat = formats::NV12;
+-					status = Adjusted;
+-				}
+-				haveYuv = true;
+-				cfg.setStream(const_cast<Stream *>(&data_->yuvStream_));
+-			}
+-		}
++	StreamConfiguration &cfg = config_[0];
++	bool raw = std::any_of(kRawFormats.begin(), kRawFormats.end(),
++			       [&](const auto &f) { return f.second == cfg.pixelFormat; });
++	PixelFormat pixelFormat = raw ? kRawFormats.at(sensorFormat_.code) : formats::NV12;
+ 
+-		if (cfg.size != sensorFormat_.size) {
+-			cfg.size = sensorFormat_.size;
+-			status = Adjusted;
+-		}
+-		if (cfg.pixelFormat == formats::NV12) {
+-			cfg.stride = (cfg.size.width + 15) & ~15;
+-			cfg.frameSize = cfg.stride * cfg.size.height * 3 / 2;
+-			cfg.colorSpace = ColorSpace::Sycc;
+-		} else {
+-			cfg.stride = ((cfg.size.width * 2) + 15) & ~15;
+-			cfg.frameSize = cfg.stride * cfg.size.height;
+-			cfg.colorSpace = ColorSpace::Raw;
+-		}
+-		cfg.bufferCount = std::max(cfg.bufferCount, kBufferCount);
++	if (cfg.pixelFormat != pixelFormat) {
++		cfg.pixelFormat = pixelFormat;
++		status = Adjusted;
++	}
++	cfg.setStream(const_cast<Stream *>(raw ? &data_->rawStream_ : &data_->yuvStream_));
++
++	if (cfg.size != sensorFormat_.size) {
++		cfg.size = sensorFormat_.size;
++		status = Adjusted;
++	}
++	if (cfg.pixelFormat == formats::NV12) {
++		cfg.stride = (cfg.size.width + 15) & ~15;
++		cfg.frameSize = cfg.stride * cfg.size.height * 3 / 2;
++		cfg.colorSpace = ColorSpace::Sycc;
++	} else {
++		cfg.stride = ((cfg.size.width * 2) + 15) & ~15;
++		cfg.frameSize = cfg.stride * cfg.size.height;
++		cfg.colorSpace = ColorSpace::Raw;
+ 	}
++	cfg.bufferCount = std::max(cfg.bufferCount, kBufferCount);
+ 
+ 	return status;
+ }
+@@ -270,17 +258,19 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 	if (ret)
+ 		return ret;
+ 
+-	for (const StreamConfiguration &cfg : *config) {
+-		V4L2DeviceFormat vfmt;
++	const StreamConfiguration &cfg = config->at(0);
++	V4L2VideoDevice *video = videoForStream(data, cfg.stream());
++	V4L2DeviceFormat vfmt;
+ 
+-		vfmt.fourcc = videoForStream(data, cfg.stream())->toV4L2PixelFormat(cfg.pixelFormat);
+-		vfmt.size = cfg.size;
+-		vfmt.planesCount = 1;
+-		vfmt.planes[0].bpl = cfg.stride;
+-		ret = videoForStream(data, cfg.stream())->setFormat(&vfmt);
+-		if (ret)
+-			return ret;
+-	}
++	vfmt.fourcc = video->toV4L2PixelFormat(cfg.pixelFormat);
++	vfmt.size = cfg.size;
++	vfmt.planesCount = 1;
++	vfmt.planes[0].bpl = cfg.stride;
++	ret = video->setFormat(&vfmt);
++	if (ret)
++		return ret;
++
++	data->stream_ = cfg.stream();
+ 
+ 	return 0;
+ }
+@@ -295,54 +285,32 @@ int PipelineHandlerMtkIsp6s::exportFrameBuffers(Camera *camera, Stream *stream,
+ int PipelineHandlerMtkIsp6s::start(Camera *camera, [[maybe_unused]] const ControlList *controls)
+ {
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+-	std::vector<V4L2VideoDevice *> started;
++	V4L2VideoDevice *video = videoForStream(data, data->stream_);
+ 	int ret;
+ 
+-	active_ = data;
+-	for (Stream *stream : { &data->yuvStream_, &data->rawStream_ }) {
+-		if (!stream->configuration().bufferCount)
+-			continue;
+-		V4L2VideoDevice *video = videoForStream(data, stream);
++	ret = video->importBuffers(data->stream_->configuration().bufferCount);
++	if (ret)
++		return ret;
+ 
+-		ret = video->importBuffers(stream->configuration().bufferCount);
+-		if (ret)
+-			goto err;
++	ret = video->streamOn();
++	if (ret) {
++		video->releaseBuffers();
++		return ret;
+ 	}
+ 
+-	/*
+-	 * The raw pipe starts its hardware with the first node that streams
+-	 * and includes only the nodes already streaming, so start the raw node
+-	 * before the YUV one.
+-	 */
+-	for (Stream *stream : { &data->rawStream_, &data->yuvStream_ }) {
+-		if (!stream->configuration().bufferCount)
+-			continue;
+-		V4L2VideoDevice *video = videoForStream(data, stream);
+-
+-		ret = video->streamOn();
+-		if (ret)
+-			goto err;
+-		started.push_back(video);
+-	}
++	active_ = data;
+ 
+ 	return 0;
+-
+-err:
+-	for (V4L2VideoDevice *video : started)
+-		video->streamOff();
+-	yuv_->releaseBuffers();
+-	raw_->releaseBuffers();
+-	active_ = nullptr;
+-	return ret;
+ }
+ 
+-void PipelineHandlerMtkIsp6s::stopDevice([[maybe_unused]] Camera *camera)
++void PipelineHandlerMtkIsp6s::stopDevice(Camera *camera)
+ {
+-	yuv_->streamOff();
++	MtkIsp6sCameraData *data = cameraData(camera);
++	V4L2VideoDevice *video = videoForStream(data, data->stream_);
++
++	video->streamOff();
+ 	chromaMaps_.clear();
+-	raw_->streamOff();
+-	yuv_->releaseBuffers();
+-	raw_->releaseBuffers();
++	video->releaseBuffers();
+ 	active_ = nullptr;
+ }
+ 
+-- 
+2.55.0
+

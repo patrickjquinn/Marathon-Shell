@@ -1,0 +1,891 @@
+From f431f753864f5d9cdffead395402d24fdafb0acc Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:14:57 +0000
+Subject: [PATCH 47/57] ipa: mtk-isp6s: Add an IPA module for the MediaTek ISP
+ 6s P1
+
+Add an IPA module for the MediaTek ISP 6s P1 raw pipe with its mojom
+interface, a parameters writer built on the libipa V4L2Params helper, a
+parser for the AA statistics and a first algorithm, black level
+correction.
+
+The parameters buffer carries the black level and white balance blocks.
+The black levels come from the tuning file, or from the sensor helper,
+and go to the pipe in 12-bit units with the first frame; the pipe keeps
+them until a later buffer changes them.
+
+The AA statistics are 120x90 windows of 32-byte records. Their layout is
+not decoded yet, so parseAaStats() reads a provisional layout of R, G
+and B sums and a pixel count, and is the one place to change once the
+layout is known.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/Doxyfile-common.in         |   1 +
+ include/libcamera/ipa/meson.build        |   1 +
+ include/libcamera/ipa/mtk-isp6s.mojom    |  38 ++++
+ meson_options.txt                        |   4 +-
+ src/ipa/meson.build                      |   1 +
+ src/ipa/mtk-isp6s/algorithms/algorithm.h |  22 ++
+ src/ipa/mtk-isp6s/algorithms/blc.cpp     |  73 +++++++
+ src/ipa/mtk-isp6s/algorithms/blc.h       |  36 ++++
+ src/ipa/mtk-isp6s/algorithms/meson.build |   5 +
+ src/ipa/mtk-isp6s/data/meson.build       |   9 +
+ src/ipa/mtk-isp6s/data/uncalibrated.yaml |   7 +
+ src/ipa/mtk-isp6s/ipa_context.h          |  51 +++++
+ src/ipa/mtk-isp6s/meson.build            |  33 +++
+ src/ipa/mtk-isp6s/module.h               |  25 +++
+ src/ipa/mtk-isp6s/mtk-isp6s.cpp          | 245 +++++++++++++++++++++++
+ src/ipa/mtk-isp6s/params.h               |  60 ++++++
+ src/ipa/mtk-isp6s/stats.cpp              |  56 ++++++
+ src/ipa/mtk-isp6s/stats.h                |  36 ++++
+ 18 files changed, 701 insertions(+), 2 deletions(-)
+ create mode 100644 include/libcamera/ipa/mtk-isp6s.mojom
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/algorithm.h
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/blc.cpp
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/blc.h
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/meson.build
+ create mode 100644 src/ipa/mtk-isp6s/data/meson.build
+ create mode 100644 src/ipa/mtk-isp6s/data/uncalibrated.yaml
+ create mode 100644 src/ipa/mtk-isp6s/ipa_context.h
+ create mode 100644 src/ipa/mtk-isp6s/meson.build
+ create mode 100644 src/ipa/mtk-isp6s/module.h
+ create mode 100644 src/ipa/mtk-isp6s/mtk-isp6s.cpp
+ create mode 100644 src/ipa/mtk-isp6s/params.h
+ create mode 100644 src/ipa/mtk-isp6s/stats.cpp
+ create mode 100644 src/ipa/mtk-isp6s/stats.h
+
+diff --git a/Documentation/Doxyfile-common.in b/Documentation/Doxyfile-common.in
+index f11ec593..da775856 100644
+--- a/Documentation/Doxyfile-common.in
++++ b/Documentation/Doxyfile-common.in
+@@ -35,6 +35,7 @@ EXCLUDE_PATTERNS       = @TOP_BUILDDIR@/include/libcamera/ipa/*_serializer.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/*_proxy.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/ipu3_*.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/mali-c55_*.h \
++                         @TOP_BUILDDIR@/include/libcamera/ipa/mtk-isp6s_*.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/raspberrypi_*.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/rkisp1_*.h \
+                          @TOP_BUILDDIR@/include/libcamera/ipa/vimc_*.h
+diff --git a/include/libcamera/ipa/meson.build b/include/libcamera/ipa/meson.build
+index fb518526..4f615b56 100644
+--- a/include/libcamera/ipa/meson.build
++++ b/include/libcamera/ipa/meson.build
+@@ -65,6 +65,7 @@ libcamera_ipa_headers += custom_target('core_ipa_serializer_h',
+ pipeline_ipa_mojom_mapping = {
+     'ipu3': 'ipu3.mojom',
+     'mali-c55': 'mali-c55.mojom',
++    'mtk-isp6s': 'mtk-isp6s.mojom',
+     'rkisp1': 'rkisp1.mojom',
+     'rpi/pisp': 'raspberrypi.mojom',
+     'rpi/vc4': 'raspberrypi.mojom',
+diff --git a/include/libcamera/ipa/mtk-isp6s.mojom b/include/libcamera/ipa/mtk-isp6s.mojom
+new file mode 100644
+index 00000000..9db4ee06
+--- /dev/null
++++ b/include/libcamera/ipa/mtk-isp6s.mojom
+@@ -0,0 +1,38 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++
++/*
++ * \todo Document the interface and remove the related EXCLUDE_PATTERNS entry.
++ */
++
++module ipa.mtk_isp6s;
++
++import "include/libcamera/ipa/core.mojom";
++
++struct IPAConfigInfo {
++	libcamera.IPACameraSensorInfo sensorInfo;
++	libcamera.ControlInfoMap sensorControls;
++};
++
++interface IPAMtkIsp6sInterface {
++	init(libcamera.IPASettings settings, IPAConfigInfo configInfo)
++		=> (int32 ret, libcamera.ControlInfoMap ipaControls);
++	start() => (int32 ret);
++	stop();
++
++	configure(IPAConfigInfo configInfo)
++		=> (int32 ret, libcamera.ControlInfoMap ipaControls);
++
++	mapBuffers(array<libcamera.IPABuffer> buffers);
++	unmapBuffers(array<uint32> ids);
++
++	[async] queueRequest(uint32 frame, libcamera.ControlList reqControls);
++	[async] computeParams(uint32 frame, uint32 bufferId);
++	[async] processStats(uint32 frame, uint32 bufferId,
++			     libcamera.ControlList sensorControls);
++};
++
++interface IPAMtkIsp6sEventInterface {
++	paramsComputed(uint32 frame, uint32 bytesused);
++	setSensorControls(uint32 frame, libcamera.ControlList sensorControls);
++	metadataReady(uint32 frame, libcamera.ControlList metadata);
++};
+diff --git a/meson_options.txt b/meson_options.txt
+index 1fd0a715..b3eb3d20 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -48,8 +48,8 @@ option('gstreamer',
+ 
+ option('ipas',
+         type : 'array',
+-        choices : ['ipu3', 'mali-c55', 'rkisp1', 'rpi/pisp', 'rpi/vc4',
+-                   'softisp', 'vimc'],
++        choices : ['ipu3', 'mali-c55', 'mtk-isp6s', 'rkisp1', 'rpi/pisp',
++                   'rpi/vc4', 'softisp', 'vimc'],
+         description : 'Select which IPA modules to build')
+ 
+ option('lc-compliance',
+diff --git a/src/ipa/meson.build b/src/ipa/meson.build
+index ab4a1897..46a7376e 100644
+--- a/src/ipa/meson.build
++++ b/src/ipa/meson.build
+@@ -27,6 +27,7 @@ ipa_sign = files('ipa-sign.sh')
+ supported_ipas = {
+     'ipu3':       'ipu3',
+     'mali-c55':   'mali-c55',
++    'mtk-isp6s':  'mtk-isp6s',
+     'rkisp1':     'rkisp1',
+     'rpi/pisp':   'rpi/pisp',
+     'rpi/vc4':    'rpi/vc4',
+diff --git a/src/ipa/mtk-isp6s/algorithms/algorithm.h b/src/ipa/mtk-isp6s/algorithms/algorithm.h
+new file mode 100644
+index 00000000..9e365d1e
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/algorithm.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 control algorithm interface
++ */
++
++#pragma once
++
++#include <libipa/algorithm.h>
++
++#include "../module.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++class Algorithm : public libcamera::ipa::Algorithm<Module>
++{
++};
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/blc.cpp b/src/ipa/mtk-isp6s/algorithms/blc.cpp
+new file mode 100644
+index 00000000..7da69586
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/blc.cpp
+@@ -0,0 +1,73 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 black level correction
++ */
++
++#include "blc.h"
++
++#include <libcamera/base/log.h>
++
++#include <libcamera/control_ids.h>
++
++#include "libcamera/internal/value_node.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++LOG_DEFINE_CATEGORY(MtkIsp6sBlc)
++
++int BlackLevelCorrection::init(IPAContext &context, const ValueNode &tuningData)
++{
++	std::optional<uint16_t> r = tuningData["R"].get<uint16_t>();
++	std::optional<uint16_t> gr = tuningData["Gr"].get<uint16_t>();
++	std::optional<uint16_t> gb = tuningData["Gb"].get<uint16_t>();
++	std::optional<uint16_t> b = tuningData["B"].get<uint16_t>();
++	std::optional<int16_t> sensorLevel = context.camHelper->blackLevel();
++
++	if (r && gr && gb && b) {
++		levels_ = { *r, *gr, *gb, *b };
++	} else if (sensorLevel) {
++		levels_.fill(*sensorLevel);
++	} else {
++		LOG(MtkIsp6sBlc, Error) << "No black level for the sensor";
++		return -EINVAL;
++	}
++
++	LOG(MtkIsp6sBlc, Debug)
++		<< "Black levels: R " << levels_[0] << ", Gr " << levels_[1]
++		<< ", Gb " << levels_[2] << ", B " << levels_[3];
++
++	return 0;
++}
++
++void BlackLevelCorrection::prepare([[maybe_unused]] IPAContext &context,
++				   const uint32_t frame,
++				   [[maybe_unused]] IPAFrameContext &frameContext,
++				   MtkIsp6sParams *params)
++{
++	/* The pipe keeps a block's settings until a later buffer changes them. */
++	if (frame > 0)
++		return;
++
++	auto block = params->block<BlockType::Blc>();
++	for (unsigned int i = 0; i < levels_.size(); i++)
++		block->level[i] = levels_[i] >> 4;
++}
++
++void BlackLevelCorrection::process([[maybe_unused]] IPAContext &context,
++				   [[maybe_unused]] const uint32_t frame,
++				   [[maybe_unused]] IPAFrameContext &frameContext,
++				   [[maybe_unused]] const AaStats *stats,
++				   ControlList &metadata)
++{
++	metadata.set(controls::SensorBlackLevels,
++		     { static_cast<int32_t>(levels_[0]), static_cast<int32_t>(levels_[1]),
++		       static_cast<int32_t>(levels_[2]), static_cast<int32_t>(levels_[3]) });
++}
++
++REGISTER_IPA_ALGORITHM(BlackLevelCorrection, "BlackLevelCorrection")
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/blc.h b/src/ipa/mtk-isp6s/algorithms/blc.h
+new file mode 100644
+index 00000000..f0b9df8d
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/blc.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 black level correction
++ */
++
++#pragma once
++
++#include <array>
++#include <stdint.h>
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++class BlackLevelCorrection : public Algorithm
++{
++public:
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     MtkIsp6sParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     const AaStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	/* R, Gr, Gb, B, 16-bit */
++	std::array<uint16_t, 4> levels_;
++};
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/meson.build b/src/ipa/mtk-isp6s/algorithms/meson.build
+new file mode 100644
+index 00000000..f1fde0fa
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/meson.build
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: CC0-1.0
++
++mtk_isp6s_ipa_algorithms = files([
++    'blc.cpp',
++])
+diff --git a/src/ipa/mtk-isp6s/data/meson.build b/src/ipa/mtk-isp6s/data/meson.build
+new file mode 100644
+index 00000000..b4f3f5af
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/data/meson.build
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: CC0-1.0
++
++conf_files = files([
++    'uncalibrated.yaml',
++])
++
++install_data(conf_files,
++             install_dir : ipa_data_dir / 'mtk-isp6s',
++             install_tag : 'runtime')
+diff --git a/src/ipa/mtk-isp6s/data/uncalibrated.yaml b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+new file mode 100644
+index 00000000..2a1ee0d8
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: CC0-1.0
++%YAML 1.1
++---
++version: 1
++algorithms:
++  - BlackLevelCorrection:
++...
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+new file mode 100644
+index 00000000..47ef0d6b
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -0,0 +1,51 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 IPA context
++ */
++
++#pragma once
++
++#include <memory>
++
++#include <libcamera/controls.h>
++
++#include <libcamera/ipa/core_ipa_interface.h>
++
++#include <libipa/camera_sensor_helper.h>
++#include <libipa/fc_queue.h>
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++struct IPASessionConfiguration {
++};
++
++struct IPAActiveState {
++};
++
++struct IPAFrameContext : public FrameContext {
++};
++
++struct IPAContext {
++	IPAContext(unsigned int frameContextSize)
++		: frameContexts(frameContextSize)
++	{
++	}
++
++	IPACameraSensorInfo sensorInfo;
++	IPASessionConfiguration configuration;
++	IPAActiveState activeState;
++
++	FCQueue<IPAFrameContext> frameContexts;
++
++	ControlInfoMap sensorControls;
++
++	std::unique_ptr<CameraSensorHelper> camHelper;
++
++	ControlInfoMap::Map ctrlMap;
++};
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/meson.build b/src/ipa/mtk-isp6s/meson.build
+new file mode 100644
+index 00000000..913ed388
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/meson.build
+@@ -0,0 +1,33 @@
++# SPDX-License-Identifier: CC0-1.0
++
++subdir('algorithms')
++subdir('data')
++
++ipa_name = 'ipa_mtk_isp6s'
++
++mtk_isp6s_ipa_sources = files([
++    'mtk-isp6s.cpp',
++    'stats.cpp',
++])
++
++mtk_isp6s_ipa_sources += mtk_isp6s_ipa_algorithms
++
++mod = shared_module(ipa_name,
++                    mtk_isp6s_ipa_sources,
++                    name_prefix : '',
++                    include_directories : [ipa_includes, libipa_includes],
++                    dependencies : libcamera_private,
++                    link_with : libipa,
++                    install : true,
++                    install_dir : ipa_install_dir)
++
++if ipa_sign_module
++    custom_target(ipa_name + '.so.sign',
++                  input : mod,
++                  output : ipa_name + '.so.sign',
++                  command : [ipa_sign, ipa_priv_key, '@INPUT@', '@OUTPUT@'],
++                  install : false,
++                  build_by_default : true)
++endif
++
++ipa_names += ipa_name
+diff --git a/src/ipa/mtk-isp6s/module.h b/src/ipa/mtk-isp6s/module.h
+new file mode 100644
+index 00000000..c766750f
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/module.h
+@@ -0,0 +1,25 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 IPA module
++ */
++
++#pragma once
++
++#include <libcamera/ipa/mtk-isp6s_ipa_interface.h>
++
++#include <libipa/module.h>
++
++#include "ipa_context.h"
++#include "params.h"
++#include "stats.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++using Module = ipa::Module<IPAContext, IPAFrameContext, IPACameraSensorInfo,
++			   MtkIsp6sParams, AaStats>;
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/mtk-isp6s.cpp b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+new file mode 100644
+index 00000000..f452ce32
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+@@ -0,0 +1,245 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 image processing algorithms
++ */
++
++#include <map>
++#include <string.h>
++#include <vector>
++
++#include <libcamera/base/file.h>
++#include <libcamera/base/log.h>
++
++#include <libcamera/control_ids.h>
++#include <libcamera/framebuffer.h>
++
++#include <libcamera/ipa/ipa_interface.h>
++#include <libcamera/ipa/ipa_module_info.h>
++#include <libcamera/ipa/mtk-isp6s_ipa_interface.h>
++
++#include "libcamera/internal/mapped_framebuffer.h"
++#include "libcamera/internal/yaml_parser.h"
++
++#include "algorithms/algorithm.h"
++
++#include "ipa_context.h"
++#include "params.h"
++#include "stats.h"
++
++namespace libcamera {
++
++LOG_DEFINE_CATEGORY(IPAMtkIsp6s)
++
++namespace ipa::mtk_isp6s {
++
++static constexpr uint32_t kMaxFrameContexts = 16;
++
++class IPAMtkIsp6s : public IPAMtkIsp6sInterface, public Module
++{
++public:
++	IPAMtkIsp6s();
++
++	int init(const IPASettings &settings, const IPAConfigInfo &ipaConfig,
++		 ControlInfoMap *ipaControls) override;
++	int start() override;
++	void stop() override;
++	int configure(const IPAConfigInfo &ipaConfig,
++		      ControlInfoMap *ipaControls) override;
++	void mapBuffers(const std::vector<IPABuffer> &buffers) override;
++	void unmapBuffers(const std::vector<unsigned int> &ids) override;
++	void queueRequest(const uint32_t frame, const ControlList &controls) override;
++	void computeParams(const uint32_t frame, const uint32_t bufferId) override;
++	void processStats(const uint32_t frame, const uint32_t bufferId,
++			  const ControlList &sensorControls) override;
++
++protected:
++	std::string logPrefix() const override;
++
++private:
++	void updateControls(ControlInfoMap *ipaControls);
++
++	std::map<unsigned int, FrameBuffer> buffers_;
++	std::map<unsigned int, MappedFrameBuffer> mappedBuffers_;
++
++	AaStats stats_;
++	IPAContext context_;
++};
++
++IPAMtkIsp6s::IPAMtkIsp6s()
++	: context_(kMaxFrameContexts)
++{
++}
++
++std::string IPAMtkIsp6s::logPrefix() const
++{
++	return "mtk-isp6s";
++}
++
++int IPAMtkIsp6s::init(const IPASettings &settings, const IPAConfigInfo &ipaConfig,
++		      ControlInfoMap *ipaControls)
++{
++	context_.sensorInfo = ipaConfig.sensorInfo;
++	context_.sensorControls = ipaConfig.sensorControls;
++
++	context_.camHelper = CameraSensorHelperFactoryBase::create(settings.sensorModel);
++	if (!context_.camHelper) {
++		LOG(IPAMtkIsp6s, Error)
++			<< "Failed to create camera sensor helper for "
++			<< settings.sensorModel;
++		return -ENODEV;
++	}
++
++	File file(settings.configurationFile);
++	if (!file.open(File::OpenModeFlag::ReadOnly)) {
++		int ret = file.error();
++		LOG(IPAMtkIsp6s, Error)
++			<< "Failed to open configuration file "
++			<< settings.configurationFile << ": " << strerror(-ret);
++		return ret;
++	}
++
++	std::unique_ptr<ValueNode> data = YamlParser::parse(file);
++	if (!data)
++		return -EINVAL;
++
++	unsigned int version = (*data)["version"].get<uint32_t>(0);
++	if (version != 1) {
++		LOG(IPAMtkIsp6s, Error)
++			<< "Invalid tuning file version " << version;
++		return -EINVAL;
++	}
++
++	if (!data->contains("algorithms")) {
++		LOG(IPAMtkIsp6s, Error)
++			<< "Tuning file doesn't contain any algorithm";
++		return -EINVAL;
++	}
++
++	int ret = createAlgorithms(context_, (*data)["algorithms"]);
++	if (ret)
++		return ret;
++
++	updateControls(ipaControls);
++
++	return 0;
++}
++
++int IPAMtkIsp6s::start()
++{
++	return 0;
++}
++
++void IPAMtkIsp6s::stop()
++{
++	context_.frameContexts.clear();
++}
++
++int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
++			   ControlInfoMap *ipaControls)
++{
++	context_.sensorInfo = ipaConfig.sensorInfo;
++	context_.sensorControls = ipaConfig.sensorControls;
++
++	context_.configuration = {};
++	context_.activeState = {};
++	context_.frameContexts.clear();
++
++	for (const auto &a : algorithms()) {
++		Algorithm *algo = static_cast<Algorithm *>(a.get());
++
++		int ret = algo->configure(context_, context_.sensorInfo);
++		if (ret)
++			return ret;
++	}
++
++	updateControls(ipaControls);
++
++	return 0;
++}
++
++void IPAMtkIsp6s::mapBuffers(const std::vector<IPABuffer> &buffers)
++{
++	for (const IPABuffer &buffer : buffers) {
++		auto elem = buffers_.emplace(std::piecewise_construct,
++					     std::forward_as_tuple(buffer.id),
++					     std::forward_as_tuple(buffer.planes));
++		MappedFrameBuffer mappedBuffer(&elem.first->second,
++					       MappedFrameBuffer::MapFlag::ReadWrite);
++		if (!mappedBuffer.isValid())
++			LOG(IPAMtkIsp6s, Fatal) << "Failed to mmap buffer: "
++						<< strerror(mappedBuffer.error());
++
++		mappedBuffers_.emplace(buffer.id, std::move(mappedBuffer));
++	}
++}
++
++void IPAMtkIsp6s::unmapBuffers(const std::vector<unsigned int> &ids)
++{
++	for (unsigned int id : ids) {
++		mappedBuffers_.erase(id);
++		buffers_.erase(id);
++	}
++}
++
++void IPAMtkIsp6s::queueRequest(const uint32_t frame, const ControlList &controls)
++{
++	IPAFrameContext &frameContext = context_.frameContexts.alloc(frame);
++
++	for (const auto &a : algorithms()) {
++		Algorithm *algo = static_cast<Algorithm *>(a.get());
++
++		algo->queueRequest(context_, frame, frameContext, controls);
++	}
++}
++
++void IPAMtkIsp6s::computeParams(const uint32_t frame, const uint32_t bufferId)
++{
++	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
++	MtkIsp6sParams params(mappedBuffers_.at(bufferId).planes()[0]);
++
++	for (const auto &algo : algorithms())
++		algo->prepare(context_, frame, frameContext, &params);
++
++	paramsComputed.emit(frame, params.bytesused());
++}
++
++void IPAMtkIsp6s::processStats(const uint32_t frame, const uint32_t bufferId,
++			       [[maybe_unused]] const ControlList &sensorControls)
++{
++	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
++	ControlList metadata(controls::controls);
++
++	parseAaStats(mappedBuffers_.at(bufferId).planes()[0], stats_);
++
++	for (const auto &a : algorithms()) {
++		Algorithm *algo = static_cast<Algorithm *>(a.get());
++
++		algo->process(context_, frame, frameContext, &stats_, metadata);
++	}
++
++	metadataReady.emit(frame, metadata);
++}
++
++void IPAMtkIsp6s::updateControls(ControlInfoMap *ipaControls)
++{
++	ControlInfoMap::Map ctrlMap(context_.ctrlMap.begin(), context_.ctrlMap.end());
++
++	*ipaControls = ControlInfoMap(std::move(ctrlMap), controls::controls);
++}
++
++} /* namespace ipa::mtk_isp6s */
++
++extern "C" {
++const struct IPAModuleInfo ipaModuleInfo = {
++	IPA_MODULE_API_VERSION,
++	1,
++	"mtk-isp6s",
++};
++
++IPAInterface *ipaCreate()
++{
++	return new ipa::mtk_isp6s::IPAMtkIsp6s();
++}
++}
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/params.h b/src/ipa/mtk-isp6s/params.h
+new file mode 100644
+index 00000000..447a0c35
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/params.h
+@@ -0,0 +1,60 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 parameters
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++#include <linux/mtk_isp6s_params.h>
++
++#include <libipa/v4l2_params.h>
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++enum class BlockType : uint16_t {
++	Blc,
++	Wb,
++};
++
++namespace details {
++
++template<BlockType B>
++struct block_type {
++};
++
++#define MTK_ISP6S_DEFINE_BLOCK_TYPE(id, cfgType, blkType)		\
++template<>								\
++struct block_type<BlockType::id> {					\
++	using type = struct mtk_isp6s_params_##cfgType;			\
++	static constexpr mtk_isp6s_params_block_type blockType =	\
++		MTK_ISP6S_PARAMS_##blkType;				\
++}
++
++MTK_ISP6S_DEFINE_BLOCK_TYPE(Blc, blc, BLC);
++MTK_ISP6S_DEFINE_BLOCK_TYPE(Wb, wb, WB);
++
++struct params_traits {
++	using id_type = BlockType;
++
++	template<id_type Id>
++	using id_to_details = block_type<Id>;
++};
++
++} /* namespace details */
++
++class MtkIsp6sParams : public V4L2Params<details::params_traits>
++{
++public:
++	MtkIsp6sParams(std::span<uint8_t> data)
++		: V4L2Params(data, V4L2_ISP_VERSION_V1)
++	{
++	}
++};
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/stats.cpp b/src/ipa/mtk-isp6s/stats.cpp
+new file mode 100644
+index 00000000..dfac92f7
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/stats.cpp
+@@ -0,0 +1,56 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 AA statistics
++ */
++
++#include "stats.h"
++
++#include <libcamera/base/log.h>
++
++#include "libipa/colours.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++namespace {
++
++constexpr size_t kRecordSize = 32;
++
++uint32_t readLe32(const uint8_t *p)
++{
++	return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>(p[3]) << 24;
++}
++
++} /* namespace */
++
++/*
++ * \todo PROVISIONAL: the AAO record layout is not decoded yet. Each 32-byte
++ * window record is read as little-endian u32 sums of R, G and B, then a u32
++ * pixel count, the rest ignored, with 12-bit samples.
++ */
++void parseAaStats(std::span<const uint8_t> data, AaStats &stats)
++{
++	constexpr double kFullScale = 4095.0;
++
++	stats.windows.resize(AaStats::kWindowsH * AaStats::kWindowsV);
++	ASSERT(data.size() >= stats.windows.size() * kRecordSize);
++
++	for (size_t i = 0; i < stats.windows.size(); i++) {
++		const uint8_t *record = data.data() + i * kRecordSize;
++		AaWindow &window = stats.windows[i];
++		uint32_t count = readLe32(record + 12);
++		double scale = count ? 1.0 / (count * kFullScale) : 0.0;
++
++		window.mean = RGB<double>{ {
++			readLe32(record) * scale,
++			readLe32(record + 4) * scale,
++			readLe32(record + 8) * scale,
++		} };
++		window.y = rec601LuminanceFromRGB(window.mean);
++	}
++}
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/stats.h b/src/ipa/mtk-isp6s/stats.h
+new file mode 100644
+index 00000000..fb12f578
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/stats.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 AA statistics
++ */
++
++#pragma once
++
++#include <span>
++#include <stdint.h>
++#include <vector>
++
++#include "libcamera/internal/vector.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s {
++
++struct AaWindow {
++	/* Channel means, 0.0 to 1.0 */
++	RGB<double> mean;
++	double y;
++};
++
++struct AaStats {
++	static constexpr unsigned int kWindowsH = 120;
++	static constexpr unsigned int kWindowsV = 90;
++
++	/* Raster order, kWindowsH per row */
++	std::vector<AaWindow> windows;
++};
++
++void parseAaStats(std::span<const uint8_t> data, AaStats &stats);
++
++} /* namespace ipa::mtk_isp6s */
++
++} /* namespace libcamera */
+-- 
+2.55.0
+
