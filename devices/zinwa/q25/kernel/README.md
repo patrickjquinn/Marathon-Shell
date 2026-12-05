@@ -42,6 +42,7 @@ docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 | `clk: mediatek: mt6789: Keep the SCP clock on` | The SCP's clock stays on without `clk_ignore_unused`. | MT6789 tree (W4). |
 | `dt-bindings: rng: mtk-rng: …`, `hwrng: mtk - add support for hw access via SMCC` | Backports of torvalds `7e04a638dee0`, `20f43e30b3f5`, `066d65adf83d`. | Drop when the base passes v7.4. |
 | `dt-bindings: rng: mtk-rng: Add MT6789`, `hwrng: mtk - Add MT6789 support`, `arm64: dts: mediatek: mt6789: Add the RNG` | The TRNG through the TF-A's SiP call: `/dev/hwrng` for Android's prng_seeder and the kernel's entropy. | linux-crypto, devicetree, MT6789 tree. |
+| `arm64: dts: … Describe the status LED` | The RGB status LED on GPIO46/48/49 as `red:status`, `green:status`, `blue:status` gpio-leds; on/off only, no PWM on those pins. | ellyq's DTS, then devicetree. |
 
 The release is `7.0.0-q25`; `CONFIG_MODULE_UNLOAD` is on and every configured
 module is built and shipped by the kernel package. The same build compiles

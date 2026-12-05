@@ -1,0 +1,53 @@
+From df05c7c500c7a7eff207b6f8adcb02336010ee38 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 16:49:28 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt8781-zinwa-q25: Describe the status
+ LED
+
+The Q25 has an RGB status LED whose red, green and blue parts are
+driven straight from GPIO46, GPIO48 and GPIO49, active high, as the
+phone's own firmware describes them; none of those pins has a PWM
+function. Describe them as three gpio-leds with LED_FUNCTION_STATUS,
+so they register as red:status, green:status and blue:status.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/mediatek/mt8781-zinwa-q25.dts    | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+index 34594fd..126b3b3 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+@@ -232,6 +232,28 @@
+ 		};
+ 	};
+ 
++	leds {
++		compatible = "gpio-leds";
++
++		led-0 {
++			function = LED_FUNCTION_STATUS;
++			color = <LED_COLOR_ID_RED>;
++			gpios = <&pio 46 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-1 {
++			function = LED_FUNCTION_STATUS;
++			color = <LED_COLOR_ID_GREEN>;
++			gpios = <&pio 48 GPIO_ACTIVE_HIGH>;
++		};
++
++		led-2 {
++			function = LED_FUNCTION_STATUS;
++			color = <LED_COLOR_ID_BLUE>;
++			gpios = <&pio 49 GPIO_ACTIVE_HIGH>;
++		};
++	};
++
+ 	sound {
+ 		compatible = "zinwa,q25-mt6366-sound";
+ 		model = "Zinwa Q25";
+-- 
+2.55.0
+
