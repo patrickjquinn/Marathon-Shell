@@ -13,6 +13,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_qos.h>
 #include <linux/pm_runtime.h>
 #include <linux/remoteproc/mtk_vcp.h>
 #include <media/v4l2-async.h>
@@ -27,6 +28,8 @@
 #define MTK_RAW_MAX_WIDTH		4224
 #define MTK_RAW_MAX_HEIGHT		8192
 #define MTK_RAW_MMDVFS_OPP		0	/* the fastest */
+/* Under MT6858's mcusys-off (2100 us), in which the pipe drops frames */
+#define MTK_RAW_CPU_LATENCY_US		1000
 
 static const u32 mtk_raw_bayer_codes[] = {
 	MEDIA_BUS_FMT_SBGGR10_1X10, MEDIA_BUS_FMT_SGBRG10_1X10,
@@ -255,6 +258,7 @@ static int mtk_raw_start(struct mtk_raw *raw)
 	ret = mtk_raw_hw_start(raw);
 	if (ret)
 		goto err_vote;
+	cpu_latency_qos_add_request(&raw->cpu_qos, MTK_RAW_CPU_LATENCY_US);
 	enable_irq(raw->irq);
 
 	ret = v4l2_subdev_call(raw->seninf, video, s_stream, 1);
@@ -266,6 +270,7 @@ static int mtk_raw_start(struct mtk_raw *raw)
 
 err_hw:
 	disable_irq(raw->irq);
+	cpu_latency_qos_remove_request(&raw->cpu_qos);
 	mtk_raw_hw_stop(raw);
 err_vote:
 	if (raw->vcp)
@@ -279,6 +284,7 @@ static void mtk_raw_stop(struct mtk_raw *raw)
 {
 	v4l2_subdev_call(raw->seninf, video, s_stream, 0);
 	disable_irq(raw->irq);
+	cpu_latency_qos_remove_request(&raw->cpu_qos);
 	mtk_raw_hw_stop(raw);
 	raw->running = false;
 	if (raw->vcp)

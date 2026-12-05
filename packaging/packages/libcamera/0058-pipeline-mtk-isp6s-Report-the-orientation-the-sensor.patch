@@ -1,0 +1,78 @@
+From 75346dd741b727d75311be17cc081fc06df09b07 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 22:33:36 +0000
+Subject: [PATCH 58/60] pipeline: mtk-isp6s: Report the orientation the
+ sensor's flips give
+
+The pipe cannot rotate, but the configuration kept the orientation the
+application asked for, so the frames came out turned by the sensor's
+mounting rotation with nothing saying so. Compute the transform the
+sensor's flips can do, as the simple pipeline handler does, apply it with
+the sensor format, and follow the Bayer order it gives.
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 21 ++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 1f9192de..cc582ed3 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -35,6 +35,7 @@
+ #include <libcamera/ipa/mtk-isp6s_ipa_interface.h>
+ #include <libcamera/ipa/mtk-isp6s_ipa_proxy.h>
+ 
++#include "libcamera/internal/bayer_format.h"
+ #include "libcamera/internal/camera.h"
+ #include "libcamera/internal/camera_sensor.h"
+ #include "libcamera/internal/delayed_controls.h"
+@@ -127,6 +128,7 @@ public:
+ 	Status validate() override;
+ 
+ 	V4L2SubdeviceFormat sensorFormat_;
++	Transform combinedTransform_;
+ 
+ private:
+ 	const MtkIsp6sCameraData *data_;
+@@ -144,6 +146,12 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 		status = Adjusted;
+ 	}
+ 
++	/* The pipe cannot rotate: the sensor's flips do what they can. */
++	Orientation requestedOrientation = orientation;
++	combinedTransform_ = data_->sensor_->computeTransform(&orientation);
++	if (orientation != requestedOrientation)
++		status = Adjusted;
++
+ 	/* The pipe runs at the sensor size, so pick the largest mode that fits a single pipe. */
+ 	std::vector<unsigned int> codes;
+ 	for (const auto &[code, fmt] : kRawFormats)
+@@ -165,6 +173,17 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 	if (!sensorFormat_.code)
+ 		return Invalid;
+ 
++	/* The flips change the Bayer order the pipe and the raw output see. */
++	const BayerFormat &bayer = BayerFormat::fromMbusCode(sensorFormat_.code);
++	const BayerFormat::Order order = data_->sensor_->bayerOrder(combinedTransform_);
++	for (unsigned int code : codes) {
++		const BayerFormat &f = BayerFormat::fromMbusCode(code);
++		if (f.bitDepth == bayer.bitDepth && f.order == order) {
++			sensorFormat_.code = code;
++			break;
++		}
++	}
++
+ 	bool rawTaken = false;
+ 	for (unsigned int i = 0; i < config_.size(); i++) {
+ 		StreamConfiguration &cfg = config_[i];
+@@ -313,7 +332,7 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 			return ret;
+ 	}
+ 
+-	ret = data->sensor_->setFormat(&format);
++	ret = data->sensor_->setFormat(&format, config->combinedTransform_);
+ 	if (ret)
+ 		return ret;
+ 	ret = data->seninf_->setFormat(0, &format);
+-- 
+2.55.0
+

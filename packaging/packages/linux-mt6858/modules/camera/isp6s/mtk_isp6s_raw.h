@@ -6,6 +6,7 @@
 #define __MTK_ISP6S_RAW_H__
 
 #include <linux/clk.h>
+#include <linux/pm_qos.h>
 #include <linux/spinlock.h>
 #include <media/media-entity.h>
 #include <media/v4l2-device.h>
@@ -106,6 +107,7 @@ struct mtk_raw {
 
 	struct mutex stream_lock;	/* hardware start and stop */
 	bool running;
+	struct pm_qos_request cpu_qos;	/* keeps the CPUs out of mcusys-off while streaming */
 
 	spinlock_t lock;		/* buffers and frame state */
 	u32 sequence;

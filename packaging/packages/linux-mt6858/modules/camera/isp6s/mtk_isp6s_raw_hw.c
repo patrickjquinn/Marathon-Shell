@@ -35,11 +35,11 @@ static const struct {
 	{ 0x183c, 0x00002626 }, { 0x1840, 0x0000000f }, { 0x1844, 0x00000410 },
 	{ 0x1848, 0x00000018 }, { 0x1854, 0x00000053 }, { 0x1858, 0x00000210 },
 	{ 0x185c, 0x00000000 }, { 0x1860, 0x00007894 }, { 0x1864, 0x000000c0 },
-	/* CCM: 13-bit signed Q9 pairs */
-	{ CCM_CNV_1, 0x200 }, { CCM_CNV_1 + 0x4, 0 }, { CCM_CNV_1 + 0x8, 0x200 << 16 },
-	{ CCM_CNV_1 + 0xc, 0 }, { CCM_CNV_1 + 0x10, 0 }, { CCM_CNV_1 + 0x14, 0x200 },
+	/* CCM: the identity (see mtk_raw_ccm_coef()) */
+	{ CCM_CNV_1, 0 }, { CCM_CNV_1 + 0x4, 0 }, { CCM_CNV_1 + 0x8, 0 },
+	{ CCM_CNV_1 + 0xc, 0 }, { CCM_CNV_1 + 0x10, 0 }, { CCM_CNV_1 + 0x14, 0 },
 	{ CCM_CTRL, 0x40 }, { CCM_CFC_CTRL1, 0x0fdf0020 }, { CCM_CFC_CTRL2, 0x1ce729ce },
-	{ GGM_CTRL, 0x000f07ff },
+	{ GGM_CTRL, 0x000f07fe },
 };
 
 static const u32 mtk_raw_ggm_default[GGM_LUT_NUM] = {
@@ -173,6 +173,18 @@ static const s16 mtk_raw_ccm_identity[3][3] = {
 };
 
 /*
+ * CCM_R1 adds the matrix to the identity, in Q6: a coefficient of 0 passes
+ * its input through, 64 adds it once more. Measured on the JP2601 with the
+ * IMX214's solid test pattern.
+ */
+static u32 mtk_raw_ccm_coef(const s16 (*ccm)[3], unsigned int i, unsigned int j)
+{
+	s32 c = ccm[i][j] - (i == j ? 512 : 0);
+
+	return DIV_ROUND_CLOSEST(c, 8) & CCM_COEF_MASK;
+}
+
+/*
  * Black level: OBC adds the (negative) offset and scales the remaining range
  * back to 12 bits (OBG, Q9). Its own white balance pair (WBG/WBIG) stays at
  * 1.0 as WB applies the gains. DBS and GRAY_BLD are the stock tuning values,
@@ -212,9 +224,9 @@ static void mtk_raw_params_write(struct mtk_raw *raw)
 
 	ccm = p->enabled & BIT(MTK_ISP6S_PARAMS_CCM) ? p->ccm : mtk_raw_ccm_identity;
 	for (i = 0; i < 3; i++) {
-		raw_write(raw, CCM_CNV_1 + 8 * i, (ccm[i][1] & CCM_COEF_MASK) << 16 |
-			  (ccm[i][0] & CCM_COEF_MASK));
-		raw_write(raw, CCM_CNV_1 + 8 * i + 4, ccm[i][2] & CCM_COEF_MASK);
+		raw_write(raw, CCM_CNV_1 + 8 * i, mtk_raw_ccm_coef(ccm, i, 1) << 16 |
+			  mtk_raw_ccm_coef(ccm, i, 0));
+		raw_write(raw, CCM_CNV_1 + 8 * i + 4, mtk_raw_ccm_coef(ccm, i, 2));
 	}
 }
 
