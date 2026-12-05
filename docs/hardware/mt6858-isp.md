@@ -402,9 +402,26 @@ In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
 - NV12 buffers from libcamera's allocator have two planes; the handler
   looked for the chroma in the first, never flipped it, and every frame
   came out green.
-- The colour matrices of the stock tuning (in the software ISP's tuning
-  files) are not applied yet: the IPA puts only the AWB gains on the
-  CCM, so colours are less saturated than the software ISP's.
+- libcamera r11 (0061) applies the stock tuning's colour matrices,
+  interpolated by colour temperature, on CCM_R1, and the AWB gains on
+  WB_R1. WB_R1 clips at full scale (R and B gains of 2 on a 1023 white
+  give 255, 255, 255), so a clipped highlight stays white through the
+  matrix; folded into the matrix instead, the same white came out
+  magenta. In the dim room the viewfinder's saturation is the software
+  ISP's (0.13 against 0.12 on a blurred frame).
+- The AGC's digital gain (0062) goes on WB_R1 too, which comes after
+  AAO's sampling: all of its gains scale alike, as far as the largest
+  goes, capped at 3. Without it a dim room at 33 ms and 64x analogue gain
+  came out about four times darker than through the software ISP; with
+  it the viewfinder's mean is 31 against the software ISP's 30.
+- P1 has no noise reduction beyond BPC (the module map above): LDNR,
+  YNR, CNR and NR3D are DIP modules. The viewfinder's luma noise in the
+  dim room was 2.5 times the software ISP's because the app halved the
+  NV12 frame by picking one pixel of each 2x2 block; it now filters with
+  a [1 3 3 1] kernel each way, which brings it to 8.3 against 7.4 (chroma
+  13.7/9.4 against 15.7/11.2), at 30 fps. In NEON the filter costs
+  1.65 ms a frame; the app takes 14.6% of one core, against 18.1% for
+  the old pick.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes

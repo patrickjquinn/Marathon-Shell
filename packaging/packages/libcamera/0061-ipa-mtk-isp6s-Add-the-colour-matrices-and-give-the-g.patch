@@ -1,0 +1,382 @@
+From 17d6fbc91252c40614546705103d4d8d29db8d4d Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 23:22:25 +0000
+Subject: [PATCH 61/61] ipa: mtk-isp6s: Add the colour matrices and give the gains
+ back to WB
+
+The IPA put only the AWB gains on the pipe's colour matrix, so colours
+had no correction for the sensor's primaries. Add a Ccm algorithm on
+libipa's CcmAlgorithm, which interpolates the tuning's matrices by the
+colour temperature AWB estimates, and tuning files for the JP2601's
+IMX214, IMX616 and IMX766 with the software ISP's colour gain curves and
+matrices (the stock MediaTek tuning's).
+
+The gains go back to WB_R1, which applies them before demosaicing and
+clips at full scale; the earlier wrap there came from the colour matrix's
+default, not from WB. With the gains folded into the matrix instead, a
+clipped highlight under a gain of 2 came out magenta, as the matrix's
+negative terms acted on the unclipped value; through WB it stays white,
+as in the software ISP, which also clips after its gains.
+
+The block's coefficients are written sign-extended: Q<4, 9> quantizes to
+a 13-bit pattern, and every negative coefficient reached the kernel as a
+large positive one, which it rejected.
+---
+ src/ipa/mtk-isp6s/algorithms/awb.cpp     | 12 ++--
+ src/ipa/mtk-isp6s/algorithms/ccm.cpp     | 72 ++++++++++++++++++++++++
+ src/ipa/mtk-isp6s/algorithms/ccm.h       | 41 ++++++++++++++
+ src/ipa/mtk-isp6s/algorithms/meson.build |  1 +
+ src/ipa/mtk-isp6s/data/imx214.yaml       | 40 +++++++++++++
+ src/ipa/mtk-isp6s/data/imx616.yaml       | 40 +++++++++++++
+ src/ipa/mtk-isp6s/data/imx766.yaml       | 40 +++++++++++++
+ src/ipa/mtk-isp6s/data/meson.build       |  3 +
+ src/ipa/mtk-isp6s/ipa_context.h          |  3 +
+ 9 files changed, 247 insertions(+), 5 deletions(-)
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/ccm.cpp
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/ccm.h
+ create mode 100644 src/ipa/mtk-isp6s/data/imx214.yaml
+ create mode 100644 src/ipa/mtk-isp6s/data/imx616.yaml
+ create mode 100644 src/ipa/mtk-isp6s/data/imx766.yaml
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+index c42a72a1..dda9112f 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -74,14 +74,16 @@ void Awb::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 	awbAlgo_.prepare(context.activeState.awb, frameContext.awb);
+ 
+ 	/*
+-	 * WB wraps the values it pushes past full scale: the gains go on the
+-	 * colour matrix's diagonal instead.
++	 * WB clips what its gains push past full scale, so a clipped highlight
++	 * stays white through the colour matrix, as the software ISP's does.
+ 	 */
+-	auto block = params->block<BlockType::Ccm>();
++	auto block = params->block<BlockType::Wb>();
+ 	const RGB<double> &gains = frameContext.awb.gains;
+ 
+-	for (unsigned int i = 0; i < 3; i++)
+-		block->coeff[i][i] = Q<4, 9>(static_cast<float>(gains[i])).quantized();
++	block->gain[0] = UQ<3, 9>(static_cast<float>(gains.r())).quantized();
++	block->gain[1] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
++	block->gain[2] = UQ<3, 9>(static_cast<float>(gains.g())).quantized();
++	block->gain[3] = UQ<3, 9>(static_cast<float>(gains.b())).quantized();
+ }
+ 
+ /* The AA statistics come before the gains, so the means need no undoing. */
+diff --git a/src/ipa/mtk-isp6s/algorithms/ccm.cpp b/src/ipa/mtk-isp6s/algorithms/ccm.cpp
+new file mode 100644
+index 00000000..dbdc356f
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/ccm.cpp
+@@ -0,0 +1,72 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 colour correction matrix
++ */
++
++#include "ccm.h"
++
++#include <algorithm>
++#include <cmath>
++
++#include "libcamera/internal/matrix.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++int Ccm::init(IPAContext &context, const ValueNode &tuningData)
++{
++	return ccmAlgo_.init(tuningData, context.ctrlMap);
++}
++
++int Ccm::configure(IPAContext &context,
++		   [[maybe_unused]] const IPACameraSensorInfo &configInfo)
++{
++	return ccmAlgo_.configure(context.activeState.ccm,
++				  context.activeState.awb.automatic.colourTemperature);
++}
++
++void Ccm::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		       IPAFrameContext &frameContext, const ControlList &controls)
++{
++	/* With AWB on, prepare() picks the matrix for its colour temperature. */
++	if (frameContext.awb.autoEnabled)
++		return;
++
++	ccmAlgo_.queueRequest(context.activeState.ccm, frameContext.ccm, controls);
++}
++
++/* The matrix applies after demosaicing, the AWB gains (WB) before it. */
++void Ccm::prepare(IPAContext &context, const uint32_t frame,
++		  IPAFrameContext &frameContext, MtkIsp6sParams *params)
++{
++	if (frameContext.awb.autoEnabled)
++		ccmAlgo_.prepare(context.activeState.ccm, frameContext.ccm,
++				 frame, frameContext.awb.colourTemperature);
++
++	const Matrix<float, 3, 3> &ccm = frameContext.ccm.ccm;
++	auto block = params->block<BlockType::Ccm>();
++
++	for (unsigned int i = 0; i < 3; i++) {
++		for (unsigned int j = 0; j < 3; j++) {
++			/* Signed Q9, sign-extended: Q<4, 9> would give 13 bits. */
++			block->coeff[i][j] = std::clamp<long>(std::lround(ccm[i][j] * 512),
++							      -4096, 4095);
++		}
++	}
++}
++
++void Ccm::process([[maybe_unused]] IPAContext &context,
++		  [[maybe_unused]] const uint32_t frame,
++		  IPAFrameContext &frameContext,
++		  [[maybe_unused]] const AaStats *stats,
++		  ControlList &metadata)
++{
++	ccmAlgo_.process(frameContext.ccm, metadata);
++}
++
++REGISTER_IPA_ALGORITHM(Ccm, "Ccm")
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/ccm.h b/src/ipa/mtk-isp6s/algorithms/ccm.h
+new file mode 100644
+index 00000000..e6006bb7
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/ccm.h
+@@ -0,0 +1,41 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 colour correction matrix
++ */
++
++#pragma once
++
++#include "libipa/ccm.h"
++#include "libipa/fixedpoint.h"
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++class Ccm : public Algorithm
++{
++public:
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	int configure(IPAContext &context,
++		      const IPACameraSensorInfo &configInfo) override;
++	void queueRequest(IPAContext &context, const uint32_t frame,
++			  IPAFrameContext &frameContext,
++			  const ControlList &controls) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     MtkIsp6sParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     const AaStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	/* The CCM block's signed Q9 coefficients */
++	CcmAlgorithm<Q<4, 9>> ccmAlgo_;
++};
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/meson.build b/src/ipa/mtk-isp6s/algorithms/meson.build
+index 7629325b..b7b10279 100644
+--- a/src/ipa/mtk-isp6s/algorithms/meson.build
++++ b/src/ipa/mtk-isp6s/algorithms/meson.build
+@@ -4,4 +4,5 @@ mtk_isp6s_ipa_algorithms = files([
+     'agc.cpp',
+     'awb.cpp',
+     'blc.cpp',
++    'ccm.cpp',
+ ])
+diff --git a/src/ipa/mtk-isp6s/data/imx214.yaml b/src/ipa/mtk-isp6s/data/imx214.yaml
+new file mode 100644
+index 00000000..9a558133
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/data/imx214.yaml
+@@ -0,0 +1,40 @@
++# SPDX-License-Identifier: CC0-1.0
++%YAML 1.1
++---
++# The Jolla Phone JP2601's ultrawide rear camera. The AWB colour gains per
++# light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
++# the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
++# D65) are the stock tuning's, which it shares across the three cameras.
++# Grey world picks the gains; the curve serves manual colour temperatures.
++# The software ISP's tuning for this sensor carries the same numbers.
++version: 1
++algorithms:
++  - Agc:
++  - Awb:
++      colourGains:
++        - ct: 2300
++          gains: [ 0.9606, 3.0694 ]
++        - ct: 2856
++          gains: [ 1.2070, 2.5312 ]
++        - ct: 4000
++          gains: [ 1.7969, 2.0547 ]
++        - ct: 5000
++          gains: [ 1.9434, 1.5762 ]
++        - ct: 6500
++          gains: [ 2.2422, 1.4277 ]
++  - Ccm:
++      ccms:
++        - ct: 2856
++          ccm: [  1.1523, -0.1719,  0.0195,
++                 -0.3320,  1.2754,  0.0566,
++                  0.0000, -0.8555,  1.8555 ]
++        - ct: 4000
++          ccm: [  1.6309, -0.5586, -0.0723,
++                 -0.2090,  1.3730, -0.1641,
++                  0.0879, -0.6582,  1.5703 ]
++        - ct: 6500
++          ccm: [  1.6953, -0.7090,  0.0137,
++                 -0.0488,  1.2188, -0.1699,
++                  0.1895, -1.0039,  1.8145 ]
++  - BlackLevelCorrection:
++...
+diff --git a/src/ipa/mtk-isp6s/data/imx616.yaml b/src/ipa/mtk-isp6s/data/imx616.yaml
+new file mode 100644
+index 00000000..c23b57f9
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/data/imx616.yaml
+@@ -0,0 +1,40 @@
++# SPDX-License-Identifier: CC0-1.0
++%YAML 1.1
++---
++# The Jolla Phone JP2601's front camera. The AWB colour gains per
++# light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
++# the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
++# D65) are the stock tuning's, which it shares across the three cameras.
++# Grey world picks the gains; the curve serves manual colour temperatures.
++# The software ISP's tuning for this sensor carries the same numbers.
++version: 1
++algorithms:
++  - Agc:
++  - Awb:
++      colourGains:
++        - ct: 2300
++          gains: [ 1.0273, 3.6211 ]
++        - ct: 2856
++          gains: [ 1.2871, 2.9434 ]
++        - ct: 4000
++          gains: [ 1.8301, 2.2266 ]
++        - ct: 5000
++          gains: [ 2.0039, 1.8203 ]
++        - ct: 6500
++          gains: [ 2.5039, 1.4883 ]
++  - Ccm:
++      ccms:
++        - ct: 2856
++          ccm: [  1.1523, -0.1719,  0.0195,
++                 -0.3320,  1.2754,  0.0566,
++                  0.0000, -0.8555,  1.8555 ]
++        - ct: 4000
++          ccm: [  1.6309, -0.5586, -0.0723,
++                 -0.2090,  1.3730, -0.1641,
++                  0.0879, -0.6582,  1.5703 ]
++        - ct: 6500
++          ccm: [  1.6953, -0.7090,  0.0137,
++                 -0.0488,  1.2188, -0.1699,
++                  0.1895, -1.0039,  1.8145 ]
++  - BlackLevelCorrection:
++...
+diff --git a/src/ipa/mtk-isp6s/data/imx766.yaml b/src/ipa/mtk-isp6s/data/imx766.yaml
+new file mode 100644
+index 00000000..b55ff9d0
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/data/imx766.yaml
+@@ -0,0 +1,40 @@
++# SPDX-License-Identifier: CC0-1.0
++%YAML 1.1
++---
++# The Jolla Phone JP2601's main rear camera. The AWB colour gains per
++# light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
++# the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
++# D65) are the stock tuning's, which it shares across the three cameras.
++# Grey world picks the gains; the curve serves manual colour temperatures.
++# The software ISP's tuning for this sensor carries the same numbers.
++version: 1
++algorithms:
++  - Agc:
++  - Awb:
++      colourGains:
++        - ct: 2300
++          gains: [ 0.8562, 3.7007 ]
++        - ct: 2856
++          gains: [ 1.0684, 3.0918 ]
++        - ct: 4000
++          gains: [ 1.3945, 2.4570 ]
++        - ct: 5000
++          gains: [ 1.6387, 1.9531 ]
++        - ct: 6500
++          gains: [ 1.8789, 1.7227 ]
++  - Ccm:
++      ccms:
++        - ct: 2856
++          ccm: [  1.1523, -0.1719,  0.0195,
++                 -0.3320,  1.2754,  0.0566,
++                  0.0000, -0.8555,  1.8555 ]
++        - ct: 4000
++          ccm: [  1.6309, -0.5586, -0.0723,
++                 -0.2090,  1.3730, -0.1641,
++                  0.0879, -0.6582,  1.5703 ]
++        - ct: 6500
++          ccm: [  1.6953, -0.7090,  0.0137,
++                 -0.0488,  1.2188, -0.1699,
++                  0.1895, -1.0039,  1.8145 ]
++  - BlackLevelCorrection:
++...
+diff --git a/src/ipa/mtk-isp6s/data/meson.build b/src/ipa/mtk-isp6s/data/meson.build
+index b4f3f5af..1faba8ce 100644
+--- a/src/ipa/mtk-isp6s/data/meson.build
++++ b/src/ipa/mtk-isp6s/data/meson.build
+@@ -1,6 +1,9 @@
+ # SPDX-License-Identifier: CC0-1.0
+ 
+ conf_files = files([
++    'imx214.yaml',
++    'imx616.yaml',
++    'imx766.yaml',
+     'uncalibrated.yaml',
+ ])
+ 
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index cb6fed0f..54166a1c 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -15,6 +15,7 @@
+ #include <libipa/agc.h>
+ #include <libipa/awb.h>
+ #include <libipa/camera_sensor_helper.h>
++#include <libipa/ccm.h>
+ #include <libipa/fc_queue.h>
+ 
+ namespace libcamera {
+@@ -28,11 +29,13 @@ struct IPASessionConfiguration {
+ struct IPAActiveState {
+ 	agc::ActiveState agc;
+ 	awb::ActiveState awb;
++	ccm::ActiveState ccm;
+ };
+ 
+ struct IPAFrameContext : public FrameContext {
+ 	agc::FrameContext agc;
+ 	awb::FrameContext awb;
++	ccm::FrameContext ccm;
+ 
+ 	struct {
+ 		uint32_t exposure;
+-- 
+2.55.0
+
