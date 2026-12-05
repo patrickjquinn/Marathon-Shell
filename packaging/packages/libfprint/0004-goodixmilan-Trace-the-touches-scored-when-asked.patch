@@ -1,0 +1,398 @@
+From 193f76b8bc83408afe2a08e5baa74404b4a7bd4d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 07:52:57 +0000
+Subject: [PATCH 4/4] goodixmilan: Trace the touches scored, when asked
+
+Nothing recorded why a touch missed: the scores went to debug output
+only, and no frame was kept, so a week of the owner's unlocks left
+nothing to tune the matcher on.
+
+With TRACE_FLAG present, each touch scored appends its score, component,
+pose, new skin, skin share and whether it was a held frame or a retake
+to trace.log, and its image, raw frame and background to frames. A touch
+that gave no image to score, and each PIN unlock the driver sees, append
+a line too, so the misses a PIN followed can be told apart. The
+directory sits on the encrypted home and is made by hand, root-only;
+without the flag nothing is written and no raw frame is kept. When
+frames would pass 32 MiB, the pair is kept as the .old pair, so a trace
+holds at most 64 MiB.
+
+The match reports its pose for this.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 136 +++++++++++++++++--
+ libfprint/drivers/goodixmilan/milan-match.c  |  13 +-
+ libfprint/drivers/goodixmilan/milan-match.h  |   7 +-
+ libfprint/drivers/goodixmilan/milan-sensor.c |  10 ++
+ libfprint/drivers/goodixmilan/milan-sensor.h |   1 +
+ 5 files changed, 151 insertions(+), 16 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index f2f0e6e..2e8e3df 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -17,6 +17,7 @@
+ 
+ #define FP_COMPONENT "goodixmilan"
+ 
++#include <fcntl.h>
+ #include <glib/gstdio.h>
+ 
+ #include "drivers_api.h"
+@@ -64,6 +65,18 @@
+ #define PIN_FLOOR         20.0
+ #define PENDING_MAX       5
+ 
++/*
++ * A trace of the touches scored, to tune the matcher on its owner's own
++ * unlocks: each one's score and pose in TRACE_DIR/trace.log, its image,
++ * raw frame and background in TRACE_DIR/frames, and the PIN unlocks the
++ * driver sees. Off unless TRACE_FLAG exists; TRACE_DIR is made by hand,
++ * root-only, on the encrypted home. When frames would pass TRACE_MAX, the
++ * pair becomes the .old pair, replacing it.
++ */
++#define TRACE_DIR         "/home/.marathon-private/fingerprint"
++#define TRACE_FLAG        TRACE_DIR "/trace"
++#define TRACE_MAX         (32 * 1024 * 1024)
++
+ struct _FpiDeviceGoodixMilan
+ {
+   FpDevice            parent;
+@@ -125,6 +138,61 @@ growth_on (void)
+   return g_strcmp0 (g_getenv ("GOODIXMILAN_GROWTH"), "0") != 0;
+ }
+ 
++static gboolean
++trace_on (void)
++{
++  return g_file_test (TRACE_FLAG, G_FILE_TEST_EXISTS);
++}
++
++/* Appends to a trace file, made root-only */
++static FILE *
++trace_open (const char *path)
++{
++  int fd = g_open (path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
++
++  return fd < 0 ? NULL : fdopen (fd, "a");
++}
++
++static void
++trace_line (gint64 now, const char *line)
++{
++  FILE *log = trace_open (TRACE_DIR "/trace.log");
++
++  if (!log)
++    {
++      fp_warn ("Cannot trace: %s", g_strerror (errno));
++      return;
++    }
++  fprintf (log, "%" G_GINT64_FORMAT " %s\n", now, line);
++  fclose (log);
++}
++
++/* A record per touch: the time, then the image, the raw frame and the background */
++static void
++trace_frames (gint64 now, const struct milan_sensor *sensor, const guint8 *img)
++{
++  GStatBuf st;
++  FILE *out;
++
++  if (g_stat (TRACE_DIR "/frames", &st) == 0 &&
++      st.st_size + sizeof (now) + MILAN_IMAGE_SIZE + 2 * MILAN_PIXELS * sizeof (guint16) > TRACE_MAX)
++    {
++      g_rename (TRACE_DIR "/frames", TRACE_DIR "/frames.old");
++      g_rename (TRACE_DIR "/trace.log", TRACE_DIR "/trace.old.log");
++    }
++  out = trace_open (TRACE_DIR "/frames");
++  if (!out)
++    {
++      fp_warn ("Cannot trace: %s", g_strerror (errno));
++      return;
++    }
++  fwrite (&now, sizeof (now), 1, out);
++  fwrite (img, 1, MILAN_IMAGE_SIZE, out);
++  fwrite (sensor->raw, sizeof (guint16), MILAN_PIXELS, out);
++  fwrite (sensor->background, sizeof (guint16), MILAN_PIXELS, out);
++  fclose (out);
++}
++
+ static GVariant *
+ links_variant (GArray *links)
+ {
+@@ -557,14 +625,17 @@ learn (FpPrint *print, Touches *t, const guint8 *img)
+   fp_dbg ("learned a touch: %u of %d", t->learned - islands, LEARNED_MAX);
+ }
+ 
+-/* The touch's score and new skin; and, when hits is set, a match marks the learned touches it used */
++/*
++ * The touch's score, new skin, component and pose; and, when hits is set,
++ * a match marks the learned touches it used
++ */
+ static double
+-touches_score (Touches *t, const guint8 *img, float *new_share, gboolean hits)
++touches_score (Touches *t, const guint8 *img, float *new_share, int *comp, struct milan_pose *pose, gboolean hits)
+ {
+   struct milan_template *tm = touches_template (t);
+   struct milan_view *probe = milan_view_new (img);
+   int component = -1;
+-  double score = milan_template_match (tm, probe, new_share, &component);
++  double score = milan_template_match (tm, probe, new_share, &component, pose);
+   guint enrolled = t->views->len - t->learned, i;
+ 
+   fp_dbg ("%u touches in %d components", t->views->len, milan_template_components (tm));
+@@ -574,6 +645,8 @@ touches_score (Touches *t, const guint8 *img, float *new_share, gboolean hits)
+         g_array_index (t->hits, gint64, i - enrolled) = g_get_real_time ();
+   milan_view_free (probe);
+   milan_template_free (tm);
++  if (comp)
++    *comp = component;
+   return score;
+ }
+ 
+@@ -766,15 +839,38 @@ enroll (FpDevice *dev)
+   capture (self, enroll_sample, CAPTURE_TOUCH);
+ }
+ 
+-/* The touch's score */
+ static double
+-probes_score (Touches *t, Capture *cap)
++skin_share (const guint8 *img)
+ {
+-  gint64 start = g_get_monotonic_time ();
+-  double score = touches_score (t, cap->img, NULL, FALSE), thr = threshold (t);
++  const guint8 *mask = img + MILAN_MATCH_W * MILAN_MATCH_H;
++  guint i, skin = 0;
++
++  for (i = 0; i < MILAN_MATCH_W * MILAN_MATCH_H; i++)
++    skin += mask[i] != 0;
++  return (double) skin / (MILAN_MATCH_W * MILAN_MATCH_H);
++}
++
++/* The touch's score, traced when asked */
++static double
++probes_score (FpiDeviceGoodixMilan *self, Touches *t, Capture *cap)
++{
++  gint64 start = g_get_monotonic_time (), now = g_get_real_time ();
++  struct milan_pose pose = { 0 };
++  float fresh = 1;
++  int comp = -1;
++  double score = touches_score (t, cap->img, &fresh, &comp, &pose, FALSE), thr = threshold (t);
++  g_autofree char *line = NULL;
+ 
+   fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, thr,
+           (g_get_monotonic_time () - start) / 1000);
++  if (!self->sensor.raw || !trace_on ())
++    return score;
++  line = g_strdup_printf ("touch score=%.2f thr=%.1f comp=%d of=%u a=%.1f dx=%.1f dy=%.1f new=%.3f skin=%.3f "
++                          "held=%d retake=%d learned=%u",
++                          score, thr, comp, t->views->len, pose.a, pose.dx, pose.dy, fresh,
++                          skin_share (cap->img), cap->held, self->retaking, t->learned);
++  trace_frames (now, &self->sensor, cap->img);
++  trace_line (now, line);
+   return score;
+ }
+ 
+@@ -789,7 +885,7 @@ grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, cons
+       float fresh = 0;
+ 
+       /* the learned touches this match used are marked, against the touches as they are now */
+-      score = touches_score (t, img, &fresh, TRUE);
++      score = touches_score (t, img, &fresh, NULL, NULL, TRUE);
+       if (score < threshold (t) + GROWTH_MARGIN || fresh < NEW_SKIN)
+         {
+           if (t->learned)
+@@ -801,7 +897,7 @@ grow (FpiDeviceGoodixMilan *self, FpPrint *print, Touches *t, double score, cons
+         {
+           const guint8 *banked = g_ptr_array_index (self->bank, i);
+ 
+-          if (touches_score (t, banked, &fresh, FALSE) >= threshold (t) + GROWTH_MARGIN && fresh >= NEW_SKIN)
++          if (touches_score (t, banked, &fresh, NULL, NULL, FALSE) >= threshold (t) + GROWTH_MARGIN && fresh >= NEW_SKIN)
+             {
+               fp_dbg ("a banked miss joins the print");
+               learn (print, t, banked);
+@@ -956,6 +1052,12 @@ pin_check (FpiDeviceGoodixMilan *self)
+   self->pin_seen = when;
+   g_strstrip (user);
+   fp_dbg ("a PIN unlocked for %s; %u misses pending", user, self->pending->len);
++  if (self->sensor.raw && trace_on ())
++    {
++      g_autofree char *line = g_strdup_printf ("pin at=%" G_GINT64_FORMAT " pending=%u", when, self->pending->len);
++
++      trace_line (g_get_real_time (), line);
++    }
+   while (self->pending->len)
+     {
+       Growth *g = g_ptr_array_steal_index (self->pending, 0);
+@@ -989,6 +1091,13 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+ 
+   if (error)
+     {
++      /* a touch that gave no image to score shows up only here */
++      if (is_retry (error) && self->sensor.raw && trace_on ())
++        {
++          g_autofree char *line = g_strdup_printf ("nocapture retake=%d %s", self->retaking, error->message);
++
++          trace_line (g_get_real_time (), line);
++        }
+       self->retaking = FALSE;
+       /* A retry is reported and ends the action without an error */
+       if (is_retry (error) && verify)
+@@ -1014,12 +1123,14 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+         {
+           self->retaking = FALSE;
+           fp_dbg ("the finger lifted before a retake");
++          if (self->sensor.raw && trace_on ())
++            trace_line (g_get_real_time (), "nocapture retake=1 lifted");
+           fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
+           fpi_device_verify_report (dev, FPI_MATCH_FAIL, NULL, NULL);
+           fpi_device_verify_complete (dev, NULL);
+           return;
+         }
+-      score = probes_score (t, cap);
++      score = probes_score (self, t, cap);
+       /* A frame held from the open is the thumb landing with the key; settled frames may match where it missed */
+       if (cap->held && score < threshold (t))
+         {
+@@ -1057,7 +1168,7 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+ 
+           if (!t)
+             continue;
+-          score = probes_score (t, cap);
++          score = probes_score (self, t, cap);
+           if (score >= threshold (t) && score > best)
+             {
+               best = score;
+@@ -1197,6 +1308,8 @@ dev_open (FpDevice *dev)
+   GError *error = NULL;
+ 
+   self->need_lift = FALSE;
++  if (!self->sensor.raw && trace_on ())
++    self->sensor.raw = g_new0 (guint16, MILAN_PIXELS);
+   pin_check (self);
+   milan_sensor_open (&self->sensor, path, &error);
+   fpi_device_open_complete (dev, error);
+@@ -1234,6 +1347,7 @@ finalize (GObject *object)
+ 
+   g_clear_pointer (&self->context, g_main_context_unref);
+   g_clear_pointer (&self->sensor.background, g_free);
++  g_clear_pointer (&self->sensor.raw, g_free);
+   g_ptr_array_unref (self->bank);
+   g_ptr_array_unref (self->pending);
+   g_clear_object (&self->pin_monitor);
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index f465754..80d01cc 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -1028,11 +1028,12 @@ milan_template_redundancy (const struct milan_template *t, int view)
+ float
+ milan_template_score (const struct milan_template *t, const struct milan_view *probe)
+ {
+-  return milan_template_match (t, probe, NULL, NULL);
++  return milan_template_match (t, probe, NULL, NULL, NULL);
+ }
+ 
+ float
+-milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *component)
++milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *component,
++                      struct milan_pose *pose_out)
+ {
+   Tried tried = { 0 };
+   Turn *turns = malloc (sizeof (Turn) * N_ROT);
+@@ -1079,6 +1080,8 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+             *new_share = uncovered (probe, &t->c[rank[k].r], &pose);
+           if (component)
+             *component = rank[k].r;
++          if (pose_out)
++            *pose_out = pose;
+         }
+     }
+   /* the best pose refined: pressure changes the ridge spacing by a few percent between touches */
+@@ -1111,7 +1114,11 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+                   float z = verify (q, bc, &p);
+ 
+                   if (z > best)
+-                    best = z;
++                    {
++                      best = z;
++                      if (pose_out)
++                        *pose_out = (struct milan_pose) { p.a, p.dx, p.dy, z };
++                    }
+                 }
+           free (q);
+         }
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+index a5ae0e3..fd23f0a 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.h
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -62,9 +62,12 @@ int milan_template_components (const struct milan_template *t);
+ /* How surely the probe shows skin of the template, at one pose on one component */
+ float milan_template_score (const struct milan_template *t, const struct milan_view *probe);
+ 
+-/* The score; the share of the probe's skin at that pose that no view covers yet; and the component */
++/*
++ * The score; the share of the probe's skin at that pose that no view covers
++ * yet; the component; and the pose, on that component's canvas
++ */
+ float milan_template_match (const struct milan_template *t, const struct milan_view *probe,
+-                            float *new_share, int *component);
++                            float *new_share, int *component, struct milan_pose *pose);
+ 
+ /* The component a view belongs to */
+ int milan_template_component_of (const struct milan_template *t, int view);
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
+index 8891ad6..e5cd98c 100644
+--- a/libfprint/drivers/goodixmilan/milan-sensor.c
++++ b/libfprint/drivers/goodixmilan/milan-sensor.c
+@@ -563,6 +563,13 @@ read_zones (struct milan_sensor *s, uint16_t *now, int *covered, int *raised)
+   return TRUE;
+ }
+ 
++static void
++keep_raw (struct milan_sensor *s, const uint16_t *px)
++{
++  if (s->raw)
++    memcpy (s->raw, px, MILAN_PIXELS * sizeof (*px));
++}
++
+ static void
+ touch_seen (struct milan_sensor *s)
+ {
+@@ -607,6 +614,7 @@ take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, doub
+         {
+           full = contact;
+           memcpy (img, frame, MILAN_IMAGE_SIZE);
++          keep_raw (s, px);
+           if (++run >= SETTLED_RUN)
+             break;
+           continue;
+@@ -616,6 +624,7 @@ take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, doub
+         {
+           best = contact;
+           memcpy (img, frame, MILAN_IMAGE_SIZE);
++          keep_raw (s, px);
+         }
+       if (t > 0 && contact < LIFTED_CONTACT)
+         break;
+@@ -656,6 +665,7 @@ capture_held (struct milan_sensor *s, uint8_t *img, GCancellable *cancellable)
+   held = g_steal_pointer (&s->held);
+   s->held_calibrated = FALSE;
+   contact = milan_normalise (held, s->background, img);
++  keep_raw (s, held);
+   fp_dbg ("frame held from the open: contact %.2f", contact);
+   return contact;
+ }
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.h b/libfprint/drivers/goodixmilan/milan-sensor.h
+index 52f35a6..6c339c4 100644
+--- a/libfprint/drivers/goodixmilan/milan-sensor.h
++++ b/libfprint/drivers/goodixmilan/milan-sensor.h
+@@ -32,6 +32,7 @@ struct milan_sensor
+   uint16_t    *held;			/* a finger's frame from the open, before its lift */
+   gboolean     held_calibrated;		/* and the calibration it is taken against is good */
+   gboolean     held_taken;		/* the last capture was that frame, taken at once */
++  uint16_t    *raw;			/* when set, the last capture's frame is kept here */
+   /* called from the capture's thread when it first sees skin */
+   void       (*touched) (void *data);
+   void        *touched_data;
+-- 
+2.55.0
+
