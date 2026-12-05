@@ -527,15 +527,15 @@ _modem() {
 }
 
 _camera() {
-	pkgdesc="MediaTek MT6858 camera receive drivers (SENINF, CAMSV, CSI PHY) and the JP2601 camera overlay for linux-mt6858"
+	pkgdesc="MediaTek MT6858 camera drivers (SENINF, CAMSV, CSI PHY, the CAM_A raw pipe) and the JP2601 camera overlay for linux-mt6858"
 	depends="kmod $pkgname=$pkgver-r$pkgrel"
 	local m n=0
 	for m in "$srcdir"/connsys/camera/*.ko; do
 		install -Dm644 "$m" "$subpkgdir/usr/lib/modules/$_release/extra/mt6858-camera/${m##*/}"
 		n=$((n + 1))
 	done
-	# mtk-seninf6s, mtk-camsv6s, phy-mtk-mipi-csi-2-1, jp2601-cam-dt
-	[ "$n" = 4 ]
+	# mtk-seninf6s, mtk-camsv6s, phy-mtk-mipi-csi-2-1, mtk-isp6s-p1, jp2601-cam-dt
+	[ "$n" = 5 ]
 	install -Dm644 "$srcdir/connsys/camera/jp2601-camera.dtbo" \
 		"$subpkgdir/usr/lib/firmware/jp2601-camera.dtbo"
 }
