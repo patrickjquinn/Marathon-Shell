@@ -10,7 +10,6 @@
 use std::error::Error;
 use std::fs::{self, OpenOptions};
 use std::io;
-use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -36,18 +35,18 @@ const POWER: &str = "/sys/devices/platform/toh-5v-output/state";
 const ADC: (&str, &str) = ("MT6363", "in6_open_v");
 const HANDLERS: &str = "/usr/share/marathon/tohs";
 const MEMORY: u8 = 0x50;
-/// The ID input with nothing on the pads (JP2601: 955 mV, 1006 mV with the
-/// PMIC's pull-up).
-const NO_COVER_MV: RangeInclusive<u32> = 930..=1030;
+/// Settled ID readings, about a second apart, taken while INT says a cover
+/// is there but no ID resistor reads yet (a cover still sliding on):
+/// Symbiosis's retry limit.
+const ID_TRIES: u32 = 50;
 
 #[allow(clippy::print_stderr, reason = "journald collects stderr")]
 fn log(message: &str) {
     eprintln!("marathon-tohd: {message}");
 }
 
-/// The ID resistor to ground, read against the phone's 1.8 V pull-up
-/// (JP2601; the vendor stack's thresholds). Uncalibrated: needs a real
-/// cover (BRINGUP.md).
+/// The ID resistor to ground, read against the phone's pull-up of about
+/// 8.9 kOhm to 1.8 V. The bands are Symbiosis's (BRINGUP.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Id {
     /// 6.2 kOhm: a development cover with no memory chip.
@@ -61,9 +60,6 @@ enum Id {
 }
 
 fn identify(mv: u32) -> Id {
-    if NO_COVER_MV.contains(&mv) {
-        return Id::Absent;
-    }
     match mv {
         600..=799 => Id::NoMemory,
         800..=999 => Id::Small,
@@ -189,9 +185,10 @@ fn read_memory(bus: &mut impl Bus, id: Id) -> Res<Vec<u8>> {
         bus.write(MEMORY, &[0, 0])?;
         return Ok(bus.read(MEMORY, need)?);
     }
-    // A 24C16 answers at 0x50-0x57, 256 bytes at each address.
+    // 256 bytes at each address from 0x50: 0x50-0x57 for a 24C16, to 0x5f
+    // for Jolla's own covers' 4 KiB.
     let mut data = Vec::new();
-    for block in MEMORY..MEMORY + 8 {
+    for block in MEMORY..MEMORY + 16 {
         bus.write(block, &[0])?;
         data.extend(bus.read(block, 256)?);
         if data.len() >= descriptor::len(&data)? {
@@ -204,19 +201,25 @@ fn read_memory(bus: &mut impl Bus, id: Id) -> Res<Vec<u8>> {
 /// Identifies an attached cover, or `None` if it left, is not one this
 /// daemon can identify, or nothing is there.
 async fn attach(c: &Connector) -> Res<Option<(Id, Descriptor)>> {
-    let mv = loop {
+    let mut tries = 0;
+    let (mv, id) = loop {
         if c.int()? == Value::Active {
             return Ok(None);
         }
-        if let Some(mv) = c.adc.settled().await? {
-            break mv;
+        let Some(mv) = c.adc.settled().await? else {
+            continue;
+        };
+        let id = identify(mv);
+        if id != Id::Absent {
+            break (mv, id);
         }
+        tries += 1;
+        if tries == ID_TRIES {
+            log(&format!("INT low but no ID resistor, ID {mv} mV"));
+            return Ok(None);
+        }
+        Timer::after(Duration::from_millis(500)).await;
     };
-    let id = identify(mv);
-    if id == Id::Absent {
-        log(&format!("no cover, ID {mv} mV"));
-        return Ok(None);
-    }
     log(&format!("cover attached, ID {mv} mV: {id:?}"));
     match id {
         Id::NoMemory => Ok(Some((
@@ -455,15 +458,45 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
+    /// The ID input with `r` ohms to ground: 1.8 V through 8.85 kOhm
+    /// (BRINGUP.md).
+    fn mv(r: u32) -> u32 {
+        1800 * r / (r + 8_850)
+    }
+
     #[test]
     fn identifies_the_jp2601_resistors() {
-        // 1.8 V across a 10 kOhm pull-up and the cover's resistor.
-        let mv = |r: u32| 1800 * r / (r + 10_000);
-        assert_eq!(identify(mv(6_200)), Id::NoMemory);
-        assert_eq!(identify(mv(10_000)), Id::Small);
-        assert_eq!(identify(mv(15_000)), Id::Large);
+        // 1 % resistors.
+        for (r, id) in [
+            (6_200, Id::NoMemory),
+            (10_000, Id::Small),
+            (15_000, Id::Large),
+        ] {
+            for r in [r * 99 / 100, r, r * 101 / 100] {
+                assert_eq!(identify(mv(r)), id, "{r} ohms, {} mV", mv(r));
+            }
+        }
+    }
+
+    #[test]
+    fn open_pads_are_no_cover() {
+        // Nothing to ground: the pull-up's 1.8 V, up to the ADC's full scale.
         assert_eq!(identify(1800), Id::Absent);
-        assert_eq!(identify(400), Id::Unknown);
+        assert_eq!(identify(1840), Id::Absent);
+    }
+
+    #[test]
+    fn the_measured_reading_is_a_jolla_cover() {
+        // JP2601 with INT low: VIN6 955 mV open, as the stock kernel reads an
+        // Inari Blue (954), 10 kOhm.
+        assert_eq!(identify(955), Id::Small);
+    }
+
+    #[test]
+    fn readings_between_the_bands_are_no_cover() {
+        for mv in [0, 400, 599, 1_200, 1_500, 1_749] {
+            assert_eq!(identify(mv), Id::Unknown, "{mv} mV");
+        }
     }
 
     /// Nothing on the bus: every address NACKs.
@@ -479,11 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn bare_pads_are_no_cover() {
-        // JP2601 with no cover: VIN6 955 mV open, 1006 mV with the PMIC's
-        // pull-up, and 0x50 NACKs.
-        assert_eq!(identify(955), Id::Absent);
-        assert_eq!(identify(1006), Id::Absent);
+    fn a_cover_whose_memory_nacks_has_no_descriptor() {
         assert!(read_memory(&mut Nack, Id::Small).is_err());
         assert!(read_memory(&mut Nack, Id::Large).is_err());
     }

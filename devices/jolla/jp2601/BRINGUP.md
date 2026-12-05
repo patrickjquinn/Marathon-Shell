@@ -675,6 +675,52 @@ differently:
   read on the phone: `sys_sns_v` 4278 mV against the gauge's 4281 mV. With
   no cover, `in6_open_v` reads 955 mV (`in6_v` 1006 mV): about 6 kOhm to
   about 0.95 V, not the open 1.8 V `marathon-tohd` takes as absent.
+- **TOH cover ID, from Jolla's sources (2026-12-05).** The 955 mV above is
+  not bare pads: it is a 10 kOhm cover, most likely the phone's own back
+  cover (every Jolla back cover is a TOH).
+  - The sources:
+    - The JP2601 TOH spec (docs.sailfishos.org/Develop/Hardware/JP2601-TOH)
+      assigns the ID pull-downs: 10 kOhm for 8-bit addressed memory, 15 kOhm
+      for 16-bit, 6.2 kOhm for no memory. INT is pulled to 1.8 V in the
+      phone and a cover grounds it, so INT low means attached. Detach is INT
+      high with the ID pull-down gone.
+    - Jolla's own covers (Reference/Devices/JP2601-TOH) carry 4 KiB as 16
+      blocks of 256 bytes, so they are 10 kOhm.
+    - Symbiosis (github.com/sailfishos/symbiosis, `src/id.rs`) sorts the ID
+      in mV: 600-799 is 6.2 kOhm, 800-999 is 10 kOhm, 1000-1199 is 15 kOhm,
+      and 1750 and above is absent. It waits for INT low and treats INT high
+      as detach or the cover's interrupt (`src/back_cover.rs`). It retries
+      an INT-low reading with no ID up to 49 times.
+    - The stock DT reads `yft_pogo_pin` on channel 0x31c, which is VIN6 with
+      pull-up select 3 (open), the same input as `in6_open_v`.
+    - On stock Sailfish 5.2.0.17, an Inari Blue cover reads
+      `yft_pogo_pin_adc_value` 954 with INT 0 (github.com/silly82/jp2601-toh,
+      `docs/toh-hardware.md`).
+  - Here INT reads low even with GPIO76's pull-up requested, so something is
+    holding it to ground.
+  - The model is V = 1.8 V x R / (R + Rp). Rp = 8.85 kOhm, fitted to
+    955 mV at 10 kOhm. It gives 742 mV for 6.2 kOhm, 955 mV for 10 kOhm,
+    1132 mV for 15 kOhm and 1800 mV open. Each sits inside Symbiosis's band
+    at 1 % tolerance.
+  - With the PMIC's 100 kOhm pull-up to 1.8 V, the model predicts 993 mV for
+    `in6_v`. The measured 1006 mV fits if that pull-up is nearer 70 kOhm or
+    its rail nearer 2.1 V.
+  - `marathon-tohd` changes:
+    - It uses Symbiosis's bands, and drops #311's 930-1030 mV "no cover".
+      Readings between the bands are still no cover.
+    - While INT stays low with no ID resistor, it re-reads the ID about once
+      a second, up to 50 times.
+    - It reads up to 16 blocks.
+  - On the phone, 8 s on a private bus: `cover attached, ID 956 mV: Small`,
+    then 0x50 NACKs. `Present` stays false, and `toh-5v` and `toh-bus` end
+    disabled. It still NACKed with a 500 ms wait after the 5 V came on
+    (Symbiosis waits at least 600 ms), so the 50 ms wait is not the cause.
+  - Still assumed:
+    - The 1.8 V source and the 8.85 kOhm, which are fitted, not documented.
+    - That a cover is attached. Removing the back cover should read about
+      1.8 V with INT high.
+    - Why I2C0 NACKs a cover that ID and INT both report. The stock DT runs
+      this controller as `mediatek,mt6991-i3c` in mixed mode.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.
