@@ -1,0 +1,127 @@
+From 4714bca9bc9d88678dcc38a21aca41376261a3a4 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:38:38 +0000
+Subject: [PATCH 361/361] arm64: dts: mediatek: mt6858: Add the raw camera
+ pipes' clocks, domains and larbs
+
+Describe what the two raw camera pipes (CAM_A, CAM_B) need to reach
+memory: their clock gate banks camsys_rawa and camsys_rawb, the CAM_SUBA
+and CAM_SUBB power domains under CAM_MAIN with those gates as subsys
+clocks, larb16 and larb17, camsys' second SMI sub-common (larb16's way
+out; larb17 shares larb13's), and both larbs on the MM IOMMU.
+
+Nothing in the base tree uses the pipes yet. CAM_SUBA and CAM_SUBB stay
+off until a consumer asks for them, and the larbs only touch their
+registers on runtime resume.
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 73 +++++++++++++++++++++++-
+ 1 file changed, 71 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index babc2b2..d0c978e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1035,6 +1035,18 @@
+ 			reg = <0 0x1a00c000 0 0x1000>;
+ 		};
+ 
++		smi_cam_sub_common1: smi@1a00c000 {
++			compatible = "mediatek,mt6858-smi-sub-common",
++				     "mediatek,mt8189-smi-sub-common";
++			reg = <0 0x1a00c000 0 0x1000>;
++			clocks = <&camsys CLK_CAM_M_LARB14>,
++				 <&camsys CLK_CAM_M_LARB14>,
++				 <&camsys CLK_CAM_M_CAM2MM_GALS>;
++			clock-names = "apb", "smi", "gals0";
++			power-domains = <&spm MT6858_POWER_DOMAIN_CAM_MAIN>;
++			mediatek,smi = <&smi_disp_common>;
++		};
++
+ 		cam_sub0_bus: syscon@1a00d000 {
+ 			compatible = "mediatek,mt6858-cam-sub0-bus", "syscon";
+ 			reg = <0 0x1a00d000 0 0x1000>;
+@@ -1052,6 +1064,40 @@
+ 			mediatek,smi = <&smi_disp_common>;
+ 		};
+ 
++		larb16: larb@1a00f000 {
++			compatible = "mediatek,mt6858-smi-larb";
++			reg = <0 0x1a00f000 0 0x1000>;
++			mediatek,larb-id = <SMI_L16_ID>;
++			mediatek,smi = <&smi_cam_sub_common1>;
++			clocks = <&camsys_rawa CLK_CAM_RA_LARBX>,
++				 <&camsys_rawa CLK_CAM_RA_LARBX>;
++			clock-names = "apb", "smi";
++			power-domains = <&spm MT6858_POWER_DOMAIN_CAM_SUBA>;
++		};
++
++		larb17: larb@1a010000 {
++			compatible = "mediatek,mt6858-smi-larb";
++			reg = <0 0x1a010000 0 0x1000>;
++			mediatek,larb-id = <SMI_L17_ID>;
++			mediatek,smi = <&smi_cam_sub_common0>;
++			clocks = <&camsys_rawb CLK_CAM_RB_LARBX>,
++				 <&camsys_rawb CLK_CAM_RB_LARBX>;
++			clock-names = "apb", "smi";
++			power-domains = <&spm MT6858_POWER_DOMAIN_CAM_SUBB>;
++		};
++
++		camsys_rawa: clock-controller@1a04f000 {
++			compatible = "mediatek,mt6858-camsys-rawa", "syscon";
++			reg = <0 0x1a04f000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
++		camsys_rawb: clock-controller@1a06f000 {
++			compatible = "mediatek,mt6858-camsys-rawb", "syscon";
++			reg = <0 0x1a06f000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
+ 		ipe_sub0_bus: syscon@1b00e000 {
+ 			compatible = "mediatek,mt6858-ipe-sub0-bus", "syscon";
+ 			reg = <0 0x1b00e000 0 0x1000>;
+@@ -1121,7 +1167,29 @@
+ 							 <&camsys CLK_CAM_M_LARB14>,
+ 							 <&camsys CLK_CAM_M_CAM2MM_GALS>;
+ 						clock-names = "cam", "cam-0", "cam-1", "cam-2";
+-						#power-domain-cells = <0>;
++						#address-cells = <1>;
++						#size-cells = <0>;
++						#power-domain-cells = <1>;
++
++						power-domain@MT6858_POWER_DOMAIN_CAM_SUBA {
++							reg = <MT6858_POWER_DOMAIN_CAM_SUBA>;
++							clocks = <&camsys_rawa CLK_CAM_RA_LARBX>,
++								 <&camsys_rawa CLK_CAM_RA_CAM>,
++								 <&camsys_rawa CLK_CAM_RA_CAMTG>;
++							clock-names = "cam_suba-0", "cam_suba-1",
++								      "cam_suba-2";
++							#power-domain-cells = <0>;
++						};
++
++						power-domain@MT6858_POWER_DOMAIN_CAM_SUBB {
++							reg = <MT6858_POWER_DOMAIN_CAM_SUBB>;
++							clocks = <&camsys_rawb CLK_CAM_RB_LARBX>,
++								 <&camsys_rawb CLK_CAM_RB_CAM>,
++								 <&camsys_rawb CLK_CAM_RB_CAMTG>;
++							clock-names = "cam_subb-0", "cam_subb-1",
++								      "cam_subb-2";
++							#power-domain-cells = <0>;
++						};
+ 					};
+ 				};
+ 
+@@ -1313,7 +1381,8 @@
+ 			compatible = "mediatek,mt6858-iommu-mm";
+ 			reg = <0 0x1e802000 0 0x5000>;
+ 			interrupts = <GIC_SPI 278 IRQ_TYPE_LEVEL_HIGH 0>;
+-			mediatek,larbs = <&larb4>, <&larb7>, <&larb13>;
++			mediatek,larbs = <&larb4>, <&larb7>, <&larb13>, <&larb16>,
++					 <&larb17>;
+ 			clocks = <&topckgen CLK_TOP_MMINFRA_SEL>;
+ 			clock-names = "bclk";
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_MM_INFRA>;
+-- 
+2.55.0
+
