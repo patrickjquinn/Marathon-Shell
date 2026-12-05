@@ -4,8 +4,8 @@
  * camera PMIC and the module rails, the main rear IMX766 (CSI1, C-PHY),
  * the second rear IMX214 (CSI2) and the front IMX616 (CSI0), the rear
  * modules' lens actuators, the IMX766 module's calibration EEPROM, the CSI
- * PHYs, SENINF and CAMSV2 behind the MM IOMMU. Rails, pins and clocks are
- * the stock imgsensor tables'.
+ * PHYs, SENINF, and CAMSV2 and the CAM_A raw pipe behind the MM IOMMU.
+ * Rails, pins and clocks are the stock imgsensor tables'.
  */
 /dts-v1/;
 /plugin/;
@@ -368,10 +368,18 @@
 				};
 
 				port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
 					reg = <1>;
 
-					seninf0_camsv2: endpoint {
+					seninf0_camsv2: endpoint@0 {
+						reg = <0>;
 						remote-endpoint = <&camsv2_seninf0>;
+					};
+
+					seninf0_cam1: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&cam1_seninf0>;
 					};
 				};
 			};
@@ -398,10 +406,18 @@
 				};
 
 				port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
 					reg = <1>;
 
-					seninf1_camsv2: endpoint {
+					seninf1_camsv2: endpoint@0 {
+						reg = <0>;
 						remote-endpoint = <&camsv2_seninf1>;
+					};
+
+					seninf1_cam1: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&cam1_seninf1>;
 					};
 				};
 			};
@@ -427,10 +443,18 @@
 				};
 
 				port@1 {
+					#address-cells = <1>;
+					#size-cells = <0>;
 					reg = <1>;
 
-					seninf2_camsv2: endpoint {
+					seninf2_camsv2: endpoint@0 {
+						reg = <0>;
 						remote-endpoint = <&camsv2_seninf2>;
+					};
+
+					seninf2_cam1: endpoint@1 {
+						reg = <1>;
+						remote-endpoint = <&cam1_seninf2>;
 					};
 				};
 			};
@@ -481,6 +505,57 @@
 				camsv2_seninf1: endpoint@2 {
 					reg = <2>;
 					remote-endpoint = <&seninf1_camsv2>;
+				};
+			};
+		};
+	};
+
+	cam1@1a030000 {
+		compatible = "mediatek,mt6858-cam-raw";
+		reg = <0 0x1a030000 0 0x10000>;
+		interrupts = <GIC_SPI 136 IRQ_TYPE_LEVEL_HIGH 0>;
+		iommus = <&iommu_mm M4U_L16_P0_IMGO_R1_A>,
+			 <&iommu_mm M4U_L16_P1_RRZO_R1_A>,
+			 <&iommu_mm M4U_L16_P2_CQI_R1_A>,
+			 <&iommu_mm M4U_L16_P4_YUVO_R1_A>,
+			 <&iommu_mm M4U_L16_P8_AAO_R1_A>,
+			 <&iommu_mm M4U_L16_P9_AFO_R1_A>,
+			 <&iommu_mm M4U_L16_P10_FLKO_R1_A>,
+			 <&iommu_mm M4U_L16_P12_CRZO_R1_A>,
+			 <&iommu_mm M4U_L16_P15_AAHO_R1_A>,
+			 <&iommu_mm M4U_L16_P16_LSCI_R1_A>;
+		power-domains = <&spm MT6858_POWER_DOMAIN_CAM_SUBA>;
+		clocks = <&camsys CLK_CAM_M_CAM>,
+			 <&camsys CLK_CAM_M_CAMTG>,
+			 <&camsys CLK_CAM_M_CAM2MM_GALS>,
+			 <&camsys_rawa CLK_CAM_RA_CAM>,
+			 <&camsys_rawa CLK_CAM_RA_CAMTG>,
+			 <&topckgen CLK_TOP_CAMTM_SEL>;
+		clock-names = "cam", "camtg", "gals", "raw-cam", "raw-camtg",
+			      "camtm";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				reg = <0>;
+
+				cam1_seninf0: endpoint@0 {
+					reg = <0>;
+					remote-endpoint = <&seninf0_cam1>;
+				};
+
+				cam1_seninf2: endpoint@1 {
+					reg = <1>;
+					remote-endpoint = <&seninf2_cam1>;
+				};
+
+				cam1_seninf1: endpoint@2 {
+					reg = <2>;
+					remote-endpoint = <&seninf1_cam1>;
 				};
 			};
 		};

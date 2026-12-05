@@ -1,0 +1,66 @@
+From 2b78dccbe03be6888a4050aad9ee82f06e788922 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 15:48:39 +0000
+Subject: [PATCH 55/57] pipeline: simple: Search paths through an ISP last
+
+The path search takes the first capture node it reaches. When SENINF
+links each sensor both to CAMSV and to the MediaTek ISP 6s raw pipe,
+which of the two comes first depends on the order the drivers bound,
+and through the raw pipe the simple pipeline handler streams from an
+ISP it cannot configure.
+
+An ISP needs its own pipeline handler, so queue entities that are ISPs
+behind every other candidate and follow them only when no other path
+reaches a capture node. Graphs where the ISP is the only way out are
+unaffected, as are those where an ISP sits directly after the sensor,
+which match() already treats as part of it.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/pipeline/simple/simple.cpp | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index c71d73f3..a81c47d2 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -501,9 +501,13 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 	 *
+ 	 * For instance, on the IPU-based i.MX6Q, the shortest path will skip
+ 	 * encoders and image converters, and will end in a CSI capture device.
++	 *
++	 * An ISP downstream of the sensor needs its own pipeline handler, so
++	 * paths through one are searched only when no other path exists.
+ 	 */
+ 	std::unordered_set<MediaEntity *> visited;
+ 	std::queue<std::tuple<MediaEntity *, MediaPad *>> queue;
++	std::queue<std::tuple<MediaEntity *, MediaPad *>> ispQueue;
+ 
+ 	/* Remember at each entity where we came from. */
+ 	std::unordered_map<MediaEntity *, Entity> parents;
+@@ -513,7 +517,10 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 
+ 	queue.push({ sensor, nullptr });
+ 
+-	while (!queue.empty()) {
++	while (!queue.empty() || !ispQueue.empty()) {
++		if (queue.empty())
++			std::swap(queue, ispQueue);
++
+ 		std::tie(entity, sinkPad) = queue.front();
+ 		queue.pop();
+ 
+@@ -555,7 +562,9 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 			for (MediaLink *link : pad->links()) {
+ 				MediaEntity *next = link->sink()->entity();
+ 				if (visited.find(next) == visited.end()) {
+-					queue.push({ next, link->sink() });
++					auto &q = next->function() == MEDIA_ENT_F_PROC_VIDEO_ISP
++						? ispQueue : queue;
++					q.push({ next, link->sink() });
+ 
+ 					Entity e{ entity, supportsRouting, sinkPad, pad, link };
+ 					parents.insert({ next, e });
+-- 
+2.55.0
+

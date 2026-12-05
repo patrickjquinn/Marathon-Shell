@@ -1,0 +1,315 @@
+From ce8da8c72f2c7a4ec90e49baf0aff8bcd8686ef2 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 29 Nov 2026 07:15:35 +0000
+Subject: [PATCH 48/57] ipa: mtk-isp6s: Add an AGC algorithm
+
+Add an AGC algorithm built on the libipa AgcAlgorithm with the mean
+luminance implementation. It works on the luminance of the AA windows
+and drives the sensor exposure and analogue gain through the sensor
+helper; the pipe has no digital gain, so none is applied.
+
+The IPA reads the exposure and gain each statistics frame was taken
+with from the sensor controls the pipeline handler passes, and returns
+the sensor controls for the next frames once the algorithms have run.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/algorithms/agc.cpp     | 104 +++++++++++++++++++++++
+ src/ipa/mtk-isp6s/algorithms/agc.h       |  39 +++++++++
+ src/ipa/mtk-isp6s/algorithms/meson.build |   1 +
+ src/ipa/mtk-isp6s/data/uncalibrated.yaml |   1 +
+ src/ipa/mtk-isp6s/ipa_context.h          |  10 +++
+ src/ipa/mtk-isp6s/mtk-isp6s.cpp          |  19 ++++-
+ 6 files changed, 173 insertions(+), 1 deletion(-)
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/agc.cpp
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/agc.h
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/agc.cpp b/src/ipa/mtk-isp6s/algorithms/agc.cpp
+new file mode 100644
+index 00000000..e4cfe6f4
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/agc.cpp
+@@ -0,0 +1,104 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 AGC/AEC mean-based control algorithm
++ */
++
++#include "agc.h"
++
++#include <algorithm>
++#include <vector>
++
++#include "libipa/histogram.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++namespace {
++
++constexpr unsigned int kHistogramBins = 256;
++
++class AgcTraits final : public AgcMeanLuminance::Traits
++{
++public:
++	AgcTraits(const AaStats &stats)
++		: stats_(stats)
++	{
++	}
++
++	double estimateLuminance(double gain) const override
++	{
++		double sum = 0.0;
++
++		for (const AaWindow &window : stats_.windows)
++			sum += std::min(window.y * gain, 1.0);
++
++		return sum / stats_.windows.size();
++	}
++
++private:
++	const AaStats &stats_;
++};
++
++} /* namespace */
++
++int Agc::init(IPAContext &context, const ValueNode &tuningData)
++{
++	return agc_.init(tuningData, context.camHelper.get(), {
++		.sensorInfo = context.sensorInfo,
++		.sensorControls = context.sensorControls,
++		.ctrlMap = context.ctrlMap,
++	});
++}
++
++int Agc::configure(IPAContext &context,
++		   [[maybe_unused]] const IPACameraSensorInfo &configInfo)
++{
++	return agc_.configure(context.configuration.agc, context.activeState.agc, {
++		.sensorInfo = context.sensorInfo,
++		.sensorControls = context.sensorControls,
++		.ctrlMap = context.ctrlMap,
++	});
++}
++
++void Agc::queueRequest(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		       IPAFrameContext &frameContext, const ControlList &controls)
++{
++	agc_.queueRequest(context.configuration.agc, context.activeState.agc,
++			  frameContext.agc, controls);
++}
++
++void Agc::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		  IPAFrameContext &frameContext,
++		  [[maybe_unused]] MtkIsp6sParams *params)
++{
++	agc_.prepare(context.activeState.agc, frameContext.agc);
++}
++
++void Agc::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
++		  IPAFrameContext &frameContext, const AaStats *stats,
++		  ControlList &metadata)
++{
++	std::vector<uint32_t> bins(kHistogramBins);
++
++	for (const AaWindow &window : stats->windows) {
++		unsigned int bin = window.y * kHistogramBins;
++		bins[std::min(bin, kHistogramBins - 1)]++;
++	}
++
++	/* The pipe has no digital gain, so the AGC's digital gain is dropped. */
++	agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc,
++		     { {
++			     .traits = AgcTraits(*stats),
++			     .yHist = Histogram(bins),
++			     .exposure = frameContext.sensor.exposure,
++			     .gain = frameContext.sensor.gain,
++		     } },
++		     metadata);
++}
++
++REGISTER_IPA_ALGORITHM(Agc, "Agc")
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/agc.h b/src/ipa/mtk-isp6s/algorithms/agc.h
+new file mode 100644
+index 00000000..0792a33a
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/agc.h
+@@ -0,0 +1,39 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 AGC/AEC mean-based control algorithm
++ */
++
++#pragma once
++
++#include "libipa/agc.h"
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++class Agc : public Algorithm
++{
++public:
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	int configure(IPAContext &context,
++		      const IPACameraSensorInfo &configInfo) override;
++	void queueRequest(IPAContext &context, const uint32_t frame,
++			  IPAFrameContext &frameContext,
++			  const ControlList &controls) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     MtkIsp6sParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext,
++		     const AaStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	AgcAlgorithm agc_;
++};
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/meson.build b/src/ipa/mtk-isp6s/algorithms/meson.build
+index f1fde0fa..991449ac 100644
+--- a/src/ipa/mtk-isp6s/algorithms/meson.build
++++ b/src/ipa/mtk-isp6s/algorithms/meson.build
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: CC0-1.0
+ 
+ mtk_isp6s_ipa_algorithms = files([
++    'agc.cpp',
+     'blc.cpp',
+ ])
+diff --git a/src/ipa/mtk-isp6s/data/uncalibrated.yaml b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+index 2a1ee0d8..4a2b3e63 100644
+--- a/src/ipa/mtk-isp6s/data/uncalibrated.yaml
++++ b/src/ipa/mtk-isp6s/data/uncalibrated.yaml
+@@ -3,5 +3,6 @@
+ ---
+ version: 1
+ algorithms:
++  - Agc:
+   - BlackLevelCorrection:
+ ...
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index 47ef0d6b..5beae117 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -6,11 +6,13 @@
+ #pragma once
+ 
+ #include <memory>
++#include <stdint.h>
+ 
+ #include <libcamera/controls.h>
+ 
+ #include <libcamera/ipa/core_ipa_interface.h>
+ 
++#include <libipa/agc.h>
+ #include <libipa/camera_sensor_helper.h>
+ #include <libipa/fc_queue.h>
+ 
+@@ -19,12 +21,20 @@ namespace libcamera {
+ namespace ipa::mtk_isp6s {
+ 
+ struct IPASessionConfiguration {
++	agc::Session agc;
+ };
+ 
+ struct IPAActiveState {
++	agc::ActiveState agc;
+ };
+ 
+ struct IPAFrameContext : public FrameContext {
++	agc::FrameContext agc;
++
++	struct {
++		uint32_t exposure;
++		double gain;
++	} sensor;
+ };
+ 
+ struct IPAContext {
+diff --git a/src/ipa/mtk-isp6s/mtk-isp6s.cpp b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+index f452ce32..e36d07ec 100644
+--- a/src/ipa/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include <map>
+ #include <string.h>
++#include <tuple>
+ #include <vector>
+ 
+ #include <libcamera/base/file.h>
+@@ -21,6 +22,7 @@
+ #include "libcamera/internal/yaml_parser.h"
+ 
+ #include "algorithms/algorithm.h"
++#include "libipa/agc.h"
+ 
+ #include "ipa_context.h"
+ #include "params.h"
+@@ -57,6 +59,7 @@ protected:
+ 
+ private:
+ 	void updateControls(ControlInfoMap *ipaControls);
++	void setControls(unsigned int frame);
+ 
+ 	std::map<unsigned int, FrameBuffer> buffers_;
+ 	std::map<unsigned int, MappedFrameBuffer> mappedBuffers_;
+@@ -204,12 +207,14 @@ void IPAMtkIsp6s::computeParams(const uint32_t frame, const uint32_t bufferId)
+ }
+ 
+ void IPAMtkIsp6s::processStats(const uint32_t frame, const uint32_t bufferId,
+-			       [[maybe_unused]] const ControlList &sensorControls)
++			       const ControlList &sensorControls)
+ {
+ 	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
+ 	ControlList metadata(controls::controls);
+ 
+ 	parseAaStats(mappedBuffers_.at(bufferId).planes()[0], stats_);
++	std::tie(frameContext.sensor.exposure, frameContext.sensor.gain) =
++		agc::extractControls(sensorControls, context_.camHelper.get());
+ 
+ 	for (const auto &a : algorithms()) {
+ 		Algorithm *algo = static_cast<Algorithm *>(a.get());
+@@ -217,6 +222,8 @@ void IPAMtkIsp6s::processStats(const uint32_t frame, const uint32_t bufferId,
+ 		algo->process(context_, frame, frameContext, &stats_, metadata);
+ 	}
+ 
++	setControls(frame);
++
+ 	metadataReady.emit(frame, metadata);
+ }
+ 
+@@ -227,6 +234,16 @@ void IPAMtkIsp6s::updateControls(ControlInfoMap *ipaControls)
+ 	*ipaControls = ControlInfoMap(std::move(ctrlMap), controls::controls);
+ }
+ 
++void IPAMtkIsp6s::setControls(unsigned int frame)
++{
++	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
++	ControlList ctrls(context_.sensorControls);
++
++	agc::prepareControls(ctrls, context_.camHelper.get(), frameContext.agc);
++
++	setSensorControls.emit(frame, ctrls);
++}
++
+ } /* namespace ipa::mtk_isp6s */
+ 
+ extern "C" {
+-- 
+2.55.0
+
