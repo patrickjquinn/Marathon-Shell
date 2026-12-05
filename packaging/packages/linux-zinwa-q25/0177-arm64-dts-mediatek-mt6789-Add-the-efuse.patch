@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:55:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6789: Add the efuse
+
+Describe the efuse with the LVTS thermal calibration block.
+
+The stock device tree has no efuse node the kernel reads: its cells sit
+under a "mediatek,devinfo" node, served from the copy of the efuse the
+bootloader passes in /chosen, at 0x1b4 and 0x2f8 in that copy. Read
+from the efuse itself, the block is the twelve words from 0x1a4: golden
+temperature, thirteen sensor counts and four RC counts, as found on an
+MT6789 by Denys Vitali's DC-1 port.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -1730,5 +1730,16 @@
+ 			#size-cells = <0>;
+ 			status = "disabled";
+ 		};
++
++		efuse: efuse@11c10000 {
++			compatible = "mediatek,mt6789-efuse", "mediatek,efuse";
++			reg = <0 0x11c10000 0 0x1000>;
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			lvts_efuse_data: lvts-calib@1a4 {
++				reg = <0x1a4 0x30>;
++			};
++		};
+ 	};
+ };
+-- 
+2.55.0
+

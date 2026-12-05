@@ -1,0 +1,578 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 23:05:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6789: Add the thermal zones
+
+Give each LVTS sensor a thermal zone, so the kernel throttles the SoC
+when it heats up and shuts down before it overheats.
+
+The trips follow the stock device tree where it has them: it shuts
+down at 113.5 C (its soc_max zone, and the hardware reboot threshold
+its LVTS driver programs) and throttles the GPU from 85 C on the first
+GPU sensor. The rest of its policy lives in MediaTek's thermal daemon,
+so the other zones take the MT8186's: throttle from 85 C, with a hot
+trip at 105 C between that and the critical trip.
+
+ - the four A55 sensors throttle the A55 cluster, the four A76 sensors
+   the A76 cluster and both GPU sensors the GPU (through Panfrost's
+   devfreq cooling);
+ - the two SoC sensors throttle both clusters and the GPU, the sources
+   of the heat they measure;
+ - the modem sensor has no cooling device, only the hot and critical
+   trips.
+
+The CPU cooling devices are the cpufreq-hw performance domains, which
+need #cooling-cells on the CPU nodes.
+
+Every zone polls every 2 s besides the LVTS threshold interrupt: the
+interrupt path is new on this SoC, and the thermal core rounds delays
+over a second to whole seconds, so the thirteen zones wake the system
+together, once per poll. A throttling zone polls every 150 ms.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 468 ++++++++++++++++++++++++
+ 1 file changed, 468 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -11,6 +11,8 @@
+ #include <dt-bindings/clock/mediatek,mt6789-clk.h>
+ #include <dt-bindings/power/mediatek,mt6789-power.h>
+ #include <dt-bindings/reset/mediatek,mt6789-resets.h>
++#include <dt-bindings/thermal/mediatek,lvts-thermal.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/gce/mediatek,mt6789-gce.h>
+ 
+ / {
+@@ -52,6 +54,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu1: cpu@100 {
+@@ -70,6 +73,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu2: cpu@200 {
+@@ -88,6 +92,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu3: cpu@300 {
+@@ -106,6 +111,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu4: cpu@400 {
+@@ -124,6 +130,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu5: cpu@500 {
+@@ -142,6 +149,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <128>;
+ 			next-level-cache = <&l2_0>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu6: cpu@600 {
+@@ -160,6 +168,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <256>;
+ 			next-level-cache = <&l2_1>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu7: cpu@700 {
+@@ -178,6 +187,7 @@
+ 			d-cache-line-size = <64>;
+ 			d-cache-sets = <256>;
+ 			next-level-cache = <&l2_1>;
++			#cooling-cells = <2>;
+ 		};
+ 
+ 		cpu-map {
+@@ -1753,4 +1763,462 @@
+ 			#thermal-sensor-cells = <1>;
+ 		};
+ 	};
++
++	thermal_zones: thermal-zones {
++		cpu-little0-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_LITTLE_CPU0>;
++
++			trips {
++				cpu_little0_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_little0_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_little0_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_little0_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-little1-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_LITTLE_CPU1>;
++
++			trips {
++				cpu_little1_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_little1_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_little1_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_little1_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-little2-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_LITTLE_CPU2>;
++
++			trips {
++				cpu_little2_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_little2_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_little2_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_little2_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-little3-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_LITTLE_CPU3>;
++
++			trips {
++				cpu_little3_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_little3_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_little3_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_little3_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-big0-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_BIG_CPU0>;
++
++			trips {
++				cpu_big0_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_big0_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_big0_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_big0_alert>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-big1-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_BIG_CPU1>;
++
++			trips {
++				cpu_big1_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_big1_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_big1_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_big1_alert>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-big2-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_BIG_CPU2>;
++
++			trips {
++				cpu_big2_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_big2_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_big2_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_big2_alert>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		cpu-big3-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_BIG_CPU3>;
++
++			trips {
++				cpu_big3_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				cpu_big3_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				cpu_big3_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&cpu_big3_alert>;
++					cooling-device = <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		gpu0-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_GPU0>;
++
++			trips {
++				gpu0_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				gpu0_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				gpu0_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&gpu0_alert>;
++					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		gpu1-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_GPU1>;
++
++			trips {
++				gpu1_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				gpu1_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				gpu1_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&gpu1_alert>;
++					cooling-device = <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		soc0-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_SOC0>;
++
++			trips {
++				soc0_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				soc0_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				soc0_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&soc0_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		soc1-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <150>;
++			thermal-sensors = <&lvts MT6789_SOC1>;
++
++			trips {
++				soc1_alert: trip-alert {
++					temperature = <85000>;
++					hysteresis = <2000>;
++					type = "passive";
++				};
++
++				soc1_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				soc1_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&soc1_alert>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
++							 <&gpu THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++
++		md-thermal {
++			polling-delay = <2000>;
++			polling-delay-passive = <0>;
++			thermal-sensors = <&lvts MT6789_MD>;
++
++			trips {
++				md_hot: trip-hot {
++					temperature = <105000>;
++					hysteresis = <2000>;
++					type = "hot";
++				};
++
++				md_crit: trip-crit {
++					temperature = <113500>;
++					hysteresis = <2000>;
++					type = "critical";
++				};
++			};
++		};
++	};
+ };
+-- 
+2.55.0
+
