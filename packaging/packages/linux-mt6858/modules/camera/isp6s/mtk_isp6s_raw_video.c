@@ -474,6 +474,8 @@ static int mtk_raw_video_init(struct mtk_raw *raw, struct mtk_raw_video *node,
 	q->buf_struct_size = sizeof(struct mtk_raw_buffer);
 	q->ops = &mtk_raw_vb2_ops;
 	q->mem_ops = &vb2_dma_contig_memops;
+	/* The CPU reads the frames and statistics: let userspace ask for cacheable buffers. */
+	q->allow_cache_hints = !out;
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	q->min_queued_buffers = 0;
 	q->dev = raw->dev;
