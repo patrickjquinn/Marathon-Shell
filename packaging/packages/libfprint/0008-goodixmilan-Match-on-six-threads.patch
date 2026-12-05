@@ -1,0 +1,28 @@
+From bbc97894f6ec8ab5c99f492910cdacd036cc4ed8 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 22:36:29 +0000
+Subject: [PATCH] goodixmilan: Match on six threads
+
+The Jolla has eight cores and a match runs only for the moment of an
+unlock. On the phone, six threads match a touch in 127 ms against 40
+stored touches and 134 ms against 60, against 146 and 149 ms on four.
+---
+ libfprint/drivers/goodixmilan/milan-match.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index a1a25a5..1c62ae2 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -103,7 +103,7 @@
+ #define CHECK_WEIGHT    0.25f
+ /* A touch counts as covering the probe's skin when it registers this surely */
+ #define COVER_Z         14.5f
+-#define THREADS         4
++#define THREADS         6
+ 
+ struct milan_view
+ {
+-- 
+2.55.0
+

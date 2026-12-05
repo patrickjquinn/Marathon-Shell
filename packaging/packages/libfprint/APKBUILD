@@ -1,14 +1,14 @@
 # Alpine's community/libfprint (1.94.9-r1) with the Goodix GF3956 driver
 # for the Jolla Phone (JP2601): libfprint finds spidev sensors by their
 # devicetree compatible (0001), and goodixmilan matches on the host
-# (0002, 0003, 0005-0007) and traces touches when asked (0004). pkgrel
+# (0002, 0003, 0005-0008) and traces touches when asked (0004). pkgrel
 # stays above Alpine's rebuilds of 1.94.9 so apk takes this one.
 # Contributor: Timo Teräs <timo.teras@iki.fi>
 # Contributor: Jakub Jirutka <jakub@jirutka.cz>
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=108
+pkgrel=109
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
@@ -38,6 +38,7 @@ source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/li
 	0005-goodixmilan-Match-each-touch-on-its-own-with-a-block.patch
 	0006-goodixmilan-Stop-keeping-misses-for-another-try.patch
 	0007-goodixmilan-Match-turned-touches-on-the-ridges-resid.patch
+	0008-goodixmilan-Match-on-six-threads.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
 
@@ -75,4 +76,5 @@ fae6f7a20e459335a165d0c2ee073d5c5568ec5b79b006315fd2ebd062cc380f5e0f40f41fb29e57
 96690bea86225923c052f1a706e26bf3e25ecf5a8672a73884a00a9690b7765687a8581ba6bed2b2afeda9150ea9b879ebe6d01df59525105cc638f297d5ce37  0005-goodixmilan-Match-each-touch-on-its-own-with-a-block.patch
 f648969c09fc05df4dc42f7058e23003140b26b797eff3639c9594f55fd5788e323bfaa5056590d320b2ac905d79b670972e5b2cd04ed494bdd2dd1f0856d6c8  0006-goodixmilan-Stop-keeping-misses-for-another-try.patch
 3c4ee1989370bcdb86346ca4dd48cac0b109f489178890001db4b06c04f8a4d3dbc537e10b8e6d0f24bce56f06c06cb6eb1ee07b7b5d62eb8b11d99885369c87  0007-goodixmilan-Match-turned-touches-on-the-ridges-resid.patch
+9c89fec2e58182262936767b88413d5501646674b8b3edd4d0067b67312efe566c690f076ef0ca84bee1e4021a70ddf2fd1aa395b1c0a8ef0dac15c50334fdd2  0008-goodixmilan-Match-on-six-threads.patch
 "
