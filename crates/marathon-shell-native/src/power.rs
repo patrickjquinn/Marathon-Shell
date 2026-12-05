@@ -538,6 +538,9 @@ impl Power {
             self.as_mut().rust_mut().estimated_battery_time = minutes;
             self.as_mut().estimated_battery_time_changed();
         }
+        // Low as the warnings have it: UPower's level 3, or 10 % without one.
+        let low = battery.warning >= 3 || (0..=10).contains(&level);
+        crate::status_led::battery(charging, low);
         if state(&self) != before {
             state_changed();
         }

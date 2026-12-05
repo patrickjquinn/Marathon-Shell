@@ -23,8 +23,8 @@ use zbus::wire::StructureBuilder;
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
 use crate::{
-    apps, audio, clock, gate, haptics, io, ipc, log, modem, power, settings, tasks, telephonyd,
-    usb, variant,
+    apps, audio, clock, gate, haptics, io, ipc, log, modem, power, settings, status_led, tasks,
+    telephonyd, usb, variant,
 };
 
 pub use proxy::NotificationsProxy;
@@ -274,6 +274,24 @@ impl Row {
     /// in), which nothing posts again until that state changes.
     fn stays_on_clear(&self) -> bool {
         self.ongoing() || self.hint("resident").as_bool().unwrap_or(false)
+    }
+
+    /// What it lights on the status LED while unread: not a state, nor a
+    /// low-urgency or system notice (the LED shows the battery its own way).
+    fn light(&self) -> Option<status_led::Kind> {
+        let category = self.hint("category").as_str().unwrap_or_default();
+        if self.read
+            || self.stays_on_clear()
+            || self.hint("urgency").as_i64() == Some(0)
+            || category == "system"
+        {
+            return None;
+        }
+        Some(if category == "call" || category.starts_with("call.") {
+            status_led::Kind::Call
+        } else {
+            status_led::Kind::Notification
+        })
     }
 
     /// 0..1, or -1 while unknown.
@@ -675,6 +693,10 @@ impl Notifications {
     fn set_rows(mut self: Pin<&mut Self>, mut rows: Vec<Row>) {
         rows.truncate(usize::try_from(KEEP).unwrap_or_default());
         let unread = i32::try_from(rows.iter().filter(|r| !r.read).count()).unwrap_or(i32::MAX);
+        status_led::notifications(
+            rows.iter()
+                .filter_map(|r| Some((r.timestamp_ms / 1000, r.light()?))),
+        );
         let count = i32::try_from(rows.len()).unwrap_or(i32::MAX);
         let mut list = QList::<QVariant>::default();
         for row in &rows {
@@ -732,7 +754,6 @@ impl Notifications {
         if self.unread_count != unread {
             self.as_mut().rust_mut().unread_count = unread;
             self.unread_count_changed();
-            crate::status_led::unread(unread);
         }
     }
 
@@ -1577,6 +1598,34 @@ mod tests {
         assert!(row(json!({"value": 40})).stays_on_clear());
         assert!(!row(json!({"resident": false})).stays_on_clear());
         assert!(!row(json!({"category": "im.received"})).stays_on_clear());
+    }
+
+    #[test]
+    fn a_missed_call_lights_the_status_led_blue_and_a_state_lights_nothing() {
+        use crate::status_led::Kind;
+        let row = |hints: serde_json::Value| Row {
+            hints: hints.as_object().unwrap().clone(),
+            ..Row::default()
+        };
+        assert_eq!(row(json!({"category": "call"})).light(), Some(Kind::Call));
+        assert_eq!(
+            row(json!({"category": "message"})).light(),
+            Some(Kind::Notification)
+        );
+        assert_eq!(row(json!({})).light(), Some(Kind::Notification));
+        for quiet in [
+            json!({"category": "system"}),
+            json!({"urgency": 0}),
+            json!({"value": 40}),
+            json!({"resident": true}),
+        ] {
+            assert_eq!(row(quiet).light(), None);
+        }
+        let read = Row {
+            read: true,
+            ..row(json!({"category": "call"}))
+        };
+        assert_eq!(read.light(), None);
     }
 
     #[test]
