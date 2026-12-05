@@ -1,0 +1,46 @@
+From 0715733a4c1a23474223c1a70d8b96f02c23e9a0 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:13:29 +0000
+Subject: [PATCH 350/350] drm/panthor: Read back before the GPU loses power on suspend
+
+The last register access of a runtime suspend is a write: the GPU
+interrupt mask, cleared by panthor_irq_suspend(). Writes to the GPU are
+posted, and nothing reads the GPU after it, so the write can still be
+in flight when the power domain is cut. On a SoC whose domain is cut by
+a microcontroller with no bus handshake of its own, such as MediaTek's
+GPUEB on the MT6858, that stalls the interconnect: the JP2601 froze
+with every CPU stuck, no lockup report, on its 6th GPU runtime power
+cycle, while a build that happened to read L2_READY at that point ran
+100 cycles.
+
+Read GPU_ID once the blocks are suspended, so that every write has
+reached the GPU before its power goes.
+---
+ drivers/gpu/drm/panthor/panthor_device.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/gpu/drm/panthor/panthor_device.c b/drivers/gpu/drm/panthor/panthor_device.c
+index 9687c59de..24a797f64 100644
+--- a/drivers/gpu/drm/panthor/panthor_device.c
++++ b/drivers/gpu/drm/panthor/panthor_device.c
+@@ -22,6 +22,7 @@
+ #include "panthor_fw_regs.h"
+ #include "panthor_gem.h"
+ #include "panthor_gpu.h"
++#include "panthor_gpu_regs.h"
+ #include "panthor_hw.h"
+ #include "panthor_mmu.h"
+ #include "panthor_pwr.h"
+@@ -600,6 +601,9 @@ int panthor_device_suspend(struct device *dev)
+ 		panthor_mmu_suspend(ptdev);
+ 		panthor_gpu_suspend(ptdev);
+ 		panthor_pwr_suspend(ptdev);
++
++		/* Let the last posted writes land before the power goes */
++		gpu_read(ptdev->iomem, GPU_ID);
+ 		drm_dev_exit(cookie);
+ 	}
+ 
+-- 
+2.55.0
+

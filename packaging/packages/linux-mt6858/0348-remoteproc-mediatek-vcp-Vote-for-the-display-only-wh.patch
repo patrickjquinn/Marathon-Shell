@@ -1,0 +1,133 @@
+From 0e57aa0c9b3d70f00c7f1cd3531766ca70f97a69 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:05:43 +0000
+Subject: [PATCH 348/349] remoteproc: mediatek: vcp: Vote for the display only
+ while its panel is up
+
+The display's MMDVFS vote was held at the top OPP from attach on, with
+the screen off too. When the node names the panel, follow it: drop the
+vote when the panel is unprepared, after the display pipeline stopped,
+and cast it again when the panel is prepared, before the pipeline
+starts. The MMDVFS sync words are now serialised, as votes can come
+from the panel as well as from attach.
+---
+ drivers/remoteproc/mtk_vcp.c | 61 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
+index 0a7ff56..1336287 100644
+--- a/drivers/remoteproc/mtk_vcp.c
++++ b/drivers/remoteproc/mtk_vcp.c
+@@ -28,6 +28,8 @@
+ #include <linux/soc/mediatek/mtk_sip_svc.h>
+ #include <linux/workqueue.h>
+ 
++#include <drm/drm_panel.h>
++
+ #define MTK_SIP_VCP_CONTROL		MTK_SIP_SMC_CMD(0x52c)
+ #define MTK_SIP_VCP_DAPC		MTK_SIP_SMC_CMD(0x52e)
+ #define VCP_OP_RESET_SET		2
+@@ -121,6 +123,10 @@ struct mtk_vcp {
+ 
+ 	struct mtk_vcp_log log;
+ 	struct delayed_work log_work;
++
++	struct mutex mmdvfs_lock;	/* the MMDVFS sync words */
++	struct drm_panel_follower follower;
++	bool attached;
+ };
+ 
+ /* The firmware's 32-bit windows onto the IOMMU's 36-bit address space */
+@@ -499,6 +505,7 @@ static int vcp_mmdvfs_send(struct mtk_vcp *vcp, u8 func, u8 idx, u8 opp)
+ 	u32 done;
+ 	int ret;
+ 
++	guard(mutex)(&vcp->mmdvfs_lock);
+ 	WRITE_ONCE(m[MMDVFS_SYNC_DATA], 0);
+ 	WRITE_ONCE(m[MMDVFS_SYNC_FUNC], READ_ONCE(m[MMDVFS_SYNC_FUNC]) | BIT(func));
+ 	dma_wmb();
+@@ -547,6 +554,47 @@ static void vcp_mmdvfs_init(struct mtk_vcp *vcp)
+ 		dev_info(vcp->dev, "mmdvfs: display held at OPP %d\n", MMDVFS_DISP_TOP_OPP);
+ }
+ 
++static int vcp_disp_vote(struct mtk_vcp *vcp, u8 opp)
++{
++	u32 *m = mtk_vcp_mem(vcp, MTK_VCP_MEM_MMDVFS, NULL, NULL);
++	int ret;
++
++	if (!READ_ONCE(vcp->attached))
++		return 0;
++	m[MMDVFS_VOTE_OPP_USR + MMDVFS_USER_DISP_AP] = opp;
++	ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, MMDVFS_USER_DISP_AP, opp);
++	if (ret)
++		dev_warn(vcp->dev, "mmdvfs: display vote %u failed: %d\n", opp, ret);
++	return 0;
++}
++
++/*
++ * The display needs its vote only while it runs: drop it when the panel
++ * is unprepared, after the display pipeline stopped, and cast it again
++ * when the panel is prepared, before the pipeline starts.
++ */
++static int vcp_panel_prepared(struct drm_panel_follower *follower)
++{
++	return vcp_disp_vote(container_of(follower, struct mtk_vcp, follower),
++			     MMDVFS_DISP_TOP_OPP);
++}
++
++static int vcp_panel_unpreparing(struct drm_panel_follower *follower)
++{
++	return vcp_disp_vote(container_of(follower, struct mtk_vcp, follower),
++			     MMDVFS_NO_OPP);
++}
++
++static const struct drm_panel_follower_funcs vcp_follower_funcs = {
++	.panel_prepared = vcp_panel_prepared,
++	.panel_unpreparing = vcp_panel_unpreparing,
++};
++
++static void vcp_remove_follower(void *data)
++{
++	drm_panel_remove_follower(data);
++}
++
+ static int vcp_attach(struct rproc *rproc)
+ {
+ 	struct mtk_vcp *vcp = rproc->priv;
+@@ -589,6 +637,7 @@ static int vcp_attach(struct rproc *rproc)
+ 	}
+ 	enable_irq(vcp->wdt_irq);
+ 	vcp_mmdvfs_init(vcp);
++	WRITE_ONCE(vcp->attached, true);
+ 	return 0;
+ }
+ 
+@@ -758,6 +807,7 @@ static int mtk_vcp_probe(struct platform_device *pdev)
+ 	vcp->rproc = rproc;
+ 	vcp->dev = dev;
+ 	mutex_init(&vcp->pin_lock);
++	mutex_init(&vcp->mmdvfs_lock);
+ 	init_completion(&vcp->ready);
+ 	INIT_DELAYED_WORK(&vcp->log_work, vcp_log_work);
+ 	platform_set_drvdata(pdev, vcp);
+@@ -817,6 +867,17 @@ static int mtk_vcp_probe(struct platform_device *pdev)
+ 	ret = devm_pm_runtime_enable(dev);
+ 	if (ret)
+ 		return ret;
++
++	/* Before the core runs: a deferral here must not follow its start. */
++	if (drm_is_panel_follower(dev)) {
++		vcp->follower.funcs = &vcp_follower_funcs;
++		ret = drm_panel_add_follower(dev, &vcp->follower);
++		if (ret)
++			return dev_err_probe(dev, ret, "cannot follow the panel\n");
++		ret = devm_add_action_or_reset(dev, vcp_remove_follower, &vcp->follower);
++		if (ret)
++			return ret;
++	}
+ 	return devm_rproc_add(dev, rproc);
+ }
+ 
+-- 
+2.55.0
+

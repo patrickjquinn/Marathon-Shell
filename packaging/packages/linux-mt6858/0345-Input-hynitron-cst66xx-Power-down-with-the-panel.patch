@@ -1,0 +1,163 @@
+From 2759930194acba567c5251b022f04505a5ada52d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:04:58 +0000
+Subject: [PATCH 345/349] Input: hynitron-cst66xx - Power down with the panel
+
+With the screen off the controller kept scanning, powered and
+interrupting, though nothing can touch an unlit panel. When the node
+names its panel, follow it: on unprepare disable the interrupt, hold the
+controller in reset and turn its supplies off; on prepare power it up,
+reset it and put it back in report mode. Without a panel it stays
+powered as before.
+---
+ drivers/input/touchscreen/hynitron-cst66xx.c | 98 ++++++++++++++++++--
+ 1 file changed, 90 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/input/touchscreen/hynitron-cst66xx.c b/drivers/input/touchscreen/hynitron-cst66xx.c
+index 6ef9595..f5f06d1 100644
+--- a/drivers/input/touchscreen/hynitron-cst66xx.c
++++ b/drivers/input/touchscreen/hynitron-cst66xx.c
+@@ -23,6 +23,8 @@
+ #include <linux/spi/spi.h>
+ #include <linux/unaligned.h>
+ 
++#include <drm/drm_panel.h>
++
+ #define CST66XX_CMD_WAKE		0x02ab
+ #define CST66XX_CMD_MODE_NORMAL		0xd0000000
+ #define CST66XX_CMD_MODE_REPORT		0xd0000100
+@@ -45,6 +47,9 @@ struct cst66xx {
+ 	struct input_dev *input;
+ 	struct gpio_desc *reset;
+ 	struct touchscreen_properties prop;
++	struct regulator_bulk_data supplies[2];
++	struct drm_panel_follower follower;
++	bool powered;
+ 	u8 cmd[4];
+ 	u8 zero[CST66XX_BUF_LEN] __aligned(ARCH_DMA_MINALIGN);
+ 	u8 buf[CST66XX_BUF_LEN] __aligned(ARCH_DMA_MINALIGN);
+@@ -205,7 +210,66 @@ static irqreturn_t cst66xx_irq(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
+-static const char * const cst66xx_supplies[] = { "vdd", "vddio" };
++static int cst66xx_power_on(struct cst66xx *ts)
++{
++	int ret;
++
++	ret = regulator_bulk_enable(ARRAY_SIZE(ts->supplies), ts->supplies);
++	if (ret)
++		return ret;
++	ts->powered = true;
++	cst66xx_reset(ts);
++	return 0;
++}
++
++static void cst66xx_power_off(void *data)
++{
++	struct cst66xx *ts = data;
++
++	if (!ts->powered)
++		return;
++	gpiod_set_value_cansleep(ts->reset, 1);
++	regulator_bulk_disable(ARRAY_SIZE(ts->supplies), ts->supplies);
++	ts->powered = false;
++}
++
++/*
++ * Nothing can be touched while the panel is off: the controller is
++ * powered down with it and comes back, reset and reporting, with it.
++ */
++static int cst66xx_panel_prepared(struct drm_panel_follower *follower)
++{
++	struct cst66xx *ts = container_of(follower, struct cst66xx, follower);
++	int ret;
++
++	ret = cst66xx_power_on(ts);
++	if (ret)
++		return ret;
++	ret = cst66xx_start(ts);
++	if (ret)
++		dev_warn(&ts->spi->dev, "no answer after power-up: %d\n", ret);
++	enable_irq(ts->spi->irq);
++	return 0;
++}
++
++static int cst66xx_panel_unpreparing(struct drm_panel_follower *follower)
++{
++	struct cst66xx *ts = container_of(follower, struct cst66xx, follower);
++
++	disable_irq(ts->spi->irq);
++	cst66xx_power_off(ts);
++	return 0;
++}
++
++static const struct drm_panel_follower_funcs cst66xx_follower_funcs = {
++	.panel_prepared = cst66xx_panel_prepared,
++	.panel_unpreparing = cst66xx_panel_unpreparing,
++};
++
++static void cst66xx_remove_follower(void *data)
++{
++	drm_panel_remove_follower(data);
++}
+ 
+ static int cst66xx_probe(struct spi_device *spi)
+ {
+@@ -224,16 +288,22 @@ static int cst66xx_probe(struct spi_device *spi)
+ 	if (IS_ERR(ts->reset))
+ 		return dev_err_probe(dev, PTR_ERR(ts->reset), "no reset gpio\n");
+ 
+-	ret = devm_regulator_bulk_get_enable(dev, ARRAY_SIZE(cst66xx_supplies),
+-					     cst66xx_supplies);
++	ts->supplies[0].supply = "vdd";
++	ts->supplies[1].supply = "vddio";
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ts->supplies), ts->supplies);
+ 	if (ret)
+-		return dev_err_probe(dev, ret, "cannot enable supplies\n");
++		return dev_err_probe(dev, ret, "cannot get supplies\n");
+ 
+ 	ret = spi_setup(spi);
+ 	if (ret)
+ 		return ret;
+ 
+-	cst66xx_reset(ts);
++	ret = cst66xx_power_on(ts);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot enable supplies\n");
++	ret = devm_add_action_or_reset(dev, cst66xx_power_off, ts);
++	if (ret)
++		return ret;
+ 	ret = cst66xx_read_info(ts, &res_x, &res_y);
+ 	if (ret)
+ 		return ret;
+@@ -255,11 +325,23 @@ static int cst66xx_probe(struct spi_device *spi)
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = devm_request_threaded_irq(dev, spi->irq, NULL, cst66xx_irq, IRQF_ONESHOT,
+-					dev_name(dev), ts);
++	ret = devm_request_threaded_irq(dev, spi->irq, NULL, cst66xx_irq,
++					IRQF_ONESHOT | IRQF_NO_AUTOEN, dev_name(dev), ts);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "cannot request irq %d\n", spi->irq);
+-	return 0;
++
++	if (!drm_is_panel_follower(dev)) {
++		enable_irq(spi->irq);
++		return 0;
++	}
++
++	/* The panel's first prepare, or adding the follower, powers it up. */
++	cst66xx_power_off(ts);
++	ts->follower.funcs = &cst66xx_follower_funcs;
++	ret = drm_panel_add_follower(dev, &ts->follower);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot follow the panel\n");
++	return devm_add_action_or_reset(dev, cst66xx_remove_follower, &ts->follower);
+ }
+ 
+ static const struct of_device_id cst66xx_of_match[] = {
+-- 
+2.55.0
+

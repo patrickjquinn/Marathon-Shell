@@ -31,11 +31,14 @@
 # M-PHY is powered through its guarded helper), then 0340-0341 (the MFG
 # EB is checked before each GPUFreq IPI, and Panthor powers its cores off
 # before the L2; safe, not sufficient: GPU runtime PM stays off), then
-# 0342-0343 (the AW2023 status LED breathes through the pattern trigger)
+# 0342-0343 (the AW2023 status LED breathes through the pattern trigger),
+# then 0344-0349 (the touchscreen and the VCP's display vote follow the
+# panel, so both go quiet with the screen off), then 0350 (Panthor
+# reads back before the GPU loses power on suspend)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=42
+pkgrel=44
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -418,6 +421,13 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0341-drm-panthor-Power-the-cores-off-before-the-L2-on-a-f.patch
 	0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
 	0343-arm64-configs-mt6858-Add-the-LED-pattern-trigger.patch
+	0344-dt-bindings-input-touchscreen-hynitron-cst66xx-Add-t.patch
+	0345-Input-hynitron-cst66xx-Power-down-with-the-panel.patch
+	0346-arm64-dts-mediatek-mt6858-jolla-jp2601-Power-the-tou.patch
+	0347-dt-bindings-remoteproc-mediatek-mt6858-vcp-Add-the-p.patch
+	0348-remoteproc-mediatek-vcp-Vote-for-the-display-only-wh.patch
+	0349-arm64-dts-mediatek-mt6858-jolla-jp2601-Vote-for-the-.patch
+	0350-drm-panthor-Read-back-before-the-GPU-loses-power-on-s.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -856,5 +866,12 @@ e25bfa515800aac09dce4b8ca22403cecbfa7f97e7d556812483e05d9398847355200f7fc8ca2239
 4c3372d272748d6849a349bd167a1606d5fd110c4bdc355dd0e3c1a57ddb50ebc90d514c98b7c4d1b6f23b2c00ba4b4dcf4b025778a4b977c8eb1d6e495be940  0341-drm-panthor-Power-the-cores-off-before-the-L2-on-a-f.patch
 cdd1c31c5392b183da28f5688610e9d5c78e0cfb7483eae55267c8b150fc36bf0002ab1398a4ebb3670faea9ab7d7039821a45eb8cbf7166055a4c3140cd8f20  0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
 e80cb05192fe3d7d8b1beabb1403cbd42a8bfebb6a5373550b2748b21c6f718edc06a0adbd501ee416b0088ef09d6e502f775cca81a5a79990c812342a802b03  0343-arm64-configs-mt6858-Add-the-LED-pattern-trigger.patch
+a0d5b78dba138b43a6a5ebe82e3dc5dd5ee90cb6ea902c49a36426339179f013f74a5652554424bb04c72008db174dcf0c7ef67010f1b6107641b8847456f93c  0344-dt-bindings-input-touchscreen-hynitron-cst66xx-Add-t.patch
+3751e54feaa04b0f5251151e62f0d6ffc7cd5012218f7f5723c8e36544c01fb3689b2c5026c82e4146980b0ce5a751a2e35aafd4ae809cae039cee8b62f980bb  0345-Input-hynitron-cst66xx-Power-down-with-the-panel.patch
+c06839c52fef8d5d3db5a43c850b3c8423ba85f91833848b4a3925d2f2929f72c15372c78e09977bc1d047564565c4680ad2d074ffc3939b740df334ce4d1367  0346-arm64-dts-mediatek-mt6858-jolla-jp2601-Power-the-tou.patch
+b912c9b8df6de2b888a9aecd1f851721887ff4e0beba22a4490643555d6cf705e5cae903bb1f30ed0b16dbb7a4f181093b828730743624e9c2dbc9cfe22c0a65  0347-dt-bindings-remoteproc-mediatek-mt6858-vcp-Add-the-p.patch
+8bd50def56b1ece274b722a4602ef0a923f8e2899f23da74efed67f25d4b32ecfda3bd99b844a19f37f208cd851c9792d2631f43b97d272a2b753087008f10c1  0348-remoteproc-mediatek-vcp-Vote-for-the-display-only-wh.patch
+b40863ffc082af4e928debb450bde67c26c25d1903cdb92968b3d29c894b0f891bdb66ae7f65c0b05cd3daea82719991e1349101481e87b02211ffc59def3ebc  0349-arm64-dts-mediatek-mt6858-jolla-jp2601-Vote-for-the-.patch
+c76b1c8ecfd8fe37a13df95354becb3a8cc7e274c6106c8bc90c5c440857f6bacd7699acf74dfd1f0952957bd17b67e07ff7d0be2fa804aea9a02277b2d6acc5  0350-drm-panthor-Read-back-before-the-GPU-loses-power-on-s.patch
 d7e4adbe251221c99b8e4d507b21d5c4c782eba3f9061e785ac7a60189bd0d1dc61021a1d6e5445d0d02e10ac2368032adc3986e9fccdb316184a1ac31b41268  marathon.config
 "

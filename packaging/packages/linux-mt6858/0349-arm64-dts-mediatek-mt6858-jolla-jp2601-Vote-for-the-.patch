@@ -1,0 +1,27 @@
+From 97699e40efff1b2f93e56751b42f18d70515d9d5 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 4 Dec 2026 21:05:43 +0000
+Subject: [PATCH 349/349] arm64: dts: mediatek: mt6858-jolla-jp2601: Vote for
+ the display with the panel
+
+Point the VCP at the panel, so the display's MMDVFS vote is dropped
+while the screen is off.
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index de83e70..b9c0af6 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1577,6 +1577,7 @@
+ };
+ 
+ &vcp {
++	panel = <&panel>;
+ 	status = "okay";
+ };
+ 
+-- 
+2.55.0
+
