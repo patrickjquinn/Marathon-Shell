@@ -1,0 +1,1044 @@
+From 59c45bbeafcc5d30a2c8504d069a1a05afd014b9 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 12:33:10 +0000
+Subject: [PATCH 5/6] goodixmilan: Match each touch on its own, with a block
+ check
+
+The print's touches were stitched into components and a probe was
+scored against each component's canvas. A bigger canvas gave another
+finger more skin to fit, so the best impostor score rose with the
+number of touches learned. Stitching touches into one image to match
+against is also what US 10,061,971 claims.
+
+A probe is now scored against every stored touch on its own, and the
+best single touch decides. The 16 touches the cheap ranking puts first
+get the full pose search; with 8, as for components, the ranking lost
+the genuine touch for some probes. The work is spread over four
+threads.
+
+The correlation alone could not tell a partial overlap of the owner's
+skin from a good fit of another finger's ridges, so at the best pose a
+second check counts the probe's 11 x 8 blocks whose own best fit,
+searched 4 pixels around, lands within a pixel of where the pose puts
+them (after Bazen et al., ProRISC 2000). Another finger's ridges line
+up in places but rarely block after block. The score is the
+correlation plus twice the blocks in place, and a touch verifies at 58;
+the growth margin and the PIN floor move to the same scale.
+
+Learned touches still have to register on one already kept, so the
+links stay in the print, but nothing joins components any more. When
+the learned room is full, the learned touch a match used least lately
+makes room; the redundancy measure that needed the stitched canvas is
+gone.
+
+On 158 saved thumb touches from nine sessions, against the 40-touch
+enrolment:
+- before growth, 113 verify, against 76 at 33 before;
+- growing as the driver does, each session held out in turn with every
+  miss scoring 38 or more PIN-confirmed, 133 verify, against 106.
+A learned cap of 40 verified 131, so the cap stays at 20.
+
+No impostor reached 58. The hardest set held 1,514 touches: the
+synthetic fingers that scored highest in the earlier 272,000-finger
+tails, the two that passed 33 there, the highest of 9,000 more against
+an earlier cut of this matcher, 1,000 random ones and 265 touches of
+other fingers. Its best was 51.4, a touch of another finger, against the
+enrolment alone, the grown print and the phone's current print alike.
+11,000 further random synthetic fingers reached at most 51.9.
+
+Prints keep version 5, so enrolled prints and learned touches carry
+over without enrolling again.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c | 152 ++----
+ libfprint/drivers/goodixmilan/milan-match.c | 538 ++++++++------------
+ libfprint/drivers/goodixmilan/milan-match.h |  25 +-
+ 3 files changed, 261 insertions(+), 454 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index 2e8e3df..8e0b37f 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -31,11 +31,11 @@
+ #define ENROLL_STAGES     39
+ /* The identify touch is the enrolment's own when the enrolment starts this soon after */
+ #define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
+-/* Touches registering this surely are stitched together; other fingers reached 25.8 */
++/* A learned touch must register this surely on a touch already kept; other fingers reached 25.8 */
+ #define LINK_THRESHOLD    30.0
+-/* A touch verifies at this; other fingers reached 25.2, and 170,000 synthetic ones 32.0 */
+-#define MATCH_THRESHOLD   33.0
+-/* 5: touch images and their links */
++/* A touch verifies at this score, its best single touch's correlation plus twice the blocks in place there */
++#define MATCH_THRESHOLD   58.0
++/* 5: touch images and their links; matching no longer uses the links */
+ #define PRINT_VERSION     5
+ 
+ /*
+@@ -45,13 +45,11 @@
+  * 20,000 synthetic fingers it held flat over 4 added touches). On unless
+  * GOODIXMILAN_GROWTH=0.
+  */
+-#define GROWTH_MARGIN     6.0
++#define GROWTH_MARGIN     10.0
+ #define GROWTH_STEP       0.0
+ #define LEARNED_MAX       20
+ /* A touch joins only if this share of its skin is new to the print */
+ #define NEW_SKIN          0.10
+-/* When full, of the learned touches others cover this much of, the one matches used least lately makes room */
+-#define REDUNDANT         0.90
+ /* Misses kept for another try after the template grows */
+ #define BANK_MAX          5
+ #define BANK_SKIN         0.5
+@@ -62,7 +60,7 @@
+  */
+ #define PIN_FILE          "/run/marathon/fingerprint/pin-unlock"
+ #define PIN_WINDOW_US     (30 * G_USEC_PER_SEC)
+-#define PIN_FLOOR         20.0
++#define PIN_FLOOR         38.0
+ #define PENDING_MAX       5
+ 
+ /*
+@@ -344,66 +342,6 @@ load_learned (FpPrint *print, const char *id)
+   return g_strcmp0 (owner, id) == 0 ? g_steal_pointer (&file) : NULL;
+ }
+ 
+-static int
+-root (int *parent, int x)
+-{
+-  while (parent[x] != x)
+-    x = parent[x] = parent[parent[x]];
+-  return x;
+-}
+-
+-/*
+- * Each learned view joins one component of the views before it, the one
+- * its surest link reaches: its links into others go. Laid by a false link,
+- * a whole component would cover the wrong skin and blur the canvas.
+- */
+-static void
+-one_component (GArray *links, guint enrolled, guint n)
+-{
+-  g_autofree int *parent = g_new (int, n);
+-  g_autoptr(GArray) kept = g_array_new (FALSE, FALSE, sizeof (struct milan_link));
+-  guint i, v;
+-
+-  for (i = 0; i < n; i++)
+-    parent[i] = i;
+-  for (i = 0; i < links->len; i++)
+-    {
+-      const struct milan_link *l = &g_array_index (links, struct milan_link, i);
+-
+-      if ((guint) l->i < enrolled && (guint) l->j < enrolled)
+-        {
+-          parent[root (parent, l->i)] = root (parent, l->j);
+-          g_array_append_val (kept, *l);
+-        }
+-    }
+-  for (v = enrolled; v < n; v++)
+-    {
+-      const struct milan_link *best = NULL;
+-      int c;
+-
+-      for (i = 0; i < links->len; i++)
+-        {
+-          const struct milan_link *l = &g_array_index (links, struct milan_link, i);
+-
+-          if ((guint) l->i == v && (!best || l->pose.z > best->pose.z))
+-            best = l;
+-        }
+-      if (!best)
+-        continue;
+-      c = root (parent, best->j);
+-      for (i = 0; i < links->len; i++)
+-        {
+-          const struct milan_link *l = &g_array_index (links, struct milan_link, i);
+-
+-          if ((guint) l->i == v && root (parent, l->j) == c)
+-            g_array_append_val (kept, *l);
+-        }
+-      parent[v] = c;
+-    }
+-  g_array_set_size (links, 0);
+-  g_array_append_vals (links, kept->data, kept->len);
+-}
+-
+ /* Drops learned view k and its links */
+ static void
+ forget (Touches *t, guint k)
+@@ -481,7 +419,6 @@ print_touches (FpPrint *print)
+       add_views (t->views, li, t->learned_images);
+       add_links (t->links, ll);
+       t->learned = t->views->len - before;
+-      one_component (t->links, before, t->views->len);
+       load_hits (print, t);
+       /* learned touches linked to none, as stores before this kept, take no part */
+       for (i = t->views->len; i-- > before;)
+@@ -528,8 +465,7 @@ link_view (GPtrArray *views, guint k, GArray *links)
+ static struct milan_template *
+ touches_template (Touches *t)
+ {
+-  return milan_template_new ((struct milan_view **) t->views->pdata, t->views->len,
+-                             (struct milan_link *) t->links->data, t->links->len, LINK_THRESHOLD);
++  return milan_template_new ((struct milan_view **) t->views->pdata, t->views->len);
+ }
+ 
+ 
+@@ -568,18 +504,15 @@ save_learned (FpPrint *print, Touches *t)
+ 
+ 
+ /*
+- * Adds a touch to the print's learned ones, if it links to the others: a
+- * touch linked to none would be a component of its own, which ranks among
+- * the components a match scores and can crowd out the one a later touch
+- * needs. When the room is full, of the touches others cover nearly all
+- * of, the one matches used least lately makes room. A touch that finds no
+- * room is not kept.
++ * Adds a touch to the print's learned ones, if it registers on one of
++ * the print's touches: a touch on skin the print has never seen could be
++ * anyone's. When the room is full, the learned touch matches used least
++ * lately makes room.
+  */
+ static void
+ learn (FpPrint *print, Touches *t, const guint8 *img)
+ {
+-  guint enrolled = t->views->len - t->learned, added, islands = 0, i, worst = 0;
+-  gint64 oldest = G_MAXINT64;
++  guint enrolled = t->views->len - t->learned, added, i, worst = enrolled;
+   gint64 zero = 0;
+ 
+   g_ptr_array_add (t->views, milan_view_new (img));
+@@ -588,65 +521,44 @@ learn (FpPrint *print, Touches *t, const guint8 *img)
+   t->learned++;
+   added = t->views->len - 1;
+   link_view (t->views, added, t->links);
+-  one_component (t->links, enrolled, t->views->len);
+   if (is_island (t, added))
+     {
+       fp_dbg ("a touch linked to none is not kept");
+       forget (t, added);
+       return;
+     }
+-  for (i = enrolled; i < added; i++)
+-    islands += is_island (t, i);
+-  if (t->learned - islands > LEARNED_MAX)
++  if (t->learned > LEARNED_MAX)
+     {
+-      struct milan_template *tm = touches_template (t);
+-
+       for (i = enrolled; i < added; i++)
+-        {
+-          gint64 hit = g_array_index (t->hits, gint64, i - enrolled);
+-
+-          if (!is_island (t, i) && hit < oldest && milan_template_redundancy (tm, i) >= REDUNDANT)
+-            {
+-              oldest = hit;
+-              worst = i;
+-            }
+-        }
+-      milan_template_free (tm);
+-      if (oldest == G_MAXINT64)
+-        {
+-          fp_dbg ("a touch not kept: no learned touch can make room");
+-          forget (t, added);
+-          return;
+-        }
+-      fp_dbg ("learned touch %u, covered by others and least used, makes room", worst - enrolled);
++        if (g_array_index (t->hits, gint64, i - enrolled) < g_array_index (t->hits, gint64, worst - enrolled))
++          worst = i;
++      fp_dbg ("learned touch %u, used least lately, makes room", worst - enrolled);
+       forget (t, worst);
+     }
+   save_learned (print, t);
+-  fp_dbg ("learned a touch: %u of %d", t->learned - islands, LEARNED_MAX);
++  fp_dbg ("learned a touch: %u of %d", t->learned, LEARNED_MAX);
+ }
+ 
+ /*
+- * The touch's score, new skin, component and pose; and, when hits is set,
+- * a match marks the learned touches it used
++ * The touch's score, new skin, best touch and pose; and, when hits is set,
++ * a match marks the learned touch it used
+  */
+ static double
+-touches_score (Touches *t, const guint8 *img, float *new_share, int *comp, struct milan_pose *pose, gboolean hits)
++touches_score (Touches *t, const guint8 *img, float *new_share, int *best, struct milan_pose *pose, gboolean hits)
+ {
+   struct milan_template *tm = touches_template (t);
+   struct milan_view *probe = milan_view_new (img);
+-  int component = -1;
+-  double score = milan_template_match (tm, probe, new_share, &component, pose);
+-  guint enrolled = t->views->len - t->learned, i;
++  int view = -1;
++  double score = milan_template_match (tm, probe, new_share, &view, pose);
++  guint enrolled = t->views->len - t->learned;
+ 
+-  fp_dbg ("%u touches in %d components", t->views->len, milan_template_components (tm));
+-  if (hits && score >= threshold (t))
+-    for (i = enrolled; i < t->views->len; i++)
+-      if (milan_template_component_of (tm, i) == component)
+-        g_array_index (t->hits, gint64, i - enrolled) = g_get_real_time ();
++  fp_dbg ("%u touches, best %d", t->views->len, view);
++  if (hits && score >= threshold (t) && view >= (int) enrolled)
++    g_array_index (t->hits, gint64, view - enrolled) = g_get_real_time ();
+   milan_view_free (probe);
+   milan_template_free (tm);
+-  if (comp)
+-    *comp = component;
++  if (best)
++    *best = view;
+   return score;
+ }
+ 
+@@ -857,17 +769,17 @@ probes_score (FpiDeviceGoodixMilan *self, Touches *t, Capture *cap)
+   gint64 start = g_get_monotonic_time (), now = g_get_real_time ();
+   struct milan_pose pose = { 0 };
+   float fresh = 1;
+-  int comp = -1;
+-  double score = touches_score (t, cap->img, &fresh, &comp, &pose, FALSE), thr = threshold (t);
++  int view = -1;
++  double score = touches_score (t, cap->img, &fresh, &view, &pose, FALSE), thr = threshold (t);
+   g_autofree char *line = NULL;
+ 
+   fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, thr,
+           (g_get_monotonic_time () - start) / 1000);
+   if (!self->sensor.raw || !trace_on ())
+     return score;
+-  line = g_strdup_printf ("touch score=%.2f thr=%.1f comp=%d of=%u a=%.1f dx=%.1f dy=%.1f new=%.3f skin=%.3f "
++  line = g_strdup_printf ("touch score=%.2f thr=%.1f view=%d of=%u a=%.1f dx=%.1f dy=%.1f new=%.3f skin=%.3f "
+                           "held=%d retake=%d learned=%u",
+-                          score, thr, comp, t->views->len, pose.a, pose.dx, pose.dy, fresh,
++                          score, thr, view, t->views->len, pose.a, pose.dx, pose.dy, fresh,
+                           skin_share (cap->img), cap->held, self->retaking, t->learned);
+   trace_frames (now, &self->sensor, cap->img);
+   trace_line (now, line);
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index 80d01cc..e75632c 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -19,10 +19,14 @@
+  * free to move a pixel for the skin's stretch, as a correlation weighed by
+  * the overlap's size.
+  *
+- * Enrolled touches that register surely are stitched into components,
+- * and a probe is scored once on each component, at one pose: against many
+- * separate touches, its best score would rise with their number for any
+- * finger.
++ * A probe is scored against each stored touch on its own, and the best
++ * single touch decides. Touches are never stitched together: a larger
++ * canvas gave another finger more skin to fit, and its best score rose
++ * with the print's size. At the best pose a second check, independent of
++ * the correlation, counts the probe's blocks whose own best fit lands
++ * where the pose puts them (after Bazen et al., "A correlation-based
++ * fingerprint verification system", ProRISC 2000): another finger's
++ * ridges line up in places, but rarely block after block.
+  */
+ 
+ #include <complex.h>
+@@ -55,11 +59,22 @@
+ /* Pixels per independent sample of the detail band */
+ #define SAMPLE_AREA     4.0f
+ #define MIN_PIXELS      200
+-/* Components searched at every turn, the best at no turn */
+-#define KEEP            8
+-/* Links disagreeing by more than this, in pixels, are left out */
+-#define LINK_TOL        3.0
++/* Touches searched at every turn, of those ranked best at three */
++#define KEEP            16
+ #define MARGIN          4
++/*
++ * Blocks of the consistency check, each searched this far around the pose;
++ * one within TOL is in place, and adds WEIGHT to the score
++ */
++#define CHECK_W         11
++#define CHECK_H         8
++#define CHECK_SEARCH    4
++#define CHECK_TOL       1
++#define CHECK_R         0.6
++#define CHECK_WEIGHT    2
++/* A touch counts as covering the probe's skin when it registers this surely */
++#define COVER_Z         30.0f
++#define THREADS         4
+ 
+ struct milan_view
+ {
+@@ -79,22 +94,6 @@ rotation (float a, double *M)
+   M[6] = 0; M[7] = 0; M[8] = 1;
+ }
+ 
+-static void
+-mul3 (const double *A, const double *B, double *C)
+-{
+-  double T[9];
+-  int i, j, k;
+-
+-  for (i = 0; i < 3; i++)
+-    for (j = 0; j < 3; j++)
+-      {
+-        T[i * 3 + j] = 0;
+-        for (k = 0; k < 3; k++)
+-          T[i * 3 + j] += A[i * 3 + k] * B[k * 3 + j];
+-      }
+-  memcpy (C, T, sizeof (T));
+-}
+-
+ /* The inverse of an affine map */
+ static void
+ inv3 (const double *A, double *B)
+@@ -437,13 +436,12 @@ best_shift (const Spectra *p, const Spectra *t, float area, int *dx, int *dy)
+   return best;
+ }
+ 
+-/* A stitched component: its canvas, at full and half resolution */
++/* A stored touch on a canvas with a margin, at full and half resolution */
+ typedef struct
+ {
+   int     w, h, w2, h2;
+-  double  ox, oy;       /* the canvas's origin in the component's frame */
++  double  ox, oy;       /* the canvas's origin in the touch's frame */
+   float  *f, *m, *d;
+-  float  *count;        /* how many views cover each pixel */
+   float  *f2, *m2;
+   Spectra s2;
+ } Component;
+@@ -464,69 +462,27 @@ halve (const float *f, const float *m, int w, int h, float *f2, float *m2)
+       }
+ }
+ 
+-/* Lays the views, each placed by G, onto one canvas, averaged where they overlap */
+ static void
+-component_build (Component *c, struct milan_view **views, const int *members, int n, double (*G)[9])
++component_build (Component *c, const struct milan_view *v)
+ {
+-  double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+-  float *s, *sd, *cnt;
+-  int i, x, y;
+-
+-  for (i = 0; i < n; i++)
+-    {
+-      const double *M = G[members[i]];
+-      int k;
+-
+-      for (k = 0; k < 4; k++)
+-        {
+-          double px = (k & 1) ? W : 0, py = (k & 2) ? H : 0;
+-          double qx = M[0] * px + M[1] * py + M[2], qy = M[3] * px + M[4] * py + M[5];
+-
+-          x0 = fmin (x0, qx); x1 = fmax (x1, qx);
+-          y0 = fmin (y0, qy); y1 = fmax (y1, qy);
+-        }
+-    }
+-  c->ox = floor (x0) - MARGIN;
+-  c->oy = floor (y0) - MARGIN;
+-  c->w = (int) (ceil (x1) + MARGIN - c->ox);
+-  c->h = (int) (ceil (y1) + MARGIN - c->oy);
+-  s = calloc (c->w * c->h, sizeof (float));
+-  sd = calloc (c->w * c->h, sizeof (float));
+-  cnt = calloc (c->w * c->h, sizeof (float));
+-  for (i = 0; i < n; i++)
+-    {
+-      const struct milan_view *v = views[members[i]];
+-      double M[9], Iv[9];
+-
+-      memcpy (M, G[members[i]], sizeof (M));
+-      M[2] -= c->ox;
+-      M[5] -= c->oy;
+-      inv3 (M, Iv);
+-      for (y = 0; y < c->h; y++)
+-        for (x = 0; x < c->w; x++)
+-          {
+-            double sx = Iv[0] * x + Iv[1] * y + Iv[2], sy = Iv[3] * x + Iv[4] * y + Iv[5];
++  int x, y;
+ 
+-            if (nearest (v->m, W, H, sx, sy) > 0)
+-              {
+-                s[y * c->w + x] += sample (v->f, W, H, sx, sy);
+-                sd[y * c->w + x] += sample (v->d, W, H, sx, sy);
+-                cnt[y * c->w + x] += 1;
+-              }
+-          }
+-    }
+-  c->count = malloc (sizeof (float) * c->w * c->h);
+-  memcpy (c->count, cnt, sizeof (float) * c->w * c->h);
+-  for (i = 0; i < c->w * c->h; i++)
+-    if (cnt[i] > 0)
++  c->ox = -MARGIN;
++  c->oy = -MARGIN;
++  c->w = W + 2 * MARGIN;
++  c->h = H + 2 * MARGIN;
++  c->f = calloc (c->w * c->h, sizeof (float));
++  c->m = calloc (c->w * c->h, sizeof (float));
++  c->d = calloc (c->w * c->h, sizeof (float));
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
+       {
+-        s[i] /= cnt[i];
+-        sd[i] /= cnt[i];
+-        cnt[i] = 1;
++        int i = (y + MARGIN) * c->w + x + MARGIN;
++
++        c->f[i] = v->f[y * W + x];
++        c->m[i] = v->m[y * W + x];
++        c->d[i] = v->m[y * W + x] > 0 ? v->d[y * W + x] : 0;
+       }
+-  c->f = s;
+-  c->d = sd;
+-  c->m = cnt;
+   c->w2 = c->w / 2;
+   c->h2 = c->h / 2;
+   c->f2 = malloc (sizeof (float) * c->w2 * c->h2);
+@@ -539,7 +495,6 @@ static void
+ component_free (Component *c)
+ {
+   spectra_free (&c->s2);
+-  free (c->count);
+   free (c->f);
+   free (c->m);
+   free (c->d);
+@@ -744,18 +699,10 @@ by_proposal (const void *a, const void *b)
+   return (za < zb) - (za > zb);
+ }
+ 
+-/* Every verified pose of one match, to tell a unique fit from one of many */
+-typedef struct
+-{
+-  int               n;
+-  const Component  *c[64];
+-  struct milan_pose pose[64];
+-} Tried;
+-
+ /* The probe's best pose on the canvas: proposed at half resolution, refined at full, judged on detail */
+ static float
+ score_component (Turn *turns, const struct milan_view *p, const Component *c, const Proposal *known,
+-                 struct milan_pose *best, Tried *tried)
++                 struct milan_pose *best)
+ {
+   Proposal prop[N_ROT];
+   int r, k, n = 0;
+@@ -799,11 +746,6 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+       pose.dx = fdx - c->ox;
+       pose.dy = fdy - c->oy;
+       pose.z = verify (p, c, &pose);
+-      if (tried && tried->n < 64)
+-        {
+-          tried->c[tried->n] = c;
+-          tried->pose[tried->n++] = pose;
+-        }
+       if (pose.z > top)
+         {
+           top = pose.z;
+@@ -817,16 +759,13 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+ float
+ milan_register (const struct milan_view *a, const struct milan_view *b, struct milan_pose *pose)
+ {
+-  struct milan_view *views[1] = { (struct milan_view *) b };
+-  double G[1][9] = { { 1, 0, 0, 0, 1, 0, 0, 0, 1 } };
+-  int member = 0;
+   Component c;
+   Turn *turns = malloc (sizeof (Turn) * N_ROT);
+   float z;
+ 
+-  component_build (&c, views, &member, 1, G);
++  component_build (&c, b);
+   turns_new (a, turns);
+-  z = score_component (turns, a, &c, NULL, pose, NULL);
++  z = score_component (turns, a, &c, NULL, pose);
+   turns_free (turns);
+   free (turns);
+   component_free (&c);
+@@ -837,126 +776,18 @@ struct milan_template
+ {
+   int        n;
+   Component *c;
+-  int        views;
+-  int       *comp;      /* each view's component */
+-  double   (*G)[9];     /* each view's placement in its component's frame */
+-  struct milan_view **v;
+ };
+ 
+-static int
+-find (int *parent, int x)
+-{
+-  while (parent[x] != x)
+-    x = parent[x] = parent[parent[x]];
+-  return x;
+-}
+-
+-static int
+-by_link (const void *a, const void *b)
+-{
+-  float za = ((const struct milan_link *) a)->pose.z, zb = ((const struct milan_link *) b)->pose.z;
+-
+-  return (za < zb) - (za > zb);
+-}
+-
+-/* Whether link l agrees, at view i's centre, with the frames Gi and Gj placing its views */
+-static int
+-agrees (const struct milan_link *l, const double *Gi, const double *Gj)
+-{
+-  double M[9], Ij[9], P[9], cx = W / 2.0, cy = H / 2.0;
+-
+-  inv3 (Gj, Ij);
+-  mul3 (Ij, Gi, P);
+-  pose_map (&l->pose, M);
+-  return hypot (P[0] * cx + P[1] * cy + P[2] - (M[0] * cx + M[1] * cy + M[2]),
+-                P[3] * cx + P[4] * cy + P[5] - (M[3] * cx + M[4] * cy + M[5])) <= LINK_TOL;
+-}
+-
+ struct milan_template *
+-milan_template_new (struct milan_view **views, int n, const struct milan_link *links, int nlinks, float zedge)
++milan_template_new (struct milan_view **views, int n)
+ {
+   struct milan_template *t = calloc (1, sizeof (*t));
+-  struct milan_link *e = malloc (sizeof (*e) * (nlinks > 0 ? nlinks : 1));
+-  double (*G)[9] = malloc (sizeof (*G) * (n > 0 ? n : 1));
+-  int *parent = malloc (sizeof (int) * (n > 0 ? n : 1)), *members = malloc (sizeof (int) * (n > 0 ? n : 1));
+-  int i, k, ne = 0;
+-
+-  for (k = 0; k < nlinks; k++)
+-    if (links[k].pose.z >= zedge && links[k].i >= 0 && links[k].i < n && links[k].j >= 0 &&
+-        links[k].j < n && links[k].i != links[k].j)
+-      e[ne++] = links[k];
+-  qsort (e, ne, sizeof (*e), by_link);
+-  for (i = 0; i < n; i++)
+-    {
+-      static const double one[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+-
+-      parent[i] = i;
+-      memcpy (G[i], one, sizeof (one));
+-    }
+-  /*
+-   * Strongest links first, as a maximum spanning forest. A link joining two
+-   * components does so only if every other link between them agrees with
+-   * it: one wrong link would smear every view behind it.
+-   */
+-  for (k = 0; k < ne; k++)
+-    {
+-      int a = find (parent, e[k].i), b = find (parent, e[k].j), j, ok = 1;
+-      double M[9], Gi[9], T[9];
+-
+-      if (a == b)
+-        continue;
+-      /* T moves i's component into j's frame: T = G[j] M G[i]^-1 */
+-      pose_map (&e[k].pose, M);
+-      inv3 (G[e[k].i], Gi);
+-      mul3 (G[e[k].j], M, T);
+-      mul3 (T, Gi, T);
+-      for (j = 0; j < ne && ok; j++)
+-        {
+-          int ca = find (parent, e[j].i), cb = find (parent, e[j].j);
+-          double Ga[9], Gb[9];
++  int i;
+ 
+-          if (j == k || !((ca == a && cb == b) || (ca == b && cb == a)))
+-            continue;
+-          if (ca == a)
+-            {
+-              mul3 (T, G[e[j].i], Ga);
+-              memcpy (Gb, G[e[j].j], sizeof (Gb));
+-            }
+-          else
+-            {
+-              memcpy (Ga, G[e[j].i], sizeof (Ga));
+-              mul3 (T, G[e[j].j], Gb);
+-            }
+-          ok = agrees (&e[j], Ga, Gb);
+-        }
+-      if (!ok)
+-        continue;
+-      for (i = 0; i < n; i++)
+-        if (find (parent, i) == a)
+-          mul3 (T, G[i], G[i]);
+-      parent[a] = b;
+-    }
++  t->n = n;
+   t->c = malloc (sizeof (Component) * (n > 0 ? n : 1));
+-  t->comp = malloc (sizeof (int) * (n > 0 ? n : 1));
+-  t->views = n;
+-  t->v = views;
+   for (i = 0; i < n; i++)
+-    if (find (parent, i) == i)
+-      {
+-        int m = 0;
+-
+-        for (k = 0; k < n; k++)
+-          if (find (parent, k) == i)
+-            {
+-              members[m++] = k;
+-              t->comp[k] = t->n;
+-            }
+-        component_build (&t->c[t->n++], views, members, m, G);
+-      }
+-  t->G = G;
+-  free (members);
+-  free (parent);
+-  free (e);
++    component_build (&t->c[i], views[i]);
+   return t;
+ }
+ 
+@@ -968,136 +799,197 @@ milan_template_free (struct milan_template *t)
+   for (i = 0; i < t->n; i++)
+     component_free (&t->c[i]);
+   free (t->c);
+-  free (t->comp);
+-  free (t->G);
+   free (t);
+ }
+ 
+-int
+-milan_template_components (const struct milan_template *t)
+-{
+-  return t->n;
+-}
+-
+-/* The share of the probe's skin, placed by the pose, that the component's views don't cover */
+-static float
+-uncovered (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
++/* Marks where the probe's skin, placed by the pose, falls on the touch's skin */
++static void
++cover (const struct milan_view *p, const Component *c, const struct milan_pose *pose, uint8_t *covered)
+ {
+   double M[9];
+-  int x, y, skin = 0, out = 0;
++  int x, y;
+ 
+   pose_map (pose, M);
+   M[2] -= c->ox;
+   M[5] -= c->oy;
+   for (y = 0; y < H; y++)
+     for (x = 0; x < W; x++)
+-      if (p->m[y * W + x] > 0)
+-        {
+-          skin++;
+-          out += nearest (c->m, c->w, c->h, M[0] * x + M[1] * y + M[2], M[3] * x + M[4] * y + M[5]) == 0;
+-        }
+-  return skin ? (float) out / skin : 0;
++      if (p->m[y * W + x] > 0 &&
++          nearest (c->m, c->w, c->h, M[0] * x + M[1] * y + M[2], M[3] * x + M[4] * y + M[5]) > 0)
++        covered[y * W + x] = 1;
+ }
+ 
+-int
+-milan_template_component_of (const struct milan_template *t, int view)
++/*
++ * The probe's blocks whose best fit on the touch, searched around the
++ * pose, lands within CHECK_TOL of where the pose puts them
++ */
++static int
++consistent_blocks (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
+ {
+-  return t->comp[view];
++  double M[9];
++  int bx, by, n = 0;
++
++  pose_map (pose, M);
++  M[2] -= c->ox;
++  M[5] -= c->oy;
++  for (by = 0; by + CHECK_H <= H; by += CHECK_H)
++    for (bx = 0; bx + CHECK_W <= W; bx += CHECK_W)
++      {
++        double best = -2;
++        int sx, sy, x, y, skin = 0, bsx = 0, bsy = 0;
++
++        for (y = by; y < by + CHECK_H; y++)
++          for (x = bx; x < bx + CHECK_W; x++)
++            skin += p->m[y * W + x] > 0;
++        if (skin < 0.9 * CHECK_W * CHECK_H)
++          continue;
++        for (sy = -CHECK_SEARCH; sy <= CHECK_SEARCH; sy++)
++          for (sx = -CHECK_SEARCH; sx <= CHECK_SEARCH; sx++)
++            {
++              double a = 0, b = 0, aa = 0, bb = 0, ab = 0, k = 0, r;
++
++              for (y = by; y < by + CHECK_H; y++)
++                for (x = bx; x < bx + CHECK_W; x++)
++                  {
++                    double qx = M[0] * x + M[1] * y + M[2] + sx, qy = M[3] * x + M[4] * y + M[5] + sy;
++                    float f, g;
++
++                    if (p->m[y * W + x] == 0 || nearest (c->m, c->w, c->h, qx, qy) == 0)
++                      continue;
++                    f = p->f[y * W + x];
++                    g = sample (c->f, c->w, c->h, qx, qy);
++                    a += f; b += g; aa += f * f; bb += g * g; ab += f * g; k++;
++                  }
++              if (k < 0.8 * CHECK_W * CHECK_H)
++                continue;
++              r = (ab - a * b / k) / sqrt ((aa - a * a / k) * (bb - b * b / k) + 1e-9);
++              if (r > best)
++                {
++                  best = r;
++                  bsx = sx;
++                  bsy = sy;
++                }
++            }
++        n += best >= CHECK_R && abs (bsx) <= CHECK_TOL && abs (bsy) <= CHECK_TOL;
++      }
++  return n;
+ }
+ 
+-float
+-milan_template_redundancy (const struct milan_template *t, int view)
++/* One match, shared by the threads that rank and score its touches */
++typedef struct
++{
++  const struct milan_template *t;
++  const struct milan_view     *probe;
++  Turn                        *turns;
++  Proposal                    *rank;
++  Proposal                   (*known)[N_ROT];
++  float                       *z;
++  struct milan_pose           *pose;
++  int                          stage, next;
++  pthread_mutex_t              lock;
++} Match;
++
++static void *
++match_worker (void *data)
+ {
+-  const Component *c = &t->c[t->comp[view]];
+-  const struct milan_view *v = t->v[view];
+-  const double *M = t->G[view];
+-  int x, y, skin = 0, shared = 0;
++  Match *m = data;
++  static const int rr[3] = { N_ROT / 2 - 3, N_ROT / 2, N_ROT / 2 + 3 };
+ 
+-  for (y = 0; y < H; y++)
+-    for (x = 0; x < W; x++)
+-      if (v->m[y * W + x] > 0)
++  for (;;)
++    {
++      int i, q;
++
++      pthread_mutex_lock (&m->lock);
++      i = m->next++;
++      pthread_mutex_unlock (&m->lock);
++      if (m->stage == 0 && i < m->t->n)
+         {
+-          double qx = M[0] * x + M[1] * y + M[2] - c->ox, qy = M[3] * x + M[4] * y + M[5] - c->oy;
++          /* cheap first: the touch against the probe at three turns */
++          const Component *c = &m->t->c[i];
++
++          m->rank[i] = (Proposal) { -2, i, 0, 0 };
++          for (q = 0; q < N_ROT; q++)
++            m->known[i][q].r = -1;
++          for (q = 0; q < 3; q++)
++            {
++              Proposal *kn = &m->known[i][rr[q]];
+ 
+-          skin++;
+-          shared += nearest (c->count, c->w, c->h, qx, qy) >= 2;
++              *kn = (Proposal) { -2, rr[q], 0, 0 };
++              kn->z = best_shift (turn_spectra (&m->turns[rr[q]], c->s2.P, c->s2.Q), &c->s2, H2 * W2, &kn->dx, &kn->dy);
++              if (kn->z > m->rank[i].z)
++                m->rank[i].z = kn->z;
++            }
+         }
+-  return skin ? (float) shared / skin : 1;
++      else if (m->stage == 1 && i < m->t->n && i < KEEP)
++        {
++          int v = m->rank[i].r;
++
++          m->z[i] = score_component (m->turns, m->probe, &m->t->c[v], m->known[v], &m->pose[i]);
++        }
++      else
++        return NULL;
++    }
+ }
+ 
+-float
+-milan_template_score (const struct milan_template *t, const struct milan_view *probe)
++static void
++match_run (Match *m, int stage)
+ {
+-  return milan_template_match (t, probe, NULL, NULL, NULL);
++  pthread_t th[THREADS - 1];
++  int k;
++
++  m->stage = stage;
++  m->next = 0;
++  for (k = 0; k < THREADS - 1; k++)
++    pthread_create (&th[k], NULL, match_worker, m);
++  match_worker (m);
++  for (k = 0; k < THREADS - 1; k++)
++    pthread_join (th[k], NULL);
+ }
+ 
+ float
+-milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *component,
++milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *view,
+                       struct milan_pose *pose_out)
+ {
+-  Tried tried = { 0 };
+-  Turn *turns = malloc (sizeof (Turn) * N_ROT);
+-  Proposal *rank = malloc (sizeof (Proposal) * (t->n ? t->n : 1));
+-  /* the ranking's poses, which the scoring then need not find again */
+-  Proposal (*known)[N_ROT] = calloc (t->n ? t->n : 1, sizeof (*known));
++  Match m = { t, probe };
++  int keep = t->n < KEEP ? t->n : KEEP, i, r, k, top = -1, skin = 0, held = 0;
+   float best = -9;
+-  int i, k, r;
++  uint8_t covered[W * H] = { 0 };
+ 
+-  turns_new (probe, turns);
+-  /* cheap first: each component against the probe at three turns */
+-  for (i = 0; i < t->n; i++)
+-    {
+-      static const int rr[3] = { N_ROT / 2 - 3, N_ROT / 2, N_ROT / 2 + 3 };
+-      int q;
+-
+-      rank[i] = (Proposal) { -2, i, 0, 0 };
+-      for (r = 0; r < N_ROT; r++)
+-        known[i][r].r = -1;
+-      for (q = 0; q < 3; q++)
+-        {
+-          Proposal *kn = &known[i][rr[q]];
+-
+-          *kn = (Proposal) { -2, rr[q], 0, 0 };
+-          kn->z = best_shift (turn_spectra (&turns[rr[q]], t->c[i].s2.P, t->c[i].s2.Q), &t->c[i].s2, H2 * W2, &kn->dx, &kn->dy);
+-          if (kn->z > rank[i].z)
+-            rank[i].z = kn->z;
+-        }
+-    }
+-  qsort (rank, t->n, sizeof (*rank), by_proposal);
++  m.turns = malloc (sizeof (Turn) * N_ROT);
++  m.rank = malloc (sizeof (Proposal) * (t->n ? t->n : 1));
++  /* the ranking's poses, which the scoring then need not find again */
++  m.known = calloc (t->n ? t->n : 1, sizeof (*m.known));
++  m.z = malloc (sizeof (float) * KEEP);
++  m.pose = calloc (KEEP, sizeof (struct milan_pose));
++  pthread_mutex_init (&m.lock, NULL);
++  turns_new (probe, m.turns);
++  /* every touch's canvas is the same size: each turn's spectra are made once, then only read */
++  if (t->n)
++    for (r = 0; r < N_ROT; r++)
++      turn_spectra (&m.turns[r], t->c[0].s2.P, t->c[0].s2.Q);
++  match_run (&m, 0);
++  qsort (m.rank, t->n, sizeof (*m.rank), by_proposal);
++  match_run (&m, 1);
++  for (k = 0; k < keep; k++)
++    if (m.z[k] > best)
++      {
++        best = m.z[k];
++        top = k;
++      }
+   if (new_share)
+     *new_share = 1;
+-  if (component)
+-    *component = -1;
+-  for (k = 0; k < t->n && k < KEEP; k++)
+-    {
+-      struct milan_pose pose;
+-      float z = score_component (turns, probe, &t->c[rank[k].r], known[rank[k].r], &pose, &tried);
+-
+-      if (z > best)
+-        {
+-          best = z;
+-          if (new_share)
+-            *new_share = uncovered (probe, &t->c[rank[k].r], &pose);
+-          if (component)
+-            *component = rank[k].r;
+-          if (pose_out)
+-            *pose_out = pose;
+-        }
+-    }
+-  /* the best pose refined: pressure changes the ridge spacing by a few percent between touches */
+-  if (best > -9)
++  if (view)
++    *view = top >= 0 ? m.rank[top].r : -1;
++  if (top >= 0)
+     {
+-      struct milan_pose bp = { 0 };
+-      const Component *bc = NULL;
++      const Component *bc = &t->c[m.rank[top].r];
++      struct milan_pose bp = m.pose[top];
+       int sc;
+ 
+-      for (i = 0; i < tried.n; i++)
+-        if (tried.pose[i].z >= best)
+-          {
+-            bp = tried.pose[i];
+-            bc = tried.c[i];
+-          }
+-      for (sc = -1; sc <= 1 && bc; sc++)
++      if (pose_out)
++        *pose_out = bp;
++      /* the best pose refined: pressure changes the ridge spacing by a few percent between touches */
++      for (sc = -1; sc <= 1; sc++)
+         {
+           struct milan_view *q = calloc (1, sizeof (*q));
+           float s = 1 + 0.02f * sc, tmp[W * H];
+@@ -1122,10 +1014,26 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+                 }
+           free (q);
+         }
++      best += CHECK_WEIGHT * consistent_blocks (probe, bc, &bp);
++      /* the probe's skin that no touch it registers with covers yet */
++      for (k = 0; k < keep; k++)
++        if (m.z[k] >= COVER_Z)
++          cover (probe, &t->c[m.rank[k].r], &m.pose[k], covered);
++      for (i = 0; i < W * H; i++)
++        if (probe->m[i] > 0)
++          {
++            skin++;
++            held += covered[i];
++          }
++      if (new_share)
++        *new_share = skin ? 1 - (float) held / skin : 0;
+     }
+-  turns_free (turns);
+-  free (known);
+-  free (rank);
+-  free (turns);
++  pthread_mutex_destroy (&m.lock);
++  turns_free (m.turns);
++  free (m.pose);
++  free (m.z);
++  free (m.known);
++  free (m.rank);
++  free (m.turns);
+   return best;
+ }
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+index fd23f0a..4a2062b 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.h
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -48,29 +48,16 @@ struct milan_link
+   struct milan_pose pose;
+ };
+ 
+-/*
+- * Views joined by links of at least zedge into stitched components, each
+- * scored as one: links that disagree with the others are left out
+- */
++/* The views a probe is matched against, each on its own */
+ struct milan_template;
+ 
+-struct milan_template *milan_template_new (struct milan_view **views, int n,
+-                                           const struct milan_link *links, int nlinks, float zedge);
++struct milan_template *milan_template_new (struct milan_view **views, int n);
+ void milan_template_free (struct milan_template *t);
+-int milan_template_components (const struct milan_template *t);
+-
+-/* How surely the probe shows skin of the template, at one pose on one component */
+-float milan_template_score (const struct milan_template *t, const struct milan_view *probe);
+ 
+ /*
+- * The score; the share of the probe's skin at that pose that no view covers
+- * yet; the component; and the pose, on that component's canvas
++ * The best single view's score: the correlation at its pose plus twice the
++ * blocks in place there. Also the share of the probe's skin that no view
++ * it registers with covers, that view, and the pose on it.
+  */
+ float milan_template_match (const struct milan_template *t, const struct milan_view *probe,
+-                            float *new_share, int *component, struct milan_pose *pose);
+-
+-/* The component a view belongs to */
+-int milan_template_component_of (const struct milan_template *t, int view);
+-
+-/* The share of a view's skin that other views of its component cover too */
+-float milan_template_redundancy (const struct milan_template *t, int view);
++                            float *new_share, int *view, struct milan_pose *pose);
+-- 
+2.55.0
+
