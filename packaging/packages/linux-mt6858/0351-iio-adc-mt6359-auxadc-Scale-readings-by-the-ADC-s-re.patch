@@ -1,0 +1,44 @@
+From 8f851227b36b69f54ca3f658739f2d3e3a395197 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:46:10 +0000
+Subject: [PATCH 351/357] iio: adc: mt6359-auxadc: Scale readings by the ADC's
+ resolution
+
+The scale is the reference voltage times the channel's divider, but the
+raw reading spans the ADC's full resolution (12 or 15 bits), so
+raw * scale overshoots by 2^realbits: a 0.9 V input on a 15-bit VIN
+channel reads as about 30 kV. MediaTek's own drivers divide by the
+resolution (raw * ratio * 1840 / 32768 on the MT6363).
+
+Divide the full scale by 2^realbits, so that raw * scale is millivolts
+as the IIO ABI has it. Nothing in the kernel takes these channels'
+processed values yet.
+---
+ drivers/iio/adc/mt6359-auxadc.c | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
+index 88b0e2630..63b22b7fc 100644
+--- a/drivers/iio/adc/mt6359-auxadc.c
++++ b/drivers/iio/adc/mt6359-auxadc.c
+@@ -769,14 +769,10 @@ static int mt6359_auxadc_read_raw(struct iio_dev *indio_dev,
+ 	int ret;
+ 
+ 	if (mask == IIO_CHAN_INFO_SCALE) {
++		/* Full scale, the reference times the divider, spans realbits */
+ 		*val = desc->r_ratio.numerator * cinfo->vref_mV;
+-
+-		if (desc->r_ratio.denominator > 1) {
+-			*val2 = desc->r_ratio.denominator;
+-			return IIO_VAL_FRACTIONAL;
+-		}
+-
+-		return IIO_VAL_INT;
++		*val2 = desc->r_ratio.denominator << chan->scan_type.realbits;
++		return IIO_VAL_FRACTIONAL;
+ 	}
+ 
+ 	scoped_guard(mutex, &adc_dev->lock) {
+-- 
+2.55.0
+

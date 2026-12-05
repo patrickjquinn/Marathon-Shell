@@ -1,0 +1,75 @@
+From c096f7ff3c1934c909b62e40fda3ebe45f6ec950 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:28:31 +0000
+Subject: [PATCH 354/357] iio: adc: mt6359-auxadc: Add the MT6363's VIN inputs
+ without pull-up
+
+The MT6363's VIN channels select the PMIC's 100 kOhm pull-up for each
+conversion. A divider that has its own pull-up on the board then reads
+low: on the Jolla Phone (JP2601) the back-cover ID resistor, 6.2, 10 or
+15 kOhm to ground from an external pull-up, must be told apart within a
+few per cent, as the vendor kernel does by sampling it with the pull-up
+open.
+
+Add VIN1_OPEN-VIN7_OPEN, the same inputs sampled with the pull-up
+open.
+---
+ drivers/iio/adc/mt6359-auxadc.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/drivers/iio/adc/mt6359-auxadc.c b/drivers/iio/adc/mt6359-auxadc.c
+index 63b22b7fc..b7699bb58 100644
+--- a/drivers/iio/adc/mt6359-auxadc.c
++++ b/drivers/iio/adc/mt6359-auxadc.c
+@@ -93,6 +93,13 @@ enum mtk_pmic_auxadc_channels {
+ 	PMIC_AUXADC_CHAN_VIN5,
+ 	PMIC_AUXADC_CHAN_VIN6,
+ 	PMIC_AUXADC_CHAN_VIN7,
++	PMIC_AUXADC_CHAN_VIN1_OPEN,
++	PMIC_AUXADC_CHAN_VIN2_OPEN,
++	PMIC_AUXADC_CHAN_VIN3_OPEN,
++	PMIC_AUXADC_CHAN_VIN4_OPEN,
++	PMIC_AUXADC_CHAN_VIN5_OPEN,
++	PMIC_AUXADC_CHAN_VIN6_OPEN,
++	PMIC_AUXADC_CHAN_VIN7_OPEN,
+ 	PMIC_AUXADC_CHAN_IBAT,
+ 	PMIC_AUXADC_CHAN_VBAT,
+ 	PMIC_AUXADC_CHAN_MAX
+@@ -367,8 +374,20 @@ static const struct iio_chan_spec mt6363_auxadc_channels[] = {
+ 	MTK_PMIC_IIO_CHAN(MT6363, in5_v, VIN5, 45, 15, IIO_VOLTAGE),
+ 	MTK_PMIC_IIO_CHAN(MT6363, in6_v, VIN6, 45, 15, IIO_VOLTAGE),
+ 	MTK_PMIC_IIO_CHAN(MT6363, in7_v, VIN7, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in1_open_v, VIN1_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in2_open_v, VIN2_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in3_open_v, VIN3_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in4_open_v, VIN4_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in5_open_v, VIN5_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in6_open_v, VIN6_OPEN, 45, 15, IIO_VOLTAGE),
++	MTK_PMIC_IIO_CHAN(MT6363, in7_open_v, VIN7_OPEN, 45, 15, IIO_VOLTAGE),
+ };
+ 
++#define MT6363_ADC_VIN_OPEN(_n)							\
++	MTK_PMIC_ADC_EXT_CHAN(VIN##_n##_OPEN,					\
++			      PMIC_AUXADC_RQST1, 4, PMIC_AUXADC_ADC0, 15,	\
++			      PMIC_AUXADC_SDMADC_CON0, _n, MT6363_PULLUP_RES_OPEN, 32, 1, 1)
++
+ static const struct mtk_pmic_auxadc_chan mt6363_auxadc_ch_desc[] = {
+ 	MTK_PMIC_ADC_CHAN(BATADC, PMIC_AUXADC_RQST0, 0, PMIC_AUXADC_ADC0, 15, 64, 4, 1),
+ 	MTK_PMIC_ADC_CHAN(VCDT, PMIC_AUXADC_RQST0, 2, PMIC_AUXADC_ADC0, 15, 32, 1, 1),
+@@ -401,6 +420,13 @@ static const struct mtk_pmic_auxadc_chan mt6363_auxadc_ch_desc[] = {
+ 	MTK_PMIC_ADC_EXT_CHAN(VIN7,
+ 			      PMIC_AUXADC_RQST1, 4, PMIC_AUXADC_ADC0, 15,
+ 			      PMIC_AUXADC_SDMADC_CON0, 7, MT6363_PULLUP_RES_100K, 32, 1, 1),
++	MT6363_ADC_VIN_OPEN(1),
++	MT6363_ADC_VIN_OPEN(2),
++	MT6363_ADC_VIN_OPEN(3),
++	MT6363_ADC_VIN_OPEN(4),
++	MT6363_ADC_VIN_OPEN(5),
++	MT6363_ADC_VIN_OPEN(6),
++	MT6363_ADC_VIN_OPEN(7),
+ };
+ 
+ static const u16 mt6363_auxadc_regs[] = {
+-- 
+2.55.0
+

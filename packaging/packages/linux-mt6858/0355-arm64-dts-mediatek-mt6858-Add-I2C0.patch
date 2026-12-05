@@ -1,0 +1,40 @@
+From 57684bb27cd1c3502b98452ae2344de694717851 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:28:44 +0000
+Subject: [PATCH 355/357] arm64: dts: mediatek: mt6858: Add I2C0
+
+I2C0 is the I3C-capable controller beside I2C2, I2C9 and I2C11 in the
+IMP_IIC_WRAP_S block. Like them it runs as an I2C controller, which
+serves the I2C devices a board puts on it; I3C would need a driver for
+the controller's I3C mode.
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 417bf4d6e..9ed6bc194 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -781,6 +781,19 @@ impes: clock-controller@11c03000 {
+ 			#clock-cells = <1>;
+ 		};
+ 
++		i2c0: i2c@11d00000 {
++			compatible = "mediatek,mt6858-i2c", "mediatek,mt8188-i2c";
++			reg = <0 0x11d00000 0 0x1000>,
++			      <0 0x11300300 0 0x80>;
++			interrupts = <GIC_SPI 594 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&imps CLK_IMPS_I2C0>, <&pericfg_ao CLK_PERAO_P_DMA_B>;
++			clock-names = "main", "dma";
++			clock-div = <1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
+ 		i2c2: i2c@11d01000 {
+ 			compatible = "mediatek,mt6858-i2c", "mediatek,mt8188-i2c";
+ 			reg = <0 0x11d01000 0 0x1000>,
+-- 
+2.55.0
+
