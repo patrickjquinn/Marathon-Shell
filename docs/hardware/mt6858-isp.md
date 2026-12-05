@@ -413,8 +413,13 @@ In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
   AAO's sampling: all of its gains scale alike, as far as the largest
   goes, capped at 3. Without it a dim room at 33 ms and 64x analogue gain
   came out about four times darker than through the software ISP; with
-  it the viewfinder's mean is 31 against the software ISP's 30. It is
-  noisier: the pipe's noise reduction is not set up.
+  it the viewfinder's mean is 31 against the software ISP's 30.
+- P1 has no noise reduction beyond BPC (the module map above): LDNR,
+  YNR, CNR and NR3D are DIP modules. The viewfinder's luma noise in the
+  dim room was 2.5 times the software ISP's because the app halved the
+  NV12 frame by picking one pixel of each 2x2 block; it now filters with
+  a [1 3 3 1] kernel each way, which brings it to 8.3 against 7.4 (chroma
+  13.7/9.4 against 15.7/11.2), at 30 fps.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
