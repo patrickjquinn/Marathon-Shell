@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 22 Nov 2026 22:52:00 +0000
+Subject: [PATCH] dt-bindings: iio: adc: mediatek,mt2701-auxadc: Add MT6789
+
+The MT6789 SoC AUXADC is the MT6765 one: MediaTek's own device tree for
+the SoC describes it with the "mediatek,mt6765-auxadc" compatible, and
+the board NTC thermistors hang off it.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/iio/adc/mediatek,mt2701-auxadc.yaml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/iio/adc/mediatek,mt2701-auxadc.yaml b/Documentation/devicetree/bindings/iio/adc/mediatek,mt2701-auxadc.yaml
+--- a/Documentation/devicetree/bindings/iio/adc/mediatek,mt2701-auxadc.yaml
++++ b/Documentation/devicetree/bindings/iio/adc/mediatek,mt2701-auxadc.yaml
+@@ -30,6 +30,10 @@
+           - mediatek,mt8173-auxadc
+       - items:
+           - enum:
++              - mediatek,mt6789-auxadc
++          - const: mediatek,mt6765-auxadc
++      - items:
++          - enum:
+               - mediatek,mt7623-auxadc
+           - const: mediatek,mt2701-auxadc
+       - items:
+-- 
+2.55.0
+
