@@ -408,10 +408,13 @@ In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
   give 255, 255, 255), so a clipped highlight stays white through the
   matrix; folded into the matrix instead, the same white came out
   magenta. In the dim room the viewfinder's saturation is the software
-  ISP's (0.16 against 0.12 on a blurred, brightness-matched frame), but
-  the picture is about four times darker: the mtk-isp6s IPA has no
-  digital gain, and at 33 ms and 64x analogue gain the sensor is at its
-  limit.
+  ISP's (0.13 against 0.12 on a blurred frame).
+- The AGC's digital gain (0062) goes on WB_R1 too, which comes after
+  AAO's sampling: all of its gains scale alike, as far as the largest
+  goes, capped at 3. Without it a dim room at 33 ms and 64x analogue gain
+  came out about four times darker than through the software ISP; with
+  it the viewfinder's mean is 31 against the software ISP's 30. It is
+  noisier: the pipe's noise reduction is not set up.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
