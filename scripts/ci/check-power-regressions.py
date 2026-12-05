@@ -55,7 +55,7 @@ PATCHES = {
 # list the file in source and install it.
 DEVICE_FILES = {
     PKG + "device-jolla-jp2601-marathon": [
-        ("61-jp2601-gpu-awake.rules",
+        ("61-jp2601-gpu.rules",
          r'SUBSYSTEM=="devfreq".*KERNEL=="13000000\.gpu".*ATTR\{timer\}="deferrable"',
          "the GPU's 50 ms devfreq poll wakes idle CPUs again (#279)"),
         ("jp2601-power.sysctl",
