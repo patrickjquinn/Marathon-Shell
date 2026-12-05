@@ -21,9 +21,8 @@ jobs:
           mkdir -p out
           docker run --rm -v "$PWD/packaging/packages/mesa:/aport:ro" -v "$PWD/out:/out" docker.io/library/alpine:edge sh -euc '
             apk add --no-cache -q alpine-sdk
-            abuild-keygen -a -n -q
-            k=$(ls /root/.abuild/*.rsa | head -1); cp "$k.pub" /etc/apk/keys/
-            printf "PACKAGER_PRIVKEY=%s\nREPODEST=/root/packages\n" "$k" > /etc/abuild.conf
+            abuild-keygen -a -i -n -q
+            export REPODEST=/root/packages
             cp -r /aport /work && cd /work
             abuild -F verify
             abuild -r -F
