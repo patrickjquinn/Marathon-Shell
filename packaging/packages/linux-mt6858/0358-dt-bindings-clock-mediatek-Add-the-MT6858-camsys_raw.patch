@@ -1,0 +1,52 @@
+From 46bf330af85ae8e16d4fd94ba0412e3399b131b9 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:32:37 +0000
+Subject: [PATCH 358/361] dt-bindings: clock: mediatek: Add the MT6858
+ camsys_rawa and camsys_rawb clocks
+
+The MT6858's two raw camera pipes, CAM_A and CAM_B, each have their own
+clock gate bank (camsys_rawa at 0x1a04f000, camsys_rawb at 0x1a06f000)
+with three gates: the pipe's SMI larb (LARBX), the pipe (CAM) and its
+timing generator (CAMTG). The layout is the MT8189's.
+---
+ .../bindings/clock/mediatek,mt8196-clock.yaml          |  2 ++
+ include/dt-bindings/clock/mediatek,mt6858-clock.h      | 10 ++++++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml b/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
+index f74843a..f70804d 100644
+--- a/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
++++ b/Documentation/devicetree/bindings/clock/mediatek,mt8196-clock.yaml
+@@ -25,6 +25,8 @@ properties:
+     items:
+       - enum:
+           - mediatek,mt6858-camsys-main
++          - mediatek,mt6858-camsys-rawa
++          - mediatek,mt6858-camsys-rawb
+           - mediatek,mt6858-imp-iic-wrap-c
+           - mediatek,mt6858-imp-iic-wrap-es
+           - mediatek,mt6858-imp-iic-wrap-s
+diff --git a/include/dt-bindings/clock/mediatek,mt6858-clock.h b/include/dt-bindings/clock/mediatek,mt6858-clock.h
+index 341c84c..4fdf481 100644
+--- a/include/dt-bindings/clock/mediatek,mt6858-clock.h
++++ b/include/dt-bindings/clock/mediatek,mt6858-clock.h
+@@ -320,6 +320,16 @@
+ #define CLK_CAM_M_CAM2MM_GALS			8
+ #define CLK_CAM_M_PDA				9
+ 
++/* CAMSYS_RAWA */
++#define CLK_CAM_RA_LARBX			0
++#define CLK_CAM_RA_CAM				1
++#define CLK_CAM_RA_CAMTG			2
++
++/* CAMSYS_RAWB */
++#define CLK_CAM_RB_LARBX			0
++#define CLK_CAM_RB_CAM				1
++#define CLK_CAM_RB_CAMTG			2
++
+ /* VDECSYS */
+ #define CLK_VDE_VDEC_CKEN			0
+ #define CLK_VDE_VDEC_ACTIVE			1
+-- 
+2.55.0
+

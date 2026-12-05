@@ -1,0 +1,77 @@
+From bbec7ca9ce5229e319c94f97ce011abbd4d0dc7b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 28 Nov 2026 19:33:00 +0000
+Subject: [PATCH 359/361] clk: mediatek: mt6858-cam: Add the camsys_rawa and
+ camsys_rawb gates
+
+Each raw camera pipe has a bank of three gates: its SMI larb, the pipe
+and its timing generator. They are CAM_SUBA's and CAM_SUBB's subsys
+clocks, as camsys_main's are CAM_MAIN's, so they get the same treatment:
+no runtime PM and no unused-clock sweep, since the banks are only
+reachable while their domain is on.
+
+The gate layout is the MT8189's, as in MediaTek's MT8189 camsys clock
+driver.
+---
+ drivers/clk/mediatek/Kconfig          |  3 ++-
+ drivers/clk/mediatek/clk-mt6858-cam.c | 28 +++++++++++++++++++++++++++
+ 2 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/mediatek/Kconfig b/drivers/clk/mediatek/Kconfig
+index 96e9248..94205a0 100644
+--- a/drivers/clk/mediatek/Kconfig
++++ b/drivers/clk/mediatek/Kconfig
+@@ -499,7 +499,8 @@ config COMMON_CLK_MT6858_CAMSYS
+ 	depends on COMMON_CLK_MT6858
+ 	default COMMON_CLK_MT6858
+ 	help
+-	  This driver supports the MediaTek MT6858 camsys_main clocks.
++	  This driver supports the MediaTek MT6858 camsys_main, camsys_rawa
++	  and camsys_rawb clocks.
+ 
+ config COMMON_CLK_MT6858_IMP_IIC_WRAP
+ 	tristate "Clock driver for MediaTek MT6858 imp_iic_wrap"
+diff --git a/drivers/clk/mediatek/clk-mt6858-cam.c b/drivers/clk/mediatek/clk-mt6858-cam.c
+index 89702ee..dabe979 100644
+--- a/drivers/clk/mediatek/clk-mt6858-cam.c
++++ b/drivers/clk/mediatek/clk-mt6858-cam.c
+@@ -50,8 +50,36 @@ static const struct mtk_clk_desc cam_m_desc = {
+ 	.num_clks = ARRAY_SIZE(cam_m_clks),
+ };
+ 
++/*
++ * The raw pipes' gates are CAM_SUBA's and CAM_SUBB's subsys clocks, and
++ * their banks sit in those domains: the same rules apply.
++ */
++static const struct mtk_gate cam_ra_clks[] = {
++	GATE_CAM_M(CLK_CAM_RA_LARBX, "cam_ra_larbx", "top_cam_ck", 0),
++	GATE_CAM_M(CLK_CAM_RA_CAM, "cam_ra_cam", "top_cam_ck", 1),
++	GATE_CAM_M(CLK_CAM_RA_CAMTG, "cam_ra_camtg", "top_cam_ck", 2),
++};
++
++static const struct mtk_clk_desc cam_ra_desc = {
++	.clks = cam_ra_clks,
++	.num_clks = ARRAY_SIZE(cam_ra_clks),
++};
++
++static const struct mtk_gate cam_rb_clks[] = {
++	GATE_CAM_M(CLK_CAM_RB_LARBX, "cam_rb_larbx", "top_cam_ck", 0),
++	GATE_CAM_M(CLK_CAM_RB_CAM, "cam_rb_cam", "top_cam_ck", 1),
++	GATE_CAM_M(CLK_CAM_RB_CAMTG, "cam_rb_camtg", "top_cam_ck", 2),
++};
++
++static const struct mtk_clk_desc cam_rb_desc = {
++	.clks = cam_rb_clks,
++	.num_clks = ARRAY_SIZE(cam_rb_clks),
++};
++
+ static const struct of_device_id of_match_clk_mt6858_cam[] = {
+ 	{ .compatible = "mediatek,mt6858-camsys-main", .data = &cam_m_desc },
++	{ .compatible = "mediatek,mt6858-camsys-rawa", .data = &cam_ra_desc },
++	{ .compatible = "mediatek,mt6858-camsys-rawb", .data = &cam_rb_desc },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, of_match_clk_mt6858_cam);
+-- 
+2.55.0
+

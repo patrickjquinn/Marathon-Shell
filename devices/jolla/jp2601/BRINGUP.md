@@ -699,6 +699,10 @@ in the stock kernel).
   MM IOMMU's page table. mtk_iommu has to send it TYPE2_INV
   (SMC 0xbb00ffa7) after every map and unmap (0287). Without that, every
   CAMSV write faults; with only the map side, DMA lands in freed pages.
+- The raw pipes (P1, CAM_A/CAM_B) reach memory through larb16/larb17 and
+  the MM IOMMU's 0-4G region, as CAMSV does; CAM_SUBA/CAM_SUBB take the
+  camsys_rawa/rawb gates as subsys clocks, like CAM_MAIN takes camsys_main's
+  (0358-0361). docs/hardware/mt6858-isp.md maps the ISP.
 - The kernel has no udmabuf, so libcamera's software ISP uses
   /dev/dma_heap/system, which the app sandbox binds.
 - The IMX766 has the stock driver's 4x4 binned 2048x1536 mode at 30 fps
