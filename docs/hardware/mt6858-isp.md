@@ -152,7 +152,7 @@ module table.
 | FRZ_R1 | resizer for the statistics path | 0x1680 | 18 |
 | SLK_R1 | lens shading by radial slope | 0x17c0 | 12 |
 | DM_R1 | demosaic | 0x1800 | 26 |
-| CCM_R1 | colour correction matrix (13-bit, Q9) | 0x1880 | 9 |
+| CCM_R1 | colour correction matrix, added to the identity (13-bit signed, Q6) | 0x1880 | 9 |
 | GGM_R1 | gamma: 192-entry LUT at 0x18c0, control at 0x1bc0 | 0x18c0 | 194 |
 | G2C_R1 | RGB to YUV (11-bit, Q9) | 0x1c00 | 6 |
 | C42_R1, CRSP_R1 | 4:4:4 to 4:2:2, chroma resampling | 0x1c40, 0x1c80 | |
@@ -352,19 +352,59 @@ and the Camera app streams NV12 from the hardware path.
 
 Still wrong or untested:
 
-- In daylight the processed colours wrap: highlights cycle through pink
-  and green and a white wall turns orange, with AWB settled at R 1.94,
-  B 1.26. WB_R1 does not clip what its gains push past full scale (the
-  stock tuning leaves its third register, 0x608, at 0). The IPA now puts
-  its gains on the CCM's diagonal instead (CCM block, 0056-0057); whether
-  CCM_R1 saturates is the first thing the next boot checks.
+- The colours: fixed, see below. The pink/green and cyan/magenta wrap
+  came from CCM_R1's default, a gain of 9, not from WB_R1.
 - The IMX766 IPA run aborted on the old gain model; libcamera's 0039
   replaces it.
 - The IMX616 pins at 16x and 66 ms indoors.
-- The viewfinder takes NV12 at the sensor size and the app converts it on
-  the CPU; CRZO (a scaled YUV output up to 640 wide) would avoid that. Its
+- The viewfinder takes NV12 from a binned mode (libcamera 0058) and the
+  app converts it on the CPU; CRZO (a scaled YUV output up to 640 wide)
+  would avoid that. Its
   configuration (`FMT_SEL` bit 27, DMA_EN bits 19-20, its FBC) is known
   from the stock code; the scaler ratio comes per frame and is not.
+
+CCM_R1 and GGM_R1, measured with the IMX214's solid-colour test pattern
+(10-bit levels per channel, NV12 means over a patch):
+
+- CCM_R1 computes `out = in + C x in / 64`: each coefficient is 13-bit
+  signed Q6 and the identity is all zeros. With all zeros, R, G and B
+  levels 512, 256, 128 come out at 129, 64, 32; a diagonal of -32 halves
+  the output; an off-diagonal of 32 adds half of that input. The stock
+  default the driver had taken (0x200 on the diagonal) is therefore a gain
+  of 9: every value above a ninth of full scale overflowed into the
+  wrapped, hue-cycling highlights. Gains of up to 1.94 on a 1023 input now
+  clip cleanly at 255.
+- GGM_CTRL bit 0 makes the gamma linear. The stock value the driver had
+  (0x000f07ff) set it, so the LUT was never used; with it clear the LUT's
+  curve applies (64 -> 50, 256 -> 145, 512 -> 196, 1023 -> 255 without
+  black level).
+- With OBC at a 12-bit black level of 256 (the 10-bit 64 pedestal) black
+  comes out at 0 and white at 255.
+
+The pipe also dropped frames, irregularly, once the phone was idle for
+about a second: CPU idle's mcusys-off state (2100 us exit latency) and
+deeper stall CAM_A's DMA. A busy CPU, or those states disabled, gave
+30 fps without a gap; the driver now holds a CPU latency request of
+1000 us while it streams. Binned modes (IMX766 2048x1536, IMX214
+2104x1560) then run NV12 at 30 fps, full size IMX766 at 29 and IMX214 at
+23.
+
+In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
+
+- The viewfinder runs the sensors' binned modes (IMX766 2048x1536, IMX214
+  2104x1560) at 30 fps, 90 frame starts and 90 frames done in 3 s, with
+  the app at 2-4% CPU; it got 10 of 30 before. The capture buffers were
+  write-combined, so the handler's chroma flip and the app's conversion
+  read DRAM directly; the queues now allow cacheable buffers.
+- The handler reports the orientation the sensor's flips give, as the
+  simple pipeline handler does, so the viewfinder stands the right way
+  up, and the same way as the software ISP's.
+- NV12 buffers from libcamera's allocator have two planes; the handler
+  looked for the chroma in the first, never flipped it, and every frame
+  came out green.
+- The colour matrices of the stock tuning (in the software ISP's tuning
+  files) are not applied yet: the IPA puts only the AWB gains on the
+  CCM, so colours are less saturated than the software ISP's.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
@@ -402,7 +442,7 @@ Path selects:
 
 ## Open questions
 
-- Whether CCM_R1 saturates its outputs, and what else clips after WB_R1
+- What else clips after WB_R1 (HLR is a candidate).
   in the stock pipe (HLR is a candidate).
 - Where the AF statistics block sits (its manager class builds its
   register list at run time).
