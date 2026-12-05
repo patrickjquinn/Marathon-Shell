@@ -13,7 +13,9 @@
 # handler and IPA for the JP2601's MT6858 hardware ISP, which the Camera
 # app's hardware ISP setting picks (0045-0054), with the simple pipeline
 # handler kept off its paths (0055) and the AWB gains on its colour
-# matrix (0056, 0057); each is written for upstream.
+# matrix (0056, 0057), and the orientation, a binned viewfinder mode and
+# the chroma of two-plane buffers for it (0058-0060); each is written for
+# upstream.
 # 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
 # review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
@@ -24,7 +26,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=9
+pkgrel=10
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -111,6 +113,9 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0055-pipeline-simple-Search-paths-through-an-ISP-last.patch
 	0056-include-linux-Add-the-colour-matrix-to-the-MediaTek-.patch
 	0057-ipa-mtk-isp6s-awb-Apply-the-gains-through-the-colour.patch
+	0058-pipeline-mtk-isp6s-Report-the-orientation-the-sensor.patch
+	0059-pipeline-mtk-isp6s-Run-a-binned-sensor-mode-for-the-.patch
+	0060-pipeline-mtk-isp6s-Turn-the-chroma-of-a-two-plane-NV.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -265,6 +270,9 @@ f1d079bbc9927b481d08414f2d73f97e6f5c4cbf522bea1758cfba8768f35ed4dee50eeddb6bac72
 08b152525b08a0a7c872cf89697ea98fceee70a20f8d077d8a6fb048b514ac1571b63607fc04bc085848f3b661c2c68f7e3e74e93971c39e5943238781fd9ca5  0055-pipeline-simple-Search-paths-through-an-ISP-last.patch
 a84dd1fa3eddb5256d94bd25048d04e08321d290777c357e580301c62e9298178f9e2721af709a87745d3258dc0c2950d10566e58ddb36065b7aad560c6f362a  0056-include-linux-Add-the-colour-matrix-to-the-MediaTek-.patch
 3ae0619b0360028f9f6ed87f84beaecc3e89c598a687a944d7aaf68336ad5a5db36297638687bedc9701eb5b3bc5a65db9f15865c81c10b0a34f9f3213044a53  0057-ipa-mtk-isp6s-awb-Apply-the-gains-through-the-colour.patch
+2dfc7b59943c4873f6fc2fdb137b1c761ce109626d17d97032ef10b2b83441e8b3d7a757c224938509e0fc12822925d53e10628e434383934b4d86d0a32dd857  0058-pipeline-mtk-isp6s-Report-the-orientation-the-sensor.patch
+4161b68a8ff80d0ad0d89172a76c79067ca85d4db30b1d0d92d233b856fa82af9a07e1359389c9b964c53cba76e533addf68e6dc89a50a83433684a9e8814c54  0059-pipeline-mtk-isp6s-Run-a-binned-sensor-mode-for-the-.patch
+dfde29b39f94e518dd830dcec35ebf1096340bc2c680e19041bb8793706554e820139378dea4e474e6bcbf8d3ff5a7be2f3daa3b3ab986a168429c4cc2edd2ac  0060-pipeline-mtk-isp6s-Turn-the-chroma-of-a-two-plane-NV.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml

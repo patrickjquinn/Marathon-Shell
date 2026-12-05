@@ -1,0 +1,101 @@
+From 1113f0ae4178a92e106c8e060a9a8d6ae4d967a6 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 22:33:36 +0000
+Subject: [PATCH 59/60] pipeline: mtk-isp6s: Run a binned sensor mode for the
+ viewfinder
+
+The pipe always ran the sensor's largest mode, so the viewfinder took
+12 Mpixel frames, which the application then scaled down on the CPU.
+Run the smallest mode that covers every requested size instead, and
+default a viewfinder to half the largest mode's size each way, which
+picks the sensors' binned modes (IMX766 2048x1536, IMX214 2104x1560).
+Stills keep the full size.
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 49 ++++++++++++++++---
+ 1 file changed, 43 insertions(+), 6 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index cc582ed3..793b2de3 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -117,6 +117,26 @@ int MtkIsp6sCameraData::init()
+ 	return seninf_->open();
+ }
+ 
++namespace {
++
++/* The largest sensor mode a single pipe takes. */
++Size largestMode(const CameraSensor *sensor)
++{
++	Size largest;
++
++	for (const auto &[code, fmt] : kRawFormats) {
++		for (const Size &s : sensor->sizes(code)) {
++			if (s.width <= kMaxWidth &&
++			    s.width * s.height > largest.width * largest.height)
++				largest = s;
++		}
++	}
++
++	return largest;
++}
++
++} /* namespace */
++
+ class MtkIsp6sCameraConfiguration : public CameraConfiguration
+ {
+ public:
+@@ -152,20 +172,30 @@ CameraConfiguration::Status MtkIsp6sCameraConfiguration::validate()
+ 	if (orientation != requestedOrientation)
+ 		status = Adjusted;
+ 
+-	/* The pipe runs at the sensor size, so pick the largest mode that fits a single pipe. */
++	/*
++	 * The pipe runs at the sensor size: take the smallest mode that covers
++	 * every requested size, or the largest that fits a single pipe.
++	 */
+ 	std::vector<unsigned int> codes;
+ 	for (const auto &[code, fmt] : kRawFormats)
+ 		codes.push_back(code);
+ 
++	Size wanted;
++	for (const StreamConfiguration &cfg : config_)
++		wanted.expandTo(cfg.size);
++
+ 	Size best;
+-	for (const Size &s : data_->sensor_->sizes(codes.front()))
+-		if (s.width <= kMaxWidth && s > best)
+-			best = s;
+ 	for (unsigned int code : codes) {
+-		for (const Size &s : data_->sensor_->sizes(code))
+-			if (s.width <= kMaxWidth && s > best)
++		for (const Size &s : data_->sensor_->sizes(code)) {
++			if (s.width > kMaxWidth)
++				continue;
++			if (s.width >= wanted.width && s.height >= wanted.height &&
++			    (best.isNull() || s.width * s.height < best.width * best.height))
+ 				best = s;
++		}
+ 	}
++	if (wanted.isNull() || best.isNull())
++		best = largestMode(data_->sensor_.get());
+ 	if (best.isNull())
+ 		return Invalid;
+ 
+@@ -296,6 +326,13 @@ PipelineHandlerMtkIsp6s::generateConfiguration(Camera *camera, std::span<const S
+ 			/* validate() turns this into the sensor's Bayer order. */
+ 			cfg.pixelFormat = formats::SRGGB16;
+ 		}
++		/*
++		 * The viewfinder takes a mode of half the sensor's size each way
++		 * where there is one (a binned mode, at full rate), the others
++		 * the full size.
++		 */
++		if (role == StreamRole::Viewfinder)
++			cfg.size = largestMode(data->sensor_.get()) / 2;
+ 		cfg.bufferCount = kBufferCount;
+ 		config->addConfiguration(cfg);
+ 	}
+-- 
+2.55.0
+

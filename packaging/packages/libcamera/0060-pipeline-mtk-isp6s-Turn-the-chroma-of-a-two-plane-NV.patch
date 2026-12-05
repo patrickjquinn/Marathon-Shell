@@ -1,0 +1,52 @@
+From 1408b60001441f0e2c63808ed1a1caecdf22d04b Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 22:33:36 +0000
+Subject: [PATCH 60/60] pipeline: mtk-isp6s: Turn the chroma of a two-plane
+ NV12 buffer
+
+YUVO writes its chroma in two's complement, and the handler flips each
+byte's sign bit for NV12's offset binary. It looked for the chroma after
+the luma in the first plane, but the buffers libcamera allocates carry
+NV12 as two planes, so the first plane ended with the luma and nothing
+was turned: every frame came out green (U and V at -128). Take the second
+plane when there is one.
+---
+ src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp | 18 +++++++++++++-----
+ 1 file changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 793b2de3..424e7403 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -673,15 +673,23 @@ void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
+ 		it = chromaMaps_.emplace(buffer, std::move(map)).first;
+ 	}
+ 
+-	std::span<uint8_t> plane = it->second.planes()[0];
+-	size_t offset = static_cast<size_t>(cfg.stride) * cfg.size.height;
+-	size_t size = std::min<size_t>(plane.size(), offset + offset / 2);
++	/* The chroma is the second plane, or follows the luma in a single one. */
++	const auto &planes = it->second.planes();
++	std::span<uint8_t> chroma;
++	if (planes.size() > 1) {
++		chroma = planes[1];
++	} else {
++		size_t offset = static_cast<size_t>(cfg.stride) * cfg.size.height;
++		if (planes[0].size() <= offset)
++			return;
++		chroma = planes[0].subspan(offset, std::min(planes[0].size() - offset, offset / 2));
++	}
+ 	int fd = buffer->planes()[0].fd.get();
+ 	struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW };
+ 
+ 	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+-	uint64_t *p = reinterpret_cast<uint64_t *>(plane.data() + offset);
+-	for (size_t i = 0; i < (size - offset) / 8; i++)
++	uint64_t *p = reinterpret_cast<uint64_t *>(chroma.data());
++	for (size_t i = 0; i < chroma.size() / 8; i++)
+ 		p[i] ^= 0x8080808080808080ULL;
+ 	sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
+ 	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+-- 
+2.55.0
+
