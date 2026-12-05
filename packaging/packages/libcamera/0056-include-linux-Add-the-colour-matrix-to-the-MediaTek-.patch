@@ -1,0 +1,52 @@
+From 333306d93875d316cd3b793c4647ffb13b55967e Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 15:48:57 +0000
+Subject: [PATCH 56/57] include: linux: Add the colour matrix to the MediaTek
+ ISP 6s parameters
+
+Update the parameters header to the raw pipe driver's, which adds a
+3x3 colour correction matrix block (CCM_R1, signed Q9).
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ include/linux/mtk_isp6s_params.h | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/mtk_isp6s_params.h b/include/linux/mtk_isp6s_params.h
+index e400fec8..0306fac0 100644
+--- a/include/linux/mtk_isp6s_params.h
++++ b/include/linux/mtk_isp6s_params.h
+@@ -13,6 +13,7 @@
+ enum mtk_isp6s_params_block_type {
+ 	MTK_ISP6S_PARAMS_BLC,
+ 	MTK_ISP6S_PARAMS_WB,
++	MTK_ISP6S_PARAMS_CCM,
+ };
+ 
+ /**
+@@ -37,7 +38,21 @@ struct mtk_isp6s_params_wb {
+ 	__u16 gain[4];
+ } __attribute__((aligned(8)));
+ 
++/**
++ * struct mtk_isp6s_params_ccm - colour correction matrix
++ * @header: block header, type MTK_ISP6S_PARAMS_CCM
++ * @coeff: rows give the R, G and B outputs, columns weigh the R, G and B
++ *	   inputs; signed Q9 (512 is 1.0), from -8.0 to just under 8.0
++ *
++ * The matrix applies after demosaicing. Without the block it is the identity.
++ */
++struct mtk_isp6s_params_ccm {
++	struct v4l2_isp_params_block_header header;
++	__s16 coeff[3][3];
++} __attribute__((aligned(8)));
++
+ #define MTK_ISP6S_PARAMS_MAX_SIZE					\
+-	(sizeof(struct mtk_isp6s_params_blc) + sizeof(struct mtk_isp6s_params_wb))
++	(sizeof(struct mtk_isp6s_params_blc) + sizeof(struct mtk_isp6s_params_wb) + \
++	 sizeof(struct mtk_isp6s_params_ccm))
+ 
+ #endif /* __MTK_ISP6S_PARAMS_H__ */
+-- 
+2.55.0
+
