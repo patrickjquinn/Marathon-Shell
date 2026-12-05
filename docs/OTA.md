@@ -17,7 +17,7 @@ single-root image and Settings says it can't install updates.
 
 | | systemd-sysupdate | RAUC | SWUpdate / Mender | OSTree | btrfs + apk snapshots |
 |---|---|---|---|---|---|
-| Already in the stack | yes. systemd 262 on the image is built with `-Dsysupdate -Dsysupdated`, and duranium is designed around it | Alpine ships rauc 1.10, but nothing uses it | no | no | apk, yes. btrfs, no |
+| Already in the stack | yes. The image's systemd (262 and later) is built with `-Dsysupdate -Dsysupdated`, and duranium is designed around it | Alpine ships rauc 1.10, but nothing uses it | no | no | apk, yes. btrfs, no |
 | Signing | GPG detached signature over `SHA256SUMS`, and every payload is checked against it | X.509 / CMS bundles | CMS/RSA / server-side | GPG commits | apk index signatures only, no image-level signature |
 | A/B with verity | partitions matched by GPT label; mkosi puts `usrhash=` in each UKI | slots + verity bundles | slots | file-level deployments, not verity | snapshots |
 | Rollback | systemd-boot boot counting + `boot-complete.target` + `systemd-bless-boot` | U-Boot/barebox/GRUB/EFI backends; RPi firmware backend is only a PR | U-Boot bootcount | ostree-boot integration | needs grub-btrfs-style boot integration we don't have |
@@ -131,8 +131,17 @@ release's download size and notes.
 
 ### Shell and Settings
 
-`UpdateService` (`shell/src/services/updateservice.*`) is the state machine.
-`SysupdateBackend` talks to systemd-sysupdated. The Settings page shows:
+`Updates` (`crates/marathon-shell-native/src/updates.rs`) is the state
+machine and talks to systemd-sysupdated over D-Bus.
+
+systemd 262's NEWS says sysupdated's D-Bus API will go, and that clients
+should call systemd-sysupdate's Varlink API (`io.systemd.SysUpdate`)
+instead. In 263 (rc2, 2026-12-04) the D-Bus methods the shell calls are
+unchanged, and the Varlink API has only `ListTargets`, `ListFeatures` and
+`CheckNew`: there is no acquire, install or progress yet (systemd PR #45083).
+The shell keeps the D-Bus client until those land in a release.
+
+The Settings page shows:
 
 | State | Meaning |
 |---|---|
