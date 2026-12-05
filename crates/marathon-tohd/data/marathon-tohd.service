@@ -1,0 +1,20 @@
+[Unit]
+Description=The Other Half (back covers) on the Jolla Phone (2026)
+
+[Service]
+Type=dbus
+BusName=org.marathonos.Toh
+ExecStart=/usr/libexec/marathon/marathon-tohd
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+DevicePolicy=closed
+DeviceAllow=/dev/gpiochip0 rw
+DeviceAllow=/dev/i2c-0 rw
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
