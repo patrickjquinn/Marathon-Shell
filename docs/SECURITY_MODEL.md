@@ -336,8 +336,10 @@ in Marathon:
   enroll action needs authentication for a user's process; sandboxed apps
   can reach fprintd on the system bus but can't use pkexec, so no app adds
   a finger. Removing the quick PIN removes every fingerprint.
-- **Storage.** fprintd keeps the prints in `/var/lib/fprint`, root's only;
-  they never leave the phone.
+- **Storage.** fprintd keeps the prints, and the touches the Jolla's
+  driver learns, in `/var/lib/fprint`, root's only; they never leave the
+  phone. On the Jolla that directory is `/home/.marathon-private/fprint`
+  on the encrypted home, bound in for fprintd alone.
 
 `sudo` and polkit stay on the password: a finger is a way into the phone,
 not to root. fprintd-pam is installed with linux-pam, so adding

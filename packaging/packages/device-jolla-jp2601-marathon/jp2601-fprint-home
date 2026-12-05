@@ -1,0 +1,15 @@
+#!/bin/sh
+# Makes fprintd's store on the encrypted home, and moves a store left on
+# the root filesystem into it once, while the new one is still empty.
+set -e
+home=/home/.marathon-private/fprint
+old=/var/lib/fprint
+
+[ -d "${home%/*}" ] || mkdir -m 0700 "${home%/*}"
+[ -d "$home" ] || mkdir -m 0700 "$home"
+mkdir -p "$old"
+if [ -n "$(ls -A "$old")" ] && [ -z "$(ls -A "$home")" ]; then
+	cp -a "$old"/. "$home"/
+	find "$old" -mindepth 1 -delete
+fi
+chmod 0700 "$home"
