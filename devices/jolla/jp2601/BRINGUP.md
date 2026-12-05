@@ -721,6 +721,21 @@ differently:
       1.8 V with INT high.
     - Why I2C0 NACKs a cover that ID and INT both report. The stock DT runs
       this controller as `mediatek,mt6991-i3c` in mixed mode.
+- **Series: `linux-mt6858` r49, 0363 (the TOH bus supply's startup
+  delay).**
+  - I2C0 switches its `vbus-supply` (GPIO15, the connector's I2C pull-up
+    supply) on at the start of each transfer and off at its end. The
+    supply had no startup delay, so every transfer began before the bus was
+    up, and the back cover's memory at 0x50 NACKed.
+  - Held on by a test module, the same bus read The Orange's descriptor:
+    JTOH, vendor 0001, product 0001, "Jolla Mobile Ltd", "The Orange",
+    55 bytes, CRC-32 b88d9f29 correct. `marathon-tohd` then reads it end to
+    end: `Present`, 0001:0001, and the 5 V off after the read.
+  - From enable to read, 10 tries at each delay: up to 5 ms fails (1/10 at
+    5 ms); 6-12 ms succeeds 10/10. That holds for both one combined
+    write-read transfer (WRRD) and separate transfers.
+  - 0363 gives the supply `startup-delay-us = <20000>`, about 3x the
+    measured minimum. Each transfer on I2C0 now waits 20 ms first.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.
