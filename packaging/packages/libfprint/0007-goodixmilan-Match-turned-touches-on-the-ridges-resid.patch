@@ -1,4 +1,4 @@
-From 72b6a77d69d79002a234c7997255c9bbcdff050e Mon Sep 17 00:00:00 2001
+From 0e0dea3775571c27eb0fefed06ff1122ea8b0e20 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Sat, 5 Dec 2026 20:17:54 +0000
 Subject: [PATCH] goodixmilan: Match turned touches on the ridges' residue
@@ -18,17 +18,21 @@ show, less the array's own row pattern. Each block of the overlap may
 move a pixel for the skin's stretch, and the blocks in place add a
 quarter each.
 
-Scores are on the new scale: a touch verifies at 18.5 and grows the
+The half-resolution correlations run on half as wide a transform: the
+columns wrap round, and only shifts whose overlap the wrap leaves alone
+are taken, which the minimum overlap already demanded.
+
+Scores are on the new scale: a touch verifies at 19.1 and grows the
 print at 3 over, a learned touch must link at 14.5, and a miss the PIN
 confirms is learned from 12.
 ---
  libfprint/drivers/goodixmilan/goodixmilan.c |  17 +-
- libfprint/drivers/goodixmilan/milan-match.c | 381 ++++++++++++++------
+ libfprint/drivers/goodixmilan/milan-match.c | 385 ++++++++++++++------
  libfprint/drivers/goodixmilan/milan-match.h |   8 +-
- 3 files changed, 281 insertions(+), 125 deletions(-)
+ 3 files changed, 284 insertions(+), 126 deletions(-)
 
 diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
-index a556308..309b5e0 100644
+index a556308..c852922 100644
 --- a/libfprint/drivers/goodixmilan/goodixmilan.c
 +++ b/libfprint/drivers/goodixmilan/goodixmilan.c
 @@ -31,10 +31,15 @@
@@ -43,11 +47,11 @@ index a556308..309b5e0 100644
 +#define LINK_THRESHOLD    14.5
 +/*
 + * A touch verifies at this score, its best single touch's residue
-+ * correlation plus a quarter of the blocks in place there. Of about 12,000
-+ * other-finger and synthetic-finger touches against nine prints the best
-+ * reached 17.0.
++ * correlation plus a quarter of the blocks in place there. On 96,000
++ * synthetic touches the best reached 16.9; an exponential fit to their
++ * top 1% expects 0.1 of 272,000 to reach this.
 + */
-+#define MATCH_THRESHOLD   18.5
++#define MATCH_THRESHOLD   19.1
  /* 5: touch images and their links; matching no longer uses the links */
  #define PRINT_VERSION     5
  
@@ -70,7 +74,7 @@ index a556308..309b5e0 100644
  
  /*
 diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
-index e75632c..d503101 100644
+index e75632c..a1a25a5 100644
 --- a/libfprint/drivers/goodixmilan/milan-match.c
 +++ b/libfprint/drivers/goodixmilan/milan-match.c
 @@ -12,12 +12,18 @@
@@ -280,7 +284,18 @@ index e75632c..d503101 100644
    return v;
  }
  
-@@ -441,6 +526,7 @@ typedef struct
+@@ -417,7 +502,9 @@ best_shift (const Spectra *p, const Spectra *t, float area, int *dx, int *dy)
+       float sgg = crealf (c[k]), sfg = cimagf (c[k]), z, den;
+       int u = k / Q, v = k % Q, ddy = u < t->h ? u : u - P, ddx = v < t->w ? v : v - Q;
+ 
+-      if ((u >= t->h && u < P - p->h) || N < MIN_OVERLAP * area || ddy <= -p->h || ddx <= -p->w)
++      /* columns wrap round: only shifts whose overlap the wrap leaves alone */
++      if ((u >= t->h && u < P - p->h) || N < MIN_OVERLAP * area || ddy <= -p->h || ddx <= -p->w ||
++          ddx > Q - p->w || ddx < t->w - Q)
+         continue;
+       den = (sff - sf * sf / N) * (sgg - sg * sg / N);
+       if (den <= 1e-9f)
+@@ -441,6 +528,7 @@ typedef struct
  {
    int     w, h, w2, h2;
    double  ox, oy;       /* the canvas's origin in the touch's frame */
@@ -288,7 +303,7 @@ index e75632c..d503101 100644
    float  *f, *m, *d;
    float  *f2, *m2;
    Spectra s2;
-@@ -467,6 +553,7 @@ component_build (Component *c, const struct milan_view *v)
+@@ -467,6 +555,7 @@ component_build (Component *c, const struct milan_view *v)
  {
    int x, y;
  
@@ -296,16 +311,16 @@ index e75632c..d503101 100644
    c->ox = -MARGIN;
    c->oy = -MARGIN;
    c->w = W + 2 * MARGIN;
-@@ -488,7 +575,7 @@ component_build (Component *c, const struct milan_view *v)
+@@ -488,7 +577,7 @@ component_build (Component *c, const struct milan_view *v)
    c->f2 = malloc (sizeof (float) * c->w2 * c->h2);
    c->m2 = malloc (sizeof (float) * c->w2 * c->h2);
    halve (c->f, c->m, c->w, c->h, c->f2, c->m2);
 -  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + H2), pow2 (c->w2 + W2), &c->s2);
-+  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + TH2), pow2 (c->w2 + W2), &c->s2);
++  spectra (c->f2, c->m2, c->h2, c->w2, pow2 (c->h2 + TH2), pow2 (c->w2 + W2 / 2), &c->s2);
  }
  
  static void
-@@ -502,60 +589,79 @@ component_free (Component *c)
+@@ -502,60 +591,79 @@ component_free (Component *c)
    free (c->m2);
  }
  
@@ -422,7 +437,7 @@ index e75632c..d503101 100644
  }
  
  /* Masked correlation of the turned probe moved by (dx, dy) on the canvas, at full resolution */
-@@ -565,7 +671,7 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+@@ -565,7 +673,7 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
    double sf = 0, sg = 0, sff = 0, sgg = 0, sfg = 0, n = 0, den;
    int x, y;
  
@@ -431,7 +446,7 @@ index e75632c..d503101 100644
      for (x = 0; x < W; x++)
        {
          int cx = x - dx, cy = y - dy;
-@@ -585,9 +691,9 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+@@ -585,9 +693,9 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
  }
  
  /*
@@ -444,7 +459,7 @@ index e75632c..d503101 100644
   */
  static float
  verify (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
-@@ -699,29 +805,38 @@ by_proposal (const void *a, const void *b)
+@@ -699,29 +807,38 @@ by_proposal (const void *a, const void *b)
    return (za < zb) - (za > zb);
  }
  
@@ -493,7 +508,7 @@ index e75632c..d503101 100644
        int sx, sy, fdx = 0, fdy = 0;
        float bz = -2, ov;
        struct milan_pose pose;
-@@ -730,7 +845,7 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+@@ -730,7 +847,7 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
          for (sx = -REFINE; sx <= REFINE; sx++)
            {
              int dx = 2 * prop[k].dx + sx, dy = 2 * prop[k].dy + sy;
@@ -502,7 +517,7 @@ index e75632c..d503101 100644
  
              if (ov >= MIN_OVERLAP * W * H && z > bz)
                {
-@@ -742,9 +857,9 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
+@@ -742,9 +859,9 @@ score_component (Turn *turns, const struct milan_view *p, const Component *c, co
        if (bz <= -2)
          continue;
        /* on the canvas q = R p - d; in the component's frame the origin comes off d */
@@ -514,7 +529,7 @@ index e75632c..d503101 100644
        pose.z = verify (p, c, &pose);
        if (pose.z > top)
          {
-@@ -760,14 +875,19 @@ float
+@@ -760,14 +877,19 @@ float
  milan_register (const struct milan_view *a, const struct milan_view *b, struct milan_pose *pose)
  {
    Component c;
@@ -540,7 +555,7 @@ index e75632c..d503101 100644
    component_free (&c);
    return z;
  }
-@@ -880,11 +1000,12 @@ typedef struct
+@@ -880,11 +1002,12 @@ typedef struct
  {
    const struct milan_template *t;
    const struct milan_view     *probe;
@@ -555,7 +570,7 @@ index e75632c..d503101 100644
    int                          stage, next;
    pthread_mutex_t              lock;
  } Match;
-@@ -893,7 +1014,6 @@ static void *
+@@ -893,7 +1016,6 @@ static void *
  match_worker (void *data)
  {
    Match *m = data;
@@ -563,7 +578,7 @@ index e75632c..d503101 100644
  
    for (;;)
      {
-@@ -902,29 +1022,31 @@ match_worker (void *data)
+@@ -902,29 +1024,31 @@ match_worker (void *data)
        pthread_mutex_lock (&m->lock);
        i = m->next++;
        pthread_mutex_unlock (&m->lock);
@@ -606,7 +621,7 @@ index e75632c..d503101 100644
          }
        else
          return NULL;
-@@ -946,30 +1068,59 @@ match_run (Match *m, int stage)
+@@ -946,30 +1070,59 @@ match_run (Match *m, int stage)
      pthread_join (th[k], NULL);
  }
  
@@ -675,7 +690,7 @@ index e75632c..d503101 100644
    for (k = 0; k < keep; k++)
      if (m.z[k] > best)
        {
-@@ -1029,11 +1180,11 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+@@ -1029,11 +1182,11 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
          *new_share = skin ? 1 - (float) held / skin : 0;
      }
    pthread_mutex_destroy (&m.lock);
