@@ -1,0 +1,59 @@
+name: Scratch Q25 GPU builds
+# Throwaway: builds Mesa 26.2.8-r100 and the dmabuf plugin for a device
+# test. The branch is deleted afterwards.
+on:
+  push:
+    branches: [ci/scratch-q25-gpu-builds]
+permissions:
+  contents: read
+jobs:
+  mesa:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: abuild
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD/packaging/packages/mesa:/aport:ro" -v "$PWD/out:/out" docker.io/library/alpine:edge sh -euc '
+            apk add --no-cache -q alpine-sdk
+            abuild-keygen -a -n -q
+            k=$(ls /root/.abuild/*.rsa | head -1); cp "$k.pub" /etc/apk/keys/
+            printf "PACKAGER_PRIVKEY=%s\nREPODEST=/root/packages\n" "$k" > /etc/abuild.conf
+            cp -r /aport /work && cd /work
+            abuild -F verify
+            abuild -r -F
+            cp /root/packages/*/*.apk /out/
+            apk info -v qt6-qtbase llvm23-libs libdrm 2>/dev/null || true'
+          ls -la out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mesa-26.2.8-r100
+          path: out/*.apk
+  dmabuf-plugin:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: fix/dmabuf-invalid-planes
+      - name: build
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" docker.io/library/alpine:edge sh -euc '
+            apk add --no-cache -q build-base cmake samurai pkgconf qt6-qtbase-dev qt6-qtwayland-dev \
+              wayland-dev wayland-protocols mesa-dev libdrm-dev
+            apk info -v qt6-qtwayland qt6-qtbase
+            cmake -B /b -S /src/shell/wayland-plugins/dmabuf-v1 -G Ninja -DCMAKE_BUILD_TYPE=Release -DQt6_DIR=/usr/lib/cmake/Qt6
+            cmake --build /b
+            cp /b/*.so /out/'
+          ls -la out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dmabuf-plugin
+          path: out/*.so
