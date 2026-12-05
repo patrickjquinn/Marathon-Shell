@@ -1,0 +1,31 @@
+From 6be935ae6b675fa5d75b0c76944156df517a14b5 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 18:38:01 +0000
+Subject: [PATCH 363/363] arm64: dts: mediatek: mt6858-jolla-jp2601: Let the TOH bus
+ supply settle
+
+I2C0's vbus-supply, the connector's I2C pull-up supply on GPIO15, is
+switched on at the start of each transfer and off at its end. With no
+delay the transfer starts before the bus is up, and a back cover's
+memory at 0x50 never answers: on the phone, Jolla's The Orange cover
+NACKed every read with up to 5 ms after the enable and answered every
+read from 6 ms.
+
+Give the supply a 20 ms startup delay.
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index ae4be9476..2f573341f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -633,6 +633,8 @@ reg_toh_5v: regulator-toh-5v {
+ 	reg_toh_bus: regulator-toh-bus {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "toh-bus";
++		/* A cover's memory answers 6 ms after this supply comes up */
++		startup-delay-us = <20000>;
+ 		gpio = <&pio 15 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 	};
