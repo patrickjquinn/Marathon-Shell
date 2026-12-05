@@ -14,6 +14,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/remoteproc/mtk_vcp.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-event.h>
 #include <media/v4l2-mc.h>
@@ -25,6 +26,7 @@
 #define MTK_RAW_MIN_SIZE		32
 #define MTK_RAW_MAX_WIDTH		4224
 #define MTK_RAW_MAX_HEIGHT		8192
+#define MTK_RAW_MMDVFS_OPP		0	/* the fastest */
 
 static const u32 mtk_raw_bayer_codes[] = {
 	MEDIA_BUS_FMT_SBGGR10_1X10, MEDIA_BUS_FMT_SGBRG10_1X10,
@@ -239,9 +241,20 @@ static int mtk_raw_start(struct mtk_raw *raw)
 	if (ret)
 		return ret;
 
+	/*
+	 * The VCP's MMDVFS sets the pipe's clock and lowers it with no vote:
+	 * the TG then overruns on anything wider than a binned mode.
+	 */
+	if (raw->vcp) {
+		ret = mtk_vcp_mmdvfs_vote(raw->vcp, MTK_VCP_MMDVFS_USER_CAM,
+					  MTK_RAW_MMDVFS_OPP);
+		if (ret)
+			goto err_pm;
+	}
+
 	ret = mtk_raw_hw_start(raw);
 	if (ret)
-		goto err_pm;
+		goto err_vote;
 	enable_irq(raw->irq);
 
 	ret = v4l2_subdev_call(raw->seninf, video, s_stream, 1);
@@ -254,6 +267,9 @@ static int mtk_raw_start(struct mtk_raw *raw)
 err_hw:
 	disable_irq(raw->irq);
 	mtk_raw_hw_stop(raw);
+err_vote:
+	if (raw->vcp)
+		mtk_vcp_mmdvfs_vote(raw->vcp, MTK_VCP_MMDVFS_USER_CAM, MTK_VCP_MMDVFS_OPP_NONE);
 err_pm:
 	pm_runtime_put_autosuspend(raw->dev);
 	return ret;
@@ -265,6 +281,8 @@ static void mtk_raw_stop(struct mtk_raw *raw)
 	disable_irq(raw->irq);
 	mtk_raw_hw_stop(raw);
 	raw->running = false;
+	if (raw->vcp)
+		mtk_vcp_mmdvfs_vote(raw->vcp, MTK_VCP_MMDVFS_USER_CAM, MTK_VCP_MMDVFS_OPP_NONE);
 	pm_runtime_put_autosuspend(raw->dev);
 }
 
@@ -381,6 +399,11 @@ static int mtk_raw_runtime_resume(struct device *dev)
 	return clk_bulk_prepare_enable(raw->num_clks, raw->clks);
 }
 
+static void mtk_raw_put_vcp(void *vcp)
+{
+	mtk_vcp_put(vcp);
+}
+
 static int mtk_raw_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -406,6 +429,15 @@ static int mtk_raw_probe(struct platform_device *pdev)
 	raw->num_clks = devm_clk_bulk_get_all(dev, &raw->clks);
 	if (raw->num_clks < 0)
 		return dev_err_probe(dev, raw->num_clks, "failed to get the clocks\n");
+
+	if (of_property_present(dev->of_node, "mediatek,vcp")) {
+		raw->vcp = mtk_vcp_get(dev);
+		if (IS_ERR(raw->vcp))
+			return dev_err_probe(dev, PTR_ERR(raw->vcp), "failed to get the VCP\n");
+		ret = devm_add_action_or_reset(dev, mtk_raw_put_vcp, raw->vcp);
+		if (ret)
+			return ret;
+	}
 
 	raw->irq = platform_get_irq(pdev, 0);
 	if (raw->irq < 0)

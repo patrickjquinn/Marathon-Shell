@@ -533,6 +533,8 @@
 			 <&topckgen CLK_TOP_CAMTM_SEL>;
 		clock-names = "cam", "camtg", "gals", "raw-cam", "raw-camtg",
 			      "camtm";
+		/* the VCP's MMDVFS sets CAM_SEL */
+		mediatek,vcp = <&vcp>;
 
 		ports {
 			#address-cells = <1>;

@@ -1,0 +1,104 @@
+From b1c37e306a816620f5e9f2573e0f2a2ab7c3bb57 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 20:36:07 +0000
+Subject: [PATCH 364/364] remoteproc: mediatek: vcp: Let clients vote for their MMDVFS
+ level
+
+The VCP firmware sets each multimedia clock from that user's vote and
+lowers the clocks nobody votes for. Only the display voted, so CAM_SEL
+sat at the camera's floor (mmpll_d5_d2, about 275 MHz) and CAM_A's TG
+overran on every full-size frame. The bring-up kernels ran it at
+univpll_d6, where the boot path left it, as they had no VCP driver.
+
+Export mtk_vcp_mmdvfs_vote() for the blocks the firmware clocks, with the
+camera's user number from the stock DT's MMDVFS table. The display's
+vote goes through it as well.
+
+The firmware hung the phone (watchdog reset) on a camera vote cast while
+the camera was powered off; cast while CAM_A streamed, the vote moved
+CAM_SEL to univpll_d4 (624 MHz, OPP 0). Clients vote only while powered.
+---
+ drivers/remoteproc/mtk_vcp.c       | 29 +++++++++++++++++++++++++----
+ include/linux/remoteproc/mtk_vcp.h |  6 ++++++
+ 2 files changed, 31 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
+index 1336287cb..913af7a20 100644
+--- a/drivers/remoteproc/mtk_vcp.c
++++ b/drivers/remoteproc/mtk_vcp.c
+@@ -461,7 +461,7 @@ static int vcp_unprepare(struct rproc *rproc)
+ #define MMDVFS_FUNC_VOTE_OPP	8
+ #define MMDVFS_USER_DISP_AP	1
+ #define MMDVFS_DISP_TOP_OPP	0	/* OPP 0 is the fastest */
+-#define MMDVFS_NO_OPP		8
++#define MMDVFS_NO_OPP		MTK_VCP_MMDVFS_OPP_NONE
+ #define MMDVFS_PWR_NUM		3
+ #define MMDVFS_USER_NUM		14
+ #define MMDVFS_MUX_NUM		16
+@@ -554,15 +554,36 @@ static void vcp_mmdvfs_init(struct mtk_vcp *vcp)
+ 		dev_info(vcp->dev, "mmdvfs: display held at OPP %d\n", MMDVFS_DISP_TOP_OPP);
+ }
+ 
+-static int vcp_disp_vote(struct mtk_vcp *vcp, u8 opp)
++/**
++ * mtk_vcp_mmdvfs_vote() - vote for a multimedia DVFS level
++ * @vcp: the VCP
++ * @user: the firmware's MMDVFS user, MTK_VCP_MMDVFS_USER_*
++ * @opp: the level, 0 the fastest; MTK_VCP_MMDVFS_OPP_NONE withdraws the vote
++ *
++ * The firmware sets each user's clock from that user's vote alone, so a
++ * block clocked by it has to vote while it runs. Vote only while the block
++ * is powered.
++ */
++int mtk_vcp_mmdvfs_vote(struct mtk_vcp *vcp, unsigned int user, u8 opp)
+ {
+ 	u32 *m = mtk_vcp_mem(vcp, MTK_VCP_MEM_MMDVFS, NULL, NULL);
++
++	if (user >= MMDVFS_USER_NUM)
++		return -EINVAL;
++	if (!READ_ONCE(vcp->attached))
++		return -ENODEV;
++	m[MMDVFS_VOTE_OPP_USR + user] = opp;
++	return vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, user, opp);
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_mmdvfs_vote);
++
++static int vcp_disp_vote(struct mtk_vcp *vcp, u8 opp)
++{
+ 	int ret;
+ 
+ 	if (!READ_ONCE(vcp->attached))
+ 		return 0;
+-	m[MMDVFS_VOTE_OPP_USR + MMDVFS_USER_DISP_AP] = opp;
+-	ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, MMDVFS_USER_DISP_AP, opp);
++	ret = mtk_vcp_mmdvfs_vote(vcp, MMDVFS_USER_DISP_AP, opp);
+ 	if (ret)
+ 		dev_warn(vcp->dev, "mmdvfs: display vote %u failed: %d\n", opp, ret);
+ 	return 0;
+diff --git a/include/linux/remoteproc/mtk_vcp.h b/include/linux/remoteproc/mtk_vcp.h
+index 0edb16747..652ea2661 100644
+--- a/include/linux/remoteproc/mtk_vcp.h
++++ b/include/linux/remoteproc/mtk_vcp.h
+@@ -18,6 +18,10 @@ struct mtk_vcp;
+ #define MTK_VCP_IPI_OUT_VENC		16
+ #define MTK_VCP_IPI_IN_VENC		17
+ 
++/* The firmware's MMDVFS users, as the stock DT numbers them */
++#define MTK_VCP_MMDVFS_USER_CAM		10
++#define MTK_VCP_MMDVFS_OPP_NONE		8	/* no vote */
++
+ /* The blocks of the shared DRAM area, in the firmware's order */
+ enum mtk_vcp_mem_id {
+ 	MTK_VCP_MEM_VDEC,
+@@ -50,6 +54,8 @@ void mtk_vcp_ipi_unregister(struct mtk_vcp *vcp, unsigned int id);
+ int mtk_vcp_ipi_send(struct mtk_vcp *vcp, unsigned int id, const void *buf,
+ 		     unsigned int len);
+ 
++int mtk_vcp_mmdvfs_vote(struct mtk_vcp *vcp, unsigned int user, u8 opp);
++
+ void *mtk_vcp_mem(struct mtk_vcp *vcp, enum mtk_vcp_mem_id id,
+ 		  dma_addr_t *iova, size_t *size);
+ void *mtk_vcp_da_to_va(struct mtk_vcp *vcp, u32 da, size_t len);
+-- 
+2.55.0
+

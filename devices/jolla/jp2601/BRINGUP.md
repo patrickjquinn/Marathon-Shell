@@ -736,6 +736,15 @@ differently:
     write-read transfer (WRRD) and separate transfers.
   - 0363 gives the supply `startup-delay-us = <20000>`, about 3x the
     measured minimum. Each transfer on I2C0 now waits 20 ms first.
+- **Series: `linux-mt6858` r50, 0364 (MMDVFS votes for the VCP's
+  clients).**
+  - The VCP firmware sets each MM mux from its user's vote. Nothing voted
+    for the camera, so CAM_SEL sat at mmpll_d5_d2 (CLK_CFG 0x0d0 [11:8] =
+    9, about 275 MHz) and CAM_A's TG overran on every full-size frame.
+  - 0364 exports `mtk_vcp_mmdvfs_vote()`; the raw pipe votes user 10 at
+    OPP 0 while it streams, which moves CAM_SEL to univpll_d4 (624 MHz).
+  - Vote only while the camera is powered: a vote cast with CAM_MAIN off
+    hung the phone until the watchdog reset it.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.

@@ -337,6 +337,19 @@ On r26- and r27-based kernels with 0358-0361 and the raw pipe driver
   and raw together; AGC and grey-world AWB converge on the IMX214 within
   about 20 frames. Not yet run through the Camera app.
 
+On r45 and later the VCP firmware runs the multimedia DVFS and sets
+CAM_SEL from the camera's MMDVFS vote (user 10, OPP 0 = 624 MHz). With no
+vote it sat at the floor, mmpll_d5_d2 (about 275 MHz; the bring-up kernels
+had no VCP driver and ran univpll_d6, about 416 MHz). The TG then overran
+(INT_TG_ERR, then DMA_ERR on YUVO/AAO) on every frame wider than a binned
+mode, and the Camera app fell back to the software ISP. 0364 exports
+`mtk_vcp_mmdvfs_vote()`, the overlay gives cam1 `mediatek,vcp`, and the
+driver votes after CAM_A powers up and withdraws before it powers down. A
+vote cast with the camera powered off hung the phone (watchdog reset).
+With the vote: IMX766 4096x3072 raw 26 fps and NV12 28 fps, IMX214
+4208x3120 NV12 23 fps, IMX616 3280x2464 NV12 28 fps, no TG or DMA errors,
+and the Camera app streams NV12 from the hardware path.
+
 Still wrong or untested:
 
 - In daylight the processed colours wrap: highlights cycle through pink
