@@ -1,0 +1,17 @@
+# Started by marathon-tohd while the devkit's template cover is attached.
+[Unit]
+Description=The Other Half devkit template cover
+BindsTo=marathon-tohd.service
+After=marathon-tohd.service
+
+[Service]
+Type=dbus
+BusName=org.marathonos.Toh.Template
+ExecStart=/usr/libexec/marathon/marathon-toh-template
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
