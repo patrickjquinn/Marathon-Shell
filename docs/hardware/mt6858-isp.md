@@ -4,8 +4,11 @@ How the MT6858's camera ISP is built, what the stock software does with it,
 and the plan for a mainline V4L2 driver plus a libcamera pipeline handler
 and IPA that use it instead of the software ISP.
 
-Status: hardware map and design. Nothing here is merged yet; the driver work
-is tracked on the `feat/mt6858-isp` branch.
+Status: steps 1 to 4 below run on the phone; the colours of the processed
+output are still wrong in bright scenes (see "Where the work stands"). The
+code: the kernel patches 0358-0361 of `linux-mt6858`, the raw pipe driver in
+`packaging/packages/linux-mt6858/modules/camera/isp6s`, its node in the
+camera overlay, and libcamera's 0045-0057.
 
 ## Sources
 
@@ -313,22 +316,42 @@ imx766 ─► seninf (csi port) ─► seninf cam-mux 0 ─► mtk-isp6s-raw-a [
 6. Upstream-ready patches: bindings, clock driver, the three drivers, the
    libcamera handler and IPA, each building and tested on the phone.
 
-### Where step 1 stands (2026-11-28)
+### Where the work stands (2026-12-05)
 
-Four counted test boots on the r28isp kernel (patches 0300-0303) gave these results:
+On r26- and r27-based kernels with 0358-0361 and the raw pipe driver
+(boots 16-20, 2026-11-29):
 
-- CAM_A powers on and off cleanly through genpd and clk.
-- larb16 is in MMU mode from the normal world on every port.
-- The media graph builds.
-- The TG grabs the IMX214's 4096x2304 stream at sensor rate, and its
-  measured frame size is exact.
-- The front end is programmed as the stock driver does it: SEP_R1 and
-  CRP_R3 enabled with their crops, two pixels per cycle, LAST_PASS1_DONE
-  and the double-buffer masks set. These values latch into the inner copy
-  at SOF.
+- Step 1: IMGO writes unpacked raw frames from all three sensors at
+  sensor rate. The DMA error of the first boots went once IMGO's path was
+  programmed as the stock userspace does it (`SEL`, `FMT2_SEL`, the
+  MRG_R3 merge of the two-pixel stream).
+- Step 2: YUVO gives NV12 at the TG size, about 16 fps at 4096x2304 on
+  the IMX214, with the stock demosaic and gamma, an identity CCM and BT.601
+  G2C. Its chroma is two's complement (it is made for the DIP): the
+  libcamera handler flips each chroma byte's sign bit.
+- Step 3: AAO gives 120x90 windows of 32 bytes (R, G, B means and sums,
+  AE luminance), taken after OBC and before WB; the means are exactly four
+  times the 10-bit raw window means. AA needs EN bit 17, EN2 QBN_R1 and
+  CRP_R6, which the stock pipe checker names. AFO and AAHO are not set up.
+- Step 4: the libcamera handler and IPA stream all three cameras, NV12
+  and raw together; AGC and grey-world AWB converge on the IMX214 within
+  about 20 frames. Not yet run through the Camera app.
 
-IMGO still writes nothing. Every frame raises CAMCTL DMA_ERR and
-`IMGO_ERR_STAT` reads 0x8280, with no IOMMU fault and no pass1-done.
+Still wrong or untested:
+
+- In daylight the processed colours wrap: highlights cycle through pink
+  and green and a white wall turns orange, with AWB settled at R 1.94,
+  B 1.26. WB_R1 does not clip what its gains push past full scale (the
+  stock tuning leaves its third register, 0x608, at 0). The IPA now puts
+  its gains on the CCM's diagonal instead (CCM block, 0056-0057); whether
+  CCM_R1 saturates is the first thing the next boot checks.
+- The IMX766 IPA run aborted on the old gain model; libcamera's 0039
+  replaces it.
+- The IMX616 pins at 16x and 66 ms indoors.
+- The viewfinder takes NV12 at the sensor size and the app converts it on
+  the CPU; CRZO (a scaled YUV output up to 640 wide) would avoid that. Its
+  configuration (`FMT_SEL` bit 27, DMA_EN bits 19-20, its FBC) is known
+  from the stock code; the scaler ratio comes per frame and is not.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
@@ -366,14 +389,11 @@ Path selects:
 
 ## Open questions
 
-- Why IMGO raises a DMA error with the front end configured. Candidates:
-  the PAK_R1 packer setup, the MRG_R3 control word (its low half comes from
-  a capability query), and the per-frame CQ the stock driver always runs.
+- Whether CCM_R1 saturates its outputs, and what else clips after WB_R1
+  in the stock pipe (HLR is a candidate).
 - Where the AF statistics block sits (its manager class builds its
   register list at run time).
-- The statistics buffer layouts (AAO window record format, histogram bin
-  count): from `lib3a.awb.core.so` / `lib3a.ae.core.so` parsers, checked
-  against CPU-computed sums.
+- The histogram (AAHO) layout.
 - DIP's line-buffer width, which sets the tile width.
 
 ## References
