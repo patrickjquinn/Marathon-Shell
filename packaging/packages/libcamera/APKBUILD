@@ -11,9 +11,10 @@
 # comes down quickly from a clipped image (0042, 0043), and an autofocus
 # scan that noisy statistics don't end early (0044), plus the pipeline
 # handler and IPA for the JP2601's MT6858 hardware ISP, which the Camera
-# app's hardware ISP setting picks (0045-0054); each is written for
-# upstream. 0013-0020 are Milan Zamazal's software ISP autofocus series
-# v2, still in review.
+# app's hardware ISP setting picks (0045-0054), with the simple pipeline
+# handler kept off its paths (0055); each is written for upstream.
+# 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
+# review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
 # otherwise takes the same version and wins. _git sorts above 0.8.0 and
 # below the next release.
@@ -106,6 +107,7 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0052-ipa-mtk-isp6s-Parse-the-AAO-window-records.patch
 	0053-pipeline-mtk-isp6s-Stream-NV12-and-raw-together-time.patch
 	0054-pipeline-mtk-isp6s-Enable-the-sensor-link-and-take-e.patch
+	0055-pipeline-simple-Search-paths-through-an-ISP-last.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -257,6 +259,7 @@ e66a980e44d9b8e64141321d630d45bcc3039af35ff323d1e2eb7f79fc22ff7d1c72a3673d044ffc
 cd2e4bceaca189ae17bc696a7fa2b308b5373a9b1183b302778243bb5eccf57b524545c8fcd37d70aba891b14cc949d1e502cea77a93487acdece7f69e010011  0052-ipa-mtk-isp6s-Parse-the-AAO-window-records.patch
 f1d079bbc9927b481d08414f2d73f97e6f5c4cbf522bea1758cfba8768f35ed4dee50eeddb6bac72bde806eab595ff158077c5d1cf24b8a00e34b46e58f36010  0053-pipeline-mtk-isp6s-Stream-NV12-and-raw-together-time.patch
 7aef143573dc85884ad90b873df42a2dd96f00d7d71c05282cdd48f846efa9b0dfbff0e61dc5d805f6d2b86cd3a355cbf3fb3c903ca42c0de20fdf706468d767  0054-pipeline-mtk-isp6s-Enable-the-sensor-link-and-take-e.patch
+08b152525b08a0a7c872cf89697ea98fceee70a20f8d077d8a6fb048b514ac1571b63607fc04bc085848f3b661c2c68f7e3e74e93971c39e5943238781fd9ca5  0055-pipeline-simple-Search-paths-through-an-ISP-last.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml
