@@ -27,7 +27,7 @@ source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-se
  jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules
  jp2601-camera.dconf dconf-profile-user
  jp2601-usb.modules-load.conf
- fprintd-gpio.conf fprintd-resident.conf fingerprint.tmpfiles"
+ fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fingerprint.tmpfiles"
 
 package() {
 	install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
@@ -99,6 +99,7 @@ package() {
 	# Fingerprint: fprintd may open the sensor's GPIO lines.
 	install -Dm644 "$srcdir/fprintd-gpio.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-jp2601-gpio.conf"
 	install -Dm644 "$srcdir/fprintd-resident.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-jp2601-resident.conf"
+	install -Dm644 "$srcdir/fprintd-trace.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-jp2601-trace.conf"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../fprintd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/fprintd.service"
 	install -Dm644 "$srcdir/fingerprint.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-fingerprint.conf"
@@ -178,5 +179,6 @@ e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c9
 e9c210b2febd3e0e8a258a6807a8ccf01ae0dd9635821f852b148d51dc30c90af74d8912da49d95c6c67d4b1ca0ef60ab34ee81a0c2e040904fbf94d245d8eae  jp2601-usb.modules-load.conf
 ca25d386f2471ce820cc61375d0c9e255f731f9d485a687aec2201057f523e7710c640c1ac15a24bef955305222888dd29d2d00fcff8d703beedca5b934d9737  fprintd-gpio.conf
 807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
+affb87b27065f0d492287e5bce82b83afaa56b4b1ce1bfef6cb66af7a4cdc6546ad4f1d70dcc6ed9d938a86f0daf5d7b8dd002ff372fe7841bd7a5a581906f44  fprintd-trace.conf
 60bac336fc967fddf18dcdc820891451444ca1df638ae29053c58888af669c70743635331466eb9df46e8bc75a443f92cd77218f3069de31042850b4ba0cb778  fingerprint.tmpfiles
 "
