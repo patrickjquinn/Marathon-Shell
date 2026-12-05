@@ -3,9 +3,10 @@
 //! attached: the daemon reads its ID resistor, powers it, reads its JTOH
 //! descriptor, publishes it as `org.marathonos.Toh1` and starts the
 //! cover's handler (`tohs/<vendor>/<product>/handler.toml`), which borrows
-//! the bus. INT rising while the ID resistor is still there is the cover's
-//! interrupt; with the resistor gone the cover has left, and its power and
-//! handler go with it.
+//! the bus. A cover whose descriptor can't be read is published as attached
+//! but not present, with its power off. INT rising while the ID resistor is
+//! still there is the cover's interrupt; with the resistor gone the cover
+//! has left, and its power and handler go with it.
 
 use std::error::Error;
 use std::fs::{self, OpenOptions};
@@ -198,9 +199,10 @@ fn read_memory(bus: &mut impl Bus, id: Id) -> Res<Vec<u8>> {
     Err("the descriptor runs past the memory".into())
 }
 
-/// Identifies an attached cover, or `None` if it left, is not one this
-/// daemon can identify, or nothing is there.
-async fn attach(c: &Connector) -> Res<Option<(Id, Descriptor)>> {
+/// Identifies an attached cover, with its descriptor if it could be read,
+/// or `None` if it left, is not one this daemon can identify, or nothing is
+/// there.
+async fn attach(c: &Connector) -> Res<Option<(Id, Option<Descriptor>)>> {
     let mut tries = 0;
     let (mv, id) = loop {
         if c.int()? == Value::Active {
@@ -224,10 +226,10 @@ async fn attach(c: &Connector) -> Res<Option<(Id, Descriptor)>> {
     match id {
         Id::NoMemory => Ok(Some((
             id,
-            Descriptor {
+            Some(Descriptor {
                 leave_power_on: true,
                 ..Descriptor::default()
-            },
+            }),
         ))),
         Id::Unknown | Id::Absent => Ok(None),
         Id::Small | Id::Large => {
@@ -238,10 +240,10 @@ async fn attach(c: &Connector) -> Res<Option<(Id, Descriptor)>> {
             if !read.as_ref().is_ok_and(|d| d.leave_power_on) {
                 power(false)?;
             }
-            read.map(|d| Some((id, d))).or_else(|e| {
+            if let Err(e) = &read {
                 log(&format!("no descriptor: {e}"));
-                Ok(None)
-            })
+            }
+            Ok(Some((id, read.ok())))
         }
     }
 }
@@ -303,6 +305,7 @@ trait Systemd {
 
 #[derive(Default)]
 struct Toh {
+    attached: bool,
     cover: Option<Descriptor>,
     handler: Option<String>,
 }
@@ -315,6 +318,14 @@ impl Toh {
 
 #[interface(name = "org.marathonos.Toh1")]
 impl Toh {
+    /// A cover's ID resistor is on the pads, whether or not its descriptor
+    /// could be read.
+    #[zbus(property)]
+    fn attached(&self) -> bool {
+        self.attached
+    }
+
+    /// An attached cover with its descriptor.
     #[zbus(property)]
     fn present(&self) -> bool {
         self.cover.is_some()
@@ -382,13 +393,16 @@ impl Toh {
 
 async fn publish(
     iface: &InterfaceRef<Toh>,
+    attached: bool,
     cover: Option<Descriptor>,
     handler: Option<String>,
 ) -> zbus::Result<()> {
     let mut toh = iface.get_mut().await;
+    toh.attached = attached;
     toh.cover = cover;
     toh.handler = handler;
     let e = iface.signal_emitter();
+    toh.attached_changed(e).await?;
     toh.present_changed(e).await?;
     toh.vendor_id_changed(e).await?;
     toh.product_id_changed(e).await?;
@@ -407,16 +421,18 @@ async fn run(conn: &zbus::Connection, c: &Connector) -> Res<()> {
             c.wait(Value::Active).await?;
             continue;
         };
-        let unit = handler(&cover);
-        log(&format!(
-            "{:04x}:{:04x} {} {}, handler {}",
-            cover.vendor_id,
-            cover.product_id,
-            cover.vendor_name,
-            cover.product_name,
-            unit.as_deref().unwrap_or("none")
-        ));
-        publish(&iface, Some(cover), unit.clone()).await?;
+        let unit = cover.as_ref().and_then(handler);
+        if let Some(cover) = &cover {
+            log(&format!(
+                "{:04x}:{:04x} {} {}, handler {}",
+                cover.vendor_id,
+                cover.product_id,
+                cover.vendor_name,
+                cover.product_name,
+                unit.as_deref().unwrap_or("none")
+            ));
+        }
+        publish(&iface, true, cover, unit.clone()).await?;
         if let Some(u) = &unit {
             if let Err(e) = systemd.start_unit(u, "replace").await {
                 log(&format!("{u}: {e}"));
@@ -430,7 +446,7 @@ async fn run(conn: &zbus::Connection, c: &Connector) -> Res<()> {
                 log(&format!("{u}: {e}"));
             }
         }
-        publish(&iface, None, None).await?;
+        publish(&iface, false, None, None).await?;
     }
 }
 
@@ -515,6 +531,16 @@ mod tests {
     fn a_cover_whose_memory_nacks_has_no_descriptor() {
         assert!(read_memory(&mut Nack, Id::Small).is_err());
         assert!(read_memory(&mut Nack, Id::Large).is_err());
+    }
+
+    #[test]
+    fn a_cover_without_a_descriptor_is_attached_but_not_present() {
+        let toh = Toh {
+            attached: true,
+            ..Toh::default()
+        };
+        assert!(toh.attached() && !toh.present());
+        assert_eq!(toh.vendor_id(), 0);
     }
 
     /// A 24C16: 256 bytes at each of 0x50-0x57.
