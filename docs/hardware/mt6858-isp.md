@@ -402,9 +402,16 @@ In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
 - NV12 buffers from libcamera's allocator have two planes; the handler
   looked for the chroma in the first, never flipped it, and every frame
   came out green.
-- The colour matrices of the stock tuning (in the software ISP's tuning
-  files) are not applied yet: the IPA puts only the AWB gains on the
-  CCM, so colours are less saturated than the software ISP's.
+- libcamera r11 (0061) applies the stock tuning's colour matrices,
+  interpolated by colour temperature, on CCM_R1, and the AWB gains on
+  WB_R1. WB_R1 clips at full scale (R and B gains of 2 on a 1023 white
+  give 255, 255, 255), so a clipped highlight stays white through the
+  matrix; folded into the matrix instead, the same white came out
+  magenta. In the dim room the viewfinder's saturation is the software
+  ISP's (0.16 against 0.12 on a blurred, brightness-matched frame), but
+  the picture is about four times darker: the mtk-isp6s IPA has no
+  digital gain, and at 33 ms and 64x analogue gain the sensor is at its
+  limit.
 
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
