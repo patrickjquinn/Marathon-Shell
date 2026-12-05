@@ -5,6 +5,7 @@
 #include "Recorder.h"
 
 #include <QDebug>
+#include <QTimer>
 #include <algorithm>
 #include <cstring>
 #include <linux/dma-buf.h>
@@ -32,8 +33,10 @@ namespace {
     constexpr qint64 kSettleTime = 450;
     // 30 fps: the exposure stays under a frame, and dim scenes take gain.
     constexpr int64_t kFrameDuration = 33333;
+    // A hardware ISP stream without a frame by then has stalled (ms).
+    constexpr int kFirstFrameWait = 3000;
 
-    void              syncForCpu(int fd, bool start) {
+    void          syncForCpu(int fd, bool start) {
         dma_buf_sync sync{
             __u64((start ? DMA_BUF_SYNC_START : DMA_BUF_SYNC_END) | DMA_BUF_SYNC_READ)};
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
@@ -127,7 +130,12 @@ bool CameraSession::startManager() {
     return true;
 }
 
-void CameraSession::discover() {
+void CameraSession::discover(bool hardwareIsp) {
+    m_hardwareIsp = hardwareIsp;
+    if (hardwareIsp)
+        qputenv("LIBCAMERA_PIPELINES_MATCH_LIST", "mtk-isp6s,simple");
+    else
+        qunsetenv("LIBCAMERA_PIPELINES_MATCH_LIST");
     if (!startManager()) {
         emit discovered({});
         return;
@@ -178,6 +186,18 @@ void CameraSession::discover() {
     emit discovered(cameras);
 }
 
+// libcamera starts over without the hardware ISP, and the cameras come back
+// on the software one.
+void CameraSession::fail(const QString &message) {
+    if (!m_hardwareIsp) {
+        emit error(message);
+        return;
+    }
+    qWarning().noquote() << "[CameraSession]" << message << "- falling back to the software ISP";
+    release();
+    discover(false);
+}
+
 // Brings the camera to what was last wanted, doing only what differs.
 void CameraSession::reconcile() {
     m_reconcilePosted = false;
@@ -211,7 +231,7 @@ void CameraSession::reconcile() {
         return;
     if (!m_configured) {
         if (const int ret = m_camera->configure(m_config.get()); ret < 0) {
-            emit error(QStringLiteral("Could not configure the camera: %1").arg(strerror(-ret)));
+            fail(QStringLiteral("Could not configure the camera: %1").arg(strerror(-ret)));
             return;
         }
         m_configured = true;
@@ -232,7 +252,7 @@ bool CameraSession::open(const QString &id) {
         return false;
     }
     if (const int ret = camera->acquire(); ret < 0) {
-        emit error(QStringLiteral("Could not open the camera: %1").arg(strerror(-ret)));
+        fail(QStringLiteral("Could not open the camera: %1").arg(strerror(-ret)));
         return false;
     }
     camera->requestCompleted.connect(this, &CameraSession::requestCompleted);
@@ -289,17 +309,17 @@ bool CameraSession::configureViewfinder(const QSize &size) {
     // A hardware ISP gives NV12 at the sensor's size: the viewfinder takes every other pixel.
     if (config->validate() == CameraConfiguration::Invalid ||
         (stream.pixelFormat != kFormat && stream.pixelFormat != formats::NV12)) {
-        emit error(QStringLiteral("The camera cannot make %1x%2 RGB frames")
-                       .arg(QString::number(size.width()), QString::number(size.height())));
+        fail(QStringLiteral("The camera cannot make %1x%2 RGB frames")
+                 .arg(QString::number(size.width()), QString::number(size.height())));
         return false;
     }
     if (const int ret = m_camera->configure(config.get()); ret < 0) {
-        emit error(QStringLiteral("Could not configure the camera: %1").arg(strerror(-ret)));
+        fail(QStringLiteral("Could not configure the camera: %1").arg(strerror(-ret)));
         return false;
     }
     auto allocator = std::make_unique<FrameBufferAllocator>(m_camera);
     if (allocator->allocate(stream.stream()) < 0) {
-        emit error(QStringLiteral("Could not allocate the camera's buffers"));
+        fail(QStringLiteral("Could not allocate the camera's buffers"));
         return false;
     }
     for (const std::unique_ptr<FrameBuffer> &buffer : allocator->buffers(stream.stream())) {
@@ -333,7 +353,7 @@ bool CameraSession::startViewfinder() {
     m_startClock.start();
     m_firstFrame = true;
     if (const int ret = m_camera->start(); ret < 0) {
-        emit error(QStringLiteral("Could not start the camera: %1").arg(strerror(-ret)));
+        fail(QStringLiteral("Could not start the camera: %1").arg(strerror(-ret)));
         return false;
     }
     // The pipeline's controls as configured: the IPA adds the exposure ones then.
@@ -345,6 +365,12 @@ bool CameraSession::startViewfinder() {
                            {QString::fromStdString(m_camera->id()), m_rotation, m_hasAutofocus,
                             m_hasExposureValue, m_hasExposureModes});
     m_streaming = true;
+    if (m_hardwareIsp) {
+        QTimer::singleShot(kFirstFrameWait, this, [this, stream = int(m_stream)] {
+            if (m_streaming && m_firstFrame && m_stream == stream)
+                fail(QStringLiteral("No frames from the camera"));
+        });
+    }
     {
         QMutexLocker locked(&m_controlLock);
         ControlList  controls = m_sticky;
@@ -521,7 +547,7 @@ void CameraSession::requestCompleted(Request *request) {
     }
     if (buffer->metadata().status == FrameMetadata::FrameSuccess && settled(metadata)) {
         const QImage frame = copyFrame(buffer);
-        if (std::exchange(m_firstFrame, false))
+        if (m_firstFrame.exchange(false))
             qWarning() << "[CameraSession] First frame after" << m_startClock.elapsed() << "ms";
         {
             QMutexLocker locked(&m_recorderLock);

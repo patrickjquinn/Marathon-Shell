@@ -91,8 +91,10 @@ class CameraSession : public QObject {
     // the viewfinderStarted() it belongs to.
     QImage takeFrame(int *stream);
 
-    // On the session's thread.
-    void discover();
+    // On the session's thread. hardwareIsp: the SoC's ISP takes the cameras
+    // its pipeline handler matches; a failure on it falls back to the
+    // software ISP.
+    void discover(bool hardwareIsp);
     void takeStill(const QSize &size);
     // rotation: clockwise degrees that stand the video upright.
     void startRecording(const QString &path, int rotation);
@@ -124,6 +126,7 @@ class CameraSession : public QObject {
     };
 
     bool                                            startManager();
+    void                                            fail(const QString &message);
     void                                            reconcile();
     bool                                            open(const QString &id);
     void                                            close();
@@ -161,7 +164,8 @@ class CameraSession : public QObject {
     std::atomic<double>   m_exposure{0};
     double                m_settleExposure = 0;
     std::array<double, 2> m_settleGains{};
-    bool                  m_firstFrame = false;
+    std::atomic<bool>     m_firstFrame{false};
+    bool                  m_hardwareIsp = false;
 
     // Frames handed out are only reused once nobody holds them.
     std::vector<QImage> m_pool;
