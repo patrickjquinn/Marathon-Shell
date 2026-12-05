@@ -1,0 +1,32 @@
+From 44e7141c2fd620c3d64ad0c5e42714c5be9419f4 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:29:11 +0000
+Subject: [PATCH 356/357] arm64: dts: mediatek: mt6858: Add the MT6363 AUXADC
+
+The MT6363's AUXADC samples its die and buck temperatures and its VIN
+inputs, which boards wire to NTCs and identification resistors. Describe
+it so that boards can take channels from it.
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 9ed6bc194..babc2b27d 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1189,6 +1189,12 @@ mt6363: pmic@4 {
+ 					#interrupt-cells = <3>;
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
++
++					mt6363_adc: adc@1000 {
++						compatible = "mediatek,mt6363-auxadc";
++						reg = <0x1000>;
++						#io-channel-cells = <1>;
++					};
+ 				};
+ 
+ 				/* Clock buffers (XO_BBCKn) and RTC */
+-- 
+2.55.0
+

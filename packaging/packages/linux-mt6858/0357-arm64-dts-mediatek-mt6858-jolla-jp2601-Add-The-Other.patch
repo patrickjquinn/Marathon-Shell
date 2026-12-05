@@ -1,0 +1,136 @@
+From 32447d004d8cd058aa470d139dd7ff282590e644 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:38:15 +0000
+Subject: [PATCH 357/357] arm64: dts: mediatek: mt6858-jolla-jp2601: Add The
+ Other Half connector
+
+The JP2601 takes back covers, "The Other Half", on seven pogo pads: 5 V
+out (GPIO101 switches it), a charging input, ground, an ID resistor
+read on the MT6363's VIN6, the INT line on GPIO76, and I2C0. The
+connector board's I2C pull-ups have their own supply, on GPIO15. The
+pins, the ADC channel and the two enables are the vendor DT's
+(yft_pogo_pin and i2c@11d00000).
+
+Describe it with generic bindings, so that a userspace service can
+identify a cover the way the vendor stack does: TOH_INT names the INT
+line for the GPIO character device, VIN6 is read through IIO, the 5 V
+is a regulator-output the service switches on for an identified cover,
+and the pull-up supply is I2C0's vbus-supply, which the controller
+holds only during a transfer. With no cover, nothing here draws power:
+both regulators start off and nothing touches the bus.
+
+INT needs its pin in GPIO mode with a pull-up whatever consumer takes
+it, so the pin controller holds that state itself.
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts | 60 ++++++++++++++++++-
+ 1 file changed, 59 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index b9c0af660..ae4be9476 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -19,6 +19,7 @@ / {
+ 	chassis-type = "handset";
+ 
+ 	aliases {
++		i2c0 = &i2c0;
+ 		i2c1 = &i2c1;
+ 		i2c2 = &i2c2;
+ 		i2c3 = &i2c3;
+@@ -615,6 +616,33 @@ reg_usb_vbus: regulator-usb-vbus {
+ 		vin-supply = <&mt6720_otg_vbus>;
+ 	};
+ 
++	/*
++	 * The Other Half, the back-cover pogo connector: 5 V out to a cover
++	 * (at most 1 A), and the supply of the connector's I2C pull-ups.
++	 * Both stay off until something asks for them.
++	 */
++	reg_toh_5v: regulator-toh-5v {
++		compatible = "regulator-fixed";
++		regulator-name = "toh-5v";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&pio 101 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	reg_toh_bus: regulator-toh-bus {
++		compatible = "regulator-fixed";
++		regulator-name = "toh-bus";
++		gpio = <&pio 15 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	/* The cover's 5 V, switched by the service that identifies it */
++	toh-5v-output {
++		compatible = "regulator-output";
++		vout-supply = <&reg_toh_5v>;
++	};
++
+ 	/* The touchscreen's two supplies, each switched by a GPIO. */
+ 	reg_ts_vdd: regulator-ts-vdd {
+ 		compatible = "regulator-fixed";
+@@ -825,6 +853,14 @@ &gpufreq {
+ 	status = "okay";
+ };
+ 
++&i2c0 {
++	clock-frequency = <400000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c0_pins>;
++	vbus-supply = <&reg_toh_bus>;
++	status = "okay";
++};
++
+ &i2c1 {
+ 	clock-frequency = <400000>;
+ 	pinctrl-names = "default";
+@@ -1217,6 +1253,9 @@ &ovl_2l2 {
+ };
+ 
+ &pio {
++	pinctrl-names = "default";
++	pinctrl-0 = <&toh_int_pins>;
++
+ 	/* Lines a userspace driver looks up by name */
+ 	gpio-line-names =
+ 		"", "", "", "", "", "", "", "",	/* 0 */
+@@ -1228,7 +1267,7 @@ &pio {
+ 		"", "", "", "", "", "", "", "",	/* 48 */
+ 		"", "", "", "", "", "", "", "",	/* 56 */
+ 		"", "", "", "", "", "", "", "",	/* 64 */
+-		"", "", "", "", "", "", "", "",	/* 72 */
++		"", "", "", "", "TOH_INT", "", "", "",	/* 72 */
+ 		"", "", "", "", "", "", "", "",	/* 80 */
+ 		"", "", "", "", "", "", "", "",	/* 88 */
+ 		"", "", "", "", "", "", "", "",	/* 96 */
+@@ -1253,6 +1292,25 @@ status-led-red-hog {
+ 		line-name = "status-led-red";
+ 	};
+ 
++	/*
++	 * The cover's INT, an input whatever its consumer: a cover holds it
++	 * low while attached, or lets it rise to 1.8 V to interrupt.
++	 */
++	toh_int_pins: toh-int-pins {
++		pins-int {
++			pinmux = <PINMUX_GPIO76__FUNC_GPIO76>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++
++	i2c0_pins: i2c0-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO139__FUNC_SCL0>,
++				 <PINMUX_GPIO140__FUNC_SDA0>;
++		};
++	};
++
+ 	i2c1_pins: i2c1-pins {
+ 		pins-bus {
+ 			pinmux = <PINMUX_GPIO141__FUNC_SCL1>,
+-- 
+2.55.0
+

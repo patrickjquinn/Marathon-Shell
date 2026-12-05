@@ -1,0 +1,37 @@
+From f5eddae03bbb0d596fff2ee78e152fc676ed5db4 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 5 Dec 2026 08:28:03 +0000
+Subject: [PATCH 352/357] dt-bindings: iio: adc: mediatek,mt6363-auxadc: Add
+ the VIN inputs without pull-up
+
+The MT6363 samples its VIN inputs with an internal 100 kOhm pull-up
+selected for the conversion, which suits an NTC to ground. An input
+that already has a pull-up on the board, such as a resistor divider
+read for identification, must be sampled with the PMIC's pull-up open,
+or the two pull-ups in parallel skew the reading. Add channel indices
+for VIN1-VIN7 sampled that way.
+---
+ include/dt-bindings/iio/adc/mediatek,mt6363-auxadc.h | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/include/dt-bindings/iio/adc/mediatek,mt6363-auxadc.h b/include/dt-bindings/iio/adc/mediatek,mt6363-auxadc.h
+index 92d135477..7949e9f86 100644
+--- a/include/dt-bindings/iio/adc/mediatek,mt6363-auxadc.h
++++ b/include/dt-bindings/iio/adc/mediatek,mt6363-auxadc.h
+@@ -21,4 +21,13 @@
+ #define MT6363_AUXADC_VIN6		14
+ #define MT6363_AUXADC_VIN7		15
+ 
++/* The same inputs, sampled without the PMIC's pull-up */
++#define MT6363_AUXADC_VIN1_OPEN		16
++#define MT6363_AUXADC_VIN2_OPEN		17
++#define MT6363_AUXADC_VIN3_OPEN		18
++#define MT6363_AUXADC_VIN4_OPEN		19
++#define MT6363_AUXADC_VIN5_OPEN		20
++#define MT6363_AUXADC_VIN6_OPEN		21
++#define MT6363_AUXADC_VIN7_OPEN		22
++
+ #endif
+-- 
+2.55.0
+

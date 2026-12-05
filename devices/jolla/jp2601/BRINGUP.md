@@ -643,6 +643,16 @@ differently:
 - **Series: `linux-mt6858` r44, 0350 (Panthor read-back).** Reads back
   before the GPU's power domain goes down on suspend; the candidate fix
   for the GPU runtime-PM hang. Runtime PM stays off until its device rule.
+- **Series: `linux-mt6858` r45, 0351-0357 (The Other Half).** The back-cover
+  pogo connector, from the vendor DT (`yft_pogo_pin`, `i2c@11d00000`): INT on
+  GPIO76 (`TOH_INT`, held in GPIO mode with a pull-up by the pin
+  controller), the ID resistor on the MT6363's VIN6 read without the PMIC's
+  pull-up (`in6_open_v`), 5 V out on GPIO101 (the `toh-5v-output`
+  regulator-output) and the bus on I2C0 (`/dev/i2c-0`), whose pull-up supply
+  on GPIO15 is its `vbus-supply`. LK leaves GPIO15 high; the kernel now turns
+  it off until a transfer. 0351 makes the PMIC AUXADC's IIO scale millivolts
+  per count (it was the full-scale voltage). `marathon-tohd` identifies a
+  cover from these and lends the bus to its handler.
 - **Display power-off (DIS0) is not done.** Letting DIS0 power off (runtime
   PM in mmsys and the mutex) loses the display's SMI and mmsys state: the
   first screen-on after it timed out on vblank and the panel showed white.
