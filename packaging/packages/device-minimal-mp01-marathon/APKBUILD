@@ -2,7 +2,7 @@
 # mt6789-platform's, and the kernel, firmware and image layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -11,7 +11,7 @@ options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
 # buffer into mediatek-drm.
 depends="device-minimal-mp01 mp01-kernel-modules q25-connsys-firmware marathon-base-config marathon-shell greetd mt6789-platform
- mesa=26.2.6-r100 mesa-dri-gallium=26.2.6-r100 alsa-ucm-conf alsa-utils"
+ mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100 alsa-ucm-conf alsa-utils"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json
  60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf"
