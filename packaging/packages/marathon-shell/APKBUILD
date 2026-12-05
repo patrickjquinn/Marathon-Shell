@@ -38,7 +38,7 @@ depends="
 	vulkan-loader
 	pipewire
 	pipewire-pulse
-	wireplumber>=0.5.11
+	wireplumber>=0.5.19
 	networkmanager
 	upower
 	modemmanager
