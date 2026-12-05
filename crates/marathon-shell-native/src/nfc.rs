@@ -162,12 +162,7 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
     let signals = |interface: &'static str, member: &'static str| {
         let bus = bus.clone();
         async move {
-            let rule = MatchRule::builder()
-                .msg_type(MessageType::Signal)
-                .sender(NEARD)
-                .interface(interface)
-                .member(member)
-                .build()?;
+            let rule = neard_signals(interface, member)?;
             MessageStream::for_match_rule(rule, &bus, std::num::NonZeroUsize::new(64)).await
         }
     };
@@ -235,6 +230,25 @@ async fn run(bus: zbus::Connection, wakes: Receiver<()>) {
             }
         }
     }
+}
+
+/// neard's `member` signals of `interface`, by path: zbus can't match a
+/// well-known sender.
+fn neard_signals(
+    interface: &'static str,
+    member: &'static str,
+) -> zbus::Result<MatchRule<'static>> {
+    let rule = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .sender(NEARD)
+        .interface(interface)
+        .member(member);
+    if interface == "org.freedesktop.DBus.ObjectManager" {
+        rule.path("/")
+    } else {
+        rule.path_namespace("/org/neard")
+    }
+    .build()
 }
 
 async fn scan(manager: &ObjectManagerProxy<'_>) -> Neard {

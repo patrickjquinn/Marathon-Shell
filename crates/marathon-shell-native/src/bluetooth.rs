@@ -956,21 +956,17 @@ impl Actor {
     }
 
     async fn signals(&self) -> stream::Boxed<Event> {
-        let rule = |interface: &'static str, member: &'static str| {
-            MatchRule::builder()
-                .msg_type(MessageType::Signal)
-                .sender(BLUEZ)
-                .interface(interface)
-                .member(member)
-                .build()
-        };
         let stream = |rule: zbus::Result<MatchRule<'static>>| async {
             MessageStream::for_match_rule(rule.ok()?, &self.bus, std::num::NonZeroUsize::new(64))
                 .await
                 .ok()
         };
         let mut merged = stream::empty().boxed();
-        if let Some(s) = stream(rule("org.freedesktop.DBus.Properties", "PropertiesChanged")).await
+        if let Some(s) = stream(bluez_signals(
+            "org.freedesktop.DBus.Properties",
+            "PropertiesChanged",
+        ))
+        .await
         {
             merged = merged
                 .or(s.filter_map(|m| {
@@ -986,7 +982,7 @@ impl Actor {
                 }))
                 .boxed();
         }
-        if let Some(s) = stream(rule(
+        if let Some(s) = stream(bluez_signals(
             "org.freedesktop.DBus.ObjectManager",
             "InterfacesAdded",
         ))
@@ -999,7 +995,7 @@ impl Actor {
                 }))
                 .boxed();
         }
-        if let Some(s) = stream(rule(
+        if let Some(s) = stream(bluez_signals(
             "org.freedesktop.DBus.ObjectManager",
             "InterfacesRemoved",
         ))
@@ -1022,6 +1018,26 @@ impl Actor {
         }
         merged
     }
+}
+
+/// `BlueZ`'s `member` signals of `interface`. zbus can't match a well-known
+/// sender, so without the path the stream takes every service's, and once
+/// it is full the whole system bus connection stops reading.
+fn bluez_signals(
+    interface: &'static str,
+    member: &'static str,
+) -> zbus::Result<MatchRule<'static>> {
+    let rule = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .sender(BLUEZ)
+        .interface(interface)
+        .member(member);
+    if interface == "org.freedesktop.DBus.ObjectManager" {
+        rule.path("/")
+    } else {
+        rule.path_namespace("/org/bluez")
+    }
+    .build()
 }
 
 async fn device_call(bus: &zbus::Connection, path: &str, method: &str) -> zbus::Result<()> {
@@ -1128,10 +1144,17 @@ mod agent {
 use agent::Agent;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use zbus::Variant as Value;
+    use std::collections::HashMap;
+    use std::time::Duration;
 
-    use super::{address_of, icon, Device};
+    use futures_lite::{future, StreamExt};
+    use marathon_rt::testing::PrivateBus;
+    use zbus::message::Type as MessageType;
+    use zbus::{MatchRule, MessageStream, Variant as Value};
+
+    use super::{address_of, bluez_signals, icon, Device};
 
     #[test]
     fn a_device_follows_its_own_changes() {
@@ -1170,5 +1193,97 @@ mod tests {
             address_of("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"),
             "AA:BB:CC:DD:EE:FF"
         );
+    }
+
+    #[test]
+    fn bluez_streams_take_only_bluez_signals() {
+        let signal = |sender: &str, path: &str, interface: &str, member: &str| {
+            zbus::Message::signal(path, interface, member)
+                .sender(sender)
+                .build(&())
+                .unwrap()
+        };
+        let changed =
+            bluez_signals("org.freedesktop.DBus.Properties", "PropertiesChanged").unwrap();
+        let added = bluez_signals("org.freedesktop.DBus.ObjectManager", "InterfacesAdded").unwrap();
+        let properties = |sender, path| {
+            signal(
+                sender,
+                path,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+            )
+        };
+        let objects = |sender, path| {
+            signal(
+                sender,
+                path,
+                "org.freedesktop.DBus.ObjectManager",
+                "InterfacesAdded",
+            )
+        };
+        assert!(changed
+            .matches(&properties(":1.4", "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"))
+            .unwrap());
+        assert!(!changed
+            .matches(&properties(":1.13", "/org/freedesktop/NetworkManager"))
+            .unwrap());
+        assert!(added.matches(&objects(":1.4", "/")).unwrap());
+        assert!(!added
+            .matches(&objects(":1.13", "/org/freedesktop"))
+            .unwrap());
+    }
+
+    // The shell's system bus connection, with Wi-Fi's signals coming in
+    // while the Bluetooth actor waits on a call: a call still gets through.
+    #[test]
+    fn other_services_signals_dont_stop_the_connection() {
+        let Some(bus) = PrivateBus::start() else {
+            return;
+        };
+        async_io::block_on(async {
+            let shell = bus.connect().await.unwrap();
+            let network = bus.connect().await.unwrap();
+            let wifi = MatchRule::builder()
+                .msg_type(MessageType::Signal)
+                .interface("org.freedesktop.DBus.Properties")
+                .member("PropertiesChanged")
+                .path("/org/freedesktop/NetworkManager")
+                .build()
+                .unwrap();
+            let mut wifi = MessageStream::for_match_rule(wifi, &shell, None)
+                .await
+                .unwrap();
+            let rule = bluez_signals("org.freedesktop.DBus.Properties", "PropertiesChanged");
+            let _unread = MessageStream::for_match_rule(rule.unwrap(), &shell, None)
+                .await
+                .unwrap();
+            for _ in 0..200 {
+                network
+                    .emit_signal(
+                        None::<&str>,
+                        "/org/freedesktop/NetworkManager",
+                        "org.freedesktop.DBus.Properties",
+                        "PropertiesChanged",
+                        &(
+                            "org.freedesktop.NetworkManager",
+                            HashMap::<String, Value<'_>>::new(),
+                            Vec::<String>::new(),
+                        ),
+                    )
+                    .await
+                    .unwrap();
+            }
+            let call = async {
+                let dbus = zbus::fdo::DBusProxy::new(&shell).await.unwrap();
+                marathon_rt::io::timeout(Duration::from_secs(5), dbus.get_id()).await
+            };
+            let drain = async {
+                while wifi.next().await.is_some() {}
+                None
+            };
+            let id = future::or(call, drain).await;
+            assert!(matches!(id, Some(Ok(_))), "the connection stopped reading");
+        });
     }
 }
