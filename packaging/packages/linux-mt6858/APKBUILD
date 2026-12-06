@@ -41,11 +41,13 @@
 # domains, larbs and IOMMU region), then 0362 (the MT6363 AUXADC's
 # result registers and VIN select), then 0363 (the TOH bus supply's
 # startup delay), then 0364 (MMDVFS votes for the VCP's clients, so the
-# camera can hold its clock)
+# camera can hold its clock), then 0365-0368 (the H.264 encoder on the VCP
+# firmware: the encoder's frame size and level limits, its binding, the
+# backend and its node)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=51
+pkgrel=52
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -449,6 +451,10 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0362-iio-adc-mt6359-auxadc-Fix-the-MT6363-s-result-regist.patch
 	0363-arm64-dts-mediatek-mt6858-jolla-jp2601-Let-the-TOH-b.patch
 	0364-remoteproc-mediatek-vcp-Let-clients-vote-for-their-M.patch
+	0365-media-mediatek-vcodec-Let-a-platform-set-the-encoder.patch
+	0366-dt-bindings-media-Add-the-MediaTek-MT6858-video-enco.patch
+	0367-media-mediatek-vcodec-Encode-on-the-MT6858-VCP-firmw.patch
+	0368-arm64-dts-mediatek-mt6858-Add-the-video-encoder.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -908,5 +914,9 @@ c9a66aa0094c4402ee24b6c65d55c62d9d89bd2f5045af41467e115888f22898fd90f2c0c54e9dd0
 26389e9d2553ef7eb9ce5b3657fb2092f78c33d537150cac40ae330dca60b9e7bc1eba16c25cbe00441c43d76361ce553014d3e07b803aa43fa0e72e995e95dc  0362-iio-adc-mt6359-auxadc-Fix-the-MT6363-s-result-regist.patch
 0fd191a234ae929fe4c6dab23968df1ec4c5974ac7fbf6dd0a48dde461bb7682104588e699ce335f04f8b4f75a1534c9166b8b934a4b3270a108df30f67a8384  0363-arm64-dts-mediatek-mt6858-jolla-jp2601-Let-the-TOH-b.patch
 dac277460b09c88434329d03841d996ef8d798f196cd2208f9587613a188c16b8cf9eab72a65bce13f34946564f62f37a9340ec998c90b8bc89585fd15ccca88  0364-remoteproc-mediatek-vcp-Let-clients-vote-for-their-M.patch
+bcd3ef8cddee1f25a0fadde06fbb7629797c618f7a2a63faaf025ebbc9c56b66107abaa3b7df869888689a662ba7ac6df13df8055beffa4e0750bac978d80007  0365-media-mediatek-vcodec-Let-a-platform-set-the-encoder.patch
+64a57f3c88e98944fb8686c25b81938af3a944a7a508292e253d4250f3f53f8648e33083373e4f7409a83b3dcea314d6652f659636557aa8de35918265f1c4df  0366-dt-bindings-media-Add-the-MediaTek-MT6858-video-enco.patch
+6fd8fb5d5bc2775d301735c81302166c4e7e299781355798af00057d39314aee1db070995ea757ea4472fe566e506c1f3ca6a8dc152ae2776be306f00a0647a4  0367-media-mediatek-vcodec-Encode-on-the-MT6858-VCP-firmw.patch
+6e6addf44e850ce4f51ab31177e7c82b30500fd162d74f55afa58f8ca5f14a716d03ba3e94f022aa716c87f17413c47087ba30d44ab63ceb5e80fa3d41a5ea8a  0368-arm64-dts-mediatek-mt6858-Add-the-video-encoder.patch
 cc93d565f5c9d98acc0e1acda5c604ca28284580ec5bea9df49d644913f49c2d1a25223419a8c484b3546a27e5e24a1ade3b8f17a0b61f1bdd024d78c20beb11  marathon.config
 "
