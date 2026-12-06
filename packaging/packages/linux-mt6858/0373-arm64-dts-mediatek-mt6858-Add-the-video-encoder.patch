@@ -1,0 +1,59 @@
+From 78cf0d3c9b92f984070c9877052edd860a626022 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 16:33:57 +0000
+Subject: [PATCH 373/373] arm64: dts: mediatek: mt6858: Add the video encoder
+
+The encoder the VCP firmware drives, on larb 7's eleven encoder ports, in
+VEN0, with the vencsys VENC and GALS clocks. Enable it on the Jolla Phone
+with the VCP.
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts |  4 ++++
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi      | 20 +++++++++++++++++++
+ 2 files changed, 24 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 2f57334..6d4d85a 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1644,3 +1644,7 @@
+ &vdec {
+ 	status = "okay";
+ };
++
++&venc {
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index d0c978e..7b6eb32 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -309,6 +309,26 @@
+ 		status = "disabled";
+ 	};
+ 
++	venc: video-encoder {
++		compatible = "mediatek,mt6858-vcodec-enc";
++		clocks = <&vencsys CLK_VEN_VENC>, <&vencsys CLK_VEN_GALS>;
++		clock-names = "venc", "gals";
++		power-domains = <&spm MT6858_POWER_DOMAIN_VEN0>;
++		iommus = <&iommu_mm M4U_L7_P0_VENC_RCPU>,
++			 <&iommu_mm M4U_L7_P1_VENC_REC>,
++			 <&iommu_mm M4U_L7_P2_VENC_BSDMA>,
++			 <&iommu_mm M4U_L7_P3_VENC_SV_COMV>,
++			 <&iommu_mm M4U_L7_P4_VENC_RD_COMV>,
++			 <&iommu_mm M4U_L7_P8_VENC_SUB_W_LUMA>,
++			 <&iommu_mm M4U_L7_P10_VENC_CUR_LUMA>,
++			 <&iommu_mm M4U_L7_P11_VENC_CUR_CHROMA>,
++			 <&iommu_mm M4U_L7_P12_VENC_REF_LUMA>,
++			 <&iommu_mm M4U_L7_P13_VENC_REF_CHROMA>,
++			 <&iommu_mm M4U_L7_P14_VENC_SUB_R_LUMA>;
++		mediatek,vcp = <&vcp>;
++		status = "disabled";
++	};
++
+ 	soc {
+ 		compatible = "simple-bus";
+ 		#address-cells = <2>;
+-- 
+2.55.0
+

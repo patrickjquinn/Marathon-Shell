@@ -1,0 +1,75 @@
+From 1599a721b36d867894ebd2f621a520aed36b280b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 16:28:57 +0000
+Subject: [PATCH 366/373] media: mediatek: vcodec: Give the encoder's default
+ OUTPUT format the sizes TRY_FMT gives
+
+The default OUTPUT format's sizes are worked out apart from TRY_FMT, for
+two planes with sixteen lines of slack each. They match only while the
+first format is two-plane and TRY_FMT pads every plane, so G_FMT and
+TRY_FMT disagree on a platform where either differs (v4l2-compliance:
+TRY_FMT(G_FMT) != G_FMT).
+
+Run the default format through TRY_FMT.
+---
+ .../mediatek/vcodec/encoder/mtk_vcodec_enc.c  | 36 ++++++++-----------
+ 1 file changed, 14 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index f598fd3..6d56638 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -1241,7 +1241,9 @@ const struct v4l2_m2m_ops mtk_venc_m2m_ops = {
+ 
+ void mtk_vcodec_enc_set_default_params(struct mtk_vcodec_enc_ctx *ctx)
+ {
++	struct v4l2_format f = { };
+ 	struct mtk_q_data *q_data;
++	int i;
+ 
+ 	ctx->m2m_ctx->q_lock = &ctx->q_mutex;
+ 	ctx->fh.m2m_ctx = ctx->m2m_ctx;
+@@ -1263,28 +1265,18 @@ void mtk_vcodec_enc_set_default_params(struct mtk_vcodec_enc_ctx *ctx)
+ 
+ 	q_data->fmt = &ctx->dev->venc_pdata->output_formats[0];
+ 
+-	v4l_bound_align_image(&q_data->coded_width,
+-				MTK_VENC_MIN_W,
+-				MTK_VENC_HD_MAX_W, 4,
+-				&q_data->coded_height,
+-				MTK_VENC_MIN_H,
+-				MTK_VENC_HD_MAX_H, 5, 6);
+-
+-	if (q_data->coded_width < DFT_CFG_WIDTH &&
+-		(q_data->coded_width + 16) <= MTK_VENC_HD_MAX_W)
+-		q_data->coded_width += 16;
+-	if (q_data->coded_height < DFT_CFG_HEIGHT &&
+-		(q_data->coded_height + 32) <= MTK_VENC_HD_MAX_H)
+-		q_data->coded_height += 32;
+-
+-	q_data->sizeimage[0] =
+-		q_data->coded_width * q_data->coded_height+
+-		((ALIGN(q_data->coded_width, 16) * 2) * 16);
+-	q_data->bytesperline[0] = q_data->coded_width;
+-	q_data->sizeimage[1] =
+-		(q_data->coded_width * q_data->coded_height) / 2 +
+-		(ALIGN(q_data->coded_width, 16) * 16);
+-	q_data->bytesperline[1] = q_data->coded_width;
++	/* The sizes TRY_FMT gives for the default format */
++	f.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
++	f.fmt.pix_mp.width = DFT_CFG_WIDTH;
++	f.fmt.pix_mp.height = DFT_CFG_HEIGHT;
++	f.fmt.pix_mp.pixelformat = q_data->fmt->fourcc;
++	vidioc_try_fmt_out(ctx, &f, q_data->fmt);
++	q_data->coded_width = f.fmt.pix_mp.width;
++	q_data->coded_height = f.fmt.pix_mp.height;
++	for (i = 0; i < f.fmt.pix_mp.num_planes; i++) {
++		q_data->sizeimage[i] = f.fmt.pix_mp.plane_fmt[i].sizeimage;
++		q_data->bytesperline[i] = f.fmt.pix_mp.plane_fmt[i].bytesperline;
++	}
+ 
+ 	q_data = &ctx->q_data[MTK_Q_DATA_DST];
+ 	memset(q_data, 0, sizeof(struct mtk_q_data));
+-- 
+2.55.0
+

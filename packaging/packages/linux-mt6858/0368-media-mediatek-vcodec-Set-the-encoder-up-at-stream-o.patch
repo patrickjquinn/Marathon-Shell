@@ -1,0 +1,46 @@
+From 912591647296badc82da0496b4dcfc13533492bc Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 16:29:15 +0000
+Subject: [PATCH 368/373] media: mediatek: vcodec: Set the encoder up at stream
+ on when it is not
+
+The encoder instance is set up by S_FMT on CAPTURE and torn down when
+both queues stop, so streaming again after a stop, or without a CAPTURE
+S_FMT, failed with -EIO. Set it up at stream on in either case.
+---
+ .../mediatek/vcodec/encoder/mtk_vcodec_enc.c         | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index 22e3aea..050f92e 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -867,7 +867,7 @@ static int vb2ops_venc_start_streaming(struct vb2_queue *q, unsigned int count)
+ 	/* Once state turn into MTK_STATE_ABORT, we need stop_streaming
+ 	  * to clear it
+ 	  */
+-	if ((ctx->state == MTK_STATE_ABORT) || (ctx->state == MTK_STATE_FREE)) {
++	if (ctx->state == MTK_STATE_ABORT) {
+ 		ret = -EIO;
+ 		goto err_start_stream;
+ 	}
+@@ -881,6 +881,16 @@ static int vb2ops_venc_start_streaming(struct vb2_queue *q, unsigned int count)
+ 			return 0;
+ 	}
+ 
++	/* Set up again after a stop, or without a CAPTURE format set */
++	if (ctx->state == MTK_STATE_FREE) {
++		ret = venc_if_init(ctx, ctx->q_data[MTK_Q_DATA_DST].fmt->fourcc);
++		if (ret) {
++			ret = -EIO;
++			goto err_start_stream;
++		}
++		ctx->state = MTK_STATE_INIT;
++	}
++
+ 	mtk_venc_set_param(ctx, &param);
+ 	ret = venc_if_set_param(ctx, VENC_SET_PARAM_ENC, &param);
+ 	if (ret) {
+-- 
+2.55.0
+

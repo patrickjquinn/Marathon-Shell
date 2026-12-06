@@ -1,0 +1,1323 @@
+From 0d266185efa55b34ef48bb37d9df29f03fa8c85f Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 16:33:57 +0000
+Subject: [PATCH 372/373] media: mediatek: vcodec: Encode on the MT6858 VCP
+ firmware
+
+The VCP firmware's venc service encodes through one IPI. It keeps each
+instance's state (vsi) in the VCP's shared block, asks the AP for working
+memory and for the encoder's power around each pass, and puts each
+encoded frame on the instance's free list: a header by the
+acknowledgement of ENCODE, a frame later, signalled by PUT_BUFFER or its
+one-way form. Add a backend that speaks that protocol and waits for each
+frame's bitstream, so the stateful encoder stays one frame in, one frame
+out. The layouts were checked against the stock mtk-vcodec-enc.ko.
+
+- The firmware clocks the encoder fully only for an operating rate of
+  75 fps and up: 2048x1536 frames took 40 to 150 ms under that and 20 ms
+  over it, so ask for 120. Its start and end of DVFS for a stream are not
+  sent: the encoder ran as fast without them.
+- Its rate control does not hold a bitrate (P frames from QP 0 to 51 at
+  any target, up to 600 Mbit/s at 2048x1536), but it keeps a constant QP
+  and takes a new one for the next frames. So encode at a constant QP:
+  the I and P frame QP controls with frame rate control off, and with it
+  on, the driver moves the QP every half second to keep to the bitrate.
+- Frames carry their timestamps; without them the firmware raised the QP
+  of large frames to 51.
+- Working memory the firmware touches comes from the VCP's own block, the
+  rest from the encoder. Bitstream buffers are mapped through the VCP:
+  the firmware writes the headers itself, and failed them otherwise.
+- The firmware takes NV12 and NV21 in one plane as well, and reads no
+  further than the frame, so its planes have no slack after them.
+
+Add the MT6858 compatible: H.264 up to 2560 pixels a side and level 5.0,
+as the firmware's capability table gives.
+
+On the JP2601, 2048x1536 at 30 fps records at 14.8 Mbit/s for a 14.2
+target, H.264 High 5.0 that ffmpeg decodes cleanly; v4l2-compliance
+passes 48 of 48, and 53 of 54 streaming (USERPTR: vb2-dma-contig refuses
+the test's buffers).
+---
+ .../platform/mediatek/vcodec/encoder/Makefile |   1 +
+ .../mediatek/vcodec/encoder/mtk_vcodec_enc.c  |  46 +-
+ .../vcodec/encoder/mtk_vcodec_enc_drv.c       |  71 ++
+ .../vcodec/encoder/mtk_vcodec_enc_drv.h       |   4 +
+ .../mediatek/vcodec/encoder/venc_drv_if.c     |   7 +
+ .../mediatek/vcodec/encoder/venc_drv_if.h     |  13 +
+ .../mediatek/vcodec/encoder/venc_vcp_if.c     | 617 ++++++++++++++++++
+ .../mediatek/vcodec/encoder/venc_vcp_ipi.h    | 261 ++++++++
+ 8 files changed, 1014 insertions(+), 6 deletions(-)
+ create mode 100644 drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
+ create mode 100644 drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_ipi.h
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/Makefile b/drivers/media/platform/mediatek/vcodec/encoder/Makefile
+index e621b5b..9464a3d 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/Makefile
++++ b/drivers/media/platform/mediatek/vcodec/encoder/Makefile
+@@ -8,4 +8,5 @@ mtk-vcodec-enc-y := venc/venc_vp8_if.o \
+ 		mtk_vcodec_enc_drv.o \
+ 		mtk_vcodec_enc_pm.o \
+ 		venc_drv_if.o \
++		venc_vcp_if.o \
+ 		venc_vpu_if.o \
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index 2305fbd..91e337f 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -82,6 +82,12 @@ static int vidioc_venc_s_ctrl(struct v4l2_ctrl *ctrl)
+ 		mtk_v4l2_venc_dbg(2, ctx, "V4L2_CID_MPEG_VIDEO_H264_MAX_QP val = %d", ctrl->val);
+ 		p->h264_max_qp = ctrl->val;
+ 		break;
++	case V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP:
++		p->h264_i_qp = ctrl->val;
++		break;
++	case V4L2_CID_MPEG_VIDEO_H264_P_FRAME_QP:
++		p->h264_p_qp = ctrl->val;
++		break;
+ 	case V4L2_CID_MPEG_VIDEO_HEADER_MODE:
+ 		mtk_v4l2_venc_dbg(2, ctx, "V4L2_CID_MPEG_VIDEO_HEADER_MODE val = %d", ctrl->val);
+ 		p->seq_hdr_mode = ctrl->val;
+@@ -302,7 +308,7 @@ static int vidioc_try_fmt_out(struct mtk_vcodec_enc_ctx *ctx, struct v4l2_format
+ {
+ 	struct v4l2_pix_format_mplane *pix_fmt_mp = &f->fmt.pix_mp;
+ 	int tmp_w, tmp_h;
+-	unsigned int max_width, max_height;
++	unsigned int max_width, max_height, pad;
+ 
+ 	pix_fmt_mp->field = V4L2_FIELD_NONE;
+ 
+@@ -336,16 +342,27 @@ static int vidioc_try_fmt_out(struct mtk_vcodec_enc_ctx *ctx, struct v4l2_format
+ 			  pix_fmt_mp->plane_fmt[0].sizeimage,
+ 			  pix_fmt_mp->plane_fmt[1].sizeimage);
+ 
++	/*
++	 * Sixteen lines of slack after each plane for the VPU and SCP firmware;
++	 * the VCP firmware reads no further than the frame.
++	 */
++	pad = mtk_vcodec_fw_get_type(ctx->dev->fw_handler) == VCP ? 0 : 16;
++
+ 	pix_fmt_mp->num_planes = fmt->num_planes;
+ 	pix_fmt_mp->plane_fmt[0].sizeimage =
+ 			pix_fmt_mp->width * pix_fmt_mp->height +
+-			((ALIGN(pix_fmt_mp->width, 16) * 2) * 16);
++			((ALIGN(pix_fmt_mp->width, 16) * 2) * pad);
+ 	pix_fmt_mp->plane_fmt[0].bytesperline = pix_fmt_mp->width;
+ 
+-	if (pix_fmt_mp->num_planes == 2) {
++	if (pix_fmt_mp->num_planes == 1) {
++		/* Chroma follows luma in the one plane */
++		pix_fmt_mp->plane_fmt[0].sizeimage =
++			pix_fmt_mp->width * pix_fmt_mp->height * 3 / 2 +
++			ALIGN(pix_fmt_mp->width, 16) * 3 * pad;
++	} else if (pix_fmt_mp->num_planes == 2) {
+ 		pix_fmt_mp->plane_fmt[1].sizeimage =
+ 			(pix_fmt_mp->width * pix_fmt_mp->height) / 2 +
+-			(ALIGN(pix_fmt_mp->width, 16) * 16);
++			(ALIGN(pix_fmt_mp->width, 16) * pad);
+ 		pix_fmt_mp->plane_fmt[2].sizeimage = 0;
+ 		pix_fmt_mp->plane_fmt[1].bytesperline =
+ 						pix_fmt_mp->width;
+@@ -354,7 +371,7 @@ static int vidioc_try_fmt_out(struct mtk_vcodec_enc_ctx *ctx, struct v4l2_format
+ 		pix_fmt_mp->plane_fmt[1].sizeimage =
+ 		pix_fmt_mp->plane_fmt[2].sizeimage =
+ 			(pix_fmt_mp->width * pix_fmt_mp->height) / 4 +
+-			((ALIGN(pix_fmt_mp->width, 16) / 2) * 16);
++			((ALIGN(pix_fmt_mp->width, 16) / 2) * pad);
+ 		pix_fmt_mp->plane_fmt[1].bytesperline =
+ 			pix_fmt_mp->plane_fmt[2].bytesperline =
+ 			pix_fmt_mp->width / 2;
+@@ -379,9 +396,11 @@ static void mtk_venc_set_param(struct mtk_vcodec_enc_ctx *ctx,
+ 		param->input_yuv_fmt = VENC_YUV_FORMAT_YV12;
+ 		break;
+ 	case V4L2_PIX_FMT_NV12M:
++	case V4L2_PIX_FMT_NV12:
+ 		param->input_yuv_fmt = VENC_YUV_FORMAT_NV12;
+ 		break;
+ 	case V4L2_PIX_FMT_NV21M:
++	case V4L2_PIX_FMT_NV21:
+ 		param->input_yuv_fmt = VENC_YUV_FORMAT_NV21;
+ 		break;
+ 	default:
+@@ -401,6 +420,10 @@ static void mtk_venc_set_param(struct mtk_vcodec_enc_ctx *ctx,
+ 			enc_params->framerate_denom;
+ 	param->intra_period = enc_params->intra_period;
+ 	param->gop_size = enc_params->gop_size;
++	param->rc_frame = enc_params->rc_frame;
++	param->h264_max_qp = enc_params->h264_max_qp;
++	param->h264_i_qp = enc_params->h264_i_qp;
++	param->h264_p_qp = enc_params->h264_p_qp;
+ 	param->bitrate = enc_params->bitrate;
+ 
+ 	mtk_v4l2_venc_dbg(0, ctx,
+@@ -1189,6 +1212,7 @@ static void mtk_venc_worker(struct work_struct *work)
+ 		frm_buf.fb_addr[i].size =
+ 				(size_t)src_buf->vb2_buf.planes[i].length;
+ 	}
++	frm_buf.timestamp = src_buf->vb2_buf.timestamp;
+ 	bs_buf.va = vb2_plane_vaddr(&dst_buf->vb2_buf, 0);
+ 	bs_buf.dma_addr = vb2_dma_contig_plane_dma_addr(&dst_buf->vb2_buf, 0);
+ 	bs_buf.size = (size_t)dst_buf->vb2_buf.planes[0].length;
+@@ -1328,6 +1352,7 @@ int mtk_vcodec_enc_ctrls_setup(struct mtk_vcodec_enc_ctx *ctx)
+ {
+ 	const struct v4l2_ctrl_ops *ops = &mtk_vcodec_enc_ctrl_ops;
+ 	struct v4l2_ctrl_handler *handler = &ctx->ctrl_hdl;
++	bool vcp = mtk_vcodec_fw_get_type(ctx->dev->fw_handler) == VCP;
+ 	u8 h264_max_level;
+ 
+ 	if (ctx->dev->venc_pdata->h264_max_level)
+@@ -1350,6 +1375,13 @@ int mtk_vcodec_enc_ctrls_setup(struct mtk_vcodec_enc_ctx *ctx)
+ 			0, 1, 1, 1);
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_H264_MAX_QP,
+ 			0, 51, 1, 51);
++	/* The VCP firmware's frames at a constant QP, with frame rate control off */
++	if (vcp) {
++		v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP,
++				  0, 51, 1, 32);
++		v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_H264_P_FRAME_QP,
++				  0, 51, 1, 34);
++	}
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_H264_I_PERIOD,
+ 			0, 65535, 1, 0);
+ 	v4l2_ctrl_new_std(handler, ops, V4L2_CID_MPEG_VIDEO_GOP_SIZE,
+@@ -1422,7 +1454,9 @@ int mtk_vcodec_enc_queue_init(void *priv, struct vb2_queue *src_vq,
+ 	dst_vq->mem_ops		= &vb2_dma_contig_memops;
+ 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	dst_vq->lock		= &ctx->q_mutex;
+-	dst_vq->dev		= &ctx->dev->plat_dev->dev;
++	/* The firmware writes the headers, so it must be able to reach them */
++	dst_vq->dev		= mtk_vcodec_fw_get_dma_dev(ctx->dev->fw_handler) ?:
++				  &ctx->dev->plat_dev->dev;
+ 
+ 	return vb2_queue_init(dst_vq);
+ }
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.c
+index 3b8bb1f..2dafd7d 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.c
+@@ -5,6 +5,7 @@
+ *	Tiffany Lin <tiffany.lin@mediatek.com>
+ */
+ 
++#include <linux/dma-mapping.h>
+ #include <linux/slab.h>
+ #include <linux/interrupt.h>
+ #include <linux/irq.h>
+@@ -18,6 +19,7 @@
+ 
+ #include "mtk_vcodec_enc.h"
+ #include "mtk_vcodec_enc_pm.h"
++#include "venc_drv_if.h"
+ #include "../common/mtk_vcodec_intr.h"
+ 
+ static const struct mtk_video_fmt mtk_video_formats_output[] = {
+@@ -43,6 +45,40 @@ static const struct mtk_video_fmt mtk_video_formats_output[] = {
+ 	},
+ };
+ 
++/* The VCP firmware also takes luma and chroma in one plane, chroma second */
++static const struct mtk_video_fmt mtk_video_formats_output_vcp[] = {
++	{
++		.fourcc = V4L2_PIX_FMT_NV12,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 1,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_NV21,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 1,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_NV12M,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 2,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_NV21M,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 2,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_YUV420M,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 3,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_YVU420M,
++		.type = MTK_FMT_FRAME,
++		.num_planes = 3,
++	},
++};
++
+ static const struct mtk_video_fmt mtk_video_formats_capture_h264[] =  {
+ 	{
+ 		.fourcc = V4L2_PIX_FMT_H264,
+@@ -262,6 +298,9 @@ static int mtk_vcodec_probe(struct platform_device *pdev)
+ 	} else if (!of_property_read_u32(pdev->dev.of_node, "mediatek,scp",
+ 					 &rproc_phandle)) {
+ 		fw_type = SCP;
++	} else if (!of_property_read_u32(pdev->dev.of_node, "mediatek,vcp",
++					 &rproc_phandle)) {
++		fw_type = VCP;
+ 	} else {
+ 		dev_err(&pdev->dev, "[MTK VCODEC] Could not get venc IPI device");
+ 		return -ENODEV;
+@@ -281,6 +320,16 @@ static int mtk_vcodec_probe(struct platform_device *pdev)
+ 
+ 	pm_runtime_enable(&pdev->dev);
+ 
++	/* The VCP firmware programs the encoder and takes its interrupt */
++	if (fw_type == VCP) {
++		ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(34));
++		if (!ret)
++			ret = venc_vcp_probe(dev);
++		if (ret)
++			goto err_res;
++		goto init;
++	}
++
+ 	dev->reg_base[dev->venc_pdata->core_id] =
+ 		devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(dev->reg_base[dev->venc_pdata->core_id])) {
+@@ -306,6 +355,7 @@ static int mtk_vcodec_probe(struct platform_device *pdev)
+ 		goto err_res;
+ 	}
+ 
++init:
+ 	mutex_init(&dev->enc_mutex);
+ 	mutex_init(&dev->dev_mutex);
+ 	spin_lock_init(&dev->dev_ctx_lock);
+@@ -380,6 +430,7 @@ err_enc_mem_init:
+ err_enc_alloc:
+ 	v4l2_device_unregister(&dev->v4l2_dev);
+ err_res:
++	venc_vcp_remove(dev);
+ 	pm_runtime_disable(dev->pm.dev);
+ err_enc_pm:
+ 	mtk_vcodec_fw_release(dev->fw_handler);
+@@ -451,7 +502,26 @@ static const struct mtk_vcodec_enc_pdata mt8195_pdata = {
+ 	.core_id = VENC_SYS,
+ };
+ 
++/* The firmware's limit holds for either side, for portrait frames */
++static const struct v4l2_frmsize_stepwise mt6858_framesizes = {
++	128, 2560, 16,
++	128, 2560, 16,
++};
++
++static const struct mtk_vcodec_enc_pdata mt6858_pdata = {
++	.capture_formats = mtk_video_formats_capture_h264,
++	.num_capture_formats = ARRAY_SIZE(mtk_video_formats_capture_h264),
++	.output_formats = mtk_video_formats_output_vcp,
++	.num_output_formats = ARRAY_SIZE(mtk_video_formats_output_vcp),
++	.min_bitrate = 64,
++	.max_bitrate = 100000000,
++	.core_id = VENC_SYS,
++	.framesizes = &mt6858_framesizes,
++	.h264_max_level = V4L2_MPEG_VIDEO_H264_LEVEL_5_0,
++};
++
+ static const struct of_device_id mtk_vcodec_enc_match[] = {
++	{.compatible = "mediatek,mt6858-vcodec-enc", .data = &mt6858_pdata},
+ 	{.compatible = "mediatek,mt8173-vcodec-enc",
+ 			.data = &mt8173_avc_pdata},
+ 	{.compatible = "mediatek,mt8173-vcodec-enc-vp8",
+@@ -469,6 +539,7 @@ static void mtk_vcodec_enc_remove(struct platform_device *pdev)
+ 	struct mtk_vcodec_enc_dev *dev = platform_get_drvdata(pdev);
+ 
+ 	destroy_workqueue(dev->encode_workqueue);
++	venc_vcp_remove(dev);
+ 	if (dev->m2m_dev_enc)
+ 		v4l2_m2m_release(dev->m2m_dev_enc);
+ 
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
+index c7e9f9b..4c17611 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
+@@ -88,6 +88,8 @@ struct mtk_enc_params {
+ 	unsigned int	framerate_num;
+ 	unsigned int	framerate_denom;
+ 	unsigned int	h264_max_qp;
++	unsigned int	h264_i_qp;
++	unsigned int	h264_p_qp;
+ 	unsigned int	h264_profile;
+ 	unsigned int	h264_level;
+ 	unsigned int	force_intra;
+@@ -182,6 +184,7 @@ struct mtk_vcodec_enc_ctx {
+  * @venc_pdata: encoder IC-specific data
+  *
+  * @fw_handler: used to communicate with the firmware.
++ * @vcp_enc: state of the VCP firmware's encoder service
+  * @id_counter: used to identify current opened instance
+  *
+  * @enc_mutex: encoder hardware lock.
+@@ -209,6 +212,7 @@ struct mtk_vcodec_enc_dev {
+ 	const struct mtk_vcodec_enc_pdata *venc_pdata;
+ 
+ 	struct mtk_vcodec_fw *fw_handler;
++	struct venc_vcp_dev *vcp_enc;
+ 	u64 id_counter;
+ 
+ 	/* encoder hardware mutex lock */
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.c b/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.c
+index e83747b..4539f56 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.c
+@@ -20,6 +20,12 @@ int venc_if_init(struct mtk_vcodec_enc_ctx *ctx, unsigned int fourcc)
+ {
+ 	int ret = 0;
+ 
++	if (mtk_vcodec_fw_get_type(ctx->dev->fw_handler) == VCP) {
++		/* The VCP firmware's one service encodes every format */
++		ctx->enc_if = &venc_vcp_if;
++		goto init;
++	}
++
+ 	switch (fourcc) {
+ 	case V4L2_PIX_FMT_VP8:
+ 		ctx->enc_if = &venc_vp8_if;
+@@ -31,6 +37,7 @@ int venc_if_init(struct mtk_vcodec_enc_ctx *ctx, unsigned int fourcc)
+ 		return -EINVAL;
+ 	}
+ 
++init:
+ 	mtk_venc_lock(ctx);
+ 	ret = ctx->enc_if->init(ctx);
+ 	mtk_venc_unlock(ctx);
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.h b/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.h
+index 889440a..4210ac0 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.h
++++ b/drivers/media/platform/mediatek/vcodec/encoder/venc_drv_if.h
+@@ -76,6 +76,10 @@ enum venc_set_param_type {
+  * @intra_period: intra frame period
+  * @bitrate: target bitrate in bps
+  * @gop_size: group of picture size
++ * @rc_frame: frame rate control on; off, frames take the QPs below
++ * @h264_max_qp: the highest QP frame rate control may take
++ * @h264_i_qp: QP of the I frames with frame rate control off
++ * @h264_p_qp: QP of the P frames with frame rate control off
+  */
+ struct venc_enc_param {
+ 	enum venc_yuv_fmt input_yuv_fmt;
+@@ -89,6 +93,10 @@ struct venc_enc_param {
+ 	unsigned int intra_period;
+ 	unsigned int bitrate;
+ 	unsigned int gop_size;
++	bool rc_frame;
++	unsigned int h264_max_qp;
++	unsigned int h264_i_qp;
++	unsigned int h264_p_qp;
+ };
+ 
+ /**
+@@ -110,6 +118,7 @@ struct venc_frame_info {
+  */
+ struct venc_frm_buf {
+ 	struct mtk_vcodec_fb fb_addr[MTK_VCODEC_MAX_PLANES];
++	u64 timestamp;
+ };
+ 
+ /*
+@@ -124,6 +133,10 @@ struct venc_done_result {
+ 
+ extern const struct venc_common_if venc_h264_if;
+ extern const struct venc_common_if venc_vp8_if;
++extern const struct venc_common_if venc_vcp_if;
++
++int venc_vcp_probe(struct mtk_vcodec_enc_dev *dev);
++void venc_vcp_remove(struct mtk_vcodec_enc_dev *dev);
+ 
+ /*
+  * venc_if_init - Create the driver handle
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
+new file mode 100644
+index 0000000..827e0c7
+--- /dev/null
++++ b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
+@@ -0,0 +1,617 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * H.264 encoding on the MT6858 VCP firmware's venc service. The firmware
++ * drives the encoder: it keeps each instance's state (vsi) in the VCP's
++ * shared DRAM block, asks the AP for power and working memory, and puts
++ * each encoded frame on the instance's free list.
++ */
++
++#include <linux/dma-mapping.h>
++#include <linux/math64.h>
++#include <linux/remoteproc/mtk_vcp.h>
++#include <linux/slab.h>
++#include <linux/videodev2.h>
++#include <linux/workqueue.h>
++
++#include "../common/mtk_vcodec_fw_priv.h"
++#include "mtk_vcodec_enc.h"
++#include "mtk_vcodec_enc_drv.h"
++#include "mtk_vcodec_enc_pm.h"
++#include "venc_drv_base.h"
++#include "venc_drv_if.h"
++#include "venc_vcp_ipi.h"
++
++#define VENC_VCP_TIMEOUT_MS		5000
++/* The first VENC_PARAM_ENC sets up the whole pipeline */
++#define VENC_VCP_ENC_TIMEOUT_MS		20000
++/*
++ * The firmware runs the encoder at its full clock only for an operating
++ * rate of 75 frames a second and up. Under that it picks a clock that
++ * takes 40 to 150 ms for a 2048x1536 frame, so ask for real time: 20 ms.
++ */
++#define VENC_VCP_REALTIME_RATE		120
++
++struct venc_vcp_buf {
++	struct list_head list;
++	struct mtk_vcp *vcp;
++	struct device *dev;
++	struct venc_vcp_mem mem;
++	void *va;
++};
++
++/*
++ * The firmware's own rate control does not hold a bitrate here: its P frames
++ * took QPs from 0 to 51 whatever the target, up to 600 Mbit/s at 2048x1536.
++ * So frames are encoded at a constant QP, which the firmware keeps, and with
++ * frame rate control on, the driver moves that QP every half second to keep
++ * to the bitrate.
++ */
++#define VENC_VCP_RC_QP_START		32
++#define VENC_VCP_RC_QP_MIN		20
++
++struct venc_vcp_rc {
++	bool on;
++	u32 bitrate;
++	u32 fps;
++	u32 frames;
++	u64 bits;
++	int qp;
++	int qp_max;
++};
++
++struct venc_vcp_inst {
++	struct list_head list;
++	struct mtk_vcodec_enc_ctx *ctx;
++	struct venc_vcp_vsi *vsi;
++	u64 vcu_inst;
++	struct completion done;
++	s32 status;
++	struct completion put;
++	struct list_head bufs;
++	struct venc_vcp_rc rc;
++};
++
++/* One per encoder: the firmware serves every instance on one IPI */
++struct venc_vcp_dev {
++	struct mtk_vcodec_enc_dev *dev;
++	struct mtk_vcp *vcp;
++	struct mutex lock;		/* insts, power, one command at a time */
++	struct list_head insts;
++	struct workqueue_struct *wq;
++	unsigned int power;
++};
++
++struct venc_vcp_work {
++	struct work_struct work;
++	struct venc_vcp_dev *vd;
++	struct venc_vcp_obj obj;
++};
++
++static int venc_vcp_send(struct venc_vcp_dev *vd, const void *msg, unsigned int len)
++{
++	struct venc_vcp_obj obj = { .id = VENC_VCP_IPI_COMMON, .len = len };
++
++	memcpy(obj.buf, msg, len);
++	return mtk_vcp_ipi_send(vd->vcp, MTK_VCP_IPI_OUT_VENC, &obj,
++				offsetof(struct venc_vcp_obj, buf) + len);
++}
++
++static struct venc_vcp_inst *venc_vcp_find(struct venc_vcp_dev *vd, u64 ap_inst)
++{
++	struct venc_vcp_inst *inst;
++
++	list_for_each_entry(inst, &vd->insts, list)
++		if ((uintptr_t)inst == ap_inst)
++			return inst;
++	return NULL;
++}
++
++/* The firmware asks for the encoder's power around each frame */
++static int venc_vcp_power(struct venc_vcp_dev *vd, bool on)
++{
++	struct mtk_vcodec_pm *pm = &vd->dev->pm;
++	int ret;
++
++	if (on) {
++		ret = mtk_vcodec_enc_pw_on(pm);
++		if (ret)
++			return ret;
++		mtk_vcodec_enc_clock_on(pm);
++		vd->power++;
++	} else if (vd->power) {
++		mtk_vcodec_enc_clock_off(pm);
++		mtk_vcodec_enc_pw_off(pm);
++		vd->power--;
++	}
++	return 0;
++}
++
++static void venc_vcp_mem_alloc(struct venc_vcp_dev *vd, struct venc_vcp_inst *inst,
++			       struct venc_vcp_mem_op *op)
++{
++	struct venc_vcp_buf *buf;
++	dma_addr_t iova;
++	size_t size;
++	void *va;
++
++	if (op->mem.type == VENC_MEM_SHM) {
++		va = mtk_vcp_mem(vd->vcp, MTK_VCP_MEM_VENC, &iova, &size);
++		op->mem.va = (uintptr_t)va;
++		op->mem.pa = iova;
++		op->mem.iova = iova;
++		op->mem.len = size;
++		mtk_vcp_mem(vd->vcp, MTK_VCP_MEM_VENC_PROP, &iova, NULL);
++		op->vcp_addr[0] = mtk_vcp_pack_iova(iova);
++		mtk_vcp_mem(vd->vcp, MTK_VCP_MEM_VENC_LOG, &iova, NULL);
++		op->vcp_addr[1] = mtk_vcp_pack_iova(iova);
++		op->hdr.status = 0;
++		return;
++	}
++
++	op->hdr.status = -ENOMEM;
++	if (!inst)
++		return;
++	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
++	if (!buf)
++		return;
++	/* Memory the firmware itself touches comes from the VCP's own block */
++	if (op->mem.type == VENC_MEM_SW) {
++		buf->vcp = vd->vcp;
++		buf->va = mtk_vcp_alloc(vd->vcp, op->mem.len, &iova);
++	} else {
++		buf->dev = &vd->dev->plat_dev->dev;
++		buf->va = dma_alloc_coherent(buf->dev, op->mem.len, &iova, GFP_KERNEL);
++	}
++	if (!buf->va) {
++		kfree(buf);
++		return;
++	}
++	op->mem.iova = iova;
++	op->mem.pa = iova;
++	op->mem.va = (uintptr_t)buf->va;
++	buf->mem = op->mem;
++	list_add(&buf->list, &inst->bufs);
++	op->hdr.status = 0;
++}
++
++static void venc_vcp_buf_free(struct venc_vcp_buf *buf)
++{
++	if (buf->vcp)
++		mtk_vcp_free(buf->vcp, buf->va, buf->mem.len);
++	else
++		dma_free_coherent(buf->dev, buf->mem.len, buf->va, buf->mem.iova);
++	list_del(&buf->list);
++	kfree(buf);
++}
++
++static void venc_vcp_mem_free(struct venc_vcp_inst *inst, struct venc_vcp_mem_op *op)
++{
++	struct venc_vcp_buf *buf;
++
++	op->hdr.status = -EINVAL;
++	if (!inst)
++		return;
++	list_for_each_entry(buf, &inst->bufs, list) {
++		if (buf->mem.iova == op->mem.iova && buf->mem.len == op->mem.len) {
++			venc_vcp_buf_free(buf);
++			op->hdr.status = 0;
++			return;
++		}
++	}
++}
++
++/* Requests from the firmware, in process context */
++static void venc_vcp_work(struct work_struct *work)
++{
++	struct venc_vcp_work *w = container_of(work, struct venc_vcp_work, work);
++	struct venc_vcp_req *req = (void *)w->obj.buf;
++	struct venc_vcp_dev *vd = w->vd;
++	struct device *dev = &vd->dev->plat_dev->dev;
++	struct venc_vcp_inst *inst;
++	unsigned int len = sizeof(*req);
++
++	mutex_lock(&vd->lock);
++	inst = venc_vcp_find(vd, req->hdr.ap_inst);
++	switch (req->hdr.msg_id) {
++	case VENC_MSG_MEM_ALLOC:
++		venc_vcp_mem_alloc(vd, inst, (void *)req);
++		len = sizeof(struct venc_vcp_mem_op);
++		break;
++	case VENC_MSG_MEM_FREE:
++		venc_vcp_mem_free(inst, (void *)req);
++		len = sizeof(struct venc_vcp_mem_op);
++		break;
++	case VENC_MSG_POWER_ON:
++	case VENC_MSG_POWER_OFF:
++		req->hdr.status = venc_vcp_power(vd, req->hdr.msg_id == VENC_MSG_POWER_ON);
++		break;
++	case VENC_MSG_PUT_BUFFER:
++		/* The frame is on the free list: wake the encode waiting for it */
++		if (inst)
++			complete(&inst->put);
++		break;
++	case VENC_MSG_CHECK_CODEC_ID:
++		req->hdr.status = req->codec_id == VENC_VCP_CODEC_H264 ? 0 : -1;
++		break;
++	case VENC_MSG_WAIT_ISR:
++		/* The firmware takes the encoder's interrupt itself */
++		break;
++	case VENC_MSG_SMI_BUS_DUMP:
++		dev_err(dev, "firmware reports an encoder bus hang\n");
++		break;
++	default:
++		dev_warn(dev, "unexpected firmware request %#x\n", req->hdr.msg_id);
++		goto out;
++	}
++	req->hdr.msg_id += VENC_MSG_REPLY;
++	venc_vcp_send(vd, req, len);
++out:
++	mutex_unlock(&vd->lock);
++	kfree(w);
++}
++
++static void venc_vcp_ipi_handler(void *data, unsigned int len, void *priv)
++{
++	struct venc_vcp_dev *vd = priv;
++	struct venc_vcp_obj *obj = data;
++	struct venc_vcp_hdr *hdr = (void *)obj->buf;
++	struct venc_vcp_inst *inst;
++	struct venc_vcp_work *w;
++
++	switch (hdr->msg_id & 0xf000) {
++	case VENC_MSG_INIT_DONE:
++		if (hdr->msg_id == VENC_MSG_TRACE)
++			return;
++		/* A reply to the command an instance is waiting on */
++		inst = (struct venc_vcp_inst *)(uintptr_t)hdr->ap_inst;
++		if (!inst)
++			return;
++		inst->status = hdr->status;
++		if (hdr->msg_id == VENC_MSG_INIT_DONE)
++			inst->vcu_inst = ((struct venc_vcp_init_ack *)hdr)->vcu_inst;
++		complete(&inst->done);
++		return;
++	case VENC_MSG_PUT_BUFFER_ASYNC:
++		inst = (struct venc_vcp_inst *)(uintptr_t)hdr->ap_inst;
++		if (!inst || !inst->vsi)
++			return;
++		WRITE_ONCE(inst->vsi->put_async_handling, 0);
++		complete(&inst->put);
++		return;
++	}
++
++	w = kmalloc(sizeof(*w), GFP_KERNEL);
++	if (!w)
++		return;
++	w->vd = vd;
++	memcpy(&w->obj, obj, sizeof(w->obj));
++	INIT_WORK(&w->work, venc_vcp_work);
++	queue_work(vd->wq, &w->work);
++}
++
++/* Send a command for an instance and wait for its reply */
++static int venc_vcp_cmd(struct venc_vcp_inst *inst, const void *msg, unsigned int len,
++			unsigned int timeout_ms)
++{
++	struct venc_vcp_dev *vd = inst->ctx->dev->vcp_enc;
++	int ret;
++
++	reinit_completion(&inst->done);
++	ret = venc_vcp_send(vd, msg, len);
++	if (ret)
++		return ret;
++	if (!wait_for_completion_timeout(&inst->done, msecs_to_jiffies(timeout_ms))) {
++		mtk_venc_err(inst->ctx, "firmware did not answer %#x", *(u32 *)msg);
++		return -ETIMEDOUT;
++	}
++	return inst->status ? -EIO : 0;
++}
++
++static int venc_vcp_set_param_cmd(struct venc_vcp_inst *inst, u32 param, u32 data0)
++{
++	struct venc_vcp_set_param msg = {
++		.cmd = {
++			.msg_id = VENC_MSG_SET_PARAM,
++			.ctx_id = inst->ctx->id,
++			.vcu_inst = inst->vcu_inst,
++		},
++		.param_id = param,
++		.data_item = 1,
++		.data = { data0 },
++	};
++
++	if (param == VENC_PARAM_ENC || param == VENC_PARAM_FORCE_INTRA ||
++	    param == VENC_PARAM_PREPEND_HEADER)
++		msg.data_item = 0;
++	return venc_vcp_cmd(inst, &msg, sizeof(msg),
++			    param == VENC_PARAM_ENC ? VENC_VCP_ENC_TIMEOUT_MS :
++			    VENC_VCP_TIMEOUT_MS);
++}
++
++static int venc_vcp_init(struct mtk_vcodec_enc_ctx *ctx)
++{
++	struct venc_vcp_dev *vd = ctx->dev->vcp_enc;
++	struct venc_vcp_hdr init = {
++		.msg_id = VENC_MSG_INIT,
++		.ctx_id = ctx->id,
++	};
++	struct venc_vcp_inst *inst;
++	int ret;
++
++	inst = kzalloc(sizeof(*inst), GFP_KERNEL);
++	if (!inst)
++		return -ENOMEM;
++	inst->ctx = ctx;
++	init_completion(&inst->done);
++	init_completion(&inst->put);
++	INIT_LIST_HEAD(&inst->bufs);
++	init.ap_inst = (uintptr_t)inst;
++
++	mutex_lock(&vd->lock);
++	list_add(&inst->list, &vd->insts);
++	mutex_unlock(&vd->lock);
++
++	ret = venc_vcp_cmd(inst, &init, sizeof(init), VENC_VCP_TIMEOUT_MS);
++	if (!ret) {
++		inst->vsi = mtk_vcp_da_to_va(vd->vcp, lower_32_bits(inst->vcu_inst),
++					     sizeof(*inst->vsi));
++		if (!inst->vsi)
++			ret = -EFAULT;
++	}
++	if (ret) {
++		mtk_venc_err(ctx, "init failed: %d (vsi %#llx)", ret, inst->vcu_inst);
++		mutex_lock(&vd->lock);
++		list_del(&inst->list);
++		mutex_unlock(&vd->lock);
++		kfree(inst);
++		return ret;
++	}
++	ctx->drv_handle = inst;
++	return 0;
++}
++
++static int venc_vcp_set_param(void *handle, enum venc_set_param_type type,
++			      struct venc_enc_param *in)
++{
++	struct venc_vcp_inst *inst = handle;
++	struct mtk_vcodec_enc_ctx *ctx = inst->ctx;
++	struct venc_vcp_config *cfg = &inst->vsi->config;
++
++	switch (type) {
++	case VENC_SET_PARAM_ENC:
++		memset(cfg, 0, sizeof(*cfg));
++		cfg->input_fourcc = in->input_yuv_fmt;
++		cfg->bitrate = in->bitrate;
++		cfg->pic_w = in->width;
++		cfg->pic_h = in->height;
++		cfg->buf_w = in->buf_width;
++		cfg->buf_h = in->buf_height;
++		cfg->gop_size = in->gop_size;
++		cfg->intra_period = in->intra_period;
++		cfg->framerate = in->frm_rate;
++		cfg->operationrate = VENC_VCP_REALTIME_RATE;
++		cfg->bitratemode = V4L2_MPEG_VIDEO_BITRATE_MODE_CBR;
++		cfg->profile = in->h264_profile;
++		cfg->level = in->h264_level;
++		cfg->bitratemode = V4L2_MPEG_VIDEO_BITRATE_MODE_CQ;
++		inst->rc = (struct venc_vcp_rc) {
++			.on = in->rc_frame,
++			.bitrate = in->bitrate,
++			.fps = max(in->frm_rate, 1U),
++			.qp = VENC_VCP_RC_QP_START,
++			.qp_max = clamp_t(int, in->h264_max_qp, VENC_VCP_RC_QP_MIN, 51),
++		};
++		if (in->rc_frame) {
++			cfg->i_qp = inst->rc.qp;
++			cfg->p_qp = inst->rc.qp;
++		} else {
++			cfg->i_qp = in->h264_i_qp;
++			cfg->p_qp = in->h264_p_qp;
++		}
++		cfg->b_qp = cfg->p_qp;
++		cfg->ctx_id = ctx->id;
++		cfg->codec_fmt = V4L2_PIX_FMT_H264;
++		return venc_vcp_set_param_cmd(inst, VENC_PARAM_ENC, 0);
++	case VENC_SET_PARAM_FORCE_INTRA:
++	case VENC_SET_PARAM_PREPEND_HEADER:
++		return venc_vcp_set_param_cmd(inst, type, 0);
++	case VENC_SET_PARAM_ADJUST_BITRATE:
++		inst->rc.bitrate = in->bitrate;
++		return 0;
++	case VENC_SET_PARAM_ADJUST_FRAMERATE:
++		inst->rc.fps = max(in->frm_rate, 1U);
++		return venc_vcp_set_param_cmd(inst, type, in->frm_rate);
++	case VENC_SET_PARAM_GOP_SIZE:
++		return venc_vcp_set_param_cmd(inst, type, in->gop_size);
++	case VENC_SET_PARAM_INTRA_PERIOD:
++		return venc_vcp_set_param_cmd(inst, type, in->intra_period);
++	default:
++		return -EINVAL;
++	}
++}
++
++/* Move the QP after half a second's frames that missed the bitrate */
++static void venc_vcp_rc_update(struct venc_vcp_inst *inst, u32 bytes)
++{
++	struct venc_vcp_rc *rc = &inst->rc;
++	int qp = rc->qp;
++	u64 target;
++
++	if (!rc->on)
++		return;
++	rc->bits += bytes * 8ULL;
++	if (++rc->frames < max(rc->fps / 2, 1U))
++		return;
++	target = div_u64((u64)rc->bitrate * rc->frames, rc->fps);
++	if (rc->bits > target * 2)
++		qp += 3;
++	else if (rc->bits > target * 3 / 2)
++		qp += 2;
++	else if (rc->bits > target * 9 / 8)
++		qp += 1;
++	else if (rc->bits < target / 2)
++		qp -= 2;
++	else if (rc->bits < target * 3 / 4)
++		qp -= 1;
++	qp = clamp(qp, VENC_VCP_RC_QP_MIN, rc->qp_max);
++	rc->frames = 0;
++	rc->bits = 0;
++	if (qp != rc->qp && !venc_vcp_set_param_cmd(inst, VENC_PARAM_FRAME_QP, qp))
++		rc->qp = qp;
++}
++
++/* Take the next encoded buffer off the firmware's free list */
++static bool venc_vcp_get_done(struct venc_vcp_inst *inst, struct venc_done_result *res,
++			      u64 *bs_va)
++{
++	struct venc_vcp_fb_list *list = &inst->vsi->list_free;
++	s32 rd = READ_ONCE(list->read_idx);
++
++	if (rd == READ_ONCE(list->write_idx))
++		return false;
++	if (rd < 0 || rd >= VENC_VCP_MAX_FRAMES) {
++		mtk_venc_err(inst->ctx, "bad free list index %d", rd);
++		WRITE_ONCE(list->read_idx, READ_ONCE(list->write_idx));
++		return false;
++	}
++	dma_rmb();
++	res->bs_size = list->bs_size[rd];
++	res->is_key_frm = list->is_key_frm[rd];
++	*bs_va = list->venc_bs_va[rd];
++	rd = (rd + 1) % VENC_VCP_MAX_FRAMES;
++	WRITE_ONCE(list->read_idx, rd);
++	WRITE_ONCE(list->count, (VENC_VCP_MAX_FRAMES + READ_ONCE(list->write_idx) - rd) %
++		   VENC_VCP_MAX_FRAMES);
++	return true;
++}
++
++/*
++ * The firmware acknowledges ENCODE at once and puts the bitstream on the
++ * free list when the frame is done; a header is on the list by the
++ * acknowledgement. Wait for it, so each encode returns its own result.
++ */
++static int venc_vcp_encode(void *handle, enum venc_start_opt opt,
++			   struct venc_frm_buf *frm_buf, struct mtk_vcodec_mem *bs_buf,
++			   struct venc_done_result *result)
++{
++	struct venc_vcp_inst *inst = handle;
++	struct venc_vcp_vsi *vsi = inst->vsi;
++	struct venc_vcp_encode msg = {
++		.cmd = {
++			.msg_id = VENC_MSG_ENCODE,
++			.ctx_id = inst->ctx->id,
++			.vcu_inst = inst->vcu_inst,
++		},
++		.bs_mode = opt == VENC_START_OPT_ENCODE_SEQUENCE_HEADER ?
++			   VENC_BS_SEQ_HDR : VENC_BS_FRAME,
++		.bs_size = bs_buf->size,
++	};
++	u64 bs_va = 0;
++	int i, ret;
++
++	vsi->venc.venc_bs_va = (uintptr_t)bs_buf;
++	vsi->venc.bs_dma = bs_buf->dma_addr;
++	vsi->venc.bs_addr = bs_buf->dma_addr;
++	vsi->venc.venc_fb_va = (uintptr_t)frm_buf;
++	vsi->general_buf_fd = -1;
++	vsi->general_buf_size = 0;
++	vsi->general_buf_dma = 0;
++	/* The firmware paces frames by their timestamps; without, it held QPs at 51 */
++	if (frm_buf)
++		vsi->venc.timestamp = frm_buf->timestamp;
++	for (i = 0; frm_buf && i < MTK_VCODEC_MAX_PLANES; i++) {
++		vsi->venc.input_addr[i] = frm_buf->fb_addr[i].dma_addr;
++		vsi->venc.fb_dma[i] = frm_buf->fb_addr[i].dma_addr;
++		msg.input_size[i] = frm_buf->fb_addr[i].size;
++		if (frm_buf->fb_addr[i].dma_addr)
++			msg.fb_num_planes++;
++	}
++
++	reinit_completion(&inst->put);
++	ret = venc_vcp_cmd(inst, &msg, sizeof(msg), VENC_VCP_TIMEOUT_MS);
++	if (ret)
++		return ret;
++
++	while (!venc_vcp_get_done(inst, result, &bs_va)) {
++		if (!wait_for_completion_timeout(&inst->put,
++						 msecs_to_jiffies(VENC_VCP_TIMEOUT_MS))) {
++			mtk_venc_err(inst->ctx, "no bitstream for %s",
++				     frm_buf ? "frame" : "header");
++			return -ETIMEDOUT;
++		}
++	}
++	if (bs_va != (uintptr_t)bs_buf) {
++		mtk_venc_err(inst->ctx, "firmware returned another bitstream");
++		return -EIO;
++	}
++	if (frm_buf)
++		venc_vcp_rc_update(inst, result->bs_size);
++	return 0;
++}
++
++static int venc_vcp_deinit(void *handle)
++{
++	struct venc_vcp_inst *inst = handle;
++	struct venc_vcp_dev *vd = inst->ctx->dev->vcp_enc;
++	struct venc_vcp_deinit msg = {
++		.cmd = {
++			.msg_id = VENC_MSG_DEINIT,
++			.ctx_id = inst->ctx->id,
++			.vcu_inst = inst->vcu_inst,
++		},
++	};
++	struct venc_vcp_buf *buf, *tmp;
++	int ret;
++
++	ret = venc_vcp_cmd(inst, &msg, sizeof(msg), VENC_VCP_TIMEOUT_MS);
++	flush_workqueue(vd->wq);
++	mutex_lock(&vd->lock);
++	list_del(&inst->list);
++	mutex_unlock(&vd->lock);
++	list_for_each_entry_safe(buf, tmp, &inst->bufs, list)
++		venc_vcp_buf_free(buf);
++	kfree(inst);
++	return ret;
++}
++
++const struct venc_common_if venc_vcp_if = {
++	.init = venc_vcp_init,
++	.encode = venc_vcp_encode,
++	.set_param = venc_vcp_set_param,
++	.deinit = venc_vcp_deinit,
++};
++
++
++int venc_vcp_probe(struct mtk_vcodec_enc_dev *dev)
++{
++	struct venc_vcp_dev *vd;
++	int ret;
++
++	vd = devm_kzalloc(&dev->plat_dev->dev, sizeof(*vd), GFP_KERNEL);
++	if (!vd)
++		return -ENOMEM;
++	vd->dev = dev;
++	vd->vcp = dev->fw_handler->vcp;
++	mutex_init(&vd->lock);
++	INIT_LIST_HEAD(&vd->insts);
++	vd->wq = alloc_ordered_workqueue("venc-vcp", WQ_MEM_RECLAIM);
++	if (!vd->wq)
++		return -ENOMEM;
++	ret = mtk_vcp_ipi_register(vd->vcp, MTK_VCP_IPI_IN_VENC, venc_vcp_ipi_handler, vd);
++	if (ret) {
++		destroy_workqueue(vd->wq);
++		return ret;
++	}
++	dev->vcp_enc = vd;
++	return 0;
++}
++
++void venc_vcp_remove(struct mtk_vcodec_enc_dev *dev)
++{
++	struct venc_vcp_dev *vd = dev->vcp_enc;
++
++	if (!vd)
++		return;
++	mtk_vcp_ipi_unregister(vd->vcp, MTK_VCP_IPI_IN_VENC);
++	destroy_workqueue(vd->wq);
++}
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_ipi.h b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_ipi.h
+new file mode 100644
+index 0000000..8d235d5
+--- /dev/null
++++ b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_ipi.h
+@@ -0,0 +1,261 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Messages and shared state of the MT6858 VCP firmware's video encoder
++ * service (venc_srv). The layouts are the firmware's ABI.
++ */
++
++#ifndef _VENC_VCP_IPI_H_
++#define _VENC_VCP_IPI_H_
++
++#include <linux/build_bug.h>
++#include <linux/stddef.h>
++#include <linux/types.h>
++
++/* The share_obj id of the encoder service */
++#define VENC_VCP_IPI_COMMON		3
++
++#define VENC_VCP_MAX_FRAMES		64
++#define VENC_VCP_MAX_PLANES		8
++
++enum venc_vcp_msg {
++	VENC_MSG_INIT			= 0x1000,
++	VENC_MSG_SET_PARAM		= 0x1001,
++	VENC_MSG_ENCODE			= 0x1002,
++	VENC_MSG_DEINIT			= 0x1003,
++
++	VENC_MSG_INIT_DONE		= 0x2000,
++	VENC_MSG_SET_PARAM_DONE		= 0x2001,
++	VENC_MSG_ENCODE_DONE		= 0x2002,
++	VENC_MSG_DEINIT_DONE		= 0x2003,
++	VENC_MSG_TRACE			= 0x2004,
++
++	/* requests from the firmware, answered with + VENC_MSG_REPLY */
++	VENC_MSG_POWER_ON		= 0x3000,
++	VENC_MSG_POWER_OFF		= 0x3001,
++	VENC_MSG_PUT_BUFFER		= 0x3002,
++	VENC_MSG_MEM_ALLOC		= 0x3003,
++	VENC_MSG_MEM_FREE		= 0x3004,
++	VENC_MSG_WAIT_ISR		= 0x3005,
++	VENC_MSG_CHECK_CODEC_ID		= 0x3006,
++	VENC_MSG_GET_BS_BUFFER		= 0x3007,
++	VENC_MSG_SMI_BUS_DUMP		= 0x3008,
++	VENC_MSG_REPLY			= 0x1000,
++
++	/* one-way: encoded frames are on the free list */
++	VENC_MSG_PUT_BUFFER_ASYNC	= 0x5000,
++};
++
++enum venc_vcp_param {
++	VENC_PARAM_ENC			= 0,
++	VENC_PARAM_FORCE_INTRA		= 1,
++	VENC_PARAM_BITRATE		= 2,
++	VENC_PARAM_FRAMERATE		= 3,
++	VENC_PARAM_GOP_SIZE		= 4,
++	VENC_PARAM_INTRA_PERIOD		= 5,
++	VENC_PARAM_PREPEND_HEADER	= 7,
++	VENC_PARAM_FRAME_QP		= 25,
++};
++
++enum venc_vcp_bs_mode {
++	VENC_BS_SEQ_HDR			= 2,
++	VENC_BS_FRAME			= 3,
++};
++
++enum venc_vcp_mem_type {
++	VENC_MEM_SW			= 0,
++	VENC_MEM_HW			= 1,
++	VENC_MEM_HW_CACHE		= 2,
++	VENC_MEM_SHM			= 8,
++};
++
++/* The firmware's codec number for VENC_MSG_CHECK_CODEC_ID */
++#define VENC_VCP_CODEC_H264		1
++
++/* The mailbox payload: 18 words */
++struct venc_vcp_obj {
++	s32 id;
++	u32 len;
++	u8 buf[64];
++};
++
++/* Commands from the AP to an instance */
++struct venc_vcp_cmd {
++	u32 msg_id;
++	u32 ctx_id;
++	u64 vcu_inst;
++};
++
++/* The AP's init command, and every message from the firmware */
++struct venc_vcp_hdr {
++	u32 msg_id;
++	u32 ctx_id;
++	u64 ap_inst;
++	s32 status;
++	u32 reserved;
++};
++
++struct venc_vcp_init_ack {
++	struct venc_vcp_hdr hdr;
++	u64 vcu_inst;
++};
++
++struct venc_vcp_set_param {
++	struct venc_vcp_cmd cmd;
++	u32 param_id;
++	u32 data_item;
++	u32 data[8];
++	u32 reserved;
++};
++
++struct venc_vcp_encode {
++	struct venc_vcp_cmd cmd;
++	u32 input_size[3];
++	u32 bs_size;
++	u32 data_offset[3];
++	u8 fb_num_planes;
++	u8 bs_mode;
++	u32 sec_mem_handle;
++	u16 reserved1;
++	u32 reserved2;
++};
++
++struct venc_vcp_deinit {
++	struct venc_vcp_cmd cmd;
++	u32 reserved;
++};
++
++struct venc_vcp_req {
++	struct venc_vcp_hdr hdr;
++	s32 codec_id;
++};
++
++struct venc_vcp_mem {
++	u32 type;
++	u32 len;
++	u64 iova;
++	u64 pa;
++	u64 va;
++};
++
++struct venc_vcp_mem_op {
++	struct venc_vcp_hdr hdr;
++	struct venc_vcp_mem mem;
++	u32 vcp_addr[2];
++};
++
++/* The encoder configuration the AP writes before VENC_PARAM_ENC */
++struct venc_vcp_config {
++	u32 input_fourcc;	/* enum venc_yuv_fmt */
++	u32 bitrate;
++	u32 pic_w;
++	u32 pic_h;
++	u32 buf_w;
++	u32 buf_h;
++	u32 gop_size;
++	u32 intra_period;
++	u32 framerate;
++	u32 profile;		/* V4L2 H.264 profile */
++	u32 level;		/* V4L2 H.264 level */
++	u32 wfd;
++	u32 lowlatencywfd;
++	u32 operationrate;
++	u32 scenario;
++	u32 prependheader;
++	u32 bitratemode;
++	u32 roi_rc_qp;
++	u32 roion;
++	u32 heif_grid_size;
++	u32 resolution_change;
++	u32 max_w;
++	u32 max_h;
++	u32 num_b_frame;
++	u32 slbc_ready;
++	u32 slbc_cpu_used_performance;
++	u32 i_qp;
++	u32 p_qp;
++	u32 b_qp;
++	u32 reserved0[21];
++	u32 ctx_id;
++	s32 priority;
++	u32 codec_fmt;		/* V4L2 fourcc of the bitstream */
++	u8 reserved1[0x230 - 0xd4];
++};
++
++struct venc_vcp_fb_list {
++	u64 venc_bs_va[VENC_VCP_MAX_FRAMES];
++	u64 venc_fb_va[VENC_VCP_MAX_FRAMES];
++	u32 bs_size[VENC_VCP_MAX_FRAMES];
++	u32 is_key_frm[VENC_VCP_MAX_FRAMES];
++	s32 read_idx;
++	s32 write_idx;
++	s32 count;
++	s32 reserved;
++	s32 is_last_slice[VENC_VCP_MAX_FRAMES];
++	u32 flags[VENC_VCP_MAX_FRAMES];
++};
++
++struct venc_vcp_info {
++	u64 bs_dma;
++	u64 bs_fd;
++	u64 fb_dma[VENC_VCP_MAX_PLANES];
++	u64 fb_fd[VENC_VCP_MAX_PLANES];
++	u64 venc_bs_va;
++	u64 venc_fb_va;
++	u32 fb_num_planes;
++	u32 index;
++	u64 timestamp;
++	u64 input_addr[3];
++	u64 bs_addr;
++	u32 qpmap;
++	u32 reserved;
++};
++
++/* The head of the per-instance state the firmware keeps in the VENC block */
++struct venc_vcp_vsi {
++	struct venc_vcp_config config;
++	u32 sizeimage[VENC_VCP_MAX_PLANES];
++	struct venc_vcp_fb_list list_free;
++	struct venc_vcp_info venc;
++	u32 sync_mode;
++	u8 query_encode_param;
++	u32 meta_size;
++	u64 meta_addr;
++	u32 meta_offset;
++	u8 put_async_handling;
++	u8 is_aosp_qpmap;
++	u32 qpmap_size;
++	u64 qpmap_addr;
++	u32 adab_size;
++	u64 adab_addr;
++	u32 qprects_size;
++	u64 qprects_addr;
++	u32 qprects_meta_size;
++	u64 dynamicparams_addr;
++	u32 dynamicparams_size;
++	u32 dynamicparams_offset;
++	u64 general_buf_dma;
++	s32 general_buf_fd;
++	u32 general_buf_size;
++};
++
++/* Checked against the stock mtk-vcodec-enc.ko */
++static_assert(sizeof(struct venc_vcp_obj) == 72);
++static_assert(sizeof(struct venc_vcp_set_param) == 64);
++static_assert(sizeof(struct venc_vcp_encode) == 64);
++static_assert(sizeof(struct venc_vcp_mem_op) == 64);
++static_assert(offsetof(struct venc_vcp_encode, bs_size) == 28);
++static_assert(offsetof(struct venc_vcp_encode, fb_num_planes) == 44);
++static_assert(offsetof(struct venc_vcp_config, i_qp) == 0x68);
++static_assert(offsetof(struct venc_vcp_config, ctx_id) == 0xc8);
++static_assert(offsetof(struct venc_vcp_config, codec_fmt) == 0xd0);
++static_assert(offsetof(struct venc_vcp_vsi, sizeimage) == 0x230);
++static_assert(offsetof(struct venc_vcp_vsi, list_free) == 0x250);
++static_assert(offsetof(struct venc_vcp_vsi, list_free.read_idx) == 0x850);
++static_assert(offsetof(struct venc_vcp_vsi, venc) == 0xa60);
++static_assert(offsetof(struct venc_vcp_vsi, venc.input_addr) == 0xb10);
++static_assert(offsetof(struct venc_vcp_vsi, venc.bs_addr) == 0xb28);
++static_assert(offsetof(struct venc_vcp_vsi, sync_mode) == 0xb38);
++static_assert(offsetof(struct venc_vcp_vsi, put_async_handling) == 0xb54);
++static_assert(offsetof(struct venc_vcp_vsi, general_buf_fd) == 0xba8);
++
++#endif
+-- 
+2.55.0
+

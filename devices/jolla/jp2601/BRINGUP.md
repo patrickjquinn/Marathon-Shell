@@ -591,6 +591,29 @@ differently:
   the decoder's binding and node (at the root: it has no registers; larb4
   ports 0-9, VDE0, the vdecsys CKEN/ACTIVE/CKEN_ENG clocks, `mediatek,vcp`),
   enabled on the JP2601.
+- **Encoder (r52, 0365-0373, 2026-12-06).** The VCP firmware's venc service
+  speaks the stock 6.12 `venc_vcp_if.c` protocol (MediaTek's
+  kernel_device_modules-6.12, as Motorola publishes it); the layouts were
+  checked against the stock `mtk-vcodec-enc.ko`. Messages 0x1000-0x5000 on
+  share_obj id 3 (IPIs 16/17); H.264 is codec 1 to the firmware (13 made
+  HEVC); vsi `config` 0x230 bytes, free list at 0x250, `venc` at 0xa60.
+  - Capability table: NV12/NV21/I420/YV12 in one or more planes and RGB;
+    H.264 and HEVC up to 2560 pixels a side, level 5.0. 3280x2464 (the
+    IMX616's full frame) took 50 ms a frame and made a broken stream.
+  - The firmware clocks the encoder fully only for an operating rate of
+    75 fps and up (2048x1536: 20 ms a frame; under that 40-150 ms). MMDVFS
+    votes made no difference. The driver sends no DVFS start/end: a
+    phone hang followed long sessions that sent them, then a camera launch
+    (not reproduced; four rounds without them survived).
+  - Its rate control ignores the bitrate (P frames QP 0-51, up to
+    600 Mbit/s). Constant QP (mode 2, I/P QP at config 0x68/0x6c) holds,
+    and param 25 changes the QP mid-stream, so the driver runs the rate
+    control: 14.8 Mbit/s for 14.2 at 2048x1536. Without frame timestamps
+    the firmware raised large frames' QP to 51.
+  - The bitstream must be in the VCP's IOMMU region: with the encoder's
+    own mapping the header encode failed (-EIO).
+  - Frames arrive through the free list (one-way 0x5000 message); headers
+    are on it by the ENCODE acknowledgement.
 - **Series: `linux-mt6858` r35, 0333 (microSD card detect).** GPIO9 reads 1
   with a card in and 0 with the slot empty (read through the GPIO chardev
   with mtk-msdc unbound, 2026-12-03), as the stock DT has it
