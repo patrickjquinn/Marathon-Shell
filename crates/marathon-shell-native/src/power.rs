@@ -6,6 +6,7 @@
 
 use crate::i18n::fl;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,8 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QStringList};
-use evdev::{EventSummary, KeyCode, SwitchCode};
+use evdev::{AttributeSetRef, EventSummary, KeyCode, SwitchCode};
 use futures_lite::{stream, StreamExt};
+use inotify::{Inotify, WatchMask};
 use zbus::fdo::{self, DBusProxy, PropertiesProxy};
 use zbus::message::Header;
 use zbus::names::InterfaceName;
@@ -703,9 +705,25 @@ fn side_key(code: KeyCode) -> Option<&'static str> {
     }
 }
 
+/// The input devices a `marathon-keys` thread reads, so none is read twice.
+static KEY_DEVICES: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Whether a device with `keys` and `switches` has a power or side key, or a
+/// lid or privacy switch.
+fn has_shell_keys(
+    keys: Option<&AttributeSetRef<KeyCode>>,
+    switches: Option<&AttributeSetRef<SwitchCode>>,
+) -> bool {
+    let key = |c| c == KeyCode::KEY_POWER || side_key(c).is_some();
+    let switch = |s| s == SwitchCode::SW_LID || s == SwitchCode::SW_MUTE_DEVICE;
+    keys.is_some_and(|k| k.iter().any(key)) || switches.is_some_and(|s| s.iter().any(switch))
+}
+
 /// Reads every input device with a power or side key, or a lid switch, on a
 /// thread of its own: the power key wakes the screen, so it never waits
-/// behind other I/O.
+/// behind other I/O. Devices added later are found by inotify on /dev/input;
+/// udev gives a new node its permissions after creating it, so one the shell
+/// cannot open yet is tried again on `IN_ATTRIB`.
 fn watch_power_keys(qt: Qt) {
     let found = std::thread::Builder::new().name("marathon-keys".into()).spawn(move || {
         let trackpad = evdev::enumerate().any(|(_, d)| {
@@ -716,14 +734,16 @@ fn watch_power_keys(qt: Qt) {
             HAS_TRACKPAD.store(true, std::sync::atomic::Ordering::Relaxed);
             state_changed();
         }
-        let keys = evdev::enumerate().filter(|(_, d)| {
-            d.supported_keys().is_some_and(|k| k.iter().any(|c| c == KeyCode::KEY_POWER || side_key(c).is_some()))
-                || d.supported_switches().is_some_and(|s| {
-                    s.contains(SwitchCode::SW_LID) || s.contains(SwitchCode::SW_MUTE_DEVICE)
-                })
+        let added = Inotify::init().and_then(|inotify| {
+            inotify.watches().add("/dev/input", WatchMask::CREATE | WatchMask::ATTRIB)?;
+            Ok(inotify)
         });
-        let mut watched = 0;
-        for (path, mut device) in keys {
+        let read_keys = |path: PathBuf, mut device: evdev::Device| {
+            if !has_shell_keys(device.supported_keys(), device.supported_switches())
+                || !KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).insert(path.clone())
+            {
+                return false;
+            }
             if device.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_ASSISTANT)) {
                 HAS_ASSIST_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
                 state_changed();
@@ -736,10 +756,14 @@ fn watch_power_keys(qt: Qt) {
             }
             let name = format!("{} ({})", device.name().unwrap_or("?"), path.display());
             let qt = qt.clone();
+            let node = path.clone();
             let read = move || loop {
                 let events = match device.fetch_events() {
                     Ok(events) => events,
-                    Err(e) => return log::warn("power", format_args!("{name}: {e}")),
+                    Err(e) => {
+                        KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).remove(&node);
+                        return log::warn("power", format_args!("{name}: {e}"));
+                    }
                 };
                 for event in events {
                     let (code, value) = match event.destructure() {
@@ -778,12 +802,41 @@ fn watch_power_keys(qt: Qt) {
                 }
             };
             match std::thread::Builder::new().name("marathon-keys".into()).spawn(read) {
-                Ok(_) => watched += 1,
-                Err(e) => log::warn("power", format_args!("cannot read the keys of {}: {e}", path.display())),
+                Ok(_) => true,
+                Err(e) => {
+                    log::warn("power", format_args!("cannot read the keys of {}: {e}", path.display()));
+                    KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).remove(&path);
+                    false
+                }
             }
+        };
+        let mut watched = false;
+        for (path, device) in evdev::enumerate() {
+            watched |= read_keys(path, device);
         }
-        if watched == 0 {
+        if !watched {
             log::warn("power", "no input device has a power or side key the shell can read; the power button will not wake the display");
+        }
+        let mut added = match added {
+            Ok(inotify) => inotify,
+            Err(e) => return log::warn("power", format_args!("cannot watch for new input devices: {e}")),
+        };
+        let mut buffer = [0_u8; 1024];
+        loop {
+            let events = match added.read_events_blocking(&mut buffer) {
+                Ok(events) => events,
+                Err(e) => return log::warn("power", format_args!("cannot watch for new input devices: {e}")),
+            };
+            for name in events.filter_map(|e| e.name) {
+                let path = Path::new("/dev/input").join(name);
+                if name.as_encoded_bytes().starts_with(b"event")
+                    && !KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).contains(&path)
+                {
+                    if let Ok(device) = evdev::Device::open(&path) {
+                        read_keys(path, device);
+                    }
+                }
+            }
         }
     });
     if let Err(e) = found {
@@ -1370,7 +1423,8 @@ fn write(path: &str, value: &str) -> bool {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{battery_warning, is_background_wake, measurement, Battery, Value};
+    use super::{battery_warning, has_shell_keys, is_background_wake, measurement, Battery, Value};
+    use evdev::{AttributeSet, KeyCode, SwitchCode};
 
     #[test]
     fn each_battery_threshold_warns_once_on_the_way_down() {
@@ -1553,6 +1607,25 @@ mod tests {
             battery.warning,
             false
         ));
+    }
+
+    #[test]
+    fn only_devices_with_a_key_or_switch_the_shell_reads_are_read() {
+        let reads = |keys: &[KeyCode], switches: &[SwitchCode]| {
+            let keys: AttributeSet<KeyCode> = keys.iter().collect();
+            let switches: AttributeSet<SwitchCode> = switches.iter().collect();
+            has_shell_keys(Some(&keys), Some(&switches))
+        };
+        assert!(reads(&[KeyCode::KEY_POWER], &[]));
+        assert!(reads(&[KeyCode::KEY_A, KeyCode::KEY_VOLUMEDOWN], &[]));
+        assert!(reads(&[KeyCode::KEY_ASSISTANT], &[]));
+        assert!(reads(&[], &[SwitchCode::SW_LID]));
+        assert!(reads(&[], &[SwitchCode::SW_MUTE_DEVICE]));
+        assert!(!reads(
+            &[KeyCode::KEY_A, KeyCode::BTN_TOUCH],
+            &[SwitchCode::SW_HEADPHONE_INSERT]
+        ));
+        assert!(!has_shell_keys(None, None));
     }
 
     #[test]
