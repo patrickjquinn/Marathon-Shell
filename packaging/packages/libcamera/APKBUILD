@@ -17,7 +17,9 @@
 # the chroma of two-plane buffers for it (0058-0060), and its colour
 # matrices, with the AWB gains back on WB (0061) and the AGC's digital gain
 # there too (0062), and the sensor's properties and the stream formats it
-# reports (0063, 0064); each is written for upstream.
+# reports (0063, 0064), and the lens subdevs closed while no camera is
+# acquired, so a VCM and its supply power down while PipeWire only lists
+# the cameras (0065-0067); each is written for upstream.
 # 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
 # review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
@@ -28,7 +30,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=12
+pkgrel=13
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -122,6 +124,9 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0062-ipa-mtk-isp6s-Apply-the-AGC-s-digital-gain-on-WB.patch
 	0063-pipeline-mtk-isp6s-Report-the-sensor-s-properties.patch
 	0064-pipeline-mtk-isp6s-Report-the-stream-formats.patch
+	0065-libcamera-Add-open-and-close-in-CameraLens.patch
+	0066-pipeline-simple-Open-the-lens-only-while-the-camera-.patch
+	0067-pipeline-mtk-isp6s-Close-the-lens-the-pipeline-does-.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -283,6 +288,9 @@ e7221632433f9d1116f70c08d17104fc4548e3a075268dbfe2c3682fccd0da4f1e5ae426f995a0e5
 3e22d1e67b4909e12722a2cad0fc960c6e507673a077ba094788e762d6106b97d3ecda3d6e7f2a2bbc8e49c5a747db7f4d58f31c6d4bdef1c55f99e9998b7cc9  0062-ipa-mtk-isp6s-Apply-the-AGC-s-digital-gain-on-WB.patch
 0803df164555644b9c10bdb426e3fab2568f6a6af3d84c7b49abb05ac21175b20ba1eb8ea1bba7395a3608541f2280883b071eb7840a7cf73728d6d312368b23  0063-pipeline-mtk-isp6s-Report-the-sensor-s-properties.patch
 a100ca68a08a316181c089a1b623b208343ee52509486b192c95260223a4f07a9df9db79e288e4a68efeb9d73fb1643094eafffa862234b640680d6421f56b42  0064-pipeline-mtk-isp6s-Report-the-stream-formats.patch
+0459eb2be0c83d1148271b2ed2f33c2ad9628208d737b434232fd19aa9989ed7049911b5c4b93397116dc743c57f9eacacfed67ce7a859c8398ce5e1cf4673ea  0065-libcamera-Add-open-and-close-in-CameraLens.patch
+2dd5089c0b02d0326ac4999191aed7c0226fdb607d6dd2bac7cb9f9c5a8153c97047d0b93a179849da0a8e080fd5b95bd5804eaf47dc37cbe80e3d9cd50bc541  0066-pipeline-simple-Open-the-lens-only-while-the-camera-.patch
+634f202cb141eab84e7596cb0a6867bfa94cf0a353447fcac8533be81cace96f378f432e06504d6f97b255daa77353eb56e982ad61c147de10d46df0d99defab  0067-pipeline-mtk-isp6s-Close-the-lens-the-pipeline-does-.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml

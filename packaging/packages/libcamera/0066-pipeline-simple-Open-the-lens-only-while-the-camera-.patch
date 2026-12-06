@@ -1,0 +1,72 @@
+From fb3d7e95359d7011411181451dfb653bd2d40fc2 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 21:24:13 +0000
+Subject: [PATCH 66/67] pipeline: simple: Open the lens only while the camera
+ is acquired
+
+Lens drivers such as dw9714 power the VCM up as soon as its subdev is
+opened. CameraLens opens the subdev at init and the pipeline handler
+keeps it open as long as the CameraManager lives, so a long running
+process that only lists the cameras, such as PipeWire's libcamera
+plugin, keeps the VCM and its supply powered with no camera in use.
+
+Close the lens once the camera is initialised, and open it from
+acquireDevice() and close it again from releaseDevice(). The lens
+controls stay cached, and the lens is only moved while the camera
+runs.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/pipeline/simple/simple.cpp | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index a81c47d2..c3568452 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -444,6 +444,9 @@ public:
+ 
+ 	bool match(DeviceEnumerator *enumerator) override;
+ 
++	bool acquireDevice(Camera *camera) override;
++	void releaseDevice(Camera *camera) override;
++
+ 	V4L2VideoDevice *video(const MediaEntity *entity);
+ 	V4L2Subdevice *subdev(const MediaEntity *entity);
+ 	std::shared_ptr<MediaDevice> converter() { return converter_; }
+@@ -2152,6 +2155,10 @@ bool SimplePipelineHandler::matchDevice(std::shared_ptr<MediaDevice> media,
+ 		if (ret < 0)
+ 			continue;
+ 
++		/* The lens powers up while open: open it on acquire only. */
++		if (CameraLens *lens = data->sensor_->focusLens())
++			lens->close();
++
+ 		std::set<Stream *> streams;
+ 		std::transform(data->streams_.begin(), data->streams_.end(),
+ 			       std::inserter(streams, streams.end()),
+@@ -2167,6 +2174,21 @@ bool SimplePipelineHandler::matchDevice(std::shared_ptr<MediaDevice> media,
+ 	return registered;
+ }
+ 
++bool SimplePipelineHandler::acquireDevice(Camera *camera)
++{
++	CameraLens *lens = cameraData(camera)->sensor_->focusLens();
++
++	return !lens || lens->open() == 0;
++}
++
++void SimplePipelineHandler::releaseDevice(Camera *camera)
++{
++	CameraLens *lens = cameraData(camera)->sensor_->focusLens();
++
++	if (lens)
++		lens->close();
++}
++
+ bool SimplePipelineHandler::match(DeviceEnumerator *enumerator)
+ {
+ 	std::shared_ptr<MediaDevice> media;
+-- 
+2.55.0
+
