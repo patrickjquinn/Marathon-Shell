@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::ptr::NonNull;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -166,11 +167,11 @@ pub mod qobject {
         /// Each app once, newest first: { appId, unread }.
         #[qinvokable]
         fn sources(self: &Notifications) -> QList_QVariant;
-        #[qinvokable]
-        #[cxx_name = "roleId"]
-        fn role_id(self: &Notifications, name: &QString) -> i32;
         #[cxx_name = "setDndEnabled"]
         fn set_dnd_enabled(self: Pin<&mut Notifications>, enabled: bool);
+        /// The lock screen's model, before QML reads it.
+        #[cxx_name = "setStacks"]
+        unsafe fn set_stacks(self: Pin<&mut Notifications>, stacks: *mut NotificationStacks);
 
         /// A banner: a new notification, or a transient one shown only so.
         #[qsignal]
@@ -191,11 +192,91 @@ pub mod qobject {
         fn replied(self: Pin<&mut Notifications>, id: i32, text: &QString);
     }
 
+    unsafe extern "RustQt" {
+        /// The lock screen's cards: the unread stacked by app. It follows
+        /// the notifications only while `active`, and catches up then.
+        #[qobject]
+        #[base = QAbstractListModel]
+        #[qproperty(QString, open_app, cxx_name = "openApp", READ, WRITE = set_open_app, NOTIFY)]
+        #[qproperty(bool, active, READ, WRITE = set_active, NOTIFY)]
+        type NotificationStacks = super::NotificationStacksRust;
+
+        #[inherit]
+        #[cxx_name = "beginInsertRows"]
+        fn begin_insert_rows(
+            self: Pin<&mut NotificationStacks>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        #[cxx_name = "endInsertRows"]
+        fn end_insert_rows(self: Pin<&mut NotificationStacks>);
+        #[inherit]
+        #[cxx_name = "beginRemoveRows"]
+        fn begin_remove_rows(
+            self: Pin<&mut NotificationStacks>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        #[cxx_name = "endRemoveRows"]
+        fn end_remove_rows(self: Pin<&mut NotificationStacks>);
+        #[inherit]
+        #[cxx_name = "beginMoveRows"]
+        fn begin_move_rows(
+            self: Pin<&mut NotificationStacks>,
+            source_parent: &QModelIndex,
+            source_first: i32,
+            source_last: i32,
+            destination_parent: &QModelIndex,
+            destination_child: i32,
+        ) -> bool;
+        #[inherit]
+        #[cxx_name = "endMoveRows"]
+        fn end_move_rows(self: Pin<&mut NotificationStacks>);
+        #[inherit]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(
+            self: Pin<&mut NotificationStacks>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
+        #[inherit]
+        fn index(
+            self: &NotificationStacks,
+            row: i32,
+            column: i32,
+            parent: &QModelIndex,
+        ) -> QModelIndex;
+        #[cxx_override]
+        #[cxx_name = "rowCount"]
+        fn row_count(self: &NotificationStacks, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn data(self: &NotificationStacks, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        #[cxx_name = "roleNames"]
+        fn role_names(self: &NotificationStacks) -> QHash_i32_QByteArray;
+
+        #[cxx_name = "setOpenApp"]
+        fn set_open_app(self: Pin<&mut NotificationStacks>, app: &QString);
+        #[cxx_name = "setActive"]
+        fn set_active(self: Pin<&mut NotificationStacks>, active: bool);
+        /// The ids in that app's stack, newest first.
+        #[qinvokable]
+        fn ids(self: &NotificationStacks, app: &QString) -> QList_i32;
+    }
+
     impl cxx_qt::Threading for Notifications {}
     impl cxx_qt::Initialize for Notifications {}
 }
 
-use qobject::Notifications;
+use qobject::{NotificationStacks, Notifications};
+use stacks::{Card, Op, Shown, Stacks};
+
+mod stacks;
 
 type Qt = cxx_qt::CxxQtThread<Notifications>;
 type Map = QMap<QMapPair_QString_QVariant>;
@@ -332,6 +413,7 @@ pub struct NotificationsRust {
     next_transient: u32,
     /// The bus name that posted each ongoing notification.
     senders: HashMap<i64, String>,
+    stacks: Option<NonNull<NotificationStacks>>,
 }
 
 impl cxx_qt::Initialize for Notifications {
@@ -673,20 +755,7 @@ impl Notifications {
 
     #[allow(clippy::unused_self, reason = "a QAbstractListModel override")]
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
-        let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
-        for (role, name) in (USER_ROLE + 1..).zip(ROLES) {
-            roles.insert(role, QByteArray::from(name));
-        }
-        roles
-    }
-
-    #[allow(clippy::unused_self, reason = "a QML invokable")]
-    fn role_id(&self, name: &QString) -> i32 {
-        let name = name.to_string();
-        (USER_ROLE + 1..)
-            .zip(ROLES)
-            .find(|(_, n)| *n == name)
-            .map_or(-1, |(r, _)| r)
+        role_names(&ROLES)
     }
 
     /// The list changes as a whole: the Hub holds a few hundred at most.
@@ -724,17 +793,22 @@ impl Notifications {
                             i32::try_from(lo).unwrap_or(i32::MAX),
                             i32::try_from(hi).unwrap_or(i32::MAX),
                         );
+                        for row in &self.rows[lo..=hi] {
+                            self.restack(Some(row), None);
+                        }
                         self.as_mut().begin_remove_rows(&root, top, bottom);
                         self.as_mut().rust_mut().rows.drain(lo..=hi);
                         self.as_mut().end_remove_rows();
                     }
                     Edit::Insert(i) => {
+                        self.restack(None, Some(&rows[i]));
                         let at = i32::try_from(i).unwrap_or(i32::MAX);
                         self.as_mut().begin_insert_rows(&root, at, at);
                         self.as_mut().rust_mut().rows.insert(i, rows[i].clone());
                         self.as_mut().end_insert_rows();
                     }
                     Edit::Change(i) => {
+                        self.restack(Some(&self.rows[i]), Some(&rows[i]));
                         self.as_mut().rust_mut().rows[i].clone_from(&rows[i]);
                         let at = self.index(i32::try_from(i).unwrap_or(i32::MAX), 0, &root);
                         self.as_mut().data_changed(&at, &at, &QList::default());
@@ -742,9 +816,15 @@ impl Notifications {
                 }
             }
         } else {
+            if let Some(model) = model(self.stacks) {
+                model.reset(&rows);
+            }
             self.as_mut().begin_reset_model();
             self.as_mut().rust_mut().rows = rows;
             self.as_mut().end_reset_model();
+        }
+        if let Some(model) = model(self.stacks) {
+            model.sync();
         }
         let mut rust = self.as_mut().rust_mut();
         rust.count = count;
@@ -754,6 +834,30 @@ impl Notifications {
         if self.unread_count != unread {
             self.as_mut().rust_mut().unread_count = unread;
             self.unread_count_changed();
+        }
+    }
+
+    /// The lock screen's stacks follow each row that goes, comes or changes.
+    fn restack(&self, gone: Option<&Row>, new: Option<&Row>) {
+        let Some(mut model) = model(self.stacks) else {
+            return;
+        };
+        let mut rust = model.as_mut().rust_mut();
+        if let Some(row) = gone {
+            rust.stacks.remove(stacks::app(&row.app_id), row.id);
+        }
+        if let Some(row) = new.filter(|r| !r.read) {
+            rust.stacks.insert(Card::from(row));
+        }
+    }
+
+    /// # Safety
+    ///
+    /// `stacks` outlives this object: main.cpp parents it to it.
+    unsafe fn set_stacks(mut self: Pin<&mut Self>, stacks: *mut NotificationStacks) {
+        self.as_mut().rust_mut().stacks = NonNull::new(stacks);
+        if let Some(model) = model(self.stacks) {
+            model.reset(&self.rows);
         }
     }
 
@@ -1181,6 +1285,175 @@ impl Notifications {
             .collect();
         for id in ids {
             self.as_mut().dismiss(id, Some(3));
+        }
+    }
+}
+
+fn role_names(names: &[&str]) -> QHash<QHashPair_i32_QByteArray> {
+    let mut roles = QHash::<QHashPair_i32_QByteArray>::default();
+    for (role, name) in (USER_ROLE + 1..).zip(names) {
+        roles.insert(role, QByteArray::from(*name));
+    }
+    roles
+}
+
+/// The stacks `set_stacks` was handed.
+fn model<'a>(
+    stacks: Option<NonNull<NotificationStacks>>,
+) -> Option<Pin<&'a mut NotificationStacks>> {
+    // SAFETY: set_stacks's contract keeps it alive, and only the GUI thread
+    // touches it; it is never moved, being a QObject.
+    stacks.map(|mut p| unsafe { Pin::new_unchecked(p.as_mut()) })
+}
+
+impl From<&Row> for Card {
+    fn from(row: &Row) -> Self {
+        Self {
+            id: row.id,
+            app_id: stacks::app(&row.app_id).to_owned(),
+            icon: if row.icon.is_empty() {
+                "bell".to_owned()
+            } else {
+                row.icon.clone()
+            },
+            title: row.title.clone(),
+            body: row.body.clone(),
+            timestamp_ms: row.timestamp_ms,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct NotificationStacksRust {
+    open_app: QString,
+    active: bool,
+    stacks: Stacks,
+    rows: Vec<Shown>,
+}
+
+const STACK_ROLES: [&str; 8] = [
+    "notifId",
+    "appId",
+    "icon",
+    "title",
+    "body",
+    "timestamp",
+    "stackIndex",
+    "stackSize",
+];
+
+impl NotificationStacks {
+    fn row_count(&self, parent: &QModelIndex) -> i32 {
+        if parent.is_valid() {
+            0
+        } else {
+            i32::try_from(self.rows.len()).unwrap_or(i32::MAX)
+        }
+    }
+
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        let Some(shown) = usize::try_from(index.row())
+            .ok()
+            .and_then(|i| self.rows.get(i))
+        else {
+            return QVariant::default();
+        };
+        let card = &shown.card;
+        let text = |s: &str| QVariant::from(&q(s));
+        let int = |n: usize| QVariant::from(&i32::try_from(n).unwrap_or(i32::MAX));
+        match role - USER_ROLE - 1 {
+            0 => QVariant::from(&i32::try_from(card.id).unwrap_or_default()),
+            1 => text(&card.app_id),
+            2 => text(&card.icon),
+            3 => text(&card.title),
+            4 => text(&card.body),
+            5 => QVariant::from(&card.timestamp_ms),
+            6 => int(shown.index),
+            7 => int(shown.size),
+            _ => QVariant::default(),
+        }
+    }
+
+    #[allow(clippy::unused_self, reason = "a QAbstractListModel override")]
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        role_names(&STACK_ROLES)
+    }
+
+    fn set_open_app(mut self: Pin<&mut Self>, app: &QString) {
+        if self.open_app != *app {
+            self.as_mut().rust_mut().open_app = app.clone();
+            self.as_mut().open_app_changed();
+            self.sync();
+        }
+    }
+
+    fn set_active(mut self: Pin<&mut Self>, active: bool) {
+        if self.active != active {
+            self.as_mut().rust_mut().active = active;
+            self.as_mut().active_changed();
+            self.sync();
+        }
+    }
+
+    fn ids(&self, app: &QString) -> QList<i32> {
+        let mut ids = QList::default();
+        for id in self.stacks.ids(&app.to_string()) {
+            ids.append(i32::try_from(id).unwrap_or_default());
+        }
+        ids
+    }
+
+    fn reset(self: Pin<&mut Self>, rows: &[Row]) {
+        let mut rust = self.rust_mut();
+        rust.stacks.clear();
+        for row in rows.iter().filter(|r| !r.read) {
+            rust.stacks.insert(Card::from(row));
+        }
+    }
+
+    /// The cards in line with the stacks, row by row: a card already made
+    /// stays (C9).
+    fn sync(mut self: Pin<&mut Self>) {
+        if !self.active {
+            return;
+        }
+        if !self.open_app.is_empty() && !self.stacks.has(&self.open_app.to_string()) {
+            self.as_mut().rust_mut().open_app = QString::default();
+            self.as_mut().open_app_changed();
+        }
+        let new = self.stacks.shown(&self.open_app.to_string());
+        let root = QModelIndex::default();
+        let at = |i: usize| i32::try_from(i).unwrap_or(i32::MAX);
+        for op in stacks::ops(&self.rows, &new) {
+            match op {
+                Op::Remove(i) => {
+                    self.as_mut().begin_remove_rows(&root, at(i), at(i));
+                    self.as_mut().rust_mut().rows.remove(i);
+                    self.as_mut().end_remove_rows();
+                }
+                Op::Insert(i) => {
+                    self.as_mut().begin_insert_rows(&root, at(i), at(i));
+                    self.as_mut().rust_mut().rows.insert(i, new[i].clone());
+                    self.as_mut().end_insert_rows();
+                }
+                Op::Move(from, to) => {
+                    if self
+                        .as_mut()
+                        .begin_move_rows(&root, at(from), at(from), &root, at(to))
+                    {
+                        let mut rust = self.as_mut().rust_mut();
+                        let row = rust.rows.remove(from);
+                        rust.rows.insert(to, row);
+                        self.as_mut().end_move_rows();
+                    }
+                }
+                Op::Change(i) => {
+                    self.as_mut().rust_mut().rows[i].clone_from(&new[i]);
+                    let index = self.index(at(i), 0, &root);
+                    self.as_mut()
+                        .data_changed(&index, &index, &QList::default());
+                }
+            }
         }
     }
 }

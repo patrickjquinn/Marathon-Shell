@@ -18,7 +18,7 @@ Item {
 
     property real swipeProgress: 0
     // The app whose notification stack is open; the others show their newest.
-    property string expandedApp: ""
+    readonly property string expandedApp: NotificationStacks.openApp
     // The cards' ages count to here: the last show or change.
     property double refreshedAt: Date.now()
     // A finger on the sensor unlocks from here (MarathonShell listens).
@@ -51,13 +51,6 @@ Item {
     // A screen woken by a notification or text, untouched, goes off soon.
     property int glanceMs: 10000
     property bool glancing: false
-    readonly property int roleIsRead: roleId("isRead")
-    readonly property int roleAppId: roleId("appId")
-    readonly property int roleIcon: roleId("icon")
-    readonly property int roleIdValue: roleId("id")
-    readonly property int roleTitle: roleId("title")
-    readonly property int roleBody: roleId("body")
-    readonly property int roleTimestamp: roleId("timestamp")
     signal unlockRequested
     // The dissolve after acceptUnlock() is done: unlock without asking again.
     signal unlockAccepted
@@ -66,13 +59,6 @@ Item {
     signal notificationTapped(int notifId, string appId, string title)
     // Idle for the screen timeout: the shell blanks the screen or shows Nightshade.
     signal idleExpired(string reason)
-
-    function roleId(name) {
-        if (!NotificationService || !name)
-            return -1;
-
-        return NotificationService.roleId(name);
-    }
 
     function acceptUnlock() {
         HapticManager.medium();
@@ -126,81 +112,9 @@ Item {
         return Clock.format(new Date(ts), SettingsManagerCpp.timeFormat);
     }
 
-    // Brings the cards in line with the global NotificationService: every
-    // unread one, in a list that scrolls. The model holds only the cards
-    // shown, each stack's top and the open stack's rest.
-    function refreshNotifications() {
-        refreshedAt = Date.now();
-        // Honour the "Show on Lock Screen" privacy setting. Previously this
-        // toggle wrote SettingsManagerCpp.showNotificationsOnLockScreen but
-        // nothing read it, so turning it off still leaked every notification
-        // onto the lock surface. Gate the whole list here.
-        if (typeof SettingsManagerCpp !== 'undefined' && !SettingsManagerCpp.showNotificationsOnLockScreen) {
-            syncCards([]);
-            return;
-        }
-        // Stacked by app, as iOS does: the app with the newest one first,
-        // each app's newest on top of its stack.
-        const groups = new Map();
-        for (let i = 0; i < NotificationService.rowCount(); i++) {
-            const idx = NotificationService.index(i, 0);
-            if (NotificationService.data(idx, roleIsRead))
-                continue;
-            const appId = NotificationService.data(idx, roleAppId) || "other";
-            if (!groups.has(appId))
-                groups.set(appId, []);
-            groups.get(appId).push({
-                "notifId": NotificationService.data(idx, roleIdValue) || 0,
-                "appId": appId,
-                "icon": NotificationService.data(idx, roleIcon) || "bell",
-                "title": NotificationService.data(idx, roleTitle) || "",
-                "body": NotificationService.data(idx, roleBody) || "",
-                "timestamp": NotificationService.data(idx, roleTimestamp) || 0
-            });
-        }
-        for (const stack of groups.values()) {
-            stack.sort((a, b) => b.timestamp - a.timestamp);
-            stack.forEach((n, i) => {
-                n.stackIndex = i;
-                n.stackSize = stack.length;
-            });
-        }
-        if (!groups.has(expandedApp))
-            expandedApp = "";
-        const cards = [];
-        [...groups.values()].sort((a, b) => b[0].timestamp - a[0].timestamp).forEach(stack => cards.push(...(stack[0].appId === expandedApp ? stack : [stack[0]])));
-        syncCards(cards);
-    }
-
-    // Removes, moves and inserts only the rows that differ: a card already
-    // made stays, so a new notification makes one card, not every one (C9).
-    function syncCards(cards) {
-        const ids = new Set(cards.map(c => c.notifId));
-        for (let i = unreadModel.count - 1; i >= 0; i--) {
-            if (!ids.has(unreadModel.get(i).notifId))
-                unreadModel.remove(i);
-        }
-        cards.forEach((card, i) => {
-            let at = i;
-            while (at < unreadModel.count && unreadModel.get(at).notifId !== card.notifId)
-                at++;
-            if (at === unreadModel.count) {
-                unreadModel.insert(i, card);
-                return;
-            }
-            if (at !== i)
-                unreadModel.move(at, i, 1);
-            const row = unreadModel.get(i);
-            for (const key in card) {
-                if (row[key] !== card[key])
-                    unreadModel.setProperty(i, key, card[key]);
-            }
-        });
-    }
-
     function openStack(appId) {
-        expandedApp = appId;
-        refreshNotifications();
+        refreshedAt = Date.now();
+        NotificationStacks.openApp = appId;
     }
 
     // Each dismissal changes the list, so the ids are taken first.
@@ -209,25 +123,16 @@ Item {
             NotificationService.dismissNotification(id);
     }
 
-    // The ids of an app's unread notifications; a closed stack shows one.
-    function stackIds(appId) {
-        const ids = [];
-        for (let i = 0; i < NotificationService.rowCount(); i++) {
-            const idx = NotificationService.index(i, 0);
-            if (!NotificationService.data(idx, roleIsRead) && (NotificationService.data(idx, roleAppId) || "other") === appId)
-                ids.push(NotificationService.data(idx, roleIdValue) || 0);
-        }
-        return ids;
-    }
-
     anchors.fill: parent
     visible: opacity > 0.01
     onVisibleChanged: {
         if (visible) {
             lockScreen.fingerprintMatched = false;
             lockScreen.openStack("");
+            NotificationStacks.active = true;
             SessionStore.isOnLockScreen = true;
         } else {
+            NotificationStacks.active = false;
             SessionStore.isOnLockScreen = false;
             lockScreen.glancing = false;
         }
@@ -248,7 +153,7 @@ Item {
         if (visible) {
             console.log("[LockScreen] SessionStore.isLocked =", SessionStore.isLocked);
             SessionStore.isOnLockScreen = true;
-            lockScreen.refreshNotifications();
+            NotificationStacks.active = true;
         }
     }
     // layer.enabled was true with layer.smooth — that turned the whole
@@ -328,23 +233,17 @@ Item {
         target: Display
     }
 
-    // Visible-cards model — populated by refreshNotifications().
-    ListModel {
-        id: unreadModel
-    }
-
-    // Hidden, it catches up once it shows.
     Connections {
         enabled: lockScreen.visible
 
         function onCountChanged() {
-            lockScreen.refreshNotifications();
+            lockScreen.refreshedAt = Date.now();
         }
         function onModelReset() {
-            lockScreen.refreshNotifications();
+            lockScreen.refreshedAt = Date.now();
         }
         function onDataChanged() {
-            lockScreen.refreshNotifications();
+            lockScreen.refreshedAt = Date.now();
         }
 
         target: NotificationService
@@ -550,7 +449,8 @@ Item {
             clip: true
             interactive: contentHeight > height && !MMotion.instant
             boundsBehavior: Flickable.StopAtBounds
-            model: unreadModel
+            // The "Show on Lock Screen" privacy setting.
+            model: SettingsManagerCpp.showNotificationsOnLockScreen ? NotificationStacks : null
             reuseItems: true
             spacing: lockScreen.tallLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
 
@@ -562,7 +462,7 @@ Item {
             header: Column {
                 width: lockScroller.width
                 spacing: Silica.Theme.paddingLarge * 2
-                bottomPadding: unreadModel.count > 0 ? spacing : 0
+                bottomPadding: lockScroller.count > 0 ? spacing : 0
 
                 // Where the clock sits: lower with nothing below it.
                 Item {
@@ -581,7 +481,7 @@ Item {
                     id: lockClock
 
                     mediaActive: lockScreenMediaPlayer.hasMedia
-                    crowded: mediaActive || unreadModel.count > 0
+                    crowded: mediaActive || lockScroller.count > 0
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: parent.width * 0.9
                 }
@@ -654,7 +554,7 @@ Item {
                         easing.type: Easing.InOutQuad
                     }
                     ScriptAction {
-                        script: lockScreen.dismissNotifications(notifCard.stacked ? lockScreen.stackIds(notifCard.appId) : [notifCard.notifId])
+                        script: lockScreen.dismissNotifications(notifCard.stacked ? NotificationStacks.ids(notifCard.appId) : [notifCard.notifId])
                     }
                 }
 
