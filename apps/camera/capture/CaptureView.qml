@@ -303,7 +303,9 @@ FocusScope {
         captureTimer.reset();
         Settings.global.deviceId = Settings.deviceId;
         camera.deviceId = Settings.deviceId;
-        Settings.global.position = camera.position;
+        // Before discovery the side is unknown, and the stored one stays.
+        if (camera.position !== Camera.UnspecifiedPosition)
+            Settings.global.position = camera.position;
         if (camera.position === Camera.BackFace) {
             Settings.global.previousBackFacingDeviceId = camera.deviceId;
         }
@@ -608,13 +610,23 @@ FocusScope {
                     }
                 }
 
-                // Every start opens the main back camera, chosen by name so the
-                // lens switch shows it as the one in use.
-                if (backIds.indexOf(camera.defaultCameraId) >= 0) {
-                    Settings.deviceId = camera.defaultCameraId;
-                } else if (Settings.global.previousBackFacingDeviceId.length > 0) {
-                    Settings.deviceId = Settings.global.previousBackFacingDeviceId;
+                // A start opens the camera last used, chosen by name so the
+                // lens switch shows it as the one in use; one that is gone, by
+                // its side.
+                var knownIds = camera.availableCameras.map(function (d) {
+                    return d.deviceId;
+                });
+                var startId = Settings.global.deviceId;
+                if (knownIds.indexOf(startId) < 0) {
+                    if (Settings.global.position === Camera.FrontFace && hasFrontFace) {
+                        startId = Settings.global.frontFacingDeviceId;
+                    } else if (backCameras.length > 0) {
+                        startId = Settings.global.previousBackFacingDeviceId;
+                    } else {
+                        startId = camera.defaultCameraId;
+                    }
                 }
+                Settings.deviceId = startId;
                 // The stored camera was applied before the cameras were
                 // known, so its side was not.
                 Settings.global.position = camera.position;

@@ -1,0 +1,259 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 14:28:29 +0000
+Subject: [PATCH] media: i2c: imx111: Report the pixel rate the frames are
+ timed by
+
+The pixel rate was the CSI-2 output clock (the system clock times the
+lanes over twice the bit depth: 67.8 MHz from a 24 MHz clock on two
+lanes), but the sensor times its lines and frames by another clock: the
+system clock over 5, or over 3 in the 1952x1098 and 1920x1080 modes
+(678 MHz / 5 = 135.6 MHz and 678 / 3 = 226 MHz here). Measured on a
+Zinwa Q25, whose front camera this is, a 1920x1080 frame of 1884 lines
+of 3500 pixels lasted 29.2 ms, not the 97.3 ms the controls gave. The
+same ratios are in LG's msm8960 driver for the sensor (vt_pixel_clk
+134.4 MHz for its 1640x1232 mode and 200 MHz for its video mode, with
+their own PLL settings).
+
+libcamera times the frames from PIXEL_RATE and the shortest line the
+HBLANK range allows, and set_format() puts each mode's default line
+length back. A request for 33.3 ms frames came out at 29.2 ms in the
+video mode and 35.6 ms in the 1440x1080 one.
+
+Report the system clock over the mode's divider, and start the HBLANK
+range at the mode's default line length, as 0134 did for VBLANK.
+
+With libcamera on the Q25, 33.3 ms frames last 33.33 ms (min 33.14, max
+33.52) in the 1920x1080, 1952x1098, 1440x1080 and 1640x1232 modes, and
+65 ms frames 65.0 ms in the 3280x1098 and 3280x1848 ones; at 3280x2464
+the shortest gap is 65.0 ms. The 1308x736 and 1280x720 modes keep the
+divider of 5 unmeasured: libcamera never picked them.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx111.c | 53 ++++++++++++++++++++++++--------------
+ 1 file changed, 33 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/media/i2c/imx111.c b/drivers/media/i2c/imx111.c
+index 96b0c44..f876ef5 100644
+--- a/drivers/media/i2c/imx111.c
++++ b/drivers/media/i2c/imx111.c
+@@ -91,7 +91,6 @@
+ #define IMX111_VTL_MAX				0x09d8
+ #define IMX111_HORIZONTAL_TOTAL_LENGTH		CCI_REG16(0x0342)
+ #define IMX111_HTL_MAX				0x0dd0
+-#define IMX111_HBLANK_MIN			16
+ 
+ /* image size registers */
+ #define IMX111_HORIZONTAL_START			CCI_REG16(0x0344)
+@@ -155,6 +154,9 @@ struct imx111_mode {
+ 	u32 vtl_def;
+ 	u32 htl_def;
+ 
++	/* The system clock over the pixel clock, which times the lines */
++	u32 pix_clk_div;
++
+ 	struct {
+ 		const struct cci_reg_sequence *regs;
+ 		u32 num_of_regs;
+@@ -193,6 +195,7 @@ struct imx111 {
+ 	const struct imx111_pll *pll;
+ 	u32 data_depth;
+ 
++	u64 system_clk;
+ 	u64 pixel_clk_raw;
+ 	s64 default_link_freq;
+ };
+@@ -551,6 +554,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 2464,
+ 		.vtl_def = 2490,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_3280x2464,
+ 			.num_of_regs = ARRAY_SIZE(mode_3280x2464),
+@@ -561,6 +565,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1848,
+ 		.vtl_def = 1874,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_3280x1848,
+ 			.num_of_regs = ARRAY_SIZE(mode_3280x1848),
+@@ -571,6 +576,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1098,
+ 		.vtl_def = 1130,
+ 		.htl_def = 3500,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_3280x1098,
+ 			.num_of_regs = ARRAY_SIZE(mode_3280x1098),
+@@ -581,6 +587,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1200,
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_2100x1200,
+ 			.num_of_regs = ARRAY_SIZE(mode_2100x1200),
+@@ -591,6 +598,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1098,
+ 		.vtl_def = 1884,
+ 		.htl_def = 3500,
++		.pix_clk_div = 3,
+ 		.reg_list = {
+ 			.regs = mode_1952x1098,
+ 			.num_of_regs = ARRAY_SIZE(mode_1952x1098),
+@@ -601,6 +609,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1080,
+ 		.vtl_def = 1884,
+ 		.htl_def = 3500,
++		.pix_clk_div = 3,
+ 		.reg_list = {
+ 			.regs = mode_1952x1098,
+ 			.num_of_regs = ARRAY_SIZE(mode_1952x1098),
+@@ -611,6 +620,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1232,
+ 		.vtl_def = 1254,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_1640x1232,
+ 			.num_of_regs = ARRAY_SIZE(mode_1640x1232),
+@@ -621,6 +631,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 1080,
+ 		.vtl_def = 1254,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_1640x1232,
+ 			.num_of_regs = ARRAY_SIZE(mode_1640x1232),
+@@ -631,6 +642,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 924,
+ 		.vtl_def = 946,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_1640x924,
+ 			.num_of_regs = ARRAY_SIZE(mode_1640x924),
+@@ -641,6 +653,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 736,
+ 		.vtl_def = 2369,
+ 		.htl_def = 1896,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_1308x736,
+ 			.num_of_regs = ARRAY_SIZE(mode_1308x736),
+@@ -651,6 +664,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 720,
+ 		.vtl_def = 2369,
+ 		.htl_def = 1896,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_1308x736,
+ 			.num_of_regs = ARRAY_SIZE(mode_1308x736),
+@@ -661,6 +675,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 614,
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_820x614,
+ 			.num_of_regs = ARRAY_SIZE(mode_820x614),
+@@ -671,6 +686,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 		.height = 480,
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
++		.pix_clk_div = 5,
+ 		.reg_list = {
+ 			.regs = mode_820x614,
+ 			.num_of_regs = ARRAY_SIZE(mode_820x614),
+@@ -879,6 +895,12 @@ static const char * const test_pattern_menu[] = {
+ 	"Pseudorandom data",
+ };
+ 
++static s64 imx111_pixel_rate(const struct imx111 *sensor,
++			     const struct imx111_mode *mode)
++{
++	return div_u64(sensor->system_clk, mode->pix_clk_div);
++}
++
+ static int imx111_init_controls(struct imx111 *sensor)
+ {
+ 	const struct v4l2_ctrl_ops *ops = &imx111_ctrl_ops;
+@@ -886,7 +908,6 @@ static int imx111_init_controls(struct imx111 *sensor)
+ 	const struct imx111_mode *mode = sensor->cur_mode;
+ 	struct v4l2_fwnode_device_properties props;
+ 	struct v4l2_ctrl_handler *hdl = &sensor->hdl;
+-	s64 pixel_rate_min, pixel_rate_max;
+ 	int i, ret;
+ 
+ 	ret = v4l2_fwnode_device_parse(dev, &props);
+@@ -895,16 +916,10 @@ static int imx111_init_controls(struct imx111 *sensor)
+ 
+ 	v4l2_ctrl_handler_init(hdl, 15);
+ 
+-	pixel_rate_min = div_u64(sensor->pixel_clk_raw,
+-				 2 * IMX111_DATA_DEPTH_RAW10);
+-	pixel_rate_max = div_u64(sensor->pixel_clk_raw,
+-				 2 * IMX111_DATA_DEPTH_RAW8);
+ 	sensor->pixel_rate = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE,
+-					       pixel_rate_min, pixel_rate_max,
+-					       1,
+-					       div_u64(sensor->pixel_clk_raw,
+-						       2 *
+-						       sensor->data_depth));
++					       div_u64(sensor->system_clk, 5),
++					       div_u64(sensor->system_clk, 3),
++					       1, imx111_pixel_rate(sensor, mode));
+ 
+ 	sensor->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL,
+ 						   V4L2_CID_LINK_FREQ, 0, 0,
+@@ -935,7 +950,7 @@ static int imx111_init_controls(struct imx111 *sensor)
+ 					   IMX111_VTL_MAX - mode->height, 1,
+ 					   mode->vtl_def - mode->height);
+ 	sensor->hblank = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HBLANK,
+-					   IMX111_HBLANK_MIN,
++					   mode->htl_def - mode->width,
+ 					   IMX111_HTL_MAX - mode->width, 1,
+ 					   mode->htl_def - mode->width);
+ 
+@@ -1142,9 +1157,7 @@ static int imx111_set_format(struct v4l2_subdev *sd,
+ 		sensor->data_depth = imx111_get_format_bpp(mbus_fmt);
+ 
+ 		ret = __v4l2_ctrl_s_ctrl_int64(sensor->pixel_rate,
+-					       div_u64(sensor->pixel_clk_raw,
+-						       2 *
+-						       sensor->data_depth));
++					       imx111_pixel_rate(sensor, mode));
+ 		if (ret)
+ 			return ret;
+ 
+@@ -1162,7 +1175,7 @@ static int imx111_set_format(struct v4l2_subdev *sd,
+ 			return ret;
+ 
+ 		ret = __v4l2_ctrl_modify_range(sensor->hblank,
+-					       IMX111_HBLANK_MIN,
++					       mode->htl_def - mode->width,
+ 					       IMX111_HTL_MAX - mode->width,
+ 					       1,
+ 					       mode->htl_def - mode->width);
+@@ -1405,11 +1418,11 @@ static int imx111_clk_init(struct imx111 *sensor)
+ 		     sensor->pll->mult;
+ 
+ 	/*
+-	 * Pixel clock or Logic clock is used for internal image processing is
+-	 * generated by dividing into 1/10 or 1/8 frequency according to the
+-	 * word length of the CSI2 interface. This clock is designating the
+-	 * pixel rate and used as the base of integration time, frame rate etc.
++	 * The pixel array, and so the line and frame timing, runs on the
++	 * system clock divided by the mode's pix_clk_div. The CSI-2 output
++	 * runs on the system clock per lane.
+ 	 */
++	sensor->system_clk = system_clk;
+ 	sensor->pixel_clk_raw = system_clk * ndata_lanes;
+ 
+ 	/*
+-- 
+2.55.0
+
