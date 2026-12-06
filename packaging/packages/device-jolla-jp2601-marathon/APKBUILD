@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=40
+pkgrel=41
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -26,7 +26,7 @@ source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-se
  neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf
  jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules
  jp2601-camera.dconf dconf-profile-user
- jp2601-usb.modules-load.conf
+ jp2601-usb.modules-load.conf jp2601-fprint.modules-load.conf
  fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf jp2601-fprint-home jp2601-fprint-home.service fingerprint.tmpfiles"
 
 package() {
@@ -89,6 +89,7 @@ package() {
 	ln -s ../unudhcpd@.service "$pkgdir/usr/lib/systemd/system/sys-subsystem-net-devices-usb0.device.wants/unudhcpd@usb0.service"
 	install -Dm644 "$srcdir/jp2601-usb.nm.conf" "$pkgdir/usr/lib/NetworkManager/conf.d/90-jp2601-usb.conf"
 	install -Dm644 "$srcdir/jp2601-usb.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-usb.conf"
+	install -Dm644 "$srcdir/jp2601-fprint.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-fprint.conf"
 	# The initramfs makes the USB network gadget only if a UDC exists when it
 	# looks; make it here if it did not.
 	install -Dm755 "$srcdir/jp2601-usb-gadget" "$pkgdir/usr/libexec/marathon/jp2601-usb-gadget"
@@ -181,6 +182,7 @@ e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c9
 6adc88c6a0a56275015ef763609d0bb9c63795c56d6ad1c5d644877b9ef677a532215496f0553f982f41ce18ecf4556422b08613ba441141c70e6c70395d52f1  jp2601-camera.dconf
 908699aac157864c39d6077f600434623f38fabcf2b5eb4e30aee7647b497c3ed17efb9d184ae627f2d81bcbcc2a4f588c633a2a50799f323f77ad6f279db21b  dconf-profile-user
 e9c210b2febd3e0e8a258a6807a8ccf01ae0dd9635821f852b148d51dc30c90af74d8912da49d95c6c67d4b1ca0ef60ab34ee81a0c2e040904fbf94d245d8eae  jp2601-usb.modules-load.conf
+77f5b9ad3da4a7b735399929913895c34543ddf5014d602b42a5096cc32c08680b2a36e53667eef550288f9c3a282cb5a0f36aeb09a1736f2000d40f3b17e5ea  jp2601-fprint.modules-load.conf
 ca25d386f2471ce820cc61375d0c9e255f731f9d485a687aec2201057f523e7710c640c1ac15a24bef955305222888dd29d2d00fcff8d703beedca5b934d9737  fprintd-gpio.conf
 807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
 affb87b27065f0d492287e5bce82b83afaa56b4b1ce1bfef6cb66af7a4cdc6546ad4f1d70dcc6ed9d938a86f0daf5d7b8dd002ff372fe7841bd7a5a581906f44  fprintd-trace.conf
