@@ -33,6 +33,7 @@ package() {
 	install -Dm644 -t "$pkgdir"/usr/lib/systemd/system $d/marathon-tohd.service $d/marathon-toh-template.service
 	install -d "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants
 	ln -s ../marathon-tohd.service "$pkgdir"/usr/lib/systemd/system/multi-user.target.wants/marathon-tohd.service
+	install -Dm644 -t "$pkgdir"/usr/lib/udev/rules.d $d/60-marathon-tohd.rules
 	install -Dm644 -t "$pkgdir"/usr/share/dbus-1/system.d $d/org.marathonos.Toh.conf $d/org.marathonos.Toh.Template.conf
 	install -Dm644 $d/tohs/0000/0001/handler.toml "$pkgdir"/usr/share/marathon/tohs/0000/0001/handler.toml
 }

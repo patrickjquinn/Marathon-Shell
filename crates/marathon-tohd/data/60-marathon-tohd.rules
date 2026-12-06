@@ -1,0 +1,5 @@
+# marathon-tohd's sysfs inputs come from modules: the 5 V switch's `state`
+# exists once reg-userspace-consumer has bound, the ID input once
+# mt6359-auxadc has. These device units let the service wait for both.
+SUBSYSTEM=="platform", KERNEL=="toh-5v-output", DRIVER=="reg-userspace-consumer", TAG+="systemd"
+SUBSYSTEM=="iio", ATTR{name}=="MT6363", TAG+="systemd", ENV{SYSTEMD_ALIAS}+="/sys/subsystem/iio/devices/MT6363"
