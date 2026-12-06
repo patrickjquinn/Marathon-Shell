@@ -460,6 +460,16 @@ system-wide Flatpaks in `/var/lib/flatpak` (Reef installs per user, in
 earlier drops the password: with Remote connection on, save it again in
 Settings > Developer tools afterwards.
 
+When systemd-sysupdate finishes, systemd's `systemd-sysupdate-notify-sysext`
+merges duranium's confext over `/etc`, and its `/etc/shadow`, with every
+account locked, hides the one that holds the password. sudo and new SSH
+logins then fail, and the arm carries the locked lines. Carrier roots and
+the Q25 mask that unit and its loader twin, `systemd-sysupdate-notify-bootctl`
+(marathon-carrier r9, device-zinwa-q25-marathon r84). A Jolla root without
+the mask (26120601 and earlier) still drops the password on its way to the
+next image: save it again in Settings before restarting, which writes it
+into the merged `/etc`. Q25 26120501 kept its password across its update.
+
 ### U-Boot
 
 U-Boot is the first part ("lk") of the `lk_a` partition; MediaTek's
