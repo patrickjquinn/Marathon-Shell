@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=83
+pkgrel=84
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -153,9 +153,11 @@ package() {
     install -Dm644 "$srcdir/q25-carrier-root" "$pkgdir/etc/marathon/q25-carrier-root"
     # The root is an ext4 file inside userdata, behind an ESP that the
     # stock layout shares: nothing may repartition, or touch the ESP's
-    # loader, and /etc is not a confext.
+    # loader, and /etc is not a confext, not even when an update completes.
     install -d "$pkgdir/etc/systemd/system"
-    for unit in systemd-repart.service systemd-repart.socket systemd-repart@.service systemd-boot-update.service systemd-confext.service; do
+    for unit in systemd-repart.service systemd-repart.socket systemd-repart@.service systemd-boot-update.service systemd-confext.service \
+        systemd-sysupdate-notify-sysext.socket systemd-sysupdate-notify-sysext@.service \
+        systemd-sysupdate-notify-bootctl.socket systemd-sysupdate-notify-bootctl@.service; do
         ln -s /dev/null "$pkgdir/etc/systemd/system/$unit"
     done
 
