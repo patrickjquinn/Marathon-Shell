@@ -40,6 +40,12 @@ TestCase {
         Settings.global.captureMode = "image";
         Settings.global.portraitCaptureButtonLocation = 3;
         Settings.global.landscapeCaptureButtonLocation = 5;
+        relaunch();
+    }
+
+    // A new app process reads the camera from the stored settings.
+    function relaunch() {
+        Settings.deviceId = Qt.binding(() => Settings.global.deviceId);
     }
 
     function makeApp(data) {
@@ -132,6 +138,65 @@ TestCase {
             const label = lens.children.find(c => c.hasOwnProperty("text"));
             verify(label.font.pixelSize >= view.labelSize, "a lens label is " + label.font.pixelSize + " px");
         }
+    }
+
+    // A start opens the camera last used, or by its side if that one is gone.
+    function test_startOpensTheLastCamera_data() {
+        return [
+            {
+                tag: "front",
+                deviceId: "front",
+                position: Camera.FrontFace,
+                opened: "front"
+            },
+            {
+                tag: "second back lens",
+                deviceId: "wide",
+                position: Camera.BackFace,
+                opened: "wide"
+            },
+            {
+                tag: "unknown front",
+                deviceId: "gone",
+                position: Camera.FrontFace,
+                opened: "front"
+            },
+            {
+                tag: "unknown back",
+                deviceId: "gone",
+                position: Camera.BackFace,
+                opened: "back"
+            },
+            {
+                tag: "none",
+                deviceId: "",
+                position: Camera.BackFace,
+                opened: "back"
+            }
+        ];
+    }
+
+    function test_startOpensTheLastCamera(data) {
+        Settings.global.deviceId = data.deviceId;
+        Settings.global.position = data.position;
+        const app = makeApp(windows()[0]);
+        tryCompare(app.camera.controller, "viewfinderCameraId", data.opened);
+        compare(Settings.global.deviceId, data.opened);
+        compare(Settings.global.position, data.position);
+    }
+
+    // The flip button's choice outlives the app.
+    function test_relaunchKeepsTheFlip() {
+        let app = makeApp(windows()[0]);
+        const flip = rect(app, findChild(app, "cameraSwitch"));
+        mouseClick(app, flip.x + flip.width / 2, flip.y + flip.height / 2);
+        tryVerify(() => app.camera.controller.viewfinderCameraId === "front");
+        app.destroy();
+        wait(0);
+        relaunch();
+        app = makeApp(windows()[0]);
+        tryCompare(app.camera.controller, "viewfinderCameraId", "front");
+        compare(Settings.global.position, Camera.FrontFace);
     }
 
     // Video takes the camera's own shape: 16:9 at the back, 4:3 at the front.
