@@ -19,6 +19,8 @@ Item {
     property real swipeProgress: 0
     // The app whose notification stack is open; the others show their newest.
     property string expandedApp: ""
+    // The cards' ages count to here: the last show or change.
+    property double refreshedAt: Date.now()
     // A finger on the sensor unlocks from here (MarathonShell listens).
     readonly property bool fingerprintReady: Security.fingerprintAvailable && Security.fingerprintBlocked === ""
     // A miss, or what the sensor asked for, in place of the hint for a moment.
@@ -111,8 +113,7 @@ Item {
     function relativeTime(ts) {
         if (!ts)
             return "";
-        const now = Date.now();
-        const diff = now - ts;
+        const diff = refreshedAt - ts;
         if (diff < 60 * 1000)
             //: Age of a notification under a minute
             return qsTr("now");
@@ -125,16 +126,19 @@ Item {
         return Clock.format(new Date(ts), SettingsManagerCpp.timeFormat);
     }
 
-    // Rebuilds the visible-notifications model from the global
-    // NotificationService: every unread one, in a list that scrolls.
+    // Brings the cards in line with the global NotificationService: every
+    // unread one, in a list that scrolls. The model holds only the cards
+    // shown, each stack's top and the open stack's rest.
     function refreshNotifications() {
-        unreadModel.clear();
+        refreshedAt = Date.now();
         // Honour the "Show on Lock Screen" privacy setting. Previously this
         // toggle wrote SettingsManagerCpp.showNotificationsOnLockScreen but
         // nothing read it, so turning it off still leaked every notification
         // onto the lock surface. Gate the whole list here.
-        if (typeof SettingsManagerCpp !== 'undefined' && !SettingsManagerCpp.showNotificationsOnLockScreen)
+        if (typeof SettingsManagerCpp !== 'undefined' && !SettingsManagerCpp.showNotificationsOnLockScreen) {
+            syncCards([]);
             return;
+        }
         // Stacked by app, as iOS does: the app with the newest one first,
         // each app's newest on top of its stack.
         const groups = new Map();
@@ -161,23 +165,57 @@ Item {
                 n.stackSize = stack.length;
             });
         }
-        [...groups.values()].sort((a, b) => b[0].timestamp - a[0].timestamp).forEach(stack => stack.forEach(n => unreadModel.append(n)));
         if (!groups.has(expandedApp))
             expandedApp = "";
+        const cards = [];
+        [...groups.values()].sort((a, b) => b[0].timestamp - a[0].timestamp).forEach(stack => cards.push(...(stack[0].appId === expandedApp ? stack : [stack[0]])));
+        syncCards(cards);
     }
 
-    // Each dismissal rebuilds the list, so the ids are taken first.
+    // Removes, moves and inserts only the rows that differ: a card already
+    // made stays, so a new notification makes one card, not every one (C9).
+    function syncCards(cards) {
+        const ids = new Set(cards.map(c => c.notifId));
+        for (let i = unreadModel.count - 1; i >= 0; i--) {
+            if (!ids.has(unreadModel.get(i).notifId))
+                unreadModel.remove(i);
+        }
+        cards.forEach((card, i) => {
+            let at = i;
+            while (at < unreadModel.count && unreadModel.get(at).notifId !== card.notifId)
+                at++;
+            if (at === unreadModel.count) {
+                unreadModel.insert(i, card);
+                return;
+            }
+            if (at !== i)
+                unreadModel.move(at, i, 1);
+            const row = unreadModel.get(i);
+            for (const key in card) {
+                if (row[key] !== card[key])
+                    unreadModel.setProperty(i, key, card[key]);
+            }
+        });
+    }
+
+    function openStack(appId) {
+        expandedApp = appId;
+        refreshNotifications();
+    }
+
+    // Each dismissal changes the list, so the ids are taken first.
     function dismissNotifications(ids) {
         for (const id of ids)
             NotificationService.dismissNotification(id);
     }
 
-    // The ids of an app's notifications on the lock screen.
+    // The ids of an app's unread notifications; a closed stack shows one.
     function stackIds(appId) {
         const ids = [];
-        for (let i = 0; i < unreadModel.count; i++) {
-            if (unreadModel.get(i).appId === appId)
-                ids.push(unreadModel.get(i).notifId);
+        for (let i = 0; i < NotificationService.rowCount(); i++) {
+            const idx = NotificationService.index(i, 0);
+            if (!NotificationService.data(idx, roleIsRead) && (NotificationService.data(idx, roleAppId) || "other") === appId)
+                ids.push(NotificationService.data(idx, roleIdValue) || 0);
         }
         return ids;
     }
@@ -187,8 +225,7 @@ Item {
     onVisibleChanged: {
         if (visible) {
             lockScreen.fingerprintMatched = false;
-            lockScreen.expandedApp = "";
-            lockScreen.refreshNotifications();
+            lockScreen.openStack("");
             SessionStore.isOnLockScreen = true;
         } else {
             SessionStore.isOnLockScreen = false;
@@ -296,7 +333,7 @@ Item {
         id: unreadModel
     }
 
-    // Hidden, it rebuilds once it shows: a rebuild creates every card.
+    // Hidden, it catches up once it shows.
     Connections {
         enabled: lockScreen.visible
 
@@ -501,34 +538,36 @@ Item {
         // clock, the player under it and the notifications. It scrolls as a
         // whole when they do not fit, the clock going up out of the way;
         // when they fit it takes no touches, and a swipe anywhere unlocks.
-        Flickable {
+        ListView {
             id: lockScroller
 
+            objectName: "lockNotifications"
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: statusBar.bottom
             anchors.bottom: lockScreenBottomBar.top
             anchors.bottomMargin: Silica.Theme.paddingLarge
-            contentHeight: lockStack.height
             clip: true
             interactive: contentHeight > height && !MMotion.instant
             boundsBehavior: Flickable.StopAtBounds
+            model: unreadModel
+            reuseItems: true
+            spacing: lockScreen.tallLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
 
             MEinkScroll {
                 flickable: lockScroller
             }
             z: 10
 
-            Column {
-                id: lockStack
-
+            header: Column {
                 width: lockScroller.width
                 spacing: Silica.Theme.paddingLarge * 2
+                bottomPadding: unreadModel.count > 0 ? spacing : 0
 
                 // Where the clock sits: lower with nothing below it.
                 Item {
                     width: 1
-                    height: Math.max(0, lockClock.screenY - statusBar.height - lockStack.spacing)
+                    height: Math.max(0, lockClock.screenY - statusBar.height - parent.spacing)
 
                     Behavior on height {
                         NumberAnimation {
@@ -559,248 +598,245 @@ Item {
                     width: parent.width - 2 * x
                     visible: hasMedia
                 }
+            }
 
-                // ── Notifications ───────────────────────────────────
-                // Every unread one, stacked by app: tap a stack to open it.
-                Column {
-                    id: notificationColumn
+            // ── Notifications ───────────────────────────────────
+            // Every unread one, stacked by app: tap a stack to open it.
+            delegate: Item {
+                id: notifCard
 
+                required property int index
+                required property int notifId
+                required property string appId
+                required property string icon
+                required property string title
+                required property string body
+                required property var timestamp
+                required property int stackIndex
+                required property int stackSize
+
+                readonly property bool expanded: lockScreen.expandedApp === appId
+                // The top of a closed stack stands for all of it.
+                readonly property bool stacked: stackSize > 1 && !expanded
+                readonly property real headerHeight: expanded && stackIndex === 0 && stackSize > 1 ? lessLabel.implicitHeight + Silica.Theme.paddingMedium : 0
+                // Swiped right it goes, as in the Hub.
+                property real collapse: 1
+
+                width: lockScroller.width - 2 * Silica.Theme.horizontalPageMargin
+                height: (headerHeight + cardBody.height) * collapse
+                clip: collapse < 1
+                // A list puts its delegates at x 0.
+                transform: Translate {
                     x: Silica.Theme.horizontalPageMargin
-                    width: parent.width - 2 * x
-                    spacing: lockScreen.tallLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
-                    visible: unreadModel.count > 0
+                }
+                ListView.onReused: {
+                    dismissAnimation.stop();
+                    snapBack.stop();
+                    cardBody.x = 0;
+                    collapse = 1;
+                }
 
-                    Repeater {
-                        model: unreadModel
+                SequentialAnimation {
+                    id: dismissAnimation
 
-                        delegate: Item {
-                            id: notifCard
+                    NumberAnimation {
+                        target: cardBody
+                        property: "x"
+                        to: notifCard.width
+                        duration: MMotion.ms(MMotion.quick)
+                        easing.type: Easing.OutCubic
+                    }
+                    NumberAnimation {
+                        target: notifCard
+                        property: "collapse"
+                        to: 0
+                        duration: MMotion.ms(MMotion.quick)
+                        easing.type: Easing.InOutQuad
+                    }
+                    ScriptAction {
+                        script: lockScreen.dismissNotifications(notifCard.stacked ? lockScreen.stackIds(notifCard.appId) : [notifCard.notifId])
+                    }
+                }
 
-                            required property int index
-                            required property int notifId
-                            required property string appId
-                            required property string icon
-                            required property string title
-                            required property string body
-                            required property var timestamp
-                            required property int stackIndex
-                            required property int stackSize
+                NumberAnimation {
+                    id: snapBack
 
-                            readonly property bool expanded: lockScreen.expandedApp === appId
-                            // The top of a closed stack stands for all of it.
-                            readonly property bool stacked: stackSize > 1 && !expanded
-                            readonly property real headerHeight: expanded && stackIndex === 0 && stackSize > 1 ? lessLabel.implicitHeight + Silica.Theme.paddingMedium : 0
-                            // Swiped right it goes, as in the Hub.
-                            property real collapse: 1
+                    target: cardBody
+                    property: "x"
+                    to: 0
+                    duration: MMotion.ms(MMotion.quick)
+                    easing.type: Easing.OutCubic
+                }
 
-                            width: notificationColumn.width
-                            height: (headerHeight + cardBody.height) * collapse
-                            visible: stackIndex === 0 || expanded
-                            clip: collapse < 1
+                Item {
+                    objectName: "lockStackLess"
+                    width: parent.width
+                    height: notifCard.headerHeight
+                    visible: height > 0
+                    z: 2
 
-                            SequentialAnimation {
-                                id: dismissAnimation
+                    Silica.Label {
+                        id: lessLabel
+                        anchors.right: parent.right
+                        text: qsTr("Show less")
+                        color: Silica.Theme.highlightColor
+                        font.pixelSize: Silica.Theme.fontSizeExtraSmall
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            HapticManager.light();
+                            lockScreen.openStack("");
+                        }
+                    }
+                }
 
-                                NumberAnimation {
-                                    target: cardBody
-                                    property: "x"
-                                    to: notifCard.width
-                                    duration: MMotion.ms(MMotion.quick)
-                                    easing.type: Easing.OutCubic
-                                }
-                                NumberAnimation {
-                                    target: notifCard
-                                    property: "collapse"
-                                    to: 0
-                                    duration: MMotion.ms(MMotion.quick)
-                                    easing.type: Easing.InOutQuad
-                                }
-                                ScriptAction {
-                                    script: lockScreen.dismissNotifications(notifCard.stacked ? lockScreen.stackIds(notifCard.appId) : [notifCard.notifId])
-                                }
-                            }
+                Item {
+                    id: cardBody
 
-                            NumberAnimation {
-                                id: snapBack
+                    y: notifCard.headerHeight
+                    width: parent.width
+                    height: cardContent.implicitHeight + Silica.Theme.paddingMedium * 2
 
-                                target: cardBody
-                                property: "x"
-                                to: 0
-                                duration: MMotion.ms(MMotion.quick)
-                                easing.type: Easing.OutCubic
-                            }
+                    // On the ambience, as in the Hub: pressed, a rounded inset highlight.
+                    MPressHighlight {
+                        anchors.fill: parent
+                        anchors.leftMargin: -Silica.Theme.paddingSmall
+                        anchors.rightMargin: -Silica.Theme.paddingSmall
+                        down: notifArea.pressed && !notifArea.swiping
+                    }
 
-                            Item {
-                                width: parent.width
-                                height: notifCard.headerHeight
-                                visible: height > 0
-                                z: 2
+                    Row {
+                        id: cardContent
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Silica.Theme.paddingLarge
 
-                                Silica.Label {
-                                    id: lessLabel
-                                    anchors.right: parent.right
-                                    text: qsTr("Show less")
-                                    color: Silica.Theme.highlightColor
-                                    font.pixelSize: Silica.Theme.fontSizeExtraSmall
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: {
-                                        HapticManager.light();
-                                        lockScreen.expandedApp = "";
-                                    }
-                                }
-                            }
+                        Rectangle {
+                            id: notifIcon
+                            width: lockScreen.tallLayout ? Silica.Theme.iconSizeLarge : Silica.Theme.iconSizeMedium
+                            height: width
+                            radius: width / 2
+                            color: Silica.Theme.rgba(Silica.Theme.highlightColor, 0.16)
 
-                            Item {
-                                id: cardBody
-
-                                y: notifCard.headerHeight
-                                width: parent.width
-                                height: cardContent.implicitHeight + Silica.Theme.paddingMedium * 2
-
-                                // On the ambience, as in the Hub: pressed, a rounded inset highlight.
-                                MPressHighlight {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: -Silica.Theme.paddingSmall
-                                    anchors.rightMargin: -Silica.Theme.paddingSmall
-                                    down: notifArea.pressed && !notifArea.swiping
-                                }
-
-                                Row {
-                                    id: cardContent
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Silica.Theme.paddingLarge
-
-                                    Rectangle {
-                                        id: notifIcon
-                                        width: lockScreen.tallLayout ? Silica.Theme.iconSizeLarge : Silica.Theme.iconSizeMedium
-                                        height: width
-                                        radius: width / 2
-                                        color: Silica.Theme.rgba(Silica.Theme.highlightColor, 0.16)
-
-                                        NotificationIcon {
-                                            anchors.centerIn: parent
-                                            source: notifCard.icon
-                                            // Mail's own icon ("mail-unread") is no glyph.
-                                            fallback: ["mail", "email"].indexOf(notifCard.appId.toLowerCase()) >= 0 ? "mail" : "bell"
-                                            size: hasImage ? notifIcon.width : lockScreen.tallLayout ? Silica.Theme.iconSizeSmall : Silica.Theme.iconSizeExtraSmall
-                                            color: Silica.Theme.highlightColor
-                                        }
-                                    }
-
-                                    Column {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width - notifIcon.width - parent.spacing
-
-                                        Item {
-                                            width: parent.width
-                                            height: nameText.implicitHeight
-
-                                            Silica.Label {
-                                                id: nameText
-                                                anchors.left: parent.left
-                                                anchors.right: timeText.left
-                                                anchors.rightMargin: Silica.Theme.paddingMedium
-                                                text: notifCard.title
-                                                color: Silica.Theme.primaryColor
-                                                font.pixelSize: lockScreen.noteTitleSize
-                                                font.weight: Font.DemiBold
-                                                truncationMode: Silica.TruncationMode.Fade
-                                            }
-                                            Silica.Label {
-                                                id: timeText
-                                                anchors.right: parent.right
-                                                anchors.verticalCenter: nameText.verticalCenter
-                                                text: lockScreen.relativeTime(notifCard.timestamp)
-                                                color: Silica.Theme.secondaryColor
-                                                font.pixelSize: lockScreen.noteTextSize
-                                                font.features: ({
-                                                        "tnum": 1
-                                                    })
-                                            }
-                                        }
-
-                                        Silica.Label {
-                                            width: parent.width
-                                            text: notifCard.body
-                                            color: Silica.Theme.secondaryColor
-                                            font.pixelSize: lockScreen.noteTextSize
-                                            elide: Text.ElideRight
-                                            maximumLineCount: 2
-                                            wrapMode: Text.WordWrap
-                                            visible: text.length > 0
-                                        }
-
-                                        Silica.Label {
-                                            //: Notifications beneath the top one in an app's stack
-                                            text: qsTr("%n more", "", notifCard.stackSize - 1)
-                                            color: Silica.Theme.highlightColor
-                                            font.pixelSize: lockScreen.noteTextSize
-                                            visible: notifCard.stacked
-                                        }
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: notifArea
-
-                                property real pressX: 0
-                                property real pressY: 0
-                                property bool swiping: false
-                                property bool swiped: false
-
-                                anchors.fill: parent
-                                enabled: !dismissAnimation.running
-                                onPressed: mouse => {
-                                    const moving = snapBack.running || cardBody.x > 0;
-                                    snapBack.stop();
-                                    pressX = mouse.x - cardBody.x;
-                                    pressY = mouse.y;
-                                    swiping = moving;
-                                    preventStealing = moving;
-                                    swiped = false;
-                                }
-                                onPositionChanged: mouse => {
-                                    const dx = mouse.x - pressX;
-                                    // Claimed before the scroller or the unlock swipe can take it.
-                                    if (!swiping && dx > Application.styleHints.startDragDistance / 2 && dx > 2 * Math.abs(mouse.y - pressY)) {
-                                        swiping = true;
-                                        preventStealing = true;
-                                    }
-                                    if (swiping)
-                                        cardBody.x = Math.max(0, dx);
-                                }
-                                onReleased: {
-                                    if (!swiping)
-                                        return;
-                                    swiped = true;
-                                    swiping = false;
-                                    preventStealing = false;
-                                    if (cardBody.x > notifCard.width / 3)
-                                        dismissAnimation.start();
-                                    else
-                                        snapBack.start();
-                                }
-                                onCanceled: {
-                                    swiping = false;
-                                    preventStealing = false;
-                                    snapBack.start();
-                                }
-                                onClicked: {
-                                    if (swiped)
-                                        return;
-                                    HapticManager.light();
-                                    if (notifCard.stacked)
-                                        lockScreen.expandedApp = notifCard.appId;
-                                    else
-                                        lockScreen.notificationTapped(notifCard.notifId, notifCard.appId, notifCard.title);
-                                }
+                            NotificationIcon {
+                                anchors.centerIn: parent
+                                source: notifCard.icon
+                                // Mail's own icon ("mail-unread") is no glyph.
+                                fallback: ["mail", "email"].indexOf(notifCard.appId.toLowerCase()) >= 0 ? "mail" : "bell"
+                                size: hasImage ? notifIcon.width : lockScreen.tallLayout ? Silica.Theme.iconSizeSmall : Silica.Theme.iconSizeExtraSmall
+                                color: Silica.Theme.highlightColor
                             }
                         }
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - notifIcon.width - parent.spacing
+
+                            Item {
+                                width: parent.width
+                                height: nameText.implicitHeight
+
+                                Silica.Label {
+                                    id: nameText
+                                    anchors.left: parent.left
+                                    anchors.right: timeText.left
+                                    anchors.rightMargin: Silica.Theme.paddingMedium
+                                    text: notifCard.title
+                                    color: Silica.Theme.primaryColor
+                                    font.pixelSize: lockScreen.noteTitleSize
+                                    font.weight: Font.DemiBold
+                                    truncationMode: Silica.TruncationMode.Fade
+                                }
+                                Silica.Label {
+                                    id: timeText
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: nameText.verticalCenter
+                                    text: lockScreen.relativeTime(notifCard.timestamp)
+                                    color: Silica.Theme.secondaryColor
+                                    font.pixelSize: lockScreen.noteTextSize
+                                    font.features: ({
+                                            "tnum": 1
+                                        })
+                                }
+                            }
+
+                            Silica.Label {
+                                width: parent.width
+                                text: notifCard.body
+                                color: Silica.Theme.secondaryColor
+                                font.pixelSize: lockScreen.noteTextSize
+                                elide: Text.ElideRight
+                                maximumLineCount: 2
+                                wrapMode: Text.WordWrap
+                                visible: text.length > 0
+                            }
+
+                            Silica.Label {
+                                //: Notifications beneath the top one in an app's stack
+                                text: qsTr("%n more", "", notifCard.stackSize - 1)
+                                color: Silica.Theme.highlightColor
+                                font.pixelSize: lockScreen.noteTextSize
+                                visible: notifCard.stacked
+                            }
+                        }
+                    }
+                }
+
+                MouseArea {
+                    id: notifArea
+
+                    property real pressX: 0
+                    property real pressY: 0
+                    property bool swiping: false
+                    property bool swiped: false
+
+                    anchors.fill: parent
+                    enabled: !dismissAnimation.running
+                    onPressed: mouse => {
+                        const moving = snapBack.running || cardBody.x > 0;
+                        snapBack.stop();
+                        pressX = mouse.x - cardBody.x;
+                        pressY = mouse.y;
+                        swiping = moving;
+                        preventStealing = moving;
+                        swiped = false;
+                    }
+                    onPositionChanged: mouse => {
+                        const dx = mouse.x - pressX;
+                        // Claimed before the scroller or the unlock swipe can take it.
+                        if (!swiping && dx > Application.styleHints.startDragDistance / 2 && dx > 2 * Math.abs(mouse.y - pressY)) {
+                            swiping = true;
+                            preventStealing = true;
+                        }
+                        if (swiping)
+                            cardBody.x = Math.max(0, dx);
+                    }
+                    onReleased: {
+                        if (!swiping)
+                            return;
+                        swiped = true;
+                        swiping = false;
+                        preventStealing = false;
+                        if (cardBody.x > notifCard.width / 3)
+                            dismissAnimation.start();
+                        else
+                            snapBack.start();
+                    }
+                    onCanceled: {
+                        swiping = false;
+                        preventStealing = false;
+                        snapBack.start();
+                    }
+                    onClicked: {
+                        if (swiped)
+                            return;
+                        HapticManager.light();
+                        if (notifCard.stacked)
+                            lockScreen.openStack(notifCard.appId);
+                        else
+                            lockScreen.notificationTapped(notifCard.notifId, notifCard.appId, notifCard.title);
                     }
                 }
             }

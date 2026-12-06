@@ -66,7 +66,9 @@ ListModel {
     function dismissAllNotifications() {
         dismissedAll = true;
     }
+    // A ListModel numbers its roles in the order its first row's keys come,
+    // as every test appends them.
     function roleId(name) {
-        return -1;
+        return ["id", "appId", "title", "body", "icon", "timestamp", "isRead"].indexOf(name);
     }
 }
