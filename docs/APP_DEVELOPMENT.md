@@ -340,6 +340,18 @@ Each app has a qmltestrunner suite in `tests/`:
 KEEL_QML=<Keel qml dir> sh apps/weather/tests/run.sh
 ```
 
+Without a Keel build, `scripts/keel-host.sh` builds `keel-silica/` for the
+host's Qt 6 (Qt 6 development packages, a Rust toolchain, CMake and Ninja)
+and runs the suite with `KEEL_QML` set; later runs rebuild only what changed:
+
+```sh
+scripts/keel-host.sh sh apps/weather/tests/run.sh
+```
+
+The build tree is `build/keel-host`, about 400 MB with Cargo's output; on a
+full disk put it in RAM with `KEEL_HOST_BUILD=/dev/shm/keel-host` (and
+`CARGO_HOME` likewise if Cargo has crates to fetch).
+
 The template's `tests/tst_templateapp.qml` shows the pattern: create the
 window with stub state, wait for the page, drive it through `objectName`s,
 check the result. Replace D-Bus wrappers and `ConfigurationValue`s with
