@@ -16,6 +16,7 @@
 #include <QSGRendererInterface>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <rhi/qrhi.h>
 
 #include <atomic>
@@ -126,6 +127,15 @@ namespace {
         window->update();
     }
 
+    // PNG encoding takes seconds on a phone: off the GUI thread, the
+    // compositor keeps drawing every app meanwhile.
+    void saveInBackground(QObject *context, const QImage &image, const QString &path,
+                          std::function<void(bool)> done) {
+        QtConcurrent::run([image, path]() {
+            return !image.isNull() && image.save(path);
+        }).then(context, std::move(done));
+    }
+
 } // namespace
 
 ScreenshotServiceCpp::ScreenshotServiceCpp(marathon::Audio *audioPolicy, Haptics *haptics,
@@ -161,22 +171,25 @@ void ScreenshotServiceCpp::captureScreen(QObject *windowItem) {
     }
 
     const QString fullPath = buildScreenshotPath();
+    const auto    saved    = [this, fullPath](bool ok) {
+        if (!ok) {
+            notifyFailure(tr("Failed to save file"));
+            return;
+        }
+        handleSavedScreenshot(fullPath);
+    };
 
-    auto         *window = qobject_cast<QQuickWindow *>(target);
+    auto *window = qobject_cast<QQuickWindow *>(target);
     if (auto *item = qobject_cast<QQuickItem *>(target);
         item && item->window() && item->size() == item->window()->size())
         window = item->window();
     if (window) {
-        grabShownFrame(window, this, [this, fullPath](const QImage &image) {
+        grabShownFrame(window, this, [this, fullPath, saved](const QImage &image) {
             if (image.isNull()) {
                 notifyFailure(tr("Failed to capture image"));
                 return;
             }
-            if (!image.save(fullPath)) {
-                notifyFailure(tr("Failed to save file"));
-                return;
-            }
-            handleSavedScreenshot(fullPath);
+            saveInBackground(this, image, fullPath, saved);
         });
         return;
     }
@@ -194,12 +207,8 @@ void ScreenshotServiceCpp::captureScreen(QObject *windowItem) {
     }
 
     QObject::connect(grabResult.data(), &QQuickItemGrabResult::ready, this,
-                     [this, grabResult, fullPath]() {
-                         if (!grabResult->saveToFile(fullPath)) {
-                             notifyFailure(tr("Failed to save file"));
-                             return;
-                         }
-                         handleSavedScreenshot(fullPath);
+                     [this, grabResult, fullPath, saved]() {
+                         saveInBackground(this, grabResult->image(), fullPath, saved);
                      });
 }
 
@@ -222,8 +231,8 @@ void ScreenshotServiceCpp::saveFrameTo(const QString            &absolutePath,
         done(false);
         return;
     }
-    grabShownFrame(window, this, [absolutePath, done = std::move(done)](const QImage &image) {
-        done(!image.isNull() && image.save(absolutePath));
+    grabShownFrame(window, this, [this, absolutePath, done = std::move(done)](const QImage &image) {
+        saveInBackground(this, image, absolutePath, done);
     });
 }
 
