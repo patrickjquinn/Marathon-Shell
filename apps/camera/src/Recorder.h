@@ -8,9 +8,11 @@
 #include <memory>
 
 typedef struct _GstElement GstElement;
+class HardwareEncoder;
 
 // A video with the microphone's sound: H.264 and AAC in an MP4, encoded by
-// GStreamer as frames are pushed.
+// GStreamer as frames are pushed. NV12 frames go to the phone's H.264 encoder
+// when it has one that takes their size.
 class Recorder {
   public:
     // format: the frames' GStreamer format, RGBx or NV12. rotation: clockwise
@@ -33,9 +35,10 @@ class Recorder {
   private:
     Recorder() = default;
 
-    GstElement *m_pipeline = nullptr;
-    GstElement *m_video    = nullptr;
-    GstElement *m_audio    = nullptr;
-    qint64      m_base     = 0;
-    QSize       m_size;
+    GstElement                      *m_pipeline = nullptr;
+    GstElement                      *m_video    = nullptr;
+    GstElement                      *m_audio    = nullptr;
+    qint64                           m_base     = 0;
+    QSize                            m_size;
+    std::unique_ptr<HardwareEncoder> m_hardware;
 };
