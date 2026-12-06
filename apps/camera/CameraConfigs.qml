@@ -32,8 +32,9 @@ QtObject {
         const small = sizes.filter(s => s.height <= 1080);
         return small.length > 0 || sizes.length === 0 ? small : [sizes[sizes.length - 1]];
     }
-    // A photo is one debayered frame: none over 3072 lines (a 50 MP one).
-    readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.height <= 3072) : []
+    // A photo is one debayered frame: none over 13.5 MP (a 50 MP sensor's
+    // full frame), which keeps a 13 MP one's 4208x3120.
+    readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.width * s.height <= 13.5e6) : []
     readonly property var supportedHighresImageResolutions: []
     readonly property var supportedVideoResolutions: supportedViewfinderResolutions
     // 16:9 where the camera has it (or before it is known), else 4:3.
