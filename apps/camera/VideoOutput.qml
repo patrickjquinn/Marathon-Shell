@@ -15,14 +15,13 @@ Item {
     id: root
 
     property Camera source
-    // The picture's size as laid out: the view never shows beyond it, even
-    // while it zooms from one camera to another.
+    // The picture's size as laid out: the frames fill it, and the view never
+    // shows beyond it, even while it zooms from one camera to another.
     property size frameSize
     readonly property CameraController _controller: source ? source.controller : null
     readonly property var _shown: source ? source.availableCameras.find(c => c.deviceId === _controller.viewfinderCameraId) : undefined
     readonly property bool _front: !!_shown && _shown.position === Camera.FrontFace
     readonly property int _rotation: _controller ? (_front ? (360 - _controller.viewfinderRotation) % 360 : _controller.viewfinderRotation) : 0
-    readonly property bool _square: source !== null && source.square
 
     // How much nearer the next camera's view is than the one shown (its zoom
     // over the shown zoom); 0 for the camera on the other side.
@@ -83,10 +82,7 @@ Item {
         Item {
             id: frame
 
-            x: -clipBox.x
-            y: -clipBox.y
-            width: root.width
-            height: root.height
+            anchors.fill: parent
             transform: Scale {
                 origin.x: frame.width / 2
                 xScale: root._front ? -1 : 1
@@ -96,10 +92,12 @@ Item {
                 id: output
 
                 anchors.centerIn: parent
-                width: root._square ? Math.min(root.width, root.height) : root._rotation % 180 === 0 ? root.width : root.height
-                height: root._square ? width : root._rotation % 180 === 0 ? root.height : root.width
+                width: root._rotation % 180 === 0 ? clipBox.width : clipBox.height
+                height: root._rotation % 180 === 0 ? clipBox.height : clipBox.width
                 rotation: root._rotation
-                fillMode: root._square ? SoftwareVideoOutput.PreserveAspectCrop : SoftwareVideoOutput.PreserveAspectFit
+                // Cropped: a frame a little off the laid-out shape (a hardware
+                // ISP's size, not yet known) leaves no bands.
+                fillMode: SoftwareVideoOutput.PreserveAspectCrop
                 // A photo's frames are larger and slow: shown, they jumped the
                 // viewfinder's shape and stuttered it.
                 frozen: root.source !== null && root.source.controller.takingStill
@@ -110,10 +108,7 @@ Item {
         ShaderEffectSource {
             id: hold
 
-            x: -clipBox.x
-            y: -clipBox.y
-            width: root.width
-            height: root.height
+            anchors.fill: parent
             sourceItem: frame
             live: false
             hideSource: false

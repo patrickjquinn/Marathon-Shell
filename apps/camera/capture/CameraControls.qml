@@ -82,16 +82,18 @@ PinchArea {
     // Geometry. The frame is the viewfinder's picture, as CaptureView places it.
     readonly property bool wide: width > height * 1.3
     readonly property rect frame: captureView.frameRect
-    readonly property real topInset: wide ? 0 : captureView.topInset
-    readonly property real bottomInset: wide ? 0 : captureView.bottomInset
+    readonly property real unit: captureView.unit
     readonly property real barSize: captureView.barSize
-    // Below a 4:3 frame on a tall screen; a video's taller frame runs under it.
-    readonly property real deckTop: wide ? 0 : Math.min(height - bottomInset - Theme.dp(190), topInset + barSize + width * 4 / 3)
-    readonly property real deckBottom: height - bottomInset
-    readonly property real shutterSize: Theme.dp(80)
-    readonly property real sideSize: Theme.dp(52)
-    readonly property point shutterCentre: wide ? Qt.point(width - barSize / 2 - Theme.paddingLarge, height / 2) : Qt.point(width / 2, deckTop + (deckBottom - deckTop) * 0.58)
-    readonly property rect thumbnailRect: wide ? Qt.rect(shutterCentre.x - sideSize / 2, height - Theme.paddingLarge * 2 - sideSize, sideSize, sideSize) : Qt.rect(Theme.horizontalPageMargin + Theme.paddingLarge, shutterCentre.y - sideSize / 2, sideSize, sideSize)
+    // Below a 4:3 frame on a tall screen, so the shutter keeps still from
+    // photo to video; a video's taller frame runs under it.
+    readonly property real deckTop: wide ? 0 : Math.min(height - captureView.deckSize, barSize + width * 4 / 3)
+    readonly property real shutterSize: captureView.shutterSize
+    readonly property real sideSize: captureView.sideSize
+    // The shutter's row, under photo and video; the last capture and the
+    // flip halfway between it and the edges.
+    readonly property point shutterCentre: wide ? Qt.point(width - barSize / 2 - unit * 2, height / 2) : Qt.point(width / 2, (deckTop + captureView.modeRowSize + height) / 2)
+    readonly property real _sideX: (width - shutterSize) / 4
+    readonly property rect thumbnailRect: wide ? Qt.rect(shutterCentre.x - sideSize / 2, height - unit * 3 - sideSize, sideSize, sideSize) : Qt.rect(_sideX - sideSize / 2, shutterCentre.y - sideSize / 2, sideSize, sideSize)
 
     width: captureView.width
     height: captureView.height
@@ -427,8 +429,7 @@ PinchArea {
 
             objectName: "lensSwitch"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Math.min(parent.height, root.deckTop - root.frame.y) - height - Theme.paddingLarge
-            spacing: Theme.paddingMedium
+            y: Math.min(parent.height, root.deckTop - root.frame.y) - height - root.unit * 2
             visible: root.lensesShown
             // Under the dial while it shows; still there, so a drag that
             // opened the dial keeps going.
@@ -441,10 +442,10 @@ PinchArea {
                     id: lens
 
                     readonly property bool current: modelData.deviceId === camera.deviceId
-                    readonly property real side: current ? Theme.dp(46) : Theme.dp(38)
+                    readonly property real side: current ? root.unit * 6 : root.unit * 5
 
-                    width: Theme.dp(46)
-                    height: Theme.dp(46)
+                    width: root.unit * 7
+                    height: root.unit * 7
 
                     Rectangle {
                         anchors.centerIn: parent
@@ -465,7 +466,7 @@ PinchArea {
                         rotation: root.glyphRotation
                         text: lens.current ? root.multiplier(root.zoom) : root.number(modelData.zoom)
                         color: lens.current || lensArea.pressed ? root._highlight : Theme.lightPrimaryColor
-                        font.pixelSize: lens.current ? Theme.fontSizeExtraSmall : Theme.fontSizeTiny
+                        font.pixelSize: Math.round(root.unit * (lens.current ? 2.1 : 1.8))
                         Behavior on rotation {
                             RotationAnimation {
                                 direction: RotationAnimation.Shortest
@@ -478,7 +479,6 @@ PinchArea {
                         id: lensArea
 
                         anchors.fill: parent
-                        anchors.margins: -Theme.paddingSmall
                         enabled: camera.cameraStatus === Camera.ActiveStatus
                         // A sideways drag here zooms; the pager keeps off it.
                         preventStealing: true
@@ -529,6 +529,7 @@ PinchArea {
             anchors.left: parent.left
             anchors.right: parent.right
             y: lensRow.y + lensRow.height - height
+            height: root.unit * 8
             minimum: root._minZoom
             maximum: root._maxZoom
             value: root.zoom
@@ -565,9 +566,9 @@ PinchArea {
     // video's taller frame, or a screen too short for bands of their own).
     Rectangle {
         z: -1
-        visible: !root.wide && root.frame.y < root.topInset + root.barSize - 1
+        visible: !root.wide && root.frame.y < root.barSize - 1
         width: root.width
-        height: root.topInset + root.barSize
+        height: root.barSize
         color: Qt.rgba(0, 0, 0, 0.35)
         opacity: root._idleOpacity
     }
@@ -585,8 +586,6 @@ PinchArea {
     Item {
         id: topBar
 
-        x: root.wide ? 0 : 0
-        y: root.topInset
         width: root.wide ? root.barSize : root.width
         height: root.wide ? root.height : root.barSize
         opacity: root._idleOpacity
@@ -596,7 +595,7 @@ PinchArea {
             // The flash only where there is one.
             readonly property bool flash: CameraConfigs.supportedFlashModes.length > 1
             readonly property int count: flash ? 4 : 3
-            readonly property real cell: root.wide ? (parent.height - 2 * Theme.paddingLarge) / count : (parent.width - 2 * Theme.horizontalPageMargin) / count
+            readonly property real cell: root.wide ? (parent.height - 4 * root.unit) / count : (parent.width - 2 * Theme.horizontalPageMargin) / count
 
             anchors.centerIn: parent
             columns: root.wide ? 1 : count
@@ -610,6 +609,7 @@ PinchArea {
                 source: Settings.flashIcon(Settings.mode.flash)
                 lit: Settings.mode.flash === Camera.FlashOn || Settings.mode.flash === Camera.FlashTorch
                 glyphRotation: root.glyphRotation
+                glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
                 onClicked: {
                     const modes = CameraConfigs.supportedFlashModes;
@@ -626,6 +626,7 @@ PinchArea {
                 //: A timer delay in seconds, short
                 note: Settings.mode.timer > 0 ? qsTr("%1s").arg(Settings.mode.timer) : ""
                 glyphRotation: root.glyphRotation
+                glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
                 onClicked: {
                     const delays = [0, 3, 10];
@@ -643,6 +644,7 @@ PinchArea {
                 //: Photo aspect ratios, short
                 text: Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? qsTr("1:1") : (root._photo ? qsTr("4:3") : qsTr("16:9"))
                 glyphRotation: root.glyphRotation
+                glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
                 onClicked: Settings.mode.aspectRatio = Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? CameraConfigs.AspectRatio_4_3 : CameraConfigs.AspectRatio_1_1
             }
@@ -654,6 +656,7 @@ PinchArea {
                 source: "image://theme/icon-camera-grid-thirds"
                 lit: Settings.global.viewfinderGrid !== "none"
                 glyphRotation: root.glyphRotation
+                glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
                 onClicked: Settings.global.viewfinderGrid = Settings.global.viewfinderGrid === "none" ? "thirds" : "none"
             }
@@ -665,9 +668,9 @@ PinchArea {
         id: timerLabel
 
         anchors.horizontalCenter: root.wide ? undefined : parent.horizontalCenter
-        x: root.wide ? Theme.paddingLarge : 0
-        y: root.topInset + (root.barSize - height) / 2
-        spacing: Theme.paddingMedium
+        x: root.wide ? root.unit * 2 : 0
+        y: (root.barSize - height) / 2
+        spacing: root.unit
         opacity: root._recording ? 1 : 0
         visible: opacity > 0
         Behavior on opacity {
@@ -676,7 +679,7 @@ PinchArea {
 
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.dp(9)
+            width: Math.round(root.unit * 1.2)
             height: width
             radius: width / 2
             color: Theme.errorColor
@@ -700,7 +703,7 @@ PinchArea {
 
         Label {
             text: Format.formatDuration(root._recordingDuration, root._recordingDuration >= 3600 ? Formatter.DurationLong : Formatter.DurationShort)
-            font.pixelSize: Theme.fontSizeLarge
+            font.pixelSize: Math.round(root.unit * 3.2)
             font.features: {
                 "tnum": 1
             }
@@ -768,12 +771,10 @@ PinchArea {
     Item {
         id: modeRow
 
-        readonly property real gap: Theme.paddingLarge * 1.5
-
         x: root.wide ? root.shutterCentre.x - width / 2 : 0
-        y: root.wide ? root.shutterCentre.y - root.shutterSize / 2 - height - Theme.paddingLarge : root.deckTop + Theme.paddingMedium
-        width: root.wide ? Theme.dp(110) : root.width
-        height: root.wide ? modes.height : Math.max(Theme.dp(40), (root.shutterCentre.y - root.shutterSize / 2 - root.deckTop) * 0.7)
+        y: root.wide ? root.shutterCentre.y - root.shutterSize / 2 - height - root.unit * 2 : root.deckTop
+        width: root.wide ? modes.width : root.width
+        height: root.wide ? modes.height : root.captureView.modeRowSize
         opacity: root._idleOpacity
         visible: opacity > 0 && CameraConfigs.supportedVideoResolutions.length > 0
 
@@ -782,7 +783,7 @@ PinchArea {
 
             anchors.centerIn: parent
             columns: root.wide ? 1 : 2
-            spacing: root.wide ? Theme.paddingMedium : modeRow.gap
+            columnSpacing: root.unit
             horizontalItemAlignment: Grid.AlignHCenter
 
             Repeater {
@@ -793,14 +794,18 @@ PinchArea {
                     readonly property bool current: Settings.global.captureMode === modelData
                     //: Capture modes, as small capitals under the viewfinder
                     text: modelData === "image" ? qsTr("PHOTO") : qsTr("VIDEO")
+                    // The whole row's height takes the tap.
+                    height: root.captureView.modeRowSize
+                    leftPadding: root.unit * 1.5
+                    rightPadding: root.unit * 1.5
                     color: current ? root._highlight : Theme.secondaryColor
-                    font.pixelSize: Theme.fontSizeTiny
-                    font.letterSpacing: Theme.dp(2)
+                    font.pixelSize: root.captureView.labelSize
+                    font.letterSpacing: root.unit * 0.3
                     horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
 
                     MouseArea {
                         anchors.fill: parent
-                        anchors.margins: -Theme.paddingMedium
                         enabled: !root._recording && !captureView.captureBusy
                         onClicked: root.setMode(modelData)
                     }
@@ -896,7 +901,6 @@ PinchArea {
 
         MouseArea {
             anchors.fill: parent
-            anchors.margins: -Theme.paddingMedium
             enabled: !root._recording
             onClicked: captureView.galleryRequested()
         }
@@ -932,7 +936,7 @@ PinchArea {
             anchors.fill: parent
             radius: width / 2
             color: "transparent"
-            border.width: Theme.dp(3)
+            border.width: Math.max(2, Math.round(root.unit * 0.35))
             border.color: Theme.lightPrimaryColor
             opacity: captureButton.enabled || captureButton.canStopVideo ? 1 : 0.5
         }
@@ -942,9 +946,9 @@ PinchArea {
 
             readonly property bool square: captureButton.canStopVideo
             anchors.centerIn: parent
-            width: square ? parent.width * 0.38 : parent.width - Theme.dp(14)
+            width: square ? parent.width * 0.38 : parent.width - root.unit * 1.8
             height: width
-            radius: square ? Theme.dp(4) : width / 2
+            radius: square ? root.unit * 0.5 : width / 2
             color: root._photo ? Theme.lightPrimaryColor : Theme.errorColor
             scale: captureButton.pressed && captureButton.containsMouse ? 0.88 : 1
             opacity: captureView.countingDown ? 0.4 : 1
@@ -979,8 +983,8 @@ PinchArea {
         id: flip
 
         objectName: "cameraSwitch"
-        x: root.wide ? root.shutterCentre.x - width / 2 : root.width - Theme.horizontalPageMargin - Theme.paddingLarge - width
-        y: root.wide ? Theme.paddingLarge * 2 : root.shutterCentre.y - height / 2
+        x: root.wide ? root.shutterCentre.x - width / 2 : root.width - root._sideX - width / 2
+        y: root.wide ? root.unit * 3 : root.shutterCentre.y - height / 2
         width: root.sideSize
         height: root.sideSize
         visible: camera.hasCameraOnBothSides && opacity > 0
@@ -997,6 +1001,8 @@ PinchArea {
             id: flipIcon
 
             anchors.centerIn: parent
+            width: root.unit * 5
+            height: root.unit * 5
             source: "image://theme/icon-camera-switch"
             color: Theme.lightPrimaryColor
             rotation: root.glyphRotation
