@@ -1,0 +1,84 @@
+From b32e754fdeae6697973d008bf58f7f4ee32c127b Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 19:20:51 +0000
+Subject: [PATCH 375/377] media: mediatek: vcodec: Size encoder CAPTURE buffers
+ for the frame
+
+The CAPTURE format's sizeimage was whatever the client passed, so it
+stayed at the 160x128 default's 20480 bytes for a client that sets only
+the pixel format, as v4l2-ctl does. The MT6858's VCP firmware then
+squeezes each frame into the buffer, and a frame that does not fit comes
+back empty: v4l2-ctl at 2048x1536 got 22 empty buffers in 60 frames, or
+header-only ones in the joined mode.
+
+Keep a CAPTURE buffer at least a byte for each pixel of the OUTPUT
+frame, the proportion of the default, and grow the CAPTURE format with
+the OUTPUT format while no CAPTURE buffers are allocated, as the
+stateful encoder API allows.
+---
+ .../mediatek/vcodec/encoder/mtk_vcodec_enc.c  | 25 ++++++++++++++++---
+ 1 file changed, 21 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index c7b343db6..9d9e44a47 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -292,11 +292,22 @@ static struct mtk_q_data *mtk_venc_get_q_data(struct mtk_vcodec_enc_ctx *ctx,
+ 	return &ctx->q_data[MTK_Q_DATA_DST];
+ }
+ 
+-static void vidioc_try_fmt_cap(struct v4l2_format *f)
++/* A CAPTURE buffer holds at least a byte for each pixel of the OUTPUT frame */
++static unsigned int mtk_venc_min_bs_size(struct mtk_vcodec_enc_ctx *ctx)
+ {
++	struct mtk_q_data *q_data = &ctx->q_data[MTK_Q_DATA_SRC];
++
++	return q_data->coded_width * q_data->coded_height;
++}
++
++static void vidioc_try_fmt_cap(struct mtk_vcodec_enc_ctx *ctx, struct v4l2_format *f)
++{
++	struct v4l2_plane_pix_format *plane_fmt = &f->fmt.pix_mp.plane_fmt[0];
++
+ 	f->fmt.pix_mp.field = V4L2_FIELD_NONE;
+ 	f->fmt.pix_mp.num_planes = 1;
+-	f->fmt.pix_mp.plane_fmt[0].bytesperline = 0;
++	plane_fmt->bytesperline = 0;
++	plane_fmt->sizeimage = max(plane_fmt->sizeimage, mtk_venc_min_bs_size(ctx));
+ 	f->fmt.pix_mp.flags = 0;
+ }
+ 
+@@ -459,7 +470,7 @@ static int vidioc_venc_s_fmt_cap(struct file *file, void *priv,
+ 	}
+ 
+ 	q_data->fmt = fmt;
+-	vidioc_try_fmt_cap(f);
++	vidioc_try_fmt_cap(ctx, f);
+ 
+ 	q_data->coded_width = f->fmt.pix_mp.width;
+ 	q_data->coded_height = f->fmt.pix_mp.height;
+@@ -533,6 +544,12 @@ static int vidioc_venc_s_fmt_out(struct file *file, void *priv,
+ 		q_data->sizeimage[i] = plane_fmt->sizeimage;
+ 	}
+ 
++	/* Unallocated CAPTURE buffers grow to hold a frame of the new size */
++	vq = v4l2_m2m_get_vq(ctx->m2m_ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
++	q_data = &ctx->q_data[MTK_Q_DATA_DST];
++	if (!vb2_is_busy(vq))
++		q_data->sizeimage[0] = max(q_data->sizeimage[0], mtk_venc_min_bs_size(ctx));
++
+ 	return 0;
+ }
+ 
+@@ -580,7 +597,7 @@ static int vidioc_try_fmt_vid_cap_mplane(struct file *file, void *priv,
+ 	f->fmt.pix_mp.quantization = ctx->quantization;
+ 	f->fmt.pix_mp.xfer_func = ctx->xfer_func;
+ 
+-	vidioc_try_fmt_cap(f);
++	vidioc_try_fmt_cap(ctx, f);
+ 
+ 	return 0;
+ }
+-- 
+2.56.1
+

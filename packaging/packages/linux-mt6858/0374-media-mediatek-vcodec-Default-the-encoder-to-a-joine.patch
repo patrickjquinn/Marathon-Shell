@@ -1,0 +1,37 @@
+From cd3c8312eb43fd613b3f6f9ec3fc313a97b0af73 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 19:20:50 +0000
+Subject: [PATCH 374/377] media: mediatek: vcodec: Default the encoder to a
+ joined H.264 header
+
+GStreamer's v4l2h264enc leaves V4L2_CID_MPEG_VIDEO_HEADER_MODE alone,
+takes one CAPTURE buffer per frame and finds the frame by the buffer's
+timestamp. In the separate mode the header buffer carries the first
+frame's timestamp, as the stateful encoder API has it, so GStreamer
+passes the header on as the first frame and drops the frame's own buffer
+("Encoder is producing too many buffers"). The stream then opens with a
+header-only access unit and P frames without their IDR frame, and a
+decoder shows nothing until the next IDR frame: the first GOP is lost.
+
+Default to the joined mode, as venus, coda and amphion do. The separate
+mode is unchanged for clients that ask for it.
+---
+ drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index 91e337f7b..c7b343db6 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -1393,7 +1393,7 @@ int mtk_vcodec_enc_ctrls_setup(struct mtk_vcodec_enc_ctx *ctx)
+ 	v4l2_ctrl_new_std_menu(handler, ops,
+ 			V4L2_CID_MPEG_VIDEO_HEADER_MODE,
+ 			V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
+-			0, V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE);
++			0, V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME);
+ 	v4l2_ctrl_new_std_menu(handler, ops, V4L2_CID_MPEG_VIDEO_H264_PROFILE,
+ 			V4L2_MPEG_VIDEO_H264_PROFILE_HIGH,
+ 			~((1 << V4L2_MPEG_VIDEO_H264_PROFILE_BASELINE) |
+-- 
+2.56.1
+

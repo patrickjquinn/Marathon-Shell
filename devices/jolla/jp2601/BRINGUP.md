@@ -614,6 +614,28 @@ differently:
     own mapping the header encode failed (-EIO).
   - Frames arrive through the free list (one-way 0x5000 message); headers
     are on it by the ENCODE acknowledgement.
+- **Encoder fixes (r53, 0374-0377, 2026-12-06).**
+  - The header mode defaulted to separate. GStreamer's v4l2h264enc never
+    sets it and matches each CAPTURE buffer to one frame by timestamp, so
+    the header took frame 0's slot and the IDR frame was dropped ("Encoder
+    is producing too many buffers"): 270 of 300 frames, starting at
+    1.000 s. 0374 defaults to joined, as venus, coda and amphion do. The
+    separate mode itself was right (a header-only buffer with frame 0's
+    timestamp, then all 300 frames with theirs); GStreamer still loses
+    frame 0 when a pipeline asks for separate explicitly.
+  - CAPTURE buffers kept the 160x128 default's 20480 bytes unless the
+    client set a size, and v4l2-ctl sets only the pixel format. The
+    firmware squeezes frames to fit and returns the ones it cannot fit
+    empty (header-only when joined): 22 in 60 at 2048x1536. 0375 keeps them
+    at least a byte a pixel of the OUTPUT frame. The v4l2-ctl loop that
+    stopped after 38 frames was also reading a test file padded for the old
+    plane sizes, so it hit a short read after 61 frames and sent STOP.
+  - The default frame rate was stored upside down (1001/30000 fps, so 0);
+    0376 makes it 29.97.
+  - USERPTR failed v4l2-compliance: vb2-dma-contig takes only cache-aligned
+    user memory, and the test's buffers start 8 bytes before a page end.
+    0377 leaves USERPTR off on the VCP, as the decoder does.
+    `v4l2-compliance -s` passes 54/54.
 - **Series: `linux-mt6858` r35, 0333 (microSD card detect).** GPIO9 reads 1
   with a card in and 0 with the slot empty (read through the GPIO chardev
   with mtk-msdc unbound, 2026-12-03), as the stock DT has it
