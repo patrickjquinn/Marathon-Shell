@@ -9,6 +9,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
@@ -50,6 +52,39 @@ namespace {
         for (NightLightItem *light : lights)
             light->setVisible(true);
         return image;
+    }
+
+    // Panfrost reads a scanout buffer back on the CPU, tile by tile, from
+    // uncached memory: 50-400 ms on the Jolla with every app frozen. A GPU
+    // copy into a texture first reads back in about 15 ms.
+    QImage readFrameThroughTexture(QQuickWindow *window, const QSize &size) {
+        QOpenGLContext *ctx = QOpenGLContext::currentContext();
+        if (!ctx || ctx->format().majorVersion() < 3)
+            return {};
+        QOpenGLExtraFunctions *gl      = ctx->extraFunctions();
+        const GLuint           fb      = ctx->defaultFramebufferObject();
+        GLuint                 texture = 0, fbo = 0;
+        QImage                 image(size, QImage::Format_RGBX8888);
+        window->beginExternalCommands();
+        gl->glGenTextures(1, &texture);
+        gl->glBindTexture(GL_TEXTURE_2D, texture);
+        gl->glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, size.width(), size.height());
+        gl->glGenFramebuffers(1, &fbo);
+        gl->glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+        gl->glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                   texture, 0);
+        gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, fb);
+        gl->glBlitFramebuffer(0, 0, size.width(), size.height(), 0, 0, size.width(), size.height(),
+                              GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        gl->glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        gl->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA, GL_UNSIGNED_BYTE,
+                         image.bits());
+        gl->glBindFramebuffer(GL_FRAMEBUFFER, fb);
+        gl->glBindTexture(GL_TEXTURE_2D, 0);
+        gl->glDeleteFramebuffers(1, &fbo);
+        gl->glDeleteTextures(1, &texture);
+        window->endExternalCommands();
+        return image.flipped();
     }
 
     struct ShownFrame {
@@ -106,6 +141,16 @@ namespace {
                     ri->getResource(window, QSGRendererInterface::RhiSwapchainResource));
                 if (!swapChain)
                     return;
+                if (rhi->backend() == QRhi::OpenGLES2) {
+                    const QImage image =
+                        readFrameThroughTexture(window, swapChain->currentPixelSize());
+                    if (!image.isNull()) {
+                        QMetaObject::invokeMethod(
+                            context, [grab, image]() { grab->finish(image); },
+                            Qt::QueuedConnection);
+                        return;
+                    }
+                }
                 grab->readback.completed = [grab, rhi, context]() {
                     const QRhiReadbackResult &r = grab->readback;
                     const QImage view(reinterpret_cast<const uchar *>(r.data.constData()),
