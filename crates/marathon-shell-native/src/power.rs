@@ -738,81 +738,9 @@ fn watch_power_keys(qt: Qt) {
             inotify.watches().add("/dev/input", WatchMask::CREATE | WatchMask::ATTRIB)?;
             Ok(inotify)
         });
-        let read_keys = |path: PathBuf, mut device: evdev::Device| {
-            if !has_shell_keys(device.supported_keys(), device.supported_switches())
-                || !KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).insert(path.clone())
-            {
-                return false;
-            }
-            if device.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_ASSISTANT)) {
-                HAS_ASSIST_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
-                state_changed();
-            }
-            if device.supported_switches().is_some_and(|s| s.contains(SwitchCode::SW_MUTE_DEVICE)) {
-                HAS_PRIVACY_SWITCH.store(true, std::sync::atomic::Ordering::Relaxed);
-                state_changed();
-                let on = device.get_switch_state().is_ok_and(|s| s.contains(SwitchCode::SW_MUTE_DEVICE));
-                crate::privacy::switched(on);
-            }
-            let name = format!("{} ({})", device.name().unwrap_or("?"), path.display());
-            let qt = qt.clone();
-            let node = path.clone();
-            let read = move || loop {
-                let events = match device.fetch_events() {
-                    Ok(events) => events,
-                    Err(e) => {
-                        KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).remove(&node);
-                        return log::warn("power", format_args!("{name}: {e}"));
-                    }
-                };
-                for event in events {
-                    let (code, value) = match event.destructure() {
-                        EventSummary::Key(_, code, value @ 0..=1) => (code, value),
-                        EventSummary::Switch(_, SwitchCode::SW_LID, value @ 0..=1) => {
-                            qt.queue(move |obj| obj.lid_changed(value == 1)).ok();
-                            continue;
-                        }
-                        EventSummary::Switch(_, SwitchCode::SW_MUTE_DEVICE, value @ 0..=1) => {
-                            crate::privacy::switched(value == 1);
-                            continue;
-                        }
-                        _ => continue,
-                    };
-                    if code == KeyCode::KEY_POWER {
-                        let device = QString::from(name.as_str());
-                        qt.queue(move |obj| {
-                            if value == 1 {
-                                obj.power_key_pressed(&device);
-                            } else {
-                                obj.power_key_released(&device);
-                            }
-                        })
-                        .ok();
-                    } else if let Some(key) = side_key(code) {
-                        qt.queue(move |obj| {
-                            let key = QString::from(key);
-                            if value == 1 {
-                                obj.side_key_pressed(&key);
-                            } else {
-                                obj.side_key_released(&key);
-                            }
-                        })
-                        .ok();
-                    }
-                }
-            };
-            match std::thread::Builder::new().name("marathon-keys".into()).spawn(read) {
-                Ok(_) => true,
-                Err(e) => {
-                    log::warn("power", format_args!("cannot read the keys of {}: {e}", path.display()));
-                    KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).remove(&path);
-                    false
-                }
-            }
-        };
         let mut watched = false;
         for (path, device) in evdev::enumerate() {
-            watched |= read_keys(path, device);
+            watched |= read_keys(&qt, &path, device);
         }
         if !watched {
             log::warn("power", "no input device has a power or side key the shell can read; the power button will not wake the display");
@@ -833,7 +761,7 @@ fn watch_power_keys(qt: Qt) {
                     && !KEY_DEVICES.lock().unwrap_or_else(|_| std::process::abort()).contains(&path)
                 {
                     if let Ok(device) = evdev::Device::open(&path) {
-                        read_keys(path, device);
+                        read_keys(&qt, &path, device);
                     }
                 }
             }
@@ -841,6 +769,104 @@ fn watch_power_keys(qt: Qt) {
     });
     if let Err(e) = found {
         log::warn("power", format_args!("cannot look for power keys: {e}"));
+    }
+}
+
+/// Reads `device` at `path` on a thread of its own if it has a key the shell
+/// reads and no thread reads it yet; whether one now does.
+fn read_keys(qt: &Qt, path: &Path, mut device: evdev::Device) -> bool {
+    if !has_shell_keys(device.supported_keys(), device.supported_switches())
+        || !KEY_DEVICES
+            .lock()
+            .unwrap_or_else(|_| std::process::abort())
+            .insert(path.to_path_buf())
+    {
+        return false;
+    }
+    if device
+        .supported_keys()
+        .is_some_and(|k| k.contains(KeyCode::KEY_ASSISTANT))
+    {
+        HAS_ASSIST_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
+        state_changed();
+    }
+    if device
+        .supported_switches()
+        .is_some_and(|s| s.contains(SwitchCode::SW_MUTE_DEVICE))
+    {
+        HAS_PRIVACY_SWITCH.store(true, std::sync::atomic::Ordering::Relaxed);
+        state_changed();
+        let on = device
+            .get_switch_state()
+            .is_ok_and(|s| s.contains(SwitchCode::SW_MUTE_DEVICE));
+        crate::privacy::switched(on);
+    }
+    let name = format!("{} ({})", device.name().unwrap_or("?"), path.display());
+    let qt = qt.clone();
+    let node = path.to_path_buf();
+    let read = move || loop {
+        let events = match device.fetch_events() {
+            Ok(events) => events,
+            Err(e) => {
+                KEY_DEVICES
+                    .lock()
+                    .unwrap_or_else(|_| std::process::abort())
+                    .remove(&node);
+                return log::warn("power", format_args!("{name}: {e}"));
+            }
+        };
+        for event in events {
+            let (code, value) = match event.destructure() {
+                EventSummary::Key(_, code, value @ 0..=1) => (code, value),
+                EventSummary::Switch(_, SwitchCode::SW_LID, value @ 0..=1) => {
+                    qt.queue(move |obj| obj.lid_changed(value == 1)).ok();
+                    continue;
+                }
+                EventSummary::Switch(_, SwitchCode::SW_MUTE_DEVICE, value @ 0..=1) => {
+                    crate::privacy::switched(value == 1);
+                    continue;
+                }
+                _ => continue,
+            };
+            if code == KeyCode::KEY_POWER {
+                let device = QString::from(name.as_str());
+                qt.queue(move |obj| {
+                    if value == 1 {
+                        obj.power_key_pressed(&device);
+                    } else {
+                        obj.power_key_released(&device);
+                    }
+                })
+                .ok();
+            } else if let Some(key) = side_key(code) {
+                qt.queue(move |obj| {
+                    let key = QString::from(key);
+                    if value == 1 {
+                        obj.side_key_pressed(&key);
+                    } else {
+                        obj.side_key_released(&key);
+                    }
+                })
+                .ok();
+            }
+        }
+    };
+    match std::thread::Builder::new()
+        .name("marathon-keys".into())
+        .spawn(read)
+    {
+        Ok(_) => true,
+        Err(e) => {
+            log::warn(
+                "power",
+                format_args!("cannot read the keys of {}: {e}", path.display()),
+            );
+            KEY_DEVICES
+                .lock()
+                .unwrap_or_else(|_| std::process::abort())
+                .remove(path);
+            false
+        }
     }
 }
 
