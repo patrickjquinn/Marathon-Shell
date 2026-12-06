@@ -1,0 +1,114 @@
+From f0ee2339caebf146db600681b98e4f01d1946d83 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 16:29:31 +0000
+Subject: [PATCH 369/373] media: mediatek: vcodec: Number the encoder's buffers
+ and give them their metadata
+
+v4l2-compliance's streaming tests failed on the encoder's buffers: CAPTURE
+buffers came back with field ANY, every buffer had sequence 0, and the
+CAPTURE buffers lacked the OUTPUT buffers' timecode and timestamp source
+flags.
+
+Mark CAPTURE buffers progressive, count both queues' buffers from stream
+on, and copy the metadata with v4l2_m2m_buf_copy_metadata().
+---
+ .../mediatek/vcodec/encoder/mtk_vcodec_enc.c    | 17 +++++++++++++----
+ .../vcodec/encoder/mtk_vcodec_enc_drv.h         |  4 ++++
+ 2 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+index 050f92e..2273576 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc.c
+@@ -854,6 +854,10 @@ static void vb2ops_venc_buf_queue(struct vb2_buffer *vb)
+ 		ctx->param_change = MTK_ENCODE_PARAM_NONE;
+ 	}
+ 
++	/* A bitstream is progressive */
++	if (!V4L2_TYPE_IS_OUTPUT(vb->vb2_queue->type))
++		vb2_v4l2->field = V4L2_FIELD_NONE;
++
+ 	v4l2_m2m_buf_queue(ctx->m2m_ctx, to_vb2_v4l2_buffer(vb));
+ }
+ 
+@@ -881,6 +885,9 @@ static int vb2ops_venc_start_streaming(struct vb2_queue *q, unsigned int count)
+ 			return 0;
+ 	}
+ 
++	ctx->out_sequence = 0;
++	ctx->cap_sequence = 0;
++
+ 	/* Set up again after a stop, or without a CAPTURE format set */
+ 	if (ctx->state == MTK_STATE_FREE) {
+ 		ret = venc_if_init(ctx, ctx->q_data[MTK_Q_DATA_DST].fmt->fourcc);
+@@ -1054,14 +1061,14 @@ static int mtk_venc_encode_header(void *priv)
+ 	}
+ 	src_buf = v4l2_m2m_next_src_buf(ctx->m2m_ctx);
+ 	if (src_buf) {
+-		dst_buf->vb2_buf.timestamp = src_buf->vb2_buf.timestamp;
+-		dst_buf->timecode = src_buf->timecode;
++		v4l2_m2m_buf_copy_metadata(src_buf, dst_buf);
+ 	} else {
+ 		mtk_v4l2_venc_err(ctx, "No timestamp for the header buffer.");
+ 	}
+ 
+ 	ctx->state = MTK_STATE_HEADER;
+ 	vb2_set_plane_payload(&dst_buf->vb2_buf, 0, enc_result.bs_size);
++	dst_buf->sequence = ctx->cap_sequence++;
+ 	v4l2_m2m_buf_done(dst_buf, VB2_BUF_STATE_DONE);
+ 
+ 	return 0;
+@@ -1170,6 +1177,7 @@ static void mtk_venc_worker(struct work_struct *work)
+ 		vb2_set_plane_payload(&dst_buf->vb2_buf, 0, 0);
+ 		dst_buf->flags |= V4L2_BUF_FLAG_LAST;
+ 		v4l2_event_queue_fh(&ctx->fh, &eos);
++		dst_buf->sequence = ctx->cap_sequence++;
+ 		v4l2_m2m_buf_done(dst_buf, VB2_BUF_STATE_DONE);
+ 		v4l2_m2m_job_finish(ctx->dev->m2m_dev_enc, ctx->m2m_ctx);
+ 		return;
+@@ -1194,8 +1202,7 @@ static void mtk_venc_worker(struct work_struct *work)
+ 	ret = venc_if_encode(ctx, VENC_START_OPT_ENCODE_FRAME,
+ 			     &frm_buf, &bs_buf, &enc_result);
+ 
+-	dst_buf->vb2_buf.timestamp = src_buf->vb2_buf.timestamp;
+-	dst_buf->timecode = src_buf->timecode;
++	v4l2_m2m_buf_copy_metadata(src_buf, dst_buf);
+ 
+ 	if (enc_result.is_key_frm)
+ 		dst_buf->flags |= V4L2_BUF_FLAG_KEYFRAME;
+@@ -1206,8 +1213,10 @@ static void mtk_venc_worker(struct work_struct *work)
+ 		v4l2_m2m_buf_done(dst_buf, VB2_BUF_STATE_ERROR);
+ 		mtk_v4l2_venc_err(ctx, "venc_if_encode failed=%d", ret);
+ 	} else {
++		src_buf->sequence = ctx->out_sequence++;
+ 		v4l2_m2m_buf_done(src_buf, VB2_BUF_STATE_DONE);
+ 		vb2_set_plane_payload(&dst_buf->vb2_buf, 0, enc_result.bs_size);
++		dst_buf->sequence = ctx->cap_sequence++;
+ 		v4l2_m2m_buf_done(dst_buf, VB2_BUF_STATE_DONE);
+ 		mtk_v4l2_venc_dbg(2, ctx, "venc_if_encode bs size=%d",
+ 				  enc_result.bs_size);
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
+index 4eb0f3f..c7e9f9b 100644
+--- a/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
++++ b/drivers/media/platform/mediatek/vcodec/encoder/mtk_vcodec_enc_drv.h
+@@ -120,6 +120,8 @@ struct mtk_enc_params {
+  * @encode_work: worker for the encoding
+  * @empty_flush_buf: a fake size-0 capture buffer that indicates flush. Used for encoder.
+  * @is_flushing: set to true if flushing is in progress.
++ * @out_sequence: the next OUTPUT buffer's sequence number
++ * @cap_sequence: the next CAPTURE buffer's sequence number
+  *
+  * @colorspace: enum v4l2_colorspace; supplemental to pixelformat
+  * @ycbcr_enc: enum v4l2_ycbcr_encoding, Y'CbCr encoding
+@@ -154,6 +156,8 @@ struct mtk_vcodec_enc_ctx {
+ 	struct work_struct encode_work;
+ 	struct v4l2_m2m_buffer empty_flush_buf;
+ 	bool is_flushing;
++	u32 out_sequence;
++	u32 cap_sequence;
+ 
+ 	enum v4l2_colorspace colorspace;
+ 	enum v4l2_ycbcr_encoding ycbcr_enc;
+-- 
+2.55.0
+
