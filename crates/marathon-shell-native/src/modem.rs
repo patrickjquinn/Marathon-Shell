@@ -13,6 +13,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const VIEW_GAP: Duration = Duration::from_millis(250);
 /// The least time between two starts of mobile data on registration.
 const DATA_RETRY_GAP: Duration = Duration::from_secs(60);
+/// How long the radio stays on after an emergency call, for a callback.
+const EMERGENCY_HOLD: Duration = Duration::from_mins(5);
+/// The longest an emergency call waits for the radio to come on.
+const WAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
@@ -271,6 +275,10 @@ enum Command {
     Roaming(bool),
     Modes(u32),
     Dial(String),
+    /// Powers the radio on for an emergency call to the number, then dials it.
+    Wake(String),
+    /// The emergency hold may have run out.
+    HoldOver,
     Call(String, CallAction),
     /// Ends every call the modem has, tracked or not.
     HangupAll,
@@ -369,7 +377,12 @@ impl Modem {
         }
     }
 
-    fn dial(mut self: Pin<&mut Self>, number: &QString) {
+    fn dial(self: Pin<&mut Self>, number: &QString) {
+        let emergency = is_emergency(&number.to_string());
+        self.place(number, emergency);
+    }
+
+    fn place(mut self: Pin<&mut Self>, number: &QString, emergency: bool) {
         if number.is_empty() {
             return;
         }
@@ -379,7 +392,22 @@ impl Modem {
         // The call screen opens at once; ModemManager's call states follow.
         self.as_mut().set_active_number(&number.to_string());
         self.as_mut().set_call_state("dialing");
-        self.command(Command::Dial(number.to_string()));
+        let number = number.to_string();
+        self.command(if emergency {
+            Command::Wake(number)
+        } else {
+            Command::Dial(number)
+        });
+    }
+
+    /// Dials once the radio is on, unless the call was given up meanwhile.
+    fn dial_woken(&self, number: &str) {
+        if self.call_state.to_string() == "dialing"
+            && self.call.is_none()
+            && self.active_number.to_string() == number
+        {
+            self.command(Command::Dial(number.to_owned()));
+        }
     }
 
     fn dial_emergency(self: Pin<&mut Self>, number: &QString) {
@@ -390,7 +418,7 @@ impl Modem {
                 self.operator_name
             ),
         );
-        self.dial(number);
+        self.place(number, true);
     }
 
     fn answer(mut self: Pin<&mut Self>) {
@@ -945,6 +973,12 @@ impl Telephony1 {
         })
         .await
     }
+
+    /// An emergency call's radio wake without the call, for testing on a phone.
+    async fn simulate_emergency_wake(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        test_hook(&h).await?;
+        ipc::on_gui(&self.qt, |obj| obj.command(Command::Wake(String::new()))).await
+    }
 }
 
 /// The modem as the shell shows it.
@@ -989,6 +1023,9 @@ struct Snapshot {
     nm_device: Option<OwnedObjectPath>,
     nm_state: u32,
     power: u32,
+    failed_reason: u32,
+    /// The power state last asked for this modem object.
+    power_asked: Option<u32>,
     /// Low power was asked for this modem object.
     radio_off: bool,
     data_retries: Backoff,
@@ -996,8 +1033,18 @@ struct Snapshot {
 
 // ModemManager's MM_MODEM_MODE_CS: calls, not a choice of data mode.
 const CIRCUIT_SWITCHED: u32 = 1;
+const MODEM_FAILED: i32 = -1;
 const MODEM_DISABLED: i32 = 3;
+// MM_MODEM_STATE_FAILED_REASON_SIM_MISSING
+const SIM_MISSING: u32 = 2;
 const POWER_LOW: u32 = 2;
+const POWER_ON: u32 = 3;
+/// The numbers `ModemManager` lets a modem with no SIM call (3GPP TS 22.101).
+const NO_SIM_EMERGENCY: [&str; 8] = ["112", "911", "000", "08", "110", "999", "118", "119"];
+
+fn is_emergency(number: &str) -> bool {
+    NO_SIM_EMERGENCY.contains(&number.trim())
+}
 
 impl Snapshot {
     fn set(&mut self, name: &str, value: &Value<'_>) {
@@ -1005,6 +1052,9 @@ impl Snapshot {
         match name {
             "State" => self.state = value.downcast_ref().unwrap_or(self.state),
             "PowerState" => self.power = value.downcast_ref().unwrap_or(self.power),
+            "StateFailedReason" => {
+                self.failed_reason = value.downcast_ref().unwrap_or(self.failed_reason);
+            }
             "Sim" => {
                 self.sim = owned()
                     .and_then(|v| OwnedObjectPath::try_from(v).ok())
@@ -1039,6 +1089,25 @@ impl Snapshot {
                     .map_or(self.current, |m| m.0 & !CIRCUIT_SWITCHED);
             }
             _ => {}
+        }
+    }
+
+    fn sim_missing(&self) -> bool {
+        self.state == MODEM_FAILED && self.failed_reason == SIM_MISSING
+    }
+
+    /// The power the shell gives the modem: low with no SIM to search a
+    /// network for, on for an emergency call and once a SIM is back.
+    /// Airplane mode is the user's, and a low power the shell didn't set stays.
+    fn sim_power(&self, airplane: bool, emergency: bool, ours: bool) -> Option<u32> {
+        if airplane {
+            None
+        } else if emergency {
+            Some(POWER_ON)
+        } else if self.sim_missing() {
+            Some(POWER_LOW)
+        } else {
+            ours.then_some(POWER_ON)
         }
     }
 
@@ -1272,10 +1341,20 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
     let mut view_held = false;
     let mut was_registered = false;
     let mut data_tried: Option<Instant> = None;
+    // The no-SIM low power is the shell's; it outlives the modem object,
+    // which ModemManager makes again when a SIM comes.
+    let mut sim_low = false;
+    // The radio stays on through an emergency call and until this after it.
+    let mut emergency: Option<Instant> = None;
+    let mut in_call = false;
     loop {
         if !wwan {
             radio_off(&bus, &mut state);
         }
+        if emergency.is_some_and(|until| !in_call && Instant::now() >= until) {
+            emergency = None;
+        }
+        follow_sim(&bus, &mut state, !wwan, emergency.is_some(), &mut sim_low);
         let next = async {
             match &mut modem_events {
                 Some(own) => future::or(shared.next(), own.next()).await,
@@ -1308,6 +1387,30 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
                     call_inhibit = None;
                 } else if call_inhibit.is_none() {
                     call_inhibit = inhibit_calls(&bus).await;
+                }
+                in_call = hold;
+                if !hold && emergency.is_some() {
+                    emergency = Some(Instant::now() + EMERGENCY_HOLD);
+                    hold_over(&qt);
+                }
+            }
+            Some(Event::Command(Command::Wake(number))) => {
+                emergency = Some(Instant::now() + EMERGENCY_HOLD);
+                hold_over(&qt);
+                let dial = {
+                    let qt = qt.clone();
+                    move || {
+                        qt.queue(move |obj| obj.dial_woken(&number)).ok();
+                    }
+                };
+                // Airplane mode is the user's: the call goes as it is.
+                let wake = wwan && state.power != POWER_ON;
+                match state.path.clone().filter(|_| wake) {
+                    Some(path) => {
+                        state.power_asked = Some(POWER_ON);
+                        set_power(&bus, path, POWER_ON, dial);
+                    }
+                    None => dial(),
                 }
             }
             Some(Event::Command(Command::Data(on, roaming))) => {
@@ -1557,6 +1660,71 @@ fn radio_off(bus: &zbus::Connection, state: &mut Snapshot) {
             Ok(()) => log::warn("modem", "radio off: WWAN is switched off"),
             Err(e) => log::warn("modem", format_args!("radio off: {e}")),
         }
+    });
+}
+
+/// Holds the modem's power where `Snapshot::sim_power` puts it, asking once for each
+/// change. `ModemManager` powers a modem on only while disabled or failed.
+fn follow_sim(
+    bus: &zbus::Connection,
+    state: &mut Snapshot,
+    airplane: bool,
+    emergency: bool,
+    sim_low: &mut bool,
+) {
+    let Some(power) = state.sim_power(airplane, emergency, *sim_low) else {
+        return;
+    };
+    if state.power != power && state.power_asked != Some(power) {
+        let Some(path) = state.path.clone() else {
+            return;
+        };
+        if !matches!(state.state, MODEM_FAILED | MODEM_DISABLED) {
+            return;
+        }
+        state.power_asked = Some(power);
+        set_power(bus, path, power, || {});
+    }
+    *sim_low = power == POWER_LOW;
+}
+
+/// Asks for a power state off the actor, as the modem takes seconds to
+/// answer; `then` runs once it has, or after `WAKE_TIMEOUT`.
+fn set_power(
+    bus: &zbus::Connection,
+    path: OwnedObjectPath,
+    power: u32,
+    then: impl FnOnce() + Send + 'static,
+) {
+    let bus = bus.clone();
+    io::spawn(async move {
+        let set = async {
+            ManagedModemProxy::builder(&bus)
+                .path(path)
+                .build()
+                .await?
+                .set_power_state(power)
+                .await
+        };
+        let timeout = async {
+            async_io::Timer::after(WAKE_TIMEOUT).await;
+            None
+        };
+        match future::or(async { Some(set.await) }, timeout).await {
+            Some(Ok(())) => log::warn("modem", format_args!("power state {power}")),
+            Some(Err(e)) => log::warn("modem", format_args!("power state {power}: {e}")),
+            None => log::warn("modem", format_args!("power state {power}: no answer yet")),
+        }
+        then();
+    });
+}
+
+/// Looks again once an emergency hold may have run out.
+fn hold_over(qt: &Qt) {
+    let qt = qt.clone();
+    io::spawn(async move {
+        async_io::Timer::after(EMERGENCY_HOLD).await;
+        qt.queue(|obj| obj.command(Command::HoldOver)).ok();
     });
 }
 
@@ -1841,7 +2009,11 @@ async fn act(
         }
         Command::HangupAll => hangup_all(bus, path).await,
         Command::Roaming(allowed) => data_roaming(bus, allowed).await,
-        Command::Data(..) | Command::DataRetry(_) | Command::Inhibit(_) => Ok(()),
+        Command::Data(..)
+        | Command::DataRetry(_)
+        | Command::Inhibit(_)
+        | Command::Wake(_)
+        | Command::HoldOver => Ok(()),
     }
 }
 
@@ -2148,8 +2320,8 @@ trait Call {
 #[cfg(test)]
 mod tests {
     use super::{
-        call_change, gsm_settings, mm_enum, network_type, set_data, Event, LoggedCall,
-        SavedSettings, Snapshot,
+        call_change, gsm_settings, is_emergency, mm_enum, network_type, set_data, Event,
+        LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
     };
 
     #[test]
@@ -2257,6 +2429,64 @@ mod tests {
         assert!(!state.view(true).enabled);
         state.set("State", &Value::from(6_i32));
         assert!(state.view(true).enabled);
+    }
+
+    #[test]
+    fn only_a_missing_sim_is_missing() {
+        let mut state = Snapshot::default();
+        state.set("State", &Value::from(-1_i32));
+        state.set("StateFailedReason", &Value::from(2_u32));
+        assert!(state.sim_missing());
+        // A SIM that errors, or one that is PIN-locked.
+        state.set("StateFailedReason", &Value::from(3_u32));
+        assert!(!state.sim_missing());
+        state.set("State", &Value::from(2_i32));
+        state.set("StateFailedReason", &Value::from(0_u32));
+        assert!(!state.sim_missing());
+    }
+
+    // A modem that failed for want of a SIM, or one disabled with its SIM in.
+    fn modem(sim_missing: bool) -> Snapshot {
+        Snapshot {
+            state: if sim_missing { -1 } else { 3 },
+            failed_reason: if sim_missing { 2 } else { 0 },
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn with_no_sim_the_radio_is_low_until_an_emergency_call() {
+        // (airplane, emergency, low power ours)
+        assert_eq!(modem(true).sim_power(false, false, false), Some(POWER_LOW));
+        assert_eq!(modem(true).sim_power(false, false, true), Some(POWER_LOW));
+        assert_eq!(modem(true).sim_power(false, true, true), Some(POWER_ON));
+    }
+
+    #[test]
+    fn a_sim_coming_back_powers_the_radio_on_if_the_shell_lowered_it() {
+        assert_eq!(modem(false).sim_power(false, false, true), Some(POWER_ON));
+        assert_eq!(modem(false).sim_power(false, false, false), None);
+    }
+
+    #[test]
+    fn airplane_mode_is_left_alone() {
+        for (missing, emergency, ours) in [
+            (true, false, false),
+            (true, true, true),
+            (false, false, true),
+        ] {
+            assert_eq!(modem(missing).sim_power(true, emergency, ours), None);
+        }
+    }
+
+    #[test]
+    fn emergency_numbers_are_those_callable_with_no_sim() {
+        for number in ["112", "911", " 999 ", "000", "08", "110", "118", "119"] {
+            assert!(is_emergency(number), "{number}");
+        }
+        for number in ["", "1120", "5551234", "+112"] {
+            assert!(!is_emergency(number), "{number}");
+        }
     }
 
     #[test]
