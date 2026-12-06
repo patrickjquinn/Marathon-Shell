@@ -1,0 +1,45 @@
+From 7011d283c2d14aee551a4194ec4dc0e050ade8b5 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 08:16:55 +0000
+Subject: [PATCH 64/64] pipeline: mtk-isp6s: Report the stream formats
+
+generateConfiguration() gave each stream configuration no formats, so an
+application found no size it could ask for and offered no resolutions.
+The pipe has no scaler and runs at the sensor's size, so list the sensor
+modes a single pipe takes: as NV12 for the processed output and in the
+sensor's Bayer formats for the raw one, as rkisp1 does for its raw path.
+---
+ src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index bfdf05f..febaad1 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -320,8 +320,22 @@ PipelineHandlerMtkIsp6s::generateConfiguration(Camera *camera, std::span<const S
+ 	MtkIsp6sCameraData *data = cameraData(camera);
+ 	auto config = std::make_unique<MtkIsp6sCameraConfiguration>(data);
+ 
++	/* The pipe has no scaler: each output gives the sensor modes a pipe takes. */
++	std::map<PixelFormat, std::vector<SizeRange>> rawFormats;
++	std::vector<SizeRange> yuvSizes;
++	for (const auto &[code, format] : kRawFormats) {
++		for (const Size &size : data->sensor_->sizes(code)) {
++			if (size.width > kMaxWidth)
++				continue;
++			rawFormats[format].emplace_back(size);
++			if (std::find(yuvSizes.begin(), yuvSizes.end(), SizeRange(size)) == yuvSizes.end())
++				yuvSizes.emplace_back(size);
++		}
++	}
++	std::map<PixelFormat, std::vector<SizeRange>> yuvFormats = { { formats::NV12, yuvSizes } };
++
+ 	for (StreamRole role : roles) {
+-		StreamConfiguration cfg;
++		StreamConfiguration cfg{ StreamFormats{ role == StreamRole::Raw ? rawFormats : yuvFormats } };
+ 
+ 		cfg.pixelFormat = formats::NV12;
+ 		if (role == StreamRole::Raw) {
+-- 
+2.55.0
+
