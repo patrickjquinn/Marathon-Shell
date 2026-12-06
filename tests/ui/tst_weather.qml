@@ -50,8 +50,9 @@ TestCase {
 
     function test_clockIsTheLocationsClock() {
         compare(Weather.clock(noon, 3 * 3600, false), "15:00");
-        compare(Weather.clock(noon, -5 * 3600, true), "7:00 AM");
-        compare(Weather.hour(noon, 0, true), "12 PM");
+        // CLDR puts a narrow no-break space before the AM/PM text.
+        compare(Weather.clock(noon, -5 * 3600, true).replace(/\s/g, " "), "7:00 AM");
+        compare(Weather.hour(noon, 0, true).replace(/\s/g, " "), "12 PM");
         compare(Weather.hour(noon + 12 * 3600, 0, false), "00");
     }
 
