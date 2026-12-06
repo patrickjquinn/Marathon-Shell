@@ -252,11 +252,23 @@ impl cxx_qt::Initialize for Audio {
             .iter()
             .any(|v| std::env::var(v).is_ok_and(|d| d.eq_ignore_ascii_case("marathon")));
         if marathon {
-            settings::with(|s| {
-                let profile = s.audio_profile().to_string();
-                with(move |obj| obj.apply_profile(&profile, false));
-            });
+            settings::with(|s| profile_changed(s.audio_profile().to_string()));
         }
+    }
+}
+
+/// The profile's mute, whichever control changed it; vibration stays.
+pub(crate) fn profile_changed(profile: String) {
+    with(move |obj| obj.apply_profile(&profile, false));
+}
+
+/// A profile's mute and vibration.
+fn profile_levels(profile: &str) -> Option<(bool, bool)> {
+    match profile {
+        "silent" => Some((true, false)),
+        "vibrate" => Some((true, true)),
+        "normal" | "loud" => Some((false, true)),
+        _ => None,
     }
 }
 
@@ -521,11 +533,8 @@ impl Audio {
     /// starts in its profile keeps the vibration setting, which Quick
     /// Settings and Sounds change without changing the profile.
     fn apply_profile(mut self: Pin<&mut Self>, profile: &str, set_vibration: bool) {
-        let (muted, vibration) = match profile {
-            "silent" => (true, false),
-            "vibrate" => (true, true),
-            "normal" | "loud" => (false, true),
-            _ => return,
+        let Some((muted, vibration)) = profile_levels(profile) else {
+            return;
         };
         self.as_mut().set_muted(muted);
         if set_vibration {
@@ -966,7 +975,7 @@ fn gone(cache: &mut Cache) -> Report {
 
 #[cfg(test)]
 mod tests {
-    use super::{paplay, ringer_audible, Role, Sink};
+    use super::{paplay, profile_levels, ringer_audible, Role, Sink};
 
     #[test]
     fn the_profile_and_dnd_decide_the_ringer() {
@@ -1034,6 +1043,21 @@ mod tests {
         s.set_default("speaker");
         assert!(!s.report("speaker", 0.03, false));
         assert!((s.volume - 0.03).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_profile_change_applies_its_mute() {
+        let mut s = sink("speaker");
+        for (profile, muted) in [
+            ("silent", true),
+            ("normal", false),
+            ("vibrate", true),
+            ("loud", false),
+        ] {
+            let write = profile_levels(profile).and_then(|(mute, _)| s.set_muted(mute));
+            assert_eq!(write, Some(muted), "{profile}");
+        }
+        assert_eq!(profile_levels("party"), None);
     }
 
     #[test]
