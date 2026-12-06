@@ -1,5 +1,7 @@
 [Unit]
 Description=The Other Half (back covers) on the Jolla Phone (2026)
+BindsTo=sys-devices-platform-toh\x2d5v\x2doutput.device sys-subsystem-iio-devices-MT6363.device
+After=sys-devices-platform-toh\x2d5v\x2doutput.device sys-subsystem-iio-devices-MT6363.device
 
 [Service]
 Type=dbus
