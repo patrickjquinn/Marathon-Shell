@@ -35,6 +35,8 @@ TestCase {
 
     function init() {
         Settings.global.backCameraLabels = [];
+        Settings.global.position = Camera.BackFace;
+        Settings.global.deviceId = "back";
         Settings.global.captureMode = "image";
         Settings.global.portraitCaptureButtonLocation = 3;
         Settings.global.landscapeCaptureButtonLocation = 5;
@@ -130,5 +132,20 @@ TestCase {
             const label = lens.children.find(c => c.hasOwnProperty("text"));
             verify(label.font.pixelSize >= view.labelSize, "a lens label is " + label.font.pixelSize + " px");
         }
+    }
+
+    // Video takes the camera's own shape: 16:9 at the back, 4:3 at the front.
+    function test_videoRatioIsTheCameras() {
+        const app = makeApp(windows()[1]);
+        const video = rect(app, findChild(app, "videoMode"));
+        mouseClick(app, video.x + video.width / 2, video.y + video.height / 2);
+        const ratio = findChild(app, "ratioToggle");
+        tryCompare(ratio, "text", "16:9");
+        const flip = rect(app, findChild(app, "cameraSwitch"));
+        mouseClick(app, flip.x + flip.width / 2, flip.y + flip.height / 2);
+        tryVerify(() => app.camera.controller.viewfinderCameraId === "front");
+        tryCompare(ratio, "text", "4:3");
+        const frame = app.cameraPage.captureView.frameRect;
+        fuzzyCompare(frame.height / frame.width, 4 / 3, 0.01);
     }
 }

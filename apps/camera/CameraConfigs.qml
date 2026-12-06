@@ -36,6 +36,8 @@ QtObject {
     readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.height <= 3072) : []
     readonly property var supportedHighresImageResolutions: []
     readonly property var supportedVideoResolutions: supportedViewfinderResolutions
+    // 16:9 where the camera has it (or before it is known), else 4:3.
+    readonly property int videoAspectRatio: supportedVideoResolutions.length === 0 || supportedVideoResolutions.some(s => Math.abs(s.width / s.height - 16 / 9) < 0.05) ? CameraConfigs.AspectRatio_16_9 : CameraConfigs.AspectRatio_4_3
     readonly property var supportedFlashModes: {
         // The torch LED is on the back.
         if (!ready || !_controller.flashAvailable || camera.position === Camera.FrontFace)

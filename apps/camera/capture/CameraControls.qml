@@ -641,11 +641,11 @@ PinchArea {
                 objectName: "ratioToggle"
                 width: root.wide ? root.barSize : parent.cell
                 height: root.wide ? parent.cell : root.barSize
-                // Photos only: video is 16:9.
+                // Photos only: video takes the camera's shape.
                 enabled: root._photo
                 opacity: enabled ? 1 : 0.35
                 //: Photo aspect ratios, short
-                text: Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? qsTr("1:1") : (root._photo ? qsTr("4:3") : qsTr("16:9"))
+                text: Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? qsTr("1:1") : Settings.aspectRatio === CameraConfigs.AspectRatio_16_9 ? qsTr("16:9") : qsTr("4:3")
                 glyphRotation: root.glyphRotation
                 glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
