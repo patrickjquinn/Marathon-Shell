@@ -2,16 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Recorder.h"
 
+#include <algorithm>
+#include <cstring>
 #include <gst/app/gstappsrc.h>
 #include <gst/gst.h>
 
 namespace {
 
-    // The encoders Qt's recorder picked: openh264enc keeps up on the phone's CPU.
+    // The encoders Qt's recorder picked: openh264enc keeps up on the phone's CPU,
+    // on four cores with a slice each. Under QP 24 its rate control overshoots in
+    // dim light (34 Mbit/s for 14 at 2048x1536) and takes half again the CPU.
     constexpr char kPipeline[] =
         "appsrc name=video is-live=true format=time max-buffers=4 leaky-type=downstream ! queue ! "
-        "videoconvert ! openh264enc rate-control=bitrate bitrate=5000000 complexity=low "
-        "multi-thread=2 ! h264parse ! "
+        "videoconvert ! openh264enc name=encoder rate-control=bitrate complexity=low qp-min=24 "
+        "multi-thread=4 slice-mode=n-slices num-slices=4 ! h264parse ! "
         "taginject name=orientation scope=stream ! queue ! mp4mux name=mux ! filesink name=file "
         "async=false "
         "pulsesrc name=audio ! queue ! audioconvert ! audioresample ! audio/x-raw,channels=2 ! "
@@ -26,8 +30,8 @@ void Recorder::prepare() {
         gst_object_unref(pipeline);
 }
 
-std::unique_ptr<Recorder> Recorder::start(const QString &path, const QSize &size, int rotation,
-                                          QString *error) {
+std::unique_ptr<Recorder> Recorder::start(const QString &path, const QSize &size,
+                                          const char *format, int rotation, QString *error) {
     if (!gst_is_initialized())
         gst_init(nullptr, nullptr);
     GError     *parseError = nullptr;
@@ -43,12 +47,20 @@ std::unique_ptr<Recorder> Recorder::start(const QString &path, const QSize &size
     recorder->m_pipeline = pipeline;
     recorder->m_video    = gst_bin_get_by_name(GST_BIN(pipeline), "video");
     recorder->m_audio    = gst_bin_get_by_name(GST_BIN(pipeline), "audio");
+    recorder->m_size     = size;
 
     GstCaps *caps = gst_caps_new_simple(
-        "video/x-raw", "format", G_TYPE_STRING, "RGBx", "width", G_TYPE_INT, size.width(), "height",
+        "video/x-raw", "format", G_TYPE_STRING, format, "width", G_TYPE_INT, size.width(), "height",
         G_TYPE_INT, size.height(), "framerate", GST_TYPE_FRACTION, 30, 1, nullptr);
     g_object_set(recorder->m_video, "caps", caps, nullptr);
     gst_caps_unref(caps);
+
+    // About 0.15 bits a pixel (14 Mbit/s at 2048x1536), never under 5 Mbit/s.
+    GstElement *encoder = gst_bin_get_by_name(GST_BIN(pipeline), "encoder");
+    g_object_set(encoder, "bitrate",
+                 guint(std::max(qint64(5000000), qint64(size.width()) * size.height() * 9 / 2)),
+                 nullptr);
+    gst_object_unref(encoder);
 
     GstElement *file = gst_bin_get_by_name(GST_BIN(pipeline), "file");
     g_object_set(file, "location", path.toUtf8().constData(), nullptr);
@@ -92,6 +104,20 @@ void Recorder::push(const QImage &frame, qint64 timestamp) {
     GstBuffer *buffer = gst_buffer_new_wrapped_full(
         GST_MEMORY_FLAG_READONLY, const_cast<uchar *>(held->constBits()), held->sizeInBytes(), 0,
         held->sizeInBytes(), held, [](gpointer image) { delete static_cast<QImage *>(image); });
+    GST_BUFFER_PTS(buffer) = GstClockTime(timestamp - m_base);
+    gst_app_src_push_buffer(GST_APP_SRC(m_video), buffer);
+}
+
+void Recorder::push(const uchar *nv12, unsigned int stride, qint64 timestamp) {
+    if (timestamp < m_base)
+        return;
+    const size_t width = size_t(m_size.width()), rows = size_t(m_size.height()) * 3 / 2;
+    GstBuffer   *buffer = gst_buffer_new_allocate(nullptr, width * rows, nullptr);
+    GstMapInfo   map;
+    gst_buffer_map(buffer, &map, GST_MAP_WRITE);
+    for (size_t y = 0; y < rows; ++y)
+        memcpy(map.data + y * width, nv12 + y * stride, width);
+    gst_buffer_unmap(buffer, &map);
     GST_BUFFER_PTS(buffer) = GstClockTime(timestamp - m_base);
     gst_app_src_push_buffer(GST_APP_SRC(m_video), buffer);
 }

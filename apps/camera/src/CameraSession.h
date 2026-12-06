@@ -199,6 +199,7 @@ class CameraSession : public QObject {
 
     QMutex                    m_recorderLock;
     std::unique_ptr<Recorder> m_recorder;
+    bool                      m_recordingSensorFrames = false;
     QString                   m_recordingPath;
     bool                      m_recorderPrepared = false;
 };

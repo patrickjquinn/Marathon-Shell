@@ -39,8 +39,12 @@ namespace {
     constexpr int64_t kFrameDuration = 33333;
     // A hardware ISP stream without a frame by then has stalled (ms).
     constexpr int kFirstFrameWait = 3000;
+    // A hardware ISP's frames record whole up to this: openh264 makes 58 fps
+    // at 2048x1536 on the Jolla's A78s, 27 at the IMX616's 3280x2464. A larger
+    // frame records at the viewfinder's half size.
+    constexpr qint64 kMaxRecordedPixels = 2048 * 1536;
 
-    void          syncForCpu(int fd, bool start) {
+    void             syncForCpu(int fd, bool start) {
         dma_buf_sync sync{
             __u64((start ? DMA_BUF_SYNC_START : DMA_BUF_SYNC_END) | DMA_BUF_SYNC_READ)};
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
@@ -641,8 +645,15 @@ void CameraSession::requestCompleted(Request *request) {
             qWarning() << "[CameraSession] First frame after" << m_startClock.elapsed() << "ms";
         {
             QMutexLocker locked(&m_recorderLock);
-            if (m_recorder)
-                m_recorder->push(frame, qint64(buffer->metadata().timestamp));
+            const qint64 timestamp = qint64(buffer->metadata().timestamp);
+            if (m_recorder && m_recordingSensorFrames) {
+                const Mapping &mapping = m_mappings.at(buffer);
+                syncForCpu(mapping.fd, true);
+                m_recorder->push(mapping.data, m_stride, timestamp);
+                syncForCpu(mapping.fd, false);
+            } else if (m_recorder) {
+                m_recorder->push(frame, timestamp);
+            }
         }
         {
             QMutexLocker locked(&m_frameLock);
@@ -798,15 +809,21 @@ void CameraSession::startRecording(const QString &path, int rotation) {
         emit error(QStringLiteral("Camera not ready for recording"));
         return;
     }
-    QString                   message;
-    std::unique_ptr<Recorder> recorder = Recorder::start(path, m_frameSize, rotation, &message);
+    const Size sensor = m_config->at(0).size;
+    const bool whole  = m_nv12 && qint64(sensor.width) * sensor.height <= kMaxRecordedPixels;
+    QString    message;
+    std::unique_ptr<Recorder> recorder = whole ?
+        Recorder::start(path, QSize(int(sensor.width), int(sensor.height)), "NV12", rotation,
+                        &message) :
+        Recorder::start(path, m_frameSize, "RGBx", rotation, &message);
     if (!recorder) {
         emit error(message);
         return;
     }
     {
         QMutexLocker locked(&m_recorderLock);
-        m_recorder = std::move(recorder);
+        m_recorder              = std::move(recorder);
+        m_recordingSensorFrames = whole;
     }
     m_recordingPath = path;
     emit recordingChanged(true);
