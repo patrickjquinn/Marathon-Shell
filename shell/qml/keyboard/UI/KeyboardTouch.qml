@@ -130,12 +130,21 @@ MultiPointTouchArea {
         t.key.pointerReleased(true);
     }
 
-    // How far a letter's press slides before it swipes: right after a
-    // typed letter, three times as far, back to the usual over half a second,
-    // so a quick tap's drift never swipes while typing fast.
-    function _swipeDistance() {
-        var since = Math.min(1, (Date.now() - _lastLetterAt) / 500);
-        return pitch * (1.8 - 1.2 * since);
+    // Whether a press on a letter has become a swipe, as Android's LatinIME
+    // decides it: the finger keeps going after its first fast step, and
+    // within 350 ms of a typed letter that move must be long and last (six
+    // keys at once, a third of a key by 450 ms, never under 185 ms). A touch
+    // that landed while another was down is typing, and so is one under
+    // 100 ms, however its contact drifts as it lifts.
+    function _swipes(t, point, now) {
+        if (t.rolled || _count() !== 1 || !t.fast || now - t.t0 < 100)
+            return false;
+        if (Math.hypot(point.x - t.x0, point.y - t.y0) <= 0.6 * pitch || _keyAt(point.x, point.y) === t.key)
+            return false;
+        var since = now - t.fast.t;
+        var decay = t.afterTyping ? Math.max(0, 1 - since / 450) : 0;
+        var moved = Math.hypot(point.x - t.fast.x, point.y - t.fast.y) / pitch;
+        return since >= 20 + 280 * decay && moved >= 0.35 + 5.65 * decay;
     }
 
     function _press(point) {
@@ -149,10 +158,16 @@ MultiPointTouchArea {
             var local = key.mapFromItem(root, point.x, point.y);
             key.pointerPressed(local.x, local.y);
         }
+        var now = Date.now();
         _tracks[id] = {
             "key": key,
             "x0": point.x,
             "y0": point.y,
+            "t0": now,
+            "at": now,
+            "afterTyping": now - _lastLetterAt < 350,
+            "rolled": _count() > 0,
+            "fast": null,
             "mode": key ? "tap" : "done",
             "path": [Qt.point(point.x, point.y)],
             "anchor": point.x,
@@ -179,6 +194,14 @@ MultiPointTouchArea {
                 _press(point);
                 return;
             }
+            var now = Date.now();
+            if (!t.fast && Math.hypot(point.x - last.x, point.y - last.y) * 1000 > 1.5 * pitch * Math.max(1, now - t.at))
+                t.fast = {
+                    "x": point.x,
+                    "y": point.y,
+                    "t": now
+                };
+            t.at = now;
             t.path.push(Qt.point(point.x, point.y));
             if (key.showingAlternates) {
                 var local = key.mapFromItem(root, point.x, point.y);
@@ -193,7 +216,7 @@ MultiPointTouchArea {
             } else if (alone && key.text === "backspace" && dx < -0.6 * pitch) {
                 key.pointerCanceled();
                 t.mode = "delete";
-            } else if (alone && swipeEnabled && key.isLetter && Math.hypot(dx, dy) > _swipeDistance() && _keyAt(point.x, point.y) !== key) {
+            } else if (swipeEnabled && key.isLetter && _swipes(t, point, now)) {
                 key.pointerCanceled();
                 t.mode = "swipe";
             } else if (!key.longPressTriggered) {
