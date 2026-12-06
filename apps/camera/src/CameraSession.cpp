@@ -303,7 +303,7 @@ void CameraSession::reconcile() {
     }
     if (other)
         close();
-    if (!wanted.streaming)
+    if (!wanted.streaming || (m_streaming && !reconfigure))
         return;
     if (!startManager() || (!m_camera && !open(wanted.cameraId)))
         return;
