@@ -11,6 +11,7 @@
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 as S
 import QtQuick 2.4
+import QtQuick.Window 2.2 as W
 import Nemo.Ngf 1.0
 import MarathonApp.Camera 1.0
 import Marathon.Platform 1.0 as Platform
@@ -63,14 +64,19 @@ FocusScope {
     property bool _captureOnFocus
     property real _captureCountdown
 
-    // The bands the controls take (CameraControls): the status bar's, the
-    // toggles' above the picture, and the gesture bar's at the foot.
-    readonly property real topInset: Math.max(S.Screen.topCutout.height, Theme.dp(38))
-    readonly property real barSize: Theme.dp(64)
-    readonly property real bottomInset: Theme.dp(40)
-    // A tall screen has room for the toggles above the picture and the
-    // shutter below it; elsewhere the picture is centred under the controls.
-    readonly property bool _tall: isPortrait && height >= width * 1.75
+    // The controls' sizes (CameraControls) go by the panel's millimetres, so
+    // the shutter is as big under the thumb on every phone; a window under
+    // 62 mm across shrinks them to fit. The window already leaves out the
+    // status and gesture bars.
+    readonly property real unit: Math.min(W.Screen.pixelDensity, Math.min(width, height) / 62)
+    readonly property real barSize: Math.round(8 * unit)
+    readonly property real shutterSize: Math.round(11 * unit)
+    readonly property real sideSize: Math.round(8 * unit)
+    readonly property real modeRowSize: Math.round(7 * unit)
+    readonly property real glyphSize: Math.round(4.4 * unit)
+    readonly property real labelSize: Math.round(2.4 * unit)
+    // The band under the picture: photo and video, then the shutter's row.
+    readonly property real deckSize: modeRowSize + shutterSize + 3 * unit
     // The picture as shown, height over width: the frame turned upright.
     readonly property real _frameAspect: {
         if (camera.square)
@@ -79,10 +85,17 @@ FocusScope {
         const aspect = r.width > 0 && r.height > 0 ? r.height / r.width : (Settings.aspectRatio === CameraConfigs.AspectRatio_16_9 ? 9 / 16 : 3 / 4);
         return camera.controller.viewfinderRotation % 180 !== 0 ? 1 / aspect : aspect;
     }
-    readonly property real _frameWidth: Math.min(width, height / _frameAspect)
-    readonly property real viewfinderOffset: _tall ? topInset + barSize + _frameWidth * _frameAspect / 2 - height / 2 : 0
+    // The picture fills the width, and may run a little past the window's
+    // top and bottom (a square picture on a square phone's window); one much
+    // taller than the window shows whole, fitting its height.
+    readonly property real _frameWidth: width * _frameAspect <= height * 1.15 ? width : Math.min(width, height / _frameAspect)
+    readonly property real _frameHeight: _frameWidth * _frameAspect
+    // Under the toggles where the bands fit around it; elsewhere centred,
+    // with the controls over it.
+    readonly property real _frameY: isPortrait && height - _frameHeight >= barSize + deckSize ? barSize : (height - _frameHeight) / 2
+    readonly property real viewfinderOffset: _frameY - (height - _frameHeight) / 2
     // Where the picture shows, in this item.
-    readonly property rect frameRect: Qt.rect((width - _frameWidth) / 2, (height - _frameWidth * _frameAspect) / 2 + viewfinderOffset, _frameWidth, _frameWidth * _frameAspect)
+    readonly property rect frameRect: Qt.rect((width - _frameWidth) / 2, _frameY, _frameWidth, _frameHeight)
     readonly property bool countingDown: captureTimer.running
     // The newest photo or video poster, for the thumbnail.
     property url lastCapture: captureModel && captureModel.count > 0 ? _thumbnailOf(captureModel.get(0, "filePath")) : ""

@@ -15,13 +15,14 @@ MouseArea {
     property string note
     property bool lit
     property real glyphRotation
+    property real glyphSize: Theme.iconSizeSmall
     property color highlightColor
 
     readonly property color _color: pressed ? Qt.rgba(highlightColor.r, highlightColor.g, highlightColor.b, 0.6) : lit ? highlightColor : Theme.lightPrimaryColor
 
     Item {
         anchors.centerIn: parent
-        width: Theme.iconSizeSmall
+        width: root.glyphSize
         height: width
         rotation: root.glyphRotation
         Behavior on rotation {
@@ -45,17 +46,17 @@ MouseArea {
             anchors.centerIn: parent
             visible: text !== ""
             color: root._color
-            font.pixelSize: Theme.fontSizeExtraSmall
+            font.pixelSize: Math.round(root.glyphSize * 0.55)
         }
 
         Label {
             anchors.left: parent.right
-            anchors.leftMargin: -Theme.paddingSmall
+            anchors.leftMargin: -root.glyphSize * 0.15
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: -Theme.paddingSmall
+            anchors.bottomMargin: -root.glyphSize * 0.15
             text: root.note
             color: root._color
-            font.pixelSize: Theme.fontSizeTiny
+            font.pixelSize: Math.round(root.glyphSize * 0.4)
         }
     }
 }
