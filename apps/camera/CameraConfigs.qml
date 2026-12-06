@@ -22,8 +22,16 @@ QtObject {
     readonly property CameraController _controller: camera ? camera.controller : null
     readonly property bool ready: !!camera && camera.configured
     // The software ISP debayers each frame the viewfinder (or a video) gets:
-    // nothing over 1080 lines, or a 12 MP sensor's full frame is offered.
-    readonly property var supportedViewfinderResolutions: ready ? _controller.previewResolutions.filter(s => s.height <= 1080) : []
+    // nothing over 1080 lines, or a 12 MP sensor's full frame is offered. A
+    // hardware ISP gives only its sensor's modes: if all are taller, the
+    // smallest.
+    readonly property var supportedViewfinderResolutions: {
+        if (!ready)
+            return [];
+        const sizes = _controller.previewResolutions;
+        const small = sizes.filter(s => s.height <= 1080);
+        return small.length > 0 || sizes.length === 0 ? small : [sizes[sizes.length - 1]];
+    }
     // A photo is one debayered frame: none over 3072 lines (a 50 MP one).
     readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.height <= 3072) : []
     readonly property var supportedHighresImageResolutions: []

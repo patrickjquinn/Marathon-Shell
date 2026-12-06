@@ -239,9 +239,13 @@ void CameraSession::discover(bool hardwareIsp) {
         const std::unique_ptr<CameraConfiguration> config =
             camera->generateConfiguration({StreamRole::Viewfinder});
         if (config) {
+            // A hardware ISP gives NV12 at its sensor modes only.
             const StreamFormats &formats = config->at(0).formats();
-            std::vector<Size>    sizes   = formats.sizes(kFormat);
-            sizes.push_back(formats.range(kFormat).max);
+            const auto           offered = formats.pixelformats();
+            const PixelFormat    format =
+                std::count(offered.begin(), offered.end(), kFormat) ? kFormat : formats::NV12;
+            std::vector<Size> sizes = formats.sizes(format);
+            sizes.push_back(formats.range(format).max);
             for (const Size &size : sizes) {
                 const QSize qsize(int(size.width), int(size.height));
                 if (!qsize.isEmpty() && !info.sizes.contains(qsize))
