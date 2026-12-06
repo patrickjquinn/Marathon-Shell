@@ -1146,6 +1146,9 @@ impl Settings {
         if matches!(name, "dndEnabled" | "audioProfile") {
             crate::audio::push_state();
         }
+        if name == "audioProfile" {
+            crate::audio::profile_changed(self.audio_profile().to_string());
+        }
         if matches!(name, "units" | "timeZone") {
             self.as_mut().resolve_units();
         }
