@@ -1,6 +1,7 @@
 import QtQuick
 
-// The C++ CameraController's QML surface, with a back and a front camera.
+// The C++ CameraController's QML surface, with two back cameras and a front
+// one.
 QtObject {
     enum FocusState {
         FocusUnlocked,
@@ -15,6 +16,12 @@ QtObject {
     readonly property var cameras: discovered ? [
         {
             id: "back",
+            description: "Back camera",
+            position: 1,
+            rotation: 90
+        },
+        {
+            id: "wide",
             description: "Back camera",
             position: 1,
             rotation: 90

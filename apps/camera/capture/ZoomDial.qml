@@ -19,6 +19,8 @@ Item {
     property color highlightColor
     property real labelRotation
     property bool open
+    // A millimetre on the panel, in pixels.
+    required property real unit
 
     signal moved(real value)
     signal detent
@@ -69,7 +71,7 @@ Item {
         return width / 2 + (Math.log(level) - Math.log(value)) / Math.LN2 * _perDoubling;
     }
 
-    height: Theme.dp(74)
+    height: unit * 8
     visible: opacity > 0
     opacity: open ? 1 : 0
     Behavior on opacity {
@@ -94,9 +96,9 @@ Item {
             readonly property bool whole: Math.abs(modelData - Math.round(modelData)) < 0.001
 
             x: Math.round(root._x(modelData))
-            y: root.height - height - Theme.paddingSmall
+            y: root.height - height - root.unit * 0.8
             width: Math.max(1, Math.round(Theme.pixelRatio))
-            height: stop ? Theme.dp(22) : whole ? Theme.dp(16) : Theme.dp(10)
+            height: (stop ? 2.6 : whole ? 1.9 : 1.2) * root.unit
             color: stop ? root.highlightColor : Qt.rgba(1, 1, 1, 0.6)
             visible: x >= 0 && x <= root.width
         }
@@ -105,9 +107,9 @@ Item {
     // The fixed mark, and the level above it.
     Rectangle {
         x: Math.round(root.width / 2 - width / 2)
-        y: root.height - height - Theme.paddingSmall + Theme.dp(4)
+        y: root.height - height - root.unit * 0.3
         width: Math.max(2, Math.round(Theme.pixelRatio * 1.5))
-        height: Theme.dp(30)
+        height: root.unit * 3.5
         color: root.highlightColor
     }
 
@@ -117,7 +119,8 @@ Item {
         rotation: root.labelRotation
         text: root.label
         color: root.highlightColor
-        font.pixelSize: Theme.fontSizeSmall
+        font.pixelSize: Math.round(root.unit * 2.8)
+        font.weight: Font.DemiBold
     }
 
     MouseArea {
