@@ -92,6 +92,17 @@ TestCase {
         compare(hub.sources[0].unread, 2);
     }
 
+    function test_aChipStaysWhenItsCountChanges() {
+        addNotification(1, "mail");
+        addNotification(2, "messages");
+        const chips = findChild(hub, "hubChips");
+        const mail = chips.itemAt(0);
+        addNotification(3, "mail");
+        tryVerify(() => hub.sources[0].unread === 2);
+        verify(chips.itemAt(0) === mail);
+        verify(mail.text.endsWith(" 2"));
+    }
+
     function test_filterNarrowsToOneApp() {
         addNotification(1, "mail");
         addNotification(2, "messages");

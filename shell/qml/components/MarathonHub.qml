@@ -336,16 +336,21 @@ Rectangle {
                         onClicked: hub.filterApp = ""
                     }
 
+                    // By count: a new count or name updates the chips, where a
+                    // new array would make every one again on each notification.
                     Repeater {
-                        model: hub.sources
+                        objectName: "hubChips"
+                        model: hub.sources.length
 
                         Silica.FilterChip {
-                            required property var modelData
+                            required property int index
+                            // Gone a moment before the chip is, as an app leaves.
+                            readonly property var source: hub.sources[index]
 
-                            text: modelData.unread > 0 ? modelData.label + " " + modelData.unread : modelData.label
-                            checked: hub.filterApp === modelData.app
+                            text: source?.unread > 0 ? source.label + " " + source.unread : source?.label ?? ""
+                            checked: hub.filterApp === source?.app
                             automaticCheck: false
-                            onClicked: hub.filterApp = checked ? "" : modelData.app
+                            onClicked: hub.filterApp = checked ? "" : source.app
                         }
                     }
                 }

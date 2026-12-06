@@ -1071,6 +1071,11 @@ int main(int argc, char *argv[]) {
     notificationService->setParent(&app);
     qmlRegisterSingletonInstance<Notifications>("MarathonOS.Shell", 1, 0, "NotificationService",
                                                 notificationService);
+    auto *notificationStacks = new NotificationStacks();
+    notificationStacks->setParent(notificationService);
+    notificationService->setStacks(notificationStacks);
+    qmlRegisterSingletonInstance<NotificationStacks>("MarathonOS.Shell", 1, 0, "NotificationStacks",
+                                                     notificationStacks);
     notificationService->setDndEnabled(settingsManager->getDndEnabled());
     QObject::connect(settingsManager, &marathon::Settings::dndEnabledChanged, notificationService,
                      [=] { notificationService->setDndEnabled(settingsManager->getDndEnabled()); });
