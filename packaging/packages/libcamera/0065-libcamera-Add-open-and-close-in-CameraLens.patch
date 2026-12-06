@@ -1,0 +1,62 @@
+From 1b19ea43d29dbf7985c7909cc1d73cb82f512bf9 Mon Sep 17 00:00:00 2001
+From: Han-Lin Chen <hanlinchen@chromium.org>
+Date: Thu, 17 Oct 2024 07:39:47 +0000
+Subject: [PATCH 65/67] libcamera: Add open() and close() in CameraLens
+
+This allows pipeline handlers to save some power when a camera is close.
+
+Signed-off-by: Han-Lin Chen <hanlinchen@chromium.org>
+Co-developed-by: Harvey Yang <chenghaoyang@chromium.org>
+Signed-off-by: Harvey Yang <chenghaoyang@chromium.org>
+Link: https://patchwork.libcamera.org/patch/21649/
+---
+ include/libcamera/internal/camera_lens.h |  4 ++++
+ src/libcamera/camera_lens.cpp            | 17 +++++++++++++++++
+ 2 files changed, 21 insertions(+)
+
+diff --git a/include/libcamera/internal/camera_lens.h b/include/libcamera/internal/camera_lens.h
+index f347c5e0..7dfaaacc 100644
+--- a/include/libcamera/internal/camera_lens.h
++++ b/include/libcamera/internal/camera_lens.h
+@@ -27,6 +27,10 @@ public:
+ 	~CameraLens();
+ 
+ 	int init();
++
++	int open();
++	void close();
++
+ 	int setFocusPosition(int32_t position);
+ 
+ 	const std::string &model() const { return model_; }
+diff --git a/src/libcamera/camera_lens.cpp b/src/libcamera/camera_lens.cpp
+index ccc2a6a6..039f5ad2 100644
+--- a/src/libcamera/camera_lens.cpp
++++ b/src/libcamera/camera_lens.cpp
+@@ -76,6 +76,23 @@ int CameraLens::init()
+ 	return 0;
+ }
+ 
++/**
++ * \brief Open the subdev
++ * \return 0 on success or a negative error code otherwise
++ */
++int CameraLens::open()
++{
++	return subdev_->open();
++}
++
++/**
++ * \brief Close the subdev
++ */
++void CameraLens::close()
++{
++	subdev_->close();
++}
++
+ /**
+  * \brief This function sets the focal point of the lens to a specific position.
+  * \param[in] position The focal point of the lens
+-- 
+2.55.0
+

@@ -1,0 +1,41 @@
+From f05ea219ab528e3b28d647cadf55a98401955be3 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 21:24:13 +0000
+Subject: [PATCH 67/67] pipeline: mtk-isp6s: Close the lens the pipeline does
+ not drive
+
+The camera sensor opens its lens subdev, which powers the VCM up, and
+keeps it open for as long as the CameraManager lives. The pipeline
+never moves the lens, so close it once the camera is initialised.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index febaad1f..830b72b2 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -37,6 +37,7 @@
+ 
+ #include "libcamera/internal/bayer_format.h"
+ #include "libcamera/internal/camera.h"
++#include "libcamera/internal/camera_lens.h"
+ #include "libcamera/internal/camera_sensor.h"
+ #include "libcamera/internal/delayed_controls.h"
+ #include "libcamera/internal/device_enumerator.h"
+@@ -845,6 +846,10 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 		if (data->init() || loadIPA(data.get()))
+ 			continue;
+ 
++		/* The lens powers up while open, and this pipeline never moves it. */
++		if (CameraLens *lens = data->sensor_->focusLens())
++			lens->close();
++
+ 		std::set<Stream *> streams{ &data->yuvStream_, &data->rawStream_ };
+ 		const std::string &id = data->sensor_->id();
+ 		std::shared_ptr<Camera> camera = Camera::create(std::move(data), id, streams);
+-- 
+2.55.0
+
