@@ -61,6 +61,126 @@ TestCase {
         lockScreen.glancing = false;
         Security.fingerprintAvailable = false;
         Security.fingerprintBlocked = "";
+        NotificationService.clear();
+        NotificationService.dismissed = [];
+        lockScreen.openStack("");
+        // The cards a test left go before the next one touches the screen.
+        findChild(lockScreen, "lockNotifications").forceLayout();
+    }
+
+    function post(id, appId, minutesAgo) {
+        NotificationService.append({
+            id: id,
+            appId: appId,
+            title: appId + " " + id,
+            body: "",
+            icon: "",
+            timestamp: Date.now() - minutesAgo * 60000,
+            isRead: false
+        });
+    }
+
+    function cards() {
+        const list = findChild(lockScreen, "lockNotifications");
+        list.forceLayout();
+        const shown = [];
+        for (let i = 0; i < list.count; i++)
+            shown.push(list.itemAtIndex(i).notifId);
+        return shown;
+    }
+
+    function card(id) {
+        const list = findChild(lockScreen, "lockNotifications");
+        list.forceLayout();
+        for (let i = 0; i < list.count; i++) {
+            if (list.itemAtIndex(i).notifId === id)
+                return list.itemAtIndex(i);
+        }
+        return null;
+    }
+
+    // The app with the newest first; a closed stack shows its newest.
+    function test_notificationsStackByAppNewestFirst() {
+        post(1, "mail", 30);
+        post(2, "messages", 20);
+        post(3, "mail", 10);
+        compare(cards(), [3, 2]);
+        compare(card(3).stackSize, 2);
+        compare(card(2).stackSize, 1);
+    }
+
+    function test_aNewNotificationKeepsTheCardsAlreadyMade() {
+        post(1, "mail", 30);
+        post(2, "messages", 20);
+        const mail = card(1);
+        const messages = card(2);
+        post(3, "calendar", 0);
+        compare(cards(), [3, 2, 1]);
+        verify(card(1) === mail);
+        verify(card(2) === messages);
+    }
+
+    function test_aTapOpensAStackAndShowLessClosesIt() {
+        post(1, "mail", 30);
+        post(2, "messages", 20);
+        post(3, "mail", 10);
+        mouseClick(card(3));
+        compare(lockScreen.expandedApp, "mail");
+        compare(cards(), [3, 1, 2]);
+        const less = findChild(card(3), "lockStackLess");
+        tryVerify(() => less.height > 0);
+        mouseClick(less);
+        compare(lockScreen.expandedApp, "");
+        compare(cards(), [3, 2]);
+    }
+
+    function test_swipingAClosedStackDismissesAllOfIt() {
+        post(1, "mail", 30);
+        post(2, "messages", 20);
+        post(3, "mail", 10);
+        const top = card(3);
+        const y = top.height / 2;
+        mousePress(top, 2, y);
+        for (let i = 1; i <= 10; i++)
+            mouseMove(top, 2 + top.width * 0.06 * i, y);
+        mouseRelease(top, 2 + top.width * 0.6, y);
+        tryVerify(() => NotificationService.dismissed.slice().sort().join() === "1,3");
+    }
+
+    function test_aCardSwipedAwayComesBackWholeForTheNextOne() {
+        post(1, "mail", 30);
+        post(2, "messages", 20);
+        const gone = card(2);
+        const y = gone.height / 2;
+        mousePress(gone, 2, y);
+        for (let i = 1; i <= 10; i++)
+            mouseMove(gone, 2 + gone.width * 0.06 * i, y);
+        mouseRelease(gone, 2 + gone.width * 0.6, y);
+        tryCompare(NotificationService, "dismissed", [2]);
+        NotificationService.remove(1);
+        post(3, "calendar", 0);
+        compare(cards(), [3, 1]);
+        compare(card(3).collapse, 1);
+        verify(card(3).height > 0);
+    }
+
+    function test_onlyTheCardsInViewAreMade() {
+        for (let i = 1; i <= 40; i++)
+            post(i, "app" + i, 40 - i);
+        const list = findChild(lockScreen, "lockNotifications");
+        list.forceLayout();
+        compare(list.count, 40);
+        verify(list.itemAtIndex(0) !== null);
+        verify(list.itemAtIndex(39) === null);
+    }
+
+    function test_hiddenItCatchesUpWhenShown() {
+        post(1, "mail", 30);
+        lockScreen.opacity = 0;
+        post(2, "messages", 0);
+        NotificationService.setProperty(0, "isRead", true);
+        lockScreen.opacity = 1;
+        compare(cards(), [2]);
     }
 
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
