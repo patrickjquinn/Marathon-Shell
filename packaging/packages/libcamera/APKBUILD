@@ -16,7 +16,8 @@
 # matrix (0056, 0057), and the orientation, a binned viewfinder mode and
 # the chroma of two-plane buffers for it (0058-0060), and its colour
 # matrices, with the AWB gains back on WB (0061) and the AGC's digital gain
-# there too (0062); each is written for upstream.
+# there too (0062), and the sensor's properties and the stream formats it
+# reports (0063, 0064); each is written for upstream.
 # 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
 # review.
 # 99999 so it outranks postmarketOS's own fork (99990.<version>), which
@@ -27,7 +28,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=11
+pkgrel=12
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -119,6 +120,8 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0060-pipeline-mtk-isp6s-Turn-the-chroma-of-a-two-plane-NV.patch
 	0061-ipa-mtk-isp6s-Add-the-colour-matrices-and-give-the-g.patch
 	0062-ipa-mtk-isp6s-Apply-the-AGC-s-digital-gain-on-WB.patch
+	0063-pipeline-mtk-isp6s-Report-the-sensor-s-properties.patch
+	0064-pipeline-mtk-isp6s-Report-the-stream-formats.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -278,6 +281,8 @@ a84dd1fa3eddb5256d94bd25048d04e08321d290777c357e580301c62e9298178f9e2721af709a87
 dfde29b39f94e518dd830dcec35ebf1096340bc2c680e19041bb8793706554e820139378dea4e474e6bcbf8d3ff5a7be2f3daa3b3ab986a168429c4cc2edd2ac  0060-pipeline-mtk-isp6s-Turn-the-chroma-of-a-two-plane-NV.patch
 e7221632433f9d1116f70c08d17104fc4548e3a075268dbfe2c3682fccd0da4f1e5ae426f995a0e5d16183312c04436db1c443734fc6c85071da01126212f480  0061-ipa-mtk-isp6s-Add-the-colour-matrices-and-give-the-g.patch
 3e22d1e67b4909e12722a2cad0fc960c6e507673a077ba094788e762d6106b97d3ecda3d6e7f2a2bbc8e49c5a747db7f4d58f31c6d4bdef1c55f99e9998b7cc9  0062-ipa-mtk-isp6s-Apply-the-AGC-s-digital-gain-on-WB.patch
+0803df164555644b9c10bdb426e3fab2568f6a6af3d84c7b49abb05ac21175b20ba1eb8ea1bba7395a3608541f2280883b071eb7840a7cf73728d6d312368b23  0063-pipeline-mtk-isp6s-Report-the-sensor-s-properties.patch
+a100ca68a08a316181c089a1b623b208343ee52509486b192c95260223a4f07a9df9db79e288e4a68efeb9d73fb1643094eafffa862234b640680d6421f56b42  0064-pipeline-mtk-isp6s-Report-the-stream-formats.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml
