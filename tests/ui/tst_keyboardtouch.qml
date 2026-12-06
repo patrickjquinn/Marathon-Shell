@@ -146,14 +146,77 @@ TestCase {
     function test_slidingAcrossLettersSwipes() {
         const a = letter(0);
         const b = letter(4);
-        let seq = touchEvent(touch).press(0, touch, a.x, a.y);
-        seq.commit();
-        for (let x = a.x + 10; x <= b.x; x += 10)
-            touchEvent(touch).move(0, touch, x, a.y).commit();
-        touchEvent(touch).release(0, touch, b.x, b.y).commit();
+        slide(a, b);
         compare(typed, []);
         compare(swipeSpy.count, 1);
         verify(swipeSpy.signalArguments[0][0].split(";").length > 5);
+    }
+
+    // A finger across the letters at 60 reports a second, 10 px each.
+    function slide(a, b) {
+        touchEvent(touch).press(0, touch, a.x, a.y).commit();
+        for (let x = a.x + 10; x <= b.x; x += 10) {
+            wait(16);
+            touchEvent(touch).move(0, touch, x, a.y).commit();
+        }
+        touchEvent(touch).release(0, touch, b.x, b.y).commit();
+    }
+
+    // A quick tap whose contact slides onto the next key as it lifts.
+    function driftingTap(i, toward) {
+        const p = letter(i);
+        const step = toward > i ? 21 : -21;
+        touchEvent(touch).press(0, touch, p.x, p.y).commit();
+        wait(16);
+        touchEvent(touch).move(0, touch, p.x + step, p.y).commit();
+        wait(16);
+        touchEvent(touch).move(0, touch, p.x + 2 * step, p.y).commit();
+        wait(16);
+        touchEvent(touch).release(0, touch, p.x + 2 * step, p.y).commit();
+    }
+
+    // Ten letters at 70 ms, each lifting with a drift onto its neighbour.
+    function test_fastTapsThatDriftTypeTheirLetters() {
+        const order = [0, 2, 4, 1, 3, 0, 2, 4, 1, 3];
+        for (let n = 0; n < order.length; ++n) {
+            driftingTap(order[n], order[(n + 1) % order.length]);
+            wait(22);
+        }
+        compare(typed, ["q", "e", "t", "w", "r", "q", "e", "t", "w", "r"]);
+        compare(swipeSpy.count, 0);
+    }
+
+    // Two thumbs: each lands before the other lifts, and one rolls across
+    // its key as the other comes up.
+    function test_rolloverNeverSwipes() {
+        const q = letter(0);
+        const r = letter(3);
+        const e = letter(2);
+        touchEvent(touch).press(0, touch, q.x, q.y).commit();
+        wait(40);
+        touchEvent(touch).move(0, touch, q.x, q.y).press(1, touch, r.x, r.y).commit();
+        wait(30);
+        touchEvent(touch).release(0, touch, q.x, q.y).move(1, touch, r.x, r.y).commit();
+        for (let d = 10; d <= 100; d += 10) {
+            wait(25);
+            touchEvent(touch).move(1, touch, r.x - d, r.y).commit();
+        }
+        touchEvent(touch).move(1, touch, r.x - 100, r.y).press(0, touch, e.x, e.y).commit();
+        wait(30);
+        touchEvent(touch).release(1, touch, r.x - 100, r.y).move(0, touch, e.x, e.y).commit();
+        touchEvent(touch).release(0, touch, e.x, e.y).commit();
+        compare(typed, ["q", "r", "e"]);
+        compare(swipeSpy.count, 0);
+    }
+
+    // Right after a typed letter a real swipe still swipes.
+    function test_aSwipeRightAfterTypingSwipes() {
+        const q = letter(0);
+        touchEvent(touch).press(0, touch, q.x, q.y).commit();
+        touchEvent(touch).release(0, touch, q.x, q.y).commit();
+        slide(q, letter(4));
+        compare(typed, ["q"]);
+        compare(swipeSpy.count, 1);
     }
 
     function test_withoutSwipingASlideMovesTheKey() {

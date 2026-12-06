@@ -179,11 +179,7 @@ Item {
             pageView.appEditing = false;
             return;
         }
-        if (virtualKeyboard.active) {
-            HapticManager.light();
-            virtualKeyboard.active = false;
-            return;
-        }
+        virtualKeyboard.active = false;
         if (UIStore.appWindowOpen) {
             Tasks.minimizeForegroundApp();
 
@@ -1913,12 +1909,7 @@ Item {
             shell.dismissPermissionPrompt();
             if (peekFlow.peekProgress > 0)
                 peekFlow.closePeek();
-            if (virtualKeyboard.active) {
-                Logger.info("NavBar", "Dismissing keyboard with short swipe up");
-                HapticManager.light();
-                virtualKeyboard.active = false;
-                return;
-            }
+            virtualKeyboard.active = false;
             if (pageView.appEditing) {
                 pageView.appEditing = false;
                 return;
@@ -1937,12 +1928,7 @@ Item {
             if (peekFlow.peekProgress > 0)
                 peekFlow.closePeek();
             Logger.info("NavBar", "------- LONG SWIPE UP RECEIVED -------");
-            if (virtualKeyboard.active) {
-                Logger.info("NavBar", "Dismissing keyboard with long swipe up");
-                HapticManager.light();
-                virtualKeyboard.active = false;
-                return;
-            }
+            virtualKeyboard.active = false;
             Logger.gesture("NavBar", "longSwipeUp", {
                 "target": "activeFrames"
             });
@@ -1963,6 +1949,8 @@ Item {
             Logger.info("NavBar", "------- LONG SWIPE UP COMPLETE -------");
         }
         onStartPageTransition: {
+            // The keyboard goes down as the app shrinks, as on iOS and Android.
+            virtualKeyboard.active = false;
             if ((UIStore.appWindowOpen || UIStore.settingsOpen) && pageView.currentIndex !== 1) {
                 pageView.currentIndex = 1;
             }
