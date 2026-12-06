@@ -258,13 +258,10 @@ Item {
 
     Connections {
         function onNotificationReceived(notification) {
-            if (lockScreen.visible) {
-                // Only one that sounds lights the screen: not under Do Not
-                // Disturb, nor a silent, low-urgency or transient one.
-                if (notification.alerts)
-                    lockScreen.wakeFor("notification from " + notification.appId);
-                lockScreen.refreshNotifications();
-            }
+            // Only one that sounds lights the screen: not under Do Not
+            // Disturb, nor a silent, low-urgency or transient one.
+            if (lockScreen.visible && notification.alerts)
+                lockScreen.wakeFor("notification from " + notification.appId);
         }
 
         target: NotificationService
@@ -299,7 +296,10 @@ Item {
         id: unreadModel
     }
 
+    // Hidden, it rebuilds once it shows: a rebuild creates every card.
     Connections {
+        enabled: lockScreen.visible
+
         function onCountChanged() {
             lockScreen.refreshNotifications();
         }
