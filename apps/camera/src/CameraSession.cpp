@@ -9,8 +9,12 @@
 #include <algorithm>
 #include <cstring>
 #include <linux/dma-buf.h>
+#include <vector>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 using namespace libcamera;
 
@@ -42,24 +46,106 @@ namespace {
         ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
     }
 
-    // BT.601 full range NV12 to RGBX, one pixel per step x step luma block.
+    // Filters a luma row with [1 3 3 1] at every other pixel, into h at 8x.
+    void halveRow(const uchar *row, int width, uchar *pad, uint16_t *h) {
+        pad[0] = row[0];
+        memcpy(pad + 1, row, size_t(width));
+        pad[width + 1] = row[width - 1];
+        const int n    = width / 2;
+        int       x    = 0;
+#if defined(__ARM_NEON)
+        for (; x + 16 <= n; x += 16) {
+            const uint8x16x2_t a = vld2q_u8(pad + 2 * x), b = vld2q_u8(pad + 2 * x + 2);
+            vst1q_u16(h + x,
+                      vmlaq_n_u16(vaddl_u8(vget_low_u8(a.val[0]), vget_low_u8(b.val[1])),
+                                  vaddl_u8(vget_low_u8(a.val[1]), vget_low_u8(b.val[0])), 3));
+            vst1q_u16(h + x + 8,
+                      vmlaq_n_u16(vaddl_high_u8(a.val[0], b.val[1]),
+                                  vaddl_high_u8(a.val[1], b.val[0]), 3));
+        }
+#endif
+        for (; x < n; ++x)
+            h[x] = uint16_t(pad[2 * x] + 3 * (pad[2 * x + 1] + pad[2 * x + 2]) + pad[2 * x + 3]);
+    }
+
+#if defined(__ARM_NEON)
+    uint8x8_t narrowChannel(int32x4_t lo, int32x4_t hi) {
+        return vqmovn_u16(vcombine_u16(vqshrun_n_s32(lo, 10), vqshrun_n_s32(hi, 10)));
+    }
+#endif
+
+    // BT.601 full range NV12 to RGBX, one pixel per step x step luma block
+    // (1 or 2). Halving filters the luma with [1 3 3 1] each way: picking one
+    // pixel per block left the dim-light viewfinder twice as noisy as the
+    // software ISP's.
     void nv12ToRgbx(const uchar *src, unsigned int stride, int height, int step, QImage &dst) {
-        const uchar *chroma = src + size_t(stride) * size_t(height);
+        const uchar          *chroma = src + size_t(stride) * size_t(height);
+        const int             n = dst.width(), width = n * step;
+        std::vector<uint16_t> buffer(size_t(n) * 5);
+        std::vector<uchar>    pad(size_t(width) + 2);
+        uint16_t             *rows[4] = {buffer.data(), buffer.data() + n, buffer.data() + 2 * n,
+                                         buffer.data() + 3 * n};
+        uint16_t             *luma    = buffer.data() + 4 * n;
+        int                   tags[4] = {-2, -2, -2, -2};
         for (int y = 0; y < dst.height(); ++y) {
-            const int    sy   = y * step;
-            const uchar *luma = src + size_t(sy) * stride;
-            const uchar *uv   = chroma + size_t(sy / 2) * stride;
-            auto        *out  = reinterpret_cast<uchar *>(dst.scanLine(y));
-            for (int x = 0; x < dst.width(); ++x) {
-                const int sx = x * step;
-                const int l  = luma[sx] << 10;
-                const int u  = uv[sx & ~1] - 128;
-                const int v  = uv[sx | 1] - 128;
-                out[0]       = uchar(std::clamp((l + 1436 * v) >> 10, 0, 255));
-                out[1]       = uchar(std::clamp((l - 352 * u - 731 * v) >> 10, 0, 255));
-                out[2]       = uchar(std::clamp((l + 1815 * u) >> 10, 0, 255));
-                out[3]       = 255;
-                out += 4;
+            const int sy = y * step;
+            int       x  = 0;
+            // luma at 64x.
+            if (step == 2) {
+                for (int k = sy - 1; k <= sy + 2; ++k) {
+                    if (tags[k & 3] != k) {
+                        halveRow(src + size_t(std::clamp(k, 0, height - 1)) * stride, width,
+                                 pad.data(), rows[k & 3]);
+                        tags[k & 3] = k;
+                    }
+                }
+                const uint16_t *a = rows[(sy - 1) & 3], *b = rows[sy & 3], *c = rows[(sy + 1) & 3],
+                               *d = rows[(sy + 2) & 3];
+#if defined(__ARM_NEON)
+                for (; x + 8 <= n; x += 8)
+                    vst1q_u16(luma + x,
+                              vmlaq_n_u16(vaddq_u16(vld1q_u16(a + x), vld1q_u16(d + x)),
+                                          vaddq_u16(vld1q_u16(b + x), vld1q_u16(c + x)), 3));
+#endif
+                for (; x < n; ++x)
+                    luma[x] = uint16_t(a[x] + 3 * (b[x] + c[x]) + d[x]);
+            } else {
+                const uchar *row = src + size_t(sy) * stride;
+                for (; x < n; ++x)
+                    luma[x] = uint16_t(row[x] << 6);
+            }
+            const uchar *uv  = chroma + size_t(sy / 2) * stride;
+            auto        *out = reinterpret_cast<uchar *>(dst.scanLine(y));
+            x                = 0;
+#if defined(__ARM_NEON)
+            for (; step == 2 && x + 8 <= n; x += 8) {
+                const uint8x8x2_t c  = vld2_u8(uv + 2 * x);
+                const int16x8_t   u  = vreinterpretq_s16_u16(vsubl_u8(c.val[0], vdup_n_u8(128)));
+                const int16x8_t   v  = vreinterpretq_s16_u16(vsubl_u8(c.val[1], vdup_n_u8(128)));
+                const uint16x8_t  l  = vld1q_u16(luma + x);
+                const int32x4_t   lo = vreinterpretq_s32_u32(vshll_n_u16(vget_low_u16(l), 4));
+                const int32x4_t   hi = vreinterpretq_s32_u32(vshll_high_n_u16(l, 4));
+                uint8x8x4_t       px;
+                px.val[0] = narrowChannel(vmlal_n_s16(lo, vget_low_s16(v), 1436),
+                                          vmlal_high_n_s16(hi, v, 1436));
+                px.val[1] = narrowChannel(
+                    vmlal_n_s16(vmlal_n_s16(lo, vget_low_s16(u), -352), vget_low_s16(v), -731),
+                    vmlal_high_n_s16(vmlal_high_n_s16(hi, u, -352), v, -731));
+                px.val[2] = narrowChannel(vmlal_n_s16(lo, vget_low_s16(u), 1815),
+                                          vmlal_high_n_s16(hi, u, 1815));
+                px.val[3] = vdup_n_u8(255);
+                vst4_u8(out + 4 * x, px);
+            }
+#endif
+            for (; x < n; ++x) {
+                const int sx   = x * step;
+                const int l    = luma[x] << 4;
+                const int u    = uv[sx & ~1] - 128;
+                const int v    = uv[sx | 1] - 128;
+                out[4 * x]     = uchar(std::clamp((l + 1436 * v) >> 10, 0, 255));
+                out[4 * x + 1] = uchar(std::clamp((l - 352 * u - 731 * v) >> 10, 0, 255));
+                out[4 * x + 2] = uchar(std::clamp((l + 1815 * u) >> 10, 0, 255));
+                out[4 * x + 3] = 255;
             }
         }
     }
