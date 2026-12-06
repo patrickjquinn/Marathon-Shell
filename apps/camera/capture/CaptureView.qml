@@ -662,7 +662,7 @@ FocusScope {
             }
         }
         videoRecorder {
-            resolution: _pickResolution(CameraConfigs.supportedVideoResolutions, CameraConfigs.AspectRatio_16_9)
+            resolution: _pickResolution(CameraConfigs.supportedVideoResolutions, CameraConfigs.videoAspectRatio)
 
             audioChannels: 2
             audioSampleRate: Settings.global.audioSampleRate

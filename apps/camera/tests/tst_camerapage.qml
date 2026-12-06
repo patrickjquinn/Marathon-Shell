@@ -34,6 +34,9 @@ TestCase {
     }
 
     function init() {
+        Settings.global.backCameraLabels = [];
+        Settings.global.position = Camera.BackFace;
+        Settings.global.deviceId = "back";
         Settings.global.captureMode = "image";
         Settings.global.portraitCaptureButtonLocation = 3;
         Settings.global.landscapeCaptureButtonLocation = 5;
@@ -113,5 +116,36 @@ TestCase {
         tryVerify(() => app.recording);
         mouseClick(app, r.x + r.width / 2, r.y + r.height / 2);
         tryVerify(() => !app.recording);
+    }
+
+    // Each lens is a 7 mm target, its label as large as PHOTO and VIDEO.
+    function test_lensesFitAThumb() {
+        Settings.global.backCameraLabels = ["1", "0.6"];
+        const app = makeApp(windows()[1]);
+        const view = app.cameraPage.captureView;
+        const row = findChild(app, "lensSwitch");
+        tryVerify(() => row.visible);
+        const lenses = row.children.filter(c => c.hasOwnProperty("current"));
+        compare(lenses.length, 2);
+        for (const lens of lenses) {
+            verify(lens.width >= view.unit * 7 - 0.5 && lens.height >= view.unit * 7 - 0.5, "a lens is " + lens.width + " px across, unit " + view.unit);
+            const label = lens.children.find(c => c.hasOwnProperty("text"));
+            verify(label.font.pixelSize >= view.labelSize, "a lens label is " + label.font.pixelSize + " px");
+        }
+    }
+
+    // Video takes the camera's own shape: 16:9 at the back, 4:3 at the front.
+    function test_videoRatioIsTheCameras() {
+        const app = makeApp(windows()[1]);
+        const video = rect(app, findChild(app, "videoMode"));
+        mouseClick(app, video.x + video.width / 2, video.y + video.height / 2);
+        const ratio = findChild(app, "ratioToggle");
+        tryCompare(ratio, "text", "16:9");
+        const flip = rect(app, findChild(app, "cameraSwitch"));
+        mouseClick(app, flip.x + flip.width / 2, flip.y + flip.height / 2);
+        tryVerify(() => app.camera.controller.viewfinderCameraId === "front");
+        tryCompare(ratio, "text", "4:3");
+        const frame = app.cameraPage.captureView.frameRect;
+        fuzzyCompare(frame.height / frame.width, 4 / 3, 0.01);
     }
 }

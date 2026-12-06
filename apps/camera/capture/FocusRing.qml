@@ -19,6 +19,9 @@ Item {
     property bool showExposure
     property bool exposureAvailable: true
     property bool trackOnLeft
+    // A millimetre on the panel, in pixels, and the sun's size.
+    required property real unit
+    required property real glyphSize
 
     // The ring lands: a little larger, then its size.
     function pulse() {
@@ -26,9 +29,9 @@ Item {
     }
 
     readonly property real _range: 2
-    readonly property real _trackLength: Theme.dp(120)
+    readonly property real _trackLength: unit * 14
 
-    width: Theme.dp(76)
+    width: unit * 10
     height: width
     opacity: shown ? 1 : 0
     visible: opacity > 0
@@ -44,7 +47,7 @@ Item {
         anchors.fill: parent
         radius: width / 2
         color: "transparent"
-        border.width: Math.max(1.5, Theme.dp(1.5))
+        border.width: Math.max(1.5, root.unit * 0.2)
         border.color: root.focusing || !root.focused ? Theme.lightPrimaryColor : root.color
         Behavior on border.color {
             ColorAnimation {
@@ -83,7 +86,7 @@ Item {
     Item {
         id: exposureMark
 
-        x: root.trackOnLeft ? -Theme.paddingLarge - width : root.width + Theme.paddingLarge
+        x: root.trackOnLeft ? -root.unit * 2 - width : root.width + root.unit * 2
         anchors.verticalCenter: parent.verticalCenter
         width: sun.width
         height: root._trackLength
@@ -105,7 +108,7 @@ Item {
 
             anchors.horizontalCenter: parent.horizontalCenter
             y: parent.height / 2 - height / 2 - Math.max(-1, Math.min(1, root.exposure / root._range)) * (parent.height / 2)
-            width: Theme.iconSizeSmall
+            width: root.glyphSize
             height: width
             source: "image://theme/icon-camera-wb-sunny"
             color: root.color

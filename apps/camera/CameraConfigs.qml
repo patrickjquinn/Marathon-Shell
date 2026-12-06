@@ -20,7 +20,7 @@ QtObject {
     property Camera camera
 
     readonly property CameraController _controller: camera ? camera.controller : null
-    readonly property bool ready: !!camera && camera.configured
+    readonly property bool ready: !!_controller && camera.configured
     // The software ISP debayers each frame the viewfinder (or a video) gets:
     // nothing over 1080 lines, or a 12 MP sensor's full frame is offered. A
     // hardware ISP gives only its sensor's modes: if all are taller, the
@@ -32,10 +32,13 @@ QtObject {
         const small = sizes.filter(s => s.height <= 1080);
         return small.length > 0 || sizes.length === 0 ? small : [sizes[sizes.length - 1]];
     }
-    // A photo is one debayered frame: none over 3072 lines (a 50 MP one).
-    readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.height <= 3072) : []
+    // A photo is one debayered frame: none over 13.5 MP (a 50 MP sensor's
+    // full frame), which keeps a 13 MP one's 4208x3120.
+    readonly property var supportedImageResolutions: ready ? _controller.photoResolutions.filter(s => s.width * s.height <= 13.5e6) : []
     readonly property var supportedHighresImageResolutions: []
     readonly property var supportedVideoResolutions: supportedViewfinderResolutions
+    // 16:9 where the camera has it (or before it is known), else 4:3.
+    readonly property int videoAspectRatio: supportedVideoResolutions.length === 0 || supportedVideoResolutions.some(s => Math.abs(s.width / s.height - 16 / 9) < 0.05) ? CameraConfigs.AspectRatio_16_9 : CameraConfigs.AspectRatio_4_3
     readonly property var supportedFlashModes: {
         // The torch LED is on the back.
         if (!ready || !_controller.flashAvailable || camera.position === Camera.FrontFace)

@@ -1,6 +1,7 @@
 import QtQuick
 
-// The C++ CameraController's QML surface, with a back and a front camera.
+// The C++ CameraController's QML surface, with two back cameras and a front
+// one that has no 16:9 mode.
 QtObject {
     enum FocusState {
         FocusUnlocked,
@@ -20,6 +21,12 @@ QtObject {
             rotation: 90
         },
         {
+            id: "wide",
+            description: "Back camera",
+            position: 1,
+            rotation: 90
+        },
+        {
             id: "front",
             description: "Front camera",
             position: 2,
@@ -28,7 +35,7 @@ QtObject {
     ] : []
     readonly property string defaultCameraId: discovered ? "back" : ""
     property string cameraId
-    readonly property var previewResolutions: [Qt.size(1920, 1080), Qt.size(1280, 960), Qt.size(640, 480)]
+    readonly property var previewResolutions: cameraId === "front" ? [Qt.size(1280, 960), Qt.size(640, 480)] : [Qt.size(1920, 1080), Qt.size(1280, 960), Qt.size(640, 480)]
     property size viewfinderResolution: Qt.size(-1, -1)
     property real zoomLevel: 1
     readonly property real maxZoom: 4

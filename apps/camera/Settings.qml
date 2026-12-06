@@ -25,11 +25,9 @@ SettingsBase {
     // Camera change goes here, CaptureView updates to global.deviceId
     property string deviceId: global.deviceId
 
-    // A mode with no stored ratio: 4:3 for photos, 16:9 for video. The
-    // group's Component.onCompleted below stores one only for the mode open
-    // at start, so video used to get the photo's 4:3 viewfinder and record
-    // a 16:9 frame that was not the one shown.
-    readonly property int aspectRatio: mode.aspectRatio !== -1 ? mode.aspectRatio : (global.captureMode === "image" ? photoAspectRatio : CameraConfigs.AspectRatio_16_9)
+    // Video takes the camera's shape; a photo mode with no stored ratio
+    // takes photoAspectRatio.
+    readonly property int aspectRatio: global.captureMode !== "image" ? CameraConfigs.videoAspectRatio : mode.aspectRatio !== -1 ? mode.aspectRatio : photoAspectRatio
     // A square screen takes square photos: the viewfinder fills it.
     readonly property int photoAspectRatio: S.Screen.width === S.Screen.height ? CameraConfigs.AspectRatio_1_1 : CameraConfigs.AspectRatio_4_3
     property var viewfinderGridValues: ["none", "thirds"]

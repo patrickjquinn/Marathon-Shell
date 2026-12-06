@@ -365,8 +365,8 @@ PinchArea {
             readonly property color tint: atLevel ? root._highlight : Theme.lightPrimaryColor
 
             anchors.centerIn: parent
-            width: Theme.dp(160)
-            height: Theme.dp(2)
+            width: root.unit * 14
+            height: Math.max(2, Math.round(root.unit * 0.2))
             rotation: root.glyphRotation
             visible: level.active && level.available && !level.flat && Math.abs(lean) < 12 && camera.cameraStatus === Camera.ActiveStatus
             onAtLevelChanged: {
@@ -399,10 +399,10 @@ PinchArea {
             objectName: "lockTag"
 
             anchors.horizontalCenter: parent.horizontalCenter
-            y: Theme.paddingLarge
-            width: lockLabel.implicitWidth + 2 * Theme.paddingMedium
-            height: lockLabel.implicitHeight + Theme.paddingSmall
-            radius: Theme.dp(2)
+            y: root.unit * 2
+            width: lockLabel.implicitWidth + root.unit * 2
+            height: lockLabel.implicitHeight + root.unit * 0.6
+            radius: root.unit * 0.3
             color: root._highlight
             opacity: root.locked ? 1 : 0
             visible: opacity > 0
@@ -418,8 +418,8 @@ PinchArea {
                 //: The exposure and focus are held where they are
                 text: camera.controller.focusSupported ? qsTr("AE/AF LOCK") : qsTr("AE LOCK")
                 color: "black"
-                font.pixelSize: Theme.fontSizeTiny
-                font.letterSpacing: Theme.dp(1.5)
+                font.pixelSize: root.captureView.labelSize
+                font.letterSpacing: root.unit * 0.2
             }
         }
 
@@ -442,10 +442,10 @@ PinchArea {
                     id: lens
 
                     readonly property bool current: modelData.deviceId === camera.deviceId
-                    readonly property real side: current ? root.unit * 6 : root.unit * 5
+                    readonly property real side: current ? root.unit * 7 : root.unit * 6
 
-                    width: root.unit * 7
-                    height: root.unit * 7
+                    width: root.unit * 8
+                    height: root.unit * 8
 
                     Rectangle {
                         anchors.centerIn: parent
@@ -466,7 +466,8 @@ PinchArea {
                         rotation: root.glyphRotation
                         text: lens.current ? root.multiplier(root.zoom) : root.number(modelData.zoom)
                         color: lens.current || lensArea.pressed ? root._highlight : Theme.lightPrimaryColor
-                        font.pixelSize: Math.round(root.unit * (lens.current ? 2.1 : 1.8))
+                        font.pixelSize: lens.current ? Math.round(root.unit * 2.8) : root.captureView.labelSize
+                        font.weight: Font.DemiBold
                         Behavior on rotation {
                             RotationAnimation {
                                 direction: RotationAnimation.Shortest
@@ -529,7 +530,7 @@ PinchArea {
             anchors.left: parent.left
             anchors.right: parent.right
             y: lensRow.y + lensRow.height - height
-            height: root.unit * 8
+            unit: root.unit
             minimum: root._minZoom
             maximum: root._maxZoom
             value: root.zoom
@@ -554,12 +555,14 @@ PinchArea {
         focusing: camera.controller.focusState === CameraController.FocusSearching
         // Without a focus motor, lit at once: the exposure is all it sets.
         focused: !camera.controller.focusSupported || camera.controller.focusState === CameraController.FocusLocked || root.locked
+        unit: root.unit
+        glyphSize: root.captureView.glyphSize
         color: root._highlight
         exposure: camera.controller.exposureCompensation
         exposureAvailable: camera.controller.exposureSupported
         showExposure: viewfinderArea.adjusting || camera.controller.exposureCompensation !== 0
         // The track goes on the side with room.
-        trackOnLeft: root._ringAt.x > root.width - Theme.dp(110)
+        trackOnLeft: root._ringAt.x > root.width - root.unit * 13
     }
 
     // Flat shade under the bands where the picture runs beneath them (a
@@ -638,11 +641,11 @@ PinchArea {
                 objectName: "ratioToggle"
                 width: root.wide ? root.barSize : parent.cell
                 height: root.wide ? parent.cell : root.barSize
-                // Photos only: video is 16:9.
+                // Photos only: video takes the camera's shape.
                 enabled: root._photo
                 opacity: enabled ? 1 : 0.35
                 //: Photo aspect ratios, short
-                text: Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? qsTr("1:1") : (root._photo ? qsTr("4:3") : qsTr("16:9"))
+                text: Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 ? qsTr("1:1") : Settings.aspectRatio === CameraConfigs.AspectRatio_16_9 ? qsTr("16:9") : qsTr("4:3")
                 glyphRotation: root.glyphRotation
                 glyphSize: root.captureView.glyphSize
                 highlightColor: root._highlight
@@ -725,7 +728,7 @@ PinchArea {
                 return root._recSecsRemaining >= 60 ? qsTr("Recording stops in %n min", "", Math.floor(root._recSecsRemaining / 60)) : qsTr("Recording stops in %n sec", "", root._recSecsRemaining);
             return root._recSecsRemaining <= 0 ? qsTr("Storage full") : qsTr("%n min estimated recording time left", "", Math.floor(root._recSecsRemaining / 60));
         }
-        font.pixelSize: Theme.fontSizeExtraSmall
+        font.pixelSize: root.captureView.labelSize
         color: Theme.lightPrimaryColor
     }
 
@@ -760,7 +763,7 @@ PinchArea {
         opacity: captureView._captureCountdown % 1
         rotation: root.glyphRotation
         color: Theme.lightPrimaryColor
-        font.pixelSize: Theme.fontSizeHuge * 2
+        font.pixelSize: Math.round(root.unit * 16)
         font.weight: Font.ExtraLight
     }
 
@@ -850,7 +853,7 @@ PinchArea {
 
         Rectangle {
             anchors.fill: parent
-            radius: Theme.dp(4)
+            radius: root.unit * 0.5
             color: root._controlFill
         }
 
