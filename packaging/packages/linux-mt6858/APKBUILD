@@ -44,11 +44,13 @@
 # camera can hold its clock), then 0365-0373 (the H.264 encoder on the VCP
 # firmware: the encoder's frame size and level limits, five fixes to the
 # stateful encoder for v4l2-compliance, its binding, the backend and its
-# node)
+# node), then 0374-0377 (the encoder's H.264 header joined to the first
+# frame by default, CAPTURE buffers sized for the frame, its default frame
+# rate, and no USERPTR on the VCP)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=52
+pkgrel=53
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -461,6 +463,10 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0371-dt-bindings-media-Add-the-MediaTek-MT6858-video-enco.patch
 	0372-media-mediatek-vcodec-Encode-on-the-MT6858-VCP-firmw.patch
 	0373-arm64-dts-mediatek-mt6858-Add-the-video-encoder.patch
+	0374-media-mediatek-vcodec-Default-the-encoder-to-a-joine.patch
+	0375-media-mediatek-vcodec-Size-encoder-CAPTURE-buffers-f.patch
+	0376-media-mediatek-vcodec-Fix-the-encoder-s-default-fram.patch
+	0377-media-mediatek-vcodec-Offer-no-USERPTR-on-the-VCP-en.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -929,5 +935,9 @@ fe9257e09195b7a522e26c694d883d5e89cd5f737de42093dc0bee9c579662e29095ba17cbf6ad3e
 2e343f4301ec860e794e7493dd543f6d6e6a8f7c7aade1efacdab25831cb383821b99d085980b58e578e6166ebcf2eb00ba2182ef930b957d15a601bb346bad0  0371-dt-bindings-media-Add-the-MediaTek-MT6858-video-enco.patch
 da967bd55d8f4814ce05a0c7ab0ced7a4faf06f7b34f9d28c2b457351ed2e80d7cd2d750dfd5ddeef57308c568bd61dd0a1b8e2a9f3d5dbe174e7d8df6729d40  0372-media-mediatek-vcodec-Encode-on-the-MT6858-VCP-firmw.patch
 33aef99df596ab20accbe6742a08766ce0a5f4891ecd353d7ad96af8c9978ab1d1969e8aac2417d8d9b2adf13abae6d80edac9cf70c013e2c81e9f2efc6bef6f  0373-arm64-dts-mediatek-mt6858-Add-the-video-encoder.patch
+2a02508647b6e83ae1aceefae6aa644c1e6084528869256dd978c802fa2493d187020f91eeccdbdcbcc6b1fbbe9e36a8334c5f9c998032bac58e8ae0b48d7939  0374-media-mediatek-vcodec-Default-the-encoder-to-a-joine.patch
+2f324fcf8d478d7dcc7992473fd37e72a4b48e32cf105dabf2adc234a15cc2a95c70da453a096ef54d570d27ab85c4a7a8acdf6f42276bb5094fb55aeec3e8f4  0375-media-mediatek-vcodec-Size-encoder-CAPTURE-buffers-f.patch
+6149303a5ea45a0d09b774b50fc3c3467a491f32a591966d7b37a9751bbcf03912e9e06aa79f717ea0e245a9597961dda9d3089ec76ee3ba9e6246ea18b5939c  0376-media-mediatek-vcodec-Fix-the-encoder-s-default-fram.patch
+519b7509052681860a6e348b42c35873dee86f9ecf8682af0fe4d4371481f2e30f78a04d0643d63003447bf486980921784089803360a87c3b96ceea967a1faa  0377-media-mediatek-vcodec-Offer-no-USERPTR-on-the-VCP-en.patch
 cc93d565f5c9d98acc0e1acda5c604ca28284580ec5bea9df49d644913f49c2d1a25223419a8c484b3546a27e5e24a1ade3b8f17a0b61f1bdd024d78c20beb11  marathon.config
 "
