@@ -32,6 +32,9 @@ function(keel_nemo_module target uri_dir)
     # (keel/tools/qmltypes.py writes them).
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/qmldir/${target}.qmltypes"
                    "${KEEL_QML_OUTPUT_DIR}/${uri_dir}/plugins.qmltypes" COPYONLY)
+    # moc's description of the plugin's classes, from which qmltypes.py
+    # takes their members' indices.
+    qt_extract_metatypes(${target})
     install(TARGETS ${target} LIBRARY DESTINATION "${KEEL_QML_INSTALL_DIR}/${uri_dir}")
     install(FILES "${KEEL_QML_OUTPUT_DIR}/${uri_dir}/qmldir" "${KEEL_QML_OUTPUT_DIR}/${uri_dir}/plugins.qmltypes"
             DESTINATION "${KEEL_QML_INSTALL_DIR}/${uri_dir}")

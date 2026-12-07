@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Nemo.Notifications 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -36,34 +36,34 @@ Module {
                 "ProgressIndeterminate": -1
             }
         }
-        Property { name: "category"; type: "QString" }
-        Property { name: "appName"; type: "QString" }
-        Property { name: "replacesId"; type: "uint" }
-        Property { name: "icon"; type: "QString" }
-        Property { name: "appIcon"; type: "QString" }
-        Property { name: "summary"; type: "QString" }
-        Property { name: "body"; type: "QString" }
-        Property { name: "urgency"; type: "Notification::Urgency" }
-        Property { name: "expireTimeout"; type: "int" }
-        Property { name: "timestamp"; type: "QDateTime" }
-        Property { name: "previewSummary"; type: "QString" }
-        Property { name: "previewBody"; type: "QString" }
-        Property { name: "subText"; type: "QString" }
-        Property { name: "sound"; type: "QString" }
-        Property { name: "soundName"; type: "QString" }
-        Property { name: "iconData"; type: "QImage" }
-        Property { name: "itemCount"; type: "int" }
-        Property { name: "remoteActions"; type: "QVariantList" }
-        Property { name: "isTransient"; type: "bool" }
-        Property { name: "resident"; type: "bool" }
-        Property { name: "progress"; type: "QVariant" }
-        Property { name: "remoteDBusCallServiceName"; type: "QString" }
-        Property { name: "remoteDBusCallObjectPath"; type: "QString" }
-        Property { name: "remoteDBusCallInterface"; type: "QString" }
-        Property { name: "remoteDBusCallMethodName"; type: "QString" }
-        Property { name: "remoteDBusCallArguments"; type: "QVariantList" }
-        Property { name: "origin"; type: "QString" }
-        Property { name: "maxContentLines"; type: "int" }
+        Property { name: "category"; type: "QString"; index: 0 }
+        Property { name: "appName"; type: "QString"; index: 1 }
+        Property { name: "replacesId"; type: "uint"; index: 2 }
+        Property { name: "icon"; type: "QString"; index: 3 }
+        Property { name: "appIcon"; type: "QString"; index: 4 }
+        Property { name: "summary"; type: "QString"; index: 5 }
+        Property { name: "body"; type: "QString"; index: 6 }
+        Property { name: "urgency"; type: "Notification::Urgency"; index: 7 }
+        Property { name: "expireTimeout"; type: "int"; index: 8 }
+        Property { name: "timestamp"; type: "QDateTime"; index: 9 }
+        Property { name: "previewSummary"; type: "QString"; index: 10 }
+        Property { name: "previewBody"; type: "QString"; index: 11 }
+        Property { name: "subText"; type: "QString"; index: 12 }
+        Property { name: "sound"; type: "QString"; index: 13 }
+        Property { name: "soundName"; type: "QString"; index: 14 }
+        Property { name: "iconData"; type: "QImage"; index: 15 }
+        Property { name: "itemCount"; type: "int"; index: 16 }
+        Property { name: "remoteActions"; type: "QVariantList"; index: 17 }
+        Property { name: "isTransient"; type: "bool"; index: 18 }
+        Property { name: "resident"; type: "bool"; index: 19 }
+        Property { name: "progress"; type: "QVariant"; index: 20 }
+        Property { name: "remoteDBusCallServiceName"; type: "QString"; index: 21 }
+        Property { name: "remoteDBusCallObjectPath"; type: "QString"; index: 22 }
+        Property { name: "remoteDBusCallInterface"; type: "QString"; index: 23 }
+        Property { name: "remoteDBusCallMethodName"; type: "QString"; index: 24 }
+        Property { name: "remoteDBusCallArguments"; type: "QVariantList"; index: 25 }
+        Property { name: "origin"; type: "QString"; index: 26 }
+        Property { name: "maxContentLines"; type: "int"; index: 27 }
         Signal { name: "clicked" }
         Signal {
             name: "actionInvoked"
@@ -78,7 +78,45 @@ Module {
             name: "closed"
             Parameter { name: "reason"; type: "uint" }
         }
+        Signal { name: "categoryChanged" }
+        Signal { name: "appNameChanged" }
+        Signal { name: "replacesIdChanged" }
+        Signal { name: "iconChanged" }
+        Signal { name: "appIconChanged" }
+        Signal { name: "summaryChanged" }
+        Signal { name: "subTextChanged" }
+        Signal { name: "bodyChanged" }
+        Signal { name: "urgencyChanged" }
+        Signal { name: "expireTimeoutChanged" }
+        Signal { name: "timestampChanged" }
+        Signal { name: "previewSummaryChanged" }
+        Signal { name: "previewBodyChanged" }
+        Signal { name: "soundChanged" }
+        Signal { name: "soundNameChanged" }
+        Signal { name: "iconDataChanged" }
+        Signal { name: "itemCountChanged" }
+        Signal { name: "remoteActionsChanged" }
         Signal { name: "remoteDBusCallChanged" }
+        Signal { name: "originChanged" }
+        Signal { name: "maxContentLinesChanged" }
+        Signal { name: "isTransientChanged" }
+        Signal { name: "residentChanged" }
+        Signal { name: "progressChanged" }
+        Method {
+            name: "checkActionInvoked"
+            Parameter { name: "id"; type: "uint" }
+            Parameter { name: "actionKey"; type: "QString" }
+        }
+        Method {
+            name: "checkNotificationClosed"
+            Parameter { name: "id"; type: "uint" }
+            Parameter { name: "reason"; type: "uint" }
+        }
+        Method {
+            name: "checkInputTextSet"
+            Parameter { name: "id"; type: "uint" }
+            Parameter { name: "inputText"; type: "QString" }
+        }
         Method { name: "publish" }
         Method { name: "close" }
         Method { name: "notifications"; type: "QList<QObject*>" }
@@ -106,6 +144,7 @@ Module {
         Method {
             name: "remoteAction"
             type: "QVariant"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "displayName"; type: "QString" }
             Parameter { name: "service"; type: "QString" }
@@ -116,6 +155,7 @@ Module {
         Method {
             name: "remoteAction"
             type: "QVariant"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "displayName"; type: "QString" }
             Parameter { name: "service"; type: "QString" }
@@ -125,6 +165,7 @@ Module {
         Method {
             name: "remoteAction"
             type: "QVariant"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "displayName"; type: "QString" }
             Parameter { name: "service"; type: "QString" }
@@ -133,6 +174,7 @@ Module {
         Method {
             name: "remoteAction"
             type: "QVariant"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "displayName"; type: "QString" }
             Parameter { name: "service"; type: "QString" }
@@ -140,6 +182,7 @@ Module {
         Method {
             name: "remoteAction"
             type: "QVariant"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
             Parameter { name: "displayName"; type: "QString" }
         }

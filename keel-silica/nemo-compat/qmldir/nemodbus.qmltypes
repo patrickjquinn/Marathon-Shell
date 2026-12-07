@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Nemo.DBus 2.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -28,12 +28,16 @@ Module {
         prototype: "QDBusVirtualObject"
         exports: ["Nemo.DBus/DBusAdaptor 2.0"]
         exportMetaObjectRevisions: [512]
-        Property { name: "service"; type: "QString" }
-        Property { name: "path"; type: "QString" }
-        Property { name: "iface"; type: "QString" }
-        Property { name: "xml"; type: "QString" }
-        Property { name: "bus"; type: "DeclarativeDBus::BusType" }
+        Property { name: "service"; type: "QString"; index: 0 }
+        Property { name: "path"; type: "QString"; index: 1 }
+        Property { name: "iface"; type: "QString"; index: 2 }
+        Property { name: "xml"; type: "QString"; index: 3 }
+        Property { name: "bus"; type: "DeclarativeDBus::BusType"; index: 4 }
+        Signal { name: "serviceChanged" }
+        Signal { name: "pathChanged" }
         Signal { name: "interfaceChanged" }
+        Signal { name: "xmlChanged" }
+        Signal { name: "busChanged" }
         Method {
             name: "emitSignal"
             Parameter { name: "name"; type: "QString" }
@@ -41,6 +45,7 @@ Module {
         }
         Method {
             name: "emitSignal"
+            isCloned: true
             Parameter { name: "name"; type: "QString" }
         }
     }
@@ -57,17 +62,46 @@ Module {
                 "Available": 2
             }
         }
-        Property { name: "watchServiceStatus"; type: "bool" }
-        Property { name: "status"; type: "DeclarativeDBusInterface::Status"; isReadonly: true }
-        Property { name: "service"; type: "QString" }
-        Property { name: "path"; type: "QString" }
-        Property { name: "iface"; type: "QString" }
-        Property { name: "bus"; type: "DeclarativeDBus::BusType" }
-        Property { name: "signalsEnabled"; type: "bool" }
-        Property { name: "propertiesEnabled"; type: "bool" }
+        Property { name: "watchServiceStatus"; type: "bool"; index: 0 }
+        Property { name: "status"; type: "DeclarativeDBusInterface::Status"; isReadonly: true; index: 1 }
+        Property { name: "service"; type: "QString"; index: 2 }
+        Property { name: "path"; type: "QString"; index: 3 }
+        Property { name: "iface"; type: "QString"; index: 4 }
+        Property { name: "bus"; type: "DeclarativeDBus::BusType"; index: 5 }
+        Property { name: "signalsEnabled"; type: "bool"; index: 6 }
+        Property { name: "propertiesEnabled"; type: "bool"; index: 7 }
+        Signal { name: "watchServiceStatusChanged" }
+        Signal { name: "statusChanged" }
+        Signal { name: "serviceChanged" }
+        Signal { name: "pathChanged" }
         Signal { name: "interfaceChanged" }
+        Signal { name: "busChanged" }
+        Signal { name: "signalsEnabledChanged" }
+        Signal { name: "propertiesEnabledChanged" }
         Signal { name: "propertiesChanged" }
         Method {
+            name: "pendingCallFinished"
+            Parameter { name: "watcher"; type: "QDBusPendingCallWatcher"; isPointer: true }
+        }
+        Method {
+            name: "signalHandler"
+            Parameter { name: "message"; type: "QDBusMessage" }
+        }
+        Method {
+            name: "introspectionDataReceived"
+            Parameter { name: "introspectionData"; type: "QString" }
+        }
+        Method {
+            name: "notifyPropertyChange"
+            Parameter { name: "message"; type: "QDBusMessage" }
+        }
+        Method {
+            name: "propertyValuesReceived"
+            Parameter { name: "message"; type: "QDBusMessage" }
+        }
+        Method { name: "serviceRegistered" }
+        Method { name: "serviceUnregistered" }
+        Method {
             name: "call"
             Parameter { name: "method"; type: "QString" }
             Parameter { name: "arguments"; type: "QJSValue" }
@@ -76,17 +110,20 @@ Module {
         }
         Method {
             name: "call"
+            isCloned: true
             Parameter { name: "method"; type: "QString" }
             Parameter { name: "arguments"; type: "QJSValue" }
             Parameter { name: "callback"; type: "QJSValue" }
         }
         Method {
             name: "call"
+            isCloned: true
             Parameter { name: "method"; type: "QString" }
             Parameter { name: "arguments"; type: "QJSValue" }
         }
         Method {
             name: "call"
+            isCloned: true
             Parameter { name: "method"; type: "QString" }
         }
         Method {
@@ -100,6 +137,7 @@ Module {
         Method {
             name: "typedCall"
             type: "bool"
+            isCloned: true
             Parameter { name: "method"; type: "QString" }
             Parameter { name: "arguments"; type: "QJSValue" }
             Parameter { name: "callback"; type: "QJSValue" }
@@ -107,6 +145,7 @@ Module {
         Method {
             name: "typedCall"
             type: "bool"
+            isCloned: true
             Parameter { name: "method"; type: "QString" }
             Parameter { name: "arguments"; type: "QJSValue" }
         }

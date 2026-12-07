@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types org.nemomobile.lipstick 0.1 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -26,17 +26,30 @@ Module {
         prototype: "QObjectListModel"
         exports: ["org.nemomobile.lipstick/LauncherFolderItem 0.1"]
         exportMetaObjectRevisions: [1]
-        Property { name: "type"; type: "LauncherModel::ItemType"; isReadonly: true }
-        Property { name: "title"; type: "QString" }
-        Property { name: "iconId"; type: "QString" }
-        Property { name: "isUpdating"; type: "bool"; isReadonly: true }
-        Property { name: "updatingProgress"; type: "int"; isReadonly: true }
-        Property { name: "parentFolder"; type: "LauncherFolderItem"; isReadonly: true; isPointer: true }
+        Property { name: "type"; type: "LauncherModel::ItemType"; isReadonly: true; index: 0 }
+        Property { name: "title"; type: "QString"; index: 1 }
+        Property { name: "iconId"; type: "QString"; index: 2 }
+        Property { name: "isUpdating"; type: "bool"; isReadonly: true; index: 3 }
+        Property { name: "updatingProgress"; type: "int"; isReadonly: true; index: 4 }
+        Property { name: "parentFolder"; type: "LauncherFolderItem"; isReadonly: true; isPointer: true; index: 5 }
+        Signal { name: "titleChanged" }
+        Signal { name: "iconIdChanged" }
+        Signal { name: "isUpdatingChanged" }
+        Signal { name: "updatingProgressChanged" }
+        Signal { name: "parentFolderChanged" }
         Signal { name: "directoryFileChanged" }
         Signal { name: "saveNeeded" }
         Method {
+            name: "handleAdded"
+            Parameter { type: "QObject"; isPointer: true }
+        }
+        Method {
+            name: "handleRemoved"
+            Parameter { type: "QObject"; isPointer: true }
+        }
+        Method {
             name: "createFolder"
-            type: "LauncherFolderItem*"
+            type: "LauncherFolderItem"; isPointer: true
             Parameter { name: "index"; type: "int" }
             Parameter { name: "name"; type: "QString" }
         }
@@ -45,13 +58,19 @@ Module {
     Component {
         name: "LauncherFolderModel"
         prototype: "LauncherFolderItem"
-        Property { name: "scope"; type: "QString" }
-        Property { name: "directories"; type: "QStringList" }
-        Property { name: "iconDirectories"; type: "QStringList" }
-        Property { name: "categories"; type: "QStringList" }
-        Property { name: "blacklistedApplications"; type: "QStringList" }
-        Property { name: "replacementIdentityKey"; type: "QString" }
-        Property { name: "allItems"; type: "LauncherModel"; isReadonly: true; isPointer: true }
+        Property { name: "scope"; type: "QString"; index: 0 }
+        Property { name: "directories"; type: "QStringList"; index: 1 }
+        Property { name: "iconDirectories"; type: "QStringList"; index: 2 }
+        Property { name: "categories"; type: "QStringList"; index: 3 }
+        Property { name: "blacklistedApplications"; type: "QStringList"; index: 4 }
+        Property { name: "replacementIdentityKey"; type: "QString"; index: 5 }
+        Property { name: "allItems"; type: "LauncherModel"; isReadonly: true; isPointer: true; index: 6 }
+        Signal { name: "scopeChanged" }
+        Signal { name: "directoriesChanged" }
+        Signal { name: "iconDirectoriesChanged" }
+        Signal { name: "categoriesChanged" }
+        Signal { name: "blacklistedApplicationsChanged" }
+        Signal { name: "replacementIdentityKeyChanged" }
         Signal {
             name: "notifyLaunching"
             Parameter { name: "item"; type: "LauncherItem"; isPointer: true }
@@ -66,6 +85,21 @@ Module {
         }
         Method { name: "load" }
         Method { name: "save" }
+        Method { name: "scheduleSave" }
+        Method {
+            name: "onAppRemoved"
+            Parameter { name: "item"; type: "QObject"; isPointer: true }
+        }
+        Method {
+            name: "onAppAdded"
+            Parameter { name: "item"; type: "QObject"; isPointer: true }
+        }
+        Method {
+            name: "onAppReplaced"
+            Parameter { name: "item"; type: "LauncherItem"; isPointer: true }
+            Parameter { name: "oldFilePath"; type: "QString" }
+        }
+        Method { name: "updateblacklistedApplications" }
         Method {
             name: "moveToFolder"
             type: "bool"
@@ -76,6 +110,7 @@ Module {
         Method {
             name: "moveToFolder"
             type: "bool"
+            isCloned: true
             Parameter { name: "item"; type: "QObject"; isPointer: true }
             Parameter { name: "folder"; type: "LauncherFolderItem"; isPointer: true }
         }
@@ -85,33 +120,43 @@ Module {
         prototype: "QObject"
         exports: ["org.nemomobile.lipstick/LauncherItem 0.1"]
         exportMetaObjectRevisions: [1]
-        Property { name: "type"; type: "LauncherModel::ItemType"; isReadonly: true }
-        Property { name: "filePath"; type: "QString" }
-        Property { name: "fileID"; type: "QString"; isReadonly: true }
-        Property { name: "exec"; type: "QString"; isReadonly: true }
-        Property { name: "title"; type: "QString"; isReadonly: true }
-        Property { name: "entryType"; type: "QString"; isReadonly: true }
-        Property { name: "iconId"; type: "QString"; isReadonly: true }
-        Property { name: "desktopCategories"; type: "QStringList"; isReadonly: true }
-        Property { name: "mimeType"; type: "QStringList"; isReadonly: true }
-        Property { name: "titleUnlocalized"; type: "QString"; isReadonly: true }
-        Property { name: "shouldDisplay"; type: "bool"; isReadonly: true }
-        Property { name: "isSandboxed"; type: "bool"; isReadonly: true }
-        Property { name: "isValid"; type: "bool"; isReadonly: true }
-        Property { name: "isLaunching"; type: "bool" }
-        Property { name: "isUpdating"; type: "bool" }
-        Property { name: "isTemporary"; type: "bool" }
-        Property { name: "dBusActivated"; type: "bool"; isReadonly: true }
-        Property { name: "dBusServiceName"; type: "QString"; isReadonly: true }
-        Property { name: "packageName"; type: "QString" }
-        Property { name: "updatingProgress"; type: "int" }
-        Property { name: "isBlacklisted"; type: "bool" }
+        Property { name: "type"; type: "LauncherModel::ItemType"; isReadonly: true; index: 0 }
+        Property { name: "filePath"; type: "QString"; index: 1 }
+        Property { name: "fileID"; type: "QString"; isReadonly: true; index: 2 }
+        Property { name: "exec"; type: "QString"; isReadonly: true; index: 3 }
+        Property { name: "title"; type: "QString"; isReadonly: true; index: 4 }
+        Property { name: "entryType"; type: "QString"; isReadonly: true; index: 5 }
+        Property { name: "iconId"; type: "QString"; isReadonly: true; index: 6 }
+        Property { name: "desktopCategories"; type: "QStringList"; isReadonly: true; index: 7 }
+        Property { name: "mimeType"; type: "QStringList"; isReadonly: true; index: 8 }
+        Property { name: "titleUnlocalized"; type: "QString"; isReadonly: true; index: 9 }
+        Property { name: "shouldDisplay"; type: "bool"; isReadonly: true; index: 10 }
+        Property { name: "isSandboxed"; type: "bool"; isReadonly: true; index: 11 }
+        Property { name: "isValid"; type: "bool"; isReadonly: true; index: 12 }
+        Property { name: "isLaunching"; type: "bool"; index: 13 }
+        Property { name: "isUpdating"; type: "bool"; index: 14 }
+        Property { name: "isTemporary"; type: "bool"; index: 15 }
+        Property { name: "dBusActivated"; type: "bool"; isReadonly: true; index: 16 }
+        Property { name: "dBusServiceName"; type: "QString"; isReadonly: true; index: 17 }
+        Property { name: "packageName"; type: "QString"; index: 18 }
+        Property { name: "updatingProgress"; type: "int"; index: 19 }
+        Property { name: "isBlacklisted"; type: "bool"; index: 20 }
         Signal { name: "itemChanged" }
+        Signal { name: "isLaunchingChanged" }
+        Signal { name: "isUpdatingChanged" }
+        Signal { name: "isTemporaryChanged" }
+        Signal { name: "packageNameChanged" }
+        Signal { name: "updatingProgressChanged" }
+        Signal { name: "isBlacklistedChanged" }
         Method {
             name: "setIsLaunching"
             Parameter { name: "isLaunching"; type: "bool" }
         }
-        Method { name: "setIsLaunching" }
+        Method { name: "setIsLaunching"; isCloned: true }
+        Method {
+            name: "sandboxingInfoChanged"
+            Parameter { name: "appname"; type: "QString" }
+        }
         Method { name: "launchApplication" }
         Method {
             name: "launchWithArguments"
@@ -138,12 +183,18 @@ Module {
                 "Folder": 1
             }
         }
-        Property { name: "directories"; type: "QStringList" }
-        Property { name: "iconDirectories"; type: "QStringList" }
-        Property { name: "categories"; type: "QStringList" }
-        Property { name: "blacklistedApplications"; type: "QStringList" }
-        Property { name: "replacementIdentityKey"; type: "QString" }
-        Property { name: "scope"; type: "QString" }
+        Property { name: "directories"; type: "QStringList"; index: 0 }
+        Property { name: "iconDirectories"; type: "QStringList"; index: 1 }
+        Property { name: "categories"; type: "QStringList"; index: 2 }
+        Property { name: "blacklistedApplications"; type: "QStringList"; index: 3 }
+        Property { name: "replacementIdentityKey"; type: "QString"; index: 4 }
+        Property { name: "scope"; type: "QString"; index: 5 }
+        Signal { name: "directoriesChanged" }
+        Signal { name: "iconDirectoriesChanged" }
+        Signal { name: "categoriesChanged" }
+        Signal { name: "blacklistedApplicationsChanged" }
+        Signal { name: "replacementIdentityKeyChanged" }
+        Signal { name: "scopeChanged" }
         Signal {
             name: "launcherReplaced"
             Parameter { name: "item"; type: "LauncherItem"; isPointer: true }
@@ -159,18 +210,33 @@ Module {
         }
         Method { name: "savePositions" }
         Method { name: "removeTemporaryLaunchers" }
+        Method {
+            name: "monitoredFileChanged"
+            Parameter { name: "changedPath"; type: "QString" }
+        }
+        Method {
+            name: "onFilesUpdated"
+            Parameter { name: "added"; type: "QStringList" }
+            Parameter { name: "modified"; type: "QStringList" }
+            Parameter { name: "removed"; type: "QStringList" }
+        }
+        Method {
+            name: "onServiceUnregistered"
+            Parameter { name: "serviceName"; type: "QString" }
+        }
     }
     Component {
         name: "LauncherWatcherModel"
         prototype: "QObjectListModel"
         exports: ["org.nemomobile.lipstick/LauncherWatcherModel 0.1"]
         exportMetaObjectRevisions: [1]
-        Property { name: "filePaths"; type: "QStringList" }
+        Property { name: "filePaths"; type: "QStringList"; index: 0 }
+        Signal { name: "filePathsChanged" }
     }
     Component {
         name: "QObjectListModel"
         prototype: "QAbstractListModel"
-        Property { name: "itemCount"; type: "int"; isReadonly: true }
+        Property { name: "itemCount"; type: "int"; isReadonly: true; index: 0 }
         Signal {
             name: "itemAdded"
             Parameter { name: "item"; type: "QObject"; isPointer: true }
@@ -179,6 +245,8 @@ Module {
             name: "itemRemoved"
             Parameter { name: "item"; type: "QObject"; isPointer: true }
         }
+        Signal { name: "itemCountChanged" }
+        Method { name: "removeDestroyedItem" }
         Method { name: "reset" }
         Method {
             name: "move"
@@ -191,7 +259,7 @@ Module {
         }
         Method {
             name: "get"
-            type: "QObject*"
+            type: "QObject"; isPointer: true
             Parameter { name: "index"; type: "int" }
         }
         Method {

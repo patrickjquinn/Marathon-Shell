@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Nemo.Configuration 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -15,16 +15,19 @@ Module {
         prototype: "MDConfGroup"
         exports: ["Nemo.Configuration/ConfigurationGroup 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "data"; type: "QObject"; isList: true; isReadonly: true }
+        Property { name: "data"; type: "QObject"; isList: true; isReadonly: true; index: 0 }
     }
     Component {
         name: "ConfigurationValue"
         prototype: "QObject"
         exports: ["Nemo.Configuration/ConfigurationValue 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "key"; type: "QString" }
-        Property { name: "value"; type: "QVariant" }
-        Property { name: "defaultValue"; type: "QVariant" }
+        Property { name: "key"; type: "QString"; index: 0 }
+        Property { name: "value"; type: "QVariant"; index: 1 }
+        Property { name: "defaultValue"; type: "QVariant"; index: 2 }
+        Signal { name: "keyChanged" }
+        Signal { name: "valueChanged" }
+        Signal { name: "defaultValueChanged" }
         Method { name: "sync" }
     }
     Component {
