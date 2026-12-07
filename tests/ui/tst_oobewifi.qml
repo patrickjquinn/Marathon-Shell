@@ -123,7 +123,8 @@ TestCase {
     // as a tap away from the field: that dropped the keyboard after a key.
     function test_typingOnTheKeyboardKeepsThePasswordFocused() {
         beat.Window.window.requestActivate();
-        tryVerify(() => beat.Window.window.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => beat.Window.window.activeFocusItem !== null);
         SystemStatusStore.isWifiOn = true;
         Network.availableNetworks = [network("Cafe", 90)];
         let row = null;

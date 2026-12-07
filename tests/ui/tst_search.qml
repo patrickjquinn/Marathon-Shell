@@ -72,7 +72,8 @@ TestCase {
         search.close();
         selected.clear();
         win.requestActivate();
-        tryVerify(() => win.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => win.activeFocusItem !== null);
         waitForRendering(search);
     }
 
