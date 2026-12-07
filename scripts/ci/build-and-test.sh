@@ -30,6 +30,8 @@ chown -R ci:ci /home/ci/src
 exec su ci -c 'set -eu
 cd /home/ci/src
 export LANG=C
+# The QML suites find qmltestrunner through qtpaths6, which Alpine keeps here.
+export PATH="$PATH:/usr/lib/qt6/bin"
 export QT_QPA_PLATFORM=offscreen
 export MARATHON_TEST_STRICT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
