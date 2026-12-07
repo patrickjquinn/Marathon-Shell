@@ -1,0 +1,7 @@
+[Unit]
+Description=Pilot's on-device models, on the CPU only when nothing else wants it
+
+[Slice]
+# Idle beside marathon.slice: a shell or app thread that wakes takes the
+# core at once. Idle threads inside app.slice still had its full share.
+CPUWeight=idle
