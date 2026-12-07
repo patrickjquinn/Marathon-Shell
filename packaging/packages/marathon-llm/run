@@ -34,6 +34,11 @@ EMBED_BYTES=132440608
 
 PILOT_SERVER=/usr/libexec/marathon-llm/llama-server-pilot
 
+# Alpine's llama-server offloads to any Vulkan GPU it finds: on the Jolla's
+# Mali the embeddings of Pilot's warm-up took the frames of the app on
+# screen. Pilot's models stay on the CPU (the pilot server has no GPU code).
+CPU_ONLY="--device none"
+
 # Each model samples as its card says; Pilot sends no sampling to the
 # model on the phone. Qwen's, without reasoning: 0.7 / 0.8 / top-k 20.
 QWEN_SAMPLING="--temp 0.7 --top-p 0.8 --top-k 20 --min-p 0"
@@ -129,7 +134,7 @@ chat)
 	# llama-server's 0.1 the one with tools (0.102 like the other) took
 	# the plain one's slot.
 	if [ "$server" = llama-server ]; then
-		reuse="--cache-reuse 256 --ctx-size 8192 --parallel 1"
+		reuse="--cache-reuse 256 --ctx-size 8192 --parallel 1 $CPU_ONLY"
 	else
 		reuse="--checkpoint-min-step 0 --ctx-size 32768 --parallel 4 --slot-prompt-similarity 0.5"
 	fi
@@ -142,9 +147,10 @@ chat)
 	;;
 embed)
 	need "$EMBED"
+	# shellcheck disable=SC2086
 	exec llama-server --host 127.0.0.1 --port 8091 --model "$DIR/$EMBED" --alias e5-small \
 		--embedding --pooling mean --threads 2 --ctx-size 512 --batch-size 512 --ubatch-size 512 \
-		--parallel 1 --no-webui
+		--parallel 1 --no-webui $CPU_ONLY
 	;;
 models)
 	chat_model
