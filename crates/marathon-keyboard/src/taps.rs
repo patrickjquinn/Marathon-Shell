@@ -12,6 +12,8 @@ const EXTRA_TAP: f32 = -4.5;
 const MISSED_LETTER: f32 = -4.5;
 const MISSED_DOUBLE: f32 = -1.5;
 const SWAPPED: f32 = -2.5;
+/// A tap this much nearer one key than another landed between them.
+const BETWEEN: f32 = 0.5;
 
 /// Each tap's score against every letter, worked out once per word typed.
 pub struct Taps {
@@ -63,6 +65,17 @@ impl Taps {
             }
         }
         true
+    }
+
+    /// Whether `other` is `typed` with only letters whose taps landed
+    /// between their key and `other`'s, about as near either.
+    pub fn between(&self, layout: &Layout, typed: &[char], other: &[char]) -> bool {
+        typed.len() == self.len()
+            && other.len() == typed.len()
+            && typed != other
+            && typed.iter().zip(other).enumerate().all(|(i, (&t, &o))| {
+                t == o || self.score(layout, i, o) >= self.score(layout, i, t) - BETWEEN
+            })
     }
 
     fn len(&self) -> usize {

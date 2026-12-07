@@ -37,6 +37,9 @@ const CAPITALISED: f32 = 1.5;
 /// How much commoner an apostrophe's spelling must be to replace the word
 /// typed without it: "cant" is "can't", "ill" stays.
 const APOSTROPHE: u8 = 60;
+/// How far a word must lead the real word typed when a tap landed between
+/// their keys.
+const BETWEEN_LEAD: f32 = 2.0;
 /// Below this the taps spell no word.
 const FLOOR: f32 = -12.0;
 /// How many swipe readings are checked for where the finger strayed.
@@ -136,7 +139,7 @@ impl Engine {
         let scored = self.candidates(&taps, &points, &letters, typed_score, before.as_ref());
         let commit = with_case_of(
             typed,
-            &self.commit(typed, &folded, typed_score, &scored, before.as_ref()),
+            &self.commit(typed, &folded, &taps, typed_score, &scored, before.as_ref()),
         );
 
         let mut words = vec![commit.clone()];
@@ -241,6 +244,7 @@ impl Engine {
         &self,
         typed: &str,
         folded: &str,
+        taps: &taps::Taps,
         typed_score: f32,
         scored: &[Scored],
         before: Option<&Context>,
@@ -265,7 +269,20 @@ impl Engine {
             (Some(best), Some(next)) => best.score - next.score >= CLEAR_LEAD,
             _ => true,
         };
+        let letters: Vec<char> = folded.chars().collect();
         match (real, best) {
+            // A real word stays as typed, unless a tap landed between two
+            // keys and the other key spells a far likelier word.
+            (Some(_), Some(best))
+                if best.score >= typed_score + typed_likely + BETWEEN_LEAD
+                    && taps.between(
+                        &self.layout,
+                        &letters,
+                        &fold(&best.word).chars().collect::<Vec<_>>(),
+                    ) =>
+            {
+                best.word.clone()
+            }
             (Some(id), _) => {
                 let word = self.lexicon.word(id);
                 // "ok" stays ok; "i" is I.
@@ -452,6 +469,26 @@ mod tests {
         let got = engine.suggest("jog", &taps(&layout, "jog", (0.2, 0.3)), None);
         assert_eq!(got.correction, None);
         assert!(got.words.iter().any(|w| w == "job"));
+    }
+
+    // "dog" with the g landing just over the line on h: a real word, "doh",
+    // but the tap was as near g and "dog" is far commoner. On h itself it
+    // stays "doh".
+    #[test]
+    fn a_tap_between_keys_reads_as_the_likelier_word() {
+        let engine = Engine::new(
+            Lexicon::parse("dog\t129\ndoh\t48\n%next\n"),
+            Layout::qwerty(),
+            History::default(),
+        );
+        let layout = Layout::qwerty();
+        let d = layout.centre('d').unwrap_or_default();
+        let o = layout.centre('o').unwrap_or_default();
+        let (hx, hy) = layout.centre('h').unwrap_or_default();
+        let got = engine.suggest("doh", &[d, o, (hx - 0.45, hy)], None);
+        assert_eq!(got.correction.as_deref(), Some("dog"));
+        let got = engine.suggest("doh", &[d, o, (hx, hy)], None);
+        assert_eq!(got.correction, None);
     }
 
     // A tap between u and i, "pin" or "pun" alike: the typo stays as typed
