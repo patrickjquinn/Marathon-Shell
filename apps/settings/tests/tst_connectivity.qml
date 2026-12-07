@@ -325,7 +325,7 @@ TestCase {
         verify(child(s.page, "currentNetwork").visible);
         compare(child(s.page, "networks").count, 1);
         verify(child(s.page, "network-Cafe") !== null);
-        child(s.page, "disconnectItem").clicked();
+        child(child(s.page, "currentNetwork").openMenu(), "disconnectItem").clicked();
         verify(!Network.wifiConnected);
         compare(child(s.page, "networks").count, 2);
     }

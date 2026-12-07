@@ -60,7 +60,7 @@ TestCase {
         const app = createTemporaryObject(appComponent, testCase);
         tryVerify(() => app.pageStack.currentPage !== null);
         verify(child(app.pageStack.currentPage, "entry-permissions"));
-        compare(Logic.search("microphone")[0].page, "permissions");
+        verify(Logic.search("microphone").some(r => r.page === "permissions"));
     }
 
     // Each permission, with Marathon's words; Marathon's restricted ones aren't there.

@@ -7,6 +7,7 @@ import ".."
 TestCase {
     name: "FilesApp"
     when: windowShown
+    visible: true
 
     Component {
         id: appComponent
