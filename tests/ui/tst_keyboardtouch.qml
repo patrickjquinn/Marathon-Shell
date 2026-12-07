@@ -259,18 +259,32 @@ TestCase {
 
     function test_slidingAlongSpaceMovesTheCursor() {
         touchEvent(touch).press(0, touch, 100, 150).commit();
-        for (let x = 95; x >= 20; x -= 5)
+        for (let x = 95; x >= 20; x -= 5) {
+            wait(8);
             touchEvent(touch).move(0, touch, x, 150).commit();
+        }
         touchEvent(touch).release(0, touch, 20, 150).commit();
         compare(typed, []);
         verify(cursorSpy.count >= 2);
         compare(cursorSpy.signalArguments[0][0], -1);
     }
 
+    // A quick tap on backspace whose contact skids left deletes a letter.
+    function test_aSkidOffBackspaceIsOneBackspace() {
+        touchEvent(touch).press(0, touch, 254, 150).commit();
+        wait(30);
+        touchEvent(touch).move(0, touch, 254 - 45, 150).commit();
+        touchEvent(touch).release(0, touch, 254 - 45, 150).commit();
+        compare(typed, ["<"]);
+        compare(deleteSpy.count, 0);
+    }
+
     function test_slidingLeftOffBackspaceDeletesWords() {
         touchEvent(touch).press(0, touch, 254, 150).commit();
-        for (let x = 250; x >= 100; x -= 10)
+        for (let x = 250; x >= 100; x -= 10) {
+            wait(8);
             touchEvent(touch).move(0, touch, x, 150).commit();
+        }
         touchEvent(touch).release(0, touch, 100, 150).commit();
         compare(typed, []);
         compare(deleteSpy.count, 1);
