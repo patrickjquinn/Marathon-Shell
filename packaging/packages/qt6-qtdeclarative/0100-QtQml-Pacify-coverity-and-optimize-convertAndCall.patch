@@ -1,0 +1,91 @@
+From ddbe2a57e8b1426bda380feed1a22cb7ca770986 Mon Sep 17 00:00:00 2001
+From: Ulf Hermann <ulf.hermann@qt.io>
+Date: Mon, 9 Nov 2026 07:49:58 +0100
+Subject: QtQml: Pacify coverity and optimize convertAndCall()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The boundary condition we were checking for each argument is actually
+static. We can check it at the begin of the method. Furthermore, we
+don't need to construct a QVariant via QMetaType::construct. We can just
+construct it using the QVariant ctor instead. That also removes the
+confusion about whether the argument pointer has already been
+initialized that coverity complains about.
+
+Coverity-Id: 915963
+Change-Id: Ifa894ceb291a1e4cfbde9ec06c938cd5a6ff895a
+Reviewed-by: Olivier De Cannière <olivier.decanniere@qt.io>
+(cherry picked from commit 9bee07be67259fb4bc6324e5af4d848ec3cc8f63)
+Reviewed-by: Qt Cherry-pick Bot <cherrypick_bot@qt-project.org>
+---
+ src/qml/jsruntime/qv4jscall_p.h | 34 +++++++++++++++++++---------------
+ 1 file changed, 19 insertions(+), 15 deletions(-)
+
+diff --git a/src/qml/jsruntime/qv4jscall_p.h b/src/qml/jsruntime/qv4jscall_p.h
+index 5b54cf734c..d3b85377ce 100644
+--- a/src/qml/jsruntime/qv4jscall_p.h
++++ b/src/qml/jsruntime/qv4jscall_p.h
+@@ -157,6 +157,11 @@ ReturnedValue convertAndCall(
+         ConvertReturnValue &&convertReturnValue = defaultConvertReturnValue,
+         ConversionErrorHandler &&errorHandler = defaultConversionErrorHandler)
+ {
++    // There's one type more than argc: The return type.
++    // We can have more arguments than necessary, but not less.
++    if (numTypes - 1 > argc)
++        return Encode::undefined();
++
+     Q_ALLOCA_INIT();
+     Q_ALLOCA_VAR(void *, values, numTypes * sizeof(void *));
+ 
+@@ -169,25 +174,24 @@ ReturnedValue convertAndCall(
+             return Encode::undefined();
+         };
+ 
++        const int argIndex = i - 1;
++        Q_ASSERT(argIndex < argc);
++
+         const QMetaType argumentType = types[i];
+         if (const qsizetype argumentSize = argumentType.sizeOf()) {
+             Q_ALLOCA_VAR(void, argument, argumentSize);
+-            const int argIndex = i - 1;
+-            if (argumentType.flags() & QMetaType::NeedsConstruction)
+-                argumentType.construct(argument);
+-
+-            if (argIndex < argc) {
+-                if (argumentType == QMetaType::fromType<QVariant>()) {
+-                    // When the argument type is QVariant, JS objects are to be passed as
+-                    // QJSValue wrapped in QVariant. metaTypeFromJS unwraps them, unfortunately.
+-                    *static_cast<QVariant *>(argument) =
+-                            ExecutionEngine::toVariant(argv[argIndex], QMetaType{ });
+-                } else if (!ExecutionEngine::metaTypeFromJS(argv[argIndex], argumentType, argument)
+-                           && !errorHandler(argumentType, argument, argIndex)) {
++
++            if (argumentType == QMetaType::fromType<QVariant>()) {
++                // When the argument type is QVariant, JS objects are to be passed as
++                // QJSValue wrapped in QVariant. metaTypeFromJS unwraps them, unfortunately.
++                new (argument) QVariant(ExecutionEngine::toVariant(argv[argIndex], QMetaType()));
++            } else {
++                if (argumentType.flags() & QMetaType::NeedsConstruction)
++                    argumentType.construct(argument);
++                if (!ExecutionEngine::metaTypeFromJS(argv[argIndex], argumentType, argument)
++                        && !errorHandler(argumentType, argument, argIndex)) {
+                     return failConversion();
+                 }
+-            } else {
+-                return failConversion();
+             }
+ 
+             values[i] = argument;
+@@ -211,7 +215,7 @@ ReturnedValue convertAndCall(
+             ? convertReturnValue(engine, types[0], returnValue)
+             : Encode::undefined();
+ 
+-    for (qsizetype i = 1, end = numTypes; i < end; ++i) {
++    for (qsizetype i = 1; i < numTypes; ++i) {
+         if (types[i].flags() & QMetaType::NeedsDestruction)
+             types[i].destruct(values[i]);
+     }
+-- 
+cgit v1.2.3
+
