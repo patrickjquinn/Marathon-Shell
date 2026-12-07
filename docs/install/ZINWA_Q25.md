@@ -68,12 +68,17 @@ phone's download mode, in a folder of its own
 
 It then downloads the newest Marathon release for the Q25 and checks it
 against the release's checksums. It asks you to type `erase`, then tells you
-what to do with the phone:
+how to put the phone into download mode:
 
-1. **Switch the phone off.** If it does not switch off, hold the power key
-   for about 15 seconds.
-2. **Hold both volume keys** and, while holding them, **plug in the USB
-   cable**. Keep holding until the PC says `Connected`.
+1. **Plug the USB cable into the phone** and leave it in.
+2. **Hold both volume keys**, and keep holding them.
+3. **Also hold power until the phone restarts**: the screen goes dark after
+   about 10 to 15 seconds. Let go of power, but not of the volume keys.
+4. Keep holding the volume keys until the PC says `Connected`.
+
+Download mode only starts as the phone starts: a phone that is already on,
+whatever its screen shows, has to restart with the volume keys held. Holding
+power never switches a Q25 off; it restarts it, which is what you want here.
 
 Leave the phone plugged in. The PC shows each step with its progress: the
 backup (to `~/marathon-q25-backups/`), U-Boot, then Marathon. At the end the
@@ -83,16 +88,18 @@ phone restarts by itself.
 
 Some phones take only one write each time they are connected (see
 [Download mode and mtkclient](#download-mode-and-mtkclient)). If the phone
-stops answering, the installer says so and asks you to:
+stops answering, the installer says so and asks you to restart it into
+download mode the same way, with the cable left in: hold both volume keys,
+then also hold power until the phone restarts, and keep the volume keys held
+until the PC says `Connected`.
 
-1. unplug the phone;
-2. hold the power key for about 15 seconds until the phone is off, let go,
-   and press Enter;
-3. hold both volume keys and plug the cable in again.
+Once U-Boot is written, and until Marathon is, the phone cannot start
+anything: it stops in U-Boot, with text on the screen. That is expected; the
+installer says so before it writes U-Boot.
 
 It then checks what the phone already holds and carries on from there. If
 the last step ends this way, the installer tells you to start the phone
-yourself: unplug it, hold power for 15 seconds, then press power once.
+yourself: unplug it, then hold power until it restarts.
 
 If you stop the installer (Ctrl+C) or the cable comes out, run the same
 command again: it carries on where it stopped. The phone is never left with
@@ -153,9 +160,9 @@ Run the installer again. It finds the backup it made the first time and
 installs Marathon again from scratch; `/home` is erased.
 
 Download mode is in the phone's boot ROM and preloader, which run before any
-of Marathon's software, so it works whatever state Marathon is in: hold power
-for 15 seconds to switch the phone off, then hold both volume keys and plug
-it in.
+of Marathon's software, so it works whatever state Marathon is in: with the
+cable plugged in, hold both volume keys, then also hold power until the
+phone restarts, and keep the volume keys held until the PC says `Connected`.
 
 ## Options
 

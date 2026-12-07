@@ -18,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ VENV = DATA_HOME / 'marathon/q25-install/venv'
 BLOCK = 4096
 PIECE = 1 << 20
 MTK_VID = 0x0e8d
+DOWNLOAD_PIDS = (0x0003, 0x2000, 0x2001)  # boot ROM, preloader, download agent
 USB_MARATHON = (0x18d1, 0xd001)
 MT6789 = 0x1208
 LK_SIZE = 4 << 20
@@ -107,39 +109,92 @@ class Progress:
 
 # ---------------------------------------------------------------- USB
 
-def usb_devices(root='/sys/bus/usb/devices'):
-    """(vendor, product) of every USB device the kernel sees."""
+def usb_list(root='/sys/bus/usb/devices'):
+    """(sysfs name, device number, vendor, product) of every USB device the kernel sees."""
     found = []
     for d in Path(root).glob('*'):
         try:
-            found.append(tuple(int((d / f).read_text(), 16) for f in ('idVendor', 'idProduct')))
+            found.append((d.name, int((d / 'devnum').read_text()),
+                          *(int((d / f).read_text(), 16) for f in ('idVendor', 'idProduct'))))
         except (OSError, ValueError):
             continue
     return found
 
 
-def mtk_devices(root='/sys/bus/usb/devices'):
-    return [d for d in usb_devices(root) if d[0] == MTK_VID]
+def usb_devices(root='/sys/bus/usb/devices'):
+    """(vendor, product) of every USB device the kernel sees."""
+    return [(v, p) for _, _, v, p in usb_list(root)]
+
+
+def download_devices(root='/sys/bus/usb/devices', pids=DOWNLOAD_PIDS):
+    """The phones in download mode, each as (sysfs name, device number): a restart changes the number."""
+    return {(n, d) for n, d, v, p in usb_list(root) if v == MTK_VID and p in pids}
+
+
+# Marathon's U-Boot shows nothing on USB, and USB plugged into a running phone
+# never reaches download mode: the boot ROM only looks for it as the phone starts.
+RESTART = ('\nPut the phone into download mode:\n'
+           '  1. Plug the USB cable into the phone and leave it in.\n'
+           '  2. Hold BOTH volume keys, and keep holding them.\n'
+           '  3. Also hold the power key until the phone restarts (the screen goes dark after\n'
+           '     about 10 to 15 seconds). Then let go of power only.\n'
+           '  4. Keep holding the volume keys until this window says the phone is connected.\n'
+           '  The phone does not switch off this way; it restarts, and that is what is needed.')
 
 
 def plug_in(ui, attempt, usb_root='/sys/bus/usb/devices', sleep=time.sleep):
-    if mtk_devices(usb_root):
-        ui.say('\nThe phone is still connected from before. Unplug the USB cable from the phone.')
-        while mtk_devices(usb_root):
-            sleep(0.2)
+    # A phone waiting in the boot ROM or preloader before the first connection is not stale.
+    stale = download_devices(usb_root, DOWNLOAD_PIDS if attempt > 1 else DOWNLOAD_PIDS[2:])
     if attempt > 1:
-        ui.say('\nThe phone has to restart before the next step:\n'
-               '  1. Hold the power key for about 15 seconds, until the phone is off, then let go.\n'
-               '     (Holding it that long switches the phone off even when the screen is black.)')
-        ui.ask('  Press Enter when the phone is off. ')
-    else:
-        ui.say('\nSwitch the phone off. If it does not switch off, hold the power key for about 15 seconds.')
-        ui.ask('Press Enter when the phone is off. ')
+        ui.say('\nThe phone has to restart into download mode for the next step.')
+    if stale:
+        ui.say('It is still connected from the last step: leave the cable in and restart it as below.')
+    ui.say(RESTART)
+    while stale & download_devices(usb_root):
+        sleep(0.2)
 
 
-PLUG = ('\nNow hold BOTH volume keys and, while holding them, plug the USB cable into the phone.\n'
-        'Keep holding them until this window says the phone is connected.\n'
-        'Waiting for the phone...')
+PLUG = '\nWaiting for the phone in download mode...'
+BOOTED = ('\nThe phone is connected, but it has started normally instead of in download mode.\n'
+          'Keep both volume keys held, and hold power until the phone restarts again.')
+QUIET = ('\nNothing from the phone yet. If its screen shows text or a logo, it is running, not in\n'
+         'download mode: with the cable in, hold both volume keys, then also hold power until the\n'
+         'phone restarts, and keep the volume keys held.')
+
+
+class Watch:
+    """While mtkclient waits for download mode, says what to do if the phone shows up started
+    (Marathon, or Android on MediaTek's IDs) or nothing shows up at all."""
+
+    def __init__(self, ui, usb_root='/sys/bus/usb/devices', quiet_after=30, every=60):
+        self.ui, self.usb_root, self.every = ui, usb_root, every
+        self.booted, self.next_hint = False, quiet_after
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def check(self, t):
+        devs = usb_devices(self.usb_root)
+        booted = USB_MARATHON in devs or any(v == MTK_VID and p not in DOWNLOAD_PIDS for v, p in devs)
+        if booted and not self.booted:
+            self.ui.say(BOOTED)
+            self.next_hint = t + self.every
+        self.booted = booted
+        if t >= self.next_hint:
+            self.ui.say(QUIET)
+            self.next_hint = t + self.every
+
+    def _run(self, poll=0.5):
+        start = time.monotonic()
+        while not self.stop.wait(poll):
+            self.check(time.monotonic() - start)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join()
 
 
 # ---------------------------------------------------------------- the image
@@ -701,7 +756,6 @@ class MtkPhone:
         from mtkclient.Library.mtk_class import Mtk
         from mtkclient.Library.DA.mtk_da_handler import DaHandler
         from mtkclient.Library.DA.xmlflash.xml_lib import DAXML
-        plug_in(ui, attempt)
         level = logging.INFO if verbose else logging.WARNING
         statedir.mkdir(parents=True, exist_ok=True)
         (statedir / '.state').unlink(missing_ok=True)
@@ -714,8 +768,10 @@ class MtkPhone:
             mtk = Mtk(config=config, loglevel=level, serialportname=None)
             config.set_peek(mtk.daloader.peek)
             handler = DaHandler(mtk, level)
+            plug_in(ui, attempt)
             ui.say(PLUG)
-            mtk = handler.connect(mtk, str(statedir))
+            with Watch(ui):
+                mtk = handler.connect(mtk, str(statedir))
             if mtk is None:
                 raise SessionLost('the phone was connected before the installer was ready')
             mtk = handler.configure_da(mtk)
@@ -854,6 +910,8 @@ def install_session(ui, phone, job):
     bdir = backup(ui, phone, table, job)
     lk = pad_block(splice_uboot((bdir / 'lk_a.bin').read_bytes(), job.uboot))
     ui.step('Writing U-Boot to lk_a and lk_b')
+    if any(phone.read(table.parts[n].offset, len(lk)) != lk for n in ('lk_a', 'lk_b')):
+        ui.say(LK_NOTICE)
     for name in ('lk_a', 'lk_b'):
         put(ui, phone, job, name, table.parts[name].offset, lk)
     # Only now, with U-Boot in both slots, can Android no longer start and claim userdata.
@@ -869,14 +927,19 @@ def install_session(ui, phone, job):
     job.state.pop('userdata', None)
     job.save()
     bar = ui.progress('writing userdata', sum(e.length for e in extents))
-    with open_image(job.image) as raw:
-        _, runs = image_runs(raw, raw_size(job.image))
-        for ext, pieces in feeds(runs, extents):
-            phone.write(ud.offset + ext.start, ext.length, capture(pieces, ext.start, windows, seen), bar)
+    try:
+        with open_image(job.image) as raw:
+            _, runs = image_runs(raw, raw_size(job.image))
+            for ext, pieces in feeds(runs, extents):
+                phone.write(ud.offset + ext.start, ext.length, capture(pieces, ext.start, windows, seen), bar)
+    finally:
+        # Even if the phone stops answering at the end of the write: the next
+        # connection reads the samples back instead of writing it all again.
+        # A sample the write never reached does not match, so userdata is rewritten.
+        job.state['expected'] = {str(s): hashlib.sha256(b).hexdigest() for s, b in seen.items()}
+        job.state['userdata'] = job.plan.sha
+        job.save()
     bar.end()
-    job.state['expected'] = {str(s): hashlib.sha256(b).hexdigest() for s, b in seen.items()}
-    job.state['userdata'] = job.plan.sha
-    job.save()
     if single:
         raise NextSession('userdata', True)
     if not verify(phone, ud, job, windows):
@@ -977,7 +1040,7 @@ def await_marathon(ui, wait=300, usb_root='/sys/bus/usb/devices', sleep=time.sle
             return
         sleep(1)
     ui.say('    the phone has not shown up on USB yet. If the screen is still black after five more\n'
-           '    minutes, hold power for 15 seconds and press it again to start the phone.')
+           '    minutes, hold power until the phone restarts.')
 
 
 # ---------------------------------------------------------------- the host
@@ -1051,8 +1114,13 @@ DONE = {
     'restore-stock': 'Done. Android starts and sets up its storage again. If it shows "Cannot load\n'
                      'Android system", choose "Factory data reset".',
 }
-RESTART_BY_HAND = ('To start it: unplug the phone, hold power for about 15 seconds until it is off,\n'
-                   'then press power once.')
+LK_NOTICE = ('    From here until the install finishes, the phone cannot start Android or Marathon: it\n'
+             '    stops in Marathon\'s bootloader, which shows text on the screen. That is expected.\n'
+             '    If the installer stops, run it again. It carries on from where it was, and you put\n'
+             '    the phone into download mode the same way: cable in, hold both volume keys, then\n'
+             '    hold power until it restarts.')
+RESTART_BY_HAND = ('To start it: unplug the phone, then hold power until it restarts (about 10 to 15\n'
+                   'seconds).')
 
 
 def main(argv=None):
