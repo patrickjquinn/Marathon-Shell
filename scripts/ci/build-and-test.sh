@@ -20,6 +20,32 @@ apk add --no-cache \
 # this keel-silica/ and Qt at /keel/qml; without them the build starts cold.
 mkdir -p /cache/sccache /cache/cargo /keel
 
+# The image ships our qt6-qtdeclarative (packaging/packages/), whose
+# libQt6Qml runs AOT-compiled QML that Alpine's does not run right; the QML
+# suites run against the same library, built once per aport into /cache.
+aport=/src/packaging/packages/qt6-qtdeclarative
+qtver=$(set +u; . $aport/APKBUILD; echo "$pkgver")
+if apk list -I qt6-qtdeclarative 2>/dev/null | grep -q "^qt6-qtdeclarative-$qtver-r"; then
+	lib=/cache/qtdeclarative/$(cat $aport/* | sha256sum | cut -c1-16)/libQt6Qml.so.$qtver
+	if [ ! -f "$lib" ]; then
+		apk add --no-cache -q qt6-qtshadertools-dev qt6-qtlanguageserver-dev lttng-ust-dev perl vulkan-headers
+		src=qtdeclarative-everywhere-src-$qtver
+		wget -q -P /tmp "https://download.qt.io/official_releases/qt/${qtver%.*}/$qtver/submodules/$src.tar.xz"
+		(set +u; . $aport/APKBUILD; echo "$sha512sums") | grep " $src.tar.xz" | sed "s|  |  /tmp/|" | sha512sum -c -
+		tar -xJf /tmp/$src.tar.xz -C /tmp
+		for p in $aport/*.patch; do patch -d /tmp/$src -p1 -s < "$p"; done
+		PATH="$PATH:/usr/lib/qt6/bin" cmake -S /tmp/$src -B /tmp/qtdeclarative -G Ninja \
+			-DCMAKE_BUILD_TYPE=Release -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF >/dev/null
+		cmake --build /tmp/qtdeclarative --target Qml >/dev/null
+		mkdir -p "${lib%/*}"
+		cp /tmp/qtdeclarative/lib/libQt6Qml.so.$qtver "$lib"
+		rm -rf /tmp/$src /tmp/$src.tar.xz /tmp/qtdeclarative
+	fi
+	cp "$lib" /usr/lib/libQt6Qml.so.$qtver
+else
+	echo "::warning::Alpine's qt6-qtdeclarative is no longer $qtver: rebase or drop packaging/packages/qt6-qtdeclarative"
+fi
+
 # Tests that check file permissions pass trivially as root, so build and test
 # as an ordinary user from a private copy of the tree.
 adduser -D ci
