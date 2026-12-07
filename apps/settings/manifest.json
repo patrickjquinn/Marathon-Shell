@@ -46,6 +46,11 @@
       "description": "Pair and connect headphones, speakers and other devices",
       "keywords": ["pair", "pairing", "devices", "headphones", "earbuds", "headset", "speaker", "car", "keyboard", "mouse", "wireless"]
     },
+    "nfc": {
+      "title": "NFC",
+      "description": "Read tags held to the back of the phone",
+      "keywords": ["nfc", "near field", "tag", "card", "contactless", "reader"]
+    },
     "cellular": {
       "title": "Mobile network",
       "description": "Mobile data, roaming, network mode and operator",
@@ -135,6 +140,11 @@
       "title": "Assistant key",
       "description": "What the key between the volume keys does",
       "keywords": ["assistant key", "button", "side key", "convenience key", "shortcut", "camera", "pilot", "voice"]
+    },
+    "privacyswitch": {
+      "title": "Privacy switch",
+      "description": "Cut the microphones, cameras and location, or turn Silent on and off",
+      "keywords": ["privacy switch", "slider", "side switch", "kill switch", "microphone", "camera", "location", "mute", "silent"]
     },
     "trackpad": {
       "title": "Trackpad",
