@@ -1,0 +1,106 @@
+# Alpine's community/qt6-qtdeclarative (6.12.1-r0) with two upstream patches
+# from Qt's 6.12 branch (QTBUG-152699, in 6.12.2): 6.12.1 returns undefined
+# without running an AOT-compiled function that JS calls with fewer arguments
+# than it declares, so a pulley menu's close() and Silica's remorse calls did
+# nothing once keel's QML ran as compiled C++. Drop this aport at 6.12.2.
+# A pkgrel high enough to outrank Alpine's; keep pkgver with Alpine's.
+# The group tag is just to easily find this APKBUILD by some scripts for automation
+# group=qt6
+maintainer="Bart Ribbers <bribbers@disroot.org>"
+pkgname=qt6-qtdeclarative
+pkgver=6.12.1
+pkgrel=100
+pkgdesc="Classes for QML and JavaScript languages"
+url="https://qt.io/"
+# armhf is utterly broken, https://bugreports.qt.io/browse/QTBUG-65246
+# Better not ship it at all than ship something so broken
+arch="all !armhf"
+license="LGPL-2.1-only AND LGPL-3.0-only AND GPL-3.0-only AND Qt-GPL-exception-1.0"
+depends_dev="
+	qt6-qtshadertools-dev
+	qt6-qtsvg-dev
+	vulkan-headers
+	"
+makedepends="
+	$depends_dev
+	cmake
+	lttng-ust-dev
+	perl
+	qt6-qtbase-dev
+	qt6-qtbase-private-dev
+	qt6-qtlanguageserver-dev
+	samurai
+	"
+subpackages="
+	$pkgname-dbg
+	$pkgname-private-dev:private_dev
+	$pkgname-dev
+	"
+options="!check" # No tests
+builddir="$srcdir/qtdeclarative-everywhere-src-${pkgver/_/-}"
+
+case $pkgver in
+	*_alpha*|*_beta*|*_rc*) _rel=development_releases;;
+	*) _rel=official_releases;;
+esac
+
+source="https://download.qt.io/$_rel/qt/${pkgver%.*}/${pkgver/_/-}/submodules/qtdeclarative-everywhere-src-${pkgver/_/-}.tar.xz
+	0100-QtQml-Pacify-coverity-and-optimize-convertAndCall.patch
+	0101-QtQml-Default-construct-missing-arguments-in-convertAndCall.patch
+	"
+options="!check" # No usable tests
+
+_qt6_prefix=usr/lib/qt6
+
+build() {
+	export PATH="$PATH:/usr/lib/qt6/bin"
+	export CFLAGS="$CFLAGS -flto=auto"
+	export CXXFLAGS="$CXXFLAGS -flto=auto"
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DINSTALL_PUBLICBINDIR=usr/bin \
+		-DCMAKE_INSTALL_PREFIX=/usr
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+
+	# install symlinks for user-facing tools
+	mkdir -p "$pkgdir"/usr/bin
+	local target name
+	while read -r target name; do
+		ln -sv "$target" "$pkgdir/$name"
+	done < "$builddir"/build/user_facing_tool_links.txt
+}
+
+dev() {
+	default_dev
+
+	# move created symlinks- all dev binaries
+	amove usr/bin
+
+	find "$pkgdir"/"$_qt6_prefix"/bin/ -type f ! -name "qmlscene" | while read -r f; do
+		file=$(basename $f)
+		amove "$_qt6_prefix"/bin/$file
+	done
+
+	amove usr/lib/qt6/sbom
+}
+
+private_dev() {
+	depends="qt6-qtbase-private-dev"
+
+	local file; find "$pkgdir"/usr/include -type d -name private | while read -r file; do
+		amove "${file#"$pkgdir"}"
+	done
+
+	amove usr/lib/cmake/*Private
+	amove usr/lib/qt6/modules/*Private.json
+}
+
+sha512sums="
+6b821b935ff58d132f6a3a9fed6dfe0c6035b326c18bdf009e66806fad9cc7a522b51f0c4bcaeb2cfd7383d52669edc0ebbe7ec3f2f918ac16400a9fa1c17d2f  qtdeclarative-everywhere-src-6.12.1.tar.xz
+ba395ccfdf5afe0d84d205515d57b564e6f6eeffe60dec6dbb907d6f73030827402598edafed7d05305e1075ca5d17a6133f1ef5c0c9b3ec35cf0f8245d62952  0100-QtQml-Pacify-coverity-and-optimize-convertAndCall.patch
+77cc291e53c6eece297378cd0373c4d4c57a980d1999ecf4541266868e6767cbfb3994d06851b4767f6364adc9a5007f97d403da6d81f2655b1aa1c398a0a9d0  0101-QtQml-Default-construct-missing-arguments-in-convertAndCall.patch
+"

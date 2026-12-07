@@ -1,0 +1,132 @@
+From 5b8c0f7f78b328a7b500f3ff58d1e933aa35b8c6 Mon Sep 17 00:00:00 2001
+From: Ulf Hermann <ulf.hermann@qt.io>
+Date: Thu, 26 Nov 2026 12:53:50 +0000
+Subject: QtQml: Default-construct missing arguments in convertAndCall()
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Calling a function with fewer arguments than it declares is fine in
+JavaScript: the missing ones are undefined. For AOT-compiled functions
+we have to default-construct them, as we did before. The change to
+special-case QVariant arguments turned missing arguments into a
+conversion failure, so the AOT function was never run and the call
+returned undefined.
+
+Amends commit 8306c656fea44df770ef9d5a3a1279ec602dcd81
+
+Fixes: QTBUG-152699
+Change-Id: Ief1bc15c808909f8705832886e0be520127c397e
+Reviewed-by: Sami Shalayel <sami.shalayel@qt.io>
+(cherry picked from commit 5a602f991c1598a8aaf1387fbfcbebd1876486c1)
+Reviewed-by: Olivier De Cannière <olivier.decanniere@qt.io>
+---
+ src/qml/jsruntime/qv4jscall_p.h                       | 11 ++++-------
+ tests/auto/qml/qmlcppcodegen/data/CMakeLists.txt      |  1 +
+ tests/auto/qml/qmlcppcodegen/data/missingArgument.qml | 16 ++++++++++++++++
+ tests/auto/qml/qmlcppcodegen/tst_qmlcppcodegen.cpp    | 13 +++++++++++++
+ 4 files changed, 34 insertions(+), 7 deletions(-)
+ create mode 100644 tests/auto/qml/qmlcppcodegen/data/missingArgument.qml
+
+diff --git a/src/qml/jsruntime/qv4jscall_p.h b/src/qml/jsruntime/qv4jscall_p.h
+index d3b85377ce..327a003966 100644
+--- a/src/qml/jsruntime/qv4jscall_p.h
++++ b/src/qml/jsruntime/qv4jscall_p.h
+@@ -157,11 +157,6 @@ ReturnedValue convertAndCall(
+         ConvertReturnValue &&convertReturnValue = defaultConvertReturnValue,
+         ConversionErrorHandler &&errorHandler = defaultConversionErrorHandler)
+ {
+-    // There's one type more than argc: The return type.
+-    // We can have more arguments than necessary, but not less.
+-    if (numTypes - 1 > argc)
+-        return Encode::undefined();
+-
+     Q_ALLOCA_INIT();
+     Q_ALLOCA_VAR(void *, values, numTypes * sizeof(void *));
+ 
+@@ -175,13 +170,15 @@ ReturnedValue convertAndCall(
+         };
+ 
+         const int argIndex = i - 1;
+-        Q_ASSERT(argIndex < argc);
+ 
+         const QMetaType argumentType = types[i];
+         if (const qsizetype argumentSize = argumentType.sizeOf()) {
+             Q_ALLOCA_VAR(void, argument, argumentSize);
+ 
+-            if (argumentType == QMetaType::fromType<QVariant>()) {
++            if (argIndex >= argc) {
++                // Missing arguments are default-constructed, as if undefined had been passed.
++                argumentType.construct(argument);
++            } else if (argumentType == QMetaType::fromType<QVariant>()) {
+                 // When the argument type is QVariant, JS objects are to be passed as
+                 // QJSValue wrapped in QVariant. metaTypeFromJS unwraps them, unfortunately.
+                 new (argument) QVariant(ExecutionEngine::toVariant(argv[argIndex], QMetaType()));
+diff --git a/tests/auto/qml/qmlcppcodegen/data/CMakeLists.txt b/tests/auto/qml/qmlcppcodegen/data/CMakeLists.txt
+index b909b59c5b..9209adaa23 100644
+--- a/tests/auto/qml/qmlcppcodegen/data/CMakeLists.txt
++++ b/tests/auto/qml/qmlcppcodegen/data/CMakeLists.txt
+@@ -149,6 +149,7 @@ set(qml_files
+     callFactory.qml
+     callObjectLookupOnNull.qml
+     callWithSpread.qml
++    missingArgument.qml
+     childobject.qml
+     collector.qml
+     ensureWrapperOnDeletedObject.qml
+diff --git a/tests/auto/qml/qmlcppcodegen/data/missingArgument.qml b/tests/auto/qml/qmlcppcodegen/data/missingArgument.qml
+new file mode 100644
+index 0000000000..9ef1ce478a
+--- /dev/null
++++ b/tests/auto/qml/qmlcppcodegen/data/missingArgument.qml
+@@ -0,0 +1,16 @@
++import QtQml
++
++QtObject {
++    function callee(value: var): bool {
++        return true
++    }
++
++    function callee2(a: int, c: var): string {
++        return "" + a + c
++    }
++
++    // Invoke through Function.prototype.call() to force the dynamic call path.
++    property bool direct: callee()
++    property bool viaCall: callee.call(this)
++    property string several: callee2.call(this)
++}
+diff --git a/tests/auto/qml/qmlcppcodegen/tst_qmlcppcodegen.cpp b/tests/auto/qml/qmlcppcodegen/tst_qmlcppcodegen.cpp
+index e0e513f1da..03159a694f 100644
+--- a/tests/auto/qml/qmlcppcodegen/tst_qmlcppcodegen.cpp
++++ b/tests/auto/qml/qmlcppcodegen/tst_qmlcppcodegen.cpp
+@@ -97,6 +97,7 @@ private slots:
+     void callFactoryFunction();
+     void callObjectLookupOnNull();
+     void callWithSpread();
++    void missingArgument();
+     void collectGarbageDuringAotCode();
+     void ensureWrapperOnDeletedObject();
+     void colorAsVariant();
+@@ -1331,6 +1332,18 @@ void tst_QmlCppCodegen::callWithSpread()
+     QVERIFY(o);
+ }
+ 
++void tst_QmlCppCodegen::missingArgument()
++{
++    QQmlEngine engine;
++    QQmlComponent c(&engine, QUrl(u"qrc:/qt/qml/TestTypes/missingArgument.qml"_s));
++    QVERIFY2(c.isReady(), qPrintable(c.errorString()));
++    std::unique_ptr<QObject> o(c.create());
++    QVERIFY(o);
++    QCOMPARE(o->property("direct"), true);
++    QCOMPARE(o->property("viaCall"), true);
++    QCOMPARE(o->property("several"), u"0undefined"_s);
++}
++
+ void tst_QmlCppCodegen::collectGarbageDuringAotCode()
+ {
+     QQmlEngine engine;
+-- 
+cgit v1.2.3
+
