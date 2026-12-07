@@ -218,6 +218,12 @@ elif ! create; then
 	exit 1
 fi
 
+# The container's loop device reads the carrier's file directly: through
+# the page cache, every block /home read was cached twice.
+for loop in /sys/block/"$(basename "$(readlink -f "$mapper")")"/slaves/loop*; do
+	[ -e "$loop" ] || continue
+	losetup --direct-io=on "/dev/${loop##*/}" || log "${loop##*/}: no direct IO"
+done
 e2fsck -p "$mapper"
 [ $? -lt 4 ] || {
 	log "$mapper has errors"
