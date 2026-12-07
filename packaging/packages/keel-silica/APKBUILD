@@ -1,8 +1,8 @@
 # Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
 pkgname=keel-silica
 pkgver=0.1.0
-pkgrel=21
-_qtver=6.12.0
+pkgrel=22
+_qtver=6.12.1
 pkgdesc="Marathon Silica: Sailfish Silica QML components for Qt 6, from Keel"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
