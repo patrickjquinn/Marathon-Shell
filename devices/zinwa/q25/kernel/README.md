@@ -33,6 +33,7 @@ docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 | `power: supply: core: Fix supplied_from…`, `dt-bindings: … MT6358 fuel gauge`, `mfd: mt6397: Add the MT6358 fuel gauge`, `power: supply: Add MediaTek MT6358 fuel gauge driver`, `arm64: dts: … Use the PMIC fuel gauge` | The battery gauge. | linux-pm, linux-mfd (W9). |
 | `dt-bindings: mfd: … MT6358 clock buffers`, `mfd: mt6397: Add the MT6358 clock buffers`, `clk: Add MediaTek MT6358 clock buffer driver`, `dt-bindings: net: nfc: st,st-nci: Add ST21NFCD`, `nfc: st-nci: …`, `arm64: dts: … Describe the NFC controller` | NFC with the PMIC's XO_NFC clock. | linux-clk, linux-mfd, netdev. |
 | `nfc: nci: Complete NFCEE discovery after its last notification` | A late NFCEE_DISCOVER_NTF completed an unrelated request. | netdev. |
+| `nfc: nci: Add a raw device for userspace NCI stacks` | `/dev/nciN` hands the controller to Android's NFC stack through Deckard's NFC HAL; the driver keeps power, clock and framing. | netdev (RFC). |
 | `arm64: dts: … Swap the menu and end keys` | The red end key reports 0x12 and the menu key 0x11; mapped the other way round, end went home in a call. | With the keyboard DT (linux-input). |
 | `drm/panel: zinwa-q20-hd720: Turn the display off when the backlight is blanked` | The bias brightness has no off, so a call blanked at the ear stayed lit. | With the panel driver (dri-devel). |
 | `dt-bindings: mmc: mtk-sd: Add MT6789`, `arm64: dts: … Enable the microSD slot` | The microSD slot. | linux-mmc, MT6789 tree. |
