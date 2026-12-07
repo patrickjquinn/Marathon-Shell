@@ -423,6 +423,20 @@ In the Camera app (libcamera r10 with 0058-0060, linux-mt6858 r51):
   1.65 ms a frame; the app takes 14.6% of one core, against 18.1% for
   the old pick.
 
+Autofocus (libcamera r14, 0068-0070): AFO is not set up, and AAO's windows
+carry only means, so the handler measures the focus on the YUVO luma it
+already maps for the chroma flip: squared differences of neighbouring
+samples on every fourth line, in 8x8 zones, about 1.1 ms a frame at
+2048x1536. The statistics wait for that frame, and the IPA runs libipa's
+contrast detection scan on it (continuous, or AfTrigger over AfWindows)
+with the software ISP's lens maps. The lens opens on acquire and closes
+on release, as the simple pipeline's does. Checked in a dark room only:
+both VCMs (dw9719 8-000c, dw9714 7-000c) sweep, a trigger rescans, a
+frame darker than 8/255 measures no contrast, so the scan fails to
+infinity, and both suspend once the camera is released. Convergence on a
+lit scene, and whether the frame by which the statistics lag a lens
+move shifts the peak, are still to be checked.
+
 Reading `/dev/mem` on camsys from userspace is not safe: one read raced the
 pipe's runtime suspend and reset the phone. Register state therefore comes
 only from dumps inside the driver while it holds power.

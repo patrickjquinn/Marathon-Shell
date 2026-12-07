@@ -1,0 +1,503 @@
+From e4b7f0cadaf6891f273107deaa2d29e82319b2c3 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 22:47:30 +0000
+Subject: [PATCH 69/70] pipeline: mtk-isp6s: Measure the focus and drive the
+ lens
+
+The raw pipe's AF statistics (AFO) are not set up, so contrast detection
+autofocus has nothing to work from in the AA statistics, whose windows
+only carry means.
+
+Measure the focus on the processed frame instead, which the handler
+already maps to fix its chroma: the squared differences of horizontally
+neighbouring luma samples, on every fourth line, in an 8x8 grid of zones,
+as the software ISP measures it on the green samples. The statistics of
+a frame go to the IPA together with the focus of its processed frame, so
+they wait for that frame when it comes later. The IPA receives the lens
+controls, and returns the lens position with the sensor controls; the
+handler moves the lens right away, as the simple pipeline handler does.
+
+Report the ScalerCrop, the sensor mode's analogue crop, so that
+applications can give AfWindows in its coordinates.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ include/libcamera/ipa/mtk-isp6s.mojom         |  18 +-
+ src/ipa/mtk-isp6s/ipa_context.h               |   6 +
+ src/ipa/mtk-isp6s/mtk-isp6s.cpp               |  18 +-
+ src/ipa/mtk-isp6s/stats.h                     |  10 ++
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 155 +++++++++++++++---
+ 5 files changed, 183 insertions(+), 24 deletions(-)
+
+diff --git a/include/libcamera/ipa/mtk-isp6s.mojom b/include/libcamera/ipa/mtk-isp6s.mojom
+index 9db4ee0..fb67ecc 100644
+--- a/include/libcamera/ipa/mtk-isp6s.mojom
++++ b/include/libcamera/ipa/mtk-isp6s.mojom
+@@ -11,6 +11,18 @@ import "include/libcamera/ipa/core.mojom";
+ struct IPAConfigInfo {
+ 	libcamera.IPACameraSensorInfo sensorInfo;
+ 	libcamera.ControlInfoMap sensorControls;
++	libcamera.ControlInfoMap lensControls;
++};
++
++/*
++ * The focus of one zone of the processed frame: the sum of the squared
++ * differences of horizontally neighbouring luma samples, the sum of the
++ * samples and their number.
++ */
++struct FocusZone {
++	uint64 contrast;
++	uint64 sum;
++	uint32 count;
+ };
+ 
+ interface IPAMtkIsp6sInterface {
+@@ -28,11 +40,13 @@ interface IPAMtkIsp6sInterface {
+ 	[async] queueRequest(uint32 frame, libcamera.ControlList reqControls);
+ 	[async] computeParams(uint32 frame, uint32 bufferId);
+ 	[async] processStats(uint32 frame, uint32 bufferId,
+-			     libcamera.ControlList sensorControls);
++			     libcamera.ControlList sensorControls,
++			     array<FocusZone> focus);
+ };
+ 
+ interface IPAMtkIsp6sEventInterface {
+ 	paramsComputed(uint32 frame, uint32 bytesused);
+-	setSensorControls(uint32 frame, libcamera.ControlList sensorControls);
++	setSensorControls(uint32 frame, libcamera.ControlList sensorControls,
++			  libcamera.ControlList lensControls);
+ 	metadataReady(uint32 frame, libcamera.ControlList metadata);
+ };
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index ff57002..9b24ba7 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -12,6 +12,7 @@
+ 
+ #include <libcamera/ipa/core_ipa_interface.h>
+ 
++#include <libipa/af.h>
+ #include <libipa/agc.h>
+ #include <libipa/awb.h>
+ #include <libipa/camera_sensor_helper.h>
+@@ -27,6 +28,7 @@ struct IPASessionConfiguration {
+ };
+ 
+ struct IPAActiveState {
++	af::ActiveState af;
+ 	agc::ActiveState agc;
+ 	awb::ActiveState awb;
+ 	ccm::ActiveState ccm;
+@@ -59,6 +61,10 @@ struct IPAContext {
+ 	FCQueue<IPAFrameContext> frameContexts;
+ 
+ 	ControlInfoMap sensorControls;
++	ControlInfoMap lensControls;
++
++	/* The camera has a focus lens the Af algorithm drives. */
++	bool afEnabled = false;
+ 
+ 	std::unique_ptr<CameraSensorHelper> camHelper;
+ 
+diff --git a/src/ipa/mtk-isp6s/mtk-isp6s.cpp b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+index e36d07e..ac616d6 100644
+--- a/src/ipa/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+@@ -22,6 +22,7 @@
+ #include "libcamera/internal/yaml_parser.h"
+ 
+ #include "algorithms/algorithm.h"
++#include "libipa/af.h"
+ #include "libipa/agc.h"
+ 
+ #include "ipa_context.h"
+@@ -52,7 +53,8 @@ public:
+ 	void queueRequest(const uint32_t frame, const ControlList &controls) override;
+ 	void computeParams(const uint32_t frame, const uint32_t bufferId) override;
+ 	void processStats(const uint32_t frame, const uint32_t bufferId,
+-			  const ControlList &sensorControls) override;
++			  const ControlList &sensorControls,
++			  const std::vector<FocusZone> &focus) override;
+ 
+ protected:
+ 	std::string logPrefix() const override;
+@@ -83,6 +85,7 @@ int IPAMtkIsp6s::init(const IPASettings &settings, const IPAConfigInfo &ipaConfi
+ {
+ 	context_.sensorInfo = ipaConfig.sensorInfo;
+ 	context_.sensorControls = ipaConfig.sensorControls;
++	context_.lensControls = ipaConfig.lensControls;
+ 
+ 	context_.camHelper = CameraSensorHelperFactoryBase::create(settings.sensorModel);
+ 	if (!context_.camHelper) {
+@@ -142,6 +145,7 @@ int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
+ {
+ 	context_.sensorInfo = ipaConfig.sensorInfo;
+ 	context_.sensorControls = ipaConfig.sensorControls;
++	context_.lensControls = ipaConfig.lensControls;
+ 
+ 	context_.configuration = {};
+ 	context_.activeState = {};
+@@ -207,12 +211,14 @@ void IPAMtkIsp6s::computeParams(const uint32_t frame, const uint32_t bufferId)
+ }
+ 
+ void IPAMtkIsp6s::processStats(const uint32_t frame, const uint32_t bufferId,
+-			       const ControlList &sensorControls)
++			       const ControlList &sensorControls,
++			       const std::vector<FocusZone> &focus)
+ {
+ 	IPAFrameContext &frameContext = context_.frameContexts.get(frame);
+ 	ControlList metadata(controls::controls);
+ 
+ 	parseAaStats(mappedBuffers_.at(bufferId).planes()[0], stats_);
++	stats_.focus = focus;
+ 	std::tie(frameContext.sensor.exposure, frameContext.sensor.gain) =
+ 		agc::extractControls(sensorControls, context_.camHelper.get());
+ 
+@@ -241,7 +247,13 @@ void IPAMtkIsp6s::setControls(unsigned int frame)
+ 
+ 	agc::prepareControls(ctrls, context_.camHelper.get(), frameContext.agc);
+ 
+-	setSensorControls.emit(frame, ctrls);
++	ControlList lensCtrls;
++	if (context_.afEnabled) {
++		lensCtrls = ControlList(context_.lensControls);
++		af::prepareControls(lensCtrls, context_.activeState.af.focus);
++	}
++
++	setSensorControls.emit(frame, ctrls, lensCtrls);
+ }
+ 
+ } /* namespace ipa::mtk_isp6s */
+diff --git a/src/ipa/mtk-isp6s/stats.h b/src/ipa/mtk-isp6s/stats.h
+index fb12f57..1205e3c 100644
+--- a/src/ipa/mtk-isp6s/stats.h
++++ b/src/ipa/mtk-isp6s/stats.h
+@@ -9,6 +9,8 @@
+ #include <stdint.h>
+ #include <vector>
+ 
++#include <libcamera/ipa/mtk-isp6s_ipa_interface.h>
++
+ #include "libcamera/internal/vector.h"
+ 
+ namespace libcamera {
+@@ -27,6 +29,14 @@ struct AaStats {
+ 
+ 	/* Raster order, kWindowsH per row */
+ 	std::vector<AaWindow> windows;
++
++	/*
++	 * The focus of the processed frame, kFocusZonesX by kFocusZonesY zones
++	 * in raster order, or none.
++	 */
++	static constexpr unsigned int kFocusZonesX = 8;
++	static constexpr unsigned int kFocusZonesY = 8;
++	std::vector<FocusZone> focus;
+ };
+ 
+ void parseAaStats(std::span<const uint8_t> data, AaStats &stats);
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 79284f6..c6cea5e 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -60,6 +60,11 @@ constexpr unsigned int kMaxWidth = 4224;
+ constexpr unsigned int kRawPad = 1;
+ constexpr unsigned int kYuvPad = 2;
+ 
++/* The focus zones of the processed frame, and the lines of it they sample. */
++constexpr unsigned int kFocusZonesX = 8;
++constexpr unsigned int kFocusZonesY = 8;
++constexpr unsigned int kFocusLineStep = 4;
++
+ const std::map<uint32_t, PixelFormat> kRawFormats = {
+ 	{ MEDIA_BUS_FMT_SBGGR10_1X10, formats::SBGGR16 },
+ 	{ MEDIA_BUS_FMT_SGBRG10_1X10, formats::SGBRG16 },
+@@ -75,6 +80,12 @@ struct MtkIsp6sFrameInfo {
+ 	FrameBuffer *statBuffer;
+ 	bool paramDequeued;
+ 	bool metadataProcessed;
++
++	/* The statistics wait for the focus of the processed frame. */
++	bool focusPending;
++	bool statsPending;
++	uint32_t statsSequence;
++	std::vector<ipa::mtk_isp6s::FocusZone> focus;
+ };
+ 
+ class MtkIsp6sCameraData : public Camera::Private
+@@ -94,6 +105,8 @@ public:
+ 	std::unique_ptr<DelayedControls> delayedCtrls_;
+ 	std::unique_ptr<ipa::mtk_isp6s::IPAProxyMtkIsp6s> ipa_;
+ 
++	Rectangle scalerCrop_;
++
+ 	Stream yuvStream_;
+ 	Stream rawStream_;
+ 	std::vector<Stream *> streams_;
+@@ -281,6 +294,13 @@ private:
+ 		return static_cast<MtkIsp6sCameraData *>(camera->_d());
+ 	}
+ 
++	ControlInfoMap lensControls(MtkIsp6sCameraData *data)
++	{
++		CameraLens *lens = data->sensor_->focusLens();
++
++		return lens ? lens->controls() : ControlInfoMap{};
++	}
++
+ 	V4L2VideoDevice *videoForStream(MtkIsp6sCameraData *data, const Stream *stream)
+ 	{
+ 		return stream == &data->yuvStream_ ? yuv_.get() : raw_.get();
+@@ -291,7 +311,8 @@ private:
+ 	void freeBuffers(MtkIsp6sCameraData *data);
+ 
+ 	void paramsComputed(unsigned int frame, unsigned int bytesused);
+-	void setSensorControls(unsigned int frame, const ControlList &sensorControls);
++	void setSensorControls(unsigned int frame, const ControlList &sensorControls,
++			       const ControlList &lensControls);
+ 	void metadataReady(unsigned int frame, const ControlList &metadata);
+ 
+ 	MtkIsp6sFrameInfo *findFrameInfo(FrameBuffer *buffer);
+@@ -300,10 +321,11 @@ private:
+ 	void bufferReady(FrameBuffer *buffer);
+ 	void statsReady(FrameBuffer *buffer);
+ 	void paramsReady(FrameBuffer *buffer);
+-	void fixChroma(FrameBuffer *buffer);
++	void processYuv(FrameBuffer *buffer, std::vector<ipa::mtk_isp6s::FocusZone> *focus);
++	void processStats(MtkIsp6sFrameInfo &info);
+ 
+ 	std::shared_ptr<MediaDevice> media_;
+-	std::map<FrameBuffer *, MappedFrameBuffer> chromaMaps_;
++	std::map<FrameBuffer *, MappedFrameBuffer> yuvMaps_;
+ 	std::unique_ptr<V4L2Subdevice> pipe_;
+ 	std::unique_ptr<V4L2VideoDevice> yuv_;
+ 	std::unique_ptr<V4L2VideoDevice> raw_;
+@@ -438,8 +460,11 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 	if (ret)
+ 		return ret;
+ 
++	data->scalerCrop_ = sensorInfo.analogCrop;
++
+ 	ControlInfoMap ipaControls;
+-	ret = data->ipa_->configure({ sensorInfo, data->sensor_->controls() }, &ipaControls);
++	ret = data->ipa_->configure({ sensorInfo, data->sensor_->controls(), lensControls(data) },
++				    &ipaControls);
+ 	if (ret) {
+ 		LOG(MtkIsp6s, Error) << "Failed to configure the IPA: " << ret;
+ 		return ret;
+@@ -584,7 +609,7 @@ void PipelineHandlerMtkIsp6s::stopDevice(Camera *camera)
+ 
+ 	ASSERT(frameInfo_.empty());
+ 
+-	chromaMaps_.clear();
++	yuvMaps_.clear();
+ 	for (Stream *stream : data->streams_)
+ 		videoForStream(data, stream)->releaseBuffers();
+ 	freeBuffers(data);
+@@ -603,6 +628,10 @@ int PipelineHandlerMtkIsp6s::queueRequestDevice(Camera *camera, Request *request
+ 	info.statBuffer = availableStatsBuffers_.front();
+ 	info.paramDequeued = false;
+ 	info.metadataProcessed = false;
++	info.focusPending = data->sensor_->focusLens() && request->findBuffer(&data->yuvStream_);
++	info.statsPending = false;
++	info.statsSequence = 0;
++	info.focus.clear();
+ 	availableParamsBuffers_.pop();
+ 	availableStatsBuffers_.pop();
+ 
+@@ -630,6 +659,8 @@ void PipelineHandlerMtkIsp6s::paramsComputed(unsigned int frame, unsigned int by
+ 
+ 	for (auto &[stream, buffer] : request->buffers()) {
+ 		if (videoForStream(active_, stream)->queueBuffer(buffer) < 0) {
++			if (stream == &active_->yuvStream_)
++				info.focusPending = false;
+ 			buffer->_d()->cancel();
+ 			completeBuffer(request, buffer);
+ 		}
+@@ -639,9 +670,15 @@ void PipelineHandlerMtkIsp6s::paramsComputed(unsigned int frame, unsigned int by
+ }
+ 
+ void PipelineHandlerMtkIsp6s::setSensorControls([[maybe_unused]] unsigned int frame,
+-						const ControlList &sensorControls)
++						const ControlList &sensorControls,
++						const ControlList &lensControls)
+ {
+ 	active_->delayedCtrls_->push(sensorControls);
++
++	/* The lens moves right away: the IPA allows for its settling. */
++	CameraLens *lens = active_->sensor_->focusLens();
++	if (lens && lensControls.contains(V4L2_CID_FOCUS_ABSOLUTE))
++		lens->setFocusPosition(lensControls.get(V4L2_CID_FOCUS_ABSOLUTE).get<int32_t>());
+ }
+ 
+ void PipelineHandlerMtkIsp6s::metadataReady(unsigned int frame, const ControlList &metadata)
+@@ -670,6 +707,9 @@ void PipelineHandlerMtkIsp6s::tryCompleteRequest(MtkIsp6sFrameInfo &info)
+ 	if (request->hasPendingBuffers() || !info.paramDequeued || !info.metadataProcessed)
+ 		return;
+ 
++	request->_d()->metadata().set(controls::ScalerCrop,
++				      cameraData(request->_d()->camera())->scalerCrop_);
++
+ 	availableParamsBuffers_.push(info.paramBuffer);
+ 	availableStatsBuffers_.push(info.statBuffer);
+ 	frameInfo_.erase(request->sequence());
+@@ -677,32 +717,82 @@ void PipelineHandlerMtkIsp6s::tryCompleteRequest(MtkIsp6sFrameInfo &info)
+ 	completeRequest(request);
+ }
+ 
++namespace {
++
++/*
++ * Measure the focus of each zone of the luma plane: the squared differences
++ * of horizontally neighbouring samples, on every few lines. Samples next to a
++ * clipped one are left out, as clipping hides their real contrast.
++ */
++void measureFocus(const uint8_t *luma, unsigned int stride, const Size &size,
++		  std::vector<ipa::mtk_isp6s::FocusZone> *focus)
++{
++	focus->assign(kFocusZonesX * kFocusZonesY, {});
++
++	for (unsigned int zy = 0; zy < kFocusZonesY; zy++) {
++		unsigned int y0 = size.height * zy / kFocusZonesY;
++		unsigned int y1 = size.height * (zy + 1) / kFocusZonesY;
++
++		for (unsigned int y = y0; y < y1; y += kFocusLineStep) {
++			const uint8_t *line = luma + static_cast<size_t>(y) * stride;
++
++			for (unsigned int zx = 0; zx < kFocusZonesX; zx++) {
++				unsigned int x0 = size.width * zx / kFocusZonesX;
++				unsigned int x1 = size.width * (zx + 1) / kFocusZonesX;
++				uint32_t contrast = 0;
++				uint32_t sum = 0;
++				uint32_t count = 0;
++
++				for (unsigned int x = x0; x + 1 < x1; x++) {
++					int a = line[x];
++					int b = line[x + 1];
++					bool valid = a < 255 && b < 255;
++					int d = a - b;
++
++					contrast += valid ? d * d : 0;
++					sum += valid ? a : 0;
++					count += valid;
++				}
++
++				ipa::mtk_isp6s::FocusZone &zone = (*focus)[zy * kFocusZonesX + zx];
++				zone.contrast += contrast;
++				zone.sum += sum;
++				zone.count += count;
++			}
++		}
++	}
++}
++
++} /* namespace */
++
+ /*
+  * The raw pipe's YUV output carries two's complement chroma (it is made to
+  * feed the DIP), so flip each chroma byte's sign bit to give standard NV12.
++ * With \a focus, measure the focus of the luma too.
+  */
+-void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
++void PipelineHandlerMtkIsp6s::processYuv(FrameBuffer *buffer,
++					 std::vector<ipa::mtk_isp6s::FocusZone> *focus)
+ {
+ 	const StreamConfiguration &cfg = active_->yuvStream_.configuration();
+-	auto it = chromaMaps_.find(buffer);
++	auto it = yuvMaps_.find(buffer);
+ 
+-	if (it == chromaMaps_.end()) {
++	if (it == yuvMaps_.end()) {
+ 		MappedFrameBuffer map(buffer, MappedFrameBuffer::MapFlag::ReadWrite);
+ 		if (!map.isValid())
+ 			return;
+-		it = chromaMaps_.emplace(buffer, std::move(map)).first;
++		it = yuvMaps_.emplace(buffer, std::move(map)).first;
+ 	}
+ 
+ 	/* The chroma is the second plane, or follows the luma in a single one. */
+ 	const auto &planes = it->second.planes();
++	size_t lumaSize = static_cast<size_t>(cfg.stride) * cfg.size.height;
+ 	std::span<uint8_t> chroma;
+ 	if (planes.size() > 1) {
+ 		chroma = planes[1];
+ 	} else {
+-		size_t offset = static_cast<size_t>(cfg.stride) * cfg.size.height;
+-		if (planes[0].size() <= offset)
++		if (planes[0].size() <= lumaSize)
+ 			return;
+-		chroma = planes[0].subspan(offset, std::min(planes[0].size() - offset, offset / 2));
++		chroma = planes[0].subspan(lumaSize, std::min(planes[0].size() - lumaSize, lumaSize / 2));
+ 	}
+ 	int fd = buffer->planes()[0].fd.get();
+ 	struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW };
+@@ -711,6 +801,8 @@ void PipelineHandlerMtkIsp6s::fixChroma(FrameBuffer *buffer)
+ 	uint64_t *p = reinterpret_cast<uint64_t *>(chroma.data());
+ 	for (size_t i = 0; i < chroma.size() / 8; i++)
+ 		p[i] ^= 0x8080808080808080ULL;
++	if (focus && planes[0].size() >= lumaSize)
++		measureFocus(planes[0].data(), cfg.stride, cfg.size, focus);
+ 	sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
+ 	ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+ }
+@@ -726,9 +818,23 @@ void PipelineHandlerMtkIsp6s::bufferReady(FrameBuffer *buffer)
+ 	Request *request = buffer->request();
+ 	const FrameMetadata &metadata = buffer->metadata();
+ 
+-	if (metadata.status == FrameMetadata::FrameSuccess &&
+-	    request->findBuffer(&active_->yuvStream_) == buffer)
+-		fixChroma(buffer);
++	if (request->findBuffer(&active_->yuvStream_) == buffer) {
++		MtkIsp6sFrameInfo &info = frameInfo_.at(request->sequence());
++
++		if (metadata.status == FrameMetadata::FrameSuccess)
++			processYuv(buffer, info.focusPending ? &info.focus : nullptr);
++
++		if (info.focusPending) {
++			info.focusPending = false;
++			if (info.statsPending && metadata.status == FrameMetadata::FrameCancelled) {
++				/* Stopping: the IPA has stopped too. */
++				info.statsPending = false;
++				info.metadataProcessed = true;
++			} else if (info.statsPending) {
++				processStats(info);
++			}
++		}
++	}
+ 
+ 	if (!request->metadata().contains(controls::SensorTimestamp.id()))
+ 		request->_d()->metadata().set(controls::SensorTimestamp, metadata.timestamp);
+@@ -748,8 +854,18 @@ void PipelineHandlerMtkIsp6s::statsReady(FrameBuffer *buffer)
+ 		return;
+ 	}
+ 
+-	active_->ipa_->processStats(info->request->sequence(), buffer->cookie(),
+-				    active_->delayedCtrls_->get(metadata.sequence));
++	info->statsPending = true;
++	info->statsSequence = metadata.sequence;
++	if (!info->focusPending)
++		processStats(*info);
++}
++
++void PipelineHandlerMtkIsp6s::processStats(MtkIsp6sFrameInfo &info)
++{
++	info.statsPending = false;
++	active_->ipa_->processStats(info.request->sequence(), info.statBuffer->cookie(),
++				    active_->delayedCtrls_->get(info.statsSequence),
++				    info.focus);
+ }
+ 
+ void PipelineHandlerMtkIsp6s::paramsReady(FrameBuffer *buffer)
+@@ -786,7 +902,8 @@ int PipelineHandlerMtkIsp6s::loadIPA(MtkIsp6sCameraData *data)
+ 							       "uncalibrated.yaml");
+ 	ControlInfoMap ipaControls;
+ 	ret = data->ipa_->init({ tuningFile, data->sensor_->model() },
+-			       { sensorInfo, data->sensor_->controls() }, &ipaControls);
++			       { sensorInfo, data->sensor_->controls(), lensControls(data) },
++			       &ipaControls);
+ 	if (ret) {
+ 		LOG(MtkIsp6s, Error) << "Failed to initialise the IPA: " << ret;
+ 		return ret;
+-- 
+2.55.0
+

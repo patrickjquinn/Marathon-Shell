@@ -1,0 +1,65 @@
+From a325d64e2b614b2f1b2f0a41ba41948311bc5ead Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 6 Dec 2026 22:45:54 +0000
+Subject: [PATCH 68/70] pipeline: mtk-isp6s: Open the lens only while the
+ camera is acquired
+
+The lens powers its VCM up while its subdev is open, so the handler
+closes it once the camera is initialised. Open it again from
+acquireDevice() and close it from releaseDevice(), as the simple
+pipeline handler does, so that the lens can be moved while the camera
+is in use and stays powered down otherwise.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 830b72b..79284f6 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -272,6 +272,9 @@ public:
+ 	int queueRequestDevice(Camera *camera, Request *request) override;
+ 	bool match(DeviceEnumerator *enumerator) override;
+ 
++	bool acquireDevice(Camera *camera) override;
++	void releaseDevice(Camera *camera) override;
++
+ private:
+ 	MtkIsp6sCameraData *cameraData(Camera *camera)
+ 	{
+@@ -846,7 +849,7 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 		if (data->init() || loadIPA(data.get()))
+ 			continue;
+ 
+-		/* The lens powers up while open, and this pipeline never moves it. */
++		/* The lens powers up while open: open it on acquire only. */
+ 		if (CameraLens *lens = data->sensor_->focusLens())
+ 			lens->close();
+ 
+@@ -860,6 +863,21 @@ bool PipelineHandlerMtkIsp6s::match(DeviceEnumerator *enumerator)
+ 	return registered;
+ }
+ 
++bool PipelineHandlerMtkIsp6s::acquireDevice(Camera *camera)
++{
++	CameraLens *lens = cameraData(camera)->sensor_->focusLens();
++
++	return !lens || lens->open() == 0;
++}
++
++void PipelineHandlerMtkIsp6s::releaseDevice(Camera *camera)
++{
++	CameraLens *lens = cameraData(camera)->sensor_->focusLens();
++
++	if (lens)
++		lens->close();
++}
++
+ REGISTER_PIPELINE_HANDLER(PipelineHandlerMtkIsp6s, "mtk-isp6s")
+ 
+ } /* namespace libcamera */
+-- 
+2.55.0
+
