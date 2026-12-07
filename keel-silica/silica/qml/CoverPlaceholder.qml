@@ -36,9 +36,10 @@
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) CoverPlaceholder.qml
 // Modified by Shipwright for Qt 6: `icon.source` set by the app resolves against the app's file (Qt 6 resolves it against this one).
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (2 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import "private/Util.js" as Util
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
 

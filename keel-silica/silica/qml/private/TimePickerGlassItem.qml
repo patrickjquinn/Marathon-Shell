@@ -9,7 +9,7 @@
 // `moving`, `animationEnabled`.
 import QtQuick
 import Sailfish.Silica 1.0
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private
 
 Item {
     id: root

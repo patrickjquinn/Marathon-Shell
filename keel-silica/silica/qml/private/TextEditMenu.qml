@@ -7,7 +7,7 @@
 // selection at once and leaves pasting to its keyboard.
 import QtQuick
 import Sailfish.Silica 1.0
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private
 
 Rectangle {
     id: menu

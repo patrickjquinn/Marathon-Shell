@@ -39,9 +39,10 @@
 // Modified by Shipwright for Qt 6: the inline GLSL is a compiled Qt 6 shader (qml/shaders/timepickerring.frag).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, functions typed `var` (unchanged behaviour).
 // Modified by Shipwright for Qt 6: the `screen` context property read as Silica's Screen singleton, `KeelSilica.Screen.` (1 places; the same object type, typed for qmlcachegen).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0
 import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: was import "private"
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below

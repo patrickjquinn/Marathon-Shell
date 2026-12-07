@@ -42,6 +42,7 @@
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (3 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: the editor regaining active focus stops focusLossTimer, so a loss and refocus within its 1 ms interval no longer clears focus a moment later (lost keystrokes)
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, `pragma ComponentBehavior: Bound` (its inner components are made only in this file), functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 /*
 
@@ -93,7 +94,7 @@ With labelVisible: false
 pragma ComponentBehavior: Bound // Modified by Shipwright for Qt 6: ids of outer objects used in inner components
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: versionless
 import "Util.js" as Util
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
 import Sailfish.Silica.private 1.0 as KeelPrivate // Modified by Shipwright for Qt 6: Util._keelOptionalObject

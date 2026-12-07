@@ -38,9 +38,10 @@
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) DetailItem.qml
 // Modified by Shipwright for Qt 6: signal handlers in Connections written as functions, and handlers that use signal parameters declare them (1 places); the label's colour qualified with the id.
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id.
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.6
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 
 SilicaItem {
     id: detailItem

@@ -37,11 +37,12 @@
 // Modified by Shipwright for Qt 6: imports Sailfish.Silica.private for the module's native types.
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (1 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: the `screen` context property read as Silica's Screen singleton, `KeelSilica.Screen.` (1 places; the same object type, typed for qmlcachegen).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
-import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: native types of this module
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: native types of this module
 
 ListView {
     id: root

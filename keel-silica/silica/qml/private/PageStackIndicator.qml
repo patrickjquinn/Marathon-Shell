@@ -37,11 +37,12 @@
 // Modified by Shipwright for Qt 6: imports Sailfish.Silica.private for the module's native types.
 // Modified by Shipwright for Qt 6: directory imports ("private", "..") import the module by name.
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 // Modified by Shipwright for Qt 6: was import ".."
-import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: native types of this module
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: native types of this module
 
 SilicaItem {
     id: indicators

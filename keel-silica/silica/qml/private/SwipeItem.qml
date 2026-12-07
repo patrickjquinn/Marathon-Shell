@@ -37,9 +37,10 @@
 ****************************************************************************************/
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) private/SwipeItem.qml
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.6
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica 1.0
 
 BackgroundItem {

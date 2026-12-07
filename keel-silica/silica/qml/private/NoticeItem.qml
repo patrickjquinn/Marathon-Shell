@@ -37,11 +37,12 @@
 // Modified by Shipwright for Qt 6: imports Sailfish.Silica.private for the module's native types.
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (2 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: the landscape cutout margin tests Orientation.LandscapeMask (upstream read LandscapeMask from the int `orientation`, which is undefined, so the margin never applied).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.6
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
-import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: native types of this module
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: native types of this module
 
 SilicaControl {
     id: noticeItem

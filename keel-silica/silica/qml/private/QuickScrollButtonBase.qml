@@ -5,7 +5,7 @@
 // Silica's BSD private/QuickScrollButton.qml (`flickable`, MouseArea
 // signals). Keel's stand-in.
 import QtQuick
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private
 
 SilicaMouseArea {
     property Item flickable
