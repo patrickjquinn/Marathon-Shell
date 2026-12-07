@@ -54,7 +54,7 @@ Properties:
 | `webProcessRunning` | bool | Read-only. False after a crash or `discard()`. `reload()` restarts the process. |
 | `created` | bool | Read-only. The WebKit view exists: it is created at `componentComplete`, so it can be off-screen. |
 | `profile` | WebProfile | Read and write. Set it **before** creation. The default is `WebEngine.defaultProfile`. For private tabs use `WebEngine.privateProfile` or an ephemeral `WebProfile`. |
-| `userAgent` | string | Read and write. Empty means Pacific's mobile UA (Chrome on Android), or the desktop UA (Chrome's desktop-site UA) when `desktopMode` is on. |
+| `userAgent` | string | Read and write. Empty means Pacific's mobile UA (WebKit's own mobile form with Pacific's name), or the desktop one (WebKit on Linux) when `desktopMode` is on. |
 | `desktopMode` | bool | Read and write. Switches to the desktop UA. Call `reload()` afterwards. |
 | `zoomFactor` | real | Read and write. User zoom (page zoom), 0.25 to 5. |
 | `contentScale` | real | Read and write. CSS px to device px. It is WebKit's real device scale factor, which keeps text sharp. By default: on Sailfish OS (Qt at pixel ratio 1) it comes from the screen's DPI (dpi/160, in quarter steps); with Qt's high-DPI scaling (desktops) it is the device pixel ratio, so the page is as wide in CSS px as the item is in Qt px. `PACIFIC_SCALE_MODE=zoom` falls back to page zoom. |
