@@ -33,6 +33,16 @@ TestCase {
         bar.pendingDelete = "";
     }
 
+    // Typing changes the words every keystroke; the chips stay and take them.
+    function test_newWordsKeepTheChips() {
+        bar.predictions = ["the", "then", "they"];
+        const first = findChild(bar, "prediction_0");
+        verify(first);
+        bar.predictions = ["this", "that", "thus"];
+        compare(findChild(bar, "prediction_0"), first);
+        compare(first.word, "this");
+    }
+
     function test_aSlideOffBackspaceShowsWhatGoes() {
         Silica.Clipboard.text = "x";
         bar.predictions = ["one"];
