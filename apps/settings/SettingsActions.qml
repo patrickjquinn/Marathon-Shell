@@ -159,6 +159,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "nfc"
+        title: qsTr("NFC")
+        description: "Turning NFC on or off; it reads tags only while the screen is on."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "cellular"
         title: qsTr("Mobile network")
         description: "Mobile data, data roaming, network mode, the operator and signal."
@@ -246,6 +252,12 @@ Item {
         name: "assistkey"
         title: qsTr("Assistant key")
         description: "What pressing and holding the key between the volume keys does."
+        onShow: root.open(name)
+    }
+    KeelPage {
+        name: "privacyswitch"
+        title: qsTr("Privacy switch")
+        description: "What the side switch does: cut the microphones, cameras and location for every app, or turn Silent on and off."
         onShow: root.open(name)
     }
     KeelPage {
