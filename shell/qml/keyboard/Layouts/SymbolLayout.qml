@@ -17,7 +17,6 @@ Item {
     signal enterClicked
     signal spaceClicked
     signal layoutSwitchClicked(string layout)
-    signal dismissClicked
 
     implicitHeight: layoutColumn.implicitHeight
 
@@ -152,20 +151,12 @@ Item {
             }
 
             Key {
-                width: 4 * row4.unit - row4.spacing
+                width: 5 * row4.unit - row4.spacing
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
                 isSpecial: true
                 onClicked: layout.spaceClicked()
-            }
-
-            Key {
-                width: row4.unit - row4.spacing
-                text: "dismiss"  // i18n: not user-facing
-                iconName: "chevron-down"
-                isSpecial: true
-                onClicked: layout.dismissClicked()
             }
 
             Key {
