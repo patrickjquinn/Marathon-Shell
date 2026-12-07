@@ -691,7 +691,7 @@ Item {
         }
         function onStateChanged() {
             if (Qt.application.state !== Qt.ApplicationActive) {
-                // The page as it was left, for the cover in the switcher.
+                // The page as it was left, for its card in the tab view.
                 browser.leavingFront();
                 browser.saveSession();
             }
