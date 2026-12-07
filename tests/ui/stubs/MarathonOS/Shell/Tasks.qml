@@ -4,6 +4,7 @@ import QtQml
 QtObject {
     property bool androidStarting: false
     property var secureApps: []
+    property string foregroundAppId: ""
     property int coverStrip: 0
     signal appUnregistered(string appId)
     signal appCommand(string appId, string command)
