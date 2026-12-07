@@ -11,6 +11,7 @@ ListModel {
     property var triggered: []
     property var replies: []
     property var sourceNames: ({})
+    property var sent: []
     signal notificationDismissed(int id)
     signal notificationReceived(var notification)
     function addNotification(appId, title, body, icon) {
@@ -26,6 +27,18 @@ ListModel {
             progress: -1,
             day: ""
         });
+    }
+    function sendNotification(appId, title, body, options) {
+        sent = sent.concat([
+            {
+                appId: appId,
+                title: title,
+                options: options
+            }
+        ]);
+    }
+    function dismissTagged(appId, tag) {
+        dismissed = dismissed.concat([appId + ":" + tag]);
     }
     function markAsRead(id) {
         read = read.concat([id]);

@@ -1,5 +1,8 @@
 .pragma library
 
+// Each low-battery notification carries it, so the next replaces it.
+var tag = "low-battery";
+
 // The low-battery warning bands: 20 %, 10 %, 5 %; 101 above them.
 function band(level) {
     return level <= 5 ? 5 : level <= 10 ? 10 : level <= 20 ? 20 : 101;
