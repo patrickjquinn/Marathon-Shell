@@ -63,6 +63,9 @@ export QT_QPA_PLATFORM=offscreen
 # sandbox needs, so WebEngineView in the email suite crashes without this.
 export QTWEBENGINE_DISABLE_SANDBOX=1
 export MARATHON_TEST_STRICT=1
+# A compiled QML file whose lookups do not match the types it runs against
+# stops the test, instead of running as bytecode unnoticed.
+export QV4_FAIL_ON_INVALID_AOT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 [ -f /keel/qml/Sailfish/Silica/qmldir ] || KEEL_HOST_BUILD=/keel \
