@@ -123,6 +123,7 @@ set(QML_FILES
     qml/components/PilotEdgeGlow.qml
     qml/components/MarathonStatusBar.qml
     qml/components/BatteryGlyph.qml
+    qml/components/BatteryNotices.qml
     qml/components/MarathonBottomBar.qml
     qml/components/MarathonQuickSettings.qml
     qml/components/TaskCard.qml

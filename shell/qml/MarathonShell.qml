@@ -1,5 +1,4 @@
 import "./components" as Comp
-import "./core/BatteryWarning.js" as BatteryWarning
 import MarathonOS.Shell 1.0
 import Nemo.Configuration 1.0
 import QtQuick
@@ -1235,26 +1234,7 @@ Item {
         target: Tasks
     }
 
-    Connections {
-        readonly property var warning: ({
-                "warnedAt": 101,
-                "last": -1
-            })
-
-        function onBatteryLevelChanged() {
-            const level = SystemStatusStore.batteryLevel;
-            const threshold = BatteryWarning.check(warning, level, SystemStatusStore.isPluggedIn);
-            if (threshold === 0)
-                return;
-            NotificationService.sendNotification("system", qsTr("Battery at %1%").arg(level), SystemControlStore.isLowPowerMode ? qsTr("Plug in your phone soon.") : qsTr("Turn on Battery Saver in Quick Settings to make it last longer, or plug in."), {
-                "category": "system",
-                "priority": threshold <= 10 ? "high" : "normal",
-                "icon": "battery-low"
-            });
-        }
-
-        target: SystemStatusStore
-    }
+    Comp.BatteryNotices {}
 
     Connections {
         function onLowStorage(freeBytes) {
