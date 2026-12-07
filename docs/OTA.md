@@ -528,6 +528,9 @@ scripts/ota/marathon-ota publish --image-dir ~/.cache/marathon-build/q25/zinwa-q
     --notes notes.txt --github patrickjquinn/marathon-updates --channel test
 ```
 
+The whole release, with the install images and app updates that go out
+with it, is in [RELEASING.md](RELEASING.md).
+
 A phone running a root flashed by hand under its old name updates the same
 way: that root is the fallback of the first update, and stays on the
 carrier until removed by hand.
