@@ -6,7 +6,7 @@
 # the Q25's q25-* units made generic; the Q25 still ships its own.
 pkgname=marathon-carrier
 pkgver=1.0.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Marathon userdata carrier: encrypted /home, root growth and over-the-air root install"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -79,7 +79,7 @@ package() {
 }
 
 sha512sums="
-cf88cc828235e657bc3b361e1461d33dc732ce3b30abd97c70f59901dac022a678c659e8c01cec235c73f331469b3df25b7b01564b5f109cdc15a9de5a2668ea  marathon-carrier-home-crypt
+37a81964d7828805d20071c2b00cdf0f9f5136de06f30af1c66cc5b268e22fab8011b480c6f3cb01021742329adc193af5e5de923fcf8cabe5753eb485881eec  marathon-carrier-home-crypt
 4a981e472bbaa686df63dafa7ec6ba94d66131ca9822e6261abc34e7e120e125be30e89cc9a30e87e58b0cb7eb2814db2738903324c8c6123da8bbcd6fca1983  marathon-carrier-home-crypt.service
 e25e4a28687a4a947066fa598730a04570d32458a5d201d18c2ad3abef5b43d9302f57623c9e8e8b43f2901a2d94e496066180f0a86262e2d82c437b3f7c19ae  marathon-carrier-home-unlock
 084cf44a6a681f386a06913e434098a2b2a2f124b675fe29c9431abdb8e020bd3a863e33c39812e6dc2775ccdb52cbefad534d07f77f40a40aa14738fdca04a2  marathon-carrier-unl0kr.conf
