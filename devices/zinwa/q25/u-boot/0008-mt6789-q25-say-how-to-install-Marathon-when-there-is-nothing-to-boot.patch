@@ -1,0 +1,43 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: q25: say how to install Marathon when there is nothing to boot
+
+With no Marathon disk (an install stopped after U-Boot went into lk) or one
+that does not start, bootcmd ended in "pause" and the boot menu. No key
+reaches U-Boot on this phone, so it sat on "Press any key to continue..."
+under the EFI boot manager's errors, and nothing told the user how to get
+back into download mode.
+
+Clear the screen and say what to do instead: connect USB, run q25-install,
+then restart with both volume keys held. Stay on that screen: never reset,
+since the boot ROM needs the volume keys held at the restart, and the
+vendor BL31's SYSTEM_OFF resets the phone instead of powering it off. The
+wait is "sleep", which keeps the watchdog fed.
+---
+diff --git a/board/mediatek/mtk-phone.env b/board/mediatek/mtk-phone.env
+--- a/board/mediatek/mtk-phone.env
++++ b/board/mediatek/mtk-phone.env
+@@ -19,7 +19,11 @@ preboot=scsi reset; scsi scan; run setup_rootdev; run setup_blkmap
+ # Shortcut to enable USB serial gadget and disable bootretry
+ serial_gadget=setenv stdin serial,button-kbd,usbacm; setenv stdout serial,vidconsole,usbacm; setenv stderr serial,vidconsole,usbacm; setenv bootretry -1; echo Enabled U-Boot console serial gadget
+ 
+-bootcmd=run oneshot; run handoff; bootefi bootmgr; pause; run menucmd
++bootcmd=run oneshot; run handoff; bootefi bootmgr; run nothing_to_boot
++
++# Nothing to boot: say how to install Marathon and stay here. No key reaches
++# U-Boot, and only a restart with the volume keys held enters download mode.
++nothing_to_boot=part list blkmap 0 q25_parts; cls; if test -n "${q25_parts}"; then echo 'Marathon could not start.'; echo; echo 'To install it again:'; else echo 'Marathon is not installed yet.'; echo; echo 'To finish installing it:'; fi; echo '  1. Connect the phone to the computer with a USB cable.'; echo '  2. On the computer, run q25-install.'; echo '  3. Hold both volume keys. Then also hold power until the'; echo '     phone restarts, and keep holding the volume keys until'; echo '     q25-install says the phone is connected.'; while sleep 3600; do echo -n; done
+ 
+ # When entering the menu (either from button press or failed boot)
+ # remap bootcmd so it will re-open the menu and we won't get stuck
+diff --git a/configs/mt6789_q25_defconfig b/configs/mt6789_q25_defconfig
+--- a/configs/mt6789_q25_defconfig
++++ b/configs/mt6789_q25_defconfig
+@@ -53,7 +53,7 @@ CONFIG_CMD_USB=y
+ CONFIG_CMD_USB_MASS_STORAGE=y
+ CONFIG_CMD_UMS_ABORT_KEYED=y
+ CONFIG_CMD_BMP=y
+-# CONFIG_CMD_CLS is not set
++CONFIG_CMD_CLS=y
+ CONFIG_CMD_TIME=y
+ CONFIG_CMD_PAUSE=y
+ CONFIG_CMD_BTRFS=y
