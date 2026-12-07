@@ -30,6 +30,8 @@ class RemoteTextInputFilter : public QObject {
 
     // Qt's focus is on the editor's window.
     bool targetsFocus() const;
+    // The keyboard's queries and input for this object go to the editor.
+    bool targets(QObject *object) const;
 
     // zwp_text_input_v3 content purpose and hints as Qt hints.
     static Qt::InputMethodHints qtHints(uint purpose, uint hints);
@@ -38,7 +40,6 @@ class RemoteTextInputFilter : public QObject {
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
-    bool             targets(QObject *object) const;
     QVariant         query(Qt::InputMethodQuery query) const;
     void             commit(const QInputMethodEvent &event);
 

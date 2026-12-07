@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 class QKeyEvent;
 namespace marathon {
     class Settings;
@@ -42,6 +44,9 @@ class MarathonInputMethodEngine : public QObject {
     // Qt::InputMethodHints of the focused field (an app's text-input hints arrive through its surface item).
     Q_INVOKABLE int  focusHints() const;
     Q_INVOKABLE void showKeyboard(bool show);
+    // Focus objects whose editor's own input method says when the keyboard
+    // shows (an Android app's): focus alone doesn't show it.
+    void setInputMethodDecides(std::function<bool(QObject *)> decides);
 
   signals:
     void activeChanged();
@@ -73,7 +78,8 @@ class MarathonInputMethodEngine : public QObject {
     // The hardware key typed as a capital, whose release and repeats the app must not see.
     quint32 m_heldCapital = 0;
     // The text before the cursor at the last capital: a field reporting it still has not caught up.
-    QString m_capitalisedAt;
+    QString                        m_capitalisedAt;
+    std::function<bool(QObject *)> m_inputMethodDecides;
 };
 
 #endif

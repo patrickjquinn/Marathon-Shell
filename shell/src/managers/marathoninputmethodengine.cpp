@@ -8,6 +8,8 @@
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
 
+#include <utility>
+
 MarathonInputMethodEngine::MarathonInputMethodEngine(const marathon::Settings *settings,
                                                      QObject                  *parent)
     : QObject(parent)
@@ -101,6 +103,10 @@ void MarathonInputMethodEngine::showKeyboard(bool show) {
     }
 }
 
+void MarathonInputMethodEngine::setInputMethodDecides(std::function<bool(QObject *)> decides) {
+    m_inputMethodDecides = std::move(decides);
+}
+
 void MarathonInputMethodEngine::onInputMethodVisibleChanged() {
     bool visible = m_inputMethod ? m_inputMethod->isVisible() : false;
 
@@ -166,7 +172,7 @@ bool MarathonInputMethodEngine::eventFilter(QObject *obj, QEvent *event) {
         event->spontaneous() && obj == QGuiApplication::focusObject() &&
         capitalise(obj, static_cast<QKeyEvent *>(event)))
         return true;
-    if (event->type() == QEvent::FocusIn) {
+    if (event->type() == QEvent::FocusIn && !(m_inputMethodDecides && m_inputMethodDecides(obj))) {
 
         QInputMethodQueryEvent query(Qt::ImEnabled | Qt::ImHints);
         QGuiApplication::sendEvent(obj, &query);
