@@ -3096,17 +3096,14 @@ void WaylandCompositor::releaseHeldUpdate() {
     if (!std::exchange(m_updateHeld, false))
         return;
     m_heldUpdateTimer.stop();
-    m_passUpdate = true;
     QCoreApplication::postEvent(m_window, new QEvent(QEvent::UpdateRequest));
 }
 
 bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
     if (watched == m_window && event->type() == QEvent::UpdateRequest && m_holdUpdates &&
         m_softPeriodUs == 0 && m_refreshHz > 0) {
-        if (m_passUpdate) {
-            m_passUpdate = false;
-            return false;
-        }
+        // A released update is checked again: if another started a frame
+        // since, a second sync now would block until the next flip.
         // A frame that rendered nothing never swaps: hold for 1.5 periods at most.
         const qint64 since = m_frameBusySince.loadRelaxed();
         const qint64 limit = qint64(1.5e6 / m_refreshHz);
