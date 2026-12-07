@@ -38,6 +38,8 @@ const CAPITALISED: f32 = 1.5;
 /// How much commoner an apostrophe's spelling must be to replace the word
 /// typed without it: "cant" is "can't", "ill" stays.
 const APOSTROPHE: u8 = 60;
+/// Below this the taps spell no word.
+const FLOOR: f32 = -12.0;
 /// How many swipe readings are checked for where the finger strayed.
 const RERANKED: usize = 25;
 
@@ -166,8 +168,11 @@ impl Engine {
                         continue;
                     }
                     self.letters(id, &mut letters);
+                    if !taps.plausible(&letters, FLOOR) {
+                        continue;
+                    }
                     let keys = taps.spell(&self.layout, &letters, false);
-                    if keys < -12.0 {
+                    if keys < FLOOR {
                         continue;
                     }
                     let word = self.lexicon.word(id);
@@ -196,7 +201,7 @@ impl Engine {
         for (word, word_letters) in self.history.extra() {
             let complete = word_letters.len() <= n + 1;
             let keys = taps.spell(&self.layout, word_letters, !complete);
-            if keys > -12.0 {
+            if keys > FLOOR {
                 scored.push(Scored {
                     word: word.clone(),
                     score: keys + self.likelihood(None, word, before)
