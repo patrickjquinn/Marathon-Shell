@@ -365,7 +365,7 @@ impl Tasks {
             return;
         }
         let id = app_id.to_string();
-        dbus::runner(&id, "SetCoverStatus", (i32::from(visible),));
+        dbus::cover_visible(&id, visible);
         if visible {
             dbus::cover_action_strip(self.qt_thread(), id);
         }
