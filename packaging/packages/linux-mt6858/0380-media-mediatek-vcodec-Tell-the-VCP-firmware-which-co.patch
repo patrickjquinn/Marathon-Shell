@@ -1,0 +1,102 @@
+From 53694acd1ac5e9f62d072aa9e16c4c685bf8f147 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 7 Dec 2026 10:56:18 +0000
+Subject: [PATCH 380/381] media: mediatek: vcodec: Tell the VCP firmware which
+ codec an instance decodes
+
+The VCP firmware's INIT carries no codec. While it sets an instance up,
+the firmware asks with VDEC_MSG_CHECK_CODEC_ID, codec by codec and with
+the secure-playback flag in the status, whether the instance decodes
+that codec, and takes the first one the AP confirms. The backend
+confirmed every question, so each instance got the first codec asked,
+H.264, whatever the OUTPUT format was.
+
+Confirm only the codec of the instance's OUTPUT format, without secure
+playback, with the firmware's numbering (the stock mtk-vcodec-dec's
+enum mtk_codec_type).
+---
+ .../mediatek/vcodec/decoder/vdec_vcp_if.c     | 38 ++++++++++++++++++-
+ .../mediatek/vcodec/decoder/vdec_vcp_ipi.h    | 11 ++++++
+ 2 files changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+index 786117aef..0723659d0 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+@@ -152,6 +152,42 @@ static void vdec_vcp_mem_free(struct vdec_vcp_inst *inst, struct vdec_vcp_mem_op
+ 	}
+ }
+ 
++/*
++ * VP9 is left out: the firmware lists it, but never asks for its number
++ * while it sets an instance up, and then finds every VP9 frame unsupported.
++ */
++static int vdec_vcp_codec(u32 fourcc)
++{
++	switch (fourcc) {
++	case V4L2_PIX_FMT_H264:
++		return VDEC_CODEC_H264;
++	case V4L2_PIX_FMT_HEVC:
++		return VDEC_CODEC_HEVC;
++	case V4L2_PIX_FMT_VP8:
++		return VDEC_CODEC_VP8;
++	case V4L2_PIX_FMT_MPEG4:
++		return VDEC_CODEC_MPEG4;
++	case V4L2_PIX_FMT_H263:
++		return VDEC_CODEC_H263;
++	case V4L2_PIX_FMT_MPEG1:
++	case V4L2_PIX_FMT_MPEG2:
++		return VDEC_CODEC_MPEG12;
++	case V4L2_PIX_FMT_AV1:
++		return VDEC_CODEC_AV1;
++	}
++	return 0;
++}
++
++/*
++ * The firmware asks codec by codec, and for secure playback or not (the
++ * status), which one an instance decodes; it takes the first yes.
++ */
++static bool vdec_vcp_is_codec(struct vdec_vcp_inst *inst, struct vdec_vcp_ack *ack)
++{
++	return inst && !ack->hdr.status &&
++	       ack->id == vdec_vcp_codec(inst->ctx->q_data[MTK_Q_DATA_SRC].fmt->fourcc);
++}
++
+ /* Requests from the firmware, in process context */
+ static void vdec_vcp_work(struct work_struct *work)
+ {
+@@ -187,7 +223,7 @@ static void vdec_vcp_work(struct work_struct *work)
+ 	case VDEC_MSG_SMI_DUMP:
+ 		break;
+ 	case VDEC_MSG_CHECK_CODEC_ID:
+-		ack->hdr.status = 0;
++		ack->hdr.status = vdec_vcp_is_codec(inst, ack) ? 0 : -1;
+ 		break;
+ 	case VDEC_MSG_WAIT_ISR:
+ 		ack->hdr.status = -ETIMEDOUT;
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+index 790643780..0150a5c11 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+@@ -53,6 +53,17 @@ enum vdec_vcp_msg {
+ 	VDEC_MSG_PUT_FRAME_BUFFER_ASYNC	= 0xe000,
+ };
+ 
++/* The firmware's numbers for the codecs, in VDEC_MSG_CHECK_CODEC_ID */
++enum vdec_vcp_codec {
++	VDEC_CODEC_H264			= 1,
++	VDEC_CODEC_HEVC			= 2,
++	VDEC_CODEC_VP8			= 4,
++	VDEC_CODEC_MPEG4		= 6,
++	VDEC_CODEC_H263			= 7,
++	VDEC_CODEC_MPEG12		= 8,
++	VDEC_CODEC_AV1			= 12,
++};
++
+ enum vdec_vcp_mem_type {
+ 	VDEC_MEM_SW			= 0,
+ 	VDEC_MEM_HW			= 1,
+-- 
+2.55.0
+

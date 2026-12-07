@@ -1,0 +1,89 @@
+From 4032db89a7928a6198c0c484f2f2e660b3b30f1d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 7 Dec 2026 10:55:28 +0000
+Subject: [PATCH 379/381] media: mediatek: vcodec: Size the decoder's bitstream
+ buffers when the client does not
+
+S_FMT on the decoder's OUTPUT queue takes a sizeimage of 0 as given: it
+skips the check TRY_FMT makes and stores the 0, and the next REQBUFS
+asks vb2 for zero-sized planes, which warns in vb2_core_reqbufs() and
+fails with -EINVAL. TRY_FMT refuses the same format outright, although
+for a coded format the driver is the one to choose a size the client
+leaves at 0.
+
+Give a coded format with no sizeimage the size of a raw 4:2:0 frame at
+its resolution, at least 1 MiB, in the TRY_FMT that S_FMT also runs, and
+start the OUTPUT queue at that minimum rather than at 64x64 bytes.
+---
+ .../mediatek/vcodec/decoder/mtk_vcodec_dec.c        | 13 ++++++-------
+ .../mediatek/vcodec/decoder/mtk_vcodec_dec.h        |  2 ++
+ 2 files changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+index 078c65e0a..ed51278ff 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.c
+@@ -216,7 +216,7 @@ void mtk_vcodec_dec_set_default_params(struct mtk_vcodec_dec_ctx *ctx)
+ 	q_data->fmt = ctx->dev->vdec_pdata->default_out_fmt;
+ 	q_data->field = V4L2_FIELD_NONE;
+ 
+-	q_data->sizeimage[0] = DFT_CFG_WIDTH * DFT_CFG_HEIGHT;
++	q_data->sizeimage[0] = MTK_VDEC_MIN_BS_SIZE;
+ 	q_data->bytesperline[0] = 0;
+ 
+ 	q_data = &ctx->q_data[MTK_Q_DATA_DST];
+@@ -310,6 +310,11 @@ static int vidioc_try_fmt(struct mtk_vcodec_dec_ctx *ctx, struct v4l2_format *f,
+ 	if (f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+ 		pix_fmt_mp->num_planes = 1;
+ 		pix_fmt_mp->plane_fmt[0].bytesperline = 0;
++		/* A coded frame is no larger than the raw one */
++		if (!pix_fmt_mp->plane_fmt[0].sizeimage)
++			pix_fmt_mp->plane_fmt[0].sizeimage =
++				max_t(u32, pix_fmt_mp->width * pix_fmt_mp->height * 3 / 2,
++				      MTK_VDEC_MIN_BS_SIZE);
+ 	} else if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+ 		int tmp_w, tmp_h;
+ 
+@@ -374,7 +379,6 @@ static int vidioc_try_fmt_vid_cap_mplane(struct file *file, void *priv,
+ static int vidioc_try_fmt_vid_out_mplane(struct file *file, void *priv,
+ 				struct v4l2_format *f)
+ {
+-	struct v4l2_pix_format_mplane *pix_fmt_mp = &f->fmt.pix_mp;
+ 	const struct mtk_video_fmt *fmt;
+ 	struct mtk_vcodec_dec_ctx *ctx = file_to_dec_ctx(file);
+ 	const struct mtk_vcodec_dec_pdata *dec_pdata = ctx->dev->vdec_pdata;
+@@ -386,11 +390,6 @@ static int vidioc_try_fmt_vid_out_mplane(struct file *file, void *priv,
+ 		fmt = mtk_vdec_find_format(f, dec_pdata);
+ 	}
+ 
+-	if (pix_fmt_mp->plane_fmt[0].sizeimage == 0) {
+-		mtk_v4l2_vdec_err(ctx, "sizeimage of output format must be given");
+-		return -EINVAL;
+-	}
+-
+ 	return vidioc_try_fmt(ctx, f, fmt);
+ }
+ 
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.h b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.h
+index c7a5cca57..f25e918c7 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec.h
+@@ -8,6 +8,7 @@
+ #ifndef _MTK_VCODEC_DEC_H_
+ #define _MTK_VCODEC_DEC_H_
+ 
++#include <linux/sizes.h>
+ #include <media/videobuf2-core.h>
+ #include <media/v4l2-mem2mem.h>
+ 
+@@ -21,6 +22,7 @@
+ #define MTK_VDEC_MAX_H	1088U
+ #define MTK_VDEC_MIN_W	64U
+ #define MTK_VDEC_MIN_H	64U
++#define MTK_VDEC_MIN_BS_SIZE	SZ_1M
+ 
+ #define MTK_VDEC_IRQ_STATUS_DEC_SUCCESS        0x10000
+ 
+-- 
+2.55.0
+
