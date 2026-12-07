@@ -146,3 +146,24 @@ option(KEEL_BUILD_BOOSTER "Build booster-keel (needs mapplauncherd's libapplaunc
 if(KEEL_BUILD_BOOSTER AND KEEL_BUILD_SAILFISHAPP AND KEEL_BUILD_SILICA)
     add_subdirectory(booster)
 endif()
+
+# Keel's QML is compiled to bytecode only, not to C++. Up to Qt 6.12.0 the
+# engine rejected the C++ that qmlcachegen generated for these modules (the
+# lookup validator could not find their composite types, QTBUG-150967) and
+# ran the bytecode; 6.12.1 accepts it, and that C++ breaks Silica: a pulley
+# menu's close() returns without closing and remorse items come back
+# undefined. Bytecode keeps the behaviour every shipped build has had.
+function(keel_qml_bytecode_only dir)
+    get_property(_targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_t IN LISTS _targets)
+        get_target_property(_uri ${_t} QT_QML_MODULE_URI)
+        if(_uri)
+            set_property(TARGET ${_t} APPEND PROPERTY QT_QMLCACHEGEN_ARGUMENTS --only-bytecode)
+        endif()
+    endforeach()
+    get_property(_subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    foreach(_d IN LISTS _subdirs)
+        keel_qml_bytecode_only("${_d}")
+    endforeach()
+endfunction()
+keel_qml_bytecode_only("${CMAKE_CURRENT_SOURCE_DIR}")
