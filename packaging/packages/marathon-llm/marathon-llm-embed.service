@@ -11,9 +11,9 @@ ExecStart=/usr/libexec/marathon-llm/run embed
 ExecStartPost=/usr/libexec/marathon-llm/run wait 8091
 # A phone reads a model slowly.
 TimeoutStartSec=infinity
+Slice=pilot.slice
 # Behind the shell and the app in front, ahead of frozen apps under OOM.
 Nice=5
-CPUWeight=50
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 OOMScoreAdjust=300

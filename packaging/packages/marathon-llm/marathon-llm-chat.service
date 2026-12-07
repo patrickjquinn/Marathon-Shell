@@ -14,8 +14,8 @@ ExecStart=/usr/libexec/marathon-llm/run chat
 ExecStartPost=/usr/libexec/marathon-llm/run wait 8090
 # A phone reads a 1 GB model slowly.
 TimeoutStartSec=infinity
+Slice=pilot.slice
 # Behind the shell and the app in front, ahead of frozen apps under OOM.
 Nice=5
-CPUWeight=50
 IOSchedulingClass=idle
 OOMScoreAdjust=300
