@@ -3,9 +3,6 @@
 # apk is built on. .github/workflows/ci.yml runs this; to reproduce locally:
 #
 #   podman run --rm -v "$PWD:/src:ro" docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
-#
-# keel-silica-dev comes from Marathon's own aports, not Alpine, so the Keel
-# Silica QML suites are left out (see ci.yml).
 set -eu
 
 apk add --no-cache \
@@ -16,30 +13,38 @@ apk add --no-cache \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
-	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache
+	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache \
+	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev
 
-# ci.yml mounts a cache kept between runs at /cache; without one the build
-# starts cold, as before.
-mkdir -p /cache/sccache /cache/cargo
+# ci.yml mounts a cache kept between runs at /cache, and Keel's qml dir for
+# this keel-silica/ and Qt at /keel/qml; without them the build starts cold.
+mkdir -p /cache/sccache /cache/cargo /keel
 
 # Tests that check file permissions pass trivially as root, so build and test
 # as an ordinary user from a private copy of the tree.
 adduser -D ci
-chown -R ci:ci /cache
+chown -R ci:ci /cache /keel
 cp -a /src /home/ci/src
 chown -R ci:ci /home/ci/src
 
 exec su ci -c 'set -eu
 cd /home/ci/src
-unset KEEL_QML
+export LANG=C
 export QT_QPA_PLATFORM=offscreen
 export MARATHON_TEST_STRICT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+[ -f /keel/qml/Sailfish/Silica/qmldir ] || KEEL_HOST_BUILD=/keel \
+	CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache sh scripts/keel-host.sh
+export KEEL_QML=/keel/qml
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
 	-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 cmake --build build
 ctest --test-dir build --output-on-failure
+# ctest shows no output for a suite that passes, so print the totals of each.
+awk "/^[0-9]+\/[0-9]+ Test: /{t=\$3} /^Totals:/{print t \": \" \$0}" build/Testing/Temporary/LastTest.log
+# ctest ran tests/ui under C; dates and times read differently under en_US.
+LANG=en_US.UTF-8 sh tests/ui/run.sh
 sh scripts/ci/count-skips.sh build/Testing/Temporary/LastTest.log tests/expected-skips.txt
 cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets --locked -- -D warnings
 sccache --show-stats'

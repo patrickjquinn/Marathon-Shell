@@ -16,15 +16,10 @@ concurrency:
 # QT_QPA_PLATFORM=offscreen (Rust_Crates runs `cargo test` for crates/), then
 # cargo clippy -D warnings for crates/. All of it is scripts/ci/build-and-test.sh
 # inside alpine:edge on an arm64 runner: the same base and arch the
-# marathon-shell apk is built on (release.yml), with Qt 6.11.
-#
-# Not covered, because keel-silica-dev comes from Marathon's own aports rather
-# than Alpine:
-#   * Keel Silica QML suites, registered only when tests/CMakeLists.txt finds
-#     Sailfish/Silica/qmldir (KEEL_QML): Qml_marathon-silica_tests,
-#     Qml_tests_ui, Qml_apps_<app>_tests for every app, and Shell_Loads.
-#     Lint_IconMap still runs, without Keel's own icon names.
-# Alpine has no busctl, so Shell_KeelActivation is not registered either.
+# marathon-shell apk is built on (release.yml). The Keel Silica QML suites
+# (Qml_tests_ui, the apps' suites, Shell_Loads) run against keel-silica/ built
+# by scripts/keel-host.sh; tests/ui runs again under en_US.UTF-8.
+# Alpine has no busctl, so Shell_KeelActivation is not registered.
 
 jobs:
   # Kernel and libfprint patches, docs and notes build nothing build-and-test
@@ -83,14 +78,23 @@ jobs:
             ci-${{ hashFiles('crates/Cargo.lock') }}-
             ci-
 
+      # Keel links Qt's private API, so its build is cached per Qt version as
+      # well as per keel-silica/ source.
+      - id: qt
+        run: echo "version=$(docker run --rm docker.io/library/alpine:edge apk search -x qt6-qtbase)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/keel/qml
+          key: keel-${{ steps.qt.outputs.version }}-${{ hashFiles('keel-silica/**', 'scripts/keel-host.sh') }}
+
       # Exercise real systemd-tmpfiles on the Ubuntu host; Alpine lacks it.
       - name: Test migrated home preservation
         run: python3 scripts/qemu/test_userconfig_seed.py
 
       - name: Build and test in alpine:edge
         run: |
-          mkdir -p "$RUNNER_TEMP/ci-cache"
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" \
+          mkdir -p "$RUNNER_TEMP/ci-cache" "$RUNNER_TEMP/keel"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
             docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
 
   # Release notes are generated from commit subjects (cliff.toml), so every
