@@ -23,12 +23,12 @@ QtObject {
     function _sample() {
         if (view.dragging) {
             Velocity.add(_motion, view.contentX, view.contentY);
-            _lastMove = Date.now();
+            _lastMove = Velocity.now();
         } else if (view.flicking) {
             // In flick()'s sense: against the content's motion.
             _flingVx = -view.horizontalVelocity;
             _flingVy = -view.verticalVelocity;
-            _flingAt = Date.now();
+            _flingAt = Velocity.now();
         }
     }
 
@@ -50,7 +50,7 @@ QtObject {
         function onDraggingChanged() {
             if (!tracker.view.dragging)
                 return;
-            const caught = Date.now() - tracker._flingAt <= Fling.carryPauseMs;
+            const caught = Velocity.now() - tracker._flingAt <= Fling.carryPauseMs;
             tracker._caughtVx = caught ? tracker._flingVx : 0;
             tracker._caughtVy = caught ? tracker._flingVy : 0;
             tracker._motion = [];
@@ -65,7 +65,7 @@ QtObject {
             if (!tracker._dragged)
                 return;
             tracker._dragged = false;
-            if (Date.now() - tracker._lastMove > Fling.pauseMs) {
+            if (Velocity.now() - tracker._lastMove > Fling.pauseMs) {
                 tracker.view.cancelFlick();
                 return;
             }
