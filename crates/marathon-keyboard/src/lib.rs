@@ -10,7 +10,7 @@ pub mod lexicon;
 mod swipe;
 mod taps;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use fold::fold;
 use history::History;
@@ -58,6 +58,14 @@ pub struct Engine {
     pub history: History,
 }
 
+/// The word before, as the words after it are weighed.
+struct Context<'a> {
+    // The words that usually follow it, by WordId: their rank.
+    next: HashMap<WordId, usize>,
+    // What this person has typed after it, and how often.
+    pairs: HashMap<&'a str, u32>,
+}
+
 struct Scored {
     word: String,
     score: f32,
@@ -73,8 +81,25 @@ impl Engine {
         }
     }
 
+    /// What follows `before`, looked up once for all the words weighed after it.
+    fn context(&self, before: Option<&str>) -> Option<Context<'_>> {
+        let key = history::key(&self.lexicon, before?);
+        let next = self
+            .lexicon
+            .lookup(&key)
+            .map_or(&[][..], |head| self.lexicon.next(head));
+        Some(Context {
+            next: next
+                .iter()
+                .enumerate()
+                .map(|(rank, &id)| (id, rank))
+                .collect(),
+            pairs: self.history.after(&key).into_iter().collect(),
+        })
+    }
+
     /// How likely `word` (as history keys it) is here, apart from its keys.
-    fn likelihood(&self, id: Option<WordId>, word: &str, before: Option<&str>) -> f32 {
+    fn likelihood(&self, id: Option<WordId>, word: &str, before: Option<&Context>) -> f32 {
         let freq = id.map_or(UNKNOWN_FREQ, |id| f32::from(self.lexicon.freq(id)));
         let mut score = PER_FREQ * freq;
         let learnt = self.history.count(word);
@@ -82,14 +107,10 @@ impl Engine {
             score += LEARNT * (1.0 + small(learnt)).ln();
         }
         if let Some(before) = before {
-            let before_key = history::key(&self.lexicon, before);
-            if let (Some(id), Some(head)) = (id, self.lexicon.lookup(&before_key)) {
-                if let Some(rank) = self.lexicon.next(head).iter().position(|&n| n == id) {
-                    score += NEXT_WORD - 0.3 * small(u32::try_from(rank).unwrap_or(u32::MAX));
-                }
+            if let Some(&rank) = id.and_then(|id| before.next.get(&id)) {
+                score += NEXT_WORD - 0.3 * small(u32::try_from(rank).unwrap_or(u32::MAX));
             }
-            let pair = self.history.pair(&before_key, word);
-            if pair > 0 {
+            if let Some(&pair) = before.pairs.get(word) {
                 score += LEARNT_PAIR * (1.0 + small(pair)).ln();
             }
         }
@@ -112,10 +133,11 @@ impl Engine {
         let taps = taps::Taps::new(&self.layout, &points);
         let letters: Vec<char> = folded.chars().collect();
         let typed_score = taps.spell(&self.layout, &letters, false);
-        let scored = self.candidates(&taps, &points, &letters, typed_score, before);
+        let before = self.context(before);
+        let scored = self.candidates(&taps, &points, &letters, typed_score, before.as_ref());
         let commit = with_case_of(
             typed,
-            &self.commit(typed, &folded, typed_score, &scored, before),
+            &self.commit(typed, &folded, typed_score, &scored, before.as_ref()),
         );
 
         let mut words = vec![commit.clone()];
@@ -146,7 +168,7 @@ impl Engine {
         points: &[(f32, f32)],
         typed: &[char],
         typed_score: f32,
-        before: Option<&str>,
+        before: Option<&Context>,
     ) -> Vec<Scored> {
         let folded: String = typed.iter().collect();
         let n = typed.len();
@@ -222,7 +244,7 @@ impl Engine {
         folded: &str,
         typed_score: f32,
         scored: &[Scored],
-        before: Option<&str>,
+        before: Option<&Context>,
     ) -> String {
         let real = self
             .lexicon
@@ -315,6 +337,7 @@ impl Engine {
             return Vec::new();
         }
         let path = swipe::Path::new(&points);
+        let before = self.context(before);
         let mut starts = self.layout.near(path.start(), 1.4);
         starts.truncate(4);
         let mut ends = self.layout.near(path.end(), 1.4);
@@ -331,7 +354,8 @@ impl Engine {
                     if let Some(keys) = path.spell(&self.layout, &letters) {
                         let word = self.lexicon.word(id);
                         scored.push((
-                            keys + self.likelihood(Some(id), word, before) - capitalised(word),
+                            keys + self.likelihood(Some(id), word, before.as_ref())
+                                - capitalised(word),
                             word.to_owned(),
                         ));
                     }
@@ -340,7 +364,10 @@ impl Engine {
         }
         for (word, word_letters) in self.history.extra() {
             if let Some(keys) = path.spell(&self.layout, word_letters) {
-                scored.push((keys + self.likelihood(None, word, before), word.clone()));
+                scored.push((
+                    keys + self.likelihood(None, word, before.as_ref()),
+                    word.clone(),
+                ));
             }
         }
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
