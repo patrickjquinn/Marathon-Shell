@@ -3366,7 +3366,13 @@ Item {
     }
     readonly property real appKeyboardInset: appKeyboardInsetByClient || appMakesRoomForKeyboard ? 0 : virtualKeyboard.reservedHeight
 
+    // Once the event loop settles: an app transition flips the keyboard
+    // and the window several times, and every report reached the app's IME.
     function reportKeyboardCover() {
+        Qt.callLater(shell.sendKeyboardCover);
+    }
+
+    function sendKeyboardCover() {
         if (!appKeyboardInsetByClient)
             return;
         var covered = virtualKeyboard.reservedHeight > 0 ? appWindow.height - virtualKeyboard.mapToItem(appWindow, 0, 0).y : 0;
