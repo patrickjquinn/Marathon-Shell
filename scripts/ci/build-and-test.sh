@@ -14,7 +14,7 @@ apk add --no-cache \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
 	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache \
-	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev
+	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto
 
 # ci.yml mounts a cache kept between runs at /cache, and Keel's qml dir for
 # this keel-silica/ and Qt at /keel/qml; without them the build starts cold.
@@ -33,6 +33,9 @@ export LANG=C
 # The QML suites find qmltestrunner through qtpaths6, which Alpine keeps here.
 export PATH="$PATH:/usr/lib/qt6/bin"
 export QT_QPA_PLATFORM=offscreen
+# The Docker seccomp profile denies the user namespace that the Chromium
+# sandbox needs, so WebEngineView in the email suite crashes without this.
+export QTWEBENGINE_DISABLE_SANDBOX=1
 export MARATHON_TEST_STRICT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
