@@ -206,12 +206,12 @@ TestCase {
         verify(speed > 1250 * 0.85 && speed < 1250 * 1.25, "left at " + speed + " px/s");
     }
 
-    // A press that stops a moving view only stops it, even as the fling ends.
+    // A press that stops a moving view only stops it. Flickable filters a
+    // press while it moves (Qt 6.8 and later); FlingStopper's own part is the
+    // moment after the fling ends, tested below.
     function test_aPressThatStopsAFlingDoesNotClick() {
         const v = createTemporaryObject(pressList, testCase);
         v.flick(0, -600);
-        tryVerify(() => v.moving);
-        wait(150);
         verify(v.moving);
         touchEvent(v).press(0, v, 270, 480).commit();
         wait(50);
