@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::ptr::NonNull;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use cxx_qt::{CxxQtType, Threading};
@@ -305,6 +305,9 @@ const ROLES: [&str; 12] = [
 const USER_ROLE: i32 = 0x0100;
 /// Transient notifications have ids no stored row reaches.
 const TRANSIENT: u32 = 1 << 31;
+/// A notification updated in place changes on the Hub at most this often;
+/// the latest update wins.
+const UPDATE_EVERY: Duration = Duration::from_millis(300);
 
 static QT: OnceLock<Qt> = OnceLock::new();
 
@@ -348,6 +351,13 @@ impl Row {
     /// Progress: the de facto "value" hint.
     fn ongoing(&self) -> bool {
         self.hints.contains_key("value")
+    }
+
+    /// An update to it calls for attention again: not progress or a state,
+    /// nor one sent with suppress-sound (Android's onlyAlertOnce, through
+    /// deckard-bridge).
+    fn alerts_again(&self) -> bool {
+        !self.stays_on_clear() && !self.hint("suppress-sound").as_bool().unwrap_or(false)
     }
 
     /// Clearing the Hub leaves it: progress, and a resident notification
@@ -413,6 +423,9 @@ pub struct NotificationsRust {
     next_transient: u32,
     /// The bus name that posted each ongoing notification.
     senders: HashMap<i64, String>,
+    /// Rows updated in place: when last shown, and the newest update held
+    /// back until `UPDATE_EVERY` has passed.
+    updates: HashMap<i64, (Instant, Option<Row>)>,
     stacks: Option<NonNull<NotificationStacks>>,
 }
 
@@ -990,18 +1003,34 @@ impl Notifications {
                 .collect(),
         );
         let ongoing = n.hints.contains_key("value");
-        // Progress moves the row it replaces, without a new banner or sound.
-        if ongoing && n.replaces_id > 0 {
-            if let Some(at) = self
+        // An update replaces its row where it stands, as the spec has it:
+        // never closed and posted again, which flashed it off the Hub.
+        if n.replaces_id > 0 {
+            let id = i64::from(n.replaces_id);
+            if let Some(old) = self
                 .rows
                 .iter()
-                .position(|r| r.id == i64::from(n.replaces_id) && r.ongoing())
+                .find(|r| r.id == id && r.app_id == n.app_id)
+                .cloned()
             {
-                let mut rows = self.rows.clone();
-                let row = &mut rows[at];
-                (row.title, row.body, row.icon, row.actions, row.hints) =
-                    (n.summary, n.body, n.icon, actions, n.hints);
-                self.as_mut().set_rows(rows);
+                let mut hints = n.hints;
+                hints.insert("expire_timeout".into(), json!(n.expire_timeout));
+                let mut row = Row {
+                    title: n.summary,
+                    body: n.body,
+                    icon: n.icon,
+                    actions,
+                    hints,
+                    ..old
+                };
+                if row.alerts_again() {
+                    (row.read, row.timestamp_ms) = (false, clock::now() * 1000);
+                    self.as_mut().update(row.clone(), true);
+                    let priority = priority_of(&row.hints);
+                    self.as_mut().announce(&row, priority);
+                } else {
+                    self.as_mut().update(row, false);
+                }
                 return n.replaces_id;
             }
         }
@@ -1049,11 +1078,7 @@ impl Notifications {
             .and_then(Json::as_str)
             .unwrap_or("general")
             .to_owned();
-        let priority = match hints.get("urgency").and_then(Json::as_i64) {
-            Some(0) => 0,
-            Some(2) => 3,
-            _ => 1,
-        };
+        let priority = priority_of(&hints);
         let stored = self.store.as_ref().filter(|_| n.keep).and_then(|db| {
             db.execute(
                 "INSERT INTO notifications (app_id, title, body, icon, timestamp, read, dismissed, category, priority, actions, metadata) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, ?6, ?7, ?8, ?9)",
@@ -1083,30 +1108,91 @@ impl Notifications {
             actions,
             hints,
         };
+        let mut rows = self.rows.clone();
+        rows.insert(0, row.clone());
+        self.as_mut().set_rows(rows);
+        // Progress is for the Hub; it doesn't call for attention.
+        if !ongoing {
+            self.as_mut().announce(&row, priority);
+        }
+        u32::try_from(id).unwrap_or_default()
+    }
+
+    /// The banner, and beyond it, unless low-urgency, a sound and a buzz.
+    fn announce(mut self: Pin<&mut Self>, row: &Row, priority: i32) {
         let quiet = row.hint("suppress-sound").as_bool().unwrap_or(false);
         let mut shown = row.to_json();
         // Sounds, so it may light the screen.
         shown["alerts"] = json!(!self.is_dnd_enabled && priority > 0 && !quiet);
-        let shown = variant::map(&shown);
-        let mut rows = self.rows.clone();
-        rows.insert(0, row);
-        self.as_mut().set_rows(rows);
-        // Progress is for the Hub; it doesn't call for attention. Nor, beyond
-        // its banner, does a low-urgency one.
-        if !ongoing {
-            self.as_mut().notification_received(&shown);
-            if !self.is_dnd_enabled && priority > 0 {
-                if !quiet {
-                    audio::notification_sound();
+        self.as_mut().notification_received(&variant::map(&shown));
+        if !self.is_dnd_enabled && priority > 0 {
+            if !quiet {
+                audio::notification_sound();
+            }
+            settings::with(|s| {
+                if *s.vibration_enabled() {
+                    haptics::vibrate(&[50, 100, 50].map(OwnedValue::from));
                 }
-                settings::with(|s| {
-                    if *s.vibration_enabled() {
-                        haptics::vibrate(&[50, 100, 50].map(OwnedValue::from));
-                    }
+            });
+        }
+    }
+
+    /// `row` in place of the one with its id: at once when `now`, else no
+    /// sooner than `UPDATE_EVERY` after the last, with the newest content.
+    fn update(mut self: Pin<&mut Self>, row: Row, now: bool) {
+        let id = row.id;
+        let at = Instant::now();
+        let last = self.updates.get(&id).map(|(t, _)| *t);
+        if let Some(due) = held_until(last, at).filter(|_| !now) {
+            let waiting = self
+                .as_mut()
+                .rust_mut()
+                .updates
+                .get_mut(&id)
+                .and_then(|(_, held)| held.replace(row))
+                .is_some();
+            if !waiting {
+                io::spawn(async move {
+                    async_io::Timer::at(due).await;
+                    with(move |n| n.show_held(id));
                 });
             }
+            return;
         }
-        u32::try_from(id).unwrap_or_default()
+        self.as_mut().rust_mut().updates.insert(id, (at, None));
+        self.show_update(row);
+    }
+
+    fn show_held(mut self: Pin<&mut Self>, id: i64) {
+        let held = self
+            .as_mut()
+            .rust_mut()
+            .updates
+            .get_mut(&id)
+            .and_then(|(t, held)| {
+                *t = Instant::now();
+                held.take()
+            });
+        if let Some(row) = held {
+            self.show_update(row);
+        }
+    }
+
+    fn show_update(self: Pin<&mut Self>, row: Row) {
+        let Some(at) = self.rows.iter().position(|r| r.id == row.id) else {
+            return;
+        };
+        if let Some(db) = &self.store {
+            db.execute(
+                "UPDATE notifications SET title = ?1, body = ?2, icon = ?3, timestamp = ?4, read = ?5, actions = ?6, metadata = ?7 WHERE id = ?8",
+                rusqlite::params![row.title, row.body, row.icon, row.timestamp_ms / 1000, row.read, row.actions.to_string(), Json::Object(row.hints.clone()).to_string(), row.id],
+            )
+            .map_err(|e| log::warn("notifications", format_args!("update not kept: {e}")))
+            .ok();
+        }
+        let mut rows = self.rows.clone();
+        rows[at] = row;
+        self.set_rows(rows);
     }
 
     /// Gone from the Hub and the history; `reason` closes it on the bus too.
@@ -1121,6 +1207,7 @@ impl Notifications {
         let mut rows = self.rows.clone();
         rows.remove(at);
         self.as_mut().rust_mut().senders.remove(&id);
+        self.as_mut().rust_mut().updates.remove(&id);
         self.as_mut().set_rows(rows);
         self.as_mut()
             .notification_dismissed(i32::try_from(id).unwrap_or_default());
@@ -1795,6 +1882,21 @@ enum Edit {
 
 /// The removals (back to front), then the insertions and changes (front to
 /// back) that make `old` into `new`; `None` if kept rows changed order.
+/// The Hub's priority for the freedesktop urgency hint.
+fn priority_of(hints: &serde_json::Map<String, Json>) -> i32 {
+    match hints.get("urgency").and_then(Json::as_i64) {
+        Some(0) => 0,
+        Some(2) => 3,
+        _ => 1,
+    }
+}
+
+/// When an update arriving at `now` may show, if not at once: `UPDATE_EVERY`
+/// after the last one shown at `last`.
+fn held_until(last: Option<Instant>, now: Instant) -> Option<Instant> {
+    last.map(|t| t + UPDATE_EVERY).filter(|due| *due > now)
+}
+
 fn edits(old: &[Row], new: &[Row]) -> Option<Vec<Edit>> {
     let new_at: HashMap<i64, usize> = new.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
     let old_at: HashMap<i64, usize> = old.iter().enumerate().map(|(i, r)| (r.id, i)).collect();
@@ -1828,8 +1930,8 @@ fn edits(old: &[Row], new: &[Row]) -> Option<Vec<Edit>> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        app_from_cgroup, edits, installed_in, retain_source_name, source_summaries, Edit, Row,
-        SOURCE_NAME,
+        app_from_cgroup, edits, held_until, installed_in, retain_source_name, source_summaries,
+        Edit, Row, SOURCE_NAME, UPDATE_EVERY,
     };
     use crate::apps::App;
     use serde_json::json;
@@ -1859,6 +1961,42 @@ mod tests {
             Some("org.gnome.Fractal")
         );
         assert_eq!(found(&["Telegram Desktop"]), None);
+    }
+
+    #[test]
+    fn an_update_in_place_is_one_change_not_a_removal_and_a_post() {
+        let row = |id: i64, body: &str| Row {
+            id,
+            body: body.into(),
+            ..Row::default()
+        };
+        let old = [row(9, "Syncing 1 of 40"), row(8, "")];
+        let new = [row(9, "Syncing 2 of 40"), row(8, "")];
+        assert!(matches!(
+            edits(&old, &new).as_deref(),
+            Some([Edit::Change(0)])
+        ));
+    }
+
+    #[test]
+    fn only_a_plain_update_calls_for_attention_again() {
+        let row = |hints: serde_json::Value| Row {
+            hints: hints.as_object().unwrap().clone(),
+            ..Row::default()
+        };
+        assert!(row(json!({"category": "im.received"})).alerts_again());
+        assert!(!row(json!({"resident": true})).alerts_again());
+        assert!(!row(json!({"value": 40})).alerts_again());
+        assert!(!row(json!({"suppress-sound": true})).alerts_again());
+    }
+
+    #[test]
+    fn updates_show_at_most_every_update_interval() {
+        let t = std::time::Instant::now();
+        assert_eq!(held_until(None, t), None);
+        let soon = t + UPDATE_EVERY / 3;
+        assert_eq!(held_until(Some(t), soon), Some(t + UPDATE_EVERY));
+        assert_eq!(held_until(Some(t), t + UPDATE_EVERY), None);
     }
 
     #[test]
