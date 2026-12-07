@@ -46,11 +46,12 @@
 # stateful encoder for v4l2-compliance, its binding, the backend and its
 # node), then 0374-0377 (the encoder's H.264 header joined to the first
 # frame by default, CAPTURE buffers sized for the frame, its default frame
-# rate, and no USERPTR on the VCP)
+# rate, and no USERPTR on the VCP), then 0378 (the NCI raw device that
+# hands the NFC controller to Android's NFC stack)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=53
+pkgrel=54
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -467,6 +468,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0375-media-mediatek-vcodec-Size-encoder-CAPTURE-buffers-f.patch
 	0376-media-mediatek-vcodec-Fix-the-encoder-s-default-fram.patch
 	0377-media-mediatek-vcodec-Offer-no-USERPTR-on-the-VCP-en.patch
+	0378-nfc-nci-Add-a-raw-device-for-userspace-NCI-stacks.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -939,5 +941,6 @@ da967bd55d8f4814ce05a0c7ab0ced7a4faf06f7b34f9d28c2b457351ed2e80d7cd2d750dfd5ddee
 2f324fcf8d478d7dcc7992473fd37e72a4b48e32cf105dabf2adc234a15cc2a95c70da453a096ef54d570d27ab85c4a7a8acdf6f42276bb5094fb55aeec3e8f4  0375-media-mediatek-vcodec-Size-encoder-CAPTURE-buffers-f.patch
 6149303a5ea45a0d09b774b50fc3c3467a491f32a591966d7b37a9751bbcf03912e9e06aa79f717ea0e245a9597961dda9d3089ec76ee3ba9e6246ea18b5939c  0376-media-mediatek-vcodec-Fix-the-encoder-s-default-fram.patch
 519b7509052681860a6e348b42c35873dee86f9ecf8682af0fe4d4371481f2e30f78a04d0643d63003447bf486980921784089803360a87c3b96ceea967a1faa  0377-media-mediatek-vcodec-Offer-no-USERPTR-on-the-VCP-en.patch
-cc93d565f5c9d98acc0e1acda5c604ca28284580ec5bea9df49d644913f49c2d1a25223419a8c484b3546a27e5e24a1ade3b8f17a0b61f1bdd024d78c20beb11  marathon.config
+9c096b243be486af9ded89615061145ea74082315be400a222e16ef75cc66d9eb116245d297a829aa78fb0b83faecd28d476d63a1c53ac5cf831e49a3213446f  0378-nfc-nci-Add-a-raw-device-for-userspace-NCI-stacks.patch
+f9887c51564a15170c9e29a5363bc0d7d1eb59db4047d6ef94bbc008bc4e23a1c531211b5ab2c3d0bde01e259e2c1dbd96a90d63f85a1d075685664fe24ecb30  marathon.config
 "

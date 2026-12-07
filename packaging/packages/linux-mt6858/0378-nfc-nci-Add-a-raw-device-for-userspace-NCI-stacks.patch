@@ -1,0 +1,428 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 7 Dec 2026 11:00:00 +0000
+Subject: [PATCH 378/378] nfc: nci: Add a raw device for userspace NCI stacks
+
+Android's NFC stack (libnfc-nci) runs NCI itself and only needs a
+transport that carries NCI packets to and from the controller. The
+kernel's NCI drivers already own that transport: the bus, the framing,
+the reset and enable GPIOs, the reference clock and power management.
+Userspace has no way to use it without the NCI core in the middle.
+
+Give each NCI device a character device, /dev/nciN after its NFC
+device, that hands the controller to one process. Opening it powers the
+controller through the driver's open(), closing it calls close(), and
+each read() or write() is one NCI packet. While it is open the NCI core
+stays down: dev_up fails with -EBUSY, and opening it fails while the
+core is up. Received packets go to the reader instead of the core's rx
+worker. The device outlives an unregistered controller until it is
+closed; its reads then return -ENODEV.
+
+Any NCI driver works unchanged. Controller-specific setup, such as the
+ST21NFCD's NFC mode, is left to the userspace stack, as on Android
+phones whose NCI driver is a plain transport.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+diff --git a/include/net/nfc/nci_core.h b/include/net/nfc/nci_core.h
+index 664d505..d48df73 100644
+--- a/include/net/nfc/nci_core.h
++++ b/include/net/nfc/nci_core.h
+@@ -31,6 +31,7 @@ enum nci_flag {
+ 	NCI_DATA_EXCHANGE,
+ 	NCI_DATA_EXCHANGE_TO,
+ 	NCI_UNREG,
++	NCI_RAW,
+ };
+ 
+ /* NCI device states */
+@@ -193,6 +194,8 @@ struct nci_hci_dev {
+ };
+ 
+ /* NCI Core structures */
++struct nci_raw;
++
+ struct nci_dev {
+ 	struct nfc_dev		*nfc_dev;
+ 	const struct nci_ops	*ops;
+@@ -269,6 +272,9 @@ struct nci_dev {
+ 	/* stored during intf_activated_ntf */
+ 	__u8 target_ats[NFC_ATS_MAXSIZE];
+ 	__u8 target_ats_len;
++
++	/* The raw device, open or not (net/nfc/nci/raw.c) */
++	struct nci_raw *raw;
+ };
+ 
+ /* ----- NCI Devices ----- */
+diff --git a/net/nfc/nci/Makefile b/net/nfc/nci/Makefile
+index c3362c4..d320d53 100644
+--- a/net/nfc/nci/Makefile
++++ b/net/nfc/nci/Makefile
+@@ -5,7 +5,7 @@
+ 
+ obj-$(CONFIG_NFC_NCI) += nci.o
+ 
+-nci-objs := core.o data.o lib.o ntf.o rsp.o hci.o
++nci-objs := core.o data.o lib.o ntf.o rsp.o hci.o raw.o
+ 
+ nci_spi-y += spi.o
+ obj-$(CONFIG_NFC_NCI_SPI) += nci_spi.o
+diff --git a/net/nfc/nci/core.c b/net/nfc/nci/core.c
+index 73e3a96..e818e7a 100644
+--- a/net/nfc/nci/core.c
++++ b/net/nfc/nci/core.c
+@@ -27,6 +27,7 @@
+ #include <linux/kcov.h>
+ 
+ #include "../nfc.h"
++#include "raw.h"
+ #include <net/nfc/nci.h>
+ #include <net/nfc/nci_core.h>
+ #include <linux/nfc.h>
+@@ -487,6 +488,11 @@ static int nci_open_device(struct nci_dev *ndev)
+ 		goto done;
+ 	}
+ 
++	if (test_bit(NCI_RAW, &ndev->flags)) {
++		rc = -EBUSY;
++		goto done;
++	}
++
+ 	if (ndev->ops->open(ndev)) {
+ 		rc = -EIO;
+ 		goto done;
+@@ -1294,6 +1300,11 @@ int nci_register_device(struct nci_dev *ndev)
+ 	if (rc)
+ 		goto destroy_tx_wq_exit;
+ 
++	rc = nci_raw_register(ndev);
++	if (rc)
++		pr_warn("no raw device for %s: %d\n", dev_name(dev), rc);
++	rc = 0;
++
+ 	goto exit;
+ 
+ destroy_tx_wq_exit:
+@@ -1320,6 +1331,7 @@ void nci_unregister_device(struct nci_dev *ndev)
+ 	struct nci_conn_info *conn_info, *n;
+ 
+ 	nfc_unregister_rfkill(ndev->nfc_dev);
++	nci_raw_unregister(ndev);
+ 
+ 	/* This set_bit is not protected with specialized barrier,
+ 	 * However, it is fine because the mutex_lock(&ndev->req_lock);
+@@ -1352,6 +1364,11 @@ int nci_recv_frame(struct nci_dev *ndev, struct sk_buff *skb)
+ {
+ 	pr_debug("len %d\n", skb->len);
+ 
++	if (ndev && test_bit(NCI_RAW, &ndev->flags)) {
++		nci_raw_recv_frame(ndev, skb);
++		return 0;
++	}
++
+ 	if (!ndev || (!test_bit(NCI_UP, &ndev->flags) &&
+ 	    !test_bit(NCI_INIT, &ndev->flags))) {
+ 		kfree_skb(skb);
+diff --git a/net/nfc/nci/raw.c b/net/nfc/nci/raw.c
+new file mode 100644
+index 0000000..d82f632
+--- /dev/null
++++ b/net/nfc/nci/raw.c
+@@ -0,0 +1,277 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * NCI raw device: a character device per NCI controller that hands the
++ * controller to one process as an NCI transport, for NCI stacks that run in
++ * userspace (Android's libnfc-nci, for one).
++ *
++ * While the device is open the controller is powered through its driver,
++ * which keeps its clocks, GPIOs and framing, and each read() or write() is
++ * one NCI packet. The NCI core stays down: opening fails while the
++ * controller is up, and bringing it up fails while the device is open.
++ */
++
++#include <linux/fs.h>
++#include <linux/kref.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/poll.h>
++#include <linux/skbuff.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <linux/wait.h>
++
++#include <net/nfc/nci.h>
++#include <net/nfc/nci_core.h>
++
++#include "raw.h"
++
++
++#define NCI_RAW_MAX_PACKET	(NCI_CTRL_HDR_SIZE + NCI_MAX_PAYLOAD_SIZE)
++#define NCI_RAW_MAX_QUEUE	64
++
++struct nci_raw {
++	struct kref ref;
++	struct miscdevice misc;
++	char name[16];
++	/* NULL once the controller is unregistered; protected by lock. */
++	struct nci_dev *ndev;
++	struct mutex lock;
++	bool open;
++	struct sk_buff_head rx_q;
++	wait_queue_head_t wait;
++};
++
++static void nci_raw_free(struct kref *ref)
++{
++	struct nci_raw *raw = container_of(ref, struct nci_raw, ref);
++
++	skb_queue_purge(&raw->rx_q);
++	kfree(raw);
++}
++
++static int nci_raw_open(struct inode *inode, struct file *file)
++{
++	struct nci_raw *raw = container_of(file->private_data,
++					   struct nci_raw, misc);
++	struct nci_dev *ndev;
++	int rc = 0;
++
++	mutex_lock(&raw->lock);
++	ndev = raw->ndev;
++	if (!ndev) {
++		rc = -ENODEV;
++		goto unlock;
++	}
++	if (raw->open) {
++		rc = -EBUSY;
++		goto unlock;
++	}
++
++	mutex_lock(&ndev->req_lock);
++	if (test_bit(NCI_UNREG, &ndev->flags)) {
++		rc = -ENODEV;
++	} else if (test_bit(NCI_UP, &ndev->flags) ||
++		   test_bit(NCI_INIT, &ndev->flags)) {
++		rc = -EBUSY;
++	} else {
++		skb_queue_purge(&raw->rx_q);
++		set_bit(NCI_RAW, &ndev->flags);
++		if (ndev->ops->open(ndev)) {
++			clear_bit(NCI_RAW, &ndev->flags);
++			rc = -EIO;
++		}
++	}
++	mutex_unlock(&ndev->req_lock);
++
++	if (!rc) {
++		raw->open = true;
++		kref_get(&raw->ref);
++		file->private_data = raw;
++		stream_open(inode, file);
++	}
++unlock:
++	mutex_unlock(&raw->lock);
++	return rc;
++}
++
++/* Called with raw->lock held. */
++static void nci_raw_stop(struct nci_raw *raw)
++{
++	struct nci_dev *ndev = raw->ndev;
++
++	if (!raw->open)
++		return;
++	raw->open = false;
++	if (ndev) {
++		mutex_lock(&ndev->req_lock);
++		ndev->ops->close(ndev);
++		clear_bit(NCI_RAW, &ndev->flags);
++		mutex_unlock(&ndev->req_lock);
++	}
++	skb_queue_purge(&raw->rx_q);
++	wake_up_interruptible(&raw->wait);
++}
++
++static int nci_raw_release(struct inode *inode, struct file *file)
++{
++	struct nci_raw *raw = file->private_data;
++
++	mutex_lock(&raw->lock);
++	nci_raw_stop(raw);
++	mutex_unlock(&raw->lock);
++	kref_put(&raw->ref, nci_raw_free);
++	return 0;
++}
++
++static ssize_t nci_raw_read(struct file *file, char __user *buf, size_t count,
++			    loff_t *ppos)
++{
++	struct nci_raw *raw = file->private_data;
++	struct sk_buff *skb;
++	ssize_t rc;
++
++	for (;;) {
++		skb = skb_dequeue(&raw->rx_q);
++		if (skb)
++			break;
++		if (!READ_ONCE(raw->ndev))
++			return -ENODEV;
++		if (file->f_flags & O_NONBLOCK)
++			return -EAGAIN;
++		rc = wait_event_interruptible(raw->wait,
++					      !skb_queue_empty(&raw->rx_q) ||
++					      !READ_ONCE(raw->ndev));
++		if (rc)
++			return rc;
++	}
++
++	if (count < skb->len) {
++		skb_queue_head(&raw->rx_q, skb);
++		return -EMSGSIZE;
++	}
++	rc = skb->len;
++	if (copy_to_user(buf, skb->data, skb->len)) {
++		skb_queue_head(&raw->rx_q, skb);
++		return -EFAULT;
++	}
++	kfree_skb(skb);
++	return rc;
++}
++
++static ssize_t nci_raw_write(struct file *file, const char __user *buf,
++			     size_t count, loff_t *ppos)
++{
++	struct nci_raw *raw = file->private_data;
++	struct nci_dev *ndev;
++	struct sk_buff *skb;
++	int rc;
++
++	if (count < NCI_CTRL_HDR_SIZE || count > NCI_RAW_MAX_PACKET)
++		return -EINVAL;
++
++	mutex_lock(&raw->lock);
++	ndev = raw->ndev;
++	if (!ndev || !raw->open) {
++		rc = -ENODEV;
++		goto unlock;
++	}
++	skb = nci_skb_alloc(ndev, count, GFP_KERNEL);
++	if (!skb) {
++		rc = -ENOMEM;
++		goto unlock;
++	}
++	if (copy_from_user(skb_put(skb, count), buf, count)) {
++		kfree_skb(skb);
++		rc = -EFAULT;
++		goto unlock;
++	}
++	rc = nci_send_frame(ndev, skb);
++unlock:
++	mutex_unlock(&raw->lock);
++	return rc ? rc : count;
++}
++
++static __poll_t nci_raw_poll(struct file *file, poll_table *wait)
++{
++	struct nci_raw *raw = file->private_data;
++	__poll_t mask = 0;
++
++	poll_wait(file, &raw->wait, wait);
++	if (!skb_queue_empty(&raw->rx_q))
++		mask |= EPOLLIN | EPOLLRDNORM;
++	if (!READ_ONCE(raw->ndev))
++		mask |= EPOLLHUP | EPOLLERR;
++	else
++		mask |= EPOLLOUT | EPOLLWRNORM;
++	return mask;
++}
++
++static const struct file_operations nci_raw_fops = {
++	.owner = THIS_MODULE,
++	.open = nci_raw_open,
++	.release = nci_raw_release,
++	.read = nci_raw_read,
++	.write = nci_raw_write,
++	.poll = nci_raw_poll,
++	.llseek = noop_llseek,
++};
++
++/* A packet from the controller while the raw device is open. */
++void nci_raw_recv_frame(struct nci_dev *ndev, struct sk_buff *skb)
++{
++	struct nci_raw *raw = ndev->raw;
++
++	if (!raw || skb_queue_len(&raw->rx_q) >= NCI_RAW_MAX_QUEUE) {
++		kfree_skb(skb);
++		return;
++	}
++	skb_queue_tail(&raw->rx_q, skb);
++	wake_up_interruptible(&raw->wait);
++}
++
++int nci_raw_register(struct nci_dev *ndev)
++{
++	struct nci_raw *raw;
++	int rc;
++
++	raw = kzalloc(sizeof(*raw), GFP_KERNEL);
++	if (!raw)
++		return -ENOMEM;
++
++	kref_init(&raw->ref);
++	mutex_init(&raw->lock);
++	skb_queue_head_init(&raw->rx_q);
++	init_waitqueue_head(&raw->wait);
++	raw->ndev = ndev;
++	snprintf(raw->name, sizeof(raw->name), "nci%u", ndev->nfc_dev->idx);
++	raw->misc.minor = MISC_DYNAMIC_MINOR;
++	raw->misc.name = raw->name;
++	raw->misc.fops = &nci_raw_fops;
++	raw->misc.parent = &ndev->nfc_dev->dev;
++
++	rc = misc_register(&raw->misc);
++	if (rc) {
++		kfree(raw);
++		return rc;
++	}
++	ndev->raw = raw;
++	return 0;
++}
++
++void nci_raw_unregister(struct nci_dev *ndev)
++{
++	struct nci_raw *raw = ndev->raw;
++
++	if (!raw)
++		return;
++
++	misc_deregister(&raw->misc);
++	mutex_lock(&raw->lock);
++	nci_raw_stop(raw);
++	WRITE_ONCE(raw->ndev, NULL);
++	ndev->raw = NULL;
++	mutex_unlock(&raw->lock);
++	wake_up_interruptible(&raw->wait);
++	kref_put(&raw->ref, nci_raw_free);
++}
+diff --git a/net/nfc/nci/raw.h b/net/nfc/nci/raw.h
+new file mode 100644
+index 0000000..aa0c2c2
+--- /dev/null
++++ b/net/nfc/nci/raw.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __NCI_RAW_H
++#define __NCI_RAW_H
++
++#include <net/nfc/nci_core.h>
++
++int nci_raw_register(struct nci_dev *ndev);
++void nci_raw_unregister(struct nci_dev *ndev);
++void nci_raw_recv_frame(struct nci_dev *ndev, struct sk_buff *skb);
++
++#endif
+-- 
+2.53.0
