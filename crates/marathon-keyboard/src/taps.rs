@@ -12,6 +12,8 @@ const EXTRA_TAP: f32 = -4.5;
 const MISSED_LETTER: f32 = -4.5;
 const MISSED_DOUBLE: f32 = -1.5;
 const SWAPPED: f32 = -2.5;
+/// A tap this much nearer one key than another landed between them.
+const BETWEEN: f32 = 0.5;
 
 /// Each tap's score against every letter, worked out once per word typed.
 pub struct Taps {
@@ -35,6 +37,45 @@ impl Taps {
             scores,
             other: taps.to_vec(),
         }
+    }
+
+    /// Whether `letters` could spell above `floor`. Each letter scores at
+    /// best against a tap beside its place, or as missed, so their sum
+    /// bounds the full alignment `spell` works out; a missed double letter
+    /// is cheap and lets the taps fall a place behind.
+    pub fn plausible(&self, letters: &[char], floor: f32) -> bool {
+        let (mut bound, mut doubles) = (0.0, 0);
+        for (j, &c) in letters.iter().enumerate() {
+            if j > 0 && letters[j - 1] == c {
+                doubles += 1;
+                continue;
+            }
+            if !c.is_ascii_lowercase() {
+                continue;
+            }
+            let from = j.saturating_sub(1 + doubles).min(self.len());
+            let to = (j + 2).min(self.len());
+            let letter = usize::from(c as u8 - b'a');
+            bound += self.scores[from..to]
+                .iter()
+                .map(|row| row[letter])
+                .fold(MISSED_LETTER, f32::max);
+            if bound < floor {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether `other` is `typed` with only letters whose taps landed
+    /// between their key and `other`'s, about as near either.
+    pub fn between(&self, layout: &Layout, typed: &[char], other: &[char]) -> bool {
+        typed.len() == self.len()
+            && other.len() == typed.len()
+            && typed != other
+            && typed.iter().zip(other).enumerate().all(|(i, (&t, &o))| {
+                t == o || self.score(layout, i, o) >= self.score(layout, i, t) - BETWEEN
+            })
     }
 
     fn len(&self) -> usize {
@@ -130,6 +171,36 @@ mod tests {
         let taps = Taps::new(&layout, &taps_on(&layout, "leter"));
         let letter: Vec<char> = "letter".chars().collect();
         assert!(taps.spell(&layout, &letter, false) > -2.0);
+    }
+
+    // Whatever spells above the floor gets through the quick check.
+    #[test]
+    fn the_quick_check_keeps_every_word_that_spells() {
+        let layout = Layout::qwerty();
+        let words = [
+            "the",
+            "letter",
+            "committee",
+            "because",
+            "keyboard",
+            "tomorrow",
+            "really",
+            "hello",
+        ];
+        for typed in [
+            "thw", "leter", "comitee", "becuase", "keybord", "tomorow", "realy", "hrllo",
+        ] {
+            let taps = Taps::new(&layout, &taps_on(&layout, typed));
+            for word in words {
+                let letters: Vec<char> = word.chars().collect();
+                if taps.spell(&layout, &letters, false) >= -12.0 {
+                    assert!(taps.plausible(&letters, -12.0), "{typed} as {word}");
+                }
+            }
+        }
+        let taps = Taps::new(&layout, &taps_on(&layout, "hello"));
+        let far: Vec<char> = "zxcvb".chars().collect();
+        assert!(!taps.plausible(&far, -12.0));
     }
 
     #[test]

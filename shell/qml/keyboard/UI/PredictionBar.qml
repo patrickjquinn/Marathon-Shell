@@ -84,15 +84,17 @@ Rectangle {
         spacing: Math.round(6 * Constants.scaleFactor)
         visible: predictionBar.predictions.length > 0 && predictionBar.pendingDelete === ""
 
+        // By count, so a keystroke changes the chips' words without remaking them.
         Repeater {
-            model: chipRow.shown
+            model: chipRow.shown.length
 
             Rectangle {
                 id: predictionChip
 
-                required property var modelData
                 required property int index
+                readonly property string word: chipRow.shown[index] ?? ""
 
+                objectName: "prediction_" + index
                 width: (chipRow.width - chipRow.spacing * (chipRow.shown.length - 1)) / chipRow.shown.length
                 height: Math.round(40 * Constants.scaleFactor)
                 anchors.verticalCenter: parent.verticalCenter
@@ -104,7 +106,7 @@ Rectangle {
                     width: parent.width - Math.round(12 * Constants.scaleFactor)
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: predictionChip.modelData
+                    text: predictionChip.word
                     color: (predictionChip.index === 0 && predictionBar.correcting) || predictionMouseArea.pressed ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
                     font.family: Silica.Theme.fontFamily
                     font.pixelSize: Silica.Theme.fontSizeMedium
@@ -117,7 +119,7 @@ Rectangle {
                     onClicked: {
                         if (SettingsManagerCpp.keyboardHapticStrength !== "off")
                             HapticManager.light();
-                        predictionBar.predictionSelected(predictionChip.modelData);
+                        predictionBar.predictionSelected(predictionChip.word);
                     }
                 }
 

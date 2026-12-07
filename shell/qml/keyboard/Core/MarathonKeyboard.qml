@@ -327,8 +327,10 @@ Rectangle {
                 }
             }
         }
+        // The words shown stay until the new ones come, so the bar never blinks empty.
         Dictionary.suggest(keyboard.currentWord, keyboard.tapsText(), keyboard.lastWord());
-        keyboard.currentPredictions = Dictionary.suggestedFor === keyboard.currentWord ? Dictionary.suggestions : [];
+        if (Dictionary.suggestedFor === keyboard.currentWord && Dictionary.suggestions.length > 0)
+            keyboard.currentPredictions = Dictionary.suggestions;
     }
 
     function updateCurrentWord() {
@@ -427,7 +429,7 @@ Rectangle {
 
     Connections {
         function onSuggestionsChanged() {
-            if (inputContextInstance.shouldShowPredictions && keyboard.currentWord !== "" && keyboard.currentWord === Dictionary.suggestedFor)
+            if (inputContextInstance.shouldShowPredictions && keyboard.currentWord !== "" && keyboard.currentWord === Dictionary.suggestedFor && Dictionary.suggestions.length > 0)
                 keyboard.currentPredictions = Dictionary.suggestions;
         }
 

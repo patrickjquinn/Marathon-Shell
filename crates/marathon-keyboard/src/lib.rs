@@ -10,7 +10,7 @@ pub mod lexicon;
 mod swipe;
 mod taps;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use fold::fold;
 use history::History;
@@ -27,10 +27,9 @@ const NEXT_WORD: f32 = 2.5;
 const LEARNT_PAIR: f32 = 1.5;
 /// A completion's price for the letters still to type.
 const COMPLETING: f32 = 1.0;
-/// How much likelier a correction must be to replace a real word typed.
-const KEEP_REAL_WORD: f32 = 7.0;
-/// Real words this common are never corrected.
-const ALWAYS_REAL: u8 = 90;
+/// How far a correction must lead the next likeliest word to replace a
+/// word typed unasked.
+const CLEAR_LEAD: f32 = 1.0;
 const SHOWN: usize = 5;
 /// A capitalised word, a name or an acronym, offered for a word typed in
 /// lowercase.
@@ -38,6 +37,11 @@ const CAPITALISED: f32 = 1.5;
 /// How much commoner an apostrophe's spelling must be to replace the word
 /// typed without it: "cant" is "can't", "ill" stays.
 const APOSTROPHE: u8 = 60;
+/// How far a word must lead the real word typed when a tap landed between
+/// their keys.
+const BETWEEN_LEAD: f32 = 2.0;
+/// Below this the taps spell no word.
+const FLOOR: f32 = -12.0;
 /// How many swipe readings are checked for where the finger strayed.
 const RERANKED: usize = 25;
 
@@ -56,6 +60,14 @@ pub struct Engine {
     pub history: History,
 }
 
+/// The word before, as the words after it are weighed.
+struct Context<'a> {
+    // The words that usually follow it, by WordId: their rank.
+    next: HashMap<WordId, usize>,
+    // What this person has typed after it, and how often.
+    pairs: HashMap<&'a str, u32>,
+}
+
 struct Scored {
     word: String,
     score: f32,
@@ -71,8 +83,25 @@ impl Engine {
         }
     }
 
+    /// What follows `before`, looked up once for all the words weighed after it.
+    fn context(&self, before: Option<&str>) -> Option<Context<'_>> {
+        let key = history::key(&self.lexicon, before?);
+        let next = self
+            .lexicon
+            .lookup(&key)
+            .map_or(&[][..], |head| self.lexicon.next(head));
+        Some(Context {
+            next: next
+                .iter()
+                .enumerate()
+                .map(|(rank, &id)| (id, rank))
+                .collect(),
+            pairs: self.history.after(&key).into_iter().collect(),
+        })
+    }
+
     /// How likely `word` (as history keys it) is here, apart from its keys.
-    fn likelihood(&self, id: Option<WordId>, word: &str, before: Option<&str>) -> f32 {
+    fn likelihood(&self, id: Option<WordId>, word: &str, before: Option<&Context>) -> f32 {
         let freq = id.map_or(UNKNOWN_FREQ, |id| f32::from(self.lexicon.freq(id)));
         let mut score = PER_FREQ * freq;
         let learnt = self.history.count(word);
@@ -80,14 +109,10 @@ impl Engine {
             score += LEARNT * (1.0 + small(learnt)).ln();
         }
         if let Some(before) = before {
-            let before_key = history::key(&self.lexicon, before);
-            if let (Some(id), Some(head)) = (id, self.lexicon.lookup(&before_key)) {
-                if let Some(rank) = self.lexicon.next(head).iter().position(|&n| n == id) {
-                    score += NEXT_WORD - 0.3 * small(u32::try_from(rank).unwrap_or(u32::MAX));
-                }
+            if let Some(&rank) = id.and_then(|id| before.next.get(&id)) {
+                score += NEXT_WORD - 0.3 * small(u32::try_from(rank).unwrap_or(u32::MAX));
             }
-            let pair = self.history.pair(&before_key, word);
-            if pair > 0 {
+            if let Some(&pair) = before.pairs.get(word) {
                 score += LEARNT_PAIR * (1.0 + small(pair)).ln();
             }
         }
@@ -110,10 +135,11 @@ impl Engine {
         let taps = taps::Taps::new(&self.layout, &points);
         let letters: Vec<char> = folded.chars().collect();
         let typed_score = taps.spell(&self.layout, &letters, false);
-        let scored = self.candidates(&taps, &points, &letters, typed_score, before);
+        let before = self.context(before);
+        let scored = self.candidates(&taps, &points, &letters, typed_score, before.as_ref());
         let commit = with_case_of(
             typed,
-            &self.commit(typed, &folded, typed_score, &scored, before),
+            &self.commit(typed, &folded, &taps, typed_score, &scored, before.as_ref()),
         );
 
         let mut words = vec![commit.clone()];
@@ -144,7 +170,7 @@ impl Engine {
         points: &[(f32, f32)],
         typed: &[char],
         typed_score: f32,
-        before: Option<&str>,
+        before: Option<&Context>,
     ) -> Vec<Scored> {
         let folded: String = typed.iter().collect();
         let n = typed.len();
@@ -166,8 +192,11 @@ impl Engine {
                         continue;
                     }
                     self.letters(id, &mut letters);
+                    if !taps.plausible(&letters, FLOOR) {
+                        continue;
+                    }
                     let keys = taps.spell(&self.layout, &letters, false);
-                    if keys < -12.0 {
+                    if keys < FLOOR {
                         continue;
                     }
                     let word = self.lexicon.word(id);
@@ -196,7 +225,7 @@ impl Engine {
         for (word, word_letters) in self.history.extra() {
             let complete = word_letters.len() <= n + 1;
             let keys = taps.spell(&self.layout, word_letters, !complete);
-            if keys > -12.0 {
+            if keys > FLOOR {
                 scored.push(Scored {
                     word: word.clone(),
                     score: keys + self.likelihood(None, word, before)
@@ -215,9 +244,10 @@ impl Engine {
         &self,
         typed: &str,
         folded: &str,
+        taps: &taps::Taps,
         typed_score: f32,
         scored: &[Scored],
-        before: Option<&str>,
+        before: Option<&Context>,
     ) -> String {
         let real = self
             .lexicon
@@ -228,10 +258,28 @@ impl Engine {
         let typed_key = history::key(&self.lexicon, typed);
         let typed_likely = self.likelihood(real, &typed_key, before);
         let best = scored.iter().find(|s| s.complete);
+        // A typo is replaced unasked only when one word clearly leads; else
+        // the bar offers them and the word stays as typed.
+        let runner_up = best.and_then(|best| {
+            scored
+                .iter()
+                .find(|s| s.complete && !s.word.eq_ignore_ascii_case(&best.word))
+        });
+        let clear = match (best, runner_up) {
+            (Some(best), Some(next)) => best.score - next.score >= CLEAR_LEAD,
+            _ => true,
+        };
+        let letters: Vec<char> = folded.chars().collect();
         match (real, best) {
-            (Some(id), Some(best))
-                if self.lexicon.freq(id) < ALWAYS_REAL
-                    && best.score > typed_score + typed_likely + KEEP_REAL_WORD =>
+            // A real word stays as typed, unless a tap landed between two
+            // keys and the other key spells a far likelier word.
+            (Some(_), Some(best))
+                if best.score >= typed_score + typed_likely + BETWEEN_LEAD
+                    && taps.between(
+                        &self.layout,
+                        &letters,
+                        &fold(&best.word).chars().collect::<Vec<_>>(),
+                    ) =>
             {
                 best.word.clone()
             }
@@ -247,7 +295,7 @@ impl Engine {
                     word.to_owned()
                 }
             }
-            (None, Some(best)) if !known && best.score > typed_score + typed_likely => {
+            (None, Some(best)) if !known && best.score > typed_score + typed_likely && clear => {
                 best.word.clone()
             }
             _ => typed.to_owned(),
@@ -310,6 +358,7 @@ impl Engine {
             return Vec::new();
         }
         let path = swipe::Path::new(&points);
+        let before = self.context(before);
         let mut starts = self.layout.near(path.start(), 1.4);
         starts.truncate(4);
         let mut ends = self.layout.near(path.end(), 1.4);
@@ -326,7 +375,8 @@ impl Engine {
                     if let Some(keys) = path.spell(&self.layout, &letters) {
                         let word = self.lexicon.word(id);
                         scored.push((
-                            keys + self.likelihood(Some(id), word, before) - capitalised(word),
+                            keys + self.likelihood(Some(id), word, before.as_ref())
+                                - capitalised(word),
                             word.to_owned(),
                         ));
                     }
@@ -335,7 +385,10 @@ impl Engine {
         }
         for (word, word_letters) in self.history.extra() {
             if let Some(keys) = path.spell(&self.layout, word_letters) {
-                scored.push((keys + self.likelihood(None, word, before), word.clone()));
+                scored.push((
+                    keys + self.likelihood(None, word, before.as_ref()),
+                    word.clone(),
+                ));
             }
         }
         scored.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -387,5 +440,72 @@ pub fn with_case_of(typed: &str, word: &str) -> String {
     ) {
         (true, Some(first)) => first.to_uppercase().chain(chars).collect(),
         _ => word.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Engine, History, Layout, Lexicon};
+
+    const TEXT: &str = "jog\t1\njob\t255\nhello\t200\nhelp\t190\nhells\t150\n%next\n";
+
+    fn engine() -> Engine {
+        Engine::new(Lexicon::parse(TEXT), Layout::qwerty(), History::default())
+    }
+
+    fn taps(layout: &Layout, word: &str, nudge: (f32, f32)) -> Vec<(f32, f32)> {
+        word.chars()
+            .filter_map(|c| layout.centre(c))
+            .map(|(x, y)| (x + nudge.0, y + nudge.1))
+            .collect()
+    }
+
+    // However much commoner a word a key away is, a word in the dictionary
+    // typed as it is stays.
+    #[test]
+    fn a_real_word_typed_is_never_replaced() {
+        let engine = engine();
+        let layout = Layout::qwerty();
+        let got = engine.suggest("jog", &taps(&layout, "jog", (0.2, 0.3)), None);
+        assert_eq!(got.correction, None);
+        assert!(got.words.iter().any(|w| w == "job"));
+    }
+
+    // "dog" with the g landing just over the line on h: a real word, "doh",
+    // but the tap was as near g and "dog" is far commoner. On h itself it
+    // stays "doh".
+    #[test]
+    fn a_tap_between_keys_reads_as_the_likelier_word() {
+        let engine = Engine::new(
+            Lexicon::parse("dog\t129\ndoh\t48\n%next\n"),
+            Layout::qwerty(),
+            History::default(),
+        );
+        let layout = Layout::qwerty();
+        let d = layout.centre('d').unwrap_or_default();
+        let o = layout.centre('o').unwrap_or_default();
+        let (hx, hy) = layout.centre('h').unwrap_or_default();
+        let got = engine.suggest("doh", &[d, o, (hx - 0.45, hy)], None);
+        assert_eq!(got.correction.as_deref(), Some("dog"));
+        let got = engine.suggest("doh", &[d, o, (hx, hy)], None);
+        assert_eq!(got.correction, None);
+    }
+
+    // A tap between u and i, "pin" or "pun" alike: the typo stays as typed
+    // and the bar offers both.
+    #[test]
+    fn a_typo_with_no_clear_reading_stays() {
+        let engine = Engine::new(
+            Lexicon::parse("pin\t100\npun\t100\n%next\n"),
+            Layout::qwerty(),
+            History::default(),
+        );
+        let layout = Layout::qwerty();
+        let p = layout.centre('p').unwrap_or_default();
+        let n = layout.centre('n').unwrap_or_default();
+        let got = engine.suggest("pon", &[p, (7.0, 0.7), n], None);
+        assert_eq!(got.correction, None);
+        assert!(got.words.iter().any(|w| w == "pin"));
+        assert!(got.words.iter().any(|w| w == "pun"));
     }
 }

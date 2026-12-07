@@ -222,7 +222,6 @@ impl Dictionary {
         if typed.is_empty() {
             return;
         }
-        drop(self.state());
         let (state, asked, qt) = (
             Arc::clone(&self.state),
             Arc::clone(&self.asked),

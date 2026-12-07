@@ -184,11 +184,11 @@ MultiPointTouchArea {
         if (t.mode === "tap") {
             var key = t.key;
             var last = t.path[t.path.length - 1];
-            // A finger at rest that is half a key away by the next report did
-            // not slide there: the panel took one finger lifting and the next
-            // landing as the same touch. That types the key and presses the
-            // next, as a second finger would.
-            if (!key.showingAlternates && !key.longPressTriggered && Math.hypot(last.x - t.x0, last.y - t.y0) < 0.25 * pitch && Math.hypot(point.x - last.x, point.y - last.y) > 0.5 * pitch) {
+            // A finger at rest that is half a key away, on another key, by the
+            // next report did not slide there: the panel took one finger
+            // lifting and the next landing as the same touch. That types the
+            // key and presses the next, as a second finger would.
+            if (!key.showingAlternates && !key.longPressTriggered && Math.hypot(last.x - t.x0, last.y - t.y0) < 0.25 * pitch && Math.hypot(point.x - last.x, point.y - last.y) > 0.5 * pitch && _keyAt(point.x, point.y) !== key) {
                 _typed(t);
                 delete _tracks[String(point.pointId)];
                 _press(point);
@@ -208,12 +208,16 @@ MultiPointTouchArea {
                 key.pointerMoved(local.x, local.y);
                 return;
             }
-            var alone = _count() === 1;
-            if (alone && key.text === " " && Math.abs(dx) > 0.5 * pitch) {
+            // A thumb skids up to half a key as it lifts, and a press under
+            // 100 ms is a tap however far it skids, as with the letters'
+            // swipes: only a held slide past a whole key moves the cursor or
+            // deletes words.
+            var alone = _count() === 1 && now - t.t0 >= 100;
+            if (alone && key.text === " " && Math.abs(dx) > pitch) {
                 key.pointerCanceled();
                 t.mode = "cursor";
                 t.anchor = t.x0 + (dx > 0 ? 0.5 : -0.5) * pitch;
-            } else if (alone && key.text === "backspace" && dx < -0.6 * pitch) {
+            } else if (alone && key.text === "backspace" && dx < -pitch) {
                 key.pointerCanceled();
                 t.mode = "delete";
             } else if (swipeEnabled && key.isLetter && _swipes(t, point, now)) {

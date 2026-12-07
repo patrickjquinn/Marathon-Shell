@@ -91,13 +91,6 @@ impl History {
         self.words.get(word).copied().unwrap_or(0)
     }
 
-    pub fn pair(&self, before: &str, word: &str) -> u32 {
-        self.pairs
-            .get(&(before.to_owned(), word.to_owned()))
-            .copied()
-            .unwrap_or(0)
-    }
-
     /// What this person has typed after `before`, the most often first.
     pub fn after(&self, before: &str) -> Vec<(&str, u32)> {
         let mut after: Vec<(&str, u32)> = self
