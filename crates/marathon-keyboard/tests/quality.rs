@@ -110,7 +110,7 @@ fn noisy_taps_are_read_as_their_words() {
     let words = common(&engine, 3000);
     for sigma in [0.25_f32, 0.35, 0.45] {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-        let (mut literal_ok, mut engine_ok, mut broken, mut fixed) = (0, 0, 0, 0);
+        let (mut literal_ok, mut engine_ok, mut broken, mut fixed, mut misread) = (0, 0, 0, 0, 0);
         let start = Instant::now();
         for word in &words {
             let taps: Vec<(f32, f32)> = word
@@ -129,10 +129,11 @@ fn noisy_taps_are_read_as_their_words() {
             engine_ok += usize::from(ok);
             broken += usize::from(lit && !ok);
             fixed += usize::from(!lit && ok);
+            misread += usize::from(!lit && !ok && commit != typed);
         }
         let n = words.len() as f32;
         println!(
-            "taps sigma {sigma}: as tapped {:.1}%, after the keyboard {:.1}% (fixed {fixed}, broke {broken}), {:.2} ms a word",
+            "taps sigma {sigma}: as tapped {:.1}%, after the keyboard {:.1}% (fixed {fixed}, broke {broken}, a typo made another word {misread}), {:.2} ms a word",
             100.0 * literal_ok as f32 / n,
             100.0 * engine_ok as f32 / n,
             start.elapsed().as_secs_f32() * 1000.0 / n

@@ -27,10 +27,9 @@ const NEXT_WORD: f32 = 2.5;
 const LEARNT_PAIR: f32 = 1.5;
 /// A completion's price for the letters still to type.
 const COMPLETING: f32 = 1.0;
-/// How much likelier a correction must be to replace a real word typed.
-const KEEP_REAL_WORD: f32 = 7.0;
-/// Real words this common are never corrected.
-const ALWAYS_REAL: u8 = 90;
+/// How far a correction must lead the next likeliest word to replace a
+/// word typed unasked.
+const CLEAR_LEAD: f32 = 1.0;
 const SHOWN: usize = 5;
 /// A capitalised word, a name or an acronym, offered for a word typed in
 /// lowercase.
@@ -255,13 +254,18 @@ impl Engine {
         let typed_key = history::key(&self.lexicon, typed);
         let typed_likely = self.likelihood(real, &typed_key, before);
         let best = scored.iter().find(|s| s.complete);
+        // A typo is replaced unasked only when one word clearly leads; else
+        // the bar offers them and the word stays as typed.
+        let runner_up = best.and_then(|best| {
+            scored
+                .iter()
+                .find(|s| s.complete && !s.word.eq_ignore_ascii_case(&best.word))
+        });
+        let clear = match (best, runner_up) {
+            (Some(best), Some(next)) => best.score - next.score >= CLEAR_LEAD,
+            _ => true,
+        };
         match (real, best) {
-            (Some(id), Some(best))
-                if self.lexicon.freq(id) < ALWAYS_REAL
-                    && best.score > typed_score + typed_likely + KEEP_REAL_WORD =>
-            {
-                best.word.clone()
-            }
             (Some(id), _) => {
                 let word = self.lexicon.word(id);
                 // "ok" stays ok; "i" is I.
@@ -274,7 +278,7 @@ impl Engine {
                     word.to_owned()
                 }
             }
-            (None, Some(best)) if !known && best.score > typed_score + typed_likely => {
+            (None, Some(best)) if !known && best.score > typed_score + typed_likely && clear => {
                 best.word.clone()
             }
             _ => typed.to_owned(),
@@ -419,5 +423,52 @@ pub fn with_case_of(typed: &str, word: &str) -> String {
     ) {
         (true, Some(first)) => first.to_uppercase().chain(chars).collect(),
         _ => word.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Engine, History, Layout, Lexicon};
+
+    const TEXT: &str = "jog\t1\njob\t255\nhello\t200\nhelp\t190\nhells\t150\n%next\n";
+
+    fn engine() -> Engine {
+        Engine::new(Lexicon::parse(TEXT), Layout::qwerty(), History::default())
+    }
+
+    fn taps(layout: &Layout, word: &str, nudge: (f32, f32)) -> Vec<(f32, f32)> {
+        word.chars()
+            .filter_map(|c| layout.centre(c))
+            .map(|(x, y)| (x + nudge.0, y + nudge.1))
+            .collect()
+    }
+
+    // However much commoner a word a key away is, a word in the dictionary
+    // typed as it is stays.
+    #[test]
+    fn a_real_word_typed_is_never_replaced() {
+        let engine = engine();
+        let layout = Layout::qwerty();
+        let got = engine.suggest("jog", &taps(&layout, "jog", (0.2, 0.3)), None);
+        assert_eq!(got.correction, None);
+        assert!(got.words.iter().any(|w| w == "job"));
+    }
+
+    // A tap between u and i, "pin" or "pun" alike: the typo stays as typed
+    // and the bar offers both.
+    #[test]
+    fn a_typo_with_no_clear_reading_stays() {
+        let engine = Engine::new(
+            Lexicon::parse("pin\t100\npun\t100\n%next\n"),
+            Layout::qwerty(),
+            History::default(),
+        );
+        let layout = Layout::qwerty();
+        let p = layout.centre('p').unwrap_or_default();
+        let n = layout.centre('n').unwrap_or_default();
+        let got = engine.suggest("pon", &[p, (7.0, 0.7), n], None);
+        assert_eq!(got.correction, None);
+        assert!(got.words.iter().any(|w| w == "pin"));
+        assert!(got.words.iter().any(|w| w == "pun"));
     }
 }
