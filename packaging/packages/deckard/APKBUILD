@@ -8,8 +8,8 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=64
-_commit=d6c15280e0292ffd1fd6e73a9856b8474ff17c8a
+pkgrel=65
+_commit=a9b9b53b801af1b75b30afa22b58ff207fbb226b
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
@@ -21,7 +21,9 @@ license="GPL-3.0-or-later AND GPL-3.0-only AND custom"
 # marathon-shell-bin --rename-app-ids.
 # deckard-overlay-sync links libxkbcommon (the keyboard's Android keymap).
 # deckard-camera links GStreamer; a camera device's package brings libcamerasrc.
-depends="lxc dnsmasq iptables kmod iproute2 util-linux-misc libgcc libxkbcommon gstreamer gst-plugins-base marathon-shell>=1.0.0-r492"
+# From Marathon-Deckard 0e012082, DeckardSystem and DeckardHome are signed with
+# Marathon's platform key: they need the release-key images.
+depends="!deckard-images<23.2.20261101-r2 lxc dnsmasq iptables kmod iproute2 util-linux-misc libgcc libxkbcommon gstreamer gst-plugins-base marathon-shell>=1.0.0-r492"
 # The overlay carries Android ELF files (the patched composer HAL) that link
 # Android's libc++, so the Rust binaries' libgcc_s is listed above instead.
 # Cargo strips the binaries; abuild's strip would rewrite them after package()
@@ -190,6 +192,9 @@ package() {
 		image/widevine/install.sh "$srcdir/widevine.apex" "$pkgdir"/usr/share/deckard/overlay
 	fi
 	chmod -R u=rwX,go=rX "$pkgdir"/usr/share/deckard/overlay
+	# Marathon's combined SELinux policy, loaded only with selinux = permissive
+	# in deckard.cfg (Marathon-Deckard docs/selinux.md).
+	install -Dm644 image/sepolicy/sepolicy "$pkgdir"/usr/share/deckard/sepolicy
 	[ ! -f image/whiteouts ] ||
 		install -Dm644 image/whiteouts "$pkgdir"/usr/share/deckard/whiteouts
 	[ ! -f image/deckard.prop ] ||

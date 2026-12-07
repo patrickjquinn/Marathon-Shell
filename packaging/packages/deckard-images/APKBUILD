@@ -1,22 +1,25 @@
 # Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
 # Android's system and vendor images for Deckard: LineageOS 23.2 built from
-# Marathon-Deckard's image/lineage-23.2 branch (image/build/BUILDING.md).
+# Marathon-Deckard's image/lineage-23.2 branch (image/build/BUILDING.md),
+# re-signed with Marathon's release keys (image/build/resign/resign-images.sh).
 # deckard-containerd's Init takes them from /usr/share/deckard/images, with
 # the build dates from images.cfg.
 pkgname=deckard-images
 pkgver=23.2.20261101
-pkgrel=1
+pkgrel=2
 _date=1793529300
 pkgdesc="Android system and vendor images for Deckard"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64"
-depends="deckard>=0.1.0-r22"
+# The release-key images and Deckard's Marathon-signed platform apps
+# (Marathon-Deckard 0e012082) ship together.
+depends="deckard>=0.1.0-r65"
 license="Apache-2.0"
 makedepends="zstd"
 options="!check !strip !tracedeps"
-_rel=https://github.com/patrickjquinn/Marathon-Shell/releases/download/deckard-images-23.2-20261101
-_sys=deckard-23.2-20261101-system.img.zst
-_ven=deckard-23.2-20261101-vendor.img.zst
+_rel=https://github.com/patrickjquinn/Marathon-Shell/releases/download/deckard-images-23.2-20261101-rk1
+_sys=deckard-23.2-20261101-rk1-system.img.zst
+_ven=deckard-23.2-20261101-rk1-vendor.img.zst
 source="$_rel/$_sys
 	$_rel/$_ven
 	"
@@ -33,6 +36,6 @@ package() {
 }
 
 sha512sums="
-951932a3e33c1fd27dbfa32165566448f0a6ba596f5b97403183d43d60e17aa29c632bfdfcb4a8fae935a2567b89515f0ea494c556170bdb97f7f0eb0e9fb3c0  deckard-23.2-20261101-system.img.zst
-cf7b28d038bd4d3c90b47d8680a79535f0d7ab069a3d8592dfc87415e45af27701558b35c83a2d1fa5da336c3d5e7f0e7736c9847076ffc2132f5686dfb2af19  deckard-23.2-20261101-vendor.img.zst
+1b2a8442486e4028b0bc492384bdc440909cd7f1a02f0eb8af96bda83b97428243cdeb920ad1bc158ddb81d586ca67d0f32a2eaf3f0bbe65260cf779d7e2811a  deckard-23.2-20261101-rk1-system.img.zst
+b0b1e82c6bea3372f9b9c86e02cf9028623e5f81bdacf338577f4a857a76bee430a6278ccd51e46b391ce5d4ec13d0e9e5b90bd4c804bf225225a62517620c24  deckard-23.2-20261101-rk1-vendor.img.zst
 "
