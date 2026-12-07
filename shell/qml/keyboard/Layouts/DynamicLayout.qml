@@ -34,7 +34,6 @@ Item {
     signal shiftClicked
     signal spaceClicked
     signal layoutSwitchClicked(string layout)
-    signal dismissClicked
     signal languageSwitchClicked
 
     implicitHeight: layoutColumn.implicitHeight
@@ -184,23 +183,13 @@ Item {
             }
 
             Key {
-                width: dynamicLayout.unitsWide(dynamicLayout.units - 6)
+                width: dynamicLayout.unitsWide(dynamicLayout.units - 5)
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
                 isSpecial: true
                 onClicked: {
                     dynamicLayout.spaceClicked();
-                }
-            }
-
-            Key {
-                width: dynamicLayout.unitsWide(1)
-                text: "dismiss"  // i18n: not user-facing
-                iconName: "chevron-down"
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.dismissClicked();
                 }
             }
 

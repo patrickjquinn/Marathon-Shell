@@ -131,7 +131,6 @@ Item {
     signal shiftClicked
     signal spaceClicked
     signal layoutSwitchClicked(string layout)
-    signal dismissClicked
     signal languageSwitchClicked
 
     // Every row on one grid of ten key widths, so keys stand under each
@@ -336,23 +335,13 @@ Item {
             }
 
             Key {
-                width: layout.unitsWide(4)
+                width: layout.unitsWide(5)
                 text: " "
                 //: space bar key label
                 displayText: qsTr("space")
                 isSpecial: true
                 onClicked: {
                     layout.spaceClicked();
-                }
-            }
-
-            Key {
-                width: layout.unitsWide(1)
-                text: "dismiss"  // i18n: not user-facing
-                iconName: "chevron-down"
-                isSpecial: true
-                onClicked: {
-                    layout.dismissClicked();
                 }
             }
 

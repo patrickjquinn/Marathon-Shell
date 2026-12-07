@@ -27,8 +27,16 @@ TestCase {
         signalName: "pasteRequested"
     }
 
+    SignalSpy {
+        id: dismissSpy
+
+        target: bar
+        signalName: "dismissRequested"
+    }
+
     function init() {
         pasteSpy.clear();
+        dismissSpy.clear();
         bar.predictions = [];
         bar.pendingDelete = "";
     }
@@ -51,6 +59,7 @@ TestCase {
         verify(findChild(bar, "pendingDelete").visible);
         compare(findChild(bar, "pendingDelete").text, "two words ");
         verify(!findChild(bar, "pasteChip").visible);
+        verify(!findChild(bar, "dismissButton").visible);
     }
 
     function test_pasteOffersTheClipboard() {
@@ -66,7 +75,18 @@ TestCase {
     function test_noPasteWithAnEmptyClipboard() {
         Silica.Clipboard.text = "";
         verify(!findChild(bar, "pasteChip").visible);
-        verify(!bar.visible);
+    }
+
+    // The strip's chevron is how the keyboard is put away, with or without words.
+    function test_dismissButtonHidesTheKeyboard() {
+        Silica.Clipboard.text = "";
+        const button = findChild(bar, "dismissButton");
+        verify(button.visible);
+        mouseClick(button);
+        bar.predictions = ["one", "two", "three"];
+        verify(button.visible);
+        mouseClick(button);
+        compare(dismissSpy.count, 2);
     }
 
     function test_predictionsMakeRoomForPaste() {

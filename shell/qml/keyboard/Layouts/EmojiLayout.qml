@@ -317,10 +317,6 @@ Item {
                 onEnterClicked: {
                     Qt.inputMethod.visible = false;
                 }
-                onDismissClicked: {
-                    layout.searchText = "";
-                    Qt.inputMethod.visible = false;
-                }
             }
         }
     }

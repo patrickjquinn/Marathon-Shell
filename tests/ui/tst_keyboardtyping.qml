@@ -107,6 +107,16 @@ TestCase {
         compare(typed, "we");
     }
 
+    // Where the hide key used to sit, just left of the full stop, the
+    // right thumb's space tap types a space.
+    function test_theRightThumbsSpaceTapTypesASpace() {
+        verify(!key("dismiss"));
+        const dot = key(".");
+        const p = touch.mapFromItem(dot, -dynamic.unit / 2, dot.height / 2);
+        tap(p);
+        compare(typed, " ");
+    }
+
     // A thumb that skids along the space bar as it lifts types one space,
     // however far it goes between two reports.
     function test_aSkidOnTheSpaceBarIsOneSpace() {
