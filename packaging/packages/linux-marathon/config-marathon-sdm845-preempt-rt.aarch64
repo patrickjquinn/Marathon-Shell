@@ -3386,7 +3386,8 @@ CONFIG_LRU_GEN_ENABLED=y
 CONFIG_LRU_GEN_WALKS_MMU=y
 CONFIG_LRU_GEN=y
 # CONFIG_LSI_ET1011C_PHY is not set
-CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,ipe,bpf"
+CONFIG_SECURITY_SELINUX=y
+CONFIG_LSM="landlock,lockdown,yama,loadpin,safesetid,selinux,ipe,bpf"
 # CONFIG_LTC1660 is not set
 # CONFIG_LTC2309 is not set
 # CONFIG_LTC2471 is not set
@@ -5423,7 +5424,7 @@ CONFIG_SECURITYFS=y
 # CONFIG_SECURITY_LANDLOCK is not set
 # CONFIG_SECURITY_LOADPIN is not set
 # CONFIG_SECURITY_LOCKDOWN_LSM is not set
-# CONFIG_SECURITY_NETWORK is not set
+CONFIG_SECURITY_NETWORK=y
 # CONFIG_SECURITY_PATH is not set
 # CONFIG_SECURITY_SAFESETID is not set
 # CONFIG_SECURITY_SMACK is not set
