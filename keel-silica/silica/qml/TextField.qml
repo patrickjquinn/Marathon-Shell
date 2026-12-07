@@ -164,7 +164,7 @@ TextBase {
             }
             PropertyChanges {
                 target: textInput
-                width: Math.max(_minimumWidth, textInput._keelImplicitWidth) // Modified by Shipwright for Qt 6: see _keelImplicitWidth
+                width: Math.max(textField._minimumWidth, textInput._keelImplicitWidth) // Modified by Shipwright for Qt 6: see _keelImplicitWidth; qualified
             }
         }
     }
