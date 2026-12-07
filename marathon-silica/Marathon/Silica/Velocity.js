@@ -5,8 +5,13 @@
 // Qt's estimate (a Kalman filter per touch event, then the mean of the last
 // three) lags the finger at the end of a short fling.
 
+// Tests replace this to drive the fling clock.
+function now() {
+    return Date.now();
+}
+
 function add(samples, x, y) {
-    const t = Date.now();
+    const t = now();
     samples.push([t, x, y]);
     while (samples.length > 3 && t - samples[0][0] > 50)
         samples.shift();
