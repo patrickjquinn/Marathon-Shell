@@ -821,6 +821,26 @@ differently:
   stateful client, one access unit per buffer, raw CAPTURE dump), `clip.h264`
   (640x480, 30 frames, High with B-frames), `ref.nv12` (ffmpeg) and
   `cmp.py` (MM21 detile + per-frame max error).
+- **Decoder for Android (r55, 0379-0381, 2026-12-07).**
+  - S_FMT on OUTPUT took sizeimage 0 as given (it skips TRY_FMT's check),
+    and the next REQBUFS hit `WARN(!plane_sizes)` in `vb2_core_reqbufs`.
+    0379 sizes a coded format's buffer at a raw 4:2:0 frame, at least 1 MiB.
+  - INIT carries no codec. The firmware asks with CHECK_CODEC_ID (0xc008),
+    codec by codec, with the secure flag in the status, and takes the first
+    yes; it asked 1, 2, 6, 13, 3 for a VP9 stream. The backend said yes to
+    everything, so every stream decoded as H.264. 0380 answers by the OUTPUT
+    format (stock `enum mtk_codec_type`: H.264 1, HEVC 2).
+  - QUERY_CAP (ids 0 and 1) lists frame formats M21S, MTSR and MTST (8-bit,
+    10-bit raster and tiled, one plane) and coded H264, HEVC, HEIF and VP90.
+    Frame sizes: H.264 16-2560 x 16-1440 (steps 16/32), HEVC and VP9 16-2560
+    x 16-1440 (64/64). 0381 offers what the firmware lists and the backend
+    can name: H.264 and HEVC.
+  - VP9 stays off: it is listed, but the firmware never asks for its codec
+    number and flags every VP9 frame NOT_SUPPORTED (0x4); ids 5, 6 and 13
+    made no difference. Next: find VP9 in the VCP image's vdec codec table.
+  - Checked: H.264 (640x480, 1080p) and HEVC (640x480 coded 640x512,
+    720x1280) decode bit-exact against ffmpeg through FFmpeg's v4l2m2m and
+    the MM21 copy; 720x1280 at about 300 fps; the encoder still encodes.
 - Stock vendor modules matching the firmware are in
   `~/q25-build/jolla/ref/6.12.38-4k/` (`mtk-vcodec-dec.ko`, `vcp.ko`, ...):
   check struct layouts and IPI numbers against them, not only the GPL source.

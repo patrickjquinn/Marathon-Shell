@@ -1,0 +1,244 @@
+From 41551848ba968541bdb78c24a2070fb77f444be5 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 7 Dec 2026 11:16:23 +0000
+Subject: [PATCH 381/381] media: mediatek: vcodec: Offer the coded formats and
+ sizes the VCP firmware decodes
+
+The MT6858 decoder offered H.264 alone, up to 2048x1088, from a fixed
+table. The VCP firmware reports its own: QUERY_CAP writes its frame and
+coded formats, and the frame sizes for each coded format and profile,
+into its shared memory. On the JP2601 it decodes H.264 and HEVC up to
+2560x1440.
+
+Ask the firmware for both tables at probe and offer each coded format
+the backend can name to it, at the largest size it gives. The probe
+fails if it gives none.
+---
+ .../vcodec/decoder/mtk_vcodec_dec_stateful.c  | 35 +++++---
+ .../mediatek/vcodec/decoder/vdec_drv_if.h     |  4 +
+ .../mediatek/vcodec/decoder/vdec_vcp_if.c     | 86 +++++++++++++++++++
+ .../mediatek/vcodec/decoder/vdec_vcp_ipi.h    |  5 +-
+ 4 files changed, 116 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+index 7a194da84..f84a898c0 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+@@ -610,16 +610,11 @@ static const struct vb2_ops mtk_vdec_frame_vb2_ops = {
+ 	.stop_streaming = vb2ops_vdec_stop_streaming,
+ };
+ 
+-/* Formats of the MT6858's VCP firmware */
+-static struct mtk_video_fmt mtk_vcp_video_formats[] = {
+-	{
+-		.fourcc = V4L2_PIX_FMT_H264,
+-		.type = MTK_FMT_DEC,
+-		.num_planes = 1,
+-		.flags = V4L2_FMT_FLAG_DYN_RESOLUTION,
+-		.frmsize = { MTK_VDEC_MIN_W, MTK_VDEC_MAX_W, 16,
+-			     MTK_VDEC_MIN_H, MTK_VDEC_MAX_H, 16 },
+-	},
++/*
++ * Formats of the MT6858's VCP firmware: its frame format, then the coded
++ * formats it reports at probe (vdec_vcp_probe())
++ */
++static struct mtk_video_fmt mtk_vcp_video_formats[1 + MTK_VDEC_VCP_MAX_CODECS] = {
+ 	{
+ 		/* The firmware writes chroma right after luma */
+ 		.fourcc = V4L2_PIX_FMT_MT21S,
+@@ -628,7 +623,21 @@ static struct mtk_video_fmt mtk_vcp_video_formats[] = {
+ 	},
+ };
+ 
+-static const unsigned int num_vcp_formats = ARRAY_SIZE(mtk_vcp_video_formats);
++static unsigned int num_vcp_formats = 1;
++
++void mtk_vdec_vcp_add_format(u32 fourcc, const struct v4l2_frmsize_stepwise *frmsize)
++{
++	struct mtk_video_fmt *fmt;
++
++	if (num_vcp_formats == ARRAY_SIZE(mtk_vcp_video_formats))
++		return;
++	fmt = &mtk_vcp_video_formats[num_vcp_formats++];
++	fmt->fourcc = fourcc;
++	fmt->type = MTK_FMT_DEC;
++	fmt->num_planes = 1;
++	fmt->flags = V4L2_FMT_FLAG_DYN_RESOLUTION;
++	fmt->frmsize = *frmsize;
++}
+ 
+ const struct mtk_vcodec_dec_pdata mtk_vdec_6858_pdata = {
+ 	.init_vdec_params = mtk_init_vdec_params,
+@@ -636,8 +645,8 @@ const struct mtk_vcodec_dec_pdata mtk_vdec_6858_pdata = {
+ 	.vdec_vb2_ops = &mtk_vdec_frame_vb2_ops,
+ 	.vdec_formats = mtk_vcp_video_formats,
+ 	.num_formats = &num_vcp_formats,
+-	.default_out_fmt = &mtk_vcp_video_formats[0],
+-	.default_cap_fmt = &mtk_vcp_video_formats[1],
++	.default_out_fmt = &mtk_vcp_video_formats[1],
++	.default_cap_fmt = &mtk_vcp_video_formats[0],
+ 	.worker = mtk_vdec_worker,
+ 	.flush_decoder = mtk_vdec_flush_decoder,
+ 	.is_subdev_supported = false,
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_drv_if.h b/drivers/media/platform/mediatek/vcodec/decoder/vdec_drv_if.h
+index c2b02ba72..3acca9056 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_drv_if.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_drv_if.h
+@@ -63,7 +63,11 @@ extern const struct vdec_common_if vdec_hevc_slice_multi_if;
+ extern const struct vdec_common_if vdec_av1_slice_lat_if;
+ extern const struct vdec_common_if vdec_vcp_if;
+ 
++/* The coded formats the MT6858's VCP firmware can report */
++#define MTK_VDEC_VCP_MAX_CODECS	8
++
+ int vdec_vcp_probe(struct mtk_vcodec_dec_dev *dev);
++void mtk_vdec_vcp_add_format(u32 fourcc, const struct v4l2_frmsize_stepwise *frmsize);
+ void vdec_vcp_remove(struct mtk_vcodec_dec_dev *dev);
+ 
+ /**
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+index 0723659d0..dca9eca0d 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+@@ -46,6 +46,7 @@ struct vdec_vcp_dev {
+ 	struct mutex lock;		/* insts, one command at a time */
+ 	struct list_head insts;
+ 	struct workqueue_struct *wq;
++	struct vdec_vcp_inst query;	/* waits on QUERY_CAP */
+ };
+ 
+ struct vdec_vcp_req {
+@@ -258,6 +259,8 @@ static void vdec_vcp_ipi_handler(void *data, unsigned int len, void *priv)
+ 		inst->status = hdr->status;
+ 		if (hdr->msg_id == VDEC_MSG_INIT_DONE)
+ 			inst->vcu_inst = ((struct vdec_vcp_init_ack *)hdr)->vcu_inst;
++		else if (hdr->msg_id == VDEC_MSG_QUERY_CAP_DONE)
++			inst->vcu_inst = ((struct vdec_vcp_query_cap_ack *)hdr)->vcu_data;
+ 		complete(&inst->done);
+ 		return;
+ 	}
+@@ -474,6 +477,82 @@ const struct vdec_common_if vdec_vcp_if = {
+ 	.deinit = vdec_vcp_deinit,
+ };
+ 
++/* One of the firmware's capability tables, copied out of its memory */
++static void *vdec_vcp_query(struct vdec_vcp_dev *vd, u32 id, size_t len)
++{
++	struct vdec_vcp_query_cap msg = {
++		.hdr.msg_id = VDEC_MSG_QUERY_CAP,
++		.hdr.ap_inst = (uintptr_t)&vd->query,
++		.id = id,
++	};
++	void *table;
++
++	reinit_completion(&vd->query.done);
++	if (vdec_vcp_send(vd, &msg, sizeof(msg)) ||
++	    !wait_for_completion_timeout(&vd->query.done,
++					 msecs_to_jiffies(VDEC_VCP_TIMEOUT_MS)) ||
++	    vd->query.status)
++		return NULL;
++	table = vdec_vcp_fw_va(vd, vd->query.vcu_inst, len);
++	return table ? kmemdup(table, len, GFP_KERNEL) : NULL;
++}
++
++/* Offer the coded formats the firmware decodes, at the sizes it gives */
++static int vdec_vcp_add_formats(struct vdec_vcp_dev *vd)
++{
++	struct device *dev = &vd->dev->plat_dev->dev;
++	struct vdec_vcp_framesizes *fs;
++	struct vdec_vcp_fmt *fmts;
++	int i, j, n = 0;
++
++	fmts = vdec_vcp_query(vd, VDEC_QUERY_FORMATS, sizeof(*fmts) * VDEC_VCP_MAX_CODECS);
++	fs = vdec_vcp_query(vd, VDEC_QUERY_FRAME_SIZES, sizeof(*fs) * VDEC_VCP_MAX_CODECS);
++	if (!fmts || !fs) {
++		kfree(fmts);
++		kfree(fs);
++		dev_err(dev, "the firmware gave no capabilities\n");
++		return -EIO;
++	}
++
++	for (i = 0; i < VDEC_VCP_MAX_CODECS; i++)
++		if (fmts[i].fourcc)
++			dev_dbg(dev, "fw fmt %d: %p4cc type %u planes %u\n", i,
++				 &fmts[i].fourcc, fmts[i].type, fmts[i].num_planes);
++	for (i = 0; i < VDEC_VCP_MAX_CODECS; i++)
++		if (fs[i].fourcc)
++			dev_dbg(dev, "fw size %d: %p4cc p %u l %u %u-%u/%u x %u-%u/%u\n", i,
++				 &fs[i].fourcc, fs[i].profile, fs[i].level,
++				 fs[i].min_width, fs[i].max_width, fs[i].step_width,
++				 fs[i].min_height, fs[i].max_height, fs[i].step_height);
++
++	for (i = 0; i < VDEC_VCP_MAX_CODECS; i++) {
++		struct v4l2_frmsize_stepwise size = { };
++
++		if (fmts[i].type != VDEC_FMT_BITSTREAM || !vdec_vcp_codec(fmts[i].fourcc))
++			continue;
++		/* One entry per profile: take the largest */
++		for (j = 0; j < VDEC_VCP_MAX_CODECS; j++) {
++			if (fs[j].fourcc != fmts[i].fourcc || fs[j].max_width < size.max_width)
++				continue;
++			size.min_width = max(fs[j].min_width, MTK_VDEC_MIN_W);
++			size.max_width = fs[j].max_width;
++			size.step_width = fs[j].step_width;
++			size.min_height = max(fs[j].min_height, MTK_VDEC_MIN_H);
++			size.max_height = fs[j].max_height;
++			size.step_height = fs[j].step_height;
++		}
++		if (!size.max_width)
++			continue;
++		mtk_vdec_vcp_add_format(fmts[i].fourcc, &size);
++		dev_dbg(dev, "decodes %p4cc up to %ux%u\n", &fmts[i].fourcc,
++			 size.max_width, size.max_height);
++		n++;
++	}
++	kfree(fmts);
++	kfree(fs);
++	return n ? 0 : -ENODEV;
++}
++
+ int vdec_vcp_probe(struct mtk_vcodec_dec_dev *dev)
+ {
+ 	struct vdec_vcp_dev *vd;
+@@ -486,6 +565,7 @@ int vdec_vcp_probe(struct mtk_vcodec_dec_dev *dev)
+ 	vd->vcp = dev->fw_handler->vcp;
+ 	mutex_init(&vd->lock);
+ 	INIT_LIST_HEAD(&vd->insts);
++	init_completion(&vd->query.done);
+ 	vd->wq = alloc_ordered_workqueue("vdec-vcp", WQ_MEM_RECLAIM);
+ 	if (!vd->wq)
+ 		return -ENOMEM;
+@@ -494,6 +574,12 @@ int vdec_vcp_probe(struct mtk_vcodec_dec_dev *dev)
+ 		destroy_workqueue(vd->wq);
+ 		return ret;
+ 	}
++	ret = vdec_vcp_add_formats(vd);
++	if (ret) {
++		mtk_vcp_ipi_unregister(vd->vcp, MTK_VCP_IPI_IN_VDEC);
++		destroy_workqueue(vd->wq);
++		return ret;
++	}
+ 	dev->vcp_dec = vd;
+ 	return 0;
+ }
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+index 0150a5c11..ed8d4e24f 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+@@ -168,9 +168,12 @@ struct vdec_vcp_ipi_fb {
+ 	u32 index;
+ };
+ 
++#define VDEC_FMT_BITSTREAM		0
++#define VDEC_FMT_FRAME			2
++
+ struct vdec_vcp_fmt {
+ 	u32 fourcc;
+-	u32 type;	/* 0 bitstream, 2 frame */
++	u32 type;	/* VDEC_FMT_* */
+ 	u32 num_planes;
+ 	u32 reserved;
+ };
+-- 
+2.55.0
+
