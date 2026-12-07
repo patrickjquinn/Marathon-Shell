@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=33
+pkgrel=34
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -20,7 +20,7 @@ source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-se
  jp2601-splash-plymouth-quit.conf jp2601-splash-plymouth-quit-wait.conf jp2601-splash-plymouth-start.conf
  jp2601.preset unudhcpd-usb0.conf jp2601-usb.nm.conf jp2601-usb-gadget jp2601-usb-gadget.service
  deckard.cfg marathon-deckard.tmpfiles 50-marathon-deckard.rules jp2601-deckard.modules-load.conf
- eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu-awake.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl jp2601-power.tmpfiles
+ eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu-awake.rules 61-jp2601-sensors.rules 61-jp2601-usb-pm.rules jp2601-gpu.files jp2601-power.sysctl jp2601-power.tmpfiles
  jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-logind.conf jp2601-upower.conf jp2601-user-sessions.service
  jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules
  neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf
@@ -43,6 +43,7 @@ package() {
 	install -Dm644 "$srcdir/60-jp2601-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-jp2601-display.rules"
 	install -Dm644 "$srcdir/61-jp2601-gpu-awake.rules" "$pkgdir/usr/lib/udev/rules.d/61-jp2601-gpu-awake.rules"
 	install -Dm644 "$srcdir/61-jp2601-sensors.rules" "$pkgdir/usr/lib/udev/rules.d/61-jp2601-sensors.rules"
+	install -Dm644 "$srcdir/61-jp2601-usb-pm.rules" "$pkgdir/usr/lib/udev/rules.d/61-jp2601-usb-pm.rules"
 	# After 99-systemd.rules, which tags every block device.
 	install -Dm644 "$srcdir/99-jp2601-partitions.rules" "$pkgdir/usr/lib/udev/rules.d/99-zz-jp2601-partitions.rules"
 	install -Dm644 "$srcdir/jp2601-gpu.files" "$pkgdir/usr/share/mkinitfs/files/50-jp2601-gpu.files"
@@ -154,6 +155,7 @@ e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99
 89c9f9c50f486405f3f729a305c0433bf223a0f20d2bdba2a2896842b9927c7cab2dc16fce7b69a32c4d492ff70752e356c699ad287f7f3cc883f6465b18c1d5  60-jp2601-display.rules
 26a6ba1784a88020d2c8c48a9482f9c8d23c82964406fd1eefc77aa4dad15ce9dbbb9ea00cf554c3f75492be85e5b96b1617aad6cb7f9fc9d64abd7615759210  61-jp2601-gpu-awake.rules
 b678b4ff2b7d73bf9267b075bd0ed5279406553309fc87604574e7adf8a796e5106da079ff2cc2f7b13ae7b79c666219bd8e65f695835dff4a635b4a45ee16a3  61-jp2601-sensors.rules
+b68b0a43f089b99a41f72d104b58e72670ceb2e30024d7c57472ec22e93c44bdcd9c8a7970c7c11daa7e50bd5373a71b1ef3530bcc2ccaecef9229fe2b058e3f  61-jp2601-usb-pm.rules
 8d1809de50ed5ec279cabdefa131057c846e77d33b545a73c9c4edc92ea1982c8a3b8490752e10c06ba7921485c51813d40071a7fe4b97191bbab01a38ed513d  jp2601-gpu.files
 372d5209c38ce4a5a5bc2bc5627ced2ca408a6163c9eaf7833fb2f9ad0bddeeaf471018760aa431652d1251f2a5b5537f07cedaa6c8e90f18d2473b472222a98  jp2601-power.sysctl
 bae7133a920b911ce476628d07d97e161e99ac1a34b3436d5a9565119517209cdc21e66c4ecf2e1ea4830e4f6355a65fa4bdd88cb6d68bba07fe887fd9b47689  jp2601-power.tmpfiles

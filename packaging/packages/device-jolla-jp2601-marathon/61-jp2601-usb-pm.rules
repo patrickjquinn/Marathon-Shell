@@ -1,0 +1,3 @@
+# mtu3 and xhci-mtk forbid runtime PM at probe: without this the USB
+# controllers stay powered with no cable in.
+ACTION=="add|bind", SUBSYSTEM=="platform", KERNEL=="11201000.usb|11200000.usb", ATTR{power/control}="auto"
