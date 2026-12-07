@@ -1022,7 +1022,8 @@ int main(int argc, char *argv[]) {
         qInfo() << "[Profiler] App System initialized:" << timer.elapsed() << "ms";
     }
 
-    createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
+    auto *inputMethodEngine =
+        createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
     qInfo() << "Input Method Engine initialized";
 
     auto *remoteTextInput = new RemoteTextInput();
@@ -1052,6 +1053,9 @@ int main(int argc, char *argv[]) {
                          if (!show || remoteTextInputFilter->targetsFocus())
                              emit remoteTextInput->panelRequested(show);
                      });
+    inputMethodEngine->setInputMethodDecides([remoteTextInputFilter](QObject *object) {
+        return remoteTextInputFilter->targets(object);
+    });
 
     auto *tasks = new Tasks();
     tasks->setParent(&app);

@@ -318,6 +318,17 @@ if(TARGET Qt6::WaylandCompositor)
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
+# Focus alone never shows the keyboard over an Android app's editor
+add_executable(test_shell_focuskeyboard
+    test_focuskeyboard.cpp
+    ../../shell/src/managers/marathoninputmethodengine.cpp
+)
+target_link_libraries(test_shell_focuskeyboard Qt6::Test Qt6::Quick)
+target_include_directories(test_shell_focuskeyboard PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+add_test(NAME Shell_FocusKeyboard COMMAND test_shell_focuskeyboard)
+set_tests_properties(Shell_FocusKeyboard PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;MARATHON_FORCE_VKB=1")
+
 # Copy and paste between apps, Android and the shell through the compositor
 if(TARGET Qt6::WaylandCompositorPrivate AND WAYLAND_CLIENT_FOUND)
     add_executable(test_shell_sharedclipboard
