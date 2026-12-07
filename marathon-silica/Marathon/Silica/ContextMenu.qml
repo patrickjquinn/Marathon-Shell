@@ -51,11 +51,15 @@ S.ContextMenu {
         onPressedOutside: root.close()
     }
 
+    function _settleGuard() {
+        _guarding = active;
+    }
+
     onActiveChanged: {
         if (active)
             _guarding = true;
         else
-            Qt.callLater(() => _guarding = active);
+            Qt.callLater(root._settleGuard);
         if (!active && _keyboardReturnFocus) {
             const back = _keyboardReturnFocus;
             _keyboardReturnFocus = null;
