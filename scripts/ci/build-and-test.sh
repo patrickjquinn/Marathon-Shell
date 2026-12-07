@@ -71,6 +71,9 @@ export KEEL_QML=/keel/qml
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
 	-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 cmake --build build
+# How much of the QML of each module qmlcachegen compiled to C++.
+cmake --build build --target all_aotstats >/dev/null
+grep -E "^Module .*: [0-9]|^Total" build/.rcc/qmlcache/all_aotstats.txt
 ctest --test-dir build --output-on-failure
 # ctest shows no output for a suite that passes, so print the totals of each.
 awk "/^[0-9]+\/[0-9]+ Test: /{t=\$3} /^Totals:/{print t \": \" \$0}" build/Testing/Temporary/LastTest.log
