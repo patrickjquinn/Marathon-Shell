@@ -47,7 +47,8 @@ TestCase {
         SettingsManagerCpp.defaultUserScaleFactor = 1;
         MMotion.reduceMotion = false;
         window.requestActivate();
-        tryVerify(() => window.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => window.activeFocusItem !== null);
         oobe = createTemporaryObject(oobeComponent, window.contentItem);
         verify(oobe);
         completeSpy.target = oobe;

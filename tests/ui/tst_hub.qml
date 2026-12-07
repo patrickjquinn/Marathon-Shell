@@ -431,7 +431,8 @@ TestCase {
             }
         ];
         hub.Window.window.requestActivate();
-        tryVerify(() => hub.Window.window.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => hub.Window.window.activeFocusItem !== null);
         const actions = findChild(row(0), "hubRowActions");
         const activated = createTemporaryObject(spyComponent, tc, {
             target: row(0),

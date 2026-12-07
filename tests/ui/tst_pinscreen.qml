@@ -44,7 +44,8 @@ TestCase {
         Security.lockoutStateChanged();
         pinScreen.authenticating = false;
         win.requestActivate();
-        tryVerify(() => win.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => win.activeFocusItem !== null);
         pinScreen.show();
     }
 

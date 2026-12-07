@@ -38,7 +38,8 @@ TestCase {
         doneSpy.clear();
         beat.reset();
         win.requestActivate();
-        tryVerify(() => win.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => win.activeFocusItem !== null);
         beat.forceActiveFocus();
     }
 

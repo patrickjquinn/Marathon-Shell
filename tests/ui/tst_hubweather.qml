@@ -131,7 +131,8 @@ TestCase {
     function test_noLocationOpensTheChooser() {
         WeatherClient.state = "no-location";
         window.requestActivate();
-        tryVerify(() => window.active);
+        // active is also true while a transient parent has focus.
+        tryVerify(() => window.activeFocusItem !== null);
         settle();
         mouseClick(findChild(hub, "weatherSummary"));
         tryVerify(() => sheet().open && sheet().choosing);
