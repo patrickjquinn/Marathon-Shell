@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 8 Dec 2026 11:30:19 +0000
+Subject: [PATCH] board: mediatek: jp2601: start the OS with nothing on the
+ panel
+
+U-Boot printed its whole console on the panel at every boot: the
+autoboot prompt, the DRAM and carve-out lines, the SCSI scan, the
+alive marker, the last run's log and EFI's failed Boot#### loads,
+black on white over LK's screen. A phone shouldn't show that.
+
+Send stdout and stderr to nulldev, autoboot without a prompt, keep
+the early framebuffer for failures only and leave the last run's log
+for `run jp_lastlog`. The console comes back on the panel only when no
+OS starts. The U-Boot tree's ramoops node follows the kernel's to
+0x6e800000.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm/dts/mt6858-jolla-jp2601.dts               | 13 +++++--------
+ arch/arm/mach-mediatek/lk-chainload.c              | 14 ++++----------
+ .../mediatek/mediatek-mobile/jp2601-chainload.env  | 11 ++++++-----
+ configs/mt6858_jp2601_chainload_defconfig          |  2 +-
+ 4 files changed, 16 insertions(+), 24 deletions(-)
+
+diff --git a/arch/arm/dts/mt6858-jolla-jp2601.dts b/arch/arm/dts/mt6858-jolla-jp2601.dts
+index 97b833d7829..6296b7ac2a8 100644
+--- a/arch/arm/dts/mt6858-jolla-jp2601.dts
++++ b/arch/arm/dts/mt6858-jolla-jp2601.dts
+@@ -40,17 +40,14 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
+-		/*
+-		 * The stock kernel's ramoops layout, which the mainline tree
+-		 * keeps: lk_lastlog reads the last boot's logs from it.
+-		 */
+-		ramoops@6ec00000 {
++		/* The OS's ramoops, as the kernel's tree has it; lk_lastlog reads it. */
++		ramoops@6e800000 {
+ 			compatible = "ramoops";
+-			reg = <0x0 0x6ec00000 0x0 0x310000>;
+-			record-size = <0x1000>;
++			reg = <0x0 0x6e800000 0x0 0x400000>;
++			record-size = <0x10000>;
+ 			console-size = <0x200000>;
+-			ftrace-size = <0x1000>;
+ 			pmsg-size = <0x100000>;
++			ecc-size = <16>;
+ 		};
+ 	};
+ };
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+index e3168e02ecf..de763d6a8ad 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.c
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -180,9 +180,9 @@ int mach_cpu_init(void)
+ 
+ 	lk_framebuffer(lk);
+ 	earlyfb_setup();
+-	earlyfb_printf("U-Boot " PLAIN_VERSION " chain-loaded by LK, EL%u", current_el());
+-	earlyfb_printf("LK FDT %#llx: %s", (unsigned long long)get_prev_bl_fdt_addr(),
+-		       lk ? "ok" : "BAD");
++	if (!lk)
++		earlyfb_printf("U-Boot " PLAIN_VERSION ": LK FDT %#llx BAD",
++			       (unsigned long long)get_prev_bl_fdt_addr());
+ 	return 0;
+ }
+ 
+@@ -329,7 +329,6 @@ static int lk_dram_init(const void *fdt)
+ 	i = build_mem_map(lk_framebuffer(fdt), ramoops());
+ 	if (i < 0)
+ 		return i;
+-	earlyfb_printf("%d carve-outs, %d map regions", carveout_num, i);
+ 
+ 	gd->ram_base = banks[0].start;
+ 	gd->ram_size = 0;
+@@ -341,16 +340,11 @@ static int lk_dram_init(const void *fdt)
+ int dram_init(void)
+ {
+ 	const void *fdt = lk_tree();
+-	int i, ret;
++	int ret;
+ 
+ 	ret = fdt ? lk_dram_init(fdt) : -ENODATA;
+-	for (i = 0; i < bank_num; i++)
+-		earlyfb_printf("DRAM %#llx +%llu MiB", (unsigned long long)banks[i].start,
+-			       (unsigned long long)(banks[i].end - banks[i].start) >> 20);
+ 	if (ret)
+ 		earlyfb_printf("FAIL dram_init: %d", ret);
+-	else
+-		earlyfb_printf("relocating below %#llx", (unsigned long long)reloc_top);
+ 	return ret;
+ }
+ 
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+index e14999b2429..1d84152ca46 100644
+--- a/board/mediatek/mediatek-mobile/jp2601-chainload.env
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -1,6 +1,8 @@
+ stdin=nulldev
+-stdout=vidconsole
+-stderr=vidconsole
++# Nothing on the panel while the OS starts; jp_loud shows the failures.
++stdout=nulldev
++stderr=nulldev
++jp_loud=setenv stdout vidconsole; setenv stderr vidconsole
+ 
+ # The OS as on the Q25 and MP01: userdata holds a nested GPT (4 KiB
+ # sectors) whose first partition is the ESP, with systemd-boot. blkmap
+@@ -21,12 +23,11 @@ initrd_high=0xffffffffffffffff
+ bootargs=console=tty0 fbcon=font:TER16x32 clk_ignore_unused pd_ignore_unused panic=30 oops=panic loglevel=7 printk.devkmsg=on
+ jp_boot_b=lk_load ${jp_fit_addr} && lk_rebootmode bootloader && bootm ${jp_fit_addr}
+ 
+-# How the last OS run ended, from ramoops: a photo of the panel is the log.
+-# Skipped when that run's USB worked, since its log is then readable there.
++# How the last OS run ended, from ramoops, for `run jp_lastlog` by hand.
+ jp_lastlog=if lk_lastlog find console 'USB configured by the host'; then echo 'last run: USB worked'; else if lk_lastlog pmsg 30; then sleep 10; fi; if lk_lastlog console 280 35 8; then sleep 10; fi; fi
+ 
+ # Over USB: the OS's own gadget when it starts; LK's fastboot when UFS
+ # works but there is no OS to start; a plain reset when U-Boot fails
+ # before that, so that LK boots this slot again until its tries run out
+ # and then falls back to the other slot.
+-bootcmd=run jp_lastlog; if lk_alive; then run jp_os; run jp_boot_b; echo '*** no OS started - LK fastboot in 20 s ***'; sleep 20; lk_reboot bootloader; else echo '*** FAILED - reset in 30 s ***'; sleep 30; lk_reboot; fi
++bootcmd=if lk_alive; then run jp_os; run jp_boot_b; run jp_loud; echo '*** no OS started - LK fastboot in 20 s ***'; sleep 20; lk_reboot bootloader; else run jp_loud; echo '*** FAILED - reset in 30 s ***'; sleep 30; lk_reboot; fi
+diff --git a/configs/mt6858_jp2601_chainload_defconfig b/configs/mt6858_jp2601_chainload_defconfig
+index 0a50f6151ca..7ebaed185aa 100644
+--- a/configs/mt6858_jp2601_chainload_defconfig
++++ b/configs/mt6858_jp2601_chainload_defconfig
+@@ -13,7 +13,7 @@ CONFIG_IDENT_STRING=" mt6858-jp2601-chainload"
+ CONFIG_DYNAMIC_SYS_CLK_FREQ=y
+ CONFIG_EFI_VARIABLE_NO_STORE=y
+ CONFIG_FIT=y
+-CONFIG_BOOTDELAY=0
++CONFIG_BOOTDELAY=-2
+ CONFIG_SYS_DEVICE_NULLDEV=y
+ # CONFIG_DISPLAY_CPUINFO is not set
+ # CONFIG_BOARD_INIT is not set

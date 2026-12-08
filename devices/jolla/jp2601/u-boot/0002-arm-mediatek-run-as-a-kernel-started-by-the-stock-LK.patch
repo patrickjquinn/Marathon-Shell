@@ -1,0 +1,793 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:18:34 +0000
+Subject: [PATCH] arm: mediatek: run as a kernel started by the stock LK
+
+On phones whose LK cannot be replaced, U-Boot can still run as the
+"kernel" of an Android boot image: LK unpacks it from boot_a or boot_b
+and enters it as it would Linux, through BL31, with x0 pointing at LK's
+device tree. MTK_LK_CHAINLOAD builds U-Boot for that.
+
+The image gets the Linux header with text offset 0 (TEXT_BASE is the
+offset base), so it runs wherever LK puts it; it stays position
+independent. SAVE_PREV_BL_FDT_ADDR keeps x0.
+
+LK's tree is the only description of the phone's memory:
+
+- DRAM comes from its memory nodes. No get_ram_size(): its probe
+  writes would land in carve-outs.
+- The carve-outs come from /reserved-memory and /memreserve/: firmware,
+  TEE, GenieZone, modem, SCP and the panel's buffer, many fenced by the
+  EMI MPU. mem_map is built around them, so that nothing speculates into
+  them, and LMB gets only the DRAM mem_map maps as normal memory
+  (LMB_ARCH_MEM_MAP), so neither U-Boot nor EFI allocates there and
+  EFI's memory map does not offer them to the OS. Reserving them in LMB
+  later is too late: EFI allocates from the top of DRAM as soon as LMB
+  exists.
+- U-Boot relocates to the top of the highest free 64 MiB in the first
+  2 GiB of DRAM, clear of the carve-outs, LK's tree and this image.
+- The board's simple-framebuffer takes the address LK reports in
+  /chosen/atag,videolfb-fb_base_{l,h} and is mapped uncached, so what
+  U-Boot draws reaches the panel even if it hangs.
+
+Before relocation, with no console, lk-earlyfb draws 16x32 text straight
+into that framebuffer, in each of the buffers of LK's vram
+(atag,videolfb-vramSize), since LK flips between them: that U-Boot
+started and at which EL, whether LK's tree is usable, the DRAM and
+carve-outs found, and where U-Boot relocates or why it could not.
+
+Once U-Boot can allocate, it copies LK's tree (EFI may load over the
+original). ft_system_setup() then passes on to the OS's tree:
+
+- each /reserved-memory child with reg, keeping no-map; reusable pools
+  are left out;
+- LK's panel as /chosen simple-framebuffer, as U-Boot drew in it;
+- why LK booted, as /chosen/marathon,boot-reason and
+  marathon,boot-mode: the mode LK chose is in /chosen/atag,boot (size,
+  tag, mode, type; little-endian), the reason only by name, as
+  androidboot.bootreason in the bootconfig LK appends to the initrd,
+  mapped back to MediaTek's numbers.
+
+LK has already made the kernel-boot SMC, so MTK_SMC_JUMP is excluded.
+---
+ arch/arm/mach-mediatek/Kconfig        |  18 +
+ arch/arm/mach-mediatek/Makefile       |   1 +
+ arch/arm/mach-mediatek/lk-chainload.c | 561 ++++++++++++++++++++++++++
+ arch/arm/mach-mediatek/lk-chainload.h |  11 +
+ arch/arm/mach-mediatek/lk-earlyfb.c   | 102 +++++
+ 5 files changed, 693 insertions(+)
+ create mode 100644 arch/arm/mach-mediatek/lk-chainload.c
+ create mode 100644 arch/arm/mach-mediatek/lk-chainload.h
+ create mode 100644 arch/arm/mach-mediatek/lk-earlyfb.c
+
+diff --git a/arch/arm/mach-mediatek/Kconfig b/arch/arm/mach-mediatek/Kconfig
+index b228f488b54..0918c9bc700 100644
+--- a/arch/arm/mach-mediatek/Kconfig
++++ b/arch/arm/mach-mediatek/Kconfig
+@@ -248,4 +248,22 @@ config MTK_SMC_JUMP
+ 	  needs to be notified about jumping to kernel, via a SMC call. If this
+ 	  does not happen, there is undefined behaviour.
+ 
++config MTK_LK_CHAINLOAD
++	bool "Started by the stock LK as a Linux kernel"
++	depends on ARM64 && !MTK_SMC_JUMP
++	select INIT_SP_RELATIVE
++	select LINUX_KERNEL_IMAGE_HEADER
++	select LMB_ARCH_MEM_MAP if LMB
++	select SAVE_PREV_BL_FDT_ADDR
++	help
++	  The phone's own LK loads U-Boot from boot_a or boot_b as an arm64
++	  Image and enters it as it would Linux, with x0 pointing at its
++	  device tree. DRAM, the carve-outs U-Boot must neither map nor
++	  allocate from, LK's framebuffer and its boot reason come from
++	  that tree. LK has already made the kernel-boot SMC, so U-Boot
++	  does not.
++
++config LNX_KRNL_IMG_TEXT_OFFSET_BASE
++	default TEXT_BASE if MTK_LK_CHAINLOAD
++
+ endif
+diff --git a/arch/arm/mach-mediatek/Makefile b/arch/arm/mach-mediatek/Makefile
+index 4ea398c0ff9..bbd31ac4075 100644
+--- a/arch/arm/mach-mediatek/Makefile
++++ b/arch/arm/mach-mediatek/Makefile
+@@ -3,6 +3,7 @@
+ obj-$(CONFIG_ARM64) += armv8-mem-map.o
+ obj-y	+= cpu.o
+ obj-$(CONFIG_MTK_TZ_MOVABLE)	+= tzcfg.o
++obj-$(CONFIG_MTK_LK_CHAINLOAD)	+= lk-chainload.o lk-earlyfb.o
+ obj-$(CONFIG_XPL_BUILD)	+= spl.o
+ 
+ obj-$(CONFIG_TARGET_MT6878) += mt6878/
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+new file mode 100644
+index 00000000000..21c63b0b669
+--- /dev/null
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -0,0 +1,561 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * U-Boot started by MediaTek's stock LK as if it were Linux: LK unpacks it
++ * from boot_a or boot_b and enters it with x0 pointing at LK's device tree,
++ * which save_boot_params() keeps.
++ *
++ * That tree is the only description of the phone's memory. DRAM comes from
++ * its memory nodes; the firmware, TEE, modem and display carve-outs from
++ * /reserved-memory, many of them fenced by the EMI MPU. The carve-outs are
++ * left out of the MMU map, so nothing speculates into them, and out of
++ * LMB, so neither U-Boot nor EFI allocates there and EFI's memory map does
++ * not offer them to the OS. U-Boot relocates into the highest free stretch
++ * in the first 2 GiB of DRAM, and passes the carve-outs, LK's framebuffer
++ * and LK's boot reason on to the OS's tree.
++ */
++
++#include <dm.h>
++#include <fdt_support.h>
++#include <fdtdec.h>
++#include <image.h>
++#include <init.h>
++#include <lmb.h>
++#include <malloc.h>
++#include <version.h>
++#include <video.h>
++#include <asm/armv8/mmu.h>
++#include <asm/global_data.h>
++#include <asm/sections.h>
++#include <asm/system.h>
++#include <asm/unaligned.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <linux/libfdt.h>
++#include <linux/sizes.h>
++#include "lk-chainload.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define DRAM_BASE	SZ_1G
++#define DRAM_MAX	(64ULL * SZ_1G)
++/* Relocated U-Boot, malloc area, page tables and stack */
++#define RELOC_SPAN	SZ_64M
++#define MAX_BUSY	96
++#define MAX_REGIONS	(MAX_BUSY + CONFIG_NR_DRAM_BANKS + 3)
++
++#define ATTR_NORMAL	(PTE_BLOCK_MEMTYPE(MT_NORMAL) | PTE_BLOCK_OUTER_SHARE)
++#define ATTR_NC		(PTE_BLOCK_MEMTYPE(MT_NORMAL_NC) | PTE_BLOCK_INNER_SHARE | \
++			 PTE_BLOCK_PXN | PTE_BLOCK_UXN)
++#define ATTR_DEVICE	(PTE_BLOCK_MEMTYPE(MT_DEVICE_NGNRNE) | PTE_BLOCK_NON_SHARE | \
++			 PTE_BLOCK_PXN | PTE_BLOCK_UXN)
++
++struct range {
++	u64 start;
++	u64 end;
++};
++
++/* Filled before relocation, when .bss is not usable yet */
++static struct range banks[CONFIG_NR_DRAM_BANKS] __section(".data");
++static int bank_num __section(".data");
++static phys_addr_t reloc_top __section(".data");
++static struct range carveouts[MAX_BUSY + 1] __section(".data");
++static int carveout_num __section(".data");
++static struct mm_region lk_mem_map[MAX_REGIONS] __section(".data");
++
++struct mm_region *mem_map = lk_mem_map;
++
++static const void *lk_tree(void)
++{
++	ulong addr = get_prev_bl_fdt_addr();
++
++	if (addr < DRAM_BASE || addr >= DRAM_BASE + DRAM_MAX || addr % 8 ||
++	    fdt_check_header((void *)addr))
++		return NULL;
++	return (const void *)addr;
++}
++
++static bool add_range(struct range *r, int *n, int max, u64 start, u64 size)
++{
++	if (!size)
++		return true;
++	if (*n == max)
++		return false;
++	r[*n].start = start;
++	r[*n].end = start + size;
++	(*n)++;
++	return true;
++}
++
++static bool add_regs(const void *fdt, int node, int ac, int sc,
++		     struct range *r, int *n, int max)
++{
++	const fdt32_t *cell;
++	int len;
++
++	cell = fdt_getprop(fdt, node, "reg", &len);
++	if (!cell)
++		return true;
++	for (len /= 4 * (ac + sc); len > 0; len--, cell += ac + sc)
++		if (!add_range(r, n, max, fdt_read_number(cell, ac),
++			       fdt_read_number(cell + ac, sc)))
++			return false;
++	return true;
++}
++
++static bool cells_ok(int ac, int sc)
++{
++	return ac >= 1 && ac <= 2 && sc >= 1 && sc <= 2;
++}
++
++static void sort_ranges(struct range *r, int n)
++{
++	struct range tmp;
++	int i, j;
++
++	for (i = 1; i < n; i++)
++		for (j = i; j > 0 && r[j - 1].start > r[j].start; j--) {
++			tmp = r[j];
++			r[j] = r[j - 1];
++			r[j - 1] = tmp;
++		}
++}
++
++/* Top of the highest RELOC_SPAN in [lo, hi) that no busy range touches */
++static u64 free_top(const struct range *busy, int n, u64 lo, u64 hi)
++{
++	u64 top = ALIGN_DOWN(hi, SZ_2M);
++	int i;
++
++restart:
++	if (top < lo + RELOC_SPAN)
++		return 0;
++	for (i = 0; i < n; i++) {
++		if (busy[i].start < top && busy[i].end > top - RELOC_SPAN) {
++			top = ALIGN_DOWN(busy[i].start, SZ_2M);
++			goto restart;
++		}
++	}
++	return top;
++}
++
++/* The board's simple-framebuffer, at the address LK reports for its panel */
++static struct range lk_framebuffer(const void *lk)
++{
++	struct range fb = { 0 };
++	void *fdt = (void *)gd->fdt_blob;
++	const fdt32_t *lo, *hi;
++	fdt32_t *reg;
++	int chosen, node, ac, sc, len;
++	u64 base;
++
++	node = fdt_node_offset_by_compatible(fdt, -1, "simple-framebuffer");
++	if (node < 0)
++		return fb;
++	ac = fdt_address_cells(fdt, fdt_parent_offset(fdt, node));
++	sc = fdt_size_cells(fdt, fdt_parent_offset(fdt, node));
++	reg = fdt_getprop_w(fdt, node, "reg", &len);
++	if (!reg || !cells_ok(ac, sc) || len < 4 * (ac + sc))
++		return fb;
++
++	chosen = lk ? fdt_path_offset(lk, "/chosen") : -1;
++	lo = chosen < 0 ? NULL : fdt_getprop(lk, chosen, "atag,videolfb-fb_base_l", &len);
++	hi = chosen < 0 ? NULL : fdt_getprop(lk, chosen, "atag,videolfb-fb_base_h", NULL);
++	if (lo && hi && len == 4) {
++		base = (u64)fdt32_to_cpu(*hi) << 32 | fdt32_to_cpu(*lo);
++		if (ac == 2)
++			reg[0] = cpu_to_fdt32(base >> 32);
++		else if (base >> 32)
++			return fb;
++		reg[ac - 1] = cpu_to_fdt32(base);
++	}
++
++	fb.start = fdt_read_number(reg, ac);
++	fb.end = fb.start + fdt_read_number(reg + ac, sc);
++	return fb;
++}
++
++/* The size of LK's vram, which holds its framebuffers */
++static u64 lk_vram(const void *lk)
++{
++	const fdt32_t *cell;
++	int chosen, len;
++
++	chosen = lk ? fdt_path_offset(lk, "/chosen") : -1;
++	cell = chosen < 0 ? NULL : fdt_getprop(lk, chosen, "atag,videolfb-vramSize", &len);
++	return cell && (len == 4 || len == 8) ? fdt_read_number(cell, len / 4) : 0;
++}
++
++int mach_cpu_init(void)
++{
++	const void *lk = lk_tree();
++
++	lk_framebuffer(lk);
++	earlyfb_setup(lk_vram(lk));
++	earlyfb_printf("U-Boot " PLAIN_VERSION " chain-loaded by LK, EL%u", current_el());
++	earlyfb_printf("LK FDT %#llx: %s", (unsigned long long)get_prev_bl_fdt_addr(),
++		       lk ? "ok" : "BAD");
++	return 0;
++}
++
++static bool add_region(int *k, u64 start, u64 end, u64 attrs)
++{
++	if (*k >= MAX_REGIONS - 1)
++		return false;
++	lk_mem_map[*k].virt = start;
++	lk_mem_map[*k].phys = start;
++	lk_mem_map[*k].size = end - start;
++	lk_mem_map[*k].attrs = attrs;
++	(*k)++;
++	return true;
++}
++
++/*
++ * MMIO below DRAM, DRAM around the carve-outs, and the framebuffer uncached,
++ * so that what U-Boot draws reaches the panel even if it hangs before a
++ * cache flush.
++ */
++static int build_mem_map(struct range fb)
++{
++	struct range *holes = carveouts;
++	int b, i, k = 0, n = carveout_num;
++	u64 cur;
++
++	if (fb.end > fb.start)
++		holes[n++] = fb;
++	for (i = 0; i < n; i++) {
++		holes[i].start = ALIGN_DOWN(holes[i].start, SZ_4K);
++		holes[i].end = ALIGN(holes[i].end, SZ_4K);
++	}
++	sort_ranges(holes, n);
++	carveout_num = n;
++
++	if (!add_region(&k, 0, banks[0].start, ATTR_DEVICE))
++		return -E2BIG;
++	for (b = 0; b < bank_num; b++) {
++		cur = banks[b].start;
++		for (i = 0; i < n && cur < banks[b].end; i++) {
++			if (holes[i].end <= cur)
++				continue;
++			if (holes[i].start >= banks[b].end)
++				break;
++			if (holes[i].start > cur &&
++			    !add_region(&k, cur, holes[i].start, ATTR_NORMAL))
++				return -E2BIG;
++			cur = max(cur, holes[i].end);
++		}
++		if (cur < banks[b].end && !add_region(&k, cur, banks[b].end, ATTR_NORMAL))
++			return -E2BIG;
++	}
++	if (fb.end > fb.start && !add_region(&k, fb.start, fb.end, ATTR_NC))
++		return -E2BIG;
++	memset(&lk_mem_map[k], 0, sizeof(lk_mem_map[k]));
++	return k;
++}
++
++/* LMB gets the DRAM the MMU maps as normal memory: none of LK's carve-outs */
++void lmb_arch_add_memory(void)
++{
++	struct mm_region *r;
++
++	for (r = lk_mem_map; r->size; r++)
++		if (r->attrs == ATTR_NORMAL)
++			lmb_add(r->phys, r->size);
++}
++
++static int lk_dram_init(const void *fdt)
++{
++	struct range busy[MAX_BUSY + 2];
++	ulong image_end;
++	u64 addr, size, hi;
++	int i, n = 0, node, sub, ac, sc;
++
++	ac = fdt_address_cells(fdt, 0);
++	sc = fdt_size_cells(fdt, 0);
++	if (!cells_ok(ac, sc))
++		return -EINVAL;
++	for (node = fdt_node_offset_by_prop_value(fdt, -1, "device_type", "memory",
++						  sizeof("memory"));
++	     node >= 0;
++	     node = fdt_node_offset_by_prop_value(fdt, node, "device_type", "memory",
++						  sizeof("memory")))
++		if (!add_regs(fdt, node, ac, sc, banks, &bank_num, ARRAY_SIZE(banks)))
++			return -E2BIG;
++	if (!bank_num)
++		return -ENODATA;
++	sort_ranges(banks, bank_num);
++
++	node = fdt_path_offset(fdt, "/reserved-memory");
++	if (node >= 0) {
++		ac = fdt_address_cells(fdt, node);
++		sc = fdt_size_cells(fdt, node);
++		if (!cells_ok(ac, sc))
++			return -EINVAL;
++		fdt_for_each_subnode(sub, fdt, node)
++			if (!add_regs(fdt, sub, ac, sc, carveouts, &n, MAX_BUSY))
++				return -E2BIG;
++	}
++	for (i = 0; i < fdt_num_mem_rsv(fdt); i++)
++		if (fdt_get_mem_rsv(fdt, i, &addr, &size) ||
++		    !add_range(carveouts, &n, MAX_BUSY, addr, size))
++			return -E2BIG;
++	carveout_num = n;
++
++	/* Not for relocation: LK's tree, and this copy of U-Boot with its early stack */
++	memcpy(busy, carveouts, n * sizeof(*busy));
++	image_end = max((ulong)__bss_end, (ulong)__bss_start + CONFIG_SYS_INIT_SP_BSS_OFFSET);
++	add_range(busy, &n, MAX_BUSY + 2, (ulong)fdt, fdt_totalsize(fdt));
++	add_range(busy, &n, MAX_BUSY + 2, (ulong)__image_copy_start,
++		  image_end - (ulong)__image_copy_start);
++
++	hi = min3(banks[0].end, banks[0].start + SZ_2G, 4ULL * SZ_1G);
++	reloc_top = free_top(busy, n, banks[0].start, hi);
++	if (!reloc_top)
++		return -ENOMEM;
++
++	i = build_mem_map(lk_framebuffer(fdt));
++	if (i < 0)
++		return i;
++	earlyfb_printf("%d carve-outs, %d map regions", carveout_num, i);
++
++	gd->ram_base = banks[0].start;
++	gd->ram_size = 0;
++	for (i = 0; i < bank_num; i++)
++		gd->ram_size += banks[i].end - banks[i].start;
++	return 0;
++}
++
++int dram_init(void)
++{
++	const void *fdt = lk_tree();
++	int i, ret;
++
++	ret = fdt ? lk_dram_init(fdt) : -ENODATA;
++	for (i = 0; i < bank_num; i++)
++		earlyfb_printf("DRAM %#llx +%llu MiB", (unsigned long long)banks[i].start,
++			       (unsigned long long)(banks[i].end - banks[i].start) >> 20);
++	if (ret)
++		earlyfb_printf("FAIL dram_init: %d", ret);
++	else
++		earlyfb_printf("relocating below %#llx", (unsigned long long)reloc_top);
++	return ret;
++}
++
++int dram_init_banksize(void)
++{
++	int i;
++
++	for (i = 0; i < bank_num; i++) {
++		gd->dram[i].start = banks[i].start;
++		gd->dram[i].size = banks[i].end - banks[i].start;
++	}
++	return 0;
++}
++
++phys_addr_t board_get_usable_ram_top(phys_size_t __maybe_unused total_size)
++{
++	return reloc_top;
++}
++
++/* LK's tree, copied once U-Boot can allocate: EFI may load over the original */
++static void *lk_fdt;
++
++#define BOOTCONFIG_MAGIC	"#BOOTCONFIG\n"
++#define BOOTCONFIG_MAGIC_LEN	12
++#define LK_BOOT_REASON		"\nandroidboot.bootreason="
++
++/* LK's names for the preloader's boot reasons, and their numbers */
++static const struct {
++	const char *name;
++	u32 value;
++} lk_boot_reasons[] = {
++	{ "PowerKey", 0 }, { "usb", 1 }, { "rtc", 2 }, { "wdt", 3 },
++	{ "tool_by_pass_pwk", 5 }, { "2sec_reboot", 6 }, { "unknown_reboot", 7 },
++	{ "wdt_sw", 9 }, { "wdt_hw", 10 }, { "ocp", 30 }, { "reboot_longkey", 31 },
++	{ "power_loss", 32 }, { "RebootException", 33 },
++};
++
++static struct {
++	bool valid;
++	u32 value;
++} boot_reason, boot_mode;
++
++static ulong chosen_addr(const void *fdt, int chosen, const char *name)
++{
++	int len;
++	const fdt32_t *cell = fdt_getprop(fdt, chosen, name, &len);
++
++	return cell && (len == 4 || len == 8) ? fdt_read_number(cell, len / 4) : 0;
++}
++
++/*
++ * LK passes the boot mode it chose in /chosen/atag,boot (size, tag, mode,
++ * type, little-endian), and the boot reason only by name, in the bootconfig
++ * it appends to the initrd: one "\nandroidboot.<key>=<value>" per entry.
++ */
++static void lk_boot_reason(const void *fdt)
++{
++	const char *data, *val = NULL;
++	ulong start, end, hdr;
++	const u8 *atag;
++	int chosen, len = 0, i;
++	u32 size;
++
++	chosen = fdt_path_offset(fdt, "/chosen");
++	if (chosen < 0)
++		return;
++	atag = fdt_getprop(fdt, chosen, "atag,boot", &len);
++	if (atag && len >= 12) {
++		boot_mode.valid = true;
++		boot_mode.value = get_unaligned_le32(atag + 8);
++	}
++
++	start = chosen_addr(fdt, chosen, "linux,initrd-start");
++	end = chosen_addr(fdt, chosen, "linux,initrd-end");
++	if (start && end >= start + 8 + BOOTCONFIG_MAGIC_LEN &&
++	    !memcmp((void *)end - BOOTCONFIG_MAGIC_LEN, BOOTCONFIG_MAGIC,
++		    BOOTCONFIG_MAGIC_LEN)) {
++		hdr = end - BOOTCONFIG_MAGIC_LEN - 8;
++		size = get_unaligned_le32((void *)hdr);
++		data = (const char *)hdr - size;
++		if (size <= hdr - start && memchr(data, '\0', size))
++			val = strstr(data, LK_BOOT_REASON);
++	}
++	len = 0;
++	if (val) {
++		val += strlen(LK_BOOT_REASON);
++		len = strcspn(val, "\n");
++		for (i = 0; i < ARRAY_SIZE(lk_boot_reasons); i++) {
++			if (strlen(lk_boot_reasons[i].name) == len &&
++			    !strncmp(val, lk_boot_reasons[i].name, len)) {
++				boot_reason.valid = true;
++				boot_reason.value = lk_boot_reasons[i].value;
++				break;
++			}
++		}
++	}
++	printf("LK boot mode %d, boot reason %.*s\n",
++	       boot_mode.valid ? (int)boot_mode.value : -1, len, val ?: "");
++}
++
++int board_late_init(void)
++{
++	const void *fdt = lk_tree();
++
++	if (!fdt)
++		return -ENODATA;
++	lk_fdt = malloc(fdt_totalsize(fdt));
++	if (!lk_fdt)
++		return -ENOMEM;
++	memcpy(lk_fdt, fdt, fdt_totalsize(fdt));
++	lk_boot_reason(lk_fdt);
++	return 0;
++}
++
++/* LK's carve-outs, as the OS's own. Reusable pools are left to the OS. */
++static int ft_lk_reserved(void *blob)
++{
++	struct fdt_resource res;
++	struct fdt_memory mem;
++	char name[32];
++	u64 addr, size;
++	int i, node, sub, ret;
++
++	for (i = 0; i < fdt_num_mem_rsv(lk_fdt); i++) {
++		if (fdt_get_mem_rsv(lk_fdt, i, &addr, &size))
++			continue;
++		ret = fdt_add_mem_rsv(blob, addr, size);
++		if (ret)
++			return ret;
++	}
++
++	node = fdt_path_offset(lk_fdt, "/reserved-memory");
++	if (node < 0)
++		return 0;
++	fdt_for_each_subnode(sub, lk_fdt, node) {
++		if (fdt_getprop(lk_fdt, sub, "reusable", NULL) ||
++		    !fdtdec_get_is_enabled(lk_fdt, sub))
++			continue;
++		strlcpy(name, fdt_get_name(lk_fdt, sub, NULL), sizeof(name));
++		name[strcspn(name, "@")] = '\0';
++		for (i = 0; !fdt_get_resource(lk_fdt, sub, "reg", i, &res); i++) {
++			mem.start = res.start;
++			mem.end = res.end;
++			ret = fdtdec_add_reserved_memory(blob, name, &mem, NULL, 0, NULL,
++							 fdt_getprop(lk_fdt, sub, "no-map", NULL) ?
++							 FDTDEC_RESERVED_MEMORY_NO_MAP : 0);
++			/* The OS's tree has its own node of that name and address */
++			if (ret && ret != -FDT_ERR_EXISTS)
++				return ret;
++		}
++	}
++	return 0;
++}
++
++/*
++ * Why the phone powered on: /chosen/marathon,boot-reason (MediaTek's numbers:
++ * 0 power key, 1 charger, 2 RTC alarm, 3+ reset) and marathon,boot-mode.
++ */
++static int ft_boot_reason(void *blob)
++{
++	int chosen = fdt_find_or_add_subnode(blob, 0, "chosen");
++
++	if (chosen < 0)
++		return chosen;
++	if (boot_reason.valid)
++		fdt_setprop_u32(blob, chosen, "marathon,boot-reason", boot_reason.value);
++	if (boot_mode.valid)
++		fdt_setprop_u32(blob, chosen, "marathon,boot-mode", boot_mode.value);
++	return 0;
++}
++
++/* LK's panel as the OS's simple-framebuffer, as U-Boot drew in it */
++static int ft_framebuffer(void *blob)
++{
++	struct video_uc_plat *plat;
++	struct video_priv *priv;
++	struct udevice *dev;
++	int chosen, off, ret;
++
++	if (uclass_first_device_err(UCLASS_VIDEO, &dev))
++		return 0;
++	plat = dev_get_uclass_plat(dev);
++	priv = dev_get_uclass_priv(dev);
++	if (priv->bpix != VIDEO_BPP32)
++		return 0;
++
++	off = fdt_node_offset_by_compatible(blob, -1, "simple-framebuffer");
++	if (off < 0) {
++		chosen = fdt_find_or_add_subnode(blob, 0, "chosen");
++		if (chosen < 0)
++			return chosen;
++		/* Linux takes missing cells from the root, U-Boot does not */
++		if (!fdt_getprop(blob, chosen, "#address-cells", NULL)) {
++			ret = fdt_setprop_u32(blob, chosen, "#address-cells", 2);
++			ret = ret ?: fdt_setprop_u32(blob, chosen, "#size-cells", 2);
++			ret = ret ?: fdt_setprop_empty(blob, chosen, "ranges");
++			if (ret)
++				return ret;
++		}
++		off = fdt_add_subnode(blob, chosen, "framebuffer");
++		if (off < 0)
++			return off;
++		ret = fdt_setprop_string(blob, off, "compatible", "simple-framebuffer");
++		if (ret)
++			return ret;
++	}
++	return fdt_setup_simplefb_node(blob, off, plat->base, priv->xsize, priv->ysize,
++				       priv->line_length, "a8r8g8b8");
++}
++
++int ft_system_setup(void *blob, struct bd_info *bd)
++{
++	int ret;
++
++	if (!lk_fdt)
++		return -ENODATA;
++	ret = ft_lk_reserved(blob);
++	if (ret)
++		printf("LK reserved-memory not passed on: %d\n", ret);
++	ret = ret ?: ft_boot_reason(blob);
++	return ret ?: ft_framebuffer(blob);
++}
+diff --git a/arch/arm/mach-mediatek/lk-chainload.h b/arch/arm/mach-mediatek/lk-chainload.h
+new file mode 100644
+index 00000000000..52fb601ac43
+--- /dev/null
++++ b/arch/arm/mach-mediatek/lk-chainload.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __MTK_LK_CHAINLOAD_H
++#define __MTK_LK_CHAINLOAD_H
++
++#include <linux/types.h>
++
++void earlyfb_setup(u64 vram);
++void earlyfb_printf(const char *fmt, ...)
++	__attribute__((format(printf, 1, 2)));
++
++#endif
+diff --git a/arch/arm/mach-mediatek/lk-earlyfb.c b/arch/arm/mach-mediatek/lk-earlyfb.c
+new file mode 100644
+index 00000000000..f3914920dd5
+--- /dev/null
++++ b/arch/arm/mach-mediatek/lk-earlyfb.c
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Text on the board's simple-framebuffer before relocation, while there is
++ * no console: on a phone with no serial port, the panel LK left running is
++ * the only place a chain-loaded U-Boot can show how far it got. LK flips
++ * between the buffers in its vram, so the text goes into each of them.
++ */
++
++#include <fdtdec.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <video_font_ter16x32.h>
++#include <asm/global_data.h>
++#include <asm/io.h>
++#include <linux/libfdt.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++#include "lk-chainload.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define GLYPH_W		16
++#define GLYPH_H		32
++/* Black on white reads the same whichever channel order the panel uses */
++#define INK		0xff000000
++#define PAPER		0xffffffff
++#define MAX_COPIES	4
++
++static struct {
++	ulong base;
++	ulong size;
++	u32 copies;
++	u32 stride;
++	u32 cols;
++	u32 lines;
++	u32 line;
++} efb __section(".data");
++
++void earlyfb_setup(u64 vram)
++{
++	const void *fdt = gd->fdt_blob;
++	const char *format;
++	fdt_size_t size;
++	fdt_addr_t base;
++	u32 width, height, stride;
++	int node;
++
++	node = fdt_node_offset_by_compatible(fdt, -1, "simple-framebuffer");
++	if (node < 0)
++		return;
++	format = fdt_getprop(fdt, node, "format", NULL);
++	base = fdtdec_get_addr_size_auto_parent(fdt, fdt_parent_offset(fdt, node), node,
++						"reg", 0, &size, false);
++	width = fdtdec_get_uint(fdt, node, "width", 0);
++	height = fdtdec_get_uint(fdt, node, "height", 0);
++	stride = fdtdec_get_uint(fdt, node, "stride", 0);
++	if (!format || (strcmp(format, "a8r8g8b8") && strcmp(format, "x8r8g8b8")) ||
++	    base == FDT_ADDR_T_NONE || base % 4 || !width || !height ||
++	    stride < width * 4 || stride % 4 || size < (fdt_size_t)stride * height)
++		return;
++
++	efb.base = base;
++	efb.size = (ulong)stride * height;
++	efb.copies = clamp_t(u64, vram / efb.size, 1, MAX_COPIES);
++	efb.stride = stride;
++	efb.cols = width / GLYPH_W;
++	efb.lines = height / GLYPH_H;
++}
++
++void earlyfb_printf(const char *fmt, ...)
++{
++	char buf[80];
++	va_list args;
++	u32 col, x, y, len, i;
++	ulong pos;
++
++	if (!efb.base || (gd->flags & GD_FLG_RELOC) || efb.line >= efb.lines)
++		return;
++
++	va_start(args, fmt);
++	vsnprintf(buf, sizeof(buf), fmt, args);
++	va_end(args);
++	len = strlen(buf);
++
++	/* Whole rows, so the line stands out on whatever LK left */
++	for (col = 0; col < efb.cols; col++) {
++		u8 c = col < len ? buf[col] : ' ';
++		const u8 *glyph = video_fontdata_16x32 + c * GLYPH_H * GLYPH_W / 8;
++
++		for (y = 0; y < GLYPH_H; y++) {
++			u32 bits = glyph[2 * y] << 8 | glyph[2 * y + 1];
++
++			for (x = 0; x < GLYPH_W; x++) {
++				pos = (efb.line * GLYPH_H + y) * efb.stride + (col * GLYPH_W + x) * 4;
++				for (i = 0; i < efb.copies; i++)
++					__raw_writel(bits & (0x8000 >> x) ? INK : PAPER,
++						     efb.base + i * efb.size + pos);
++			}
++		}
++	}
++	efb.line++;
++}

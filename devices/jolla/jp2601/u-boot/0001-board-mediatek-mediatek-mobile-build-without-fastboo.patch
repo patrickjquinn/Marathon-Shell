@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:18:06 +0000
+Subject: [PATCH] board: mediatek: mediatek-mobile: build without fastboot
+
+misc_init_r() sets up the fastboot buffer and block device from
+FASTBOOT_BUF_SIZE and FASTBOOT_FLASH_BLOCK_DEVICE_ID, which exist only
+with USB fastboot. Build it only then, so that a board without USB
+gadget support can use mediatek-mobile.
+---
+ board/mediatek/mediatek-mobile/mediatek-mobile.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/board/mediatek/mediatek-mobile/mediatek-mobile.c b/board/mediatek/mediatek-mobile/mediatek-mobile.c
+index 308f43eac22..77b137e3605 100644
+--- a/board/mediatek/mediatek-mobile/mediatek-mobile.c
++++ b/board/mediatek/mediatek-mobile/mediatek-mobile.c
+@@ -43,6 +43,7 @@ struct efi_capsule_update_info update_info = {
+ 	.num_images = ARRAY_SIZE(fw_images),
+ };
+ 
++#if IS_ENABLED(CONFIG_USB_FUNCTION_FASTBOOT)
+ static int mediatek_fastboot_setup(void)
+ {
+ 	struct blk_desc *blk_dev;
+@@ -79,3 +80,4 @@ int misc_init_r(void)
+ {
+ 	return mediatek_fastboot_setup();
+ }
++#endif

@@ -17,8 +17,9 @@
 #                                     userdata image's carrier holds it, and
 #                                     boots it, by this name
 #
-# U-Boot stays as it is in boot_b; it boots the ESP in userdata when there
-# is one.
+# U-Boot (scripts/jolla/build-jp2601-uboot.sh) goes in the root as
+# /usr/lib/jp2601/u-boot-jp2601.lz4; jp2601-uboot-update puts it in boot_b
+# once a boot of that root is blessed, so an update brings it too.
 #
 # Arguments go to scripts/build-image.sh: --bump gives the image a new
 # IMAGE_VERSION, which an over-the-air update needs; --packages-only builds
@@ -47,6 +48,7 @@ fi
 
 bash "$SCRIPT_DIR/build-image.sh" jolla-jp2601 "$@"
 case " $* " in *" --packages-only "*) exit 0 ;; esac
+bash "$SCRIPT_DIR/jolla/build-jp2601-uboot.sh" "$DEST/u-boot"
 
 DURANIUM_DIR="${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}/duranium"
 OUT_DIR="$DURANIUM_DIR/mkosi.output/jolla-jp2601_marathon_edge"
@@ -58,6 +60,18 @@ mkdir -p "$DEST"
 mv "$1" "$DEST/$NAME.ext4"
 # The disk image only wraps the same partition in a GPT.
 rm -f "$IMAGE.raw"
+UB=/usr/lib/jp2601/u-boot-jp2601.lz4
+debugfs -w -f - "$DEST/$NAME.ext4" > /dev/null << EOF
+mkdir /usr/lib/jp2601
+write $DEST/u-boot/u-boot-jp2601.lz4 $UB
+set_inode_field /usr/lib/jp2601 uid 0
+set_inode_field /usr/lib/jp2601 gid 0
+set_inode_field /usr/lib/jp2601 mode 040755
+set_inode_field $UB uid 0
+set_inode_field $UB gid 0
+set_inode_field $UB mode 0100644
+EOF
+debugfs -R "cat $UB" "$DEST/$NAME.ext4" 2> /dev/null | cmp - "$DEST/u-boot/u-boot-jp2601.lz4"
 e2fsck -fn "$DEST/$NAME.ext4"
 zstd -T0 -10 -f "$DEST/$NAME.ext4" -o "$DEST/$NAME.ext4.zst"
 FEED=jolla-jp2601_marathon_edge/jolla-jp2601_marathon_edge_$VERSION.ext4

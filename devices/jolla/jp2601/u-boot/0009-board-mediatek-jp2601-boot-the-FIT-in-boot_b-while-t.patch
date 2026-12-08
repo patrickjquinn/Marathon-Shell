@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 19:57:55 +0000
+Subject: [PATCH] board: mediatek: jp2601: boot the FIT in boot_b while there
+ is no ESP
+
+Until userdata holds an ESP, boot the kernel, device tree and initramfs
+that the boot_b image carries as a FIT from 4 MiB: lk_load it, set LK's
+reboot mode to "bootloader" and bootm it. The OS gets LK's carve-outs,
+its framebuffer and the boot reason from ft_system_setup() as before.
+
+The watchdog stays on for Linux's driver to take over, so a kernel that
+hangs before then still resets the phone into fastboot. The command
+line keeps LK's clocks and power domains on (no clock or power driver
+knows them yet), shows the log on fbcon, and reboots 30 s after a
+panic or an oops.
+---
+ board/mediatek/mediatek-mobile/jp2601-chainload.env | 11 ++++++++++-
+ configs/mt6858_jp2601_chainload_defconfig           |  1 +
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+index 27973726edd..ae7322a2ff8 100644
+--- a/board/mediatek/mediatek-mobile/jp2601-chainload.env
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -10,8 +10,17 @@ jp_blkmap=part start ${rootdev} userdata userdata_start && part size ${rootdev}
+ # EFI is reached only when the ESP is there; the OS gets no watchdog.
+ jp_os=run jp_userdata && run jp_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.EFI && wdt dev watchdog@1c00a000 && wdt stop && bootefi bootmgr
+ 
++# Until userdata has an ESP: a FIT in boot_b from 4 MiB (kernel, device
++# tree, initramfs), started with LK's reboot mode already "bootloader",
++# so that a panic, the watchdog or any reboot of that OS ends in LK's
++# fastboot. The watchdog stays on: Linux's driver takes it over.
++jp_fit_addr=0x80000000
++initrd_high=0xffffffffffffffff
++bootargs=console=tty0 clk_ignore_unused pd_ignore_unused panic=30 oops=panic loglevel=7 printk.devkmsg=on
++jp_boot_b=lk_load ${jp_fit_addr} && lk_rebootmode bootloader && bootm ${jp_fit_addr}
++
+ # Over USB: the OS's own gadget when it starts; LK's fastboot when UFS
+ # works but there is no OS to start; a plain reset when U-Boot fails
+ # before that, so that LK boots this slot again until its tries run out
+ # and then falls back to the other slot.
+-bootcmd=if lk_alive; then run jp_os; echo '*** OK, no OS - LK fastboot in 20 s ***'; sleep 20; lk_reboot bootloader; else echo '*** FAILED - reset in 30 s ***'; sleep 30; lk_reboot; fi
++bootcmd=if lk_alive; then run jp_os; run jp_boot_b; echo '*** no OS started - LK fastboot in 20 s ***'; sleep 20; lk_reboot bootloader; else echo '*** FAILED - reset in 30 s ***'; sleep 30; lk_reboot; fi
+diff --git a/configs/mt6858_jp2601_chainload_defconfig b/configs/mt6858_jp2601_chainload_defconfig
+index 893b8c51b9f..0a50f6151ca 100644
+--- a/configs/mt6858_jp2601_chainload_defconfig
++++ b/configs/mt6858_jp2601_chainload_defconfig
+@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x40000000
+ CONFIG_IDENT_STRING=" mt6858-jp2601-chainload"
+ CONFIG_DYNAMIC_SYS_CLK_FREQ=y
+ CONFIG_EFI_VARIABLE_NO_STORE=y
++CONFIG_FIT=y
+ CONFIG_BOOTDELAY=0
+ CONFIG_SYS_DEVICE_NULLDEV=y
+ # CONFIG_DISPLAY_CPUINFO is not set

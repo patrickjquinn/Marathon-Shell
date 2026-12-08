@@ -1,0 +1,60 @@
+#!/bin/sh
+# Put the U-Boot this root carries into boot_b, where LK starts it. boot_b
+# is a boot image (v4, 4 KiB header) whose kernel is U-Boot in an LZ4
+# legacy frame; the rescue FIT at 4 MiB and U-Boot's alive marker at 63 MiB
+# stay as they are. Only a Marathon U-Boot is replaced, and the old first
+# 4 MiB are kept in /var/lib/marathon/boot_b-head.prev.
+#
+#   jp2601-uboot-update [NEW_UBOOT_LZ4 [BOOT_B_DEVICE_OR_FILE]]
+set -eu
+new=${1:-/usr/lib/jp2601/u-boot-jp2601.lz4}
+prev=/var/lib/marathon/boot_b-head.prev
+HEAD=4096
+FIT=4194304
+ALIVE=66060288
+
+dev=${2:-}
+if [ -z "$dev" ]; then
+	for d in /sys/class/block/*; do
+		grep -qx PARTNAME=boot_b "$d/uevent" 2> /dev/null && dev=/dev/${d##*/}
+	done
+fi
+[ -n "$dev" ] || { echo "jp2601-uboot-update: no boot_b" >&2; exit 1; }
+[ -f "$new" ] || exit 0
+
+u32() { od -An -tu4 -j "$2" -N4 "$1" | tr -d ' \n'; }
+# shellcheck disable=SC2059 # the format is the bytes
+le32() { printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255)))"; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+dd if="$dev" of="$tmp/head" bs=$HEAD count=$((FIT / HEAD)) status=none
+[ "$(head -c 8 "$tmp/head")" = ANDROID! ] && [ "$(u32 "$tmp/head" 40)" = 4 ] ||
+	{ echo "jp2601-uboot-update: boot_b is not a v4 boot image" >&2; exit 1; }
+[ "$(dd if="$dev" bs=$HEAD skip=$((ALIVE / HEAD)) count=1 status=none | head -c 20)" = MARATHON-UBOOT-ALIVE ] ||
+	{ echo "jp2601-uboot-update: boot_b holds no Marathon U-Boot; leaving it" >&2; exit 1; }
+[ "$(od -An -tx1 -N4 "$new" | tr -d ' \n')" = 02214c18 ] ||
+	{ echo "jp2601-uboot-update: $new is not an LZ4 legacy frame" >&2; exit 1; }
+
+size=$(stat -c %s "$new")
+[ $((HEAD + size)) -le $FIT ] || { echo "jp2601-uboot-update: $new does not fit before the FIT" >&2; exit 1; }
+old=$(u32 "$tmp/head" 8)
+if [ "$old" = "$size" ] && dd if="$tmp/head" bs=$HEAD skip=1 status=none | head -c "$size" | cmp -s - "$new"; then
+	exit 0
+fi
+
+# The header as it is but for kernel_size; then the kernel, zero to 4 MiB.
+{
+	head -c 8 "$tmp/head"
+	le32 "$size"
+	dd if="$tmp/head" bs=1 skip=12 count=$((HEAD - 12)) status=none
+	cat "$new"
+} > "$tmp/new"
+truncate -s $FIT "$tmp/new"
+
+mkdir -p "${prev%/*}"
+cp "$tmp/head" "$prev.part" && sync "$prev.part" && mv "$prev.part" "$prev"
+dd if="$tmp/new" of="$dev" bs=$HEAD conv=notrunc,fsync status=none
+dd if="$dev" bs=$HEAD count=$((FIT / HEAD)) status=none | cmp -s - "$tmp/new" ||
+	{ echo "jp2601-uboot-update: boot_b reads back wrong; the old head is $prev" >&2; exit 1; }
+echo "jp2601-uboot-update: boot_b has the new U-Boot ($size bytes, was $old)"

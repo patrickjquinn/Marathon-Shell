@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 23:00:34 +0000
+Subject: [PATCH] board: mediatek: jp2601: let a marker on the ESP choose the
+ rescue FIT
+
+Once userdata holds an ESP, U-Boot boots it whenever it is there. To get
+the rescue FIT in boot_b without touching the OS's files, skip the ESP
+when it holds /loader/jp2601-rescue: the boot command then falls through
+to the FIT as it does when there is no ESP.
+---
+ board/mediatek/mediatek-mobile/jp2601-chainload.env | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+index 800882dd6d4..e14999b2429 100644
+--- a/board/mediatek/mediatek-mobile/jp2601-chainload.env
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -8,7 +8,9 @@ stderr=vidconsole
+ jp_userdata=setenv rootdev; for i in 0 1 2 3 4 5 6 7; do if test -z "${rootdev}" && part start scsi ${i} userdata userdata_start; then setenv rootdev "scsi ${i}"; fi; done; test -n "${rootdev}"
+ jp_blkmap=part start ${rootdev} userdata userdata_start && part size ${rootdev} userdata userdata_size && blkmap create root && blkmap map root 0 0x${userdata_size} linear ${rootdev} 0x${userdata_start}
+ # EFI is reached only when the ESP is there; the OS gets no watchdog.
+-jp_os=run jp_userdata && run jp_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.EFI && wdt dev watchdog@1c00a000 && wdt stop && bootefi bootmgr
++# A /loader/jp2601-rescue file on the ESP skips it, for the rescue FIT.
++jp_rescue=if test -e blkmap 0:1 /loader/jp2601-rescue; then echo 'rescue marker on the ESP: the rescue FIT instead'; test 1 -eq 0; else test 0 -eq 0; fi
++jp_os=run jp_userdata && run jp_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.EFI && run jp_rescue && wdt dev watchdog@1c00a000 && wdt stop && bootefi bootmgr
+ 
+ # Until userdata has an ESP: a FIT in boot_b from 4 MiB (kernel, device
+ # tree, initramfs), started with LK's reboot mode already "bootloader",

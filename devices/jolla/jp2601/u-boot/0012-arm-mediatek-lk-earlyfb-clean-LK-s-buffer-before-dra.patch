@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 20:39:07 +0000
+Subject: [PATCH] arm: mediatek: lk-earlyfb: clean LK's buffer before drawing
+
+The JP2601's early lines stayed garbled after each drawn line was
+cleaned from the cache. What fits both runs: LK leaves lines of its
+framebuffer dirty in the data cache, and cleaning them writes LK's
+stale contents back over what U-Boot has just drawn there, line by line.
+
+Clean the whole buffer once before the first line, so nothing stale is
+left to write back, and keep cleaning each line after drawing it. Draw
+only into the buffer LK scans out, the first one, which step zero showed
+is the one on the panel; the copies in LK's other buffers were never
+seen.
+---
+ arch/arm/mach-mediatek/lk-chainload.c | 13 +--------
+ arch/arm/mach-mediatek/lk-chainload.h |  4 +--
+ arch/arm/mach-mediatek/lk-earlyfb.c   | 40 ++++++++++++---------------
+ 3 files changed, 19 insertions(+), 38 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+index 82b2155807c..befa45628c0 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.c
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -174,23 +174,12 @@ static struct range lk_framebuffer(const void *lk)
+ 	return fb;
+ }
+ 
+-/* The size of LK's vram, which holds its framebuffers */
+-static u64 lk_vram(const void *lk)
+-{
+-	const fdt32_t *cell;
+-	int chosen, len;
+-
+-	chosen = lk ? fdt_path_offset(lk, "/chosen") : -1;
+-	cell = chosen < 0 ? NULL : fdt_getprop(lk, chosen, "atag,videolfb-vramSize", &len);
+-	return cell && (len == 4 || len == 8) ? fdt_read_number(cell, len / 4) : 0;
+-}
+-
+ int mach_cpu_init(void)
+ {
+ 	const void *lk = lk_tree();
+ 
+ 	lk_framebuffer(lk);
+-	earlyfb_setup(lk_vram(lk));
++	earlyfb_setup();
+ 	earlyfb_printf("U-Boot " PLAIN_VERSION " chain-loaded by LK, EL%u", current_el());
+ 	earlyfb_printf("LK FDT %#llx: %s", (unsigned long long)get_prev_bl_fdt_addr(),
+ 		       lk ? "ok" : "BAD");
+diff --git a/arch/arm/mach-mediatek/lk-chainload.h b/arch/arm/mach-mediatek/lk-chainload.h
+index 52fb601ac43..e4a64534998 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.h
++++ b/arch/arm/mach-mediatek/lk-chainload.h
+@@ -2,9 +2,7 @@
+ #ifndef __MTK_LK_CHAINLOAD_H
+ #define __MTK_LK_CHAINLOAD_H
+ 
+-#include <linux/types.h>
+-
+-void earlyfb_setup(u64 vram);
++void earlyfb_setup(void);
+ void earlyfb_printf(const char *fmt, ...)
+ 	__attribute__((format(printf, 1, 2)));
+ 
+diff --git a/arch/arm/mach-mediatek/lk-earlyfb.c b/arch/arm/mach-mediatek/lk-earlyfb.c
+index 6e5eb3bbd26..03d8fb6e82e 100644
+--- a/arch/arm/mach-mediatek/lk-earlyfb.c
++++ b/arch/arm/mach-mediatek/lk-earlyfb.c
+@@ -2,10 +2,13 @@
+ /*
+  * Text on the board's simple-framebuffer before relocation, while there is
+  * no console: on a phone with no serial port, the panel LK left running is
+- * the only place a chain-loaded U-Boot can show how far it got. LK flips
+- * between the buffers in its vram, so the text goes into each of them.
+- * Each line is cleaned to memory once drawn: with the MMU off, U-Boot's
+- * writes may still be cached when a hypervisor's stage 2 makes them so.
++ * the only place a chain-loaded U-Boot can show how far it got.
++ *
++ * LK can leave lines of its framebuffer dirty in the data cache. Written
++ * back later, they overwrite whatever U-Boot drew there, so the whole
++ * buffer is cleaned from the cache before the first line is drawn, and
++ * each line once it is (with the MMU off, U-Boot's own writes may still
++ * be cached when a hypervisor's stage 2 makes them so).
+  */
+ 
+ #include <cpu_func.h>
+@@ -16,7 +19,6 @@
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <linux/libfdt.h>
+-#include <linux/kernel.h>
+ #include <linux/string.h>
+ #include "lk-chainload.h"
+ 
+@@ -27,19 +29,16 @@ DECLARE_GLOBAL_DATA_PTR;
+ /* Black on white reads the same whichever channel order the panel uses */
+ #define INK		0xff000000
+ #define PAPER		0xffffffff
+-#define MAX_COPIES	4
+ 
+ static struct {
+ 	ulong base;
+-	ulong size;
+-	u32 copies;
+ 	u32 stride;
+ 	u32 cols;
+ 	u32 lines;
+ 	u32 line;
+ } efb __section(".data");
+ 
+-void earlyfb_setup(u64 vram)
++void earlyfb_setup(void)
+ {
+ 	const void *fdt = gd->fdt_blob;
+ 	const char *format;
+@@ -62,9 +61,8 @@ void earlyfb_setup(u64 vram)
+ 	    stride < width * 4 || stride % 4 || size < (fdt_size_t)stride * height)
+ 		return;
+ 
++	flush_dcache_range(base, base + (ulong)stride * height);
+ 	efb.base = base;
+-	efb.size = (ulong)stride * height;
+-	efb.copies = clamp_t(u64, vram / efb.size, 1, MAX_COPIES);
+ 	efb.stride = stride;
+ 	efb.cols = width / GLYPH_W;
+ 	efb.lines = height / GLYPH_H;
+@@ -74,8 +72,8 @@ void earlyfb_printf(const char *fmt, ...)
+ {
+ 	char buf[80];
+ 	va_list args;
+-	u32 col, x, y, len, i;
+-	ulong pos;
++	u32 col, x, y, len;
++	ulong row;
+ 
+ 	if (!efb.base || (gd->flags & GD_FLG_RELOC) || efb.line >= efb.lines)
+ 		return;
+@@ -93,17 +91,13 @@ void earlyfb_printf(const char *fmt, ...)
+ 		for (y = 0; y < GLYPH_H; y++) {
+ 			u32 bits = glyph[2 * y] << 8 | glyph[2 * y + 1];
+ 
+-			for (x = 0; x < GLYPH_W; x++) {
+-				pos = (efb.line * GLYPH_H + y) * efb.stride + (col * GLYPH_W + x) * 4;
+-				for (i = 0; i < efb.copies; i++)
+-					__raw_writel(bits & (0x8000 >> x) ? INK : PAPER,
+-						     efb.base + i * efb.size + pos);
+-			}
++			for (x = 0; x < GLYPH_W; x++)
++				__raw_writel(bits & (0x8000 >> x) ? INK : PAPER,
++					     efb.base + (efb.line * GLYPH_H + y) * efb.stride +
++					     (col * GLYPH_W + x) * 4);
+ 		}
+ 	}
+-	for (i = 0; i < efb.copies; i++) {
+-		pos = efb.base + i * efb.size + efb.line * GLYPH_H * efb.stride;
+-		flush_dcache_range(pos, pos + GLYPH_H * efb.stride);
+-	}
++	row = efb.base + efb.line * GLYPH_H * efb.stride;
++	flush_dcache_range(row, row + GLYPH_H * efb.stride);
+ 	efb.line++;
+ }

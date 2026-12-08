@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 8 Dec 2026 11:30:19 +0000
+Subject: [PATCH] arm: mediatek: lk-chainload: pass LK's boot reason name on
+
+The Jolla's /chosen had no marathon,boot-reason: LK named a reason the
+table did not have, and U-Boot dropped it. Add wdt_by_pass_pwk and
+kernel_panic, and pass LK's name as marathon,boot-reason-name whatever
+it is, so the OS can log it.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm/mach-mediatek/lk-chainload.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+index de763d6a8ad..9e77a387ada 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.c
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -377,7 +377,8 @@ static const struct {
+ 	u32 value;
+ } lk_boot_reasons[] = {
+ 	{ "PowerKey", 0 }, { "usb", 1 }, { "rtc", 2 }, { "wdt", 3 },
+-	{ "tool_by_pass_pwk", 5 }, { "2sec_reboot", 6 }, { "unknown_reboot", 7 },
++	{ "wdt_by_pass_pwk", 4 }, { "tool_by_pass_pwk", 5 }, { "2sec_reboot", 6 },
++	{ "unknown_reboot", 7 }, { "kernel_panic", 8 },
+ 	{ "wdt_sw", 9 }, { "wdt_hw", 10 }, { "ocp", 30 }, { "reboot_longkey", 31 },
+ 	{ "power_loss", 32 }, { "RebootException", 33 },
+ };
+@@ -387,6 +388,9 @@ static struct {
+ 	u32 value;
+ } boot_reason, boot_mode;
+ 
++/* LK's own name for the boot reason, whether or not it is in the table */
++static char boot_reason_name[32];
++
+ static ulong chosen_addr(const void *fdt, int chosen, const char *name)
+ {
+ 	int len;
+@@ -432,6 +436,7 @@ static void lk_boot_reason(const void *fdt)
+ 	if (val) {
+ 		val += strlen(LK_BOOT_REASON);
+ 		len = strcspn(val, "\n");
++		snprintf(boot_reason_name, sizeof(boot_reason_name), "%.*s", len, val);
+ 		for (i = 0; i < ARRAY_SIZE(lk_boot_reasons); i++) {
+ 			if (strlen(lk_boot_reasons[i].name) == len &&
+ 			    !strncmp(val, lk_boot_reasons[i].name, len)) {
+@@ -501,7 +506,8 @@ static int ft_lk_reserved(void *blob)
+ 
+ /*
+  * Why the phone powered on: /chosen/marathon,boot-reason (MediaTek's numbers:
+- * 0 power key, 1 charger, 2 RTC alarm, 3+ reset) and marathon,boot-mode.
++ * 0 power key, 1 charger, 2 RTC alarm, 3+ reset), LK's name for it in
++ * marathon,boot-reason-name, and marathon,boot-mode.
+  */
+ static int ft_boot_reason(void *blob)
+ {
+@@ -511,6 +517,8 @@ static int ft_boot_reason(void *blob)
+ 		return chosen;
+ 	if (boot_reason.valid)
+ 		fdt_setprop_u32(blob, chosen, "marathon,boot-reason", boot_reason.value);
++	if (boot_reason_name[0])
++		fdt_setprop_string(blob, chosen, "marathon,boot-reason-name", boot_reason_name);
+ 	if (boot_mode.valid)
+ 		fdt_setprop_u32(blob, chosen, "marathon,boot-mode", boot_mode.value);
+ 	return 0;

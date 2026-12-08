@@ -1,0 +1,127 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 21:43:18 +0000
+Subject: [PATCH] arm: mediatek: lk_lastlog: page the output for photos
+
+The last run's kernel log ends in register dumps several screens long.
+Take an optional page length and pause, so that each screenful stays up
+long enough to photograph, and show the last 280 lines of the kernel log
+in pages of 35 lines, 8 s each, on the JP2601.
+---
+ arch/arm/mach-mediatek/lk-alive.c             | 45 ++++++++++++++-----
+ .../mediatek-mobile/jp2601-chainload.env      |  2 +-
+ 2 files changed, 34 insertions(+), 13 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-alive.c b/arch/arm/mach-mediatek/lk-alive.c
+index cc2c83d8c61..2834be7a50d 100644
+--- a/arch/arm/mach-mediatek/lk-alive.c
++++ b/arch/arm/mach-mediatek/lk-alive.c
+@@ -17,8 +17,9 @@
+  * the boot image and the proof-of-life block.
+  *
+  * lk_lastlog prints the end of the previous boot's kernel console or pmsg
+- * log from the board's ramoops area, which survives a warm reset, so that
+- * a photo of the panel shows how the last OS run ended.
++ * log from the board's ramoops area, which survives a warm reset, a page
++ * at a time if asked, so that photos of the panel show how the last OS
++ * run ended.
+  */
+ 
+ #include <blk.h>
+@@ -38,6 +39,7 @@
+ #include <asm/global_data.h>
+ #include <asm/io.h>
+ #include <asm/system.h>
++#include <linux/delay.h>
+ #include <linux/libfdt.h>
+ #include <linux/sizes.h>
+ #include <linux/string.h>
+@@ -278,13 +280,13 @@ struct prz {
+ 
+ #define PRZ_SIG		0x43474244	/* "DBGC" */
+ 
+-static int lastlog(const char *name, ulong addr, ulong zone, int lines)
++static int lastlog(const char *name, ulong addr, ulong zone, int lines, int page, int secs)
+ {
+ 	const struct prz *p = map_sysmem(addr, zone);
+ 	ulong cap = zone - sizeof(*p);
+-	ulong len, i;
++	ulong len, i, j;
+ 	char *buf;
+-	int n;
++	int n, t;
+ 
+ 	if (zone <= sizeof(*p) || p->sig != PRZ_SIG || !p->size ||
+ 	    p->size > cap || p->start > p->size) {
+@@ -307,7 +309,21 @@ static int lastlog(const char *name, ulong addr, ulong zone, int lines)
+ 		if (buf[i - 1] == '\n' && ++n > lines)
+ 			break;
+ 	printf("-- last boot's %s, last %d lines --\n", name, lines);
+-	puts(buf + i);
++	/* In pages of a screenful, each left up long enough to photograph */
++	for (n = 0, j = i; i < len; i++) {
++		if (buf[i] != '\n')
++			continue;
++		buf[i] = '\0';
++		puts(buf + j);
++		putc('\n');
++		j = i + 1;
++		if (page && ++n % page == 0 && i + 1 < len) {
++			printf("-- %s, page %d --\n", name, n / page);
++			for (t = 0; t < secs * 10; t++)
++				mdelay(100);
++		}
++	}
++	puts(buf + j);
+ 	printf("-- end of %s --\n", name);
+ 	free(buf);
+ 	return 1;
+@@ -320,11 +336,16 @@ static int do_lk_lastlog(struct cmd_tbl *cmdtp, int flag, int argc, char *const
+ 	fdt_size_t size;
+ 	fdt_addr_t base;
+ 	ulong addr;
+-	int node, lines;
++	int node, lines, page = 0, secs = 0;
+ 
+-	if (argc != 3 || (strcmp(argv[1], "console") && strcmp(argv[1], "pmsg")))
++	if ((argc != 3 && argc != 5) ||
++	    (strcmp(argv[1], "console") && strcmp(argv[1], "pmsg")))
+ 		return CMD_RET_USAGE;
+ 	lines = dectoul(argv[2], NULL);
++	if (argc == 5) {
++		page = dectoul(argv[3], NULL);
++		secs = dectoul(argv[4], NULL);
++	}
+ 	node = fdt_node_offset_by_compatible(fdt, -1, "ramoops");
+ 	if (node < 0)
+ 		return CMD_RET_FAILURE;
+@@ -340,12 +361,12 @@ static int do_lk_lastlog(struct cmd_tbl *cmdtp, int flag, int argc, char *const
+ 	/* As ramoops lays it out: dump records, console, ftrace, pmsg */
+ 	addr = base + size - pmsg - ftrace - console;
+ 	if (!strcmp(argv[1], "console"))
+-		return lastlog("kernel log", addr, console, lines) ?
++		return lastlog("kernel log", addr, console, lines, page, secs) ?
+ 		       CMD_RET_SUCCESS : CMD_RET_FAILURE;
+-	return lastlog("pmsg log", addr + console + ftrace, pmsg, lines) ?
++	return lastlog("pmsg log", addr + console + ftrace, pmsg, lines, page, secs) ?
+ 	       CMD_RET_SUCCESS : CMD_RET_FAILURE;
+ }
+ 
+-U_BOOT_CMD(lk_lastlog, 3, 0, do_lk_lastlog,
++U_BOOT_CMD(lk_lastlog, 5, 0, do_lk_lastlog,
+ 	   "print the end of the last boot's console or pmsg log from ramoops",
+-	   "console|pmsg <lines>");
++	   "console|pmsg <lines> [<lines per page> <seconds per page>]");
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+index b97fe15b5c9..6351679c202 100644
+--- a/board/mediatek/mediatek-mobile/jp2601-chainload.env
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -20,7 +20,7 @@ bootargs=console=tty0 fbcon=font:TER16x32 clk_ignore_unused pd_ignore_unused pan
+ jp_boot_b=lk_load ${jp_fit_addr} && lk_rebootmode bootloader && bootm ${jp_fit_addr}
+ 
+ # How the last OS run ended, from ramoops: a photo of the panel is the log.
+-jp_lastlog=if lk_lastlog pmsg 30; then sleep 10; fi; if lk_lastlog console 60; then sleep 20; fi
++jp_lastlog=if lk_lastlog pmsg 30; then sleep 10; fi; if lk_lastlog console 280 35 8; then sleep 10; fi
+ 
+ # Over USB: the OS's own gadget when it starts; LK's fastboot when UFS
+ # works but there is no OS to start; a plain reset when U-Boot fails

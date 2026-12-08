@@ -119,13 +119,13 @@ profile, splash, USB networking, Deckard's settings).
 | Encrypted `/home` (LUKS2 file on the carrier) | yes | `marathon-carrier-home-crypt`, the Q25's script made generic; opens with no prompt until a PIN is set |
 | Startup PIN entry | yes, needs touch | no keyboard, so Plymouth's prompt (keyboard only) gives way to unl0kr's on-screen keyboard; it can take the PIN only once touch works. A developer image also takes it over USB: `echo PIN \| ssh root@172.16.42.1 marathon-carrier-home-unlock` |
 | Plymouth splash, initramfs to shell | yes | `plymouth.use-simpledrm` (simpledrm is the real card here), one daemon, handover once the shell has `/dev/fb0` or the simpledrm card open |
-| Boot reason, charger boot | yes | U-Boot passes `marathon,boot-reason`/`boot-mode` from LK; `marathon-charger` reads them. No charger driver, so nothing to show yet |
+| Boot reason, charger boot | yes | U-Boot passes `marathon,boot-reason`/`boot-mode` from LK and LK's own name as `marathon,boot-reason-name`; `marathon-charger` and `marathon-pstore-keep` read them. No charger driver, so nothing to show yet |
 | Over-the-air root updates, boot counting, bless, rollback | yes | `marathon-carrier-root-install`/`-root-arm`, `packaging/ota/carrier` transfer; the feed `jolla-jp2601_marathon_edge` has no releases yet |
 | Root growth, direct I/O, read-only ESP | yes | `marathon-carrier` |
 | Deckard (Android) | yes, unverified | `deckard` and `deckard-images`, Rust binder (mainline's), legacy iptables; Android renders without the GPU |
 | Vulkan | yes, unverified in the image | PanVK (`mesa-vulkan-panfrost`); an offscreen render test passes on the phone from the bring-up initramfs |
 | Slot kept (LK's A/B tries) | yes | `jp2601-mark-boot-successful`, the MP01's, marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
-| U-Boot update from the root (`q25-lk-update`) | no | U-Boot is in `boot_b`, written by hand; nothing in the root updates it yet |
+| U-Boot update from the root | yes, unverified | `devices/jolla/jp2601/u-boot` built by `scripts/jolla/build-jp2601-uboot.sh` into the root; `jp2601-uboot-update` rewrites `boot_b`'s boot image (kernel only; the rescue FIT and alive marker stay) once a boot is blessed, keeping the old head in `/var/lib/marathon/boot_b-head.prev` |
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
 | Firewall, hardening sysctl, logind policy | no | Q25-only files in `device-zinwa-q25-marathon`; they belong in the shared `marathon-phone-base` (WP1) |
 

@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:19:12 +0000
+Subject: [PATCH] arm: mediatek: add MT6858
+
+The MediaTek MT6858 (Dimensity 7100), for U-Boot started by the stock
+LK only (MTK_LK_CHAINLOAD): DRAM, the carve-outs and the memory map come
+from LK's tree, and reset goes through PSCI.
+
+mt6858.dtsi holds what U-Boot uses: GIC, UART0, the UFS host and M-PHY,
+the UFS reset controllers in ufscfg_ao and ufscfg_pdn, and the watchdog
+with its syscon-reboot-mode. Addresses, interrupts, reset bits and
+reboot modes are those of the vendor tree LK passes on the Jolla Phone
+(JP2601); they match MT6878's.
+---
+ arch/arm/dts/mt6858.dtsi               | 135 +++++++++++++++++++++++++
+ arch/arm/mach-mediatek/Kconfig         |  13 +++
+ arch/arm/mach-mediatek/Makefile        |   1 +
+ arch/arm/mach-mediatek/mt6858/Makefile |   3 +
+ arch/arm/mach-mediatek/mt6858/init.c   |  20 ++++
+ include/configs/mt6858.h               |   9 ++
+ 6 files changed, 181 insertions(+)
+ create mode 100644 arch/arm/dts/mt6858.dtsi
+ create mode 100644 arch/arm/mach-mediatek/mt6858/Makefile
+ create mode 100644 arch/arm/mach-mediatek/mt6858/init.c
+ create mode 100644 include/configs/mt6858.h
+
+diff --git a/arch/arm/dts/mt6858.dtsi b/arch/arm/dts/mt6858.dtsi
+new file mode 100644
+index 00000000000..46c17015b36
+--- /dev/null
++++ b/arch/arm/dts/mt6858.dtsi
+@@ -0,0 +1,135 @@
++// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
++/*
++ * MediaTek MT6858 (Dimensity 7100): what U-Boot uses when the stock LK
++ * starts it. Addresses, reset bits and reboot modes are those of the
++ * vendor tree LK passes on the Jolla Phone (JP2601); DRAM and the
++ * carve-outs come from that tree at run time.
++ */
++
++#include <dt-bindings/interrupt-controller/arm-gic.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++#include <dt-bindings/reset/ti-syscon.h>
++
++/ {
++	compatible = "mediatek,mt6858";
++	interrupt-parent = <&gic>;
++	#address-cells = <2>;
++	#size-cells = <2>;
++
++	clk26m: clock-26m {
++		compatible = "fixed-clock";
++		#clock-cells = <0>;
++		clock-frequency = <26000000>;
++		clock-output-names = "clk26m";
++	};
++
++	psci {
++		compatible = "arm,psci-1.0";
++		method = "smc";
++	};
++
++	timer {
++		compatible = "arm,armv8-timer";
++		interrupts = <GIC_PPI 13 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 14 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 11 IRQ_TYPE_LEVEL_HIGH 0>,
++			     <GIC_PPI 10 IRQ_TYPE_LEVEL_HIGH 0>;
++	};
++
++	soc {
++		compatible = "simple-bus";
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges = <0x0 0x0 0x0 0x40000000>;
++
++		gic: interrupt-controller@c000000 {
++			compatible = "arm,gic-v3";
++			reg = <0x0c000000 0x40000>,
++			      <0x0c040000 0x200000>;
++			#interrupt-cells = <4>;
++			#redistributor-regions = <1>;
++			interrupt-controller;
++			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH 0>;
++		};
++
++		uart0: serial@11001000 {
++			compatible = "mediatek,mt6577-uart";
++			reg = <0x11001000 0x1000>;
++			interrupts = <GIC_SPI 386 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&clk26m>, <&clk26m>;
++			clock-names = "baud", "bus";
++			status = "disabled";
++		};
++
++		ufsphy: ufsphy@112a0000 {
++			compatible = "mediatek,mt8183-ufsphy";
++			reg = <0x112a0000 0x10000>;
++			clocks = <&clk26m>, <&clk26m>;
++			clock-names = "unipro", "mp";
++			#phy-cells = <0>;
++			status = "disabled";
++		};
++
++		ufshci: ufshci@112b0000 {
++			compatible = "mediatek,mt6858-ufshci", "mediatek,mt8183-ufshci";
++			reg = <0x112b0000 0x2300>;
++			interrupts = <GIC_SPI 410 IRQ_TYPE_LEVEL_HIGH 0>;
++			phys = <&ufsphy>;
++			resets = <&ufscfgpdn_rst 0>,
++				 <&ufscfgpdn_rst 1>,
++				 <&ufscfgpdn_rst 2>;
++			reset-names = "unipro_rst", "crypto_rst", "hci_rst";
++			mediatek,ufs-disable-mcq;
++			status = "disabled";
++		};
++
++		ufscfg_ao: syscon@112b8000 {
++			compatible = "mediatek,mt6858-ufscfg-ao", "syscon";
++			reg = <0x112b8000 0x1000>;
++			#clock-cells = <1>;
++
++			ufscfgao_rst: reset-controller {
++				compatible = "ti,syscon-reset";
++				#reset-cells = <1>;
++				ti,reset-bits = <
++					0x48 8 0x4c 8 0 0 (ASSERT_SET | DEASSERT_SET | STATUS_NONE)
++				>;
++			};
++		};
++
++		ufscfg_pdn: syscon@112bb000 {
++			compatible = "mediatek,mt6858-ufscfg-pdn", "syscon";
++			reg = <0x112bb000 0x1000>;
++			#clock-cells = <1>;
++
++			ufscfgpdn_rst: reset-controller {
++				compatible = "ti,syscon-reset";
++				#reset-cells = <1>;
++				ti,reset-bits = <
++					0x48 0 0x4c 0 0 0 (ASSERT_SET | DEASSERT_SET | STATUS_NONE)
++					0x48 1 0x4c 1 0 0 (ASSERT_SET | DEASSERT_SET | STATUS_NONE)
++					0x48 2 0x4c 2 0 0 (ASSERT_SET | DEASSERT_SET | STATUS_NONE)
++				>;
++			};
++		};
++
++		watchdog: watchdog@1c00a000 {
++			compatible = "mediatek,mt6858-wdt", "mediatek,mt6589-wdt", "syscon";
++			reg = <0x1c00a000 0x1000>;
++
++			reboot-mode {
++				compatible = "syscon-reboot-mode";
++				offset = <0x24>;
++				mask = <0xf>;
++				mode-charger = <0x1>;
++				mode-recovery = <0x2>;
++				mode-bootloader = <0x3>;
++				mode-dm-verity-dev-corrupt = <0x4>;
++				mode-kpoc = <0x5>;
++				mode-ddr-reserve = <0x6>;
++				mode-meta = <0x7>;
++				mode-rpmbpk = <0x8>;
++			};
++		};
++	};
++};
+diff --git a/arch/arm/mach-mediatek/Kconfig b/arch/arm/mach-mediatek/Kconfig
+index 0918c9bc700..c5583370eea 100644
+--- a/arch/arm/mach-mediatek/Kconfig
++++ b/arch/arm/mach-mediatek/Kconfig
+@@ -9,6 +9,18 @@ config SYS_VENDOR
+ choice
+ 	prompt "MediaTek board select"
+ 
++config TARGET_MT6858
++	bool "MediaTek MT6858 SoC"
++	select ARM64
++	select CPU
++	select REGMAP
++	select SYSCON
++	select MTK_LK_CHAINLOAD
++	help
++	  The MediaTek MT6858 (Dimensity 7100) is an ARM64-based SoC with
++	  eight cores, UFS and a Mali-G610 GPU. U-Boot runs on it only as
++	  a kernel started by the stock LK.
++
+ config TARGET_MT6878
+ 	bool "MediaTek MT6878 SoC"
+ 	select ARM64
+@@ -219,6 +231,7 @@ config SYS_BOARD
+ 	  be used.
+ 
+ config SYS_CONFIG_NAME
++	default "mt6858" if TARGET_MT6858
+ 	default "mt6878" if TARGET_MT6878
+ 	default "mt7622" if TARGET_MT7622
+ 	default "mt7623" if TARGET_MT7623
+diff --git a/arch/arm/mach-mediatek/Makefile b/arch/arm/mach-mediatek/Makefile
+index 123526ceea8..f302c5a749e 100644
+--- a/arch/arm/mach-mediatek/Makefile
++++ b/arch/arm/mach-mediatek/Makefile
+@@ -9,6 +9,7 @@ obj-$(CONFIG_CMDLINE)	+= lk-alive.o
+ endif
+ obj-$(CONFIG_XPL_BUILD)	+= spl.o
+ 
++obj-$(CONFIG_TARGET_MT6858) += mt6858/
+ obj-$(CONFIG_TARGET_MT6878) += mt6878/
+ obj-$(CONFIG_TARGET_MT6897) += mt6897/
+ obj-$(CONFIG_TARGET_MT7622) += mt7622/
+diff --git a/arch/arm/mach-mediatek/mt6858/Makefile b/arch/arm/mach-mediatek/mt6858/Makefile
+new file mode 100644
+index 00000000000..886ab7e4eb9
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6858/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier:	GPL-2.0
++
++obj-y += init.o
+diff --git a/arch/arm/mach-mediatek/mt6858/init.c b/arch/arm/mach-mediatek/mt6858/init.c
+new file mode 100644
+index 00000000000..d9f0feed873
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6858/init.c
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MediaTek MT6858. DRAM and the memory map come from the stock LK's
++ * device tree (lk-chainload.c).
++ */
++
++#include <init.h>
++#include <stdio.h>
++#include <asm/system.h>
++
++int print_cpuinfo(void)
++{
++	printf("CPU:   MediaTek MT6858 (Dimensity 7100)\n");
++	return 0;
++}
++
++void reset_cpu(void)
++{
++	psci_system_reset();
++}
+diff --git a/include/configs/mt6858.h b/include/configs/mt6858.h
+new file mode 100644
+index 00000000000..0f09d900b19
+--- /dev/null
++++ b/include/configs/mt6858.h
+@@ -0,0 +1,9 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Configuration for MT6858 boards
++ */
++
++#ifndef __MT6858_H
++#define __MT6858_H
++
++#endif /* __MT6858_H */

@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 20:13:32 +0000
+Subject: [PATCH] board: mediatek: jp2601: use the 16x32 console font
+
+fbcon's default 8x16 font gives 129 columns of 8-pixel text on the
+1032x2272 panel. Ask for Terminus 16x32, as U-Boot's own console uses.
+---
+ board/mediatek/mediatek-mobile/jp2601-chainload.env | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+index ae7322a2ff8..ff9ab31756a 100644
+--- a/board/mediatek/mediatek-mobile/jp2601-chainload.env
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -16,7 +16,7 @@ jp_os=run jp_userdata && run jp_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.
+ # fastboot. The watchdog stays on: Linux's driver takes it over.
+ jp_fit_addr=0x80000000
+ initrd_high=0xffffffffffffffff
+-bootargs=console=tty0 clk_ignore_unused pd_ignore_unused panic=30 oops=panic loglevel=7 printk.devkmsg=on
++bootargs=console=tty0 fbcon=font:TER16x32 clk_ignore_unused pd_ignore_unused panic=30 oops=panic loglevel=7 printk.devkmsg=on
+ jp_boot_b=lk_load ${jp_fit_addr} && lk_rebootmode bootloader && bootm ${jp_fit_addr}
+ 
+ # Over USB: the OS's own gadget when it starts; LK's fastboot when UFS

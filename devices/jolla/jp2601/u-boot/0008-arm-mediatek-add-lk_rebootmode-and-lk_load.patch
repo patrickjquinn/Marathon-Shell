@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 19:57:52 +0000
+Subject: [PATCH] arm: mediatek: add lk_rebootmode and lk_load
+
+Two more commands for boards started by LK, for booting an OS kept in
+boot_b while the rest of the phone is untouched:
+
+- lk_rebootmode [bootloader] sets the syscon-reboot-mode as lk_reboot
+  does, without resetting. Set before starting an OS, it makes every
+  later reset of that OS, a panic, the watchdog or a plain reboot, end
+  in LK's fastboot, with no button press.
+- lk_load <addr> reads the FIT stored in boot_b from 4 MiB up to the
+  proof-of-life block at 63 MiB, the space a U-Boot boot image leaves
+  free, and checks that it starts with a device tree header.
+---
+ arch/arm/mach-mediatek/lk-alive.c | 74 ++++++++++++++++++++++++++++---
+ 1 file changed, 68 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-alive.c b/arch/arm/mach-mediatek/lk-alive.c
+index 67a3bbdac3a..d0481b1b349 100644
+--- a/arch/arm/mach-mediatek/lk-alive.c
++++ b/arch/arm/mach-mediatek/lk-alive.c
+@@ -10,15 +10,21 @@
+  *
+  * lk_reboot resets, setting the board's syscon-reboot-mode first: with
+  * "bootloader", LK comes up in fastboot, so the result can be read over
+- * USB without anyone looking at the panel.
++ * USB without anyone looking at the panel. lk_rebootmode only sets it, so
++ * that any later reset of the OS U-Boot starts also ends in fastboot.
++ *
++ * lk_load reads the FIT stored in boot_b from 4 MiB, the space between
++ * the boot image and the proof-of-life block.
+  */
+ 
+ #include <blk.h>
+ #include <command.h>
+ #include <cpu_func.h>
++#include <env.h>
+ #include <errno.h>
+ #include <fdtdec.h>
+ #include <init.h>
++#include <mapmem.h>
+ #include <memalign.h>
+ #include <part.h>
+ #include <scsi.h>
+@@ -38,6 +44,8 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define ALIVE_OFFSET	(63 * SZ_1M)
+ #define ALIVE_LEN	SZ_4K
+ #define ALIVE_MAGIC	"MARATHON-UBOOT-ALIVE"
++#define FIT_OFFSET	(4 * SZ_1M)
++#define FIT_MAX		(ALIVE_OFFSET - FIT_OFFSET)
+ 
+ static void alive_info(void)
+ {
+@@ -180,7 +188,7 @@ static int reboot_mode_reg(ulong *reg, u32 *mask, u32 *bootloader)
+ 	return *bootloader ? 0 : -ENOENT;
+ }
+ 
+-static int do_lk_reboot(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++static int set_reboot_mode(int argc, char *const argv[])
+ {
+ 	u32 mask, mode, bootloader;
+ 	ulong reg;
+@@ -189,14 +197,68 @@ static int do_lk_reboot(struct cmd_tbl *cmdtp, int flag, int argc, char *const a
+ 		return CMD_RET_USAGE;
+ 	if (reboot_mode_reg(&reg, &mask, &bootloader)) {
+ 		printf("no syscon-reboot-mode\n");
+-	} else {
+-		mode = argc == 2 ? bootloader : 0;
+-		clrsetbits_le32(reg, mask, mode & mask);
+-		printf("reboot mode %u, %#lx = %08x\n", mode, reg, readl(reg));
++		return CMD_RET_FAILURE;
+ 	}
++	mode = argc == 2 ? bootloader : 0;
++	clrsetbits_le32(reg, mask, mode & mask);
++	printf("reboot mode %u, %#lx = %08x\n", mode, reg, readl(reg));
++	return CMD_RET_SUCCESS;
++}
++
++static int do_lk_rebootmode(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	return set_reboot_mode(argc, argv);
++}
++
++U_BOOT_CMD(lk_rebootmode, 2, 0, do_lk_rebootmode,
++	   "set the reboot mode; with \"bootloader\", LK comes up in fastboot after a reset",
++	   "[bootloader]");
++
++static int do_lk_reboot(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	if (set_reboot_mode(argc, argv) == CMD_RET_USAGE)
++		return CMD_RET_USAGE;
+ 	return do_reset(cmdtp, flag, 1, argv);
+ }
+ 
+ U_BOOT_CMD(lk_reboot, 2, 0, do_lk_reboot,
+ 	   "reset; with \"bootloader\", LK comes up in fastboot",
+ 	   "[bootloader]");
++
++static int do_lk_load(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	struct disk_partition info;
++	struct blk_desc *desc;
++	lbaint_t cnt;
++	ulong addr;
++	void *buf;
++
++	if (argc != 2)
++		return CMD_RET_USAGE;
++	addr = hextoul(argv[1], NULL);
++	desc = alive_find(&info);
++	if (!desc)
++		return CMD_RET_FAILURE;
++	if (!info.blksz || FIT_OFFSET % info.blksz || FIT_MAX % info.blksz ||
++	    (u64)info.size * info.blksz != ALIVE_PART_SIZE) {
++		printf("FAIL %s is not %u MiB\n", ALIVE_PART, ALIVE_PART_SIZE / SZ_1M);
++		return CMD_RET_FAILURE;
++	}
++	cnt = FIT_MAX / info.blksz;
++	buf = map_sysmem(addr, FIT_MAX);
++	if (blk_dread(desc, info.start + FIT_OFFSET / info.blksz, cnt, buf) != cnt) {
++		printf("FAIL read %s at %u MiB\n", ALIVE_PART, FIT_OFFSET / SZ_1M);
++		return CMD_RET_FAILURE;
++	}
++	if (fdt_check_header(buf) || fdt_totalsize(buf) > FIT_MAX) {
++		printf("no FIT in %s at %u MiB\n", ALIVE_PART, FIT_OFFSET / SZ_1M);
++		return CMD_RET_FAILURE;
++	}
++	printf("FIT from %s, %u bytes at %#lx\n", ALIVE_PART, fdt_totalsize(buf), addr);
++	env_set_hex("filesize", fdt_totalsize(buf));
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(lk_load, 2, 0, do_lk_load,
++	   "load the FIT stored in " ALIVE_PART " at 4 MiB",
++	   "<addr>");

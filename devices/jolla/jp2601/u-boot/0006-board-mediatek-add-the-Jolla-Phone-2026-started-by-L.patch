@@ -1,0 +1,164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:19:14 +0000
+Subject: [PATCH] board: mediatek: add the Jolla Phone (2026), started by LK
+ from boot_b
+
+A U-Boot for the Jolla Phone (2026), JP2601 (MT6858), that its stock LK
+boots from boot_b as an Android boot image, on the mediatek-mobile
+board.
+
+The panel is LK's: the first of the three buffers in its 0x1b80000-byte
+vram at 0xfe450000 (LK's tree reports the address, and U-Boot takes it
+from there at run time), 1032x2272, rows padded to 1056 pixels as LK
+aligns them to 32, a8r8g8b8. Its 16x32 console gives 64 columns. The
+UFS host takes no clocks or supplies: LK leaves them on.
+
+The boot command writes the proof-of-life block into boot_b and then
+starts the OS the Q25 and MP01 way: userdata holding a nested GPT whose
+first partition is the ESP, mapped with blkmap, systemd-boot through
+bootefi bootmgr, reached only when \EFI\BOOT\BOOTAA64.EFI is there.
+With no OS it resets into LK's fastboot; if U-Boot fails it resets
+plainly, so LK boots slot B until its tries run out and then falls back
+to slot A. Input is nulldev: nothing can stop the boot command. The
+watchdog runs at 15 s while U-Boot does and is stopped before EFI.
+---
+ arch/arm/dts/mt6858-jolla-jp2601.dts          | 43 +++++++++++++++
+ .../mediatek-mobile/jp2601-chainload.env      | 17 ++++++
+ configs/mt6858_jp2601_chainload_defconfig     | 53 +++++++++++++++++++
+ 3 files changed, 113 insertions(+)
+ create mode 100644 arch/arm/dts/mt6858-jolla-jp2601.dts
+ create mode 100644 board/mediatek/mediatek-mobile/jp2601-chainload.env
+ create mode 100644 configs/mt6858_jp2601_chainload_defconfig
+
+diff --git a/arch/arm/dts/mt6858-jolla-jp2601.dts b/arch/arm/dts/mt6858-jolla-jp2601.dts
+new file mode 100644
+index 00000000000..e50c3989280
+--- /dev/null
++++ b/arch/arm/dts/mt6858-jolla-jp2601.dts
+@@ -0,0 +1,43 @@
++// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
++/*
++ * Jolla Phone (2026), JP2601, for U-Boot started by the stock LK from
++ * boot_b. DRAM and the carve-outs come from LK's tree. The U-Boot UFS
++ * driver takes no clocks or supplies: LK leaves them on.
++ */
++
++/dts-v1/;
++#include "mt6858.dtsi"
++
++/ {
++	model = "Jolla Phone (2026)";
++	chassis-type = "handset";
++	compatible = "jolla,jp2601", "mediatek,mt6858";
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		/*
++		 * The first of LK's three buffers in its 0x1b80000-byte vram: rows
++		 * of 1032 pixels padded to 1056, as LK aligns them to 32. LK's
++		 * atag,videolfb-fb_base replaces the address at run time.
++		 */
++		framebuffer@fe450000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xfe450000 0x0 (1056 * 2272 * 4)>;
++			width = <1032>;
++			height = <2272>;
++			stride = <(1056 * 4)>;
++			format = "a8r8g8b8";
++		};
++	};
++};
++
++&ufsphy {
++	status = "okay";
++};
++
++&ufshci {
++	status = "okay";
++};
+diff --git a/board/mediatek/mediatek-mobile/jp2601-chainload.env b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+new file mode 100644
+index 00000000000..27973726edd
+--- /dev/null
++++ b/board/mediatek/mediatek-mobile/jp2601-chainload.env
+@@ -0,0 +1,17 @@
++stdin=nulldev
++stdout=vidconsole
++stderr=vidconsole
++
++# The OS as on the Q25 and MP01: userdata holds a nested GPT (4 KiB
++# sectors) whose first partition is the ESP, with systemd-boot. blkmap
++# makes it a disk.
++jp_userdata=setenv rootdev; for i in 0 1 2 3 4 5 6 7; do if test -z "${rootdev}" && part start scsi ${i} userdata userdata_start; then setenv rootdev "scsi ${i}"; fi; done; test -n "${rootdev}"
++jp_blkmap=part start ${rootdev} userdata userdata_start && part size ${rootdev} userdata userdata_size && blkmap create root && blkmap map root 0 0x${userdata_size} linear ${rootdev} 0x${userdata_start}
++# EFI is reached only when the ESP is there; the OS gets no watchdog.
++jp_os=run jp_userdata && run jp_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.EFI && wdt dev watchdog@1c00a000 && wdt stop && bootefi bootmgr
++
++# Over USB: the OS's own gadget when it starts; LK's fastboot when UFS
++# works but there is no OS to start; a plain reset when U-Boot fails
++# before that, so that LK boots this slot again until its tries run out
++# and then falls back to the other slot.
++bootcmd=if lk_alive; then run jp_os; echo '*** OK, no OS - LK fastboot in 20 s ***'; sleep 20; lk_reboot bootloader; else echo '*** FAILED - reset in 30 s ***'; sleep 30; lk_reboot; fi
+diff --git a/configs/mt6858_jp2601_chainload_defconfig b/configs/mt6858_jp2601_chainload_defconfig
+new file mode 100644
+index 00000000000..893b8c51b9f
+--- /dev/null
++++ b/configs/mt6858_jp2601_chainload_defconfig
+@@ -0,0 +1,53 @@
++CONFIG_ARM=y
++CONFIG_SYS_BOARD="mediatek-mobile"
++CONFIG_POSITION_INDEPENDENT=y
++CONFIG_ARCH_MEDIATEK=y
++CONFIG_TEXT_BASE=0x40000000
++CONFIG_SYS_MALLOC_LEN=0x800000
++CONFIG_NR_DRAM_BANKS=8
++CONFIG_DEFAULT_DEVICE_TREE="mt6858-jolla-jp2601"
++CONFIG_DM_RESET=y
++CONFIG_TARGET_MT6858=y
++CONFIG_SYS_LOAD_ADDR=0x40000000
++CONFIG_IDENT_STRING=" mt6858-jp2601-chainload"
++CONFIG_DYNAMIC_SYS_CLK_FREQ=y
++CONFIG_EFI_VARIABLE_NO_STORE=y
++CONFIG_BOOTDELAY=0
++CONFIG_SYS_DEVICE_NULLDEV=y
++# CONFIG_DISPLAY_CPUINFO is not set
++# CONFIG_BOARD_INIT is not set
++CONFIG_BOARD_LATE_INIT=y
++CONFIG_HUSH_PARSER=y
++CONFIG_CMD_PART=y
++CONFIG_CMD_WDT=y
++CONFIG_CMD_FAT=y
++CONFIG_CMD_FS_GENERIC=y
++# CONFIG_CMD_SAVEENV is not set
++CONFIG_EFI_PARTITION=y
++CONFIG_OF_EMBED=y
++CONFIG_ENV_IS_NOWHERE=y
++CONFIG_ENV_USE_DEFAULT_ENV_TEXT_FILE=y
++CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/mediatek/mediatek-mobile/jp2601-chainload.env"
++CONFIG_NO_NET=y
++CONFIG_CLK=y
++# CONFIG_MMC is not set
++CONFIG_PHY=y
++CONFIG_PHY_MTK_UFS=y
++CONFIG_RESET_TI_SYSCON=y
++CONFIG_SCSI=y
++# CONFIG_REQUIRE_SERIAL_CONSOLE is not set
++CONFIG_DM_SERIAL=y
++CONFIG_MTK_SERIAL=y
++CONFIG_UFS=y
++CONFIG_UFS_MEDIATEK=y
++CONFIG_VIDEO=y
++# CONFIG_VIDEO_FONT_8X16 is not set
++CONFIG_VIDEO_FONT_16X32=y
++# CONFIG_VIDEO_LOGO is not set
++CONFIG_VIDEO_SIMPLE=y
++CONFIG_WATCHDOG_TIMEOUT_MSECS=15000
++CONFIG_WDT=y
++CONFIG_WDT_MTK=y
++CONFIG_OF_SYSTEM_SETUP=y
++CONFIG_SYS_FDT_PAD=0x8000
++CONFIG_BLKMAP=y
