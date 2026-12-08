@@ -175,13 +175,10 @@ echo "wrote /out/${TARGET}"
 ICON_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-icon-theme-/")"
 cp "/root/packages/aports/aarch64/${ICON_APK}" "/out/${ICON_APK}"
 echo "wrote /out/${ICON_APK}"
-# The built-in browser installs itself where Pacific is absent; the test app
-# is there for `apk add` on development devices.
-for SUB in browser test-app; do
-    SUB_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-shell-$SUB-/")"
-    cp "/root/packages/aports/aarch64/${SUB_APK}" "/out/${SUB_APK}"
-    echo "wrote /out/${SUB_APK}"
-done
+# The test app is there for `apk add` on development devices.
+SUB_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/marathon-shell-test-app-/")"
+cp "/root/packages/aports/aarch64/${SUB_APK}" "/out/${SUB_APK}"
+echo "wrote /out/${SUB_APK}"
 # Pilot is a runner app; its client of pilotd is in this package's runner.
 PILOT_APK="$(echo "$TARGET" | sed "s/^marathon-shell-/shoal-pilot-/")"
 cp "/root/packages/aports/aarch64/${PILOT_APK}" "/out/${PILOT_APK}"

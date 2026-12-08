@@ -24,6 +24,7 @@ PACIFIC_SRC="${PACIFIC_SRC:-${MARATHON_SHELL_SRC:-$(cd "$SCRIPT_DIR/../../.." &&
 PKGVER="$(grep -E '^pkgver=' "$APORTS_SRC/pacific/APKBUILD" | cut -d= -f2)"
 PKGREL="$(grep -E '^pkgrel=' "$APORTS_SRC/pacific/APKBUILD" | cut -d= -f2)"
 TARGET="pacific-${PKGVER}-r${PKGREL}.apk"
+WEBVIEW="pacific-webview-${PKGVER}-r${PKGREL}.apk"
 
 for dep in keel-silica keel-silica-dev wpewebkit wpewebkit-dev; do
     ls "$MKOSI_PKG_DIR/$dep"-[0-9]*.apk >/dev/null 2>&1 || {
@@ -50,6 +51,7 @@ tar -C "$PACIFIC_SRC" --exclude=crates/target --exclude=apps/pacific/app/target 
 podman run --rm -i \
     --net=host \
     -e TARGET="$TARGET" \
+    -e WEBVIEW="$WEBVIEW" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
     -v "$WORK_DIR:/work:z" \
@@ -85,8 +87,11 @@ apk add --no-cache --quiet $(srcdir=/; . ./APKBUILD; echo $makedepends | tr ' ' 
 abuild -F checksum
 abuild -d -F
 
-cp "/root/packages/aports/"*"/${TARGET}" "/out/${TARGET}"
-echo "wrote /out/${TARGET}"
+# The WPE view is a subpackage of its own, for Mail and Maps.
+for APK in "${TARGET}" "${WEBVIEW}"; do
+    cp "/root/packages/aports/"*"/${APK}" "/out/${APK}"
+    echo "wrote /out/${APK}"
+done
 CSCRIPT
 
 echo "+-- done: $MKOSI_PKG_DIR/$TARGET --+"
