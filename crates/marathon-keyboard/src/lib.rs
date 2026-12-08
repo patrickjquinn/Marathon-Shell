@@ -465,7 +465,11 @@ mod tests {
         for (typed, offered) in [("cant", "can't"), ("wont", "won't")] {
             let got = engine.suggest(typed, &taps(&layout, typed, (0.0, 0.0)), None);
             assert_eq!(got.correction, None, "{typed}");
-            assert!(got.words.iter().any(|w| w == offered), "{typed}: {:?}", got.words);
+            assert!(
+                got.words.iter().any(|w| w == offered),
+                "{typed}: {:?}",
+                got.words
+            );
         }
         let got = engine.suggest("dont", &taps(&layout, "dont", (0.0, 0.0)), None);
         assert_eq!(got.correction.as_deref(), Some("don't"));
