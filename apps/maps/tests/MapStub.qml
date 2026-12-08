@@ -1,6 +1,6 @@
 import QtQuick
 
-// Stands in for MapView, which needs WebEngine.
+// Stands in for MapView, which needs WPE WebKit.
 Rectangle {
     property var calls: []
     property int reloads: 0

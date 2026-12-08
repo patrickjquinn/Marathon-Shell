@@ -1,10 +1,9 @@
 import QtQuick
-import QtWebChannel
-import QtWebEngine
 import Sailfish.Silica 1.0
+import Shipwright.Pacific.WebView 1.0
 
-// MapLibre GL JS in a WebEngineView (web/maps.html). QML drives it through
-// window.MarathonMaps.* and hears back through MapsBridge.
+// MapLibre GL JS in Pacific's WPE view (web/maps.html). QML drives it through
+// window.MarathonMaps.* and hears back through the marathonBridge handler.
 Item {
     id: root
 
@@ -22,65 +21,38 @@ Item {
         web.reload();
     }
 
-    QtObject {
-        id: bridge
-
-        WebChannel.id: "marathonBridge"
-
-        function notifyReady() {
-            root.ready();
-        }
-
-        function onMapClicked(lat, lon) {
-            root.clicked(lat, lon);
-        }
-
-        function onMapError(message) {
-            root.failed(message);
-        }
-    }
-
-    WebChannel {
-        id: channel
-
-        registeredObjects: [bridge]
-    }
-
-    WebEngineView {
+    WebView {
         id: web
 
         anchors.fill: parent
-        webChannel: channel
-        // Chromium takes only an opaque or a fully transparent background;
-        // the translucent overlay colour failed a CHECK on the first load.
-        backgroundColor: Qt.rgba(Theme.overlayBackgroundColor.r, Theme.overlayBackgroundColor.g, Theme.overlayBackgroundColor.b, 1)
-        settings.javascriptEnabled: true
-        settings.localContentCanAccessFileUrls: true
-        settings.localContentCanAccessRemoteUrls: true
-        settings.allowRunningInsecureContent: false
-        settings.errorPageEnabled: false
-        settings.showScrollBars: false
-        // MARATHON_APP_PATH is the runner's install root; direct QML runs use
-        // the user-local dev install.
-        url: {
-            const root = typeof MARATHON_APP_PATH !== "undefined" && MARATHON_APP_PATH ? String(MARATHON_APP_PATH) : "";
-            if (root.length > 0)
-                return "file://" + root + "/web/maps.html";
-            return "file://" + StandardPaths.genericData + "/marathon-apps/maps/web/maps.html";
+        swipeNavigation: false
+        captureConsole: true
+        Component.onCompleted: {
+            setSetting("allow-file-access-from-file-urls", true);
+            setSetting("allow-universal-access-from-file-urls", true);
+            registerScriptMessageHandler("marathonBridge", "");
+            // MARATHON_APP_PATH is the runner's install root; direct QML runs
+            // use the user-local dev install.
+            const base = typeof MARATHON_APP_PATH !== "undefined" && MARATHON_APP_PATH ? String(MARATHON_APP_PATH) : StandardPaths.genericData + "/marathon-apps/maps";
+            load("file://" + base + "/web/maps.html");
         }
-        onJavaScriptConsoleMessage: (level, message, lineNumber, source) => {
-            if (level >= WebEngineView.WarningMessageLevel)
-                console.warn("Maps:WebJS", source + ":" + lineNumber, message);
+        onScriptMessage: (name, message) => {
+            if (message.type === "ready")
+                root.ready();
+            else if (message.type === "click")
+                root.clicked(message.lat, message.lon);
+            else if (message.type === "error")
+                root.failed(message.message);
         }
-        onCertificateError: error => {
-            error.rejectCertificate();
-            const host = String(error.url).replace(/^\w+:\/\/([^\/:]+).*$/, "$1");
-            root.notice(qsTr("Couldn't connect securely to %1, so some map data didn't load.").arg(host));
+        onConsoleMessage: (level, message, source) => {
+            if (level === "warn" || level === "error")
+                console.warn("Maps:WebJS", source, message);
         }
-        onRenderProcessTerminated: (terminationStatus, exitCode) => {
-            if (terminationStatus === WebEngineView.NormalTerminationStatus)
+        onCertificateError: (url, host) => root.notice(qsTr("Couldn't connect securely to %1, so some map data didn't load.").arg(host))
+        onWebProcessTerminated: reason => {
+            if (reason === WebView.TerminatedByApi)
                 return;
-            console.warn("Maps: renderer terminated (" + terminationStatus + ", code " + exitCode + "), reloading");
+            console.warn("Maps: web process ended (" + reason + "), reloading");
             root.lost();
             web.reload();
         }
