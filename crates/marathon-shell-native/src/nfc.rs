@@ -393,10 +393,12 @@ async fn show(record: &HashMap<String, OwnedValue>) {
     }
 }
 
-/// Whether a Deckard runtime dictionary says Android runs and can take the
-/// controller.
+/// Whether a Deckard runtime dictionary says Android runs, or is starting,
+/// and can take the controller: its NFC stack opens the controller while it
+/// boots, which fails while neard has it powered.
 fn android_has_it(runtime: &HashMap<String, OwnedValue>) -> bool {
-    text(runtime, "state").as_deref() == Some("running") && flag(runtime, "nfc")
+    matches!(text(runtime, "state").as_deref(), Some("starting" | "running"))
+        && flag(runtime, "nfc")
 }
 
 fn set_android(has_it: bool) {
@@ -510,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn android_has_the_controller_only_while_it_runs_on_an_nci_phone() {
+    fn android_has_the_controller_while_it_starts_or_runs_on_an_nci_phone() {
         let runtime = |state: &str, nfc: bool| {
             HashMap::from([
                 (
@@ -522,7 +524,8 @@ mod tests {
         };
         assert!(android_has_it(&runtime("running", true)));
         assert!(!android_has_it(&runtime("running", false)));
-        assert!(!android_has_it(&runtime("starting", true)));
+        assert!(android_has_it(&runtime("starting", true)));
+        assert!(!android_has_it(&runtime("stopping", true)));
         assert!(!android_has_it(&runtime("stopped", true)));
         assert!(!android_has_it(&HashMap::new()));
     }
