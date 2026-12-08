@@ -86,14 +86,6 @@ pub mod qobject {
     }
 
     impl cxx_qt::Threading for AppRegistry {}
-
-    #[namespace = "marathon::apps"]
-    extern "Rust" {
-        /// Before the app's engine exists: whether its manifest asks for
-        /// this Qt module (`webengine`).
-        #[cxx_name = "requiresQtModule"]
-        fn requires_qt_module(app_id: &QString, module: &QString) -> bool;
-    }
 }
 
 use qobject::AppRegistry;
@@ -167,11 +159,6 @@ fn field(app: &App, name: &str) -> QVariant {
         "requiresQtModules" => strings(&app.requires_qt_modules),
         _ => QVariant::default(),
     }
-}
-
-fn requires_qt_module(app_id: &QString, module: &QString) -> bool {
-    let module = module.to_string();
-    apps::find(&app_id.to_string()).is_some_and(|a| a.requires_qt_modules.contains(&module))
 }
 
 fn initial_apps(app: App) -> (Vec<App>, bool) {

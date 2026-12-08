@@ -156,9 +156,6 @@ echo ""
 
 unset WAYLAND_DEBUG
 
-# Chromium flags for embedded WebEngine stability (browser app)
-export QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --renderer-process-limit=1 --disable-dev-shm-usage"
-export QT_WEBENGINE_DISABLE_SANDBOX=1
 
 # Run the shell
 if [[ "$OSTYPE" == "darwin"* ]]; then

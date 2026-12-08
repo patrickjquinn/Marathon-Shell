@@ -41,7 +41,7 @@ APPS = [
     "calculator", "clock", "notes", "settings",
     "calendar", "messages", "phone",
     "music", "gallery", "camera",
-    "email", "browser", "maps",
+    "email", "maps",
     "store", "terminal",
 ]
 

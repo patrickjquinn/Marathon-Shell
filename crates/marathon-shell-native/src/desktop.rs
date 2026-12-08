@@ -42,7 +42,7 @@ const FALLBACK_ICON: &str = "layout-grid";
 
 // Sailfish's stock launcher icons, as Marathon's own apps.
 const SAILFISH_LAUNCHERS: &[(&str, &str)] = &[
-    ("browser", "browser"),
+    ("browser", "shipwright-pacific"),
     ("calculator", "calculator"),
     ("calendar", "calendar"),
     ("camera", "camera"),

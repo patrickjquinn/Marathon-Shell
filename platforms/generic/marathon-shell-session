@@ -36,7 +36,6 @@ export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 # Unset style to allow theme control (matching run.sh)
 export QT_QUICK_CONTROLS_STYLE=""
 export QT_MEDIA_BACKEND=gstreamer
-export QT_WEBENGINE_DISABLE_SANDBOX=1
 export QML_IMPORT_PATH=$HOME/.local/share:/usr/lib/qml:$QML_IMPORT_PATH
 export QML2_IMPORT_PATH=$HOME/.local/share:/usr/lib/qml:$QML2_IMPORT_PATH
 

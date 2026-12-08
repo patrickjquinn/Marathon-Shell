@@ -149,7 +149,7 @@ impl AppCgroups {
             return;
         }
         if write(&dir.join("cgroup.procs"), &pid.to_string()) {
-            // A pool runner starts helpers (QtWebEngine's zygotes) before it
+            // A pool runner can start helper processes before it
             // is adopted; they come too, or they stay in the shell's scope,
             // unfrozen and charged to the shell.
             for child in descendants(pid) {

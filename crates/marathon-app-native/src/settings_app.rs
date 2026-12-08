@@ -966,11 +966,7 @@ fn licenses_list() -> QList<QVariant> {
     out.append(section(
         "Third-party components",
         &[
-            (
-                "Qt 6",
-                "Qt Core, QML, Quick, Wayland, WebEngine",
-                "LGPL-3.0 / GPL-3.0",
-            ),
+            ("Qt 6", "Qt Core, QML, Quick, Wayland", "LGPL-3.0 / GPL-3.0"),
             ("LunaSVG", "SVG rendering backend", "MIT"),
             (
                 "phinger cursors",

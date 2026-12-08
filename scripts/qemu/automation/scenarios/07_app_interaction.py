@@ -241,11 +241,6 @@ RECIPES: dict[str, tuple] = {
     # setup surface, not 750 -- the old y landed in the copy above it.
     "email":       ("tap", 360, 828, 0.01),
 
-    # Browser: tap the URL bar centre — focuses + raises keyboard.
-    # Browser: the address bar moved when the bottom bar was rebuilt --
-    # it is now centre-left at (313, 1285), with the tab controls to its
-    # right. y=1340 was below it, in the home-pill strip.
-    "browser":     ("tap", 313, 1285, 0.005),
 
     # Store: tap the "Apps" bottom tab, which swaps the whole view.
     #
@@ -345,7 +340,7 @@ def run(drv: QemuDriver, since: str) -> int:
             drv.screenshot(f"{app_id}-before")
             if frame_delta(drv, f"{app_id}-before", f"{app_id}-prelaunch") > 0.02:
                 break
-        time.sleep(2.5 if app_id in ("browser", "maps") else 1.5)
+        time.sleep(2.5 if app_id == "maps" else 1.5)
         drv.screenshot(f"{app_id}-before")
 
         # Drive input through the QemuDriver, not marathon-touchctl.

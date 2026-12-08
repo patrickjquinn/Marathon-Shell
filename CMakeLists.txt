@@ -78,7 +78,7 @@ if(APPLE)
         message(STATUS "Using Qt from QT_ROOT: $ENV{QT_ROOT}")
     else()
         set(CMAKE_PREFIX_PATH "/opt/homebrew/opt/qt@6" ${CMAKE_PREFIX_PATH})
-        message(STATUS "Using Homebrew Qt 6.9.3 for WebEngine compatibility on macOS")
+        message(STATUS "Using Homebrew Qt 6.9.3 on macOS")
     endif()
 elseif(UNIX)
     # On Linux, try standard Qt6 installation paths
@@ -110,7 +110,7 @@ set(MARATHON_LANGUAGES de fr es ga en_XA)
 set(QT_I18N_TRANSLATED_LANGUAGES ${MARATHON_LANGUAGES})
 # Qt6::Location was a hard requirement when Marathon's Maps app used
 # QtLocation's OSM Map block. After Maps was rewritten to use
-# WebEngine + MapLibre GL JS (see docs/redesign/...), no target links
+# MapLibre GL JS in a web view (see docs/redesign/...), no target links
 # Qt6::Location and the QML side imports through qml6-module-qtlocation
 # at runtime instead. Treat it as optional so we build on Debian
 # Bookworm, which has qt6-positioning-dev but ships QtLocation only
@@ -119,7 +119,7 @@ find_package(Qt6 6.4 COMPONENTS Location QUIET)
 if(TARGET Qt6::Location)
     message(STATUS "Qt6::Location found (build environment ships QtLocation)")
 else()
-    message(STATUS "Qt6::Location not found - Maps falls back to MapLibre GL JS via WebEngine")
+    message(STATUS "Qt6::Location not found - Maps falls back to MapLibre GL JS in WPE WebKit")
 endif()
 
 # Qt 6.5+ QML policies - must be AFTER find_package so Qt6_VERSION is defined
@@ -147,16 +147,6 @@ if(TARGET Qt6::GuiPrivate)
 else()
     message(STATUS "Qt6::GuiPrivate not found/disabled - private API features disabled")
     set(HAVE_GUI_PRIVATE FALSE)
-endif()
-
-# Try to find Qt6WebEngineQuick
-find_package(Qt6 6.4 COMPONENTS WebEngineQuick)
-if(TARGET Qt6::WebEngineQuick)
-    message(STATUS "Qt WebEngineQuick found - enabling web browser")
-    set(HAVE_WEBENGINE TRUE)
-else()
-    message(STATUS "Qt WebEngineQuick not found - browser will use mockup UI")
-    set(HAVE_WEBENGINE FALSE)
 endif()
 
 # WaylandCompositor is only available on Linux, skip on macOS
