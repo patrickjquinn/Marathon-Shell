@@ -14,7 +14,7 @@ on:
       device:
         description: Device to build
         type: choice
-        options: [jolla-jp2601]
+        options: [jolla-jp2601, zinwa-q25]
         default: jolla-jp2601
       rebuild:
         description: Rebuild every package, ignoring the store
@@ -60,8 +60,8 @@ jobs:
       - name: Matrix
         id: matrix
         run: |
-          echo "wave1=$(python3 scripts/ci/packages.py matrix 1)" >> "$GITHUB_OUTPUT"
-          echo "wave2=$(python3 scripts/ci/packages.py matrix 2)" >> "$GITHUB_OUTPUT"
+          echo "wave1=$(python3 scripts/ci/packages.py matrix 1 "$DEVICE")" >> "$GITHUB_OUTPUT"
+          echo "wave2=$(python3 scripts/ci/packages.py matrix 2 "$DEVICE")" >> "$GITHUB_OUTPUT"
 
   packages-1:
     needs: store
@@ -81,6 +81,7 @@ jobs:
           labels: ${{ matrix.labels }}
           deps: ${{ matrix.deps }}
           heavy: ${{ matrix.heavy }}
+          device: ${{ matrix.device }}
           rebuild: ${{ inputs.rebuild }}
 
   packages-2:
@@ -102,6 +103,7 @@ jobs:
           labels: ${{ matrix.labels }}
           deps: ${{ matrix.deps }}
           heavy: ${{ matrix.heavy }}
+          device: ${{ matrix.device }}
           rebuild: ${{ inputs.rebuild }}
 
   image:
@@ -127,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/dl"
-          for g in $(python3 scripts/ci/packages.py groups); do
+          for g in $(python3 scripts/ci/packages.py groups "$DEVICE"); do
             a="$g-$(python3 scripts/ci/packages.py key "$g").tar"
             gh release download ci-packages -p "$a" -D "$RUNNER_TEMP/dl" --clobber
             tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"
@@ -148,7 +150,7 @@ jobs:
             [ -z "'"$AFTER"'" ] || echo "'"$AFTER"'" > /mb/duranium/mkosi.version
             mkdir -p /mb/duranium/mkosi.packages
             cp /apks/*.apk /mb/duranium/mkosi.packages/
-            bash scripts/build-'"$DEVICE"'-image.sh --bump 2>&1 | tee /mb/build.log' ||
+            Q25_NO_SPACE_CHECK=1 bash scripts/build-'"$DEVICE"'-image.sh --bump 2>&1 | tee /mb/build.log' ||
             exit 1
           if grep -E '^==> .*: (building|cache STALE)' "$RUNNER_TEMP/mb/build.log"; then
             echo "::warning::the image job built packages the store did not have"
@@ -157,7 +159,16 @@ jobs:
 
       - name: Release gate
         run: |
-          out="$RUNNER_TEMP/mb/jp2601"
+          case $DEVICE in
+            jolla-jp2601)
+              out="$RUNNER_TEMP/mb/jp2601"
+              aports="linux-mt6858 device-jolla-jp2601-marathon device-jolla-jp2601 libfprint
+                jp2601-connsys-firmware mt6858-platform jp2601-modem marathon-carrier" ;;
+            zinwa-q25)
+              out="$RUNNER_TEMP/mb/q25"
+              aports="linux-zinwa-q25 device-zinwa-q25-marathon device-zinwa-q25 q25-modem
+                q25-connsys-firmware mt6789-platform q25-gpu-render" ;;
+          esac
           sums=$(ls "$out"/*.SHA256SUMS)
           name=$(basename "$sums" .SHA256SUMS)
           version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")
@@ -165,11 +176,10 @@ jobs:
           echo "OUT=$out" >> "$GITHUB_ENV"
           echo "::notice::image $name, IMAGE_VERSION $version"
           { echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
+          # shellcheck disable=SC2086 # aports is a list
           sudo RELEASE_APKS="$RUNNER_TEMP/apks" bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
-            linux-mt6858 libcamera marathon-shell pacific shipwright-reef keel-silica \
-            device-jolla-jp2601-marathon device-jolla-jp2601 libfprint jp2601-connsys-firmware \
-            mt6858-platform jp2601-modem marathon-carrier deckard shoal-pilotd wpewebkit \
-            marathon-base-config postmarketos-ui-marathon | tee -a "$RUNNER_TEMP/gate.txt"
+            $aports libcamera marathon-shell pacific shipwright-reef keel-silica deckard shoal-pilotd \
+            wpewebkit marathon-base-config postmarketos-ui-marathon | tee -a "$RUNNER_TEMP/gate.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -187,3 +197,12 @@ jobs:
           path: |
             ${{ env.OUT }}/${{ env.NAME }}.SHA256SUMS
             ${{ runner.temp }}/gate.txt
+      # The Q25's U-Boot, for lk_a and lk_b, and the tool that puts it into
+      # the phone's own lk image (scripts/flash/q25-install).
+      - if: env.DEVICE == 'zinwa-q25'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}.u-boot
+          path: |
+            ${{ env.OUT }}/u-boot-q25.bin
+            ${{ env.OUT }}/gimme-uboot.py
