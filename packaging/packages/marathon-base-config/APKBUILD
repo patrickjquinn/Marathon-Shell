@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=73
+pkgrel=74
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -458,5 +458,5 @@ d10016488f9eb217cae82aa0274f2b388f54bb9aefc47e340b3ddff7cb341912638b626800293013
 28704136f277805371f0c0b68e610994a5e7d58c2aba9e9c567836216fa5fe90c96061e0d470a076604f04563288a916720d5c524ba421056b60a66e54b16712  marathon-flatpak-gc.service
 593a9a00f4291e3d502934f1ebb74546602a50f16e4ad681cda0565f9515d76d3ff4545040d0afbfdd84f3b857fe3970b0bc7048759ed3cbee9a2c9e4ae413ff  marathon-flatpak-gc.timer
 8bc62ab94330af78f4d7ed3e3a791cb9bbfed7839e053a793cd4c68e12d8643d01cc1b625e2fba911c97535b407e6df41db7e4f84ddc1c1e979c1c310b73d8af  20-marathon-connectivity.conf
-74710db43159ae523830e76d9f321bde495b221d55a63739c8164df8d0b0f11e34e7de3060ac6afb1800df808a68c74f1b256025bf4ec6e3aaf86b3e7c98e30f  marathon-pstore-keep
+c3442bec658cff18b5493b5cd783130d7390ef0c84eaf98112e2b63be4004a2c9e79f6728a5260d651c0d05c5de80cc1b0eff99f9b14868e7aeef1bb289a8693  marathon-pstore-keep
 "
