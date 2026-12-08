@@ -8,8 +8,8 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=65
-_commit=a9b9b53b801af1b75b30afa22b58ff207fbb226b
+pkgrel=66
+_commit=94053347a30de87d30886131250d3b7b5b284d3a
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
