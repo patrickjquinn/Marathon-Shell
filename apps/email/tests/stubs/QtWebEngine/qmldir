@@ -1,3 +1,0 @@
-module QtWebEngine
-WebEngineView 1.0 WebEngineView.qml
-WebEngineSettings 1.0 WebEngineSettings.qml

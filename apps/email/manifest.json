@@ -33,7 +33,8 @@
   ],
   "deepLinks": {},
   "backgroundCapabilities": ["download", "periodic-sync"],
-  "requiresQtModules": [],
+  "webEngine": "webkit",
+  "environment": { "QSG_RHI_BACKEND": "opengl" },
   "testedOn": { "widths": [540], "inputModes": ["touch"] },
   "dataLifecycle": { "appData": "remove", "cache": "remove", "secrets": "remove", "userFiles": "preserve" }
 }

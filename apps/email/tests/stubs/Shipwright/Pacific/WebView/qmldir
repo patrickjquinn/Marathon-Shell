@@ -1,0 +1,3 @@
+module Shipwright.Pacific.WebView
+WebView 1.0 WebView.qml
+LoadRequest 1.0 LoadRequest.qml
