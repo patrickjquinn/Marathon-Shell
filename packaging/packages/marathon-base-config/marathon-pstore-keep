@@ -8,9 +8,19 @@ chosen=${CHOSEN_DIR:-/proc/device-tree/chosen}
 keep=20
 
 cd "$dir" 2>/dev/null || exit 0
+# A record the RAM still holds from an earlier boot comes back unchanged;
+# one already kept is not a new crash.
 set --
 for f in *; do
-	[ -f "$f" ] && set -- "$@" "$f"
+	[ -f "$f" ] || continue
+	for old in */"$f"; do
+		if [ -f "$old" ] && cmp -s "$f" "$old"; then
+			echo "$f is the record kept in ${old%/*}, dropping it"
+			rm -f -- "$f"
+			continue 2
+		fi
+	done
+	set -- "$@" "$f"
 done
 [ $# -gt 0 ] || exit 0
 
