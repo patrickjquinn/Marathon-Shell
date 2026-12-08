@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 8 Dec 2026 09:18:52 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt8781-zinwa-q25: Keep crash logs in
+ ramoops
+
+A hang or panic left no trace: the Q25 had no ramoops region, so the
+console and the panic dump were lost with the watchdog reset.
+
+Use the block the preloader reserves for pstore (mblock-10-pstore at
+0x48090000, 896 KiB), which the stock kernel used for ramoops so that a
+log outlives a warm watchdog reset. It is below BL31 and the boot tags,
+U-Boot's own tree reserves it, and U-Boot and the EFI loader allocate
+from the top of memory. Split it into a 256 KiB console, a 128 KiB
+pmsg and eight 64 KiB dump records, with ECC so a few flipped bits
+don't lose a record.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+index d714228..6206eba 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-q25.dts
+@@ -116,6 +116,16 @@
+ 		fb_mem:       framebuffer@fe0d0000 { reg = <0 0xfe0d0000 0 0x1f2f000>; no-map; };
+ 		aee_lk_mem:   aee_lk@50700000      { reg = <0 0x50700000 0 0x800000>;  no-map; };
+ 
++		/* The preloader's pstore block, which it keeps across a watchdog reset. */
++		ramoops@48090000 {
++			compatible = "ramoops";
++			reg = <0 0x48090000 0 0xe0000>;
++			record-size = <0x10000>;
++			console-size = <0x40000>;
++			pmsg-size = <0x20000>;
++			ecc-size = <16>;
++		};
++
+ 		/*
+ 		 * Camera frames over 4 MiB. The camera overlay is applied to a DTB
+ 		 * without __symbols__ and names this pool by phandle.
