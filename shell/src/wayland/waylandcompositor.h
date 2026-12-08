@@ -138,7 +138,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE QObject *getSurfaceById(int surfaceId);
     // The window's xdg surface, as a task's card and app window show it.
     Q_INVOKABLE QObject *shellSurfaceById(int surfaceId);
-    Q_INVOKABLE void     setCompositorActive(bool active);
+    // The app's mapped top-level windows, by surface id.
+    QList<int>       toplevelsOf(const QString &appId) const;
+    Q_INVOKABLE void setCompositorActive(bool active);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);

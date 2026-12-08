@@ -1136,6 +1136,17 @@ QObject *WaylandCompositor::getSurfaceById(int surfaceId) {
     return m_surfaceMap.value(surfaceId, nullptr);
 }
 
+QList<int> WaylandCompositor::toplevelsOf(const QString &appId) const {
+    QList<int> ids;
+    for (auto it = m_xdgSurfaceMap.cbegin(); it != m_xdgSurfaceMap.cend(); ++it) {
+        const QWaylandXdgSurface *xdg = it.value();
+        if (xdg && xdg->toplevel() && xdg->toplevel()->appId() == appId && xdg->surface() &&
+            xdg->surface()->hasContent() && xdg->surface()->property("toplevelMapped").toBool())
+            ids << it.key();
+    }
+    return ids;
+}
+
 QObject *WaylandCompositor::shellSurfaceById(int surfaceId) {
     QObject *xdg = m_xdgSurfaceMap.value(surfaceId, nullptr);
     if (xdg)
