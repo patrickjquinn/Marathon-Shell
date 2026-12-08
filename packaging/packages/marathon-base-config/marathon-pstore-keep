@@ -1,0 +1,40 @@
+#!/bin/sh
+# systemd-pstore archives the last boot's records under fixed names, so each
+# boot replaced the one before it, a crash's included. Move them into a
+# directory of their own, with the reason the bootloader gave for this boot.
+
+dir=${PSTORE_DIR:-/var/lib/systemd/pstore}
+chosen=${CHOSEN_DIR:-/proc/device-tree/chosen}
+keep=20
+
+cd "$dir" 2>/dev/null || exit 0
+set --
+for f in *; do
+	[ -f "$f" ] && set -- "$@" "$f"
+done
+[ $# -gt 0 ] || exit 0
+
+# The MediaTek preloader's boot reasons, as both U-Boots pass them on.
+reason=
+if [ -r "$chosen/marathon,boot-reason" ]; then
+	n=$((0x$(od -An -tx1 -N4 "$chosen/marathon,boot-reason" | tr -d ' \n')))
+	case $n in
+	0) reason=power_key ;; 1) reason=usb ;; 2) reason=rtc ;; 3) reason=wdt ;;
+	4) reason=wdt_by_pass_pwk ;; 5) reason=tool_by_pass_pwk ;;
+	6) reason=2sec_reboot ;; 7) reason=unknown ;; 8) reason=kernel_panic ;;
+	9) reason=wdt_sw ;; 10) reason=wdt_hw ;; 30) reason=ocp ;;
+	31) reason=long_power_key ;; 32) reason=power_loss ;;
+	33) reason=reboot_exception ;; *) reason=$n ;;
+	esac
+fi
+
+boot=$(cut -c1-8 /proc/sys/kernel/random/boot_id)
+new=$(date -u +%Y%m%dT%H%M%SZ)-$boot
+mkdir "$new" || exit 1
+mv -- "$@" "$new"/
+[ -z "$reason" ] || echo "$reason" > "$new/boot-reason"
+echo "kept $* in $dir/$new${reason:+, boot reason $reason}"
+
+ls -1dt -- */ | tail -n +$((keep + 1)) | while read -r old; do
+	rm -rf -- "$old"
+done
