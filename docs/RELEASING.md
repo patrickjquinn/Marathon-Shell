@@ -78,7 +78,10 @@ or a guide for a stock phone yet.
 | Jolla CI artifacts, plus the root unpacked for `marathon-ota` | about 4 GiB, plus 3.5 GiB |
 | Each feed version kept locally | about 1.9 GiB |
 
-- Point `Q25_IMAGE_OUT` at a disk with room.
+- Build on an internal disk: `build-image.sh` refuses a build tree, mkosi
+  workspace or apk work directory on a USB or removable disk, and the Q25
+  build checks they have room before it starts. Only `Q25_IMAGE_OUT`, where
+  the finished images land, may be elsewhere.
 - Remove the previous version's trees from `mkosi.output` with
   `podman unshare rm -rf` (they are owned by a subuid).
 - Once an upload is checked on GitHub (step 7), delete the local image files
@@ -89,7 +92,7 @@ or a guide for a stock phone yet.
 From a worktree at the frozen commit:
 
 ```sh
-export MARATHON_BUILD_DIR=<build dir> XDG_CACHE_HOME=<cache on a roomy disk> \
+export MARATHON_BUILD_DIR=<build dir> XDG_CACHE_HOME=<cache on an internal disk> \
     MARATHON_APK_WORK_DIR=<apk work dir> Q25_IMAGE_OUT=<output dir> \
     Q25_CONNSYS_FIRMWARE_DIR=<stock CONNSYS firmware> \
     MARATHON_DEV_SSH_KEY= MARATHON_OTA_CHANNEL=stable Q25_NO_SPACE_CHECK=1

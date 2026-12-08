@@ -28,8 +28,9 @@
 #                             aport (it ships them)
 #   MARATHON_BUILD_DIR        as for scripts/build-image.sh
 #   Q25_NO_USERDATA           skip the userdata (fresh install) image
-#   Q25_NO_SPACE_CHECK        skip the free-space check, whose sums assume
-#                             every part peaks at once (watch the disk instead)
+#   Q25_NO_SPACE_CHECK        skip the free-space check for Q25_IMAGE_OUT
+#                             (the build tree and mkosi's workspace are
+#                             always checked)
 #   PODMAN                    for the U-Boot build, and the userdata image
 #                             where the host has e2fsprogs 1.47.3 (default podman)
 set -euo pipefail
@@ -46,8 +47,9 @@ DEST="${Q25_IMAGE_OUT:-${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}/q25}"
 
 # Fail now, not an hour in: the space each part needs (GiB), summed by the
 # filesystem it lands on. mkosi's output holds the base and dev-tools trees,
-# its workspace the root tree and the raw image; $DEST the root, the
-# userdata image and both compressed.
+# its workspace the root tree and the raw image (together 8.6 GiB at their
+# peak for 26120801); $DEST the root, the userdata image and both
+# compressed.
 check_space() {
     local -A want=() dirs=()
     local dir gib fs avail fail=
@@ -66,9 +68,11 @@ check_space() {
     done
     [ -z "$fail" ]
 }
+check_space << SPACE
+${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}/duranium/mkosi.output 4
+${XDG_CACHE_HOME:-$HOME/.cache}/mkosi 6
+SPACE
 [ -n "${Q25_NO_SPACE_CHECK:-}" ] || check_space << SPACE
-${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}/duranium/mkosi.output 5
-${XDG_CACHE_HOME:-$HOME/.cache}/mkosi 8
 $DEST $([ -n "${Q25_NO_USERDATA:-}" ] && echo 5 || echo 11)
 SPACE
 
