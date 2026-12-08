@@ -209,29 +209,43 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                                              wc->sandboxAppId(surface->client()->client()),
                                              surfaceId);
                      });
-    QObject::connect(wc, &WaylandCompositor::surfaceCreated, tasks,
-                     [=](QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdg) {
-                         if (!surface)
-                             return;
-                         const qint64  pid       = clientPid(surface);
-                         const QString sandboxId = surface->client() ?
-                             wc->sandboxAppId(surface->client()->client()) :
-                             QString();
-                         QString       xdgAppId, title;
-                         if (xdg && xdg->toplevel()) {
-                             xdgAppId = xdg->toplevel()->appId();
-                             title    = xdg->toplevel()->title();
-                         }
-                         const bool shown =
-                             tasks->windowMapped(pid, pid, xdgAppId, title, sandboxId, surfaceId,
-                                                 wc->recentUserInput(2000));
-                         // Read by the compositor: the window's first configure, and
-                         // whether it may be configured only to change something.
-                         surface->setProperty("mappedInBackground", !shown);
-                         surface->setProperty("foreignClient", tasks->isForeignWindow(surfaceId));
-                         if (!shown)
-                             ForeignFocus::keepFront(wc->defaultSeat(), surface);
-                     });
+    const auto mapped = [=](QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdg) {
+        if (!surface)
+            return;
+        const qint64  pid = clientPid(surface);
+        const QString sandboxId =
+            surface->client() ? wc->sandboxAppId(surface->client()->client()) : QString();
+        QString xdgAppId, title;
+        if (xdg && xdg->toplevel()) {
+            xdgAppId = xdg->toplevel()->appId();
+            title    = xdg->toplevel()->title();
+        }
+        const bool shown = tasks->windowMapped(pid, pid, xdgAppId, title, sandboxId, surfaceId,
+                                               wc->recentUserInput(2000));
+        // Read by the compositor: the window's first configure, and
+        // whether it may be configured only to change something.
+        surface->setProperty("mappedInBackground", !shown);
+        surface->setProperty("foreignClient", tasks->isForeignWindow(surfaceId));
+        if (!shown)
+            ForeignFocus::keepFront(wc->defaultSeat(), surface);
+    };
+    QObject::connect(wc, &WaylandCompositor::surfaceCreated, tasks, mapped);
+    // Shown with no window while one of its windows is still up (Android
+    // keeps a task's window when the shell has dropped its card): that one.
+    QObject::connect(
+        tasks, &Tasks::showRequested, wc,
+        [=](const QString &appId, const QString &, const QString &, const QString &,
+            int            surfaceId) {
+            if (surfaceId >= 0)
+                return;
+            const QList<int> windows = wc->toplevelsOf(appId);
+            if (windows.isEmpty())
+                return;
+            auto *xdg = qobject_cast<QWaylandXdgSurface *>(wc->shellSurfaceById(windows.last()));
+            if (xdg)
+                mapped(xdg->surface(), windows.last(), xdg);
+        },
+        Qt::QueuedConnection);
 }
 #endif
 

@@ -83,6 +83,9 @@ MApp {
                     nativeAppWindow.waylandSurface = WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId);
                     nativeAppWindow.surfaceId = task.surfaceId;
                     nativeAppWindow.surfaceSwitched();
+                } else if (task && task.surfaceId === nativeAppWindow.surfaceId && WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId)) {
+                    // Already given the new window (a relaunch rebinds it).
+                    stop();
                 } else if (!task || (++tries > 12 && !(nativeAppWindow.nativeAppId.startsWith("deckard.") && Tasks.isAppLaunching(nativeAppWindow.nativeAppId)))) {
                     stop();
                     Logger.info("NativeAppWindow", "Surface destroyed (user closed app) - requesting close");
