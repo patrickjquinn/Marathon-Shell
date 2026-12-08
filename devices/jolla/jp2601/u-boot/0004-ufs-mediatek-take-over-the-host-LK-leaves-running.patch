@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:19:11 +0000
+Subject: [PATCH] ufs: mediatek: take over the host LK leaves running
+
+Started by LK, U-Boot inherits an enabled UFS host with an active link:
+LK reads boot, vendor_boot and more right up to the jump. Bring it up
+as Linux does on the MediaTek phones that boot this way:
+
+- ufs_mtk_device_reset() stops the host (HCE = 0) before it pulses
+  RST_n through the SiP call, instead of pulsing RST_n under a running
+  host and link;
+- with MTK_LK_CHAINLOAD, before each HCE: pulse the HCI, crypto and
+  UniPro resets unless UniPro is in low-power mode, and enable inline
+  crypto through the kernel SiP call (UFS_MTK_SIP_CRYPTO_CTRL), as
+  ufs_mtk_hce_enable_notify() does in Linux;
+- with MTK_LK_CHAINLOAD, skip the bootloader-only UFS SMC: LK has
+  already made the kernel-boot SMC, after which U-Boot stands where
+  Linux would.
+
+These follow the Minimal Phone MP01 (MT6789) bring-up under its stock
+LK.
+---
+ drivers/ufs/ufs-mediatek-sip.h |  4 ++++
+ drivers/ufs/ufs-mediatek.c     | 37 ++++++++++++++++++++++++++++++++--
+ 2 files changed, 39 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/ufs/ufs-mediatek-sip.h b/drivers/ufs/ufs-mediatek-sip.h
+index 87e98af95ab..a849a7eda2c 100644
+--- a/drivers/ufs/ufs-mediatek-sip.h
++++ b/drivers/ufs/ufs-mediatek-sip.h
+@@ -19,6 +19,7 @@
+ 								   ARM_SMCCC_OWNER_SIP, 0x276)
+ #define MTK_SIP_BL_UFS_CONTROL			0x8200040D
+ #define UFS_MTK_SIP_DEVICE_RESET		BIT(1)
++#define UFS_MTK_SIP_CRYPTO_CTRL			BIT(2)
+ #define UFS_MTK_SIP_REF_CLK_NOTIFICATION	BIT(3)
+ 
+ /*
+@@ -54,4 +55,7 @@ static inline void _ufs_mtk_smc(struct ufs_mtk_smc_arg s)
+ #define ufs_mtk_device_reset_ctrl(high, res) \
+ 	ufs_mtk_smc(UFS_MTK_SIP_DEVICE_RESET, &(res), high)
+ 
++#define ufs_mtk_crypto_ctrl(res, enable) \
++	ufs_mtk_smc(UFS_MTK_SIP_CRYPTO_CTRL, &(res), enable)
++
+ #endif /* !_UFS_MEDIATEK_SIP_H */
+diff --git a/drivers/ufs/ufs-mediatek.c b/drivers/ufs/ufs-mediatek.c
+index db60166bfd6..afd9cb661f2 100644
+--- a/drivers/ufs/ufs-mediatek.c
++++ b/drivers/ufs/ufs-mediatek.c
+@@ -31,12 +31,37 @@ static void ufs_mtk_advertise_quirks(struct ufs_hba *hba)
+ 				   UFSHCD_QUIRK_BROKEN_LSDBS_CAP;
+ }
+ 
++/* As Linux does before each HCE, unless UniPro is in low-power mode */
++static void ufs_mtk_host_reset(struct ufs_hba *hba)
++{
++	struct ufs_mtk_host *host = dev_get_priv(hba->dev);
++
++	if (!host->hci_reset || !host->unipro_reset || !host->crypto_reset)
++		return;
++
++	reset_assert(host->hci_reset);
++	reset_assert(host->crypto_reset);
++	reset_assert(host->unipro_reset);
++	udelay(100);
++	reset_deassert(host->unipro_reset);
++	reset_deassert(host->crypto_reset);
++	reset_deassert(host->hci_reset);
++}
++
+ static int ufs_mtk_hce_enable_notify(struct ufs_hba *hba,
+ 				     enum ufs_notify_change_status status)
+ {
+ 	struct ufs_mtk_host *host = dev_get_priv(hba->dev);
+ 
+ 	if (status == PRE_CHANGE) {
++		if (IS_ENABLED(CONFIG_MTK_LK_CHAINLOAD)) {
++			struct arm_smccc_res res;
++
++			if (!host->unipro_lpm)
++				ufs_mtk_host_reset(hba);
++			ufs_mtk_crypto_ctrl(res, 1);
++		}
++
+ 		if (host->caps & UFS_MTK_CAP_DISABLE_AH8) {
+ 			ufshcd_writel(hba, 0,
+ 				      REG_AUTO_HIBERNATE_IDLE_TIMER);
+@@ -105,9 +130,11 @@ static int ufs_mtk_pre_link(struct ufs_hba *hba)
+ 	/*
+ 	 * As we are the primary bootloader, and the first thing
+ 	 * to run in non-secure world, we need to reset the UFS
+-	 * controller via the SMC to acknowledge the switch.
++	 * controller via the SMC to acknowledge the switch. Started
++	 * by LK, U-Boot is past that point, as Linux would be.
+ 	 */
+-	mtk_ufs_bootloader_smc_reset();
++	if (!IS_ENABLED(CONFIG_MTK_LK_CHAINLOAD))
++		mtk_ufs_bootloader_smc_reset();
+ 
+ 	ret = ufs_mtk_unipro_set_lpm(hba, false);
+ 	if (ret)
+@@ -378,6 +405,12 @@ err_clk_enable:
+ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ {
+ 	struct arm_smccc_res res;
++	int i;
++
++	/* As Linux: LK hands over a running host and link; stop the host first */
++	ufshcd_writel(hba, CONTROLLER_DISABLE, REG_CONTROLLER_ENABLE);
++	for (i = 0; i < 10 && (ufshcd_readl(hba, REG_CONTROLLER_ENABLE) & CONTROLLER_ENABLE); i++)
++		mdelay(1);
+ 
+ 	ufs_mtk_device_reset_ctrl(0, res);
+ 

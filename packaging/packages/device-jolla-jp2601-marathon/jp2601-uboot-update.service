@@ -1,0 +1,12 @@
+[Unit]
+Description=JP2601: put this root's U-Boot into boot_b once the boot is blessed
+Requires=jp2601-mark-boot-successful.service
+After=jp2601-mark-boot-successful.service
+ConditionPathExists=/usr/lib/jp2601/u-boot-jp2601.lz4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marathon/jp2601-uboot-update
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 20:13:31 +0000
+Subject: [PATCH] arm: mediatek: reserve LK's framebuffer no-map for the OS
+
+LK's carve-out for its panel buffers is mapped memory, which the OS
+treats as RAM: simpledrm then fails to claim the simple-framebuffer
+("could not acquire memory region") and ioremap() warns about mapping
+RAM. Add the buffer U-Boot drew in to the OS's /reserved-memory as
+no-map, unless the OS's tree already reserves it under that name.
+---
+ arch/arm/mach-mediatek/lk-chainload.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+index 21c63b0b669..82b2155807c 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.c
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -508,11 +508,16 @@ static int ft_boot_reason(void *blob)
+ 	return 0;
+ }
+ 
+-/* LK's panel as the OS's simple-framebuffer, as U-Boot drew in it */
++/*
++ * LK's panel as the OS's simple-framebuffer, as U-Boot drew in it, and
++ * reserved no-map: LK's own carve-out for it is mapped memory, which
++ * simpledrm cannot claim.
++ */
+ static int ft_framebuffer(void *blob)
+ {
+ 	struct video_uc_plat *plat;
+ 	struct video_priv *priv;
++	struct fdt_memory mem;
+ 	struct udevice *dev;
+ 	int chosen, off, ret;
+ 
+@@ -543,8 +548,17 @@ static int ft_framebuffer(void *blob)
+ 		if (ret)
+ 			return ret;
+ 	}
+-	return fdt_setup_simplefb_node(blob, off, plat->base, priv->xsize, priv->ysize,
+-				       priv->line_length, "a8r8g8b8");
++	ret = fdt_setup_simplefb_node(blob, off, plat->base, priv->xsize, priv->ysize,
++				      priv->line_length, "a8r8g8b8");
++	if (ret)
++		return ret;
++
++	mem.start = plat->base;
++	mem.end = plat->base + (u64)priv->line_length * priv->ysize - 1;
++	ret = fdtdec_add_reserved_memory(blob, "framebuffer", &mem, NULL, 0, NULL,
++					 FDTDEC_RESERVED_MEMORY_NO_MAP);
++	/* The OS's tree reserves it under that name already */
++	return ret == -FDT_ERR_EXISTS ? 0 : ret;
+ }
+ 
+ int ft_system_setup(void *blob, struct bd_info *bd)

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 19:57:51 +0000
+Subject: [PATCH] arm: mediatek: lk-earlyfb: clean each line to memory
+
+On the Jolla Phone (JP2601) the early lines came out garbled, while the
+console after relocation, which flushes the frame buffer, was clean.
+LK starts U-Boot there at EL1, under its hypervisor, and with the MMU
+off U-Boot's writes still went through the data cache: the panel showed
+whatever had been evicted.
+
+Clean every line from the cache once it is drawn, in each of LK's
+buffers. Cache maintenance by address works with the MMU off, and costs
+nothing where the writes were never cached.
+---
+ arch/arm/mach-mediatek/lk-earlyfb.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm/mach-mediatek/lk-earlyfb.c b/arch/arm/mach-mediatek/lk-earlyfb.c
+index f3914920dd5..6e5eb3bbd26 100644
+--- a/arch/arm/mach-mediatek/lk-earlyfb.c
++++ b/arch/arm/mach-mediatek/lk-earlyfb.c
+@@ -4,8 +4,11 @@
+  * no console: on a phone with no serial port, the panel LK left running is
+  * the only place a chain-loaded U-Boot can show how far it got. LK flips
+  * between the buffers in its vram, so the text goes into each of them.
++ * Each line is cleaned to memory once drawn: with the MMU off, U-Boot's
++ * writes may still be cached when a hypervisor's stage 2 makes them so.
+  */
+ 
++#include <cpu_func.h>
+ #include <fdtdec.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -98,5 +101,9 @@ void earlyfb_printf(const char *fmt, ...)
+ 			}
+ 		}
+ 	}
++	for (i = 0; i < efb.copies; i++) {
++		pos = efb.base + i * efb.size + efb.line * GLYPH_H * efb.stride;
++		flush_dcache_range(pos, pos + GLYPH_H * efb.stride);
++	}
+ 	efb.line++;
+ }

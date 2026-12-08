@@ -1,0 +1,245 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 25 Nov 2026 18:19:07 +0000
+Subject: [PATCH] arm: mediatek: add bring-up commands for boards started by LK
+
+A phone with no serial port shows a chain-loaded U-Boot's progress only
+on its panel. Two commands make the result readable without it:
+
+- lk_alive reports the boot, scans SCSI, and writes one proof-of-life
+  block into boot_b, 4 KiB at 63 MiB: past any U-Boot boot image and
+  short of an AVB footer. It says U-Boot ran, which board, what DRAM it
+  found and at which EL. The block is written only over zeroes or an
+  earlier marker and read back; nothing else is written. boot_b must
+  be the only such partition and exactly 64 MiB.
+- lk_reboot resets; with "bootloader" it first sets the board's
+  syscon-reboot-mode to its mode-bootloader value, so LK comes up in
+  fastboot and a host sees the result over USB.
+---
+ arch/arm/mach-mediatek/Makefile   |   3 +
+ arch/arm/mach-mediatek/lk-alive.c | 202 ++++++++++++++++++++++++++++++
+ 2 files changed, 205 insertions(+)
+ create mode 100644 arch/arm/mach-mediatek/lk-alive.c
+
+diff --git a/arch/arm/mach-mediatek/Makefile b/arch/arm/mach-mediatek/Makefile
+index bbd31ac4075..123526ceea8 100644
+--- a/arch/arm/mach-mediatek/Makefile
++++ b/arch/arm/mach-mediatek/Makefile
+@@ -4,6 +4,9 @@ obj-$(CONFIG_ARM64) += armv8-mem-map.o
+ obj-y	+= cpu.o
+ obj-$(CONFIG_MTK_TZ_MOVABLE)	+= tzcfg.o
+ obj-$(CONFIG_MTK_LK_CHAINLOAD)	+= lk-chainload.o lk-earlyfb.o
++ifdef CONFIG_MTK_LK_CHAINLOAD
++obj-$(CONFIG_CMDLINE)	+= lk-alive.o
++endif
+ obj-$(CONFIG_XPL_BUILD)	+= spl.o
+ 
+ obj-$(CONFIG_TARGET_MT6878) += mt6878/
+diff --git a/arch/arm/mach-mediatek/lk-alive.c b/arch/arm/mach-mediatek/lk-alive.c
+new file mode 100644
+index 00000000000..67a3bbdac3a
+--- /dev/null
++++ b/arch/arm/mach-mediatek/lk-alive.c
+@@ -0,0 +1,202 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Bring-up commands for U-Boot chain-loaded by LK on a phone with no serial
++ * port.
++ *
++ * lk_alive writes one proof-of-life block into boot_b, 4 KiB at 63 MiB:
++ * past any U-Boot boot image and short of an AVB footer. It says U-Boot
++ * ran, what DRAM it found and at which EL, and it is written only over
++ * zeroes or an earlier marker, then read back. Nothing else is written.
++ *
++ * lk_reboot resets, setting the board's syscon-reboot-mode first: with
++ * "bootloader", LK comes up in fastboot, so the result can be read over
++ * USB without anyone looking at the panel.
++ */
++
++#include <blk.h>
++#include <command.h>
++#include <cpu_func.h>
++#include <errno.h>
++#include <fdtdec.h>
++#include <init.h>
++#include <memalign.h>
++#include <part.h>
++#include <scsi.h>
++#include <stdio.h>
++#include <version_string.h>
++#include <asm/global_data.h>
++#include <asm/io.h>
++#include <asm/system.h>
++#include <linux/libfdt.h>
++#include <linux/sizes.h>
++#include <linux/string.h>
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define ALIVE_PART	"boot_b"
++#define ALIVE_PART_SIZE	SZ_64M
++#define ALIVE_OFFSET	(63 * SZ_1M)
++#define ALIVE_LEN	SZ_4K
++#define ALIVE_MAGIC	"MARATHON-UBOOT-ALIVE"
++
++static void alive_info(void)
++{
++	int i;
++
++	printf("%s\n", version_string);
++	printf("LK FDT %#llx\n", (unsigned long long)get_prev_bl_fdt_addr());
++	for (i = 0; i < CONFIG_NR_DRAM_BANKS && gd->dram[i].size; i++)
++		printf("DRAM %#llx +%llu MiB\n", (unsigned long long)gd->dram[i].start,
++		       (unsigned long long)gd->dram[i].size >> 20);
++	printf("DRAM total %llu MiB, EL%u\n", (unsigned long long)gd->ram_size >> 20,
++	       current_el());
++	printf("U-Boot at %#lx, ram_top %#llx\n", gd->relocaddr,
++	       (unsigned long long)gd->ram_top);
++}
++
++/* The only SCSI device that has ALIVE_PART */
++static struct blk_desc *alive_find(struct disk_partition *info)
++{
++	struct blk_desc *desc, *found = NULL;
++	struct disk_partition p;
++	int i, max = blk_find_max_devnum(UCLASS_SCSI);
++
++	if (max < 0) {
++		printf("FAIL no SCSI devices\n");
++		return NULL;
++	}
++	for (i = 0; i <= max; i++) {
++		desc = blk_get_devnum_by_uclass_id(UCLASS_SCSI, i);
++		if (!desc)
++			continue;
++		printf("scsi %d: %llu x %lu B\n", i, (unsigned long long)desc->lba, desc->blksz);
++		if (part_get_info_by_name(desc, ALIVE_PART, &p) < 0)
++			continue;
++		if (found) {
++			printf("FAIL %s on two devices\n", ALIVE_PART);
++			return NULL;
++		}
++		found = desc;
++		*info = p;
++		printf("  %s LBA %#llx +%#llx\n", ALIVE_PART, (unsigned long long)p.start,
++		       (unsigned long long)p.size);
++	}
++	if (!found)
++		printf("FAIL %s not found\n", ALIVE_PART);
++	return found;
++}
++
++static int alive_text(char *buf)
++{
++	int i, len;
++
++	memset(buf, 0, ALIVE_LEN);
++	len = snprintf(buf, ALIVE_LEN, ALIVE_MAGIC "\n%s\nmodel=%s\ndram_size=%#llx\n",
++		       version_string, (char *)fdt_getprop(gd->fdt_blob, 0, "model", NULL) ?: "",
++		       (unsigned long long)gd->ram_size);
++	for (i = 0; i < CONFIG_NR_DRAM_BANKS && gd->dram[i].size; i++)
++		len += snprintf(buf + len, ALIVE_LEN - len, "dram_bank%d=%#llx+%#llx\n", i,
++				(unsigned long long)gd->dram[i].start,
++				(unsigned long long)gd->dram[i].size);
++	len += snprintf(buf + len, ALIVE_LEN - len, "lk_fdt=%#llx\nram_top=%#llx\nel=%u\n",
++			(unsigned long long)get_prev_bl_fdt_addr(),
++			(unsigned long long)gd->ram_top, current_el());
++	return len < ALIVE_LEN ? 0 : -E2BIG;
++}
++
++static int do_lk_alive(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	ALLOC_CACHE_ALIGN_BUFFER(char, buf, ALIVE_LEN);
++	ALLOC_CACHE_ALIGN_BUFFER(char, cur, ALIVE_LEN);
++	struct disk_partition info;
++	struct blk_desc *desc;
++	lbaint_t lba, cnt;
++	int ret;
++
++	alive_info();
++
++	printf("scsi scan...\n");
++	ret = scsi_scan(false);
++	if (ret) {
++		printf("FAIL scsi scan: %d\n", ret);
++		return CMD_RET_FAILURE;
++	}
++	desc = alive_find(&info);
++	if (!desc)
++		return CMD_RET_FAILURE;
++	if (!info.blksz || ALIVE_LEN % info.blksz || ALIVE_OFFSET % info.blksz ||
++	    (u64)info.size * info.blksz != ALIVE_PART_SIZE) {
++		printf("FAIL %s is not %u MiB\n", ALIVE_PART, ALIVE_PART_SIZE / SZ_1M);
++		return CMD_RET_FAILURE;
++	}
++	lba = info.start + ALIVE_OFFSET / info.blksz;
++	cnt = ALIVE_LEN / info.blksz;
++
++	/* Only over zeroes or an earlier marker */
++	if (blk_dread(desc, lba, cnt, cur) != cnt) {
++		printf("FAIL read LBA %#llx\n", (unsigned long long)lba);
++		return CMD_RET_FAILURE;
++	}
++	if (memcmp(cur, ALIVE_MAGIC "\n", sizeof(ALIVE_MAGIC)) &&
++	    memchr_inv(cur, 0, ALIVE_LEN)) {
++		printf("FAIL LBA %#llx is in use\n", (unsigned long long)lba);
++		return CMD_RET_FAILURE;
++	}
++	if (alive_text(buf) || blk_dwrite(desc, lba, cnt, buf) != cnt) {
++		printf("FAIL write LBA %#llx\n", (unsigned long long)lba);
++		return CMD_RET_FAILURE;
++	}
++	memset(cur, 0xff, ALIVE_LEN);
++	if (blk_dread(desc, lba, cnt, cur) != cnt || memcmp(cur, buf, ALIVE_LEN)) {
++		printf("FAIL readback LBA %#llx\n", (unsigned long long)lba);
++		return CMD_RET_FAILURE;
++	}
++	printf("marker written, LBA %#llx\n", (unsigned long long)lba);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(lk_alive, 1, 0, do_lk_alive,
++	   "report the boot, scan SCSI and write the proof-of-life block into " ALIVE_PART,
++	   "");
++
++/* The syscon-reboot-mode register, which keeps its value over a warm reset */
++static int reboot_mode_reg(ulong *reg, u32 *mask, u32 *bootloader)
++{
++	const void *fdt = gd->fdt_blob;
++	fdt_addr_t base;
++	int node, syscon;
++
++	node = fdt_node_offset_by_compatible(fdt, -1, "syscon-reboot-mode");
++	if (node < 0)
++		return node;
++	syscon = fdt_parent_offset(fdt, node);
++	base = fdtdec_get_addr_size_auto_parent(fdt, fdt_parent_offset(fdt, syscon), syscon,
++						"reg", 0, NULL, false);
++	if (base == FDT_ADDR_T_NONE)
++		return -EINVAL;
++	*reg = base + fdtdec_get_uint(fdt, node, "offset", 0);
++	*mask = fdtdec_get_uint(fdt, node, "mask", 0xffffffff);
++	*bootloader = fdtdec_get_uint(fdt, node, "mode-bootloader", 0);
++	return *bootloader ? 0 : -ENOENT;
++}
++
++static int do_lk_reboot(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	u32 mask, mode, bootloader;
++	ulong reg;
++
++	if (argc > 2 || (argc == 2 && strcmp(argv[1], "bootloader")))
++		return CMD_RET_USAGE;
++	if (reboot_mode_reg(&reg, &mask, &bootloader)) {
++		printf("no syscon-reboot-mode\n");
++	} else {
++		mode = argc == 2 ? bootloader : 0;
++		clrsetbits_le32(reg, mask, mode & mask);
++		printf("reboot mode %u, %#lx = %08x\n", mode, reg, readl(reg));
++	}
++	return do_reset(cmdtp, flag, 1, argv);
++}
++
++U_BOOT_CMD(lk_reboot, 2, 0, do_lk_reboot,
++	   "reset; with \"bootloader\", LK comes up in fastboot",
++	   "[bootloader]");

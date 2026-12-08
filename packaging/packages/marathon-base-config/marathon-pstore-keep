@@ -37,6 +37,10 @@ if [ -r "$chosen/marathon,boot-reason" ]; then
 	33) reason=reboot_exception ;; *) reason=$n ;;
 	esac
 fi
+# The Jolla's U-Boot also passes LK's own name, known to the table or not.
+if [ -r "$chosen/marathon,boot-reason-name" ]; then
+	reason=$(tr -d '\0' < "$chosen/marathon,boot-reason-name")
+fi
 
 boot=$(cut -c1-8 /proc/sys/kernel/random/boot_id)
 new=$(date -u +%Y%m%dT%H%M%SZ)-$boot
