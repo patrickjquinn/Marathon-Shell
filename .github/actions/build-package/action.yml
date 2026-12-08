@@ -14,6 +14,9 @@ inputs:
   heavy:
     required: false
     default: "false"
+  device:
+    required: false
+    default: jolla-jp2601
   rebuild:
     required: false
     default: "false"
@@ -80,6 +83,7 @@ runs:
         CI_APKS_DIR: ${{ runner.temp }}/apks
         MARATHON_ONLY_PACKAGES: ${{ inputs.labels }}
         MARATHON_CCACHE_DIR: ${{ inputs.heavy == 'true' && '/mb/ccache' || '' }}
+        BUILD_DEVICE: ${{ inputs.device }}
       run: |
         start=$(date +%s)
         scripts/ci/in-fedora.sh '
@@ -89,7 +93,7 @@ runs:
           mkdir -p $pkgs /mb/out
           cp /apks/*.apk $pkgs/ 2>/dev/null || true
           ls $pkgs > /mb/before
-          bash scripts/build-image.sh jolla-jp2601 --packages-only
+          bash scripts/build-image.sh '"$BUILD_DEVICE"' --packages-only
           cd $pkgs
           ls | grep -vxF -f /mb/before > /mb/built || { echo "error: built no apks" >&2; exit 1; }
           cat /mb/built

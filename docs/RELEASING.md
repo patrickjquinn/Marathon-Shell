@@ -86,7 +86,9 @@ or a guide for a stock phone yet.
 
 ## 3. Build the Q25 (local)
 
-From a worktree at the frozen commit:
+CI builds it as it builds the Jolla (step 4, `-f device=zinwa-q25`), with
+`u-boot-q25.bin` and `gimme-uboot.py` in a fourth artifact. To build it
+here instead, from a worktree at the frozen commit:
 
 ```sh
 export MARATHON_BUILD_DIR=<build dir> XDG_CACHE_HOME=<cache on a roomy disk> \
@@ -128,11 +130,11 @@ sudo RELEASE_APKS=<CI's apks> scripts/check-release-image.sh "$Q25_IMAGE_OUT"/<n
     marathon-base-config postmarketos-ui-marathon
 ```
 
-## 4. Build the Jolla (CI)
+## 4. Build the Jolla or the Q25 (CI)
 
 ```sh
 gh workflow run image.yml -R patrickjquinn/Marathon-Shell --ref main \
-    -f device=jolla-jp2601 -f after=<newest Jolla IMAGE_VERSION a phone runs>
+    -f device=jolla-jp2601 -f after=<newest IMAGE_VERSION a phone runs>
 ```
 
 - **Packages.** They come from the `ci-packages` store, and a group that
