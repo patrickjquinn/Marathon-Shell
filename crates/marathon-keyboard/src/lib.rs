@@ -34,9 +34,6 @@ const SHOWN: usize = 5;
 /// A capitalised word, a name or an acronym, offered for a word typed in
 /// lowercase.
 const CAPITALISED: f32 = 1.5;
-/// How much commoner an apostrophe's spelling must be to replace the word
-/// typed without it: "cant" is "can't", "ill" stays.
-const APOSTROPHE: u8 = 60;
 /// How far a word must lead the real word typed when a tap landed between
 /// their keys.
 const BETWEEN_LEAD: f32 = 2.0;
@@ -252,8 +249,7 @@ impl Engine {
         let real = self
             .lexicon
             .lookup(typed)
-            .filter(|&id| !self.lexicon.offensive(id) || self.lexicon.folded(id) == folded)
-            .map(|id| self.spelling(id, typed));
+            .filter(|&id| !self.lexicon.offensive(id) || self.lexicon.folded(id) == folded);
         let known = real.is_some() || self.history.knows(typed);
         let typed_key = history::key(&self.lexicon, typed);
         let typed_likely = self.likelihood(real, &typed_key, before);
@@ -299,21 +295,6 @@ impl Engine {
                 best.word.clone()
             }
             _ => typed.to_owned(),
-        }
-    }
-
-    /// Among the words `typed` folds to, the one to keep: its own spelling,
-    /// unless another (an apostrophe's) is far commoner.
-    fn spelling(&self, id: WordId, typed: &str) -> WordId {
-        let group = self.lexicon.find(self.lexicon.folded(id));
-        let commonest = group.max_by_key(|&g| self.lexicon.freq(g)).unwrap_or(id);
-        if self.lexicon.word(id) == typed
-            && self.lexicon.freq(commonest) >= self.lexicon.freq(id).saturating_add(APOSTROPHE)
-            && !self.lexicon.offensive(commonest)
-        {
-            commonest
-        } else {
-            id
         }
     }
 
@@ -469,6 +450,29 @@ mod tests {
         let got = engine.suggest("jog", &taps(&layout, "jog", (0.2, 0.3)), None);
         assert_eq!(got.correction, None);
         assert!(got.words.iter().any(|w| w == "job"));
+    }
+
+    // "cant" and "wont" are words: the commoner apostrophe spelling is
+    // offered, never put in their place. "dont" is no word and becomes "don't".
+    #[test]
+    fn an_apostrophe_never_replaces_a_real_word() {
+        let engine = Engine::new(
+            Lexicon::parse("can't\t250\ncant\t40\nwon't\t240\nwont\t30\ndon't\t250\n%next\n"),
+            Layout::qwerty(),
+            History::default(),
+        );
+        let layout = Layout::qwerty();
+        for (typed, offered) in [("cant", "can't"), ("wont", "won't")] {
+            let got = engine.suggest(typed, &taps(&layout, typed, (0.0, 0.0)), None);
+            assert_eq!(got.correction, None, "{typed}");
+            assert!(
+                got.words.iter().any(|w| w == offered),
+                "{typed}: {:?}",
+                got.words
+            );
+        }
+        let got = engine.suggest("dont", &taps(&layout, "dont", (0.0, 0.0)), None);
+        assert_eq!(got.correction.as_deref(), Some("don't"));
     }
 
     // "dog" with the g landing just over the line on h: a real word, "doh",

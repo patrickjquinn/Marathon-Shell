@@ -31,6 +31,16 @@ Item {
             currentToast = notification;
             return;
         }
+        // An update to one already up or waiting changes it where it is.
+        if (shown && currentToast && currentToast.id === notification.id) {
+            currentToast = notification;
+            return;
+        }
+        const queued = toastQueue.findIndex(n => n.id === notification.id);
+        if (queued >= 0) {
+            toastQueue[queued] = notification;
+            return;
+        }
         const critical = n => n.urgency >= 2;
         const at = critical(notification) ? toastQueue.findIndex(n => !critical(n)) : -1;
         toastQueue.splice(at < 0 ? toastQueue.length : at, 0, notification);
