@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 8 Dec 2026 11:27:13 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858-jolla-jp2601: Move ramoops out
+ of LK's pstore block
+
+Nothing this kernel wrote to ramoops reached the next boot. A marker
+written to pmsg and to the console at level 0, then a normal reboot,
+left the same Nov 26 records as before, and the panic dump that
+systemd-pstore erases at every boot came back at the next one. Either
+something restores LK's pstore block at boot (0x6ec00000, LK's
+mblock-2-pstore) or this kernel's writes to it are dropped; the kernel
+starts at EL1 under the hypervisor.
+
+Put ramoops in the 4 MiB below that block. It is plain DRAM, not in
+LK's carve-out list. LK and U-Boot load at 0x40000000, and U-Boot and
+the EFI loader allocate from the top of memory. Keep the old block
+reserved so that nothing else uses it. Use a 2 MiB console, a 1 MiB
+pmsg and sixteen 64 KiB dump records, with ECC.
+
+U-Boot's lk_lastlog still reads the old block.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/mediatek/mt6858-jolla-jp2601.dts  | 18 ++++++++++++------
+ 1 file changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 6214a7e..fdd9e98 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -170,16 +170,22 @@
+ 		};
+ 
+ 		/*
+-		 * The stock kernel's ramoops layout, which U-Boot's lk_lastlog
+-		 * reads, except one record that fills the 60 KiB dump area.
++		 * ramoops below LK's pstore block: what this kernel wrote there
++		 * never reached the next boot.
+ 		 */
+-		ramoops@6ec00000 {
++		ramoops@6e800000 {
+ 			compatible = "ramoops";
+-			reg = <0 0x6ec00000 0 0x310000>;
+-			record-size = <0x8000>;
++			reg = <0 0x6e800000 0 0x400000>;
++			record-size = <0x10000>;
+ 			console-size = <0x200000>;
+-			ftrace-size = <0x1000>;
+ 			pmsg-size = <0x100000>;
++			ecc-size = <16>;
++		};
++
++		/* LK's pstore block (mblock-2-pstore), kept from the OS. */
++		pstore@6ec00000 {
++			reg = <0 0x6ec00000 0 0x310000>;
++			no-map;
+ 		};
+ 
+ 		aee@7e000000 {
