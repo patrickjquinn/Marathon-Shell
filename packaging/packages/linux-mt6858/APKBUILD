@@ -53,7 +53,7 @@
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=55
+pkgrel=56
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -950,5 +950,5 @@ da967bd55d8f4814ce05a0c7ab0ced7a4faf06f7b34f9d28c2b457351ed2e80d7cd2d750dfd5ddee
 528115031dd4877ba65de885ac03190ac781574b92f735c73719cd49e225f9ec69db242a11b5fdc32b736e93a8aacc9b0731e60597bdf7ea52cf01c8c796104d  0379-media-mediatek-vcodec-Size-the-decoder-s-bitstream-b.patch
 4cfb714ebf821e945be43dea14540b9cd6ea460b9afc5f985af636dc2a7bae54488c4c44df2b5f440765bab57f6e27d8afe1b496ec8e411e01d864d7efa7b272  0380-media-mediatek-vcodec-Tell-the-VCP-firmware-which-co.patch
 f3869442a8e618d7d4e6ccb3b72c5a1793c08acfc48e8285c473992afcaf31d1a46f3af52c890d7654babb600930e39b3fd19750fab6dd45a6660f1cbfe74742  0381-media-mediatek-vcodec-Offer-the-coded-formats-and-si.patch
-f9887c51564a15170c9e29a5363bc0d7d1eb59db4047d6ef94bbc008bc4e23a1c531211b5ab2c3d0bde01e259e2c1dbd96a90d63f85a1d075685664fe24ecb30  marathon.config
+f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
 "
