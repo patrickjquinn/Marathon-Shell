@@ -13,7 +13,7 @@ import "cover"
 ApplicationWindow {
     id: root
 
-    // Swapped for a placeholder in tests, where WebEngine can't render.
+    // Swapped for a placeholder in tests, where WPE WebKit can't render.
     property url mapSource: Qt.resolvedUrl("MapView.qml")
     property Item map: null
     property bool mapReady: false

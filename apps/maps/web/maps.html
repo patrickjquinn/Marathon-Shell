@@ -39,9 +39,18 @@
 <body>
 <div id="map"></div>
 <script src="maplibre-gl.js"></script>
-<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script>
   "use strict";
+
+  // MapView.qml registers the marathonBridge message handler before loading.
+  function post(message) {
+    try { window.webkit.messageHandlers.marathonBridge.postMessage(message); } catch (e) {}
+  }
+  window.MarathonBridge = {
+    notifyReady() { post({ type: "ready" }); },
+    onMapClicked(lat, lon) { post({ type: "click", lat: lat, lon: lon }); },
+    onMapError(message) { post({ type: "error", message: message }); }
+  };
 
   // ──────────────────────────────────────────────────────────────────
   // MapLibre map setup using the Marathon Dark style we author beside.
@@ -69,19 +78,8 @@
       fadeDuration: 200
     });
   } catch (err) {
-    // Everything below needs `map`, so this script cannot continue. Bring
-    // the channel up on its own purely to report the failure — rethrowing
-    // first would skip the QWebChannel block at the bottom of the file and
-    // QML would never hear about it.
-    const msg = String((err && err.message) || err);
-    try {
-      new QWebChannel(qt.webChannelTransport, function(channel) {
-        const bridge = channel.objects.marathonBridge;
-        if (bridge && bridge.onMapError) bridge.onMapError(msg);
-      });
-    } catch (channelErr) {
-      // Nothing left to report through; the console message is all QML gets.
-    }
+    // Everything below needs `map`, so this script cannot continue.
+    window.MarathonBridge.onMapError(String((err && err.message) || err));
     throw err;
   }
 
@@ -132,41 +130,26 @@
     routeAdded = true;
   }
 
-  // Ready handshake. Two independent things must complete: the style must
-  // load, and QWebChannel must hand us the bridge. Either can win.
-  //
-  // This previously notified from style.load only if the bridge already
-  // existed, and from the channel callback only if map.isStyleLoaded() was
-  // already true. isStyleLoaded() stays false until every tile source AND
-  // the sprite have downloaded — so on a slow link the channel could land
-  // in between, both checks fail, notifyReady() never fires, mapsReady
-  // stays false and every mapCall queues forever behind _flushPending().
-  // The spinner hides it because mapLoaded comes off a 100 ms timer.
-  let styleReady = false;
+  // Ready once the style has loaded.
   let readySent = false;
   function notifyReadyOnce() {
-    if (readySent || !styleReady) return;
-    if (!(window.MarathonBridge && window.MarathonBridge.notifyReady)) return;
+    if (readySent) return;
     readySent = true;
     window.MarathonBridge.notifyReady();
   }
 
   map.on("style.load", () => {
     ensureRouteLayer();
-    styleReady = true;
     notifyReadyOnce();
   });
 
   map.on("click", (e) => {
-    if (window.MarathonBridge && window.MarathonBridge.onMapClicked)
-      window.MarathonBridge.onMapClicked(e.lngLat.lat, e.lngLat.lng);
+    window.MarathonBridge.onMapClicked(e.lngLat.lat, e.lngLat.lng);
   });
 
   // ──────────────────────────────────────────────────────────────────
   // Bridge surface exposed BACK to QML. We attach it as window methods
-  // so QML can call them via runJavaScript directly. The
-  // QWebChannel-published `marathonBridge` object is the inbound
-  // (QML→JS) signal path; this side is the outbound (JS→QML) path.
+  // so QML can call them via runJavaScript directly.
   // ──────────────────────────────────────────────────────────────────
   window.MarathonMaps = {
     setCenter(lat, lon, zoom) {
@@ -251,16 +234,6 @@
     setPitch(deg)   { map.setPitch(deg || 0); }
   };
 
-  // ──────────────────────────────────────────────────────────────────
-  // Wire QWebChannel. The QML side registers an object named
-  // "marathonBridge" — we get a JS proxy with the same signal/method
-  // surface. Outbound (JS→QML) calls go through the proxy's signals;
-  // inbound (QML→JS) calls hit window.MarathonMaps.* via runJavaScript.
-  // ──────────────────────────────────────────────────────────────────
-  new QWebChannel(qt.webChannelTransport, function(channel) {
-    window.MarathonBridge = channel.objects.marathonBridge;
-    notifyReadyOnce();
-  });
 </script>
 </body>
 </html>
