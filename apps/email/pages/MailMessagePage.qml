@@ -276,7 +276,7 @@ Page {
             source: "MailHtmlBody.qml"
             onLoaded: {
                 item.html = Qt.binding(() => page.bodyHtml);
-                item.loadImages = Qt.binding(() => page.showImages);
+                item.remoteImages = Qt.binding(() => page.showImages);
             }
         }
 

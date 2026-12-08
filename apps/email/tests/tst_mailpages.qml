@@ -151,6 +151,36 @@ TestCase {
         verify(!msg.canShowImages);
     }
 
+    function test_htmlBodyRunsNoScriptsAndStaysPut() {
+        const app = makeApp();
+        const msg = openMessage(app, {
+            subject: "News",
+            from: "Ann",
+            bodyHtml: "<p>Hi</p>",
+            bodyPlain: "Hi"
+        });
+        const body = findChild(msg, "htmlBody");
+        tryVerify(() => body.item !== null);
+        verify(!body.item.javascriptEnabled);
+        compare(body.item.loadedHtml, "<p>Hi</p>");
+        function request(url) {
+            return {
+                url: url,
+                userInitiated: false,
+                ignored: false,
+                ignore() {
+                    this.ignored = true;
+                }
+            };
+        }
+        const blank = request("about:blank");
+        body.item.navigationRequested(blank);
+        verify(!blank.ignored);
+        const away = request("https://example.org/");
+        body.item.navigationRequested(away);
+        verify(away.ignored);
+    }
+
     function test_plainMessageHasNoShowImages() {
         const app = makeApp();
         const msg = openMessage(app, {

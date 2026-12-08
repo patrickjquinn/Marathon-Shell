@@ -1,22 +1,30 @@
 import QtQuick
-import QtWebEngine
+import Shipwright.Pacific.WebView 1.0
 
 // No scripts, and no remote images until asked, so tracking pixels stay dark.
-WebEngineView {
-    id: view
-
+// Nothing navigates in here: a tapped link opens in the browser.
+WebView {
     property string html
-    property bool loadImages: false
+    property bool remoteImages: false
 
-    settings.autoLoadImages: loadImages
-    settings.javascriptEnabled: false
-    settings.localContentCanAccessRemoteUrls: false
-    settings.localContentCanAccessFileUrls: false
-    backgroundColor: "transparent"
+    javascriptEnabled: false
+    loadImages: remoteImages
+    swipeNavigation: false
     onHtmlChanged: loadHtml(html)
-    onLoadImagesChanged: loadHtml(html)
-    onLoadingChanged: function (info) {
-        if (info.status === WebEngineView.LoadFailedStatus)
-            console.warn("Mail: body HTML load failed: " + info.errorString);
+    onRemoteImagesChanged: loadHtml(html)
+    onNavigationRequested: request => {
+        if (String(request.url).startsWith("about:"))
+            return;
+        request.ignore();
+        if (request.userInitiated)
+            Qt.openUrlExternally(request.url);
+    }
+    onNewWindowRequested: request => {
+        if (request.userInitiated)
+            Qt.openUrlExternally(request.url);
+    }
+    onLoadingChanged: request => {
+        if (request.status === LoadRequest.Failed)
+            console.warn("Mail: body HTML load failed: " + request.errorString);
     }
 }

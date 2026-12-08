@@ -9,7 +9,7 @@
 # and it follows a branch.
 pkgname=pacific
 pkgver=0.1.0
-pkgrel=19
+pkgrel=20
 pkgdesc="Pacific web browser for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64 x86_64"
@@ -18,6 +18,7 @@ depends="
 	bubblewrap
 	keel-silica
 	marathon-shell>=1.0.0-r530
+	$pkgname-webview=$pkgver-r$pkgrel
 	qt6-qtdeclarative
 	qt6-qtpositioning
 	wpewebkit>=2.54.0-r1
@@ -45,6 +46,7 @@ makedepends="
 	"
 source="$pkgname-$pkgver.tar.gz::https://github.com/patrickjquinn/Marathon-Shell/archive/main.tar.gz"
 builddir="$srcdir/Marathon-Shell-main"
+subpackages="$pkgname-webview:webview"
 options="!check net"
 
 build() {
@@ -112,6 +114,13 @@ package() {
 	install -d "$pkgdir/usr/share/dbus-1/services"
 	sed -e "s|@KEEL_APP@|$app|g" -e "s|@MARATHON_ACTIVATE@|/usr/libexec/marathon-activate|" \
 		apps/keel-actions.service.in > "$pkgdir/usr/share/dbus-1/services/$keel.service"
+}
+
+# The WPE view alone, for Marathon's Mail and Maps.
+webview() {
+	pkgdesc="Pacific's WPE WebKit view for Qt Quick (Shipwright.Pacific.WebView)"
+	depends="qt6-qtdeclarative qt6-qtpositioning wpewebkit>=2.54.0-r1"
+	amove usr/lib/qt6/qml/Shipwright/Pacific/WebView usr/lib/shipwright-pacific-webview
 }
 
 sha512sums="
