@@ -1,0 +1,93 @@
+name: Deckard vendor image
+
+# Puts rebuilt vendor files into a released Deckard vendor.img, without the
+# Lineage tree: contents only for files the image has, so owner, mode and
+# SELinux label stay; new files take their directory neighbour's. Only ELF
+# and XML files change, so no APK needs re-signing. The files come as a
+# tarball (vendor/<path>) on the target release, built off Soong with
+# Marathon-Deckard's image/build/scripts/hw-decode/build.py; the new
+# vendor.img goes to that release too.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Release holding the vendor image to start from
+        default: deckard-images-23.2-20261101-rk1
+      vendor:
+        description: Its vendor image asset
+        default: deckard-23.2-20261101-rk1-vendor.img.zst
+      target:
+        description: Release holding the files tarball, to receive the image
+        required: true
+      files:
+        description: The files tarball on the target release
+        required: true
+      out:
+        description: Name of the new vendor image asset
+        required: true
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04-arm
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch
+        run: |
+          set -euo pipefail
+          mkdir -p w/files && cd w
+          gh release download "${{ inputs.base }}" -p "${{ inputs.vendor }}"
+          gh release download "${{ inputs.target }}" -p "${{ inputs.files }}"
+          zstd -dq "${{ inputs.vendor }}" -o vendor.img
+          tar --zstd -xf "${{ inputs.files }}" -C files
+          sha256sum vendor.img
+          (cd files && find . -type f | sort | xargs sha256sum)
+      - name: Patch
+        run: |
+          set -euo pipefail
+          cd w
+          truncate -s +64M vendor.img
+          e2fsck -fy vendor.img >/dev/null || true
+          resize2fs vendor.img >/dev/null
+          mkdir m
+          sudo mount -o loop vendor.img m
+          (cd files/vendor && find . -type f | sort) | while read -r f; do
+            if [ -e "m/$f" ]; then
+              echo "replace $f (was $(sudo sha256sum "m/$f" | cut -c1-16))"
+              sudo sh -c "cat 'files/vendor/$f' > 'm/$f'"
+            else
+              ref=$(ls -d "m/$(dirname "$f")"/* | head -1)
+              echo "add $f (owner, mode and label of $ref)"
+              sudo cp "files/vendor/$f" "m/$f"
+              sudo chown --reference="$ref" "m/$f"
+              sudo chmod --reference="$ref" "m/$f"
+              label=$(sudo getfattr -n security.selinux --only-values "$ref" 2>/dev/null || true)
+              [ -z "$label" ] || sudo setfattr -n security.selinux -v "$label" "m/$f"
+            fi
+          done
+          echo "== contents"
+          (cd files/vendor && find . -type f | sort) | while read -r f; do
+            cmp "files/vendor/$f" "m/$f"
+            sudo stat -c '%A %U:%G %s %n' "m/$f"
+            sudo getfattr -n security.selinux --only-values "m/$f" 2>/dev/null; echo
+            sudo sha256sum "m/$f"
+          done
+          echo "== init and service files"
+          sudo grep -l -r -E 'c2-ffmpeg-service|deckard-init' m/etc/init | xargs -r sudo grep -h -E '^service|^ *exec|seclabel' || true
+          ls -la m/lib64/libdrm.so m/etc/seccomp_policy 2>&1 | head -3
+          sudo umount m
+          e2fsck -fn vendor.img >/dev/null
+          zstd -19 -T0 -q vendor.img -o "${{ inputs.out }}"
+          sha256sum vendor.img
+          sha512sum "${{ inputs.out }}"
+      - name: Upload
+        run: gh release upload "${{ inputs.target }}" "w/${{ inputs.out }}" --clobber
