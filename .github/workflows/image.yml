@@ -165,7 +165,7 @@ jobs:
           echo "OUT=$out" >> "$GITHUB_ENV"
           echo "::notice::image $name, IMAGE_VERSION $version"
           { echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
-          sudo bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
+          sudo RELEASE_APKS="$RUNNER_TEMP/apks" bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
             linux-mt6858 libcamera marathon-shell pacific shipwright-reef keel-silica \
             device-jolla-jp2601-marathon device-jolla-jp2601 libfprint jp2601-connsys-firmware \
             mt6858-platform jp2601-modem marathon-carrier deckard shoal-pilotd wpewebkit \

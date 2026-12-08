@@ -98,14 +98,12 @@ export DECKARD_BUILD_DIR=$MARATHON_BUILD_DIR PILOT_BUILD_DIR=$MARATHON_BUILD_DIR
 flock "$HEAVY_BUILD_LOCK" bash scripts/build-zinwa-q25-image.sh --bump
 ```
 
-- **Packages CI already built.** Fetch them from the `ci-packages` draft
-  release instead of building them again:
-  `gh release download ci-packages -p '<group>-<key>.tar'`, where
-  `scripts/ci/packages.py key <group>` gives the key for this commit. Untar
-  them into `$MARATHON_BUILD_DIR/duranium/mkosi.packages`, after removing the
-  older apks of the same packages.
-- **A stale apk.** An apk cached at the same pkgrel is reused, so move it
-  aside when its source changed.
+- **Packages CI already built.** Put CI's builds of this commit in place
+  instead of building them again:
+  `scripts/ci/fetch-packages "$MARATHON_BUILD_DIR/duranium/mkosi.packages" --wait`.
+  It compares each apk's identity, not its name, because one pkgver-pkgrel
+  can be built from different sources: a cached apk of the same name was
+  once a days-old shell.
 - **Watch the disk.** With `Q25_NO_SPACE_CHECK`, run a guard that kills the
   build's process group and stops its `alpine:edge` containers when the disk
   runs low. Don't use `pkill -f`: it matches the guard itself.
@@ -119,10 +117,12 @@ flock "$HEAVY_BUILD_LOCK" bash scripts/build-zinwa-q25-image.sh --bump
 - **The userdata image** needs e2fsprogs newer than 1.47.3, so it is made in
   podman (`PODMAN`).
 
-Gate it:
+Gate it. `RELEASE_APKS` is a directory of CI's builds for this commit (the
+store's tars, untarred); the gate then checks that each package the image
+holds is that very build, not only its version:
 
 ```sh
-sudo scripts/check-release-image.sh "$Q25_IMAGE_OUT"/<name>.ext4 "$Q25_IMAGE_OUT"/<name>.SHA256SUMS \
+sudo RELEASE_APKS=<CI's apks> scripts/check-release-image.sh "$Q25_IMAGE_OUT"/<name>.ext4 "$Q25_IMAGE_OUT"/<name>.SHA256SUMS \
     linux-zinwa-q25 device-zinwa-q25-marathon q25-modem q25-connsys-firmware libcamera \
     marathon-shell pacific shipwright-reef keel-silica deckard shoal-pilotd wpewebkit \
     marathon-base-config postmarketos-ui-marathon

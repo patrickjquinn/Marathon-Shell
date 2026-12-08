@@ -12,12 +12,17 @@
 #   - every file SHA256SUMS lists is a regular file beside it, not a
 #     symlink, and matches its hash;
 #   - each APORT named is installed at the pkgver-pkgrel of its APKBUILD in
-#     packaging/packages, so no stale cached apk went in.
+#     packaging/packages, so no stale cached apk went in;
+#   - with RELEASE_APKS=DIR (the apks this commit's CI built), every package
+#     the image holds that DIR has a build of is that very build: the same
+#     version and the same apk identity (scripts/ci/apk-identity). A version
+#     alone can't tell two builds of one pkgrel apart.
 set -uo pipefail
 ROOT=${1:?usage: check-release-image.sh ROOT.ext4 SHA256SUMS [APORT...]}
 SUMS=${2:?usage: check-release-image.sh ROOT.ext4 SHA256SUMS [APORT...]}
 shift 2
-APORTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/packaging/packages"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APORTS="$(dirname "$HERE")/packaging/packages"
 CONFEXT=/usr/lib/confexts/duranium-base-config
 fail=0
 bad() { echo "FAIL $*"; fail=1; }
@@ -80,6 +85,26 @@ for aport in "$@"; do
     have=$(printf '%s\n' "$db" | awk -v p="$aport" '/^P:/ { n = substr($0, 3) } /^V:/ && n == p { print substr($0, 3) }')
     if [ "$have" = "$want" ]; then echo "ok   package: $aport $have"; else bad "package: $aport is '${have:-not installed}', its aport is $want"; fi
 done
+
+if [ -n "${RELEASE_APKS:-}" ]; then
+    built=0 stale=0
+    while read -r name version ident; do
+        have=$(printf '%s\n' "$db" | awk -v p="$name" '
+            /^C:/ { c = substr($0, 3) } /^P:/ { n = substr($0, 3) }
+            /^V:/ && n == p { print substr($0, 3), c }')
+        [ -n "$have" ] || continue
+        built=$((built + 1))
+        if [ "$have" != "$version $ident" ]; then
+            bad "build: $name is ${have%% *} ${have#* }, this commit's build is $version $ident"
+            stale=$((stale + 1))
+        fi
+    done < <(find "$RELEASE_APKS" -maxdepth 1 -name '*.apk' -print0 | xargs -0 -r python3 "$HERE/ci/apk-identity")
+    if [ $built -eq 0 ]; then
+        bad "build: no package in the image has a build in $RELEASE_APKS"
+    elif [ $stale -eq 0 ]; then
+        echo "ok   build: $built packages are this commit's builds in $RELEASE_APKS"
+    fi
+fi
 
 [ $fail = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 exit $fail

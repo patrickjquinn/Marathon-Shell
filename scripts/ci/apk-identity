@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Print each apk's package name, version and identity, as apk records it.
+
+  apk-identity FILE.apk...
+
+apk keeps, for every installed package, the checksum of the package's
+control section (the C: line of lib/apk/db/installed): "Q1" and the base64
+SHA-1 of that gzip member as stored in the .apk. Two builds of one
+pkgver-pkgrel have different identities, so comparing them tells the very
+build an image holds.
+"""
+import base64
+import hashlib
+import io
+import sys
+import tarfile
+import zlib
+
+
+def members(data):
+    """The .apk's gzip members, as (compressed bytes, decompressed bytes)."""
+    out = []
+    while data:
+        d = zlib.decompressobj(31)
+        plain = d.decompress(data)
+        rest = d.unused_data
+        out.append((data[:len(data) - len(rest)], plain))
+        data = rest
+    return out
+
+
+def identity(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    for raw, plain in members(data):
+        try:
+            with tarfile.open(fileobj=io.BytesIO(plain)) as t:
+                info = t.extractfile(".PKGINFO")
+        except (tarfile.TarError, KeyError):
+            continue
+        if info is None:
+            continue
+        fields = {}
+        for line in info.read().decode().splitlines():
+            key, sep, value = line.partition(" = ")
+            if sep and key not in fields:
+                fields[key] = value
+        digest = base64.b64encode(hashlib.sha1(raw).digest()).decode()
+        return fields["pkgname"], fields["pkgver"], "Q1" + digest
+    raise SystemExit(f"apk-identity: {path} has no .PKGINFO")
+
+
+if __name__ == "__main__":
+    for p in sys.argv[1:]:
+        print(*identity(p))
