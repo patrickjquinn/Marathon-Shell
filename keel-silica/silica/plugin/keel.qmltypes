@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Keel 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -33,6 +33,7 @@ Module {
         Property { name: "ambienceName"; type: "QString"; isReadonly: true }
         Property { name: "source"; type: "QString"; isReadonly: true }
         Property { name: "fontSizeCategory"; type: "int"; isReadonly: true }
+        Property { name: "pagedScrolling"; type: "bool"; isReadonly: true }
         Property { name: "fontSizeMultiplier"; type: "double"; isReadonly: true }
         Signal { name: "ambienceChanged" }
         Method { name: "reload" }
@@ -103,24 +104,59 @@ Module {
                 "CoverActive": 1
             }
         }
-        Property { name: "underShell"; type: "bool"; isReadonly: true }
-        Property { name: "direct"; type: "bool"; isReadonly: true }
-        Property { name: "phone"; type: "bool"; isReadonly: true }
-        Property { name: "connected"; type: "bool"; isReadonly: true }
-        Property { name: "protocolVersion"; type: "int"; isReadonly: true }
-        Property { name: "orientation"; type: "int"; isReadonly: true }
-        Property { name: "active"; type: "bool"; isReadonly: true }
-        Property { name: "coverStatus"; type: "int"; isReadonly: true }
-        Property { name: "dpi"; type: "int"; isReadonly: true }
-        Property { name: "coverTitle"; type: "QString"; isReadonly: true }
-        Property { name: "coverEnabled"; type: "bool"; isReadonly: true }
-        Property { name: "ambience"; type: "QVariantMap"; isReadonly: true }
-        Property { name: "deferAmbience"; type: "bool" }
+        Property { name: "underShell"; type: "bool"; isReadonly: true; index: 0 }
+        Property { name: "direct"; type: "bool"; isReadonly: true; index: 1 }
+        Property { name: "phone"; type: "bool"; isReadonly: true; index: 2 }
+        Property { name: "connected"; type: "bool"; isReadonly: true; index: 3 }
+        Property { name: "protocolVersion"; type: "int"; isReadonly: true; index: 4 }
+        Property { name: "orientation"; type: "int"; isReadonly: true; index: 5 }
+        Property { name: "active"; type: "bool"; isReadonly: true; index: 6 }
+        Property { name: "coverStatus"; type: "int"; isReadonly: true; index: 7 }
+        Property { name: "dpi"; type: "int"; isReadonly: true; index: 8 }
+        Property { name: "coverTitle"; type: "QString"; isReadonly: true; index: 9 }
+        Property { name: "coverEnabled"; type: "bool"; isReadonly: true; index: 10 }
+        Property { name: "ambience"; type: "QVariantMap"; isReadonly: true; index: 11 }
+        Property { name: "deferAmbience"; type: "bool"; index: 12 }
+        Signal { name: "connectedChanged" }
+        Signal { name: "protocolVersionChanged" }
+        Signal { name: "orientationChanged" }
+        Signal { name: "activeChanged" }
+        Signal { name: "coverStatusChanged" }
+        Signal { name: "dpiChanged" }
+        Signal { name: "ambienceChanged" }
         Signal { name: "ambienceAboutToChange" }
+        Signal { name: "deferAmbienceChanged" }
         Signal { name: "closeRequested" }
+        Signal { name: "scrollToTopRequested" }
         Signal {
             name: "coverActionTriggered"
             Parameter { name: "index"; type: "int" }
+        }
+        Method {
+            name: "onOrientationChanged"
+            Parameter { name: "degrees"; type: "int" }
+        }
+        Method {
+            name: "onActiveChanged"
+            Parameter { name: "active"; type: "bool" }
+        }
+        Method {
+            name: "onCoverStatusChanged"
+            Parameter { name: "status"; type: "int" }
+        }
+        Method {
+            name: "onAmbienceChanged"
+            Parameter { name: "ambience"; type: "QVariantMap" }
+        }
+        Method {
+            name: "onDpiChanged"
+            Parameter { name: "dpi"; type: "int" }
+        }
+        Method { name: "onCloseRequested" }
+        Method { name: "onScrollToTopRequested" }
+        Method {
+            name: "onWindowVisibleChanged"
+            Parameter { name: "visible"; type: "bool" }
         }
         Method {
             name: "connectTo"
@@ -131,6 +167,11 @@ Module {
         Method {
             name: "setContentOrientation"
             Parameter { name: "degrees"; type: "int" }
+        }
+        Method {
+            name: "setCoverActionStrip"
+            Parameter { name: "count"; type: "int" }
+            Parameter { name: "height"; type: "int" }
         }
         Method {
             name: "prepareCoverWindow"

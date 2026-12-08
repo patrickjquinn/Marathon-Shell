@@ -37,10 +37,11 @@
 // Modified by Shipwright for Qt 6: signal handlers in Connections written as functions, and handlers that use signal parameters declare them (1 places).
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (1 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id.
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
 import Sailfish.Silica 1.0
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
 
 Rectangle {

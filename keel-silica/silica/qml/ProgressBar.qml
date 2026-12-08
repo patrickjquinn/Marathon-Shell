@@ -36,10 +36,11 @@
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) ProgressBar.qml
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (2 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, `pragma ComponentBehavior: Bound` (its inner components are made only in this file).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 pragma ComponentBehavior: Bound // Modified by Shipwright for Qt 6: ids of outer objects used in inner components
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
 

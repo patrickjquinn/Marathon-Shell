@@ -50,7 +50,6 @@ TestCase {
         SilicaListView {
             property bool rowHighlighted: false
             property bool rowClicked: false
-            readonly property Item row: itemAtIndex(7)
 
             width: 540
             height: 960

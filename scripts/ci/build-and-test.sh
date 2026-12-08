@@ -63,6 +63,9 @@ export QT_QPA_PLATFORM=offscreen
 # sandbox needs, so WebEngineView in the email suite crashes without this.
 export QTWEBENGINE_DISABLE_SANDBOX=1
 export MARATHON_TEST_STRICT=1
+# A compiled QML file whose lookups do not match the types it runs against
+# stops the test, instead of running as bytecode unnoticed.
+export QV4_FAIL_ON_INVALID_AOT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 [ -f /keel/qml/Sailfish/Silica/qmldir ] || KEEL_HOST_BUILD=/keel \
@@ -71,6 +74,9 @@ export KEEL_QML=/keel/qml
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
 	-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 cmake --build build
+# How much of the QML of each module qmlcachegen compiled to C++.
+cmake --build build --target all_aotstats >/dev/null
+grep -E "^Module .*: [0-9]|^Total" build/.rcc/qmlcache/all_aotstats.txt
 ctest --test-dir build --output-on-failure
 # ctest shows no output for a suite that passes, so print the totals of each.
 awk "/^[0-9]+\/[0-9]+ Test: /{t=\$3} /^Totals:/{print t \": \" \$0}" build/Testing/Temporary/LastTest.log

@@ -41,6 +41,7 @@
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (4 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: on headless platforms (offscreen, minimal) animated operations complete at once unless KEEL_PAGE_TRANSITIONS=1.
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, `pragma ComponentBehavior: Bound` (the inner components are made only here), functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 /****************************************************************************
 **
@@ -88,7 +89,7 @@
 pragma ComponentBehavior: Bound // Modified by Shipwright for Qt 6: ids of outer objects used in inner components
 import QtQuick 2.2
 import QtQml 2.14 // Modified by Shipwright for Qt 6: LoggingCategory (defaultLogLevel since 2.12), Binding.restoreMode (2.14)
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0 as Private
 import "PageStack.js" as PageStack
 import Sailfish.Silica.private 1.0 // Modified by Shipwright for Qt 6: was import "private"

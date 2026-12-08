@@ -37,9 +37,10 @@
 // Modified by Shipwright for Qt 6: optional modules (QtFeedback, Nemo.Ngf, Nemo.Configuration) may be missing: their objects are made by Util._keelOptionalObject() (C++, one compiled component per engine), which returns null when they are.
 // Modified by Shipwright for Qt 6: signal handlers in Connections written as functions, and handlers that use signal parameters declare them (3 places).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.0
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0
 import Sailfish.Silica.private 1.0 as KeelPrivate // Modified by Shipwright for Qt 6: Util._keelOptionalObject
 

@@ -8,7 +8,7 @@
 // clean-room. The numeric values are Keel's. Notices shows one notice at a
 // time with Silica's own private NoticeItem (BSD, qml/private).
 import QtQuick
-import Sailfish.Silica 1.0
+import Sailfish.Silica
 
 QtObject {
     id: notice

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Nemo.Policy 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -15,16 +15,33 @@ Module {
         prototype: "QObject"
         exports: ["Nemo.Policy/Permissions 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "applicationClass"; type: "QString" }
-        Property { name: "autoRelease"; type: "bool" }
-        Property { name: "resources"; type: "Resource"; isList: true; isReadonly: true }
-        Property { name: "enabled"; type: "bool" }
-        Property { name: "acquired"; type: "bool"; isReadonly: true }
+        Property { name: "applicationClass"; type: "QString"; index: 0 }
+        Property { name: "autoRelease"; type: "bool"; index: 1 }
+        Property { name: "resources"; type: "Resource"; isList: true; isReadonly: true; index: 2 }
+        Property { name: "enabled"; type: "bool"; index: 3 }
+        Property { name: "acquired"; type: "bool"; isReadonly: true; index: 4 }
+        Signal { name: "applicationClassChanged" }
+        Signal { name: "autoReleaseChanged" }
+        Signal { name: "enabledChanged" }
+        Signal { name: "acquiredChanged" }
         Signal { name: "granted" }
         Signal { name: "denied" }
         Signal { name: "lost" }
         Signal { name: "released" }
         Signal { name: "releasedByManager" }
+        Method {
+            name: "resourcesBecameAvailable"
+            Parameter { name: "resources"; type: "QList<ResourcePolicy::ResourceType>" }
+        }
+        Method {
+            name: "resourcesGranted"
+            Parameter { name: "resources"; type: "QList<ResourcePolicy::ResourceType>" }
+        }
+        Method { name: "updateOk" }
+        Method { name: "resourcesDenied" }
+        Method { name: "resourcesReleased" }
+        Method { name: "resourcesReleasedByManager" }
+        Method { name: "lostResources" }
         Method { name: "release" }
     }
     Component {
@@ -50,9 +67,13 @@ Module {
                 "HeadsetButtons": 12
             }
         }
-        Property { name: "type"; type: "Resource::Type" }
-        Property { name: "optional"; type: "bool" }
-        Property { name: "required"; type: "bool" }
-        Property { name: "acquired"; type: "bool"; isReadonly: true }
+        Property { name: "type"; type: "Resource::Type"; index: 0 }
+        Property { name: "optional"; type: "bool"; index: 1 }
+        Property { name: "required"; type: "bool"; index: 2 }
+        Property { name: "acquired"; type: "bool"; isReadonly: true; index: 3 }
+        Signal { name: "typeChanged" }
+        Signal { name: "optionalChanged" }
+        Signal { name: "requiredChanged" }
+        Signal { name: "acquiredChanged" }
     }
 }

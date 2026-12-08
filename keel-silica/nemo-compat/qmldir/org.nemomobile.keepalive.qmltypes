@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types org.nemomobile.keepalive 1.1 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -37,15 +37,23 @@ Module {
                 "MaximumFrequency": 2147483647
             }
         }
-        Property { name: "triggeredOnEnable"; type: "bool" }
-        Property { name: "enabled"; type: "bool" }
-        Property { name: "running"; type: "bool"; isReadonly: true }
-        Property { name: "frequency"; type: "DeclarativeBackgroundJob::Frequency" }
-        Property { name: "minimumWait"; type: "int" }
-        Property { name: "maximumWait"; type: "int" }
+        Property { name: "triggeredOnEnable"; type: "bool"; index: 0 }
+        Property { name: "enabled"; type: "bool"; index: 1 }
+        Property { name: "running"; type: "bool"; isReadonly: true; index: 2 }
+        Property { name: "frequency"; type: "DeclarativeBackgroundJob::Frequency"; index: 3 }
+        Property { name: "minimumWait"; type: "int"; index: 4 }
+        Property { name: "maximumWait"; type: "int"; index: 5 }
+        Signal { name: "triggeredOnEnableChanged" }
+        Signal { name: "enabledChanged" }
+        Signal { name: "runningChanged" }
+        Signal { name: "frequencyChanged" }
+        Signal { name: "minimumWaitChanged" }
+        Signal { name: "maximumWaitChanged" }
         Signal { name: "triggered" }
         Method { name: "begin" }
         Method { name: "finished" }
+        Method { name: "stateChanged" }
+        Method { name: "update" }
     }
     Component {
         name: "DeclarativeKeepAlive"
@@ -57,7 +65,8 @@ Module {
         isCreatable: false
         isSingleton: true
         exportMetaObjectRevisions: [256, 257]
-        Property { name: "enabled"; type: "bool" }
+        Property { name: "enabled"; type: "bool"; index: 0 }
+        Signal { name: "enabledChanged" }
     }
     Component {
         name: "DisplayBlanking"
@@ -78,8 +87,10 @@ Module {
                 "On": 3
             }
         }
-        Property { name: "preventBlanking"; type: "bool" }
-        Property { name: "status"; type: "DisplayBlanking::Status"; isReadonly: true }
+        Property { name: "preventBlanking"; type: "bool"; index: 0 }
+        Property { name: "status"; type: "DisplayBlanking::Status"; isReadonly: true; index: 1 }
+        Signal { name: "preventBlankingChanged" }
+        Signal { name: "statusChanged" }
         Method {
             name: "setPreventBlanking"
             Parameter { type: "bool" }

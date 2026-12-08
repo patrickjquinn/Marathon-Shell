@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types Nemo.Ngf 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2
@@ -23,26 +23,52 @@ Module {
                 "Paused": 3
             }
         }
-        Property { name: "connected"; type: "bool"; isReadonly: true }
-        Property { name: "event"; type: "QString" }
-        Property { name: "status"; type: "DeclarativeNgfEvent::EventStatus"; isReadonly: true }
+        Property { name: "connected"; type: "bool"; isReadonly: true; index: 0 }
+        Property { name: "event"; type: "QString"; index: 1 }
+        Property { name: "status"; type: "DeclarativeNgfEvent::EventStatus"; isReadonly: true; index: 2 }
         Property {
             name: "properties"
             type: "DeclarativeNgfEventProperty"
             isList: true
             isReadonly: true
+            index: 3
         }
+        Signal { name: "connectedChanged" }
+        Signal { name: "eventChanged" }
+        Signal { name: "statusChanged" }
         Method { name: "play" }
         Method { name: "pause" }
         Method { name: "resume" }
         Method { name: "stop" }
+        Method {
+            name: "connectionStatusChanged"
+            Parameter { name: "connected"; type: "bool" }
+        }
+        Method {
+            name: "eventFailed"
+            Parameter { name: "id"; type: "quint32" }
+        }
+        Method {
+            name: "eventCompleted"
+            Parameter { name: "id"; type: "quint32" }
+        }
+        Method {
+            name: "eventPlaying"
+            Parameter { name: "id"; type: "quint32" }
+        }
+        Method {
+            name: "eventPaused"
+            Parameter { name: "id"; type: "quint32" }
+        }
     }
     Component {
         name: "DeclarativeNgfEventProperty"
         prototype: "QObject"
         exports: ["Nemo.Ngf/NgfProperty 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "name"; type: "QString" }
-        Property { name: "value"; type: "QVariant" }
+        Property { name: "name"; type: "QString"; index: 0 }
+        Property { name: "value"; type: "QVariant"; index: 1 }
+        Signal { name: "nameChanged" }
+        Signal { name: "valueChanged" }
     }
 }

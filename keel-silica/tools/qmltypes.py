@@ -17,11 +17,20 @@ plugins.qmltypes; CMake installs them with the modules.
   qmltypes.py --qml <keel build>/qml --check   fail if one differs from the
                                                plugin (ctest keel_qmltypes)
 
+qmlplugindump gives no member indices and leaves out notify signals and
+private slots, while qmlcachegen numbers members as qmltyperegistrar
+writes them, and the engine runs compiled code only when those numbers
+match the class (or else runs it as bytecode). So each component's
+properties get moc's indices, and its signals and methods are written
+from moc's metatypes (<build>/**/meta_types/*.json), in moc's order.
+
 Run --write after changing what a plugin registers. A file records the Qt
 release that wrote it; --check skips files from another Qt release, whose
 qmlplugindump output differs in detail.
 """
 import argparse
+import glob
+import json
 import os
 import re
 import subprocess
@@ -95,6 +104,82 @@ def modernise(body):
     return "".join(component(p) for p in parts)
 
 
+def metatypes(build_dir):
+    classes = {}
+    for path in glob.glob(os.path.join(build_dir, "**", "meta_types", "*metatypes.json"), recursive=True):
+        with open(path) as f:
+            for entry in json.load(f):
+                for cls in entry.get("classes", []):
+                    classes[cls["qualifiedClassName"]] = cls
+    return classes
+
+
+def qml_type(cpp):
+    cpp = cpp.strip()
+    if cpp.endswith("*"):
+        return 'type: "%s"; isPointer: true' % cpp[:-1].strip()
+    return 'type: "%s"' % cpp
+
+
+def member(kind, m, pad):
+    attrs = ['name: "%s"' % m["name"]]
+    if kind == "Method" and m.get("returnType", "void") != "void":
+        attrs.append(qml_type(m["returnType"]))
+    if m.get("revision"):
+        attrs.append("revision: %d" % m["revision"])
+    if m.get("isCloned"):
+        attrs.append("isCloned: true")
+    params = []
+    for arg in m.get("arguments", []):
+        p = ([] if not arg.get("name") else ['name: "%s"' % arg["name"]]) + [qml_type(arg["type"])]
+        params.append("Parameter { %s }" % "; ".join(p))
+    if not params:
+        return "%s%s { %s }\n" % (pad, kind, "; ".join(attrs))
+    inner = pad + "    "
+    return "%s%s {\n%s%s}\n" % (pad, kind, "".join(inner + a + "\n" for a in attrs + params), pad)
+
+
+def with_moc_members(body, classes):
+    """Each component of a class moc described: properties with moc's
+    indices, then its signals, slots and methods in moc's order."""
+    def component(text):
+        name = re.search(r'^        name: "([^"]+)"', text, re.M)
+        cls = classes.get(name.group(1)) if name else None
+        if not cls:
+            return text
+        index = {p["name"]: p["index"] for p in cls.get("properties", [])}
+        lines = text.splitlines(keepends=True)
+        out, i = [], 0
+        while i < len(lines):
+            line = lines[i]
+            child = re.match(r"        (Property|Signal|Method) \{", line)
+            end = i
+            if child and not line.rstrip().endswith("}"):
+                while lines[end].rstrip() != "        }":
+                    end += 1
+            block = "".join(lines[i:end + 1])
+            i = end + 1
+            if not child:
+                if line.rstrip() == "    }":
+                    pad = " " * 8
+                    for m in cls.get("signals", []):
+                        out.append(member("Signal", m, pad))
+                    for m in cls.get("slots", []) + cls.get("methods", []):
+                        out.append(member("Method", m, pad))
+                out.append(block)
+            elif child.group(1) == "Property":
+                prop = re.search(r'name: "([^"]+)"', block).group(1)
+                if "\n            " in block:
+                    block = block.replace("        }\n", "            index: %d\n        }\n" % index[prop], 1)
+                else:
+                    block = block.replace(" }\n", "; index: %d }\n" % index[prop], 1)
+                out.append(block)
+        return "".join(out)
+
+    parts = re.split(r"(?=\n    Component \{)", body)
+    return "".join(component(p) for p in parts)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--qml", required=True, help="the qml/ directory of a Keel build")
@@ -107,10 +192,11 @@ def main():
     qt = qt_version(a.qmake)
     bindir = subprocess.run([a.qmake, "-query", "QT_INSTALL_BINS"], capture_output=True, text=True).stdout.strip()
     dumper = os.path.join(bindir, "qmlplugindump")
+    classes = metatypes(os.path.dirname(os.path.abspath(a.qml)))
     stale = 0
     for uri, version, rel in MODULES:
         path = os.path.join(KEEL, rel)
-        text = dump(dumper, uri, version, a.qml, qt)
+        text = with_moc_members(dump(dumper, uri, version, a.qml, qt), classes)
         if a.write:
             with open(path, "w") as f:
                 f.write(text)

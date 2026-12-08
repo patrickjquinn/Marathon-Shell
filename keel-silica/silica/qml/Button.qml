@@ -39,9 +39,10 @@
 // Modified by Shipwright for Qt 6: the background's vertical margins are updated after height changes settle (Qt 6 reports a binding loop for a binding that reads both height and implicitHeight).
 // Modified by Shipwright for Qt 6: signal handlers in Connections written as functions, and handlers that use signal parameters declare them (1 places).
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
 
 import QtQuick 2.6
-import Sailfish.Silica 1.0
+import Sailfish.Silica // Modified by Shipwright for Qt 6: versionless
 import Sailfish.Silica.private 1.0
 
 SilicaMouseArea {

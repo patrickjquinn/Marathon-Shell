@@ -42,6 +42,8 @@
 // Modified by Shipwright for Qt 6: `Screen.` qualified as `KeelSilica.Screen.` (3 places; Qt Quick's attached Screen shadows Silica's in Qt 6).
 // Modified by Shipwright for Qt 6: the editor regaining active focus stops focusLossTimer, so a loss and refocus within its 1 ms interval no longer clears focus a moment later (lost keystrokes)
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: names qualified with their object's id, `pragma ComponentBehavior: Bound` (its inner components are made only in this file), functions typed `var` (unchanged behaviour).
+// Modified by Shipwright for Qt 6: its own module imported without a version, so compiled lookups validate
+// Modified by Shipwright for Qt 6: aliases of textBase's own properties declared after the others, where the engine lays them out (qmlcachegen counts in declaration order)
 
 /*
 
@@ -93,7 +95,7 @@ With labelVisible: false
 pragma ComponentBehavior: Bound // Modified by Shipwright for Qt 6: ids of outer objects used in inner components
 import QtQuick 2.6
 import Sailfish.Silica 1.0
-import Sailfish.Silica.private 1.0
+import Sailfish.Silica.private // Modified by Shipwright for Qt 6: versionless
 import "Util.js" as Util
 import Sailfish.Silica 1.0 as KeelSilica // Modified by Shipwright for Qt 6: see Screen below
 import Sailfish.Silica.private 1.0 as KeelPrivate // Modified by Shipwright for Qt 6: Util._keelOptionalObject
@@ -180,9 +182,6 @@ TextBaseItem {
     property alias leftItem: leftItemContainer.item
     property alias rightItem: rightItemContainer.item
 
-    // TODO: Remove this wrongly-formulated property name once users have been migrated, and version incremented
-    property alias enableSoftwareInputPanel: textBase.softwareInputPanelEnabled
-
     property bool _suppressPressAndHoldOnText
     property bool _copyProtected // Modified by Marathon: a secret's text is never copied or cut
     property Item _editMenu // Modified by Marathon: the edit menu, made on the first long press
@@ -197,7 +196,6 @@ TextBaseItem {
     property rect _autoScrollCursorRect: Qt.rect(0, 0, 0, 0)
 
     property Item _scopeItem: textBase
-    property alias editor: textBase._editor  //XXX Deprecated
 
     // JB#45671: Deprecate labelVisible
     property bool labelVisible: true
@@ -218,6 +216,9 @@ TextBaseItem {
     default property alias _children: contentContainer.data
     property alias contentItem: contentContainer
     property alias _placeholderTextLabel: placeholderTextLabel
+    // TODO: Remove this wrongly-formulated property name once users have been migrated, and version incremented
+    property alias enableSoftwareInputPanel: textBase.softwareInputPanelEnabled // Modified by Shipwright for Qt 6: after the other aliases
+    property alias editor: textBase._editor  //XXX Deprecated // Modified by Shipwright for Qt 6: after the other aliases
     property bool focusOnClick: !readOnly
     property bool _singleLine
     readonly property bool _isEmpty: text.length === 0 && !_editor.inputMethodComposing
