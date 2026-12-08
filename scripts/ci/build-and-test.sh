@@ -7,8 +7,8 @@ set -eu
 
 apk add --no-cache \
 	build-base cmake samurai pkgconf git python3 py3-jsonschema cargo rust-clippy rustfmt \
-	qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland-dev qt6-qtwebengine-dev \
-	qt6-qtwebchannel-dev qt6-qtmultimedia-dev qt6-qtsensors-dev qt6-qtsvg-dev qt6-qttools-dev \
+	qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland-dev \
+	qt6-qtmultimedia-dev qt6-qtsensors-dev qt6-qtsvg-dev qt6-qttools-dev \
 	qt6-qtlocation-dev qt6-qtpositioning-dev qt6-qtspeech-dev qt6-qtwebsockets-dev \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
@@ -59,9 +59,6 @@ export LANG=C
 # The QML suites find qmltestrunner through qtpaths6, which Alpine keeps here.
 export PATH="$PATH:/usr/lib/qt6/bin"
 export QT_QPA_PLATFORM=offscreen
-# The Docker seccomp profile denies the user namespace that the Chromium
-# sandbox needs, so WebEngineView in the email suite crashes without this.
-export QTWEBENGINE_DISABLE_SANDBOX=1
 export MARATHON_TEST_STRICT=1
 # A compiled QML file whose lookups do not match the types it runs against
 # stops the test, instead of running as bytecode unnoticed.

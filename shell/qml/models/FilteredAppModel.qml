@@ -18,7 +18,7 @@ Item {
     // the brand-only slots (mi/wallet/health) that don't ship as separate
     // app bundles yet.
     // The browser slot holds whichever browser is the default.
-    readonly property string browserId: SettingsManagerCpp.defaultApps.browser || "browser"
+    readonly property string browserId: SettingsManagerCpp.defaultApps.browser || "shipwright-pacific"
     property var pinnedAppIds: ["phone", "messages", "email", browserId, "shipwright-reef", "music", "camera", "gallery", "maps", "calendar", "clock", "calculator", "notes", "settings"]
     property bool pinnedMode: true
 
@@ -46,10 +46,7 @@ Item {
                 if (src && src.id)
                     indexById[src.id] = src;
             }
-            // The built-in browser only appears in the browser slot.
-            var pinnedIdSet = {
-                "browser": true
-            };
+            var pinnedIdSet = {};
             for (var j = 0; j < pinnedAppIds.length; j++) {
                 var id = pinnedAppIds[j];
                 pinnedIdSet[id] = true;

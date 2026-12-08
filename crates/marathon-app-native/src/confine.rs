@@ -20,10 +20,8 @@ use seccompiler::{
 const TIOCSTI: u64 = 0x5412;
 const TIOCLINUX: u64 = 0x541C;
 
-/// Confines the runner of `app_id`, empty for a spare. WebEngine apps keep
-/// namespaces and every path: Chromium nests its own namespace sandbox and
-/// keeps its profile in the tmpfs home. `webEngine: webkit` apps also keep mount and
-/// `pivot_root` for bubblewrap. Camera apps keep namespaces:
+/// Confines the runner of `app_id`, empty for a spare. `webEngine: webkit`
+/// apps keep namespaces, every path, mount and `pivot_root` for bubblewrap. Camera apps keep namespaces:
 /// libcamera runs an IPA module it cannot verify in a user namespace.
 pub fn confine(app_id: &QString) {
     // Set only by the shell's bwrap: what the app may write.
@@ -32,22 +30,19 @@ pub fn confine(app_id: &QString) {
     };
     let writable: Vec<PathBuf> = std::env::split_paths(&writable).collect();
     let app = marathon_apps::apps::find(&app_id.to_string());
-    let webengine = app
-        .as_ref()
-        .is_some_and(|a| a.requires_qt_modules.iter().any(|m| m == "webengine"));
     // WPE WebKit starts each web process under bubblewrap, which mounts and
     // pivots into a new root: a Landlock domain that handles files forbids
     // that, as the mount syscalls denied below would.
     let webkit = app.as_ref().is_some_and(|a| a.web_engine == "webkit");
     let camera = app.is_some_and(|a| a.permissions.iter().any(|p| p == "camera"));
-    match landlock(&writable, !webengine && !webkit) {
+    match landlock(&writable, !webkit) {
         Ok(status) if status.ruleset == RulesetStatus::NotEnforced => {
             log::warn("sandbox", "Landlock not enforced");
         }
         Ok(_) => {}
         Err(e) => log::warn("sandbox", format_args!("no Landlock: {e}")),
     }
-    if let Err(e) = seccomp(webengine || webkit || camera, webkit) {
+    if let Err(e) = seccomp(webkit || camera, webkit) {
         log::warn("sandbox", format_args!("no seccomp filter: {e}"));
     }
 }

@@ -423,12 +423,12 @@ impl Network {
         }
     }
 
-    /// Marathon's own browser, where Pacific could not take the page.
+    /// Pacific by deep link, where its D-Bus service could not take the page.
     #[allow(clippy::unused_self, reason = "runs on the GUI thread")]
     fn open_in_browser(&self, url: &str) {
         let mut params = QMap::<QMapPair_QString_QVariant>::default();
         params.insert(QString::from("url"), QVariant::from(&QString::from(url)));
-        crate::links::deep_link("browser".to_owned(), "/".to_owned(), params);
+        crate::links::deep_link("shipwright-pacific".to_owned(), "/".to_owned(), params);
     }
 
     fn forget_network(&self, ssid: &QString) {

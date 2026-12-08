@@ -483,7 +483,6 @@ struct Launch {
 #[derive(Clone, Debug, Default)]
 struct Device {
     render_node: String,
-    gpu_webgl: bool,
     runner_pool: i32,
     runner_width: i32,
     runner_height: i32,
@@ -797,7 +796,6 @@ impl Tasks {
         let viewport = (self.device.viewport_width, self.device.viewport_height);
         self.as_mut().rust_mut().device = Device {
             render_node: profile.render_node(),
-            gpu_webgl: matches!(profile.gpu_stack().as_str(), "mesa-v3d" | "mesa-panfrost"),
             runner_pool: profile.runner_pool(),
             runner_width,
             runner_height,

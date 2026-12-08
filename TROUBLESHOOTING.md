@@ -50,37 +50,6 @@ If this file exists, MarathonUI is installed correctly.
 
 ---
 
-### Error: `module "QtWebEngine" is not installed`
-
-Symptom:
-The **Browser** app fails to launch, and logs show:
-```
-[WARNING] ... Component error: ".../BrowserApp.qml:2 module "QtWebEngine" is not installed"
-```
-
-Cause:
-The `QtWebEngine` QML module is missing from your system. This is required for the Browser app.
-
-Fix:
-Install the missing dependency:
-
-Fedora:
-```bash
-sudo dnf install qt6-qtwebengine-devel
-```
-
-**Ubuntu/Debian:**
-```bash
-sudo apt install qml-module-qtwebengine
-```
-
-Arch Linux:
-```bash
-sudo pacman -S qt6-webengine
-```
-
----
-
 ### Debugging QML Module Loading
 
 If you're still getting module not found errors, enable debug mode:
@@ -171,8 +140,6 @@ CLEAN=1 ./run.sh
 
 #### Droidian / Mobian / PostmarketOS
 
-On mobile Linux distributions, you may need to build without WebEngine:
-
 ```bash
 # Install dependencies (example for Debian-based)
 sudo apt install cmake ninja-build g++ \
@@ -180,7 +147,7 @@ sudo apt install cmake ninja-build g++ \
     qt6-wayland-dev qt6-multimedia-dev \
     libhunspell-dev hunspell-en-us
 
-# Build (WebEngine detection is automatic)
+# Build
 ./scripts/build-all.sh
 ```
 
@@ -189,7 +156,7 @@ sudo apt install cmake ninja-build g++ \
 ```bash
 # Install dependencies
 sudo pacman -S cmake ninja gcc qt6-base qt6-declarative \
-    qt6-wayland qt6-multimedia qt6-webengine \
+    qt6-wayland qt6-multimedia \
     hunspell hunspell-en_us
 
 # Build
@@ -203,7 +170,6 @@ sudo pacman -S cmake ninja gcc qt6-base qt6-declarative \
 sudo dnf install cmake ninja-build gcc-c++ \
     qt6-qtbase-devel qt6-qtdeclarative-devel \
     qt6-qtwayland-devel qt6-qtmultimedia-devel \
-    qt6-qtwebengine-devel \
     hunspell-devel hunspell-en-US
 
 # Build

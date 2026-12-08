@@ -25,7 +25,7 @@ Add to `marathon-shell` APKBUILD `depends=`:
 qt6-qtbase
 qt6-qtdeclarative
 qt6-qtwayland
-qt6-qtwebengine
+pacific-webview
 qt6-qtmultimedia
 qt6-qtsvg
 wayland
@@ -419,10 +419,6 @@ After installation and first boot:
    - UPower may report 0 devices (no battery in VM)
    - Shell gracefully falls back to 100% battery display
    - NetworkManager may not detect WiFi hardware in some VMs
-
-2. **WebEngine:**
-   - Qt6WebEngine may not be available on all architectures
-   - Browser app falls back to mock UI if WebEngine missing
 
 3. **Notification Service:**
    - Currently a placeholder

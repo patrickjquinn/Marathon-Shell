@@ -39,15 +39,12 @@ mod ffi {
 pub(crate) struct Runner {
     pub app_id: String,
     pub permissions: Vec<String>,
-    pub requires_qt: Vec<String>,
     /// A spare that will become an app with "storage".
     pub storage_spare: bool,
     pub wayland_socket: String,
     /// Where its bus proxy listens, or will once a spare is adopted.
     pub bus_dir: String,
     pub render_node: String,
-    /// The GPU stack runs WebGL (ANGLE over GLES).
-    pub gpu_webgl: bool,
     pub thumbnails: String,
     pub dpi: f64,
     pub user_scale: f64,
@@ -57,33 +54,21 @@ pub(crate) struct Runner {
     pub app_height: i32,
 }
 
-// QtWebEngine's Chromium cannot drive etnaviv's GLES2: software raster, WebGL1 only.
-const CHROMIUM_FLAGS: &str =
-    "--use-gl=disabled --disable-gpu --ignore-gpu-blocklist --disable-dev-shm-usage \
-     --disable-features=Vulkan,UseSkiaRenderer,WebGL2 --num-raster-threads=2 --enable-viewport \
-     --main-frame-resizes-are-orientation-changes";
-// Stacks whose GL Chromium can drive, so WebGL runs on the GPU.
-const GPU_CHROMIUM_FLAGS: &str =
-    "--use-gl=angle --use-angle=gles --ignore-gpu-blocklist --disable-dev-shm-usage \
-     --num-raster-threads=2 --enable-viewport --main-frame-resizes-are-orientation-changes";
-
-struct App<'a> {
+struct App {
     id: String,
     permissions: Vec<String>,
-    runner: &'a Runner,
 }
 
-impl App<'_> {
+impl App {
     fn has(&self, permission: &str) -> bool {
         self.permissions.iter().any(|p| p == permission)
     }
 }
 
-fn app(runner: &Runner) -> Option<App<'_>> {
+fn app(runner: &Runner) -> Option<App> {
     (!runner.app_id.is_empty()).then(|| App {
         id: runner.app_id.clone(),
         permissions: runner.permissions.clone(),
-        runner,
     })
 }
 
@@ -124,8 +109,6 @@ pub(crate) fn bwrap() -> Option<String> {
 
 #[derive(Default, Clone)]
 struct Manifest {
-    requires_qt: Vec<String>,
-    chromium_flags: String,
     webkit: bool,
     environment: Vec<(String, String)>,
 }
@@ -143,16 +126,6 @@ fn manifest(app_id: &str) -> Manifest {
                     .and_then(|b| serde_json::from_slice(&b).ok())
                     .unwrap_or_default();
             Manifest {
-                requires_qt: json["requiresQtModules"].as_array().map_or_default(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                }),
-                chromium_flags: json["chromiumFlags"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned(),
                 webkit: json["webEngine"] == "webkit",
                 environment: serde_json::from_value::<marathon_apps::apps::App>(json)
                     .unwrap_or_default()
@@ -168,15 +141,6 @@ fn manifest(app_id: &str) -> Manifest {
 /// bubblewrap inside the runner's.
 pub(crate) fn uses_webkit(runner: &Runner) -> bool {
     app(runner).is_some_and(|a| manifest(&a.id).webkit)
-}
-
-pub(crate) fn uses_webengine(runner: &Runner) -> bool {
-    let Some(app) = app(runner) else { return false };
-    let mut modules = runner.requires_qt.clone();
-    if modules.is_empty() {
-        modules = manifest(&app.id).requires_qt;
-    }
-    modules.iter().any(|m| m == "webengine")
 }
 
 /// The app records through libcamera.
@@ -223,19 +187,6 @@ fn camera_nodes() -> Vec<String> {
     }
     nodes.sort();
     nodes
-}
-
-fn chromium_flags(app: &App<'_>) -> String {
-    var("QTWEBENGINE_CHROMIUM_FLAGS").unwrap_or_else(|| {
-        let flags = manifest(&app.id).chromium_flags;
-        if !flags.is_empty() {
-            flags
-        } else if app.runner.gpu_webgl {
-            GPU_CHROMIUM_FLAGS.to_owned()
-        } else {
-            CHROMIUM_FLAGS.to_owned()
-        }
-    })
 }
 
 fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
@@ -293,18 +244,6 @@ fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
     if app.has("camera") {
         // FFmpeg's camera is plain V4L2; libcamera's comes through GStreamer.
         vars.push(("QT_MEDIA_BACKEND", "gstreamer".to_owned()));
-    }
-    if uses_webengine(runner) {
-        vars.push(("QT_OPENGL", var_or("QT_OPENGL", "es2")));
-        vars.push(("EGL_PLATFORM", "wayland".to_owned()));
-        vars.push(("QTWEBENGINE_CHROMIUM_FLAGS", chromium_flags(&app)));
-        vars.push((
-            "WLR_RENDER_DRM_DEVICE",
-            var("WLR_RENDER_DRM_DEVICE").unwrap_or_else(|| runner.render_node.clone()),
-        ));
-        if let Some(gles) = var("MARATHON_MESA_GLES_OVERRIDE") {
-            vars.push(("MESA_GLES_VERSION_OVERRIDE", gles));
-        }
     }
     vars
 }
@@ -415,7 +354,7 @@ pub(crate) fn argv(runner: &Runner, runner_path: &str) -> Vec<String> {
     clippy::too_many_lines,
     reason = "the ordered bubblewrap argument list is easier to audit as one policy definition"
 )]
-fn sandbox(runner: &Runner, app: Option<&App<'_>>) -> Vec<String> {
+fn sandbox(runner: &Runner, app: Option<&App>) -> Vec<String> {
     let home = home();
     let runtime = var_or("XDG_RUNTIME_DIR", "/run/user/1000");
     let (data_home, cache_home, config_home) = (
@@ -458,7 +397,7 @@ fn sandbox(runner: &Runner, app: Option<&App<'_>>) -> Vec<String> {
         "--unsetenv",
         "ETNA_MESA_DEBUG",
     ]);
-    // Chromium's own namespace sandbox nests inside these.
+    // WebKit's own bubblewrap sandbox nests inside these.
     args.flags(&[
         "--unshare-pid",
         "--unshare-uts",

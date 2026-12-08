@@ -1098,14 +1098,8 @@ impl Settings {
         set_unthemed(&self.unthemed_apps);
         // Every "open in default..." resolves to one of Marathon's own apps
         // until the user picks another; an empty saved choice is none.
-        let browser = if Path::new("/usr/share/applications/shipwright-pacific.desktop").exists() {
-            "shipwright-pacific"
-        } else {
-            "browser"
-        };
         let mut apps = Map::default();
         for (role, key, default) in DEFAULT_APPS {
-            let default = if role == "browser" { browser } else { default };
             let saved = self
                 .ini
                 .0
@@ -1292,6 +1286,12 @@ fn split_silent(ini: &mut Ini) -> bool {
     true
 }
 
+/// The built-in browser is gone: a saved choice of it falls back to Pacific.
+fn forget_built_in_browser(ini: &mut Ini) -> bool {
+    let saved = ini.0.get("apps/defaultBrowser").and_then(Value::as_text);
+    saved.as_deref() == Some("browser") && ini.0.remove("apps/defaultBrowser").is_some()
+}
+
 fn migrate(ini: &mut Ini) -> bool {
     let mut changed = false;
     let flag = |ini: &Ini, key: &str| ini.0.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -1327,6 +1327,7 @@ fn migrate(ini: &mut Ini) -> bool {
             .insert("system/deviceNameModelDefault".into(), Value::Bool(true));
         changed = true;
     }
+    changed |= forget_built_in_browser(ini);
     // Once only: a tile added after the list was saved starts shown.
     if !flag(ini, "quicksettings/trackpadTileAdded") {
         if let Some(mut tiles) = ini.0.get("quicksettings/tiles").map(Value::as_list) {
@@ -1451,7 +1452,7 @@ pub fn rename_app_ids(from: &str, to: &str) -> std::io::Result<()> {
 
 /// Role, the file's key and Marathon's own app for it.
 const DEFAULT_APPS: [(&str, &str, &str); 9] = [
-    ("browser", "apps/defaultBrowser", "browser"),
+    ("browser", "apps/defaultBrowser", "shipwright-pacific"),
     ("dialer", "apps/defaultDialer", "phone"),
     ("messaging", "apps/defaultMessaging", "messages"),
     ("email", "apps/defaultEmail", "email"),
@@ -1789,6 +1790,20 @@ mod tests {
         assert_eq!(
             migrated("[audio]\ndndEnabled=true\nsilentSplit=true\n"),
             (None, Some(true), None)
+        );
+    }
+
+    #[test]
+    fn the_built_in_browser_choice_falls_back_to_pacific() {
+        let browser = |file: &str| {
+            let mut ini = Ini::parse(file);
+            migrate(&mut ini);
+            ini.0.get("apps/defaultBrowser").and_then(Value::as_text)
+        };
+        assert_eq!(browser("[apps]\ndefaultBrowser=browser\n"), None);
+        assert_eq!(
+            browser("[apps]\ndefaultBrowser=firefox\n").as_deref(),
+            Some("firefox")
         );
     }
 

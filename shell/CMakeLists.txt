@@ -542,12 +542,6 @@ endif()
 target_link_libraries(marathon-shell PRIVATE Qt6::DBus Qt6::Sql)
 target_link_libraries(marathon-shell PRIVATE marathon_shell_native)
 
-# NOTE: Qt WebEngine intentionally NOT linked into the shell.
-# Maps / Browser / Email each import QtWebEngine in their own QML; they
-# run out-of-process under marathon-app-runner, which is the binary that
-# owns the Chromium runtime cost (gated on manifest requiresQtModules).
-# See tools/marathon-app-runner/CMakeLists.txt + main.cpp.
-
 # Enable QML Debugging/Profiling — Debug builds only. QT_QML_DEBUG opens a
 # TCP debug port (off by default but the macro pulls in the QML profiler
 # runtime + emits "QML debugging is enabled. Only use this in a safe

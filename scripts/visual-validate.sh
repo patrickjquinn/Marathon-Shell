@@ -63,7 +63,6 @@ launch_shell() {
   QML_IMPORT_PATH="$PROJECT_DIR/build/shell/qml:$PROJECT_DIR/build" \
   QML2_IMPORT_PATH="$PROJECT_DIR/build/shell/qml:$PROJECT_DIR/build" \
   MARATHON_DATA_DIR="$PROJECT_DIR/shell/resources" \
-  QT_WEBENGINE_DISABLE_SANDBOX=1 \
   MARATHON_DEBUG=1 \
   "$PROJECT_DIR/build/shell/marathon-shell-bin" "${extra_args[@]}" \
     > /tmp/marathon-shell.log 2>&1 &
@@ -188,7 +187,7 @@ capture_app() {
   # We use the shell's own QQuickWindow::grabWindow() path
   # (--screenshot-after / --screenshot-to) because:
   #   (a) it captures the COMPOSITED frame — including any embedded
-  #       WebEngineView surfaces from app processes (e.g. Maps'
+  #       web view surfaces from app processes (e.g. Maps'
   #       MapLibre GL JS basemap, which renders into the maps app's
   #       Wayland surface that the shell composites);
   #   (b) it bypasses host-compositor screenshot policy (GNOME

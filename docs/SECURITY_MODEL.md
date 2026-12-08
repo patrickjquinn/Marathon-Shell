@@ -8,7 +8,7 @@ the file that implements it. Where a layer has a gap, the gap is listed.
 | App kind | How it runs | Confinement |
 |----------|-------------|-------------|
 | Marathon QML apps (bundled and `.marathon` packages) | `bwrap` + `marathon-app-runner`, launched by `Tasks` (`crates/marathon-shell-native/src/tasks/launch.rs`) | bwrap, seccomp and Landlock in the runner, security-context Wayland socket, shell D-Bus permission gate |
-| Marathon WebEngine apps (Browser, Maps) | as above | as above, without the namespace rules and Landlock's file rules, plus Chromium's own sandbox inside |
+| Marathon WebKit apps (Pacific, Mail, Maps) | as above | as above, without the namespace rules and Landlock's file rules, plus WebKit's own bubblewrap sandbox inside |
 | Flatpak apps | `flatpak run`, launched by the compositor | Flatpak's sandbox and portals; Flatpak's security-context socket |
 | Sailfish apps that declare Sailjail permissions | `marathon-keel-host --sailjail` | bwrap built from the Sailjail permissions (`tools/marathon-app-runner/sailjail.cpp`) |
 | Other Sailfish apps | `marathon-keel-host` | none, like native apps |
@@ -117,7 +117,7 @@ Gaps:
 - The pool runner is spawned before its app is known, so it binds the
   parent `marathon-apps` data and cache directories and shares the network.
   A spare has the user directories or not, and becomes only an app with
-  the `storage` permission or only one without. User-installed, WebEngine,
+  the `storage` permission or only one without. User-installed, WebKit,
   camera and terminal apps never use the pool.
 
 ## Layer 2: seccomp and Landlock inside the runner
@@ -142,7 +142,7 @@ shows `Seccomp: 2`.
   `init_module`, `finit_module`, `delete_module`, `mount`, `umount2`,
   `pivot_root`, `setns`; `ioctl` with `TIOCSTI` or `TIOCLINUX`;
   `personality` other than `PER_LINUX` or a query.
-- EPERM, except for WebEngine apps and apps with `camera`: `unshare`,
+- EPERM, except for WebKit apps and apps with `camera`: `unshare`,
   `chroot`, and `clone` with `CLONE_NEWUSER`, so an app cannot make a user
   namespace and gain capabilities in it. libcamera runs an IPA module
   whose signature it cannot verify in a user and network namespace of its
@@ -171,9 +171,9 @@ shows `Seccomp: 2`.
   PinePhone kernels have no Landlock; there the runner logs
   `Landlock not enforced` and only seccomp applies.
 
-WebEngine apps keep `unshare`, `chroot` and `CLONE_NEWUSER` for Chromium's
-own sandbox (layer 4), and get only Landlock's scopes: QtWebEngine keeps
-its profile under the tmpfs home, which the file rules would forbid.
+WebKit apps keep `unshare`, `chroot`, `CLONE_NEWUSER`, `mount` and
+`pivot_root` for WebKit's own sandbox (layer 4), and get only Landlock's
+scopes: bubblewrap's mounts would break the file rules.
 
 Gaps:
 
@@ -245,26 +245,11 @@ shell runs may open a dialog window over others.
 Gaps: Sailfish apps under `marathon-keel-host` and native apps connect on
 the unrestricted socket.
 
-## Layer 4: Chromium's sandbox inside WebEngine apps
+## Layer 4: WebKit's sandbox inside WebKit apps
 
-Browser and Maps run QtWebEngine without `--no-sandbox`. Chromium's
-layer-1 namespace sandbox (a further user, PID and network namespace per
-renderer) nests inside bwrap, and its renderers run under its layer-2
-seccomp-bpf policy (`/proc/<renderer>/status` shows `Seccomp: 2`). QtWebEngine
-runs the GPU in the browser process, so there is no separate GPU sandbox
-to fail. Verified on a Fedora 7.1 kernel with bwrap 0.12 and QtWebEngine
-6.11.2 using the exact namespace set above; the device kernels all have
-`CONFIG_USER_NS`, `CONFIG_PID_NS`, `CONFIG_NET_NS` and
-`CONFIG_SECCOMP_FILTER`, and Alpine's `qt6-qtwebengine` carries the musl
-sandbox patches its Chromium uses.
-
-Flatpak'd Chromium needs zypak because Flatpak's seccomp filter forbids
-nested user namespaces; the runner's filter (layer 2) leaves user
-namespaces, `unshare` and `chroot` to WebEngine apps, so the namespace
-sandbox works as on a desktop.
-
-If a device build ever fails here, `QTWEBENGINE_CHROMIUM_FLAGS` in the
-shell's environment replaces the default flags for every WebEngine app.
+Pacific, Mail and Maps embed WPE WebKit (`webEngine: webkit`). WebKit starts
+each web process under bubblewrap of its own, nested inside the runner's,
+with its own seccomp filter.
 
 ## Layer 5: the shell's D-Bus permission gate
 

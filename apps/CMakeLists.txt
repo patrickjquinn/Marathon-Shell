@@ -24,13 +24,6 @@ set(MARATHON_LANGUAGES de fr es ga en_XA)
 set(QT_I18N_TRANSLATED_LANGUAGES ${MARATHON_LANGUAGES})
 
 
-find_package(Qt6 6.4 COMPONENTS WebEngineQuick)
-if(TARGET Qt6::WebEngineQuick)
-  set(HAVE_WEBENGINE TRUE)
-else()
-  set(HAVE_WEBENGINE FALSE)
-endif()
-
 
 
 if(NOT DEFINED MARATHON_APPS_DIR)
@@ -241,7 +234,6 @@ function(install_keel_actions APP_NAME MANIFEST)
   install(FILES ${_service} DESTINATION share/dbus-1/services)
 endfunction()
 
-add_subdirectory(browser)
 add_subdirectory(settings)
 add_subdirectory(clock)
 add_subdirectory(calculator)
@@ -263,5 +255,4 @@ add_subdirectory(files)
 message(STATUS "==========================================")
 message(STATUS "Marathon Apps Build Configuration")
 message(STATUS "Installation directory: ${MARATHON_APPS_DIR}")
-message(STATUS "WebEngine available: ${HAVE_WEBENGINE}")
 message(STATUS "==========================================")

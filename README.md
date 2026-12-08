@@ -233,8 +233,8 @@ The shell also runs nested on a Linux desktop for development.
   build).
 - Qt 6 (devices run 6.11): Base (with private headers), Declarative,
   Wayland (compositor), Multimedia, Svg, Sensors, Positioning, WebSockets,
-  WebEngine and WebChannel (Browser, Maps, Email), Speech; Location
-  optional.
+  Speech; Location optional. Mail and Maps run Pacific's WPE WebKit
+  view (`Shipwright.Pacific.WebView`) on the device.
 - Keel: the `keel-silica` package, or a Shipwright build named by
   `KEEL_QML` (for example `KEEL_QML=$HOME/Developer/Shipwright/build/keel/qml`).
 - linux-pam, hunspell, PipeWire (and libclang for its Rust bindings),

@@ -765,12 +765,10 @@ impl Tasks {
         sandbox::Runner {
             app_id: app_id.to_owned(),
             permissions: permissions.to_vec(),
-            requires_qt: Vec::new(),
             storage_spare,
             wayland_socket: String::new(),
             bus_dir: String::new(),
             render_node: d.render_node.clone(),
-            gpu_webgl: d.gpu_webgl,
             thumbnails: d.thumbnails.clone(),
             dpi: if d.dpi > 0.0 { d.dpi } else { 160.0 },
             user_scale: d.user_scale,
@@ -834,14 +832,14 @@ impl Tasks {
             self.as_mut().show(app, &app.kind, -1);
         }
         let mut runner = self.runner(&app.id, &app.permissions, false);
-        let webengine = sandbox::uses_webengine(&runner) || sandbox::uses_webkit(&runner);
+        let webkit = sandbox::uses_webkit(&runner);
         let camera = sandbox::uses_camera(&runner);
         let mut env = sandbox::environment(&runner);
         // A spare can write every app's data: it takes only Marathon's own,
         // and not a web engine app's, the camera's or a terminal's, whose
         // confinement, environment or home is per app.
         let terminal = app.permissions.iter().any(|p| p == "terminal");
-        if !sandbox::is_user_installed(&app.id) && !webengine && !camera && !terminal {
+        if !sandbox::is_user_installed(&app.id) && !webkit && !camera && !terminal {
             let storage = app.permissions.iter().any(|p| p == "storage");
             let launch = Launch {
                 app_id: app.id.clone(),
