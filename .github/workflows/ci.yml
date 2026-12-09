@@ -113,6 +113,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ci-cache" "$RUNNER_TEMP/keel"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
             docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/ci-cache"
 
   # Release notes are generated from commit subjects (cliff.toml), so every
   # commit a pull request adds must be a Conventional Commit of a known type.
