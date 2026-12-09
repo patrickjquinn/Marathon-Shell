@@ -44,6 +44,7 @@ jobs:
       - name: Fetch
         run: |
           set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq attr >/dev/null
           mkdir -p w/files && cd w
           gh release download "${{ inputs.base }}" -p "${{ inputs.vendor }}"
           gh release download "${{ inputs.target }}" -p "${{ inputs.files }}"
@@ -70,15 +71,15 @@ jobs:
               sudo cp "files/vendor/$f" "m/$f"
               sudo chown --reference="$ref" "m/$f"
               sudo chmod --reference="$ref" "m/$f"
-              label=$(sudo getfattr -n security.selinux --only-values "$ref" 2>/dev/null || true)
-              [ -z "$label" ] || sudo setfattr -n security.selinux -v "$label" "m/$f"
+              label=$(sudo getfattr -n security.selinux --only-values "$ref")
+              sudo setfattr -n security.selinux -v "$label" "m/$f"
             fi
           done
           echo "== contents"
           (cd files/vendor && find . -type f | sort) | while read -r f; do
             cmp "files/vendor/$f" "m/$f"
             sudo stat -c '%A %U:%G %s %n' "m/$f"
-            sudo getfattr -n security.selinux --only-values "m/$f" 2>/dev/null; echo
+            sudo getfattr -n security.selinux --only-values "m/$f"; echo
             sudo sha256sum "m/$f"
           done
           echo "== init and service files"
