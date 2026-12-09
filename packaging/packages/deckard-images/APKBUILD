@@ -5,23 +5,25 @@
 # deckard-containerd's Init takes them from /usr/share/deckard/images, with
 # the build dates from images.cfg.
 pkgname=deckard-images
-pkgver=23.2.20261101
-pkgrel=2
+pkgver=23.2.20261208
+pkgrel=0
 _date=1793529300
+_vdate=1796688000
 pkgdesc="Android system and vendor images for Deckard"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64"
 # The release-key images and Deckard's Marathon-signed platform apps
-# (Marathon-Deckard 0e012082) ship together.
-depends="deckard>=0.1.0-r65"
+# (Marathon-Deckard 0e012082) ship together; the vendor image carries
+# Marathon-Deckard #55's hardware video decode (deckard r66).
+depends="deckard>=0.1.0-r66"
 license="Apache-2.0"
 makedepends="zstd"
 options="!check !strip !tracedeps"
-_rel=https://github.com/patrickjquinn/Marathon-Shell/releases/download/deckard-images-23.2-20261101-rk1
+_rel=https://github.com/patrickjquinn/Marathon-Shell/releases/download
 _sys=deckard-23.2-20261101-rk1-system.img.zst
-_ven=deckard-23.2-20261101-rk1-vendor.img.zst
-source="$_rel/$_sys
-	$_rel/$_ven
+_ven=deckard-23.2-20261208-vendor.img.zst
+source="$_rel/deckard-images-23.2-20261101-rk1/$_sys
+	$_rel/deckard-images-23.2-20261208/$_ven
 	"
 
 package() {
@@ -31,11 +33,11 @@ package() {
 	zstd -dq < "$srcdir/$_ven" > "$d"/vendor.img
 	chmod 644 "$d"/system.img "$d"/vendor.img
 	printf '[deckard]\nsystem_datetime = %s\nvendor_datetime = %s\n' \
-		$_date $_date > "$d"/images.cfg
+		$_date $_vdate > "$d"/images.cfg
 	chmod 644 "$d"/images.cfg
 }
 
 sha512sums="
 1b2a8442486e4028b0bc492384bdc440909cd7f1a02f0eb8af96bda83b97428243cdeb920ad1bc158ddb81d586ca67d0f32a2eaf3f0bbe65260cf779d7e2811a  deckard-23.2-20261101-rk1-system.img.zst
-b0b1e82c6bea3372f9b9c86e02cf9028623e5f81bdacf338577f4a857a76bee430a6278ccd51e46b391ce5d4ec13d0e9e5b90bd4c804bf225225a62517620c24  deckard-23.2-20261101-rk1-vendor.img.zst
+a08fa2c0ff2f93ef98d714f3779b5ca5c9a07634a1df30c53dc660fd07b3bb754fbad19d1514d4a0cb2370ec655731e7c1aa61c45c8ea83108c6f12a2aa861f2  deckard-23.2-20261208-vendor.img.zst
 "
