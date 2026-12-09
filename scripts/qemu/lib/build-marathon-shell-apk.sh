@@ -63,6 +63,14 @@ if [ -n "${MARATHON_APK_WORK_DIR:-}" ]; then
     WORK_MOUNT_ARGS=(-v "$MARATHON_APK_WORK_DIR:/work:z" -e TMPDIR=/work/tmp)
 fi
 
+# MARATHON_CCACHE_DIR=<dir> keeps an sccache there, for C++ and Rust (CI
+# keeps it between runs).
+if [ -n "${MARATHON_CCACHE_DIR:-}" ]; then
+    mkdir -p "$MARATHON_CCACHE_DIR"
+    WORK_MOUNT_ARGS+=(-v "$MARATHON_CCACHE_DIR:/ccache:z" -e SCCACHE_DIR=/ccache -e SCCACHE_CACHE_SIZE=4G -e SCCACHE_IDLE_TIMEOUT=0
+        -e RUSTC_WRAPPER=sccache -e CMAKE_C_COMPILER_LAUNCHER=sccache -e CMAKE_CXX_COMPILER_LAUNCHER=sccache)
+fi
+
 # Mail's OAuth client IDs, when this checkout has them (oauth-clients.env).
 OAUTH_ENV="${MARATHON_SHELL_SRC:+$MARATHON_SHELL_SRC/crates/marathon-maild/oauth-clients.env}"
 # shellcheck disable=SC1090
@@ -110,6 +118,7 @@ apk add --no-cache --quiet \
     qt6-qtspeech-dev qt6-qttools-dev \
     hunspell-dev pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
     mesa-dev libdrm-dev clang-dev sqlite-dev dbus-dev eudev-dev libinput-dev linux-pam-dev libjpeg-turbo-dev gstreamer-dev gst-plugins-base-dev 2>&1 | tail -3 || true
+[ -z "${RUSTC_WRAPPER:-}" ] || apk add --no-cache --quiet sccache
 
 KEEL_SILICA_APK="$(ls -1v /local-apks/keel-silica-[0-9]*.apk 2>/dev/null | tail -1 || true)"
 KEEL_SILICA_DEV_APK="$(ls -1v /local-apks/keel-silica-dev-*.apk 2>/dev/null | tail -1 || true)"
@@ -169,6 +178,8 @@ fi
 cd /work/aports/marathon-shell
 abuild -F checksum >/dev/null
 abuild -d -F
+
+[ -z "${RUSTC_WRAPPER:-}" ] || sccache --stop-server
 
 cp "/root/packages/aports/aarch64/${TARGET}" "/out/${TARGET}"
 echo "wrote /out/${TARGET}"
