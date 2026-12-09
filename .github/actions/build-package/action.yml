@@ -120,4 +120,10 @@ runs:
         ASSET: ${{ steps.store.outputs.asset }}
       run: |
         sudo mv "$RUNNER_TEMP/mb/out/group.tar" "$RUNNER_TEMP/$ASSET"
-        gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber
+        # Another device's run may build the same group and upload it first;
+        # the same name is the same inputs.
+        if ! gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber; then
+          gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
+            grep -qxF "$ASSET"
+          echo "::notice::$ASSET: another run put it in the store"
+        fi
