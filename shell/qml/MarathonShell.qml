@@ -3503,7 +3503,7 @@ Item {
         id: fingerprintKey
 
         locked: SessionStore.isLocked
-        screenOn: Display.screenOn
+        screenOn: Display.screenOn && !Display.proximityBlanked
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
         reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
