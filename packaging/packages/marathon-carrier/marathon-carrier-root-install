@@ -398,7 +398,9 @@ sync_boot() {
 	# The ESP is mounted over /boot; a bind mount of / shows the root's own.
 	self=$ROOT/run/marathon-carrier-root-self
 	mkdir -p "$self"
-	mount --bind "$ROOT/" "$self" || die "cannot bind-mount $ROOT/"
+	# Private, or mounts made under / meanwhile land under it too and keep it
+	# busy.
+	mount --bind --make-private "$ROOT/" "$self" || die "cannot bind-mount $ROOT/"
 	trap 'umount "$self"' EXIT
 	[ -f "$self/$CMDLINE_CONF" ] || return 0
 	want=$(sed 's/#.*//' "$self/$CMDLINE_CONF" | words | tr '\n' ' ')
