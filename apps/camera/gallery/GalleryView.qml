@@ -5,6 +5,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
+pragma ComponentBehavior: Bound
+
 import QtQuick 2.1
 import Sailfish.Silica 1.0
 import Sailfish.Gallery 1.0
@@ -17,7 +19,7 @@ PagedView {
     readonly property bool positionLocked: !overlay.active && playing
 
     readonly property bool active: page.galleryActive
-    property QtObject captureModel
+    property CaptureModel captureModel
 
     property CameraPage page
 
@@ -47,18 +49,21 @@ PagedView {
     }
 
     Connections {
-        target: captureModel
+        target: root.captureModel
         function onCountChanged() {
-            if (captureModel.count === 0)
-                page.returnToCaptureMode();
+            if (root.captureModel.count === 0)
+                root.page.returnToCaptureMode();
             // Move to the new added item if we are currently in the first one
-            if (count > _oldCount && currentIndex === 1)
-                _positionViewAtBeginning();
-            _oldCount = count;
+            if (root.count > root._oldCount && root.currentIndex === 1)
+                root._positionViewAtBeginning();
+            root._oldCount = root.count;
         }
     }
 
     delegate: Loader {
+        id: delegateItem
+
+        required property var model
         readonly property int index: model.index
         // Not `source`: that is the Loader's own (an invalid override in Qt 6).
         readonly property url mediaUrl: model.fileUrl
@@ -89,9 +94,9 @@ PagedView {
                     }
                 }
 
-                source: parent.mediaUrl
+                source: delegateItem.mediaUrl
 
-                active: isCurrentItem && root.active
+                active: delegateItem.isCurrentItem && root.active
                 viewMoving: root.moving
             }
         }
@@ -101,8 +106,8 @@ PagedView {
 
             // Its own controls; the roll's go while it plays.
             VideoPlayback {
-                source: parent.mediaUrl
-                poster: parent.posterUrl
+                source: delegateItem.mediaUrl
+                poster: delegateItem.posterUrl
                 // The slider and its times sat under the roll's buttons.
                 bottomInset: overlay.active ? overlay.toolbarHeight : 0
                 onPlayingChanged: overlay.active = !playing
@@ -114,14 +119,14 @@ PagedView {
         id: overlay
 
         onRemove: {
-            var item = currentItem;
+            var item = root.currentItem;
             //: Delete an image
             remorseAction(qsTr("Deleting"), function () {
                 root.captureModel.deleteFile(item.index);
             });
         }
 
-        active: captureModel && captureModel.count > 0
+        active: root.captureModel && root.captureModel.count > 0
         anchors.fill: parent
         source: root.source
         isImage: !root.currentItem || root.currentItem.isImage
@@ -133,7 +138,7 @@ PagedView {
             anchors.right: parent.right
             anchors.rightMargin: Theme.horizontalPageMargin
             icon.source: "image://theme/icon-m-dismiss"
-            onClicked: page.returnToCaptureMode()
+            onClicked: root.page.returnToCaptureMode()
         }
     }
 }
