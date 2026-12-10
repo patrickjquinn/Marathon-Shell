@@ -784,6 +784,7 @@ class PacificWebView : public QQuickItem {
     bool                           m_muted = false;
 
     ImState                        m_im;
+    QTimer                         m_imHideTimer;
     QString                        m_preedit;
     QString                        m_selectedText;
     int                            m_findMatchCount      = 0;

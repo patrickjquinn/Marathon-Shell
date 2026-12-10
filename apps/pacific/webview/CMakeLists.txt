@@ -62,6 +62,7 @@ qt_add_resources(pacificwebview pacific_page_scripts
     FILES
         js/agent.js
         js/console.js
+        js/field-tap.js
         js/ime-fallback.js
         js/page-info.js
         js/pickers.js

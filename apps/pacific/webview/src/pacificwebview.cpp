@@ -609,6 +609,17 @@ PacificWebView::PacificWebView(QQuickItem *parent)
         if (!(m_active && shown))
             setPageVisible(false, false);
     });
+    // A page's script that blurs a field and focuses it again gets the refocus
+    // marked by WebKit to keep the keyboard down: it goes down only once the
+    // focus has stayed away.
+    m_imHideTimer.setSingleShot(true);
+    m_imHideTimer.setInterval(200);
+    connect(&m_imHideTimer, &QTimer::timeout, this, [this] {
+        if (m_im.focused || !hasActiveFocus())
+            return;
+        QGuiApplication::inputMethod()->hide();
+        QGuiApplication::inputMethod()->update(Qt::ImQueryAll);
+    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             &PacificWebView::applyActivityState);
 }
@@ -901,6 +912,7 @@ void PacificWebView::installPageScripts() {
         {"page-info.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"ime-fallback.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"agent.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
+        {"field-tap.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
     };
     for (const auto &s : scripts) {
         const QString source = loadScript(s.file);
@@ -962,7 +974,7 @@ void PacificWebView::registerBridgeHandlers() {
     WebKitUserContentManager *ucm = webkit_web_view_get_user_content_manager(m_webView);
     for (const char *name : {"pacificSelection", "pacificContext", "pacificSelect", "pacificPicker",
                              "pacificScroll", "pacificPinch", "pacificPageInfo", "pacificPrefetch",
-                             "pacificPull", "pacificSwipe", "pacificPainted"}) {
+                             "pacificPull", "pacificSwipe", "pacificPainted", "pacificFieldTap"}) {
         webkit_user_content_manager_register_script_message_handler(ucm, name, kWorld);
         connectScriptMessage(ucm, this, name);
     }
@@ -1085,6 +1097,11 @@ void PacificWebView::handleScriptMessage(const char *name, JSCValue *value) {
             m_loadTrace.mark("painted");
             endPageChangeOnNextFrame();
         }
+    } else if (n == "pacificFieldTap") {
+        // A tap on the focused field brings the keyboard back, as in Qt's own
+        // fields, even where WebKit inhibited it (a field the page focused).
+        if (m_im.focused && m_active && !m_headless && hasActiveFocus())
+            QGuiApplication::inputMethod()->show();
     } else if (n == "pacificPageInfo") {
         // Prefer an explicit large icon (touch icons are 180 px), then any.
         QUrl               best;
@@ -2758,6 +2775,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
     QInputMethod *im = QGuiApplication::inputMethod();
     if (focusChange) {
         m_preedit.clear();
+        m_imHideTimer.stop();
         if (state.focused && m_active && !m_headless) {
             WebEngine::instance()->spellCheckingNeeded();
             if (!hasActiveFocus())
@@ -2766,8 +2784,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
             if (!(state.hints & WEBKIT_INPUT_HINT_INHIBIT_OSK))
                 im->show();
         } else if (wasFocused && hasActiveFocus()) {
-            im->hide();
-            im->update(Qt::ImQueryAll);
+            m_imHideTimer.start();
         }
     } else if (hasActiveFocus() && state.focused) {
         im->update(Qt::ImCursorRectangle | Qt::ImSurroundingText | Qt::ImCursorPosition |
