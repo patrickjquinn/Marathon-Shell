@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 10 Dec 2026 19:16:20 +0000
+Subject: [PATCH] power: supply: mt6720-charger: Poll the temperature only on a
+ charger
+
+The charge work rescheduled itself every 10 s whatever the state, so an
+unplugged phone woke every 10 s to read the power-good bit and the
+battery temperature, though nothing can charge.
+
+Reschedule the work only while power-good is set. The power-good and
+detach interrupts already queue the work at once, so a charger arriving
+starts the checks and one leaving ends them, and the interrupts become
+required.
+
+Keep 10 s on a charger: the MT6720's TS pin is not on the battery
+thermistor and its watchdog is off, so this check is the only thing
+that stops charging at 55 C and below 0 C, and a cell charging at 2 A
+warms by far less than the 3 C hysteresis in 10 s.
+---
+ drivers/power/supply/mt6720-charger.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/power/supply/mt6720-charger.c b/drivers/power/supply/mt6720-charger.c
+index 1cacdc996..fb67a6dfc 100644
+--- a/drivers/power/supply/mt6720-charger.c
++++ b/drivers/power/supply/mt6720-charger.c
+@@ -5,7 +5,8 @@
+  * Charging follows the battery's temperature, in the voltage bands of
+  * MediaTek's stock JEITA table (but none below 0 C), and never exceeds
+  * the monitored battery's charge voltage and current limits. The watchdog stays off, as with the stock
+- * driver.
++ * driver. The temperature is followed only while a charger is present; the
++ * power-good and detach interrupts report one arriving or leaving.
+  */
+ #include <linux/bits.h>
+ #include <linux/delay.h>
+@@ -69,6 +70,7 @@ static const struct linear_range mt6720_chg_ranges[F_MAX] = {
+ #define MT6720_REG_CHG_HD_DIG4	0x128
+ #define  MT6720_DIS_OTG_HICCUP	BIT(7)
+ 
++/* How often to follow the temperature while on a charger */
+ #define MT6720_CHG_POLL_MS	10000
+ #define MT6720_JEITA_HYST_DECI	30
+ 
+@@ -242,7 +244,9 @@ static void mt6720_chg_work(struct work_struct *work)
+ 	scoped_guard(mutex, &chg->lock)
+ 		mt6720_chg_update(chg);
+ 
+-	schedule_delayed_work(&chg->work, msecs_to_jiffies(MT6720_CHG_POLL_MS));
++	if (chg->online)
++		schedule_delayed_work(&chg->work,
++				      msecs_to_jiffies(MT6720_CHG_POLL_MS));
+ }
+ 
+ static irqreturn_t mt6720_chg_plug_irq(int irq, void *data)
+@@ -580,9 +584,7 @@ static int mt6720_chg_probe(struct platform_device *pdev)
+ 	mt6720_chg_work(&chg->work.work);
+ 
+ 	for (i = 0; i < ARRAY_SIZE(irqs); i++) {
+-		irq = platform_get_irq_byname_optional(pdev, irqs[i]);
+-		if (irq == -ENXIO)
+-			continue;
++		irq = platform_get_irq_byname(pdev, irqs[i]);
+ 		if (irq < 0)
+ 			return irq;
+ 
+-- 
+2.55.0
+

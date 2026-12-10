@@ -676,6 +676,16 @@ differently:
   table after 30 min below 150 mA off the charger when they differ by
   more than 3; the voltage below 5 %. All on property reads, no new
   work. No model name or serial: nothing provides one.
+- **Series: `linux-mt6858` r59, 0384-0385 (charger polls only on a
+  charger). Not yet verified on the phone.** The charger's temperature
+  work rescheduled itself every 10 s whether or not a charger was there,
+  so an unplugged phone woke every 10 s for two I2C reads. It now
+  reschedules only while power-good (0x070 bit 0) is set; the MT6720's
+  `fl_pwr_rdy` and `fl_detach` events (hwirq 0 and 1, through the PMIC
+  line on GPIO118) start and end it, as MediaTek's `mt6379-charger.c`
+  re-reads power-good on both. On a charger it stays at 10 s: the
+  charger's TS pin is not on the thermistor and its watchdog is off, so
+  this check is the only stop at 55 C and below 0 C.
 - **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
   host and bus gates are its real `pericfg_ao` clocks and turn off when
   mtk-sd runtime-suspends. No measurable change in screen-off drain. The

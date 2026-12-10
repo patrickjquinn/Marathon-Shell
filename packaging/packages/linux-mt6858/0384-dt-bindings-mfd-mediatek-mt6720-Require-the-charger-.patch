@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 10 Dec 2026 19:16:20 +0000
+Subject: [PATCH] dt-bindings: mfd: mediatek,mt6720: Require the charger's
+ interrupts
+
+The charger reports a charger arriving and leaving only through its
+power-good and detach interrupts, as it no longer polls for one. Make
+them required.
+---
+ Documentation/devicetree/bindings/mfd/mediatek,mt6720.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/mfd/mediatek,mt6720.yaml b/Documentation/devicetree/bindings/mfd/mediatek,mt6720.yaml
+index 2adfce57d..b331a3da5 100644
+--- a/Documentation/devicetree/bindings/mfd/mediatek,mt6720.yaml
++++ b/Documentation/devicetree/bindings/mfd/mediatek,mt6720.yaml
+@@ -88,6 +88,8 @@ properties:
+         description: OTG boost, supplying VBUS from the battery.
+     required:
+       - compatible
++      - interrupts
++      - interrupt-names
+       - io-channels
+       - io-channel-names
+       - monitored-battery
+-- 
+2.55.0
+

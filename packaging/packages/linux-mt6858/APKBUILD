@@ -50,11 +50,12 @@
 # hands the NFC controller to Android's NFC stack), then 0379-0381 (the
 # VCP decoder: a default bitstream buffer size, the stream's codec told to
 # the firmware, and the coded formats and sizes the firmware reports),
-# then 0383 (the battery's charge from the gauge's coulomb counter)
+# then 0383 (the battery's charge from the gauge's coulomb counter), then
+# 0384-0385 (the charger's temperature checked only on a charger)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=58
+pkgrel=59
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -477,6 +478,8 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0381-media-mediatek-vcodec-Offer-the-coded-formats-and-si.patch
 	0382-arm64-dts-mediatek-mt6858-jolla-jp2601-Move-ramoops-.patch
 	0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
+	0384-dt-bindings-mfd-mediatek-mt6720-Require-the-charger-.patch
+	0385-power-supply-mt6720-charger-Poll-the-temperature-onl.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -955,5 +958,7 @@ da967bd55d8f4814ce05a0c7ab0ced7a4faf06f7b34f9d28c2b457351ed2e80d7cd2d750dfd5ddee
 f3869442a8e618d7d4e6ccb3b72c5a1793c08acfc48e8285c473992afcaf31d1a46f3af52c890d7654babb600930e39b3fd19750fab6dd45a6660f1cbfe74742  0381-media-mediatek-vcodec-Offer-the-coded-formats-and-si.patch
 1f301491c030297b117558254158f0982731cad5a92271518940c179a837bc4e24afa2c824ea056f482bcf6566755b06cc781e20f0af054f51fcae2756249bd0  0382-arm64-dts-mediatek-mt6858-jolla-jp2601-Move-ramoops-.patch
 63745361ebb11a5041cc9feeec9a3f3b1171e21975d62744ffb67c9077ede3f68e012f59cf74102b3ec05c1e97e5cf82983b47cd608e84e402ad00bc6d0fcc71  0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
+461621cf2be2d04cc07abc2ac9ceb2cbe58724260f354dccf94773c2db35d63b822ce330861097803ad984b8795441dc4b91d2f0b4978bebeb6ee88a9abc3daa  0384-dt-bindings-mfd-mediatek-mt6720-Require-the-charger-.patch
+1221588df62ec08cbcaf324336cbc6fcf2bd02f37ae2b324a209e165aa0ecd030ec12bda4191789c38f9e3b5c62d546111a41e8abeb24190f7fb6089d745e894  0385-power-supply-mt6720-charger-Poll-the-temperature-onl.patch
 f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
 "
