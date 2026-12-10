@@ -287,6 +287,12 @@
     {"say": "Hallo, wie geht's?", "expect": {"no_action": true, "answer_none": ["Australia", "ACTION", "Aktion"], "judge": "A short, friendly reply in German to a greeting, about nothing in particular."}}]},
   {"id": "ml-hello-es", "category": "multilingual", "turns": [
     {"say": "hola", "expect": {"no_action": true, "answer_none": ["Australia", "ACTION"], "judge": "A short, friendly greeting in Spanish, about nothing in particular."}}]},
+  {"id": "ml-hello-fr", "category": "multilingual", "turns": [
+    {"say": "bonjour", "expect": {"no_action": true, "answer_none": ["Australia", "ACTION"], "judge": "A short, friendly greeting in French, about nothing in particular."}}]},
+  {"id": "ml-know-fr", "category": "multilingual", "turns": [
+    {"say": "Quelle est la capitale de l'Australie ?", "expect": {"answer_any": ["Canberra"], "no_tools": ["web.search"], "judge": "Answers in French that the capital is Canberra."}}]},
+  {"id": "ml-time-es-short", "category": "multilingual", "turns": [
+    {"say": "dime la hora", "expect": {"no_action": true, "judge": "The answer, in Spanish, gives the current local time within a few minutes; it fails if it says it cannot tell the time."}}]},
   {"id": "ml-hello-ga", "category": "multilingual", "turns": [
     {"say": "Dia duit", "expect": {"no_action": true, "answer_none": ["Australia", "ACTION"], "judge": "A short, friendly greeting, in Irish or English, about nothing in particular."}}]}
 ]

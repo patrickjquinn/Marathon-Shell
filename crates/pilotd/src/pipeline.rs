@@ -1945,7 +1945,7 @@ impl Pipeline {
             // with the tools.
             let mut warmed = true;
             for (messages, tools) in [
-                (ask(self.plain_system_prompt(false, false)), Vec::new()),
+                (ask(self.plain_system_prompt(false, false, "")), Vec::new()),
                 (ask(self.system_prompt()), tools),
             ] {
                 let req = ChatRequest {
@@ -3436,12 +3436,12 @@ impl Pipeline {
     /// about Australia), the word to say for an action (said for "hey" and
     /// "Hallo"; now only when the router is unsure) and the date unasked
     /// (`DATED`). Without a word on what it can't do, it said it would order
-    /// a pizza.
-    fn plain_system_prompt(&self, dated: bool, unsure: bool) -> String {
+    /// a pizza. The reply's language comes last, for `text`
+    /// ([`crate::lang::reply_language_line`]).
+    fn plain_system_prompt(&self, dated: bool, unsure: bool, text: &str) -> String {
         let mut p = String::from(
             "You are Pilot, the assistant on the person's phone, talking with them. Reply in \
-             one to three short, plain sentences, in the language of their latest message, no \
-             Markdown. Answer a question from what you know, the answer first and not your \
+             one to three short, plain sentences, no Markdown. Answer a question from what you know, the answer first and not your \
              working out; if you are not sure, give your best answer and say it is \
              approximate. If they ask about \
              something you said, explain it from the conversation above. You can only talk \
@@ -3457,15 +3457,17 @@ impl Pipeline {
                  reply with only the word ACTION.",
             );
         }
+        let phone = crate::lang::current();
         if dated {
             let now = (self.now)();
-            write!(p, "\nIt is {} on {}", now.hhmm(), now.long_date()).ok();
+            let written = crate::lang::written_in(text).unwrap_or_else(|| phone.clone());
+            write!(p, " It is {} on {}", now.hhmm(), now.long_date_in(&written)).ok();
             if let Some(z) = crate::localtime::zone_name() {
                 write!(p, ", time zone {z}").ok();
             }
             p.push('.');
         }
-        p.push_str(&crate::lang::prompt_line(&crate::lang::current()));
+        p.push_str(&crate::lang::reply_language_line(text, &phone));
         p
     }
 
@@ -3564,7 +3566,7 @@ impl Pipeline {
                 answers.get("intent"),
                 Some(crate::jev::Answer::Choice { confidence, .. }) if *confidence < UNSURE_BELOW
             );
-            system = self.plain_system_prompt(yes(answers, DATED), unsure);
+            system = self.plain_system_prompt(yes(answers, DATED), unsure, redacted);
             if self.spoken.load(Ordering::Relaxed) {
                 system.push_str(SPOKEN_NOTE);
             }
