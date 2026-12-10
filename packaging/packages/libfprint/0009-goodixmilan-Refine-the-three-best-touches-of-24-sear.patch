@@ -1,0 +1,191 @@
+From b0a61deeb44cd9e93d38e48a41824013377e61da Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 10 Dec 2026 15:02:39 +0000
+Subject: [PATCH] goodixmilan: Refine the three best touches, of 24 searched
+
+A cheap ranking at each stored touch's middle turn kept 16 touches for
+the full pose search, and only the one that scored best there had its
+pose refined and its blocks counted. A touch that lines up only at
+another turn ranked below the 16, the more often the more touches the
+print holds, as a grown one's 56 to 60; and one whose blocks fell in
+place lost to one that correlated a little better without them. Of the
+34 enrolment misses among 158 saved thumb touches, one registered on a
+single stored touch at 30.1 when searched alone, another at 20.1; the
+match had scored them 19.0 and 18.0.
+
+Now 24 touches get the full search, and the three that score best are
+refined and checked; the best of them decides.
+
+On the 158 touches from nine sessions, against the phone's 40-touch
+enrolment:
+- before growth, 132 verify, against 124;
+- growing in order as the driver does, misses PIN-confirmed after five
+  in a row, 141, against 138;
+- each session scored on a print grown over the other eight, 143,
+  against 139.
+Searching every touch verified 133, 143 and 145, but took the best
+impostor against the phone's print from 14.8 to 15.3, at 1.8 times the
+time.
+
+No impostor's best score moved. Of the 1,514 hardest and 1,000 random
+touches the best reached 14.8 and 14.0 against the enrolment, 16.0 and
+14.4 against the grown print, and 14.8 and 14.1 against the phone's
+print of 12-05; a touch verifies at 19.1. A match takes 1.6 times as
+long: 99 ms against 64 on four host threads.
+
+Scores keep their scale, so thresholds, prints and learned touches carry
+over.
+---
+ libfprint/drivers/goodixmilan/milan-match.c | 110 +++++++++++++-------
+ 1 file changed, 70 insertions(+), 40 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index 1c62ae2..2e86c7a 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -89,7 +89,9 @@
+ #define SAMPLE_AREA     4.0f
+ #define MIN_PIXELS      200
+ /* Touches searched at every turn, of those ranked best at their middle turn */
+-#define KEEP            16
++#define KEEP            24
++/* Touches whose best pose is refined and checked, of those that scored best */
++#define FINISH          3
+ #define MARGIN          4
+ /*
+  * Blocks of the consistency check, each searched this far around the pose;
+@@ -1095,12 +1097,52 @@ match_turns (Match *m, int n, int middle)
+   match_run (m, 0);
+ }
+ 
++/*
++ * A touch's score at the pose found on it: the pose refined over scale
++ * (pressure changes the ridge spacing by a few percent between touches),
++ * turn and shift, plus the blocks in place
++ */
++static float
++finish_pose (const struct milan_view *probe, const Component *c, const struct milan_pose *pose,
++             struct milan_pose *out)
++{
++  float best = pose->z;
++  int sc;
++
++  *out = *pose;
++  for (sc = -1; sc <= 1; sc++)
++    {
++      struct milan_view *q = calloc (1, sizeof (*q));
++      float s = 1 + 0.02f * sc, tmp[W * H];
++      double S[9] = { s, 0, (1 - s) * W / 2.0, 0, s, (1 - s) * H / 2.0, 0, 0, 1 };
++      float da, ex, ey;
++
++      warp (probe->f, probe->m, W, H, S, q->f, q->m, W, H);
++      warp (probe->d, probe->m, W, H, S, q->d, tmp, W, H);
++      for (da = -1; da <= 1; da += 1)
++        for (ex = -0.5f; ex <= 0.5f; ex += 0.5f)
++          for (ey = -0.5f; ey <= 0.5f; ey += 0.5f)
++            {
++              struct milan_pose p = { pose->a + da, pose->dx + ex, pose->dy + ey };
++              float z = verify (q, c, &p);
++
++              if (z > best)
++                {
++                  best = z;
++                  *out = (struct milan_pose) { p.a, p.dx, p.dy, z };
++                }
++            }
++      free (q);
++    }
++  return best + CHECK_WEIGHT * consistent_blocks (probe, c, pose);
++}
++
+ float
+ milan_template_match (const struct milan_template *t, const struct milan_view *probe, float *new_share, int *view,
+                       struct milan_pose *pose_out)
+ {
+   Match m = { t, probe };
+-  int keep = t->n < KEEP ? t->n : KEEP, i, k, top = -1, skin = 0, held = 0;
++  int keep = t->n < KEEP ? t->n : KEEP, i, k, top = -1, skin = 0, held = 0, finish[FINISH], nf = 0;
+   float best = -9;
+   uint8_t covered[W * H] = { 0 };
+ 
+@@ -1123,51 +1165,39 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+   qsort (m.rank, t->n, sizeof (*m.rank), by_proposal);
+   match_turns (&m, keep, 0);
+   match_run (&m, 2);
++  /* the touches that scored best, best first */
+   for (k = 0; k < keep; k++)
+-    if (m.z[k] > best)
+-      {
+-        best = m.z[k];
+-        top = k;
+-      }
++    {
++      if (m.z[k] <= -9)
++        continue;
++      for (i = nf; i > 0 && m.z[k] > m.z[finish[i - 1]]; i--)
++        if (i < FINISH)
++          finish[i] = finish[i - 1];
++      if (i < FINISH)
++        {
++          finish[i] = k;
++          nf += nf < FINISH;
++        }
++    }
++  for (i = 0; i < nf; i++)
++    {
++      struct milan_pose fp;
++      float z = finish_pose (probe, &t->c[m.rank[finish[i]].r], &m.pose[finish[i]], &fp);
++
++      if (z > best)
++        {
++          best = z;
++          top = finish[i];
++          if (pose_out)
++            *pose_out = fp;
++        }
++    }
+   if (new_share)
+     *new_share = 1;
+   if (view)
+     *view = top >= 0 ? m.rank[top].r : -1;
+   if (top >= 0)
+     {
+-      const Component *bc = &t->c[m.rank[top].r];
+-      struct milan_pose bp = m.pose[top];
+-      int sc;
+-
+-      if (pose_out)
+-        *pose_out = bp;
+-      /* the best pose refined: pressure changes the ridge spacing by a few percent between touches */
+-      for (sc = -1; sc <= 1; sc++)
+-        {
+-          struct milan_view *q = calloc (1, sizeof (*q));
+-          float s = 1 + 0.02f * sc, tmp[W * H];
+-          double S[9] = { s, 0, (1 - s) * W / 2.0, 0, s, (1 - s) * H / 2.0, 0, 0, 1 };
+-          float da, ex, ey;
+-
+-          warp (probe->f, probe->m, W, H, S, q->f, q->m, W, H);
+-          warp (probe->d, probe->m, W, H, S, q->d, tmp, W, H);
+-          for (da = -1; da <= 1; da += 1)
+-            for (ex = -0.5f; ex <= 0.5f; ex += 0.5f)
+-              for (ey = -0.5f; ey <= 0.5f; ey += 0.5f)
+-                {
+-                  struct milan_pose p = { bp.a + da, bp.dx + ex, bp.dy + ey };
+-                  float z = verify (q, bc, &p);
+-
+-                  if (z > best)
+-                    {
+-                      best = z;
+-                      if (pose_out)
+-                        *pose_out = (struct milan_pose) { p.a, p.dx, p.dy, z };
+-                    }
+-                }
+-          free (q);
+-        }
+-      best += CHECK_WEIGHT * consistent_blocks (probe, bc, &bp);
+       /* the probe's skin that no touch it registers with covers yet */
+       for (k = 0; k < keep; k++)
+         if (m.z[k] >= COVER_Z)
+-- 
+2.55.0
+
