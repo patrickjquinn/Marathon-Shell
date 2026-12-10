@@ -29,9 +29,13 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         GROUP: ${{ inputs.group }}
+        HEAVY: ${{ inputs.heavy }}
       run: |
         asset="$GROUP-$(python3 scripts/ci/packages.py key "$GROUP").tar"
         echo "asset=$asset" >> "$GITHUB_OUTPUT"
+        if [ "$HEAVY" = true ] || [ "$GROUP" = marathon-shell ]; then
+          echo "cache=true" >> "$GITHUB_OUTPUT"
+        fi
         if [ "${{ inputs.rebuild }}" != true ] &&
             gh release view ci-packages --json assets --jq '.assets[].name' | grep -qxF "$asset"; then
           echo "::notice::$GROUP: $asset is in the store, not building"
@@ -69,7 +73,7 @@ runs:
         ls -la "$RUNNER_TEMP/apks"
 
     - name: Restore the compiler cache
-      if: steps.store.outputs.hit != 'true' && inputs.heavy == 'true'
+      if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
       uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/mb/ccache
@@ -82,7 +86,7 @@ runs:
       env:
         CI_APKS_DIR: ${{ runner.temp }}/apks
         MARATHON_ONLY_PACKAGES: ${{ inputs.labels }}
-        MARATHON_CCACHE_DIR: ${{ inputs.heavy == 'true' && '/mb/ccache' || '' }}
+        MARATHON_CCACHE_DIR: ${{ steps.store.outputs.cache == 'true' && '/mb/ccache' || '' }}
         BUILD_DEVICE: ${{ inputs.device }}
       run: |
         start=$(date +%s)
@@ -99,9 +103,10 @@ runs:
           cat /mb/built
           tar -cf /mb/out/group.tar -T /mb/built'
         echo "::notice::${{ inputs.group }}: built in $(( $(date +%s) - start ))s"
+        [ -z "$MARATHON_CCACHE_DIR" ] || sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/mb/ccache"
 
     - name: Save the compiler cache
-      if: steps.store.outputs.hit != 'true' && inputs.heavy == 'true'
+      if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
       uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/mb/ccache
@@ -115,4 +120,10 @@ runs:
         ASSET: ${{ steps.store.outputs.asset }}
       run: |
         sudo mv "$RUNNER_TEMP/mb/out/group.tar" "$RUNNER_TEMP/$ASSET"
-        gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber
+        # Another device's run may build the same group and upload it first;
+        # the same name is the same inputs.
+        if ! gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber; then
+          gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
+            grep -qxF "$ASSET"
+          echo "::notice::$ASSET: another run put it in the store"
+        fi
