@@ -150,6 +150,51 @@ TestCase {
         verify(!page.pageMenu.open);
     }
 
+    // A page's own prompts open over it.
+    function test_pagePromptsOpen_data() {
+        const ask = (signal, type) => view => {
+                const request = createTemporaryQmlObject("import Shipwright.Pacific.WebView 1.0; " + type + " {}", testCase);
+                view[signal](request);
+                return ["request", request];
+            };
+        return [
+            {
+                tag: "alert",
+                open: ask("scriptDialogRequested", "ScriptDialog")
+            },
+            {
+                tag: "file chooser",
+                open: ask("fileChooserRequested", "FileChooserRequest")
+            },
+            {
+                tag: "HTTP auth",
+                open: ask("authenticationRequested", "AuthenticationRequest")
+            },
+            {
+                tag: "select menu",
+                open: view => {
+                    view.selectMenuRequested([
+                        {
+                            label: "One"
+                        },
+                        {
+                            label: "Two"
+                        }
+                    ], 1, Qt.rect(0, 0, 10, 10));
+                    return ["view", view];
+                }
+            }
+        ];
+    }
+
+    function test_pagePromptsOpen(data) {
+        const app = makeApp(windows()[1]);
+        load(app, "https://news.example/a");
+        const [property, expected] = data.open(browserPage(app).browser.currentTab.webView);
+        tryVerify(() => !app.pageStack.busy && app.pageStack.depth === 2, 5000);
+        compare(app.pageStack.currentPage[property], expected);
+    }
+
     function exists(path) {
         const xhr = new XMLHttpRequest();
         xhr.open("GET", "file://" + path, false);
