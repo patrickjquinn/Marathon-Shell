@@ -609,6 +609,17 @@ PacificWebView::PacificWebView(QQuickItem *parent)
         if (!(m_active && shown))
             setPageVisible(false, false);
     });
+    // A page's script that blurs a field and focuses it again gets the refocus
+    // marked by WebKit to keep the keyboard down: it goes down only once the
+    // focus has stayed away.
+    m_imHideTimer.setSingleShot(true);
+    m_imHideTimer.setInterval(200);
+    connect(&m_imHideTimer, &QTimer::timeout, this, [this] {
+        if (m_im.focused || !hasActiveFocus())
+            return;
+        QGuiApplication::inputMethod()->hide();
+        QGuiApplication::inputMethod()->update(Qt::ImQueryAll);
+    });
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
             &PacificWebView::applyActivityState);
 }
@@ -2764,6 +2775,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
     QInputMethod *im = QGuiApplication::inputMethod();
     if (focusChange) {
         m_preedit.clear();
+        m_imHideTimer.stop();
         if (state.focused && m_active && !m_headless) {
             WebEngine::instance()->spellCheckingNeeded();
             if (!hasActiveFocus())
@@ -2772,8 +2784,7 @@ void PacificWebView::setImState(const ImState &state, bool focusChange) {
             if (!(state.hints & WEBKIT_INPUT_HINT_INHIBIT_OSK))
                 im->show();
         } else if (wasFocused && hasActiveFocus()) {
-            im->hide();
-            im->update(Qt::ImQueryAll);
+            m_imHideTimer.start();
         }
     } else if (hasActiveFocus() && state.focused) {
         im->update(Qt::ImCursorRectangle | Qt::ImSurroundingText | Qt::ImCursorPosition |
