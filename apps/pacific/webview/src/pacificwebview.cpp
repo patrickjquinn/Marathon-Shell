@@ -901,6 +901,7 @@ void PacificWebView::installPageScripts() {
         {"page-info.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"ime-fallback.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
         {"agent.js", false, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
+        {"field-tap.js", true, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START},
     };
     for (const auto &s : scripts) {
         const QString source = loadScript(s.file);
@@ -962,7 +963,7 @@ void PacificWebView::registerBridgeHandlers() {
     WebKitUserContentManager *ucm = webkit_web_view_get_user_content_manager(m_webView);
     for (const char *name : {"pacificSelection", "pacificContext", "pacificSelect", "pacificPicker",
                              "pacificScroll", "pacificPinch", "pacificPageInfo", "pacificPrefetch",
-                             "pacificPull", "pacificSwipe", "pacificPainted"}) {
+                             "pacificPull", "pacificSwipe", "pacificPainted", "pacificFieldTap"}) {
         webkit_user_content_manager_register_script_message_handler(ucm, name, kWorld);
         connectScriptMessage(ucm, this, name);
     }
@@ -1085,6 +1086,11 @@ void PacificWebView::handleScriptMessage(const char *name, JSCValue *value) {
             m_loadTrace.mark("painted");
             endPageChangeOnNextFrame();
         }
+    } else if (n == "pacificFieldTap") {
+        // A tap on the focused field brings the keyboard back, as in Qt's own
+        // fields, even where WebKit inhibited it (a field the page focused).
+        if (m_im.focused && m_active && !m_headless && hasActiveFocus())
+            QGuiApplication::inputMethod()->show();
     } else if (n == "pacificPageInfo") {
         // Prefer an explicit large icon (touch icons are 180 px), then any.
         QUrl               best;
