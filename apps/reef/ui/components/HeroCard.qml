@@ -10,6 +10,8 @@
 // a grey icon gets a grey banner. Same roles as PackageDelegate
 // (featuredModel).
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Shipwright.Reef 1.0

@@ -4,6 +4,8 @@
 // Licences held on this phone. Each token is verified offline against the
 // embedded Reef key; subscriptions refresh from the licence service.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Shipwright.Reef 1.0
