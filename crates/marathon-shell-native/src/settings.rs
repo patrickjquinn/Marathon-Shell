@@ -548,7 +548,7 @@ properties! {
     automatic_time: bool = true, "", "automaticTime", automatic_time_changed, on_automatic_time_changed, set_automatic_time(bool) custom;
     automatic_time_zone: bool = true, "time/automaticTimeZone", "automaticTimeZone", automatic_time_zone_changed, on_automatic_time_zone_changed, set_automatic_time_zone(bool);
     audio_profile: QString = QString::from("normal"), "audio/audioProfile", "audioProfile", audio_profile_changed, on_audio_profile_changed, set_audio_profile(&QString);
-    screen_timeout: i32 = 300_000, "display/screenTimeout", "screenTimeout", screen_timeout_changed, on_screen_timeout_changed, set_screen_timeout(i32);
+    screen_timeout: i32 = 30_000, "display/screenTimeout", "screenTimeout", screen_timeout_changed, on_screen_timeout_changed, set_screen_timeout(i32);
     auto_brightness: bool = true, "display/autoBrightness", "autoBrightness", auto_brightness_changed, on_auto_brightness_changed, set_auto_brightness(bool);
     nightshade_enabled: bool = false, "display/nightshade", "nightshadeEnabled", nightshade_enabled_changed, on_nightshade_enabled_changed, set_nightshade_enabled(bool);
     nightshade_from: i32 = 22 * 60, "display/nightshadeFrom", "nightshadeFrom", nightshade_from_changed, on_nightshade_from_changed, set_nightshade_from(i32);
@@ -1292,6 +1292,20 @@ fn forget_built_in_browser(ini: &mut Ini) -> bool {
     saved.as_deref() == Some("browser") && ini.0.remove("apps/defaultBrowser").is_some()
 }
 
+/// Once only: the default was 5 minutes, saved like a choice. Dropping it
+/// gives the device's default; a 5 minutes picked again stays.
+fn drop_old_screen_timeout(ini: &mut Ini) -> bool {
+    let done = "display/screenTimeoutDefault30s";
+    if ini.0.get(done).and_then(Value::as_bool).unwrap_or(false) {
+        return false;
+    }
+    if ini.0.get("display/screenTimeout").and_then(Value::as_i64) == Some(300_000) {
+        ini.0.remove("display/screenTimeout");
+    }
+    ini.0.insert(done.into(), Value::Bool(true));
+    true
+}
+
 fn migrate(ini: &mut Ini) -> bool {
     let mut changed = false;
     let flag = |ini: &Ini, key: &str| ini.0.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -1346,6 +1360,7 @@ fn migrate(ini: &mut Ini) -> bool {
         changed = true;
     }
     changed |= split_silent(ini);
+    changed |= drop_old_screen_timeout(ini);
     // Once only: the bar started hidden on phones with navigation keys,
     // saved as if chosen; it starts shown again.
     if !flag(ini, "ui/navigationBarShownByDefault") {
@@ -1564,7 +1579,7 @@ impl Settings1 {
         Ok(SCREEN_TIMEOUTS
             .iter()
             .find(|(name, _)| *name == option)
-            .map_or(120_000, |(_, ms)| *ms))
+            .map_or(30_000, |(_, ms)| *ms))
     }
 
     async fn format_sound_name(
@@ -1867,6 +1882,22 @@ mod tests {
         );
         migrate(&mut ini);
         assert!(matches!(ini.0.get("keys/speed"), Some(Value::Map(k)) if k.is_empty()));
+    }
+
+    #[test]
+    fn the_old_five_minute_default_goes_once() {
+        let timeout = |file: &str| {
+            let mut ini = Ini::parse(file);
+            migrate(&mut ini);
+            ini.0.get("display/screenTimeout").and_then(Value::as_i64)
+        };
+        assert_eq!(timeout("[display]\nscreenTimeout=300000\n"), None);
+        assert_eq!(timeout("[display]\nscreenTimeout=60000\n"), Some(60_000));
+        assert_eq!(timeout("[display]\nscreenTimeout=0\n"), Some(0));
+        assert_eq!(
+            timeout("[display]\nscreenTimeout=300000\nscreenTimeoutDefault30s=true\n"),
+            Some(300_000)
+        );
     }
 
     #[test]
