@@ -397,8 +397,10 @@ async fn show(record: &HashMap<String, OwnedValue>) {
 /// and can take the controller: its NFC stack opens the controller while it
 /// boots, which fails while neard has it powered.
 fn android_has_it(runtime: &HashMap<String, OwnedValue>) -> bool {
-    matches!(text(runtime, "state").as_deref(), Some("starting" | "running"))
-        && flag(runtime, "nfc")
+    matches!(
+        text(runtime, "state").as_deref(),
+        Some("starting" | "running")
+    ) && flag(runtime, "nfc")
 }
 
 fn set_android(has_it: bool) {
