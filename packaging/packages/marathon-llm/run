@@ -23,6 +23,12 @@
 #               Read 512 tokens a batch: Pilot shows how far it has read
 #               after each (return_progress), and the CPU computes 512 at a
 #               time anyway.
+#   run restore  puts the prompts the chat server last read back in its
+#               slots, once it answers; run save keeps them, as it stops.
+#               Pilot's system prompt and tools, 2,700 tokens, took the Q25
+#               40 s to read at every start; restored, 20 ms.
+#               A slot's state is used only as far as its tokens match the
+#               next prompt's, so a changed prompt or tool is read again.
 #   run embed   multilingual-e5-small (MIT), which picks the tools
 #   run wait P  until the server on port P answers
 #   run models  the files this phone needs, "PATH BYTES" a line
@@ -121,10 +127,10 @@ need() { # file
 	}
 }
 
-case "${1:-}" in
-chat)
+# The chat server's flags; SLOTS, its N slots' saved prompts, for this
+# model, server and flags only: another's state would not fit them.
+chat_args() {
 	chat_model
-	need "$model"
 	# Qwen3.5's hybrid state is kept by context checkpoints, not by
 	# --cache-reuse, which it does not support.
 	# A checkpoint at every user message: the pilot server's model is a
@@ -138,9 +144,9 @@ chat)
 	# llama-server's 0.1 the one with tools (0.102 like the other) took
 	# the plain one's slot.
 	if [ "$server" = llama-server ]; then
-		reuse="--cache-reuse 256 --ctx-size 8192 --parallel 1 $CPU_ONLY"
+		reuse="--cache-reuse 256 --ctx-size 8192 --parallel 1 $CPU_ONLY" N=1
 	else
-		reuse="--checkpoint-min-step 0 --ctx-size 32768 --parallel 4 --slot-prompt-similarity 0.5"
+		reuse="--checkpoint-min-step 0 --ctx-size 32768 --parallel 4 --slot-prompt-similarity 0.5" N=4
 	fi
 	threads=4 batch_threads=$(($(nproc) - 2))
 	fast=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpu_capacity 2>/dev/null |
@@ -151,10 +157,49 @@ chat)
 	fi
 	[ "$threads" -ge 2 ] || threads=2
 	[ "$batch_threads" -ge 2 ] || batch_threads=2
+	args="--jinja --reasoning off --threads $threads --threads-batch $batch_threads --batch-size 512 \
+--flash-attn off $sampling $reuse --no-webui"
+	key=$(echo "$sha $(stat -L -c '%s %Y' "$(command -v "$server")") $args" | cksum | cut -d' ' -f1)
+	SLOTS="${XDG_CACHE_HOME:-$HOME/.cache}/marathon-llm/slots/$key"
+}
+
+slot() { # id save|restore
+	wget -q -O - --header 'Content-Type: application/json' --post-data "{\"filename\":\"$1\"}" \
+		"http://127.0.0.1:8090/slots/$1?action=$2"
+}
+
+case "${1:-}" in
+chat)
+	chat_args
+	need "$model"
+	for old in "${SLOTS%/*}"/*; do
+		[ "$old" = "$SLOTS" ] || rm -rf "$old"
+	done
+	mkdir -p "$SLOTS"
 	# shellcheck disable=SC2086
-	exec "$server" --host 127.0.0.1 --port 8090 --model "$DIR/$model" --alias qwen3 \
-		--jinja --reasoning off --threads "$threads" --threads-batch "$batch_threads" \
-		--batch-size 512 --flash-attn off $sampling $reuse --no-webui
+	exec "$server" --host 127.0.0.1 --port 8090 --model "$DIR/$model" --alias qwen3 $args \
+		--slot-save-path "$SLOTS/"
+	;;
+restore)
+	chat_args
+	i=0
+	while [ "$i" -lt "$N" ]; do
+		# One the server refuses is gone, not tried again at every start.
+		[ ! -f "$SLOTS/$i" ] || slot "$i" restore >/dev/null || rm -f "$SLOTS/$i"
+		i=$((i + 1))
+	done
+	;;
+save)
+	chat_args
+	# Stopped by a crash: the last saved states stay.
+	wget -q -O /dev/null http://127.0.0.1:8090/health || exit 0
+	i=0
+	while [ "$i" -lt "$N" ]; do
+		case $(slot "$i" save || true) in
+		'' | *'"n_saved":0,'*) rm -f "$SLOTS/$i" ;;
+		esac
+		i=$((i + 1))
+	done
 	;;
 embed)
 	need "$EMBED"
@@ -190,7 +235,7 @@ wait)
 	until wget -q -O /dev/null "http://127.0.0.1:$2/health"; do sleep 0.3; done
 	;;
 *)
-	echo "usage: run chat|embed|models|download|wait PORT" >&2
+	echo "usage: run chat|restore|save|embed|models|download|wait PORT" >&2
 	exit 2
 	;;
 esac
