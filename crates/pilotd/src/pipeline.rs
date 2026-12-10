@@ -1460,9 +1460,9 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
             no: "Set a timer for ten minutes.\nSet an alarm.\nRemind me to call the plumber \
                  in two hours.\nText Anna I'm late.\nSend a text to Tom saying happy \
                  birthday.\nSchick Tom eine Nachricht, dass ich später komme.\nThanks, \
-                 that's all.\nDanke, das war's.\nWhat's on today?\nTurn Wi-Fi \
-                 off.\nPlay some music.\nMake a note: the wifi password is on the \
-                 fridge.\nNote down that the car is due a service.\nA question about the \
+                 that's all.\nDanke, das war's.\nWhat's on today?\nWhat time is it?\nWhat's \
+                 the date today?\nTurn Wi-Fi off.\nPlay some music.\nMake a note: the wifi \
+                 password is on the fridge.\nNote down that the car is due a service.\nA question about the \
                  world."
                 .into(),
         },
@@ -1506,8 +1506,8 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                   about at the weekend?\nIn Cork.\nUnd morgen?\n¿Y mañana?\nAgus amárach?"
                 .into(),
             no: "Hey.\nHello.\nHi, how are you?\nThanks, that's all.\nWhat's the capital of \
-                 France?\nSet a timer for ten minutes.\nWhat's 15% of 80?\nHallo.\nHola.\nDia \
-                 duit."
+                 France?\nSet a timer for ten minutes.\nWhat's 15% of 80?\nWhat time is \
+                 it?\nWhat day is it today?\nHallo.\nHola.\nDia duit."
                 .into(),
         },
     );
@@ -1523,7 +1523,7 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
                 .into(),
             no: "Hey.\nHello.\nHi, how are you?\nGood morning.\nThanks.\nWhat's the capital \
                  of France?\nHow many feet are in a mile?\nWhat's 15% of 80?\nTell me a \
-                 joke.\nHallo.\nHola.\nDia duit."
+                 joke.\nWhat time is it?\nWhat's the date today?\nHallo.\nHola.\nDia duit."
                 .into(),
         },
     );
