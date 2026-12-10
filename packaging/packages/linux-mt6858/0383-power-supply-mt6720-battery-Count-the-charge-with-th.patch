@@ -1,0 +1,522 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 10 Dec 2026 19:11:03 +0000
+Subject: [PATCH] power: supply: mt6720-battery: Count the charge with the
+ coulomb counter
+
+The capacity was looked up in the OCV table from the battery voltage,
+less the drop across the internal resistance at the charge current the
+charger ADC reads. Unplugged, that current is 0, so nothing took out
+the sag under load: the estimate fell at each screen-on and came back
+at rest, and the clamp that lets it only fall, a point a minute, turned
+that into a capacity that sat flat while idle and then dropped in steps
+at the next load (81 to 78% in 3 minutes on the Jolla Phone, which
+would take over 3 A). At boot it was estimated afresh under the boot
+load: 98 to 87% and 86 to 89% across two reboots. With no charge_now or
+charge_full, UPower showed 0 Wh and never a time to empty.
+
+Count the charge instead: the count since an anchor, and the capacity
+that charge over the charge at the charger's voltage, which is the
+100% the driver already reports and is now charge_full. The anchors:
+
+ - At boot, the capacity the gauge kept: MediaTek's mt6379-gauge keeps
+   its UI state of charge across a reboot in SYSTEM_INFO_CON1 0x7fb,
+   bits 6:0, valid in bit 7 (GAUGE_PROP_CON1_UISOC, _CON1_VAILD), which
+   holds until the battery is disconnected. Write it when the capacity
+   changes. If the voltage disagrees by more than 15 points, the
+   battery was changed or charged with the phone off, and the voltage
+   wins. With nothing kept, the OCV table at the voltage less the drop
+   at the gauge's current, which sees the discharge, over 4 samples.
+ - Full, when charging stops at the charge voltage: the gauge's current
+   below the termination current, the voltage within 50 mV of the
+   charge voltage and the charger still charging.
+ - After half an hour off the charger below 150 mA on average, where
+   the corrected voltage is close to the OCV, a point towards the
+   table when the two differ by more than 3 points, so drift goes
+   without a jump.
+ - Discharging below 5%, where the table falls 24 mV a point, the
+   voltage when it reads below the counter three samples running, so a
+   charge counted high still ends before the battery does;
+   sc27xx_fuel_gauge calibrates against a low voltage in the same way.
+
+All of it runs when a property is read, at most once a second as
+before, so there is no new work or wakeup in standby. Without the
+counter (FG_ON clear) the voltage estimate is unchanged. The battery
+info is now published under the lock, once charge_full is known.
+
+Neither the gauge nor the battery node gives a model name or serial
+number, so there are none.
+
+Link: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_mt6993/blob/366500c5f2c1b45764722d20b2d923b3816e7bda/kernel/kernel_device_modules-6.12/drivers/power/supply/mt6379-gauge.c
+---
+ drivers/power/supply/Kconfig          |   3 +-
+ drivers/power/supply/mt6720-battery.c | 310 ++++++++++++++++++++++++--
+ 2 files changed, 292 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index 243c0f76b..b5e53f336 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -739,7 +739,8 @@ config CHARGER_MT6720
+ 	help
+ 	  Say Y here to enable the MediaTek MT6720 charger and battery
+ 	  power supplies: charger state and settings, battery voltage,
+-	  charge current, temperature and an OCV-based capacity.
++	  temperature, and current, charge and capacity from the fuel
++	  gauge's coulomb counter.
+ 
+ 	  This driver can also be built as modules. If so, the modules
+ 	  will be called "mt6720-charger" and "mt6720-battery".
+diff --git a/drivers/power/supply/mt6720-battery.c b/drivers/power/supply/mt6720-battery.c
+index 58cf2af32..a953343a2 100644
+--- a/drivers/power/supply/mt6720-battery.c
++++ b/drivers/power/supply/mt6720-battery.c
+@@ -3,14 +3,18 @@
+  * MediaTek MT6720 SubPMIC battery monitor.
+  *
+  * Voltage and thermistor come from the fuel gauge AUXADC, the battery
+- * current and charge from the fuel gauge's coulomb counter. The capacity is
+- * estimated from the open-circuit voltage table of the monitored battery,
+- * after taking out the drop across its internal resistance at the charge
+- * current the charger ADC reads.
++ * current and charge from the fuel gauge's coulomb counter. The counter
++ * carries the charge from an anchor: the charge the gauge kept across the
++ * last reboot, or the open-circuit voltage table of the monitored battery at
++ * boot; full at the end of charge; nudged towards the open-circuit voltage
++ * after the battery has rested; and the voltage near empty, where the table
++ * is steep. Without the counter, the capacity is estimated from the voltage
++ * alone.
+  *
+  * The boot loader sets up the coulomb counter: it turns it on, selects the
+  * sense resistor's range and loads the gain trim.
+  */
++#include <linux/bitfield.h>
+ #include <linux/bits.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/jiffies.h>
+@@ -22,6 +26,7 @@
+ #include <linux/power_supply.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
++#include <linux/timekeeping.h>
+ #include <linux/units.h>
+ 
+ /* Fuel gauge registers and scales, from MediaTek's mt6379-gauge driver */
+@@ -38,6 +43,10 @@
+ /* Current: 16 bits, two's complement, 915.527 uA per bit */
+ #define MT6720_REG_FGADC_CUR_CON0	0x7e7
+ #define MT6720_FG_CUR_NA		915527
++/* Kept until the battery is disconnected: the state of charge in percent */
++#define MT6720_REG_SYSTEM_INFO_CON1	0x7fb
++#define MT6720_SOC_VALID		BIT(7)
++#define MT6720_SOC			GENMASK(6, 0)
+ 
+ /*
+  * The thermistor sits between BATON and ground, pulled up through
+@@ -73,7 +82,17 @@ struct mt6720_bat {
+ 	int mv, ma, temp, temp_err;
+ 	/* From the coulomb counter, if the boot loader turned it on */
+ 	bool has_cc;
+-	int cc_ua, cc_uah, cc_err;
++	int cc_ua, cc_err;
++	s32 car;
++
++	/* The charge is the anchor's plus the count since it was taken. */
++	bool anchored;
++	s32 anchor_car;
++	int anchor_uah, full_uah;
++	int saved_cap;
++	time64_t rest_since;
++	s32 rest_car;
++	unsigned int low_samples;
+ 
+ 	/* The last capacity reported, when it changed, and whether a charger was there */
+ 	int cap;
+@@ -85,6 +104,19 @@ struct mt6720_bat {
+ /* A load's voltage sag is not charge used: one point a minute at most */
+ #define MT6720_BAT_STEP_MS	60000
+ 
++#define MT6720_BAT_SEED_SAMPLES	4
++/* A stored charge this far from the voltage's was not the battery's */
++#define MT6720_BAT_SEED_SLACK	15
++/* Resting: below C/36 on average, for half an hour, off the charger */
++#define MT6720_BAT_REST_UA	150000
++#define MT6720_BAT_REST_S	(30 * 60)
++/* At rest, trust the counter within 3 points of the voltage, and move 1 */
++#define MT6720_BAT_OCV_SLACK	3
++/* Below 5% the table falls 24 mV a point: the voltage beats the counter */
++#define MT6720_BAT_LOW_CAP	5
++#define MT6720_BAT_LOW_SAMPLES	3
++#define MT6720_BAT_FULL_MARGIN_UV	50000
++
+ /* Processed values: mV or mA */
+ static int mt6720_bat_read(struct iio_channel *chan, int *val)
+ {
+@@ -115,8 +147,8 @@ static int mt6720_bat_latch(struct mt6720_bat *bat, bool latch)
+ 				  MT6720_FG_SW_CLEAR, 0);
+ }
+ 
+-/* Battery current in uA and charge in uAh, positive into the battery */
+-static int mt6720_bat_read_cc(struct mt6720_bat *bat, int *ua, int *uah)
++/* Battery current in uA and the raw count, positive into the battery */
++static int mt6720_bat_read_cc(struct mt6720_bat *bat, int *ua, s32 *count)
+ {
+ 	__le32 car;
+ 	__le16 cur;
+@@ -139,10 +171,15 @@ static int mt6720_bat_read_cc(struct mt6720_bat *bat, int *ua, int *uah)
+ 	}
+ 
+ 	*ua = div_s64((s64)(s16)le16_to_cpu(cur) * MT6720_FG_CUR_NA, MILLI);
+-	*uah = div_s64((s64)(s32)le32_to_cpu(car) * MT6720_FG_CAR_NAH, MILLI);
++	*count = le32_to_cpu(car);
+ 	return 0;
+ }
+ 
++static int mt6720_bat_car_uah(s64 count)
++{
++	return div_s64(count * MT6720_FG_CAR_NAH, MILLI);
++}
++
+ /* Battery temperature in tenths of a degree C */
+ static int mt6720_bat_read_temp(struct mt6720_bat *bat, int *temp)
+ {
+@@ -179,6 +216,191 @@ static int mt6720_bat_read_temp(struct mt6720_bat *bat, int *temp)
+ 	return 0;
+ }
+ 
++/* The charge in uAh the OCV table gives for a voltage and current */
++static int mt6720_bat_ocv_uah(struct mt6720_bat *bat, int mv, int ua)
++{
++	struct power_supply_battery_info *info = bat->info;
++	int ocv = mv * MILLI, cap;
++
++	if (info->factory_internal_resistance_uohm > 0)
++		ocv -= div_s64((s64)ua * info->factory_internal_resistance_uohm,
++			       MICRO);
++
++	cap = power_supply_batinfo_ocv2cap(info, ocv,
++					   (bat->temp_err ? 250 : bat->temp) / 10);
++	if (cap < 0)
++		return cap;
++
++	return min(mult_frac(info->charge_full_design_uah, cap, 100),
++		   bat->full_uah);
++}
++
++static int mt6720_bat_charge(struct mt6720_bat *bat)
++{
++	return bat->anchor_uah +
++	       mt6720_bat_car_uah((s32)((u32)bat->car - (u32)bat->anchor_car));
++}
++
++static void mt6720_bat_anchor(struct mt6720_bat *bat, int uah)
++{
++	bat->anchor_car = bat->car;
++	bat->anchor_uah = clamp(uah, 0, bat->full_uah);
++	bat->anchored = true;
++}
++
++/*
++ * Start from the capacity the gauge kept across the reboot, unless the
++ * voltage disagrees by far: the battery was changed, or charged by the boot
++ * loader. The voltage at boot is under load, so it only comes first when
++ * there is nothing kept.
++ */
++static int mt6720_bat_seed(struct mt6720_bat *bat)
++{
++	int i, ret, mv, ua, sum_mv = 0, sum_ua = 0, uah, cap, kept;
++	unsigned int val;
++
++	for (i = 0; i < MT6720_BAT_SEED_SAMPLES; i++) {
++		ret = mt6720_bat_read(bat->batsns, &mv) ?:
++		      mt6720_bat_read_cc(bat, &ua, &bat->car);
++		if (ret)
++			return ret;
++
++		sum_mv += mv;
++		sum_ua += ua;
++	}
++	mv = sum_mv / MT6720_BAT_SEED_SAMPLES;
++	ua = sum_ua / MT6720_BAT_SEED_SAMPLES;
++
++	uah = mt6720_bat_ocv_uah(bat, mv, ua);
++	if (uah < 0)
++		return uah;
++	cap = DIV_ROUND_CLOSEST(uah * 100, bat->full_uah);
++
++	ret = regmap_read(bat->regmap, MT6720_REG_SYSTEM_INFO_CON1, &val);
++	if (ret)
++		return ret;
++
++	kept = FIELD_GET(MT6720_SOC, val);
++	if ((val & MT6720_SOC_VALID) && kept <= 100 &&
++	    abs(kept - cap) <= MT6720_BAT_SEED_SLACK) {
++		dev_info(bat->dev, "Capacity %d%% kept by the gauge (%d%% at %d mV, %d mA)\n",
++			 kept, cap, mv, ua / 1000);
++		bat->saved_cap = kept;
++		uah = mult_frac(bat->full_uah, kept, 100);
++	} else {
++		dev_info(bat->dev, "Capacity %d%% at %d mV, %d mA (kept 0x%02x)\n",
++			 cap, mv, ua / 1000, val);
++	}
++
++	mt6720_bat_anchor(bat, uah);
++	return 0;
++}
++
++/* Charging stopped at the charge voltage: the battery is full. */
++static bool mt6720_bat_charged(struct mt6720_bat *bat)
++{
++	struct power_supply_battery_info *info = bat->info;
++	union power_supply_propval val;
++	int uv = bat->mv * MILLI;
++
++	if (info->constant_charge_voltage_max_uv <= 0 ||
++	    bat->cc_ua < 0 || bat->cc_ua >= info->charge_term_current_ua ||
++	    uv < info->constant_charge_voltage_max_uv - MT6720_BAT_FULL_MARGIN_UV)
++		return false;
++
++	return !power_supply_get_property_from_supplier(bat->psy,
++							POWER_SUPPLY_PROP_STATUS,
++							&val) &&
++	       val.intval == POWER_SUPPLY_STATUS_CHARGING;
++}
++
++/*
++ * Discharging near empty, follow the voltage down when it reads below the
++ * counter a few samples running, so that a charge counted high still ends
++ * before the battery does.
++ */
++static void mt6720_bat_follow_empty(struct mt6720_bat *bat)
++{
++	int uah = mt6720_bat_ocv_uah(bat, bat->mv, bat->cc_ua);
++
++	if (uah < 0 ||
++	    uah >= mult_frac(bat->full_uah, MT6720_BAT_LOW_CAP, 100) ||
++	    uah >= mt6720_bat_charge(bat)) {
++		bat->low_samples = 0;
++		return;
++	}
++
++	if (++bat->low_samples >= MT6720_BAT_LOW_SAMPLES)
++		mt6720_bat_anchor(bat, uah);
++}
++
++/*
++ * After a rest the voltage is close to the open-circuit voltage: move the
++ * charge a point towards the table's when they disagree by more than the
++ * table's error, without a jump.
++ */
++static void mt6720_bat_rest(struct mt6720_bat *bat, bool supplied,
++			    time64_t now)
++{
++	time64_t rested = now - bat->rest_since;
++	int uah, charge, step, used;
++
++	if (supplied || abs(bat->cc_ua) >= MT6720_BAT_REST_UA)
++		goto restart;
++	if (rested < MT6720_BAT_REST_S)
++		return;
++
++	used = abs(mt6720_bat_car_uah((s32)((u32)bat->car - (u32)bat->rest_car)));
++	if (div_s64((s64)used * 3600, rested) < MT6720_BAT_REST_UA) {
++		uah = mt6720_bat_ocv_uah(bat, bat->mv, bat->cc_ua);
++		charge = mt6720_bat_charge(bat);
++		step = bat->full_uah / 100;
++
++		if (uah > charge + MT6720_BAT_OCV_SLACK * step)
++			mt6720_bat_anchor(bat, charge + step);
++		else if (uah >= 0 && uah < charge - MT6720_BAT_OCV_SLACK * step)
++			mt6720_bat_anchor(bat, charge - step);
++	}
++
++restart:
++	bat->rest_since = now;
++	bat->rest_car = bat->car;
++}
++
++/* Follow the charge with the counter; keep its capacity in the gauge. */
++static void mt6720_bat_track(struct mt6720_bat *bat)
++{
++	time64_t now = ktime_get_boottime_seconds();
++	bool supplied;
++	int charge, cap;
++
++	if (!bat->anchored) {
++		if (mt6720_bat_seed(bat))
++			return;
++		bat->rest_since = now;
++		bat->rest_car = bat->car;
++	}
++
++	supplied = power_supply_am_i_supplied(bat->psy) > 0;
++	if (supplied && mt6720_bat_charged(bat))
++		mt6720_bat_anchor(bat, bat->full_uah);
++	else if (!supplied && bat->cc_ua < 0)
++		mt6720_bat_follow_empty(bat);
++
++	mt6720_bat_rest(bat, supplied, now);
++
++	/* Charge past either end is not stored up for the way back. */
++	charge = mt6720_bat_charge(bat);
++	if (charge < 0 || charge > bat->full_uah)
++		mt6720_bat_anchor(bat, charge);
++
++	cap = DIV_ROUND_CLOSEST(mt6720_bat_charge(bat) * 100, bat->full_uah);
++	if (cap != bat->saved_cap &&
++	    !regmap_write(bat->regmap, MT6720_REG_SYSTEM_INFO_CON1,
++			  MT6720_SOC_VALID | cap))
++		bat->saved_cap = cap;
++}
++
+ /*
+  * Read the ADCs at most once a second: UPower reads every property in turn,
+  * and each read was an I2C transfer to the PMIC.
+@@ -201,13 +423,36 @@ static int mt6720_bat_sample(struct mt6720_bat *bat)
+ 	}
+ 
+ 	bat->temp_err = mt6720_bat_read_temp(bat, &bat->temp);
+-	if (bat->has_cc)
+-		bat->cc_err = mt6720_bat_read_cc(bat, &bat->cc_ua, &bat->cc_uah);
++	if (bat->has_cc) {
++		bat->cc_err = mt6720_bat_read_cc(bat, &bat->cc_ua, &bat->car);
++		if (!bat->cc_err)
++			mt6720_bat_track(bat);
++	}
+ 	bat->sampled = jiffies;
+ 	bat->valid = true;
+ 	return 0;
+ }
+ 
++/* The charge from the coulomb counter, in uAh */
++static int mt6720_bat_get_charge(struct mt6720_bat *bat, int *uah)
++{
++	int ret;
++
++	if (!bat->has_cc)
++		return -ENODATA;
++
++	ret = mt6720_bat_sample(bat);
++	if (ret)
++		return ret;
++	if (bat->cc_err)
++		return bat->cc_err;
++	if (!bat->anchored)
++		return -ENODATA;
++
++	*uah = mt6720_bat_charge(bat);
++	return 0;
++}
++
+ static int mt6720_bat_get_temp(struct mt6720_bat *bat, int *temp)
+ {
+ 	int ret = mt6720_bat_sample(bat);
+@@ -303,12 +548,12 @@ static int mt6720_bat_get_property(struct power_supply *psy,
+ 	struct mt6720_bat *bat = power_supply_get_drvdata(psy);
+ 	int ret, v;
+ 
++	guard(mutex)(&bat->lock);
++
+ 	/* The battery info is only parsed once the supply is registered. */
+ 	if (!bat->info)
+ 		return -EAGAIN;
+ 
+-	guard(mutex)(&bat->lock);
+-
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 		return mt6720_bat_get_status(bat, &val->intval);
+@@ -342,7 +587,14 @@ static int mt6720_bat_get_property(struct power_supply *psy,
+ 			return ret;
+ 		if (bat->cc_err)
+ 			return bat->cc_err;
+-		val->intval = bat->cc_uah;
++		val->intval = mt6720_bat_car_uah(bat->car);
++		return 0;
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
++		return mt6720_bat_get_charge(bat, &val->intval);
++	case POWER_SUPPLY_PROP_CHARGE_FULL:
++		if (!bat->has_cc)
++			return -ENODATA;
++		val->intval = bat->full_uah;
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_TEMP:
+ 		return mt6720_bat_get_temp(bat, &val->intval);
+@@ -358,7 +610,13 @@ static int mt6720_bat_get_property(struct power_supply *psy,
+ 			val->intval = POWER_SUPPLY_HEALTH_GOOD;
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+-		return mt6720_bat_get_capacity(bat, &val->intval);
++		if (!bat->has_cc)
++			return mt6720_bat_get_capacity(bat, &val->intval);
++		ret = mt6720_bat_get_charge(bat, &v);
++		if (ret)
++			return ret;
++		val->intval = DIV_ROUND_CLOSEST(v * 100, bat->full_uah);
++		return 0;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+ 		val->intval = bat->info->charge_full_design_uah;
+ 		return 0;
+@@ -380,6 +638,8 @@ static const enum power_supply_property mt6720_bat_properties[] = {
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_CHARGE_COUNTER,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
++	POWER_SUPPLY_PROP_CHARGE_FULL,
+ 	POWER_SUPPLY_PROP_TEMP,
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+@@ -401,6 +661,7 @@ static int mt6720_bat_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct power_supply_config cfg = {};
++	struct power_supply_battery_info *info;
+ 	struct mt6720_bat *bat;
+ 	unsigned int val;
+ 	int ret;
+@@ -412,6 +673,7 @@ static int mt6720_bat_probe(struct platform_device *pdev)
+ 	bat->dev = dev;
+ 	bat->full_cap = 100;
+ 	bat->cap = -1;
++	bat->saved_cap = -1;
+ 	ret = devm_mutex_init(dev, &bat->lock);
+ 	if (ret)
+ 		return ret;
+@@ -455,23 +717,31 @@ static int mt6720_bat_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(bat->psy),
+ 				     "Failed to register power supply\n");
+ 
+-	ret = power_supply_get_battery_info(bat->psy, &bat->info);
++	ret = power_supply_get_battery_info(bat->psy, &info);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret,
+ 				     "Failed to get the monitored battery\n");
+ 
+-	if (!bat->info->ocv_table_size[0])
++	if (!info->ocv_table_size[0])
+ 		return dev_err_probe(dev, -EINVAL,
+ 				     "The battery has no OCV table\n");
+ 
+-	if (bat->info->constant_charge_voltage_max_uv > 0) {
+-		int cap = power_supply_batinfo_ocv2cap(bat->info,
+-				bat->info->constant_charge_voltage_max_uv,
+-				bat->info->ocv_temp[0]);
++	if (bat->has_cc && info->charge_full_design_uah <= 0)
++		return dev_err_probe(dev, -EINVAL,
++				     "The battery has no design capacity\n");
++
++	if (info->constant_charge_voltage_max_uv > 0) {
++		int cap = power_supply_batinfo_ocv2cap(info,
++				info->constant_charge_voltage_max_uv,
++				info->ocv_temp[0]);
+ 
+ 		if (cap > 0 && cap < 100)
+ 			bat->full_cap = cap;
+ 	}
++	bat->full_uah = mult_frac(info->charge_full_design_uah, bat->full_cap, 100);
++
++	scoped_guard(mutex, &bat->lock)
++		bat->info = info;
+ 
+ 	return 0;
+ }

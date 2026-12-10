@@ -659,6 +659,23 @@ differently:
   clear. The capacity estimate is unchanged. On the phone (2026-12-04):
   negative while discharging, and `charge_counter` deltas agree with the
   averaged `current_now` to 11 %; screen-off idle read 76.5 mA.
+- **Series: `linux-mt6858` r58, 0383 (capacity from the coulomb
+  counter). Not yet verified on the phone.** The capacity was the OCV
+  table at the voltage less the IR drop at the charger ADC's current,
+  which is 0 unplugged, behind a clamp that only let it fall: flat at
+  idle, steps at screen-on (81 to 78 % in 3 min), and re-estimated under
+  load at every boot (98 to 87 %, 86 to 89 %). UPower had no
+  `charge_now`/`charge_full`, so 0 Wh and no time to empty (2026-12-09
+  logs). Now the charge is the counter's count from an anchor and the
+  capacity is `charge_now`/`charge_full` (`charge_full` = the charge at
+  4.34 V, 83 % of 5424 mAh). Anchors: at boot the capacity the gauge
+  kept in SYSTEM_INFO_CON1 0x7fb (bits 6:0, valid bit 7, where
+  `mt6379-gauge.c` keeps its UI SoC; written on every change; ignored if
+  the voltage disagrees by more than 15 points), else the voltage with
+  the gauge's current; full at termination; a point towards the OCV
+  table after 30 min below 150 mA off the charger when they differ by
+  more than 3; the voltage below 5 %. All on property reads, no new
+  work. No model name or serial: nothing provides one.
 - **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
   host and bus gates are its real `pericfg_ao` clocks and turn off when
   mtk-sd runtime-suspends. No measurable change in screen-off drain. The
