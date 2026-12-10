@@ -21,8 +21,12 @@ Item {
     // Stands in for missing art, as Shortwave draws a station: "CJME News/Talk" → "CN".
     readonly property string initials: trackTitle.split(/\s+/).filter(w => /^\w/.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join("")
 
+    // A control or the scrubber was touched.
+    signal used
+
     // A paused player in the background is frozen and can't answer: wake it first.
     function control(command) {
+        used();
         if (MPRIS2Controller.desktopEntry)
             Tasks.wakeApp(MPRIS2Controller.desktopEntry);
         command();
@@ -218,6 +222,7 @@ Item {
                     onClicked: mouse => {
                         if (!mediaManager.hasMedia || mediaManager.duration <= 0)
                             return;
+                        mediaManager.used();
                         const frac = Math.max(0, Math.min(1, mouse.x / width));
                         MPRIS2Controller.setPosition(frac * mediaManager.duration * 1e+06);
                         HapticManager.light();

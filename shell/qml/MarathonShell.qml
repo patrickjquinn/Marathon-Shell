@@ -540,7 +540,7 @@ Item {
         if (MColors.eink)
             Display.contentReplaced();
     }
-    // The PIN pad came up (a swipe, a banner tapped): the glance is over.
+    // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
     onShowPinScreenChanged: if (showPinScreen)
         lockScreen.engaged()
 
@@ -1172,7 +1172,6 @@ Item {
         ignoreUnknownSignals: true
         function onUserActivity() {
             dimState.restore();
-            lockScreen.userActive();
         }
 
         function onKeyPressed() {
@@ -2640,6 +2639,9 @@ Item {
 
         anchors.fill: parent
         z: Constants.zIndexPinScreen
+        // Keys pressed on the pad: still in use.
+        onPinChanged: lockScreen.engaged()
+        onPasswordChanged: lockScreen.engaged()
         onPinCorrect: {
             Logger.state("Shell", "pinEntry", "unlocked");
             // Unlocked first: the pad goes straight to home, not back through the lock screen.
