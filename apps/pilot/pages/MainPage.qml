@@ -387,6 +387,10 @@ Page {
                     height: Math.min(implicitHeight, page.height / 4)
                     placeholderText: qsTr("Ask Pilot")
                     labelVisible: false
+                    // The first word typed loads the models on the phone.
+                    readonly property bool typed: text.trim() !== ""
+                    onTypedChanged: if (typed)
+                        Pilot.warm()
                     // Send (or a tap anywhere) leaves the keyboard up for the next question.
                     focusOutBehavior: FocusBehavior.KeepFocus
                     // Enter sends and its key also gave a new line: an empty field

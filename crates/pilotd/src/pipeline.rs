@@ -1038,8 +1038,8 @@ fn web_for_phone(data: &Value) -> Value {
 }
 
 /// How long the phone's model stays loaded after its last use
-/// (marathon-llm's proxy lets it go after an hour), with a margin.
-const MODEL_KEPT: Duration = Duration::from_mins(50);
+/// (marathon-llm's proxy lets it go after ten minutes), with a margin.
+const MODEL_KEPT: Duration = Duration::from_mins(8);
 
 /// Stage one's confidence in an app from which an answer without its
 /// tools goes back to the model once.

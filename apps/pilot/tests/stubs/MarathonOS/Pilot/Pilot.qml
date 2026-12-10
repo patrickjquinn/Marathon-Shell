@@ -114,6 +114,8 @@ QtObject {
     function photoPath() {
         return "/tmp/pilot-look.jpg";
     }
+    function warm() {
+    }
     function refreshNow() {
         refreshes++;
     }

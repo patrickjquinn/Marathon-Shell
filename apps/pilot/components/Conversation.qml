@@ -219,6 +219,7 @@ QtObject {
             return;
         listening = true;
         markGuide("voice");
+        Pilot.warm();
         Pilot.listen();
     }
 

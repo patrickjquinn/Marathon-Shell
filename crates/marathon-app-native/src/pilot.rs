@@ -148,6 +148,10 @@ pub mod qobject {
         #[cxx_name = "listenRequested"]
         fn listen_requested(self: Pin<&mut Pilot>);
 
+        /// Loads the models on the phone ahead of a question.
+        #[qinvokable]
+        fn warm(self: Pin<&mut Pilot>);
+
         /// Reads the home (`Now` on D-Bus); the JSON arrives as `nowChanged`.
         #[qinvokable]
         #[cxx_name = "refreshNow"]
@@ -458,6 +462,14 @@ impl qobject::Pilot {
                 Err(e) => log::warn("pilot", format_args!("DownloadModels: {e}")),
             },
         );
+    }
+
+    pub fn warm(self: Pin<&mut Self>) {
+        self.background(Client::warm, |_, r| {
+            if let Err(e) = r {
+                log::warn("pilot", format_args!("Warm: {e}"));
+            }
+        });
     }
 
     pub fn refresh_now(self: Pin<&mut Self>) {
