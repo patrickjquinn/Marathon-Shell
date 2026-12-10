@@ -5,6 +5,8 @@
 // kept (each with a way to forget it), or one just forgotten. All of it
 // stays on the phone.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import MarathonOS.Pilot 1.0
