@@ -430,7 +430,27 @@ TestCase {
         SettingsManagerCpp.screenTimeout = 0;
     }
 
-    function test_aTouchAfterANotificationWakeKeepsTheScreenTimeout() {
+    // A pocket or a bag touches the screen too: a tap alone doesn't hold it.
+    function test_aStrayTouchDoesNotHoldANotificationWake() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 300;
+        Display.turnScreenOff("test");
+        Display.offReasons = [];
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        mousePress(lockScreen, 360, 400);
+        mouseRelease(lockScreen, 360, 400);
+        lockScreen.userActive();
+        verify(lockScreen.glancing);
+        tryVerify(() => Display.offReasons.length === 1, 1000);
+        compare(Display.offReasons[0], "lock-screen idle timer (300ms)");
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_theUnlockSwipeHoldsANotificationWake() {
         SettingsManagerCpp.screenTimeout = 60000;
         lockScreen.glanceMs = 100;
         Display.turnScreenOff("test");
@@ -438,8 +458,26 @@ TestCase {
             "appId": "messages",
             "alerts": true
         });
-        mousePress(lockScreen, 360, 400);
-        mouseRelease(lockScreen, 360, 400);
+        mousePress(lockScreen, 360, 600);
+        mouseMove(lockScreen, 360, 580);
+        mouseMove(lockScreen, 360, 570);
+        verify(!lockScreen.glancing);
+        mouseRelease(lockScreen, 360, 570);
+        wait(300);
+        verify(Display.screenOn);
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_engagingHoldsANotificationWake() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 100;
+        Display.turnScreenOff("test");
+        NotificationService.notificationReceived({
+            "appId": "messages",
+            "alerts": true
+        });
+        lockScreen.engaged();
         wait(300);
         verify(Display.screenOn);
         lockScreen.glanceMs = 10000;

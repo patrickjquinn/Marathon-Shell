@@ -89,7 +89,14 @@ Item {
         idleTimer.rearm();
     }
 
+    // A touch during a glance may be a pocket or a bag: only using the lock
+    // screen (unlock swipe, a notification) keeps the screen on.
     function userActive() {
+        if (!glancing)
+            idleTimer.rearm();
+    }
+
+    function engaged() {
         glancing = false;
         idleTimer.rearm();
     }
@@ -586,6 +593,7 @@ Item {
                         anchors.fill: parent
                         onClicked: {
                             HapticManager.light();
+                            lockScreen.engaged();
                             lockScreen.openStack("");
                         }
                     }
@@ -718,6 +726,7 @@ Item {
                             return;
                         swiped = true;
                         swiping = false;
+                        lockScreen.engaged();
                         preventStealing = false;
                         if (cardBody.x > notifCard.width / 3)
                             dismissAnimation.start();
@@ -733,6 +742,7 @@ Item {
                         if (swiped)
                             return;
                         HapticManager.light();
+                        lockScreen.engaged();
                         if (notifCard.stacked)
                             lockScreen.openStack(notifCard.appId);
                         else
@@ -1056,6 +1066,8 @@ Item {
             const totalDelta = startY - mouse.y;
             // Caught on its way, it can be pushed back down too.
             if (Math.abs(totalDelta) > Qt.styleHints.startDragDistance && (totalDelta > 0 || base > 0)) {
+                if (!isDragging)
+                    lockScreen.engaged();
                 isDragging = true;
                 mouse.accepted = true;
             }
