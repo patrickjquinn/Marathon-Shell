@@ -43,14 +43,11 @@ Item {
     readonly property real noteTitleSize: tallLayout ? Silica.Theme.fontSizeMedium : Silica.Theme.fontSizeSmall
     readonly property real noteTextSize: tallLayout ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
     readonly property real quickButtonSize: tallLayout ? Silica.Theme.itemSizeLarge : Silica.Theme.itemSizeSmall
-    // Honour Settings → Display & Brightness → Screen Timeout for the
-    // lock screen too. SettingsManager.screenTimeout==0 means "Never"
-    // (handled below in idleTimer.running). Falls back to the previous
-    // hard-coded 30 s when the singleton hasn't published yet.
+    // Settings → Screen Timeout; 0 ("Never") disarms idleTimer.
     property int idleTimeoutMs: (typeof SettingsManagerCpp !== 'undefined' && SettingsManagerCpp.screenTimeout > 0) ? SettingsManagerCpp.screenTimeout : 30000
-    // A screen woken by a notification or text, untouched, goes off soon.
+    // Woken and not unlocked, the screen goes off this long after the wake
+    // or the last use of the lock screen.
     property int glanceMs: 10000
-    property bool glancing: false
     signal unlockRequested
     // The dissolve after acceptUnlock() is done: unlock without asking again.
     signal unlockAccepted
@@ -82,22 +79,15 @@ Item {
     }
 
     function wakeFor(reason) {
-        if (!Display.screenOn) {
-            glancing = true;
+        if (!Display.screenOn)
             Display.turnScreenOn(reason);
-        }
         idleTimer.rearm();
     }
 
-    // A touch during a glance may be a pocket or a bag: only using the lock
-    // screen (unlock swipe, a notification) keeps the screen on.
-    function userActive() {
-        if (!glancing)
-            idleTimer.rearm();
-    }
-
+    // A touch alone may be a pocket or a bag: only using the lock screen
+    // (the unlock swipe, the PIN pad, a notification, the player) keeps
+    // the screen on.
     function engaged() {
-        glancing = false;
         idleTimer.rearm();
     }
 
@@ -141,7 +131,6 @@ Item {
         } else {
             NotificationStacks.active = false;
             SessionStore.isOnLockScreen = false;
-            lockScreen.glancing = false;
         }
     }
     // A new touch starts a fresh read.
@@ -177,7 +166,7 @@ Item {
     Timer {
         id: idleTimer
 
-        interval: lockScreen.glancing ? Math.min(lockScreen.glanceMs, lockScreen.idleTimeoutMs) : lockScreen.idleTimeoutMs
+        interval: Math.min(lockScreen.glanceMs, lockScreen.idleTimeoutMs)
         // "Never" (SettingsManager.screenTimeout == 0) gates the timer off
         // — same logic as MarathonShell.idleScreenTimer. Otherwise a 0
         // interval fires every tick and blanks the lock screen immediately.
@@ -221,8 +210,6 @@ Item {
             if (isOn && lockScreen.visible) {
                 Logger.info("LockScreen", "Screen turned on - starting idle timer");
                 lockScreen.resetIdleTimer();
-            } else if (!isOn) {
-                lockScreen.glancing = false;
             }
         }
 
@@ -460,6 +447,7 @@ Item {
             model: SettingsManagerCpp.showNotificationsOnLockScreen ? NotificationStacks : null
             reuseItems: true
             spacing: lockScreen.tallLayout ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
+            onMovementStarted: lockScreen.engaged()
 
             MEinkScroll {
                 flickable: lockScroller
@@ -501,9 +489,11 @@ Item {
                 MediaPlaybackManager {
                     id: lockScreenMediaPlayer
 
+                    objectName: "lockMedia"
                     x: Silica.Theme.horizontalPageMargin - Silica.Theme.paddingMedium
                     width: parent.width - 2 * x
                     visible: hasMedia
+                    onUsed: lockScreen.engaged()
                 }
             }
 
@@ -1060,7 +1050,6 @@ Item {
             unlockDrag.value = lockScreen.swipeProgress * lockScreen.swipeTravel;
             unlockDrag.press();
             base = unlockDrag.value;
-            lockScreen.userActive();
         }
         onPositionChanged: mouse => {
             const totalDelta = startY - mouse.y;

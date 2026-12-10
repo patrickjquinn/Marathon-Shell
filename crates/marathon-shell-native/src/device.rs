@@ -253,7 +253,7 @@ fn profile() -> Profile {
         screen_timeout_ms: v.number(
             "MARATHON_SCREEN_TIMEOUT_MS",
             "SCREEN_TIMEOUT_MS",
-            300_000,
+            30_000,
             |n| *n >= 0,
         ),
         ui_scale: v.number("MARATHON_UI_SCALE", "UI_SCALE", 1.0, |f| {

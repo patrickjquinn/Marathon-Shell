@@ -58,7 +58,6 @@ TestCase {
         lockScreen.opacity = 1;
         SessionStore.isLocked = false;
         Display.screenOn = true;
-        lockScreen.glancing = false;
         Security.fingerprintAvailable = false;
         Security.fingerprintBlocked = "";
         NotificationService.clear();
@@ -442,73 +441,89 @@ TestCase {
         });
         mousePress(lockScreen, 360, 400);
         mouseRelease(lockScreen, 360, 400);
-        lockScreen.userActive();
-        verify(lockScreen.glancing);
         tryVerify(() => Display.offReasons.length === 1, 1000);
         compare(Display.offReasons[0], "lock-screen idle timer (300ms)");
         lockScreen.glanceMs = 10000;
         SettingsManagerCpp.screenTimeout = 0;
     }
 
-    function test_theUnlockSwipeHoldsANotificationWake() {
+    // Woken and used, the screen stays on while in use: each use starts
+    // the glance again, and the screen goes off a glance after the last.
+    function heldBy(use) {
         SettingsManagerCpp.screenTimeout = 60000;
-        lockScreen.glanceMs = 100;
+        lockScreen.glanceMs = 500;
         Display.turnScreenOff("test");
-        NotificationService.notificationReceived({
-            "appId": "messages",
-            "alerts": true
-        });
-        mousePress(lockScreen, 360, 600);
-        mouseMove(lockScreen, 360, 580);
-        mouseMove(lockScreen, 360, 570);
-        verify(!lockScreen.glancing);
-        mouseRelease(lockScreen, 360, 570);
-        wait(300);
-        verify(Display.screenOn);
-        lockScreen.glanceMs = 10000;
-        SettingsManagerCpp.screenTimeout = 0;
-    }
-
-    function test_engagingHoldsANotificationWake() {
-        SettingsManagerCpp.screenTimeout = 60000;
-        lockScreen.glanceMs = 100;
-        Display.turnScreenOff("test");
-        NotificationService.notificationReceived({
-            "appId": "messages",
-            "alerts": true
-        });
-        lockScreen.engaged();
-        wait(300);
-        verify(Display.screenOn);
-        lockScreen.glanceMs = 10000;
-        SettingsManagerCpp.screenTimeout = 0;
-    }
-
-    // Someone already looking at the screen keeps it for the full timeout.
-    function test_aNotificationOnALitScreenKeepsTheScreenTimeout() {
-        SettingsManagerCpp.screenTimeout = 60000;
-        lockScreen.glanceMs = 100;
-        NotificationService.notificationReceived({
-            "appId": "messages",
-            "alerts": true
-        });
-        wait(300);
-        verify(Display.screenOn);
-        lockScreen.glanceMs = 10000;
-        SettingsManagerCpp.screenTimeout = 0;
-    }
-
-    function test_theNextWakeIsNotAGlance() {
-        lockScreen.glanceMs = 100;
-        Display.turnScreenOff("test");
-        NotificationService.notificationReceived({
-            "appId": "messages",
-            "alerts": true
-        });
-        Display.turnScreenOff("power key");
+        Display.offReasons = [];
         Display.turnScreenOn();
-        verify(!lockScreen.glancing);
+        wait(300);
+        use();
+        wait(300);
+        verify(Display.screenOn, "in use at 600 ms, past the first glance");
+        tryVerify(() => Display.offReasons.length === 1, 1000);
+        compare(Display.offReasons[0], "lock-screen idle timer (500ms)");
         lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_theUnlockSwipeHoldsTheScreen() {
+        heldBy(() => {
+            mousePress(lockScreen, 360, 600);
+            mouseMove(lockScreen, 360, 580);
+            mouseMove(lockScreen, 360, 570);
+            mouseRelease(lockScreen, 360, 570);
+        });
+    }
+
+    function test_engagingHoldsTheScreen() {
+        heldBy(() => lockScreen.engaged());
+    }
+
+    function test_scrollingTheNotificationsHoldsTheScreen() {
+        heldBy(() => findChild(lockScreen, "lockNotifications").movementStarted());
+    }
+
+    function test_thePlayerHoldsTheScreen() {
+        heldBy(() => findChild(lockScreen, "lockMedia").control(() => MPRIS2Controller.playPause()));
+    }
+
+    // Behind the PIN pad the lock screen is hidden; the pad's keys engage it.
+    function test_thePinPadHoldsTheScreenWhileInUse() {
+        SessionStore.isLocked = true;
+        lockScreen.opacity = 0;
+        heldBy(() => lockScreen.engaged());
+    }
+
+    // The power key wakes the phone; not unlocked, it goes back off soon,
+    // not after the screen timeout, a tap or not.
+    function test_aWakeNotFollowedByAnUnlockGoesOffSoon() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        lockScreen.glanceMs = 100;
+        Display.turnScreenOff("power key");
+        Display.offReasons = [];
+        Display.turnScreenOn();
+        verify(Display.screenOn);
+        mouseClick(lockScreen, 360, 400);
+        tryVerify(() => Display.offReasons.length === 1, 1000);
+        compare(Display.offReasons[0], "lock-screen idle timer (100ms)");
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    function test_aShorterScreenTimeoutWins() {
+        SettingsManagerCpp.screenTimeout = 100;
+        Display.offReasons = [];
+        lockScreen.resetIdleTimer();
+        tryVerify(() => Display.offReasons.length === 1, 1000);
+        compare(Display.offReasons[0], "lock-screen idle timer (100ms)");
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
+    // A notification on a lit lock screen gives it a fresh glance to be read.
+    function test_aNotificationOnALitScreenHoldsIt() {
+        heldBy(() => NotificationService.notificationReceived({
+                "appId": "messages",
+                "alerts": true
+            }));
     }
 
     function test_tapStillReachesWhatIsBelow() {

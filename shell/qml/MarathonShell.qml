@@ -540,7 +540,7 @@ Item {
         if (MColors.eink)
             Display.contentReplaced();
     }
-    // The PIN pad came up (a swipe, a banner tapped): the glance is over.
+    // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
     onShowPinScreenChanged: if (showPinScreen)
         lockScreen.engaged()
 
@@ -1043,11 +1043,10 @@ Item {
     }
 
     // Global idle screen-off + lock. SettingsManager.screenTimeout defaults
-    // to 120 s; if the user is past the lock screen and the device sits idle
-    // for that long, blank the panel and re-lock. The lock-screen's own
-    // 30 s idleTimer continues to apply once locked — that path turns the
-    // screen back off if the user wakes the panel to peek at the time but
-    // doesn't unlock.
+    // to 30 s; if the user is past the lock screen and the device sits idle
+    // for that long, blank the panel and re-lock. Once locked, the lock
+    // screen's own idleTimer takes over: a wake that isn't followed by an
+    // unlock goes back off after its 10 s glance.
     //
     // Reset triggers (cursorTracker.onPositionChanged + onPressed) fire on
     // ANY touch / pointer activity inside the shell's coordinate space — the
@@ -1058,7 +1057,7 @@ Item {
     Timer {
         id: idleScreenTimer
 
-        property int defaultIntervalMs: 120000
+        property int defaultIntervalMs: 30000
         // 0 = Never (user-selectable in Settings → Display & Brightness).
         // QML Timer with interval 0 fires on next tick, so gate `running`
         // on a positive interval — otherwise selecting "Never" would
@@ -1109,9 +1108,8 @@ Item {
     // to a fraction of its current level. Gives the user a visible
     // warning that the screen is about to blank, and saves continuous
     // backlight power even before the full screen-off engages — the L5
-    // panel at 255/255 draws ~0.5 W; at 64/255 it's ~0.2 W. iOS does
-    // ~10 s before blank; we go ~30 s because Marathon's screen-off
-    // default is more aggressive (120 s vs iOS 60 s).
+    // panel at 255/255 draws ~0.5 W; at 64/255 it's ~0.2 W. A third of
+    // the timeout, at most 30 s: 10 s before the default 30 s blank.
     //
     // On any user activity, dimRestore() returns the backlight to its
     // pre-dim level and re-arms idleScreenTimer. The dim is purely
@@ -1124,7 +1122,7 @@ Item {
         property bool dimmed: false
 
         readonly property real dimFraction: 0.25
-        readonly property int dimAdvanceMs: 30000
+        readonly property int dimAdvanceMs: Math.min(30000, idleScreenTimer.effectiveInterval / 3)
 
         function dim() {
             if (dimmed || !SystemControlStore || !Display.screenOn)
@@ -1155,8 +1153,8 @@ Item {
 
         interval: effectiveInterval
         // Only run when the main screen-off timer is armed AND we
-        // haven't already dimmed (avoid re-firing during the 30 s
-        // dim window).
+        // haven't already dimmed (avoid re-firing during the dim
+        // window).
         running: idleScreenTimer.running && !dimState.dimmed
         repeat: false
         onTriggered: dimState.dim()
@@ -1172,7 +1170,6 @@ Item {
         ignoreUnknownSignals: true
         function onUserActivity() {
             dimState.restore();
-            lockScreen.userActive();
         }
 
         function onKeyPressed() {
@@ -2640,6 +2637,9 @@ Item {
 
         anchors.fill: parent
         z: Constants.zIndexPinScreen
+        // Keys pressed on the pad: still in use.
+        onPinChanged: lockScreen.engaged()
+        onPasswordChanged: lockScreen.engaged()
         onPinCorrect: {
             Logger.state("Shell", "pinEntry", "unlocked");
             // Unlocked first: the pad goes straight to home, not back through the lock screen.
