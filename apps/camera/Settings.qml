@@ -40,7 +40,7 @@ SettingsBase {
             "flash": ((globalSettings.captureMode == "image") && (globalSettings.position === Camera.BackFace) ? Camera.FlashAuto : Camera.FlashOff)
         })
 
-    readonly property bool defaultSettings: modeSettings.iso === settingsDefaults["iso"] && modeSettings.timer === settingsDefaults["timer"] && modeSettings.viewfinderGrid === settingsDefaults["viewfinderGrid"] && modeSettings.exposureMode === settingsDefaults["exposureMode"] && modeSettings.flash == settingsDefaults["flash"]
+    readonly property bool defaultSettings: modeSettings.iso === settingsDefaults["iso"] && modeSettings.timer === settingsDefaults["timer"] && globalSettings.viewfinderGrid === settingsDefaults["viewfinderGrid"] && modeSettings.exposureMode === settingsDefaults["exposureMode"] && modeSettings.flash == settingsDefaults["flash"]
 
     function reset() {
         var basePath = globalSettings.path + "/" + modeSettings.path;

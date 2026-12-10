@@ -199,6 +199,19 @@ TestCase {
         compare(Settings.global.position, Camera.FrontFace);
     }
 
+    // The grid is a global setting, and the defaults are with it off.
+    function test_defaultSettingsCountTheGrid() {
+        Settings.mode.iso = 0;
+        Settings.mode.timer = 0;
+        Settings.mode.exposureMode = Camera.ExposureManual;
+        Settings.mode.flash = Settings.settingsDefaults.flash;
+        Settings.global.viewfinderGrid = "none";
+        verify(Settings.defaultSettings);
+        Settings.global.viewfinderGrid = "thirds";
+        verify(!Settings.defaultSettings);
+        Settings.global.viewfinderGrid = "none";
+    }
+
     // Video takes the camera's own shape: 16:9 at the back, 4:3 at the front.
     function test_videoRatioIsTheCameras() {
         const app = makeApp(windows()[1]);
