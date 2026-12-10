@@ -49,11 +49,12 @@
 # rate, and no USERPTR on the VCP), then 0378 (the NCI raw device that
 # hands the NFC controller to Android's NFC stack), then 0379-0381 (the
 # VCP decoder: a default bitstream buffer size, the stream's codec told to
-# the firmware, and the coded formats and sizes the firmware reports)
+# the firmware, and the coded formats and sizes the firmware reports),
+# then 0383 (the battery's charge from the gauge's coulomb counter)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=57
+pkgrel=58
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -475,6 +476,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0380-media-mediatek-vcodec-Tell-the-VCP-firmware-which-co.patch
 	0381-media-mediatek-vcodec-Offer-the-coded-formats-and-si.patch
 	0382-arm64-dts-mediatek-mt6858-jolla-jp2601-Move-ramoops-.patch
+	0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -952,5 +954,6 @@ da967bd55d8f4814ce05a0c7ab0ced7a4faf06f7b34f9d28c2b457351ed2e80d7cd2d750dfd5ddee
 4cfb714ebf821e945be43dea14540b9cd6ea460b9afc5f985af636dc2a7bae54488c4c44df2b5f440765bab57f6e27d8afe1b496ec8e411e01d864d7efa7b272  0380-media-mediatek-vcodec-Tell-the-VCP-firmware-which-co.patch
 f3869442a8e618d7d4e6ccb3b72c5a1793c08acfc48e8285c473992afcaf31d1a46f3af52c890d7654babb600930e39b3fd19750fab6dd45a6660f1cbfe74742  0381-media-mediatek-vcodec-Offer-the-coded-formats-and-si.patch
 1f301491c030297b117558254158f0982731cad5a92271518940c179a837bc4e24afa2c824ea056f482bcf6566755b06cc781e20f0af054f51fcae2756249bd0  0382-arm64-dts-mediatek-mt6858-jolla-jp2601-Move-ramoops-.patch
+63745361ebb11a5041cc9feeec9a3f3b1171e21975d62744ffb67c9077ede3f68e012f59cf74102b3ec05c1e97e5cf82983b47cd608e84e402ad00bc6d0fcc71  0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
 f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
 "
