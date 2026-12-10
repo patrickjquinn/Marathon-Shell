@@ -414,9 +414,9 @@ async fn follow_android(session: zbus::Connection) {
     let rule = MatchRule::builder()
         .msg_type(MessageType::Signal)
         .path(DECKARD_PATH)
-        .and_then(|b| b.interface(DECKARD_IFACE))
-        .and_then(|b| b.member("RuntimeChanged"))
-        .map(|b| b.build());
+        .interface(DECKARD_IFACE)
+        .member("RuntimeChanged")
+        .build();
     let changes = match rule {
         Ok(rule) => {
             MessageStream::for_match_rule(rule, &session, std::num::NonZeroUsize::new(8)).await
