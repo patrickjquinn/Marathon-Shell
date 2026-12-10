@@ -387,7 +387,10 @@ Rectangle {
     }
 
     width: parent ? parent.width : 0
-    implicitHeight: mainColumn.implicitHeight
+    // Summed here, not read from the Column: its height catches up on the next
+    // polish, so the keyboard first reported only the prediction bar's height,
+    // and an app laid out for that alone.
+    implicitHeight: predictionLoader.height + (keyboard.active ? keyboardLayoutContainer.implicitHeight : 0) + (keyboard.showLanguageSelector ? languageSelector.height : 0)
     height: active ? implicitHeight : 0
     color: MColors.keyboardPlane
     onActiveChanged: {
