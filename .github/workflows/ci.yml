@@ -58,6 +58,23 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/ci/check-power-regressions.py
 
+  # The Jolla's U-Boot, built as the image builds it, when its series or
+  # script changes.
+  jolla-uboot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          git diff --name-only "$BASE" "$HEAD" | grep -qE '^(devices/jolla/jp2601/u-boot/|scripts/jolla/build-jp2601-uboot\.sh)' || exit 0
+          bash scripts/jolla/build-jp2601-uboot.sh "$RUNNER_TEMP/u-boot"
+
   build-and-test:
     needs: changes
     if: needs.changes.outputs.build == 'true'
