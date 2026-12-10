@@ -375,35 +375,37 @@ impl PilotService {
         Ok(())
     }
 
-    /// The home, read on the phone. The app reads it as it opens, which
-    /// also starts the models loading.
-    async fn now(&self, #[zbus(header)] header: zbus::message::Header<'_>) -> fdo::Result<String> {
+    /// Loads the models on this machine ahead of a question: called as one
+    /// is typed or spoken. Not part of `Now`, which a cover or a thawed app
+    /// reads on every unlock.
+    async fn warm(&self, #[zbus(header)] header: zbus::message::Header<'_>) -> fdo::Result<()> {
         self.admit(&header).await?;
         // Not downloaded: nothing to load, and asking would only start a
         // server that is not there.
-        let warm = if self.models.present() {
-            self.warm.clone()
-        } else {
-            Vec::new()
-        };
-        for url in warm.clone() {
+        if !self.models.present() || self.warm.is_empty() {
+            return Ok(());
+        }
+        for url in self.warm.clone() {
             let http = self.http.clone();
             self.runtime.spawn(async move {
                 let wake = http.get(url).timeout(std::time::Duration::from_secs(2));
                 wake.send().await.ok();
             });
         }
-        // Only a router on the phone: an empty question never leaves it.
-        if !warm.is_empty() {
-            let (pipeline, models) = (Arc::clone(&self.pipeline), Arc::clone(&self.models));
-            self.runtime.spawn(async move {
-                models.set_loading(true);
-                // The warm-up already running clears it when it ends.
-                if pipeline.warm().await {
-                    models.set_loading(false);
-                }
-            });
-        }
+        let (pipeline, models) = (Arc::clone(&self.pipeline), Arc::clone(&self.models));
+        self.runtime.spawn(async move {
+            models.set_loading(true);
+            // The warm-up already running clears it when it ends.
+            if pipeline.warm().await {
+                models.set_loading(false);
+            }
+        });
+        Ok(())
+    }
+
+    /// The home, read on the phone.
+    async fn now(&self, #[zbus(header)] header: zbus::message::Header<'_>) -> fdo::Result<String> {
+        self.admit(&header).await?;
         let adapters = Arc::clone(&self.adapters);
         let store = Arc::clone(&self.store);
         let offline = self.offline.is_offline();

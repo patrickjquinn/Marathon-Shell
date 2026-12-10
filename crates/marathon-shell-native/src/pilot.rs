@@ -77,7 +77,7 @@ trait Pilot {
     fn show_sheet(&self) -> zbus::Result<()>;
     fn listen_for(&self, pid: u32) -> zbus::Result<String>;
     fn ask(&self, question: &str, spoken: bool) -> zbus::Result<String>;
-    fn now(&self) -> zbus::Result<String>;
+    fn warm(&self) -> zbus::Result<()>;
     fn clear_on_screen(&self) -> zbus::Result<()>;
 }
 
@@ -210,10 +210,10 @@ impl PilotClient {
         io::spawn(async {
             let warmed = async {
                 let pilot = PilotProxy::new(&io::session_bus().await?).await?;
-                pilot.now().await
+                pilot.warm().await
             };
             if let Err(e) = warmed.await {
-                log::warn("pilot", format_args!("Now: {e}"));
+                log::warn("pilot", format_args!("Warm: {e}"));
             }
         });
     }

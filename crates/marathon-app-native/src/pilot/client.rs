@@ -257,6 +257,10 @@ impl Client {
         self.call("Now", &())
     }
 
+    pub fn warm(&self) -> Result<(), String> {
+        self.call("Warm", &())
+    }
+
     pub fn cancel_clock(&self, cookie: u32) -> Result<bool, String> {
         self.call("CancelClock", &(cookie,))
     }
