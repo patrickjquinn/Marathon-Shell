@@ -758,6 +758,42 @@ async fn the_phones_news_option_searches_first() {
     assert_eq!(srv.seen("/v1/search").len(), NEWS.len());
 }
 
+/// Wiring only: a request the router reads as about the clock, in any
+/// language, reaches the phone's model with the time and the date; a
+/// greeting with neither.
+#[tokio::test]
+async fn the_phone_model_is_told_the_time_when_asked_it() {
+    const ASKED: &str = "Wie viel Uhr haben wir?";
+    let srv = FakeHttp::start(|req: &common::Seen, _| match req.path.as_str() {
+        "/v1/embeddings" => common::embeddings(req, |t| {
+            if t == "passage: yes Wie spät ist es?" || t == format!("query: {ASKED}") {
+                vec![1]
+            } else {
+                vec![0]
+            }
+        }),
+        _ => Reply::stamped(chat_text("An answer."), "device"),
+    })
+    .await;
+    let d = local_daemon(&srv.base, 5);
+    let system = || {
+        srv.seen("/v1/llm/chat/completions").last().unwrap().body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let now = pilotd::localtime::LocalNow::fixed_utc(1_790_966_550);
+    d.pipeline.ask(ASKED, false).await;
+    let told = system();
+    assert!(
+        told.contains(&format!("It is {} on {}", now.hhmm(), now.long_date())),
+        "{told}"
+    );
+    d.pipeline.ask("hey", false).await;
+    let told = system();
+    assert!(!told.contains("It is "), "{told}");
+}
+
 /// The phone's router asks e5 only the yes-or-no questions it has close
 /// examples of both answers for; not thinking first, nor whether a reply
 /// says it is done: it could not tell, and it answers no.
