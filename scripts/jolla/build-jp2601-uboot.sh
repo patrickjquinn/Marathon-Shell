@@ -48,7 +48,7 @@ done
 "$PODMAN" run --rm --network=host --security-opt label=disable -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
     -v "$OUT:/out" "$IMAGE" sh -euc '
 dnf -y -q install /out/toolchain/*.rpm make bison flex bc python3 openssl-devel \
-    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 >/dev/null
+    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 dtc >/dev/null
 git config --global --add safe.directory /out/src
 cd /out/src
 make mrproper >/dev/null
@@ -57,10 +57,12 @@ make CROSS_COMPILE=aarch64-linux-gnu- mt6858_jp2601_chainload_defconfig >/dev/nu
 # u-boot.bin does not use them.
 ./scripts/config --disable TOOLS_KWBIMAGE --disable TOOLS_LIBCRYPTO
 make CROSS_COMPILE=aarch64-linux-gnu- olddefconfig >/dev/null
-make CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" u-boot.bin >/out/u-boot-build.log 2>&1
+make CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" u-boot.bin >/out/u-boot-build.log 2>&1 ||
+    { rc=$?; grep -E "error|Error|\*\*\*" /out/u-boot-build.log >&2; tail -n 20 /out/u-boot-build.log >&2; echo "make exited $rc" >&2; exit 1; }
 cp u-boot.bin /out/u-boot-jp2601.bin
 lz4 -q -f -l -12 u-boot.bin /out/u-boot-jp2601.lz4
 lz4 -q -d -c /out/u-boot-jp2601.lz4 | cmp - u-boot.bin
 '
-grep -q jp2601 "$OUT/u-boot-jp2601.bin"
+grep -q jp2601 "$OUT/u-boot-jp2601.bin" ||
+    { echo "error: $OUT/u-boot-jp2601.bin is not the Jolla's U-Boot" >&2; exit 1; }
 echo "==> $OUT/u-boot-jp2601.lz4"
