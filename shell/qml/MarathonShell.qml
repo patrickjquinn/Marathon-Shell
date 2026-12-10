@@ -540,6 +540,9 @@ Item {
         if (MColors.eink)
             Display.contentReplaced();
     }
+    // The PIN pad came up (a swipe, a banner tapped): the glance is over.
+    onShowPinScreenChanged: if (showPinScreen)
+        lockScreen.engaged()
 
     Connections {
         function onCurrentAppIdChanged() {
