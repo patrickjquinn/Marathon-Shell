@@ -385,9 +385,11 @@ sync_boot() {
 	name=${name%.ext4}
 	[ -n "$name" ] || die "${booted##*/}: no q25.rootfs_file"
 	# The ESP is mounted over /boot; a bind mount of / shows the root's own.
+	# Private, or mounts made under / meanwhile (modem NV, Deckard) land
+	# under it too and keep it busy.
 	self=$ROOT/run/q25-root-self
 	mkdir -p "$self"
-	mount --bind "$ROOT/" "$self" || die "cannot bind-mount $ROOT/"
+	mount --bind --make-private "$ROOT/" "$self" || die "cannot bind-mount $ROOT/"
 	trap 'umount "$self"' EXIT
 	[ -f "$self/$CMDLINE_CONF" ] || return 0
 	want=$(sed 's/#.*//' "$self/$CMDLINE_CONF" | words | tr '\n' ' ')
