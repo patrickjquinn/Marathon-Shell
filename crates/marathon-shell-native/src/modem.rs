@@ -2280,7 +2280,7 @@ fn check_route() -> HashMap<String, OwnedValue> {
     HashMap::from([
         (
             "dest".to_owned(),
-            OwnedValue::from(zbus::zvariant::Str::from("0.0.0.0")),
+            OwnedValue::from(zbus::Str::from("0.0.0.0")),
         ),
         ("prefix".to_owned(), OwnedValue::from(0u32)),
         ("metric".to_owned(), OwnedValue::from(u32::MAX)),
@@ -2367,6 +2367,7 @@ trait Call {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
         add_check_route, call_change, gsm_settings, is_check_route, is_emergency, mm_enum,
