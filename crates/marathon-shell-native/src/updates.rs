@@ -106,6 +106,10 @@ type Qt = CxxQtThread<Updates>;
 
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const CHECK_EVERY: Duration = Duration::from_hours(6);
+/// How long sysupdated has to list its targets, started on demand.
+const PROBE_WITHIN: Duration = Duration::from_secs(60);
+/// How long `NetworkManager` and `UPower` have to answer a property read.
+const PROPERTY_WITHIN: Duration = Duration::from_secs(5);
 const RESTART_HOURS: std::ops::Range<i32> = 2..5;
 
 #[derive(Default)]
@@ -179,6 +183,7 @@ impl Conditions {
 
 #[derive(Debug, PartialEq)]
 enum Effect {
+    Probe,
     Check,
     Info(String),
     Install,
@@ -247,6 +252,8 @@ struct Machine {
     saved: Saved,
     dirty: bool,
     conditions: Conditions,
+    /// sysupdated has said whether the host has a target.
+    target_known: bool,
     state: State,
     available: String,
     download_size: i64,
@@ -299,8 +306,14 @@ impl Machine {
 
     /// Whether the host has an update target, and the newest version on
     /// disk: not the booted one while an update waits for a restart, or
-    /// after a rollback. True when the auto-check should start.
+    /// after a rollback. True when the auto-check should start; a check
+    /// asked for while probing starts here instead.
     fn probed(&mut self, supported: bool, installed: &str) -> bool {
+        if self.target_known {
+            return false;
+        }
+        self.target_known = true;
+        let asked = self.state == State::Checking;
         if !supported || self.os_version.is_empty() {
             self.state = State::Unsupported;
             return false;
@@ -344,7 +357,20 @@ impl Machine {
                 self.effects.push(Effect::Info(os));
             }
         }
-        true
+        if asked {
+            self.check_now();
+        }
+        !asked
+    }
+
+    /// sysupdated could not be asked; Check now asks again.
+    fn probe_failed(&mut self, error: String) {
+        if self.target_known {
+            return;
+        }
+        log::warn("updates", format_args!("probe failed: {error}"));
+        self.error = error;
+        self.state = State::Error;
     }
 
     fn announce(&mut self, kind: Notice, version: &str) {
@@ -367,14 +393,23 @@ impl Machine {
     fn check_now(&mut self) {
         if !matches!(
             self.state,
-            State::Idle | State::UpToDate | State::Available | State::RolledBack | State::Error
+            State::Probing
+                | State::Idle
+                | State::UpToDate
+                | State::Available
+                | State::RolledBack
+                | State::Error
         ) {
             return;
         }
         self.error.clear();
         self.blocked = "";
         self.state = State::Checking;
-        self.effects.push(Effect::Check);
+        self.effects.push(if self.target_known {
+            Effect::Check
+        } else {
+            Effect::Probe
+        });
     }
 
     /// The newer version on the server, or "".
@@ -540,6 +575,7 @@ enum Msg {
     StartupPin(bool),
     Reconsider(bool),
     Probed(Option<OwnedObjectPath>, String),
+    ProbeFailed(String),
     Checked(Result<String, String>),
     Info(String, i64, String),
     Job(OwnedObjectPath),
@@ -555,7 +591,7 @@ impl Msg {
     fn needs_conditions(&self) -> bool {
         !matches!(
             self,
-            Msg::Progress(_) | Msg::Job(_) | Msg::Info(..) | Msg::Probed(..)
+            Msg::Progress(_) | Msg::Job(_) | Msg::Info(..) | Msg::Probed(..) | Msg::ProbeFailed(_)
         )
     }
 }
@@ -666,7 +702,16 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         id: m.saved.notice_id,
         shown: None,
     };
-    spawn(&tx, probe());
+    start_probe(&tx);
+    let checks = tx.clone();
+    io::spawn(async move {
+        loop {
+            Timer::after(CHECK_EVERY).await;
+            if checks.send(Msg::AutoCheck).await.is_err() {
+                break;
+            }
+        }
+    });
     let mut actor = Actor {
         qt,
         tx,
@@ -716,18 +761,10 @@ impl Actor {
             Msg::Probed(path, installed) => {
                 if m.probed(path.is_some(), &installed) {
                     after(&self.tx, FIRST_CHECK, Msg::AutoCheck);
-                    let tx = self.tx.clone();
-                    io::spawn(async move {
-                        loop {
-                            Timer::after(CHECK_EVERY).await;
-                            if tx.send(Msg::AutoCheck).await.is_err() {
-                                break;
-                            }
-                        }
-                    });
                 }
                 self.target = path;
             }
+            Msg::ProbeFailed(e) => m.probe_failed(e),
             Msg::Checked(Ok(version)) => m.checked(&version),
             Msg::Checked(Err(e)) | Msg::Installed(Err(e)) => m.failed(e),
             Msg::Info(version, size, notes) => m.release_info(&version, size, notes),
@@ -759,6 +796,7 @@ impl Actor {
         for effect in self.m.effects.drain(..) {
             let target = self.target.clone().unwrap_or_default();
             match effect {
+                Effect::Probe => start_probe(&self.tx),
                 Effect::Check => spawn(&self.tx, async move {
                     let found = async { sysupdate(&target).await?.check_new().await.map_err(text) };
                     Ok(Msg::Checked(found.await))
@@ -927,6 +965,17 @@ async fn sysupdate(target: &OwnedObjectPath) -> Result<TargetProxy<'static>, Str
         .build()
         .await
         .map_err(text)
+}
+
+/// Asks sysupdated for the host target. A call it never answers would
+/// otherwise leave the actor probing until the shell restarts.
+fn start_probe(tx: &Sender<Msg>) {
+    spawn(tx, async {
+        let probed = io::call_within(PROBE_WITHIN, probe())
+            .await
+            .unwrap_or_else(|| Err("sysupdated did not answer".to_owned()));
+        Ok(probed.unwrap_or_else(Msg::ProbeFailed))
+    });
 }
 
 async fn probe() -> Result<Msg, String> {
@@ -1133,18 +1182,22 @@ async fn property(
     service: &'static str,
     path: &'static str,
     interface: &'static str,
-    name: &str,
+    name: &'static str,
 ) -> Option<OwnedValue> {
-    let props = PropertiesProxy::builder(bus)
-        .destination(service)
-        .path(path)
-        .build()
-        .await
-        .ok()?;
-    props
-        .get(InterfaceName::from_static_str_unchecked(interface), name)
-        .await
-        .ok()
+    let bus = bus.clone();
+    let read = async move {
+        let props = PropertiesProxy::builder(&bus)
+            .destination(service)
+            .path(path)
+            .build()
+            .await
+            .ok()?;
+        props
+            .get(InterfaceName::from_static_str_unchecked(interface), name)
+            .await
+            .ok()
+    };
+    io::call_within(PROPERTY_WITHIN, read).await.flatten()
 }
 
 async fn conditions(idle: bool) -> Conditions {
@@ -1587,6 +1640,46 @@ mod tests {
         assert!(m.saved.last_checked > 0);
         m.check_now();
         assert_eq!((m.state, m.error.as_str()), (State::Checking, ""));
+    }
+
+    #[test]
+    fn check_now_while_probing_asks_sysupdated_again_and_then_checks() {
+        let mut m = machine(Saved {
+            last_seen_version: OS.into(),
+            ..Saved::default()
+        });
+        m.check_now();
+        m.check_now();
+        assert_eq!(
+            (m.state, &m.effects[..]),
+            (State::Checking, &[Effect::Probe][..])
+        );
+        m.effects.clear();
+        assert!(!m.probed(true, OS), "the check has started already");
+        assert_eq!(
+            (m.state, &m.effects[..]),
+            (State::Checking, &[Effect::Check][..])
+        );
+        m.effects.clear();
+        assert!(!m.probed(true, OS));
+        assert_eq!((m.state, m.effects.len()), (State::Checking, 0));
+    }
+
+    #[test]
+    fn a_failed_probe_is_an_error_you_can_retry() {
+        let mut m = machine(Saved::default());
+        m.probe_failed("sysupdated did not answer".into());
+        assert_eq!(m.state, State::Error);
+        m.check_now();
+        assert_eq!(
+            (m.state, &m.effects[..]),
+            (State::Checking, &[Effect::Probe][..])
+        );
+        m.effects.clear();
+        m.probed(true, OS);
+        assert_eq!(m.effects, [Effect::Check]);
+        m.probe_failed("late".into());
+        assert_eq!(m.state, State::Checking);
     }
 
     #[test]
