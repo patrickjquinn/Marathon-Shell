@@ -114,7 +114,7 @@ MApp {
                 nativeAppWindow.surfaceItemRef = surfaceItem;
                 Logger.info("NativeAppWindow", "ShellSurfaceItem created for: " + nativeAppWindow.nativeAppId);
                 Logger.info("NativeAppWindow", "  Container size: " + contentContainer.width + "x" + contentContainer.height);
-                Logger.info("NativeAppWindow", "  Item size: " + width + "x" + height);
+                Logger.info("NativeAppWindow", "  Item size: " + surfaceItem.width + "x" + surfaceItem.height);
             }
         }
 
