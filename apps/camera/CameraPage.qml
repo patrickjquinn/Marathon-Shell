@@ -21,8 +21,8 @@ Page {
     property url galleryView
     readonly property bool captureModeActive: switcherView.currentIndex === 1
     readonly property bool galleryVisible: galleryLoader.visible
-    readonly property int galleryIndex: galleryLoader.item ? galleryLoader.item.currentIndex : 0
-    readonly property QtObject captureModel: galleryLoader.item ? galleryLoader.item.captureModel : null
+    readonly property int galleryIndex: galleryLoader.item ? (galleryLoader.item as GalleryView).currentIndex : 0
+    readonly property CaptureModel captureModel: galleryLoader.item ? (galleryLoader.item as GalleryView).captureModel : null
 
     function resetZoom() {
         switcherView.resetZoom();
@@ -76,7 +76,7 @@ Page {
                     page: page
                 });
             } else if (galleryLoader.item) {
-                galleryLoader.item._positionViewAtBeginning();
+                (galleryLoader.item as GalleryView)._positionViewAtBeginning();
             }
             returnToCaptureModeTimeout.restart();
             switcherView.currentIndex = 0;
@@ -104,7 +104,7 @@ Page {
         height: page.height
         wrapMode: PagedView.NoWrap
 
-        interactive: (!galleryLoader.item || !galleryLoader.item.positionLocked) && !captureView.recording
+        interactive: (!galleryLoader.item || !(galleryLoader.item as GalleryView).positionLocked) && !captureView.recording
         currentIndex: 1
         focus: true
 
@@ -204,13 +204,13 @@ Page {
                         page: page
                     });
                 } else if (galleryLoader.item) {
-                    galleryLoader.item._positionViewAtBeginning();
+                    (galleryLoader.item as GalleryView)._positionViewAtBeginning();
                 }
             }
         }
     }
 
     DisplayBlanking {
-        preventBlanking: (galleryLoader.item && galleryLoader.item.playing) || captureView.camera.videoRecorder.recorderState == CameraRecorder.RecordingState
+        preventBlanking: (galleryLoader.item && (galleryLoader.item as GalleryView).playing) || captureView.camera.videoRecorder.recorderState == CameraRecorder.RecordingState
     }
 }

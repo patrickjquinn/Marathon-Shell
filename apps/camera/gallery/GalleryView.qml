@@ -19,7 +19,7 @@ PagedView {
     readonly property bool positionLocked: !overlay.active && playing
 
     readonly property bool active: page.galleryActive
-    property QtObject captureModel
+    property CaptureModel captureModel
 
     property CameraPage page
 

@@ -25,7 +25,7 @@ FocusScope {
     property bool cameraAllowed: true
     property int orientation
     property bool inButtonLayout: captureOverlay == null || captureOverlay.inButtonLayout
-    property QtObject captureModel
+    property CaptureModel captureModel
 
     readonly property int viewfinderOrientation: {
         var rotation = 0;
