@@ -7,6 +7,8 @@
 // reads its app's row from Reef.appRow, again whenever the models are
 // rebuilt (Reef.revision).
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Shipwright.Reef 1.0

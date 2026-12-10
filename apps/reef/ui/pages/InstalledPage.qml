@@ -4,6 +4,8 @@
 // Installed apps and their updates, from Flathub, F-Droid and Reef; system
 // updates stay in Settings.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Shipwright.Reef 1.0
