@@ -664,7 +664,7 @@ Page {
             delegate: WebTab {
                 browser: page.browser
                 tabModel: page.browser.normalTabs
-                pageStack: page.pageStack
+                pageStack: page.browser.pageStack
                 directAllowed: page.directAllowed
                 obscuredBottom: page.obscuredBottom
                 onScrolled: function (dy) {
@@ -698,7 +698,7 @@ Page {
             delegate: WebTab {
                 browser: page.browser
                 tabModel: page.browser.privateTabs
-                pageStack: page.pageStack
+                pageStack: page.browser.pageStack
                 directAllowed: page.directAllowed
                 obscuredBottom: page.obscuredBottom
                 onScrolled: function (dy) {
