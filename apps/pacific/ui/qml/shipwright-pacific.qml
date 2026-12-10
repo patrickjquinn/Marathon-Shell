@@ -32,7 +32,7 @@ ApplicationWindow {
             return true;
         }
         if (current && current.objectName === "browserPage") {
-            if (current.closeOverlay())
+            if ((current as BrowserPage).closeOverlay())
                 return true;
             if (browserState.fullscreen) {
                 browserState.exitFullscreen();
