@@ -1291,8 +1291,8 @@ Item {
                 return;
             }
             if (key === "volumeUp") {
-                volumeUpPressed = true;
-                if (powerButtonPressed) {
+                shell.volumeUpPressed = true;
+                if (shell.powerButtonPressed) {
                     // The power key's release is the combo's, not a lock.
                     powerButtonTimer.stop();
                     Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
@@ -1324,7 +1324,7 @@ Item {
                 return;
             }
             if (key === "volumeUp")
-                volumeUpPressed = false;
+                shell.volumeUpPressed = false;
             if (volumeRepeatTimer.key === key)
                 volumeRepeatTimer.stop();
         }
@@ -1356,10 +1356,10 @@ Item {
     // and blanks it; a long one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
-            powerButtonPressed = true;
+            shell.powerButtonPressed = true;
             fingerprintKey.keyDown();
             HapticManager.medium();
-            if (volumeUpPressed) {
+            if (shell.volumeUpPressed) {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
@@ -1369,7 +1369,7 @@ Item {
         }
 
         function onPowerKeyReleased(device) {
-            powerButtonPressed = false;
+            shell.powerButtonPressed = false;
             if (powerButtonTimer.running) {
                 powerButtonTimer.stop();
                 if (!fingerprintKey.shortPressLocks())
