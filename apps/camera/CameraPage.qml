@@ -72,7 +72,7 @@ Page {
 
         function openGallery() {
             if (galleryLoader.source.toString() === "") {
-                galleryLoader.setSource(galleryView, {
+                galleryLoader.setSource(page.galleryView, {
                     page: page
                 });
             } else if (galleryLoader.item) {
@@ -157,7 +157,7 @@ Page {
 
                 onLoaded: {
                     if (galleryLoader.source.toString() === "") {
-                        galleryLoader.setSource(galleryView, {
+                        galleryLoader.setSource(page.galleryView, {
                             page: page
                         });
                     }

@@ -56,6 +56,7 @@ FocusScope {
     property QtObject viewfinder
 
     readonly property bool recording: active && camera.videoRecorder.recorderState == CameraRecorder.RecordingState
+    readonly property bool _recordStarting: startRecordTimer.running
 
     property bool _unload
 
@@ -194,8 +195,8 @@ FocusScope {
             hideSource: false
             live: false
             anchors.centerIn: parent
-            width: isPortrait ? captureView.width : captureView.height
-            height: isPortrait ? captureView.height : captureView.width
+            width: captureView.isPortrait ? captureView.width : captureView.height
+            height: captureView.isPortrait ? captureView.height : captureView.width
             rotation: -captureView.pageRotation
         }
     }
@@ -320,7 +321,7 @@ FocusScope {
 
     Timer {
         // prevent video recording continuing forever in the background
-        running: recording && !_applicationActive
+        running: captureView.recording && !captureView._applicationActive
         interval: 60 * 1000
         onTriggered: camera.videoRecorder.stop()
     }
@@ -343,8 +344,8 @@ FocusScope {
         running: camera.cameraStatus == Camera.LoadingStatus && !abort
         onTriggered: {
             // Try re-activate when stuck in loading status for 1sec.
-            active = false;
-            active = true;
+            captureView.active = false;
+            captureView.active = true;
             ++retryCounter;
         }
     }
@@ -378,7 +379,7 @@ FocusScope {
 
         interval: 200
         onTriggered: {
-            captureOverlay.writeMetaData();
+            captureView.captureOverlay.writeMetaData();
             camera.videoRecorder.record();
             if (camera.videoRecorder.recorderState == CameraRecorder.RecordingState) {
                 camera.videoRecorder.recorderStateChanged.connect(camera._finishRecording);
@@ -393,7 +394,7 @@ FocusScope {
 
         function reset() {
             if (resetCameraOnStop) {
-                _resetFocus();
+                captureView._resetFocus();
                 resetCameraOnStop = false;
             }
             stop();
@@ -453,7 +454,7 @@ FocusScope {
         square: captureMode === Camera.CaptureStillImage && Settings.aspectRatio === CameraConfigs.AspectRatio_1_1 && !(Settings.mode.enableHighres && CameraConfigs.supportedHighresImageResolutions.length > 0)
 
         function lockAutoFocus() {
-            captureOverlay.closeMenus();
+            captureView.captureOverlay.closeMenus();
             // timed capture locks when timer triggers
             if (camera.captureMode == Camera.CaptureStillImage && focus.focusMode != Camera.FocusInfinity && focus.focusMode != Camera.FocusHyperfocal && camera.lockStatus == Camera.Unlocked && focus.focusPointMode == Camera.FocusPointAuto && Settings.mode.timer == 0) {
                 camera.searchAndLock();
@@ -481,13 +482,13 @@ FocusScope {
         }
 
         function _completeCapture() {
-            if (captureBusy) {
-                _captureQueued = true;
+            if (captureView.captureBusy) {
+                captureView._captureQueued = true;
                 return;
             }
 
-            captureBusy = true;
-            captureOverlay.writeMetaData();
+            captureView.captureBusy = true;
+            captureView.captureOverlay.writeMetaData();
 
             // The blink first: the photo's frame then holds the GPU for a
             // moment, and the blink would show late.
@@ -564,7 +565,7 @@ FocusScope {
         }
 
         onCameraStateChanged: {
-            if (cameraState == Camera.ActiveState && captureOverlay) {
+            if (cameraState == Camera.ActiveState && captureView.captureOverlay) {
                 captureView.loaded();
             }
         }
@@ -573,8 +574,8 @@ FocusScope {
             if (camera.cameraStatus === Camera.ActiveStatus) {
                 reactivateTimer.retryCounter = 0;
             } else {
-                _captureQueued = false;
-                captureBusy = false;
+                captureView._captureQueued = false;
+                captureView.captureBusy = false;
             }
 
             var backCameras = [];
@@ -639,7 +640,7 @@ FocusScope {
         }
 
         imageCapture {
-            resolution: (Settings.mode.enableHighres && CameraConfigs.supportedHighresImageResolutions.length > 0) ? _pickResolution(CameraConfigs.supportedHighresImageResolutions, -1) : _pickResolution(CameraConfigs.supportedImageResolutions, Settings.aspectRatio)
+            resolution: (Settings.mode.enableHighres && CameraConfigs.supportedHighresImageResolutions.length > 0) ? captureView._pickResolution(CameraConfigs.supportedHighresImageResolutions, -1) : captureView._pickResolution(CameraConfigs.supportedImageResolutions, Settings.aspectRatio)
 
             onImageSaved: function (requestId, path) {
                 // HDR case emits the exposed already on the first image, delay the feedback so user avoids
@@ -650,11 +651,11 @@ FocusScope {
                 }
 
                 camera.unlockAutoFocus();
-                captureBusy = false;
+                captureView.captureBusy = false;
                 captureView._feedbackGiven = false;
 
-                if (captureModel) {
-                    captureModel.appendCapture(path, "image/jpeg");
+                if (captureView.captureModel) {
+                    captureView.captureModel.appendCapture(path, "image/jpeg");
                 }
                 captureView.lastCapture = captureView._thumbnailOf(path);
 
@@ -669,12 +670,12 @@ FocusScope {
             }
             onCaptureFailed: function (requestId, message) {
                 camera.unlockAutoFocus();
-                captureBusy = false;
+                captureView.captureBusy = false;
                 captureView._feedbackGiven = false;
             }
         }
         videoRecorder {
-            resolution: _pickResolution(CameraConfigs.supportedVideoResolutions, CameraConfigs.videoAspectRatio)
+            resolution: captureView._pickResolution(CameraConfigs.supportedVideoResolutions, CameraConfigs.videoAspectRatio)
 
             audioChannels: 2
             audioSampleRate: Settings.global.audioSampleRate
@@ -694,7 +695,7 @@ FocusScope {
                 // focus mode is assigned. Otherwise QtMultimedia may reject a mode as unsupported
                 // and default to auto because the binding was evaluated in the unloaded state and
                 // real support was unknown at that time.
-                if (camera.cameraStatus == Camera.ActiveStatus && tapFocusActive) {
+                if (camera.cameraStatus == Camera.ActiveStatus && captureView.tapFocusActive) {
                     return Camera.FocusAuto;
                 } else if (CameraConfigs.supportedFocusModes.indexOf(Camera.FocusContinuous) >= 0) {
                     return Camera.FocusContinuous;
@@ -704,7 +705,7 @@ FocusScope {
                     return Camera.FocusAuto;
                 }
             }
-            focusPointMode: tapFocusActive ? Camera.FocusPointCustom : Camera.FocusPointAuto
+            focusPointMode: captureView.tapFocusActive ? Camera.FocusPointCustom : Camera.FocusPointAuto
         }
         flash.mode: Settings.mode.flash
         imageProcessing.whiteBalanceMode: {
@@ -725,7 +726,7 @@ FocusScope {
                     // assuming high res is 4:3
                     var aspectRatio = (Settings.mode.enableHighres && CameraConfigs.supportedHighresImageResolutions.length > 0) ? CameraConfigs.AspectRatio_4_3 : Settings.aspectRatio;
 
-                    return _pickViewfinderResolution(resolutions, aspectRatio);
+                    return captureView._pickViewfinderResolution(resolutions, aspectRatio);
                 }
                 return "-1x-1";
             }
@@ -802,10 +803,10 @@ FocusScope {
     Rectangle {
         id: blinkRectangle
 
-        x: frameRect.x
-        y: frameRect.y
-        width: frameRect.width
-        height: frameRect.height
+        x: captureView.frameRect.x
+        y: captureView.frameRect.y
+        width: captureView.frameRect.width
+        height: captureView.frameRect.height
         color: Theme.darkPrimaryColor
         opacity: 0
         visible: opacity > 0
@@ -818,7 +819,7 @@ FocusScope {
         PropertyAction {
             target: captureSnapshot
             property: "sourceItem"
-            value: viewfinder
+            value: captureView.viewfinder
         }
         ScriptAction {
             script: {
@@ -964,7 +965,7 @@ FocusScope {
     FadeAnimator {
         id: overlayFadeIn
 
-        target: captureOverlay
+        target: captureView.captureOverlay
         to: 1.0
         duration: 100
     }

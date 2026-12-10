@@ -3,6 +3,8 @@
 
 // Silica's Screen is qualified (S.Screen): which import an unqualified
 // `Screen` names depends on the Qt version.
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 as S
@@ -180,7 +182,7 @@ PinchArea {
             zoomAnimation.to = to;
             restart();
         }
-        target: camera
+        target: root.camera
         property: "digitalZoom"
         duration: 220
         easing.type: Easing.OutCubic
@@ -189,7 +191,7 @@ PinchArea {
     Level {
         id: level
 
-        active: Settings.global.viewfinderGrid !== "none" && captureView.effectiveActive
+        active: Settings.global.viewfinderGrid !== "none" && root.captureView.effectiveActive
     }
 
     // A light tick under the finger, where the phone can give one.
@@ -257,8 +259,8 @@ PinchArea {
 
         interval: 900
         onTriggered: {
-            if (camera.controller.exposureLockSupported)
-                camera.controller.exposureLocked = true;
+            if (root.camera.controller.exposureLockSupported)
+                root.camera.controller.exposureLocked = true;
         }
     }
     // Back to the whole frame after a while, as the scene will have changed.
@@ -270,15 +272,15 @@ PinchArea {
     }
 
     Connections {
-        target: camera.controller
+        target: root.camera.controller
         function onViewfinderCameraIdChanged() {
             root.resetFocus();
         }
     }
     Connections {
-        target: captureView
+        target: root.captureView
         function onEffectiveActiveChanged() {
-            if (!captureView.effectiveActive) {
+            if (!root.captureView.effectiveActive) {
                 root.resetFocus();
                 root.closeMenus();
             }
@@ -298,18 +300,18 @@ PinchArea {
         onPressed: function (mouse) {
             pressY = mouse.y;
             adjusting = false;
-            root._evAtPress = camera.controller.exposureCompensation;
+            root._evAtPress = root.camera.controller.exposureCompensation;
         }
         onPositionChanged: function (mouse) {
             // Up and down after a tap: brighter and darker.
-            if (!root._ringShown || !camera.controller.exposureSupported)
+            if (!root._ringShown || !root.camera.controller.exposureSupported)
                 return;
             if (!adjusting && Math.abs(mouse.y - pressY) > Theme.startDragDistance) {
                 adjusting = true;
                 ringTimer.stop();
             }
             if (adjusting)
-                camera.controller.exposureCompensation = root._evAtPress - (mouse.y - pressY) / (root.frame.height / 3);
+                root.camera.controller.exposureCompensation = root._evAtPress - (mouse.y - pressY) / (root.frame.height / 3);
         }
         onReleased: {
             if (adjusting && !root.locked)
@@ -343,8 +345,9 @@ PinchArea {
 
         // Thirds.
         Repeater {
-            model: Settings.global.viewfinderGrid !== "none" && camera.cameraStatus === Camera.ActiveStatus ? 4 : 0
+            model: Settings.global.viewfinderGrid !== "none" && root.camera.cameraStatus === Camera.ActiveStatus ? 4 : 0
             Rectangle {
+                required property int index
                 readonly property bool across: index < 2
                 x: across ? 0 : Math.round(frameItem.width * (index - 1) / 3)
                 y: across ? Math.round(frameItem.height * (index + 1) / 3) : 0
@@ -368,7 +371,7 @@ PinchArea {
             width: root.unit * 14
             height: Math.max(2, Math.round(root.unit * 0.2))
             rotation: root.glyphRotation
-            visible: level.active && level.available && !level.flat && Math.abs(lean) < 12 && camera.cameraStatus === Camera.ActiveStatus
+            visible: level.active && level.available && !level.flat && Math.abs(lean) < 12 && root.camera.cameraStatus === Camera.ActiveStatus
             onAtLevelChanged: {
                 if (atLevel && visible)
                     root.haptic();
@@ -416,7 +419,7 @@ PinchArea {
 
                 anchors.centerIn: parent
                 //: The exposure and focus are held where they are
-                text: camera.controller.focusSupported ? qsTr("AE/AF LOCK") : qsTr("AE LOCK")
+                text: root.camera.controller.focusSupported ? qsTr("AE/AF LOCK") : qsTr("AE LOCK")
                 color: "black"
                 font.pixelSize: root.captureView.labelSize
                 font.letterSpacing: root.unit * 0.2
@@ -441,7 +444,8 @@ PinchArea {
                 Item {
                     id: lens
 
-                    readonly property bool current: modelData.deviceId === camera.deviceId
+                    required property var modelData
+                    readonly property bool current: modelData.deviceId === root.camera.deviceId
                     readonly property real side: current ? root.unit * 7 : root.unit * 6
 
                     width: root.unit * 8
@@ -464,7 +468,7 @@ PinchArea {
                     Label {
                         anchors.centerIn: parent
                         rotation: root.glyphRotation
-                        text: lens.current ? root.multiplier(root.zoom) : root.number(modelData.zoom)
+                        text: lens.current ? root.multiplier(root.zoom) : root.number(lens.modelData.zoom)
                         color: lens.current || lensArea.pressed ? root._highlight : Theme.lightPrimaryColor
                         font.pixelSize: lens.current ? Math.round(root.unit * 2.8) : root.captureView.labelSize
                         font.weight: Font.DemiBold
@@ -480,7 +484,7 @@ PinchArea {
                         id: lensArea
 
                         anchors.fill: parent
-                        enabled: camera.cameraStatus === Camera.ActiveStatus
+                        enabled: root.camera.cameraStatus === Camera.ActiveStatus
                         // A sideways drag here zooms; the pager keeps off it.
                         preventStealing: true
                         // A drag along the lenses turns the dial.
@@ -511,8 +515,8 @@ PinchArea {
                             if (dragging)
                                 return;
                             if (!lens.current)
-                                root.selectLens(modelData, 1);
-                            else if (camera.digitalZoom > 1.01)
+                                root.selectLens(lens.modelData, 1);
+                            else if (root.camera.digitalZoom > 1.01)
                                 zoomAnimation.start(1);
                         }
                         onPressAndHold: {
@@ -541,7 +545,7 @@ PinchArea {
             onMoved: function (value) {
                 root.zoomTo(value, false);
             }
-            onDetent: captureView.pressFeedback()
+            onDetent: root.captureView.pressFeedback()
         }
     }
 
@@ -552,15 +556,15 @@ PinchArea {
         x: root._ringAt.x - width / 2
         y: root._ringAt.y - height / 2
         shown: root._ringShown
-        focusing: camera.controller.focusState === CameraController.FocusSearching
+        focusing: root.camera.controller.focusState === CameraController.FocusSearching
         // Without a focus motor, lit at once: the exposure is all it sets.
-        focused: !camera.controller.focusSupported || camera.controller.focusState === CameraController.FocusLocked || root.locked
+        focused: !root.camera.controller.focusSupported || root.camera.controller.focusState === CameraController.FocusLocked || root.locked
         unit: root.unit
         glyphSize: root.captureView.glyphSize
         color: root._highlight
-        exposure: camera.controller.exposureCompensation
-        exposureAvailable: camera.controller.exposureSupported
-        showExposure: viewfinderArea.adjusting || camera.controller.exposureCompensation !== 0
+        exposure: root.camera.controller.exposureCompensation
+        exposureAvailable: root.camera.controller.exposureSupported
+        showExposure: viewfinderArea.adjusting || root.camera.controller.exposureCompensation !== 0
         // The track goes on the side with room.
         trackOnLeft: root._ringAt.x > root.width - root.unit * 13
     }
@@ -736,7 +740,7 @@ PinchArea {
     Timer {
         id: clock
 
-        property bool enabled: camera.videoRecorder.recorderState == CameraRecorder.RecordingState
+        property bool enabled: root.camera.videoRecorder.recorderState == CameraRecorder.RecordingState
         property date time: new Date()
 
         interval: 1000
@@ -751,16 +755,16 @@ PinchArea {
         }
         onTimeChanged: {
             if (enabled && root._recSecsRemaining <= 0)
-                camera.videoRecorder.stop();
+                root.camera.videoRecorder.stop();
         }
     }
 
     // The timed photo's countdown, large in the middle of the frame.
     Label {
         anchors.centerIn: frameItem
-        visible: captureView.countingDown
-        text: Math.floor(captureView._captureCountdown + 1)
-        opacity: captureView._captureCountdown % 1
+        visible: root.captureView.countingDown
+        text: Math.floor(root.captureView._captureCountdown + 1)
+        opacity: root.captureView._captureCountdown % 1
         rotation: root.glyphRotation
         color: Theme.lightPrimaryColor
         font.pixelSize: Math.round(root.unit * 16)
@@ -793,6 +797,10 @@ PinchArea {
                 model: ["image", "video"]
 
                 Label {
+                    id: modeLabel
+
+                    required property string modelData
+
                     objectName: modelData + "Mode"
                     readonly property bool current: Settings.global.captureMode === modelData
                     //: Capture modes, as small capitals under the viewfinder
@@ -809,8 +817,8 @@ PinchArea {
 
                     MouseArea {
                         anchors.fill: parent
-                        enabled: !root._recording && !captureView.captureBusy
-                        onClicked: root.setMode(modelData)
+                        enabled: !root._recording && !root.captureView.captureBusy
+                        onClicked: root.setMode(modeLabel.modelData)
                     }
                 }
             }
@@ -862,7 +870,7 @@ PinchArea {
 
             anchors.fill: parent
             rotation: root.glyphRotation
-            source: captureView.lastCapture
+            source: root.captureView.lastCapture
             sourceSize.width: width
             sourceSize.height: height
             fillMode: Image.PreserveAspectCrop
@@ -896,7 +904,7 @@ PinchArea {
             }
         }
         Connections {
-            target: captureView
+            target: root.captureView
             function onLastCaptureChanged() {
                 land.restart();
             }
@@ -905,7 +913,7 @@ PinchArea {
         MouseArea {
             anchors.fill: parent
             enabled: !root._recording
-            onClicked: captureView.galleryRequested()
+            onClicked: root.captureView.galleryRequested()
         }
     }
 
@@ -915,25 +923,25 @@ PinchArea {
         id: captureButton
 
         objectName: "shutter"
-        readonly property bool canStopVideo: startRecordTimer.running || camera.videoRecorder.recorderState == CameraRecorder.RecordingState
+        readonly property bool canStopVideo: root.captureView._recordStarting || root.camera.videoRecorder.recorderState == CameraRecorder.RecordingState
 
         x: root.shutterCentre.x - width / 2
         y: root.shutterCentre.y - height / 2
         width: root.shutterSize
         height: root.shutterSize
-        enabled: captureView._canCapture && !captureView._captureOnFocus
+        enabled: root.captureView._canCapture && !root.captureView._captureOnFocus
 
         onPressed: {
-            captureView.pressFeedback();
-            camera.lockAutoFocus();
+            root.captureView.pressFeedback();
+            root.camera.lockAutoFocus();
         }
         onReleased: {
             if (containsMouse)
-                captureView._triggerCapture();
+                root.captureView._triggerCapture();
             else
-                camera.unlockAutoFocus();
+                root.camera.unlockAutoFocus();
         }
-        onCanceled: camera.unlockAutoFocus()
+        onCanceled: root.camera.unlockAutoFocus()
 
         Rectangle {
             anchors.fill: parent
@@ -954,7 +962,7 @@ PinchArea {
             radius: square ? root.unit * 0.5 : width / 2
             color: root._photo ? Theme.lightPrimaryColor : Theme.errorColor
             scale: captureButton.pressed && captureButton.containsMouse ? 0.88 : 1
-            opacity: captureView.countingDown ? 0.4 : 1
+            opacity: root.captureView.countingDown ? 0.4 : 1
             Behavior on width {
                 NumberAnimation {
                     duration: 180
@@ -990,9 +998,9 @@ PinchArea {
         y: root.wide ? root.unit * 3 : root.shutterCentre.y - height / 2
         width: root.sideSize
         height: root.sideSize
-        visible: camera.hasCameraOnBothSides && opacity > 0
+        visible: root.camera.hasCameraOnBothSides && opacity > 0
         opacity: root._idleOpacity
-        enabled: !captureView.captureBusy && camera.cameraStatus === Camera.ActiveStatus
+        enabled: !root.captureView.captureBusy && root.camera.cameraStatus === Camera.ActiveStatus
 
         Rectangle {
             anchors.fill: parent
@@ -1031,13 +1039,13 @@ PinchArea {
 
         onClicked: {
             spin.restart();
-            captureView.viewfinder.changeLens(0);
-            captureView.pressFeedback();
+            root.captureView.viewfinder.changeLens(0);
+            root.captureView.pressFeedback();
             if (Settings.global.position === Camera.BackFace)
                 Settings.deviceId = Settings.global.frontFacingDeviceId;
             else
                 Settings.deviceId = Settings.global.previousBackFacingDeviceId;
-            camera.digitalZoom = 1.0;
+            root.camera.digitalZoom = 1.0;
         }
     }
 

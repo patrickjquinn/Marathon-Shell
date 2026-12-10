@@ -149,10 +149,12 @@ ApplicationWindow {
         app: app
     }
 
-    // A component of this document, so that the cover sees the window's
-    // properties (galleryActive, captureModel, ...).
     cover: Component {
-        CameraCover {}
+        CameraCover {
+            galleryActive: app.galleryActive
+            galleryIndex: app.galleryIndex
+            captureModel: app.captureModel
+        }
     }
 
     initialPage: Component {

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: Apache-2.0
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 
@@ -92,6 +94,7 @@ Item {
         model: root._ticks
 
         Rectangle {
+            required property real modelData
             readonly property bool stop: root.stops.some(s => Math.abs(s - modelData) < 0.001)
             readonly property bool whole: Math.abs(modelData - Math.round(modelData)) < 0.001
 

@@ -4,6 +4,8 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
+pragma ComponentBehavior: Bound
+
 import QtQuick 2.4
 import Sailfish.Silica 1.0
 import MarathonApp.Camera 1.0
@@ -12,6 +14,9 @@ import Nemo.Thumbnailer 1.0
 CoverBackground {
     id: cover
 
+    property bool galleryActive
+    property int galleryIndex
+    property var captureModel
     property int coverIndex: galleryActive ? galleryIndex : 0
 
     onCoverIndexChanged: {
@@ -24,7 +29,7 @@ CoverBackground {
         interval: 1
         running: true // for initial positioning
         onTriggered: {
-            list.positionViewAtIndex(coverIndex, ListView.SnapPosition);
+            list.positionViewAtIndex(cover.coverIndex, ListView.SnapPosition);
         }
     }
 
@@ -36,28 +41,33 @@ CoverBackground {
         anchors {
             centerIn: parent
             // Paddings ignored on purpose from the offset calculation:
-            verticalCenterOffset: galleryActive ? settingsBar.height / 2 : 0
+            verticalCenterOffset: cover.galleryActive ? settingsBar.height / 2 : 0
         }
 
-        displayMarginBeginning: galleryActive ? width : 0
-        displayMarginEnd: galleryActive ? width : 0
+        displayMarginBeginning: cover.galleryActive ? width : 0
+        displayMarginEnd: cover.galleryActive ? width : 0
 
         interactive: false
-        model: captureModel
+        model: cover.captureModel
         orientation: ListView.Horizontal
         snapMode: ListView.SnapOneItem
 
         delegate: Item {
+            id: coverItem
+
+            required property var model
+            required property int index
+
             width: list.width
             height: list.height
 
             // A video shows its poster frame.
             Thumbnail {
-                source: /\.mp4$/i.test(model.fileName) ? "file://" + Settings.captures.posterPath(model.filePath) : model.fileUrl
+                source: /\.mp4$/i.test(coverItem.model.fileName) ? "file://" + Settings.captures.posterPath(coverItem.model.filePath) : coverItem.model.fileUrl
                 mimeType: "image/jpeg"
-                width: galleryActive ? (index === coverIndex ? parent.width : 0.8 * parent.width) : cover.width
-                height: galleryActive ? (index === coverIndex ? parent.height : 0.8 * parent.height) : cover.height
-                visible: galleryActive || index === coverIndex
+                width: cover.galleryActive ? (coverItem.index === cover.coverIndex ? parent.width : 0.8 * parent.width) : cover.width
+                height: cover.galleryActive ? (coverItem.index === cover.coverIndex ? parent.height : 0.8 * parent.height) : cover.height
+                visible: cover.galleryActive || coverItem.index === cover.coverIndex
                 anchors.centerIn: parent
                 smooth: true
                 sourceSize.width: width
@@ -131,7 +141,7 @@ CoverBackground {
         width: Math.floor(Math.min(cover.width, cover.height) / 2)
         height: width
         anchors.centerIn: parent
-        visible: !galleryActive
+        visible: !cover.galleryActive
 
         Rectangle {
             anchors.fill: parent
