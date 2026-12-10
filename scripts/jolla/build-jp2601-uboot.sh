@@ -58,7 +58,7 @@ make CROSS_COMPILE=aarch64-linux-gnu- mt6858_jp2601_chainload_defconfig >/dev/nu
 ./scripts/config --disable TOOLS_KWBIMAGE --disable TOOLS_LIBCRYPTO
 make CROSS_COMPILE=aarch64-linux-gnu- olddefconfig >/dev/null
 make CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" u-boot.bin >/out/u-boot-build.log 2>&1 ||
-    { tail -n 60 /out/u-boot-build.log >&2; exit 1; }
+    { rc=$?; grep -E "error|Error|\*\*\*" /out/u-boot-build.log >&2; tail -n 20 /out/u-boot-build.log >&2; echo "make exited $rc" >&2; exit 1; }
 cp u-boot.bin /out/u-boot-jp2601.bin
 lz4 -q -f -l -12 u-boot.bin /out/u-boot-jp2601.lz4
 lz4 -q -d -c /out/u-boot-jp2601.lz4 | cmp - u-boot.bin
