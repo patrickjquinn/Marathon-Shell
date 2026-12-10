@@ -60,7 +60,7 @@ Item {
         function onConnectionSuccess() {
             root.pendingSsid = "";
             if (passwordDialogLoader.item) {
-                passwordDialogLoader.item.hide();
+                (passwordDialogLoader.item as WiFiPasswordDialog).hide();
                 dialogCleanup.restart();
             }
             HapticManager.medium();
@@ -69,7 +69,7 @@ Item {
         function onConnectionFailed(message) {
             root.pendingSsid = "";
             if (passwordDialogLoader.item)
-                passwordDialogLoader.item.showError(message);
+                (passwordDialogLoader.item as WiFiPasswordDialog).showError(message);
         }
 
         function onAvailableNetworksChanged() {
@@ -376,7 +376,7 @@ Item {
 
         function flush() {
             if (item && pending) {
-                item.show(pending.ssid, pending.strength, pending.security, pending.secured);
+                (item as WiFiPasswordDialog).show(pending.ssid, pending.strength, pending.security, pending.secured);
                 pending = null;
             }
         }
