@@ -15,7 +15,11 @@
 #               Prompts are read on all cores but two, written on four:
 #               on all eight an app's frames took up to 1.7x as long
 #               through every read (Q25, Jolla); on six, no longer,
-#               for reads 20% slower.
+#               for reads 20% slower. Where some cores are much slower
+#               than the rest, on the fast ones only: the Q25's two A76s
+#               read Pilot's 2,700-token prompt in 42 s on 85 CPU-seconds,
+#               not 37 s on 220 with four A55s beside them, and write 14.6
+#               tokens/s on two CPUs, not 13.3 on four.
 #               Read 512 tokens a batch: Pilot shows how far it has read
 #               after each (return_progress), and the CPU computes 512 at a
 #               time anyway.
@@ -138,11 +142,18 @@ chat)
 	else
 		reuse="--checkpoint-min-step 0 --ctx-size 32768 --parallel 4 --slot-prompt-similarity 0.5"
 	fi
-	batch_threads=$(($(nproc) - 2))
+	threads=4 batch_threads=$(($(nproc) - 2))
+	fast=$(cat /sys/devices/system/cpu/cpu[0-9]*/cpu_capacity 2>/dev/null |
+		awk '{ c[NR] = $1; if ($1 > m) m = $1 } END { for (i in c) n += c[i] * 4 >= m * 3; print n + 0 }')
+	if [ "$fast" -gt 0 ] && [ "$fast" -lt "$(nproc)" ]; then
+		[ "$fast" -ge "$threads" ] || threads=$fast
+		[ "$fast" -ge "$batch_threads" ] || batch_threads=$fast
+	fi
+	[ "$threads" -ge 2 ] || threads=2
 	[ "$batch_threads" -ge 2 ] || batch_threads=2
 	# shellcheck disable=SC2086
 	exec "$server" --host 127.0.0.1 --port 8090 --model "$DIR/$model" --alias qwen3 \
-		--jinja --reasoning off --threads 4 --threads-batch "$batch_threads" \
+		--jinja --reasoning off --threads "$threads" --threads-batch "$batch_threads" \
 		--batch-size 512 --flash-attn off $sampling $reuse --no-webui
 	;;
 embed)
