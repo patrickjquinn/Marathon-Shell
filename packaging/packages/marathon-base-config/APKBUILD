@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=75
+pkgrel=76
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -435,7 +435,7 @@ EOF
 		"$pkgdir/etc/systemd/system/default.target"
 }
 sha512sums="
-43c9a1a240a5812835e4ad620761e5388b5a7c07372a987bbeaf739e8b82f8ef030dc5e4184812248c81e3cf03fd1ce0aac633e473c8d45fb05424c7fcc29f20  99-marathon.conf
+ddede24b5c65f4bef7321411de88b2e571e7fd6cbca5576a44e9984252e582eb754631addb5e4fe097353e5781991d7d77bad04d1384156e22a489a2b68ba79b  99-marathon.conf
 68ec412f971bd5e77394f75c617e9d00de495dac37b4f1ceba102a116475d20a6d6752bd85cd997fe422e4436461453b804b0f6a145ad3a321b8720f9e12c4eb  50-marathon-zram.conf
 d0dcb170f75eae48d8f7a5ad34f05878834d49b522b5eba0799c695d22f2c088e85b915ea78c221389ad1884b32eaf44a6dda26847d27d44a810d45c35a52c8a  60-marathon-cpufreq.rules
 73ef62b855c99c444597be0d9bfd85d0539240968d1921df295cf3fdac0f7c15564b74a70a2d11684f53cd32314ae0b156dc7be53745b6d8622b847ef8a6644a  61-marathon-iosched.rules

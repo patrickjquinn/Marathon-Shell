@@ -2233,7 +2233,8 @@ pub(crate) async fn gsm_profile(
 async fn default_data_on(bus: &zbus::Connection) -> zbus::Result<()> {
     if let Some((path, mut settings)) = gsm_profile(bus).await {
         let connection = settings.entry("connection".to_owned()).or_default();
-        if connection.remove("autoconnect-retries").is_some() {
+        let retries = connection.remove("autoconnect-retries").is_some();
+        if add_check_route(&mut settings) || retries {
             save_profile(bus, &path, &settings).await?;
         }
         return Ok(());
@@ -2260,9 +2261,57 @@ fn gsm_settings(uuid: &str, roaming: bool) -> Settings<'_> {
             ]),
         ),
         ("gsm", HashMap::from([("home-only", Value::from(!roaming))])),
-        ("ipv4", HashMap::from([("method", Value::from("auto"))])),
+        (
+            "ipv4",
+            HashMap::from([
+                ("method", Value::from("auto")),
+                ("route-data", Value::from(vec![check_route()])),
+            ]),
+        ),
         ("ipv6", HashMap::from([("method", Value::from("auto"))])),
     ])
+}
+
+// NetworkManager before 1.60 checks connectivity only on a device with a
+// global-scope route. A modem without a gateway (MediaTek's ccmni) has only
+// a link-scope default, so mobile data stayed LIMITED, 20000 behind even a
+// dead Wi-Fi. A global default that is never chosen lets the check run.
+fn check_route() -> HashMap<String, OwnedValue> {
+    HashMap::from([
+        (
+            "dest".to_owned(),
+            OwnedValue::from(zbus::Str::from("0.0.0.0")),
+        ),
+        ("prefix".to_owned(), OwnedValue::from(0u32)),
+        ("metric".to_owned(), OwnedValue::from(u32::MAX)),
+        ("scope".to_owned(), OwnedValue::from(0u8)),
+    ])
+}
+
+fn is_check_route(route: &HashMap<String, OwnedValue>) -> bool {
+    let u32_of = |key: &str| route.get(key).and_then(|v| u32::try_from(v).ok());
+    u32_of("prefix") == Some(0) && u32_of("metric") == Some(u32::MAX)
+}
+
+// A profile saved before the route gets it; whether it changed.
+fn add_check_route(settings: &mut SavedSettings) -> bool {
+    let ipv4 = settings.entry("ipv4".to_owned()).or_default();
+    let mut routes: Vec<HashMap<String, OwnedValue>> = ipv4
+        .get("route-data")
+        .and_then(|v| v.try_clone().ok())
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default();
+    if routes.iter().any(is_check_route) {
+        return false;
+    }
+    routes.push(check_route());
+    let Ok(data) = OwnedValue::try_from(Value::from(routes)) else {
+        return false;
+    };
+    // route-data replaces the legacy "routes" array.
+    ipv4.remove("routes");
+    ipv4.insert("route-data".to_owned(), data);
+    true
 }
 
 fn set_data(settings: &mut SavedSettings, on: bool, roaming: bool) {
@@ -2318,10 +2367,11 @@ trait Call {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        call_change, gsm_settings, is_emergency, mm_enum, network_type, set_data, Event,
-        LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
+        add_check_route, call_change, gsm_settings, is_check_route, is_emergency, mm_enum,
+        network_type, set_data, Event, LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
     };
 
     #[test]
@@ -2499,6 +2549,24 @@ mod tests {
         set_data(&mut settings, false, false);
         assert_eq!(get(&settings, "connection", "autoconnect"), Some(false));
         assert_eq!(get(&settings, "gsm", "home-only"), Some(true));
+    }
+
+    #[test]
+    fn mobile_data_has_one_global_route_for_the_connectivity_check() {
+        let mut saved = SavedSettings::new();
+        assert!(add_check_route(&mut saved));
+        assert!(!add_check_route(&mut saved));
+        let routes: Vec<std::collections::HashMap<String, zbus::OwnedVariant>> = saved["ipv4"]
+            ["route-data"]
+            .try_clone()
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(u8::try_from(&routes[0]["scope"]).ok(), Some(0));
+        assert!(is_check_route(&routes[0]));
+        let new = gsm_settings("uuid", false);
+        assert!(new["ipv4"].contains_key("route-data"));
     }
 
     #[test]
