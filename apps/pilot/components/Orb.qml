@@ -6,6 +6,8 @@
 // out ripples (`level`, 0 to 1, from the microphone). Thinking, an arc
 // turns around it. Tap it to talk.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Shapes
 import Sailfish.Silica 1.0

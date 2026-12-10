@@ -6,6 +6,8 @@
 // in the layout of a Jolla call log: what on the first line with the time
 // on the right, the details under it.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0

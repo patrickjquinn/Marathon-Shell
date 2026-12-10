@@ -9,6 +9,8 @@
 // Once the model on the phone starts writing, the answer itself shows here
 // as it comes (`partial`), and its finished card takes its place.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 

@@ -8,6 +8,8 @@
 // read on the phone (pilotd's Now), so it is there as soon as the app
 // opens. The greeting and the date are the page's header.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0

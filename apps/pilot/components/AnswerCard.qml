@@ -7,6 +7,8 @@
 // and how long it took. Tapped, that line opens "How Pilot answered":
 // what Pilot looked at, searched and used, and what left the phone.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
