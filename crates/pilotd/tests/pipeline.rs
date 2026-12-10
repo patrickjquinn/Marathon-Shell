@@ -759,8 +759,8 @@ async fn the_phones_news_option_searches_first() {
 }
 
 /// Wiring only: a request the router reads as about the clock, in any
-/// language, reaches the phone's model with the time and the date; a
-/// greeting with neither.
+/// language, reaches the phone's model with the time and the date, in the
+/// language it is written in; a greeting with neither.
 #[tokio::test]
 async fn the_phone_model_is_told_the_time_when_asked_it() {
     const ASKED: &str = "Wie viel Uhr haben wir?";
@@ -783,12 +783,18 @@ async fn the_phone_model_is_told_the_time_when_asked_it() {
             .to_owned()
     };
     let now = pilotd::localtime::LocalNow::fixed_utc(1_790_966_550);
+    let german = pilotd::lang::Locale::parse("de").unwrap();
     d.pipeline.ask(ASKED, false).await;
     let told = system();
     assert!(
-        told.contains(&format!("It is {} on {}", now.hhmm(), now.long_date())),
+        told.contains(&format!(
+            "It is {} on {}",
+            now.hhmm(),
+            now.long_date_in(&german)
+        )),
         "{told}"
     );
+    assert!(told.ends_with(" Reply in German."), "{told}");
     d.pipeline.ask("hey", false).await;
     let told = system();
     assert!(!told.contains("It is "), "{told}");

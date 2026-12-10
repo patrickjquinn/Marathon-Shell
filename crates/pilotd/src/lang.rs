@@ -183,6 +183,47 @@ pub fn not_read_by_phone_model(text: &str) -> Option<&'static str> {
     })
 }
 
+/// The languages the phone's model is told a message is written in.
+static READ: LazyLock<lingua::LanguageDetector> = LazyLock::new(|| {
+    use lingua::Language::{English, French, German, Spanish};
+    lingua::LanguageDetectorBuilder::from_languages(&[English, French, German, Spanish]).build()
+});
+
+/// How sure, and how far ahead of the next language, a message's language
+/// must be to be named to the model. Single words are not: "hello" scored
+/// 0.49 as Spanish, "hola" 0.49 and "merci" 0.47 as Spanish too.
+const WRITTEN_IN_FROM: f64 = 0.5;
+const WRITTEN_IN_AHEAD: f64 = 0.25;
+
+/// The language `text` is written in, when the detector is sure of it.
+pub fn written_in(text: &str) -> Option<Locale> {
+    let values = READ.compute_language_confidence_values(text);
+    let (language, p) = values.first()?;
+    let next = values.get(1).map_or(0.0, |(_, p)| *p);
+    (*p >= WRITTEN_IN_FROM && p - next >= WRITTEN_IN_AHEAD).then(|| Locale {
+        language: language.iso_code_639_1().to_string(),
+        region: String::new(),
+    })
+}
+
+/// The last line of a prompt the phone's model answers in words: the
+/// reply's language. Told it in the middle of the prompt, LFM2.5 answered
+/// in English ("hola": "Hello! How can I help you today?"); told it last,
+/// by name when the detector is sure of it, in the person's.
+pub fn reply_language_line(text: &str, phone: &Locale) -> String {
+    match written_in(text) {
+        Some(w) if w.language != phone.language => {
+            let name = w.language_name().unwrap_or("their language");
+            format!(" Reply in {name}.")
+        }
+        _ => format!(
+            " Write your reply in the same language as their latest message, whatever \
+             language this prompt is in.{}",
+            prompt_line(phone)
+        ),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
@@ -211,6 +252,38 @@ mod tests {
         ] {
             assert_eq!(not_read_by_phone_model(read), None, "{read}");
         }
+    }
+
+    #[test]
+    fn the_reply_is_in_the_language_the_detector_is_sure_of() {
+        let en = Locale::default();
+        for (text, name) in [
+            ("¿Qué hora es ahora?", "Spanish"),
+            ("Quel jour sommes-nous aujourd'hui ?", "French"),
+            ("Wie viel Uhr haben wir?", "German"),
+        ] {
+            assert_eq!(reply_language_line(text, &en), format!(" Reply in {name}."));
+        }
+        for text in [
+            "hello",
+            "hola",
+            "merci",
+            "Anna",
+            "what time",
+            "Text <CONTACT_1> I quit",
+        ] {
+            let line = reply_language_line(text, &en);
+            assert!(
+                line.contains("same language as their latest message"),
+                "{text}: {line}"
+            );
+        }
+        let de = Locale::parse("de_DE").unwrap();
+        assert_eq!(
+            reply_language_line("what's the weather like?", &de),
+            " Reply in English."
+        );
+        assert!(reply_language_line("Wie viel Uhr haben wir?", &de).contains("answer in German"));
     }
 
     #[test]
