@@ -48,7 +48,7 @@ done
 "$PODMAN" run --rm --network=host --security-opt label=disable -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
     -v "$OUT:/out" "$IMAGE" sh -euc '
 dnf -y -q install /out/toolchain/*.rpm make bison flex bc python3 openssl-devel \
-    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 >/dev/null
+    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 dtc >/dev/null
 git config --global --add safe.directory /out/src
 cd /out/src
 make mrproper >/dev/null
