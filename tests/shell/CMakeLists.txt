@@ -318,6 +318,14 @@ if(TARGET Qt6::WaylandCompositor)
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
+# The input method sees an app's surface where it is, not where it took focus
+add_executable(test_shell_inputitemgeometry test_inputitemgeometry.cpp)
+target_link_libraries(test_shell_inputitemgeometry Qt6::Test Qt6::Quick)
+target_include_directories(test_shell_inputitemgeometry PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+add_test(NAME Shell_InputItemGeometry COMMAND test_shell_inputitemgeometry)
+set_tests_properties(Shell_InputItemGeometry PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
 # Focus alone never shows the keyboard over an Android app's editor
 add_executable(test_shell_focuskeyboard
     test_focuskeyboard.cpp

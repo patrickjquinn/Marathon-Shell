@@ -19,6 +19,7 @@
 #include "src/components/windowtextureitem.h"
 #include "src/wayland/idleinhibit.h"
 #include "marathon-shell-native/src/device.cxxqt.h"
+#include "src/services/inputitemgeometry.h"
 #include "src/services/processtree.h"
 #include "marathon-shell-native/src/desktop.cxxqt.h"
 #include <QDebug>
@@ -1554,6 +1555,7 @@ void WaylandCompositor::handleTextInputBound(wl_client *client) {
 
 void WaylandCompositor::handleTextInputSurfaceEnabled(QWaylandSurface *surface) {
     m_textInputSurfaces.insert(surface);
+    InputItemGeometry::refresh(m_window);
     if (defaultSeat() && surface == defaultSeat()->keyboardFocus())
         emit nativeTextInputPanelRequested(true);
 }
