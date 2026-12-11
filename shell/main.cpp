@@ -985,10 +985,14 @@ int main(int argc, char *argv[]) {
 #ifdef HAVE_WAYLAND
     // Native apps follow the interface size too, from the DPI the shell scales by.
     {
+        // A container keeps the default interface size's scale (see
+        // NativeClientScale); it follows the user's by its density.
         auto update = [compositorManager, settingsManager, screenMetrics,
-                       scale = device.native_scale]() {
-            compositorManager->setNativeScale(NativeClientScale::fromDpi(
-                screenMetrics->dpi(), settingsManager->getUserScaleFactor(), scale));
+                       scale = device.native_scale, defaultSize = device.ui_scale]() {
+            const qreal dpi = screenMetrics->dpi();
+            compositorManager->setNativeScale(
+                NativeClientScale::fromDpi(dpi, settingsManager->getUserScaleFactor(), scale),
+                NativeClientScale::fromDpi(dpi, defaultSize, scale));
         };
         update();
         QObject::connect(settingsManager, &marathon::Settings::userScaleFactorChanged,
