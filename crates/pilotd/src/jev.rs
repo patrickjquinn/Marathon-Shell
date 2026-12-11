@@ -551,8 +551,8 @@ const BY_EXAMPLES_FROM: f64 = 0.8;
 
 /// Requests the phone's router tells apart by meaning, as options of its
 /// own beside the intents, each by examples in several languages: news
-/// and recipes (searched first), a trip (guides searched first) and whether a setting
-/// is on (answered by the phone). e5 could not
+/// and recipes (searched first), a trip (guides searched first), whether a setting
+/// is on and the time or date (answered by the phone). e5 could not
 /// answer them as yes-or-no questions: "set a timer" was news at 0.9
 /// (Pilot's evaluation).
 const LOCAL_INTENTS: &[(&str, &[&str])] = &[
@@ -602,6 +602,21 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
             "An bhfuil Bluetooth ar siúl?",
             "¿Está activado el modo avión?",
             "Check whether mobile data is on.",
+        ],
+    ),
+    (
+        "clock",
+        &[
+            "What time is it?",
+            "What's the time now?",
+            "What day is it today?",
+            "What's today's date?",
+            "Wie spät ist es?",
+            "Welcher Tag ist heute?",
+            "¿Qué hora es?",
+            "¿Qué día es hoy?",
+            "Quelle heure est-il ?",
+            "Cén t-am é?",
         ],
     ),
 ];
@@ -884,6 +899,13 @@ impl JevClient for LocalJev {
                 },
                 ("place_plan", _) => Answer::Noul {
                     p: if local.as_deref() == Some("trip") {
+                        0.9
+                    } else {
+                        0.0
+                    },
+                },
+                ("clock", _) => Answer::Noul {
+                    p: if local.as_deref() == Some("clock") {
                         0.9
                     } else {
                         0.0

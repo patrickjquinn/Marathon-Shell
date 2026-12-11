@@ -787,6 +787,12 @@ const REFERS: &str = "refers";
 /// December 2026").
 const DATED: &str = "dated";
 
+/// The router's yes-or-no question whether a request only asks the time
+/// now, today's date or the day of the week: answered from the clock. The
+/// phone's model, told the time, answered "what time is it" with the
+/// weather, or with times for tomorrow and Sunday as well.
+const CLOCK: &str = "clock";
+
 /// What Pilot says to someone who may be in danger, in the phone's
 /// language where it has the words.
 fn emergency_words(locale: &crate::lang::Locale) -> &'static str {
@@ -1557,6 +1563,21 @@ pub fn question_set() -> std::collections::BTreeMap<String, Question> {
             no: "Hello.\nThanks.\nHow are you?\nWhat can you do?\nWhy did you say \
                  that?\nWhat is the capital of Japan?\nTell me a joke.\nWill I need a coat \
                  today?\nWhat's on today?\nRemind me tomorrow at nine."
+                .into(),
+        },
+    );
+    q.insert(
+        CLOCK.into(),
+        Question::Noul {
+            criteria: "Does `utterance` only ask the time now, today's date or the day of \
+                       the week, and nothing more?"
+                .into(),
+            yes: "What time is it?\nWhat's the time now?\nWie spät ist es?\n¿Qué hora \
+                  es?\nWhat day is it?\nWhat's the date today?\nQuel jour sommes-nous ?"
+                .into(),
+            no: "How many days until Christmas?\nWhat time is it in Tokyo?\nWhat time does \
+                 the shop open?\nWill I need a coat today?\nWhat's on today?\nSet an \
+                 alarm for seven.\nHello."
                 .into(),
         },
     );
@@ -2591,6 +2612,18 @@ impl Pipeline {
                     );
                 }
             }
+        }
+        // The time or the date, from the clock in the person's language.
+        if yes(&answers, CLOCK) && yes(&answers, DATED) {
+            self.outcome(turn, "done");
+            let written = crate::lang::written_in(text).unwrap_or_else(crate::lang::current);
+            return mk(
+                "local",
+                vec![Card::Response {
+                    text: format!("{}, {}.", now.hhmm(), now.long_date_in(&written)),
+                    source: "device".into(),
+                }],
+            );
         }
         let parsed = intents::DETERMINISTIC.contains(&decision.intent.as_str())
             && intents::slots_for(&decision.intent, text).is_ok();
