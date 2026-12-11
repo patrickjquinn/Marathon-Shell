@@ -617,6 +617,9 @@ const LOCAL_INTENTS: &[(&str, &[&str])] = &[
             "¿Qué día es hoy?",
             "Quelle heure est-il ?",
             "Cén t-am é?",
+            "Do you know what the time is?",
+            "Pourriez-vous me dire l'heure ?",
+            "Können Sie mir sagen, wie spät es ist?",
         ],
     ),
 ];
