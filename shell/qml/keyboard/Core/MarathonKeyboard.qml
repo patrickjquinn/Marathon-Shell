@@ -387,7 +387,10 @@ Rectangle {
     }
 
     width: parent ? parent.width : 0
-    implicitHeight: mainColumn.implicitHeight
+    // The rows are placed by bindings, not a Column: a Column settles on the
+    // next polish, so the keyboard first reported only the prediction bar's
+    // height, and an app laid out for that alone.
+    implicitHeight: predictionLoader.height + (keyboard.active ? keyboardLayoutContainer.implicitHeight : 0) + (keyboard.showLanguageSelector ? languageSelector.height : 0)
     height: active ? implicitHeight : 0
     color: MColors.keyboardPlane
     onActiveChanged: {
@@ -436,11 +439,8 @@ Rectangle {
         target: Dictionary
     }
 
-    Column {
-        id: mainColumn
-
+    Item {
         anchors.fill: parent
-        spacing: 0
 
         Loader {
             id: predictionLoader
@@ -485,6 +485,7 @@ Rectangle {
                 "terminal": terminalLayout
             }
 
+            y: predictionLoader.height
             width: parent.width
             height: implicitHeight
             implicitHeight: layoutMap[keyboard.currentLayout].implicitHeight
@@ -778,6 +779,7 @@ Rectangle {
         LanguageSelector {
             id: languageSelector
 
+            y: predictionLoader.height + (keyboard.active ? keyboardLayoutContainer.height : 0)
             width: parent.width
             visible: keyboard.showLanguageSelector
             onDismissed: {
