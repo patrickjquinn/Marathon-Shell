@@ -183,6 +183,14 @@ class Arm(unittest.TestCase):
                          'root:*:20500::::::\nuser:$6$salt$hash:20420:0:99999:7:::\nnew:!:20500::::::\n')
         self.assertEqual((shipped / 'etc/shadow').stat().st_mode & 0o777, 0o640)
 
+    def test_the_remote_connection_settings_move_to_the_new_root(self):
+        shipped = self.image('26110201')
+        conf = 'etc/ssh/sshd_config.d/50-marathon-remote-connection.conf'
+        (self.root / conf).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / conf).write_text('PasswordAuthentication yes\n')
+        self.arm()
+        self.assertEqual((shipped / conf).read_text(), 'PasswordAuthentication yes\n')
+
     def test_reboot_restarts_once_armed(self):
         self.image('26110201')
         self.arm('--reboot')

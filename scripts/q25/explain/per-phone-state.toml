@@ -4,7 +4,7 @@
 
 [[rule]]
 check = "files"
-match = ["/etc/ssh/ssh_host_*", "/etc/machine-id", "/etc/hostname", "/etc/shadow", "/etc/adjtime", "/etc/localtime"]
+match = ["/etc/ssh/ssh_host_*", "/etc/ssh/sshd_config.d/50-marathon-remote-connection.conf", "/etc/machine-id", "/etc/hostname", "/etc/shadow", "/etc/adjtime", "/etc/localtime"]
 reason = "per-phone identity, clock and timezone"
 
 [[rule]]

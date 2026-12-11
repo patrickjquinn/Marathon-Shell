@@ -211,6 +211,7 @@ etc/locale.conf
 etc/localtime
 etc/adjtime
 etc/ssh/ssh_host_*
+etc/ssh/sshd_config.d/50-marathon-remote-connection.conf
 etc/NetworkManager/system-connections
 etc/q25-modem/modem.conf
 etc/marathon/update-channel
