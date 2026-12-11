@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 11 Dec 2026 15:21:35 +0000
+Subject: [PATCH] pmdomain: mediatek: mtk-mfg: Take the GPU as off when the EB
+ does not answer
+
+When the MT6858's EB did not answer the power-control IPI that turns
+the GPU off, mtk_mfg_power_off() returned the error and genpd kept the
+domain on. The EB had cut the GPU's power regardless, so the next
+runtime resume skipped the domain's power on and Panthor resumed onto
+an unpowered GPU: its MCU did not boot, its reset timed out and the bus
+stalled until the watchdog reset the phone.
+
+On a timeout, power the domain off anyway. The next power on asks the
+EB again, and if the EB still does not answer, or the MTCMOS count says
+the GPU stayed off, the power on fails and Panthor's resume returns an
+error instead of touching the GPU.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+index 981d8a4..de54de5 100644
+--- a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
++++ b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+@@ -942,7 +942,10 @@ static int mtk_mfg_power_off(struct generic_pm_domain *pd)
+ 	int ret;
+ 
+ 	ret = mtk_mfg_power_control(mfg, false);
+-	if (ret) {
++	if (ret == -ETIMEDOUT && mfg->variant->eb_always_on) {
++		/* Staying on would resume a GPU the EB may have cut */
++		dev_err(dev, "EB did not answer, taking the GPU as off\n");
++	} else if (ret) {
+ 		dev_err(dev, "power_control failed: %pe\n", ERR_PTR(ret));
+ 		return ret;
+ 	}
+-- 
+2.55.0
+
