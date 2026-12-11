@@ -10,11 +10,14 @@ import "../SettingsLogic.js" as Logic
 Page {
     id: page
 
-    readonly property bool remoteOn: Security.remoteConnection === "on"
+    readonly property string remoteState: Security.remoteConnection
+    readonly property bool remoteOn: remoteState === "on"
     readonly property bool passwordOk: passwordField.text.length >= 8
     // The shell keeps only the password's hash: this is the one set while
     // the page is open.
     property string applied: ""
+    // The password the page offered while off, until it's typed over or used.
+    property string suggested: ""
     // Waiting for the shell to turn remote connection "on" or "off".
     property string pending: ""
     property var addresses: []
@@ -28,6 +31,7 @@ Page {
 
     function apply(on, pin) {
         pending = on ? "on" : "off";
+        suggested = "";
         Security.setRemoteConnection(on, on ? passwordField.text : "", pin);
     }
 
@@ -43,10 +47,19 @@ Page {
         if (status === PageStatus.Active)
             refreshAddresses();
     }
-    Component.onCompleted: {
-        if (!remoteOn)
+    // Remote connection's state reaches the app after the page may be open.
+    function suggest() {
+        if (remoteState === "off" && passwordField.text === "") {
             passwordField.text = SettingsController.newRemotePassword();
+            suggested = passwordField.text;
+        } else if (remoteState === "on" && suggested !== "" && passwordField.text === suggested) {
+            passwordField.text = "";
+            suggested = "";
+        }
     }
+
+    onRemoteStateChanged: suggest()
+    Component.onCompleted: suggest()
 
     Connections {
         target: Security

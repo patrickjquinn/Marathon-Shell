@@ -987,8 +987,11 @@ struct Security1 {
 
 #[zbus::interface(name = "org.marathonos.Shell.Security1")]
 impl Security1 {
+    /// Rechecks remote connection too: the check at startup can fail
+    /// before systemd answers, and nothing else repeats it.
     async fn get_state(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<State> {
         ipc::admit(&h, "Security", &["system"]).await?;
+        io::spawn(refresh_remote_connection(self.qt.clone()));
         ipc::on_gui(&self.qt, |obj| state(&obj)).await
     }
 
