@@ -490,6 +490,19 @@ TestCase {
         verify(child(s.page, "checkItem").enabled);
     }
 
+    function test_updateNotInstalled() {
+        Updates.state = "notInstalled";
+        Updates.lastError = "space";
+        const s = open("updates");
+        compare(child(s.page, "statusLabel").text, "Couldn't install Marathon OS 26101801");
+        compare(child(s.page, "hintLabel").text, "There isn't room for its startup files. Your phone stays on 26101701.");
+        verify(!child(s.page, "installButton").visible);
+        verify(!child(s.page, "rebootButton").visible);
+        verify(child(s.page, "checkItem").enabled);
+        Updates.lastError = "failed";
+        compare(child(s.page, "hintLabel").text, "Your phone stays on 26101701 and tries again when it restarts.");
+    }
+
     function test_updateStates() {
         Updates.state = "idle";
         Updates.lastCheckedMs = 0;

@@ -4,7 +4,9 @@
 //! battery; a booted image older than one installed here is a rollback.
 //! With automatic updates (on by default) an update downloads once allowed,
 //! and an installed one restarts between 02:00 and 05:00 while the device is
-//! idle on charge; "Tonight" asks for that restart without them.
+//! idle on charge; "Tonight" asks for that restart without them. An
+//! installed version the boot loader could not be set up for (the carrier
+//! phones' `arm`, before greetd) is not installed, and says why.
 //!
 //! The state machine is `Machine`; one actor on the I/O thread drives it,
 //! sysupdated and the notifications, and hands Qt a view of it.
@@ -46,7 +48,8 @@ pub mod qobject {
         /// Settings' view: state, osVersion, availableVersion, downloadSize,
         /// releaseNotes, currentReleaseNotes, progress, blockedReason,
         /// rolledBackVersion, lastError, lastCheckedMs, autoUpdate and
-        /// restartScheduled.
+        /// restartScheduled. In notInstalled, lastError is why: "space" or
+        /// "failed".
         #[qinvokable]
         fn state(self: &Updates) -> QMap_QString_QVariant;
         #[qinvokable]
@@ -111,6 +114,9 @@ const PROBE_WITHIN: Duration = Duration::from_secs(60);
 /// How long `NetworkManager` and `UPower` have to answer a property read.
 const PROPERTY_WITHIN: Duration = Duration::from_secs(5);
 const RESTART_HOURS: std::ops::Range<i32> = 2..5;
+/// Written by the carrier phones' `arm` when an installed root could not be
+/// made the next boot: `version=` and `reason=`.
+const ARM_FAILED: &str = "/run/marathon-update-arm-failed";
 
 #[derive(Default)]
 pub struct UpdatesRust {
@@ -131,6 +137,8 @@ enum State {
     Downloading,
     ReadyToReboot,
     RolledBack,
+    /// Installed, but it could not be made the next boot.
+    NotInstalled,
     Error,
 }
 
@@ -149,6 +157,7 @@ enum Notice {
     Available,
     Restart,
     RolledBack,
+    NotInstalled,
     Updated,
 }
 
@@ -265,6 +274,8 @@ struct Machine {
     blocked: &'static str,
     rolled_back: String,
     error: String,
+    /// What `arm` left in `ARM_FAILED`: the version and why.
+    arm_failed: Option<(String, String)>,
     startup_pin: bool,
     /// Updates come from the test feed (marathon-update-channel).
     developer: bool,
@@ -286,17 +297,21 @@ impl Machine {
 
     /// What Settings shows.
     fn view(&self) -> serde_json::Value {
+        let (available, error) = match &self.arm_failed {
+            Some((version, why)) if self.state == State::NotInstalled => (version, why),
+            _ => (&self.available, &self.error),
+        };
         serde_json::json!({
             "state": self.state.name(),
             "osVersion": self.os_version,
-            "availableVersion": self.available,
+            "availableVersion": available,
             "downloadSize": self.download_size,
             "releaseNotes": self.notes,
             "currentReleaseNotes": self.current_notes,
             "progress": self.progress,
             "blockedReason": self.blocked,
             "rolledBackVersion": self.rolled_back,
-            "lastError": self.error,
+            "lastError": error,
             "lastCheckedMs": self.saved.last_checked,
             "autoUpdate": !self.saved.manual,
             "developerUpdates": self.developer,
@@ -329,10 +344,17 @@ impl Machine {
         };
         self.saved.last_seen_version.clone_from(&self.os_version);
         self.dirty = true;
+        self.arm_failed = self
+            .arm_failed
+            .take()
+            .filter(|(version, _)| version == installed && installed != self.os_version);
         if !installed.is_empty() && installed != self.os_version {
-            // Installed in an earlier boot and not running: it failed its
-            // health check and systemd-boot fell back to this one.
-            if ours == installed && self.saved.installed_boot_id != self.boot_id {
+            if self.arm_failed.is_some() {
+                self.state = State::NotInstalled;
+                self.announce(Notice::NotInstalled, installed);
+            } else if ours == installed && self.saved.installed_boot_id != self.boot_id {
+                // Installed in an earlier boot and not running: it failed
+                // its health check and systemd-boot fell back to this one.
                 installed.clone_into(&mut self.rolled_back);
                 self.state = State::RolledBack;
                 self.announce(Notice::RolledBack, installed);
@@ -398,6 +420,7 @@ impl Machine {
                 | State::UpToDate
                 | State::Available
                 | State::RolledBack
+                | State::NotInstalled
                 | State::Error
         ) {
             return;
@@ -423,7 +446,9 @@ impl Machine {
         }
         if version.is_empty() {
             self.available.clear();
-            self.state = if self.rolled_back.is_empty() {
+            self.state = if self.arm_failed.is_some() {
+                State::NotInstalled
+            } else if self.rolled_back.is_empty() {
                 State::UpToDate
             } else {
                 State::RolledBack
@@ -697,7 +722,8 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         .find(|p| Path::new(p).exists())
         .unwrap_or_default();
     let boot_id = io::read::<String>("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-    let m = Machine::new(image_version(Path::new(os_release)), boot_id, Saved::load());
+    let mut m = Machine::new(image_version(Path::new(os_release)), boot_id, Saved::load());
+    m.arm_failed = arm_failed(Path::new(ARM_FAILED));
     let notifier = Notifier {
         id: m.saved.notice_id,
         shown: None,
@@ -1162,6 +1188,26 @@ fn app_stream(xml: &[u8], version: &str) -> Option<(i64, String)> {
     Some((size, notes.join("\n")))
 }
 
+/// The version and reason in `ARM_FAILED`, when it is there.
+fn arm_failed(path: &Path) -> Option<(String, String)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let field = |key: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (version, why) = (field("version="), field("reason="));
+    if version.is_empty() {
+        return None;
+    }
+    log::warn(
+        "updates",
+        format_args!("{version} is installed but will not boot: {why}"),
+    );
+    Some((version, why))
+}
+
 /// `IMAGE_VERSION` from an os-release file.
 fn image_version(os_release: &Path) -> String {
     let text = std::fs::read_to_string(os_release).unwrap_or_default();
@@ -1340,6 +1386,15 @@ impl Notifier {
                 fl!("update-rolled-back-title", version = version),
                 fl!("update-rolled-back-body", previous = m.os_version.as_str()),
             ),
+            Notice::NotInstalled => {
+                let previous = m.os_version.as_str();
+                let body = if m.arm_failed.as_ref().is_some_and(|(_, why)| why == "space") {
+                    fl!("update-not-installed-space", previous = previous)
+                } else {
+                    fl!("update-not-installed-body", previous = previous)
+                };
+                (fl!("update-not-installed-title", version = version), body)
+            }
             Notice::Updated => (
                 fl!("update-updated-title", version = version),
                 fl!("update-updated-body"),
@@ -1708,6 +1763,47 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_image_arm_could_not_boot_is_not_installed_and_says_why() {
+        let saved = Saved {
+            installed_version: NEW.into(),
+            installed_boot_id: "boot-a".into(),
+            last_seen_version: OS.into(),
+            ..Saved::default()
+        };
+        let mut m = machine(saved.clone());
+        m.arm_failed = Some((NEW.into(), "space".into()));
+        m.probed(true, NEW);
+        assert_eq!(m.state, State::NotInstalled);
+        assert_eq!(notices(&m), [(Notice::NotInstalled, NEW)]);
+        let view = m.view();
+        assert_eq!(
+            (
+                &view["state"],
+                &view["availableVersion"],
+                &view["lastError"]
+            ),
+            (
+                &serde_json::json!("notInstalled"),
+                &serde_json::json!(NEW),
+                &serde_json::json!("space")
+            )
+        );
+        // Nothing newer on the server: it still says so.
+        m.check_now();
+        m.checked("");
+        assert_eq!(m.state, State::NotInstalled);
+        // Something newer is offered as usual.
+        m.check_now();
+        m.checked("26101901");
+        assert_eq!(m.state, State::Downloading);
+        // A note about another version is not this one's.
+        let mut m = machine(saved);
+        m.arm_failed = Some(("26101601".into(), "space".into()));
+        m.probed(true, NEW);
+        assert_eq!((m.state, m.arm_failed.is_none()), (State::RolledBack, true));
+    }
+
+    #[test]
     fn running_the_version_a_restart_notice_asked_for_withdraws_it() {
         // A fallback boot posted "restart into OS"; this boot is OS.
         let mut m = machine(Saved {
@@ -1811,6 +1907,17 @@ mod tests {
             Some((120, "Faster apps.\n• Maps".to_owned()))
         );
         assert_eq!(app_stream(xml, "none"), Some((-1, String::new())));
+    }
+
+    #[test]
+    fn the_arm_failure_note_parses() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arm-failed");
+        assert_eq!(arm_failed(&path), None);
+        std::fs::write(&path, "version=26101801\nreason=space\n").unwrap();
+        assert_eq!(arm_failed(&path), Some((NEW.into(), "space".into())));
+        std::fs::write(&path, "reason=failed\n").unwrap();
+        assert_eq!(arm_failed(&path), None);
     }
 
     #[test]

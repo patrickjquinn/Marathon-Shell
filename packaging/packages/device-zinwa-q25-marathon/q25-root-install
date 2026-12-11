@@ -29,6 +29,10 @@
 # initramfs and DTB, copied to the ESP's q25-boot/NAME, and its command line;
 # otherwise the entry is a copy of the booted one. A version with an entry
 # already was tried, and is left alone. --reboot restarts into it.
+# Arming first drops our entries whose root is gone, repointing the
+# fallback at the running root, and the boot directories only they booted.
+# An arm that fails names the version and why in
+# /run/marathon-update-arm-failed, for Settings.
 set -eu
 
 ESP=/boot
@@ -38,6 +42,7 @@ COUNTED=0
 REMOUNT=1
 ROOT=
 IMAGES_REL=/var/lib/marathon/images
+ARM_FAILED=
 
 die() { echo "q25-root-install: $*" >&2; exit 1; }
 say() { echo "q25-root-install: $*"; }
@@ -265,7 +270,7 @@ boot_files() {
 	dir=$ESP$BOOT_REL/$2
 	need=$(du -kc "$1/boot/linux.efi" "$1/boot/initramfs" "$1/boot/$DTB" | tail -n 1 | cut -f1)
 	free=$(df -k "$ESP" | awk 'NR == 2 { print $4 }')
-	[ "$free" -gt $((need + 1024)) ] || { say "ESP has $free KiB free, $need KiB needed"; return 1; }
+	[ "$free" -gt $((need + 1024)) ] || { say "ESP has $free KiB free, $need KiB needed"; arm_failed space; return 1; }
 	rm -rf "$dir"
 	mkdir -p "$dir"
 	for f in linux.efi:boot/linux.efi initramfs:boot/initramfs q25.dtb:boot/$DTB; do
@@ -285,6 +290,31 @@ prune_boot() {
 		n=${n##*/}
 		grep -qs "$BOOT_REL/$n/" "$ENTRIES"/*.conf || { say "remove:   $d"; rm -rf -- "$d"; }
 	done
+}
+
+# Why the arm of $newest failed, for Settings: space, or failed.
+arm_failed() {
+	[ -z "$ARM_FAILED" ] || printf 'version=%s\nreason=%s\n' "$newest" "$1" > "$ARM_FAILED"
+}
+
+# Our entries whose root is gone, but the fallback, which boots the running
+# root ($1) instead; then the boot directories only they booted.
+prune_gone() {
+	r=$(grep -o 'q25\.rootfs_file=[^ ]*' "$1")
+	[ -e "$CARRIER${r#*=}" ] || { say "${r#*=} is not on $CARRIER; pruning nothing"; return 0; }
+	for e in "$ENTRIES/marathon-q25-"*.conf; do
+		[ -f "$e" ] && [ "$e" != "$1" ] || continue
+		r=$(grep -o 'q25\.rootfs_file=[^ ]*' "$e" | head -n 1)
+		[ -n "$r" ] && [ ! -e "$CARRIER${r#*=}" ] || continue
+		if [ "${e##*/}" = marathon-q25-a-fallback.conf ]; then
+			say "fallback: ${r#*=} is gone; now a copy of ${1##*/}"
+			put "$e" "$(ours 0 < "$1")"
+		else
+			say "remove:   $e (${r#*=} is gone)"
+			rm -- "$e"
+		fi
+	done
+	prune_boot
 }
 
 # The entry whose options are this boot's command line, less the initrd=
@@ -331,6 +361,7 @@ arm() {
 	for f in "$ENTRIES/marathon-q25-b-$name.conf" "$ENTRIES/marathon-q25-b-$name"+*.conf; do
 		[ ! -e "$f" ] || { say "$name was armed before (${f##*/})"; return 0; }
 	done
+	[ "$DRY" = 1 ] || { ARM_FAILED=$ROOT/run/marathon-update-arm-failed; arm_failed failed; }
 
 	booted=$(booted_entry)
 	n=$(grep -o 'q25\.rootfs_file=[^ ]*' "$booted" | wc -l)
@@ -348,6 +379,7 @@ arm() {
 	fi
 
 	esp_rw
+	prune_gone "$booted"
 	new_cmdline=
 	carry "$CARRIER$IMAGES_REL/$name.ext4" "$name"
 	if [ -n "$new_cmdline" ]; then
@@ -369,6 +401,7 @@ arm() {
 	done
 	prune_boot
 	sync -f "$ESP"
+	rm -f "$ARM_FAILED"
 	say "armed; loader.conf now:"
 	cat "$LOADER"
 	[ "${1:-}" != --reboot ] || systemctl --no-block reboot

@@ -154,6 +154,10 @@ update-restart-ready = Marathon { $version } is ready.
 update-rolled-back-title = Marathon { $version } didn't start
 # $previous is the version it went back to.
 update-rolled-back-body = The update couldn't start, so Marathon went back to { $previous }.
+update-not-installed-title = Marathon { $version } couldn't be installed
+# $previous is the version the phone stays on.
+update-not-installed-space = There isn't room for its startup files. Marathon stays on { $previous }.
+update-not-installed-body = Marathon stays on { $previous } and tries again when it restarts.
 update-updated-title = Updated to Marathon { $version }
 update-updated-body = Tap to see what's new.
 update-installing = Installing update
