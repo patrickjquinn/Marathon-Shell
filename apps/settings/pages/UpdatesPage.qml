@@ -26,6 +26,8 @@ Page {
             return qsTr("Marathon OS %1 is ready to install").arg(Updates.availableVersion);
         case "rolledBack":
             return qsTr("Marathon OS %1 didn't start").arg(Updates.rolledBackVersion);
+        case "notInstalled":
+            return qsTr("Couldn't install Marathon OS %1").arg(Updates.availableVersion);
         case "error":
             return Updates.availableVersion !== "" ? qsTr("Couldn't install Marathon OS %1").arg(Updates.availableVersion) : qsTr("Couldn't check for updates");
         default:
@@ -49,6 +51,10 @@ Page {
             return Updates.restartScheduled ? qsTr("It restarts tonight between 2 and 5 AM, on charge and not in use. If it doesn't start properly, your phone goes back to the version it has now.") : qsTr("Restart to finish. If it doesn't start properly, your phone goes back to the version it has now.");
         case "rolledBack":
             return qsTr("Your phone went back to %1. A fixed update will be offered when it's published.").arg(Updates.osVersion);
+        case "notInstalled":
+            if (Updates.lastError === "space")
+                return qsTr("There isn't room for its startup files. Your phone stays on %1.").arg(Updates.osVersion);
+            return qsTr("Your phone stays on %1 and tries again when it restarts.").arg(Updates.osVersion);
         case "error":
             return Updates.availableVersion !== "" ? qsTr("The download didn't finish. Pull down to try again.") : qsTr("Couldn't reach the update server. Check your connection, then pull down to try again.");
         default:
