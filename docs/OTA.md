@@ -426,6 +426,22 @@ copy-on-write images as files in `/data`.
    `loader.conf.before-<name>`. Other `marathon-q25-b-*` entries go. A root
    installed before a power loss is armed at the next boot, which then
    restarts before greetd.
+
+   Before it copies anything, `arm` drops the `marathon-q25-*` entries whose
+   root sysupdate has deleted, and the `q25-boot/<name>` directories that
+   only they booted. A fallback whose root is gone becomes a copy of the
+   booted entry, so it boots again even if the arm then fails. The booted
+   entry, entries that are not `marathon-q25-*`, and everything on the ESP
+   outside `q25-boot/` and those entries (firmware, U-Boot, hand-placed
+   kernels) are left alone; `q25-boot/` is the updater's. An arm that still
+   fails, for want of ESP space or otherwise, writes the version and the
+   reason (`space` or `failed`) to `/run/marathon-update-arm-failed`. The
+   boot-time arm runs before greetd, so the shell reads it at start:
+   Settings > Software updates says the version couldn't be installed and
+   why, a notification says so once, and the next restart tries again.
+   The Jolla and the other carrier phones do the same with
+   `marathon-carrier-root-install` (marathon-carrier r12,
+   device-zinwa-q25-marathon r87).
 3. systemd-boot boots the newest `marathon-q25` entry with tries left,
    renaming it `+2-1`, `+1-2`, `+0-3` (U-Boot has `CONFIG_FAT_WRITE` and
    renames files). Once `q25-boot-check` passes (greetd and the GPU guard
@@ -710,8 +726,13 @@ on the host and rewriting it.
   root's modules, until `sync-boot` restarts it on its own; drivers that
   need a newer kernel's symbols fail to load for that one boot.
 - Zinwa Q25: `q25-boot` holds two kernels, the counted entry's and the
-  fallback's, about 30 MB each on a 236 MB ESP; `arm` refuses when it would
-  not fit.
+  fallback's, about 30 MB each on a 236 MB ESP. `arm` first drops the boot
+  files of roots that are gone; when the update still does not fit (an ESP
+  filled by hand), it is not armed and Settings says so.
+- Carrier phones: from sysupdate deleting the fallback's root at download
+  until the arm at the next shutdown, the fallback names a root that is
+  gone. Only a trial falls back, and a trial starts only from an arm, which
+  repoints it first.
 - Zinwa Q25: the state carried into a new root is a fixed list; state
   outside it written on the running root stays in that root.
 - Zinwa Q25: `q25-lk-update` writes `lk_a` only and nothing falls back to

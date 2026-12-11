@@ -92,6 +92,12 @@ MOUNT = ('#!/bin/sh\ncase "$1 $2" in\n'
          '*) exit 1 ;;\nesac\n')
 UMOUNT = '#!/bin/sh\nrm "$1"\n'
 SYSTEMCTL = '#!/bin/sh\necho "$@" >> "$(dirname "$0")/systemctl.log"\n'
+# An ESP of {} KiB: what is free is what its files leave.
+DF = ('#!/bin/sh\nused=$(du -sk "$2" | cut -f1)\n'
+      'echo "Filesystem 1K-blocks Used Available Use% Mounted on"\n'
+      'echo "esp {0} $used $(({0} - used)) 0% $2"\n')
+DTB = 'boot/dtbs/mediatek/mt8781-zinwa-q25.dtb'
+CMDLINE = 'usr/lib/kernel-cmdline.d/50-device-zinwa-q25.conf'
 
 
 class Arm(unittest.TestCase):
@@ -113,6 +119,8 @@ class Arm(unittest.TestCase):
         self.boot(OPTIONS)
         (self.root / 'etc').mkdir()
         (self.root / 'etc/os-release').write_text(OS_RELEASE)
+        (self.root / 'run').mkdir()
+        self.arm_failed = self.root / 'run/marathon-update-arm-failed'
         self.state = {
             'etc/machine-id': 'a' * 32 + '\n',
             'etc/NetworkManager/system-connections/Home wifi.nmconnection': '[connection]\nid=Home\n',
@@ -142,6 +150,25 @@ class Arm(unittest.TestCase):
         (shipped / 'etc/q25-modem/modem.conf').write_text('IA_APN=""\n')
         (shipped / 'etc/q25-modem/properties').write_text('defaults\n')
         return shipped
+
+    def boot_files(self, shipped):
+        """The root's own kernel, initramfs, DTB and command line: 1204 KiB."""
+        for rel, kib in (('boot/linux.efi', 600), ('boot/initramfs', 600), (DTB, 4)):
+            (shipped / rel).parent.mkdir(parents=True, exist_ok=True)
+            (shipped / rel).write_bytes(b'k' * kib * 1024)
+        (shipped / CMDLINE).parent.mkdir(parents=True)
+        (shipped / CMDLINE).write_text('console=tty0 quiet\n')
+
+    def esp_free(self, kib):
+        """The ESP's size, set so that kib KiB of it are free now."""
+        used = int(subprocess.run(['du', '-sk', str(self.esp)], check=True, capture_output=True,
+                                  text=True).stdout.split()[0])
+        (self.bin / 'df').write_text(DF.format(used + kib))
+        (self.bin / 'df').chmod(0o755)
+
+    def esp_file(self, rel, kib=1):
+        (self.esp / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.esp / rel).write_bytes(b'x' * kib * 1024)
 
     def arm(self, *args, check=True):
         cmd = ['sh', str(SCRIPT), '--esp', str(self.esp), '--carrier', str(self.carrier),
@@ -209,6 +236,7 @@ class Arm(unittest.TestCase):
         self.assertEqual(self.esp_tree(), before)
         self.assertEqual((shipped / 'etc/machine-id').read_text(), 'uninitialized\n')
         self.assertFalse((self.bin / 'systemctl.log').exists())
+        self.assertFalse(self.arm_failed.exists())
 
     def test_nothing_newer_installed_changes_nothing(self):
         before = self.esp_tree()
@@ -278,6 +306,69 @@ class Arm(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('cannot tell which entry booted', result.stderr)
         self.assertEqual(self.esp_tree(), before)
+        self.assertEqual(self.arm_failed.read_text(), 'version=26110201\nreason=failed\n')
+
+    def test_a_full_esp_drops_what_only_gone_roots_boot_and_then_arms(self):
+        # Two roots sysupdate deleted: a failed trial and the fallback's.
+        failed, fallback = f'{STEM}26100101', f'{STEM}26100201'
+        self.esp_file(f'q25-boot/{failed}/linux.efi', 3000)
+        (self.entries / f'marathon-q25-b-{failed}+0-3.conf').write_text(
+            f'linux /q25-boot/{failed}/linux.efi\noptions q25.rootfs_file=/var/lib/marathon/images/{failed}.ext4\n')
+        self.esp_file(f'q25-boot/{fallback}/linux.efi', 600)
+        (self.entries / 'marathon-q25-a-fallback.conf').write_text(
+            f'linux /q25-boot/{fallback}/linux.efi\noptions q25.rootfs_file=/var/lib/marathon/images/{fallback}.ext4\n')
+        # Not ours: firmware, hand-placed kernels and a hand-made entry, even
+        # one whose root is gone, and the boot files it names.
+        theirs = ['EFI/BOOT/BOOTAA64.EFI', 'linux-q25-adc-test.efi', 'dev/linux.efi', 'q25-boot/dev/linux.efi']
+        for rel in theirs:
+            self.esp_file(rel)
+        dev = 'linux /q25-boot/dev/linux.efi\noptions q25.rootfs_file=/var/lib/marathon/images/gone-dev.ext4\n'
+        (self.entries / 'dev.conf').write_text(dev)
+        shipped = self.image('26110201')
+        self.boot_files(shipped)
+        self.esp_free(1500)
+        self.arm_failed.write_text('version=26110201\nreason=space\n')
+        self.arm()
+        name = f'{STEM}26110201'
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()),
+                         ['dev.conf', 'everyday.conf', 'marathon-q25-a-fallback.conf',
+                          f'marathon-q25-b-{name}+3.conf'])
+        self.assertEqual(sorted(p.name for p in (self.esp / 'q25-boot').iterdir()), ['dev', name])
+        self.assertIn('images/old.ext4', (self.entries / 'marathon-q25-a-fallback.conf').read_text())
+        self.assertIn(f'linux /q25-boot/{name}/linux.efi\n', (self.entries / f'marathon-q25-b-{name}+3.conf').read_text())
+        self.assertEqual((self.entries / 'dev.conf').read_text(), dev)
+        self.assertEqual((self.entries / 'everyday.conf').read_text(), CURRENT)
+        for rel in theirs:
+            self.assertTrue((self.esp / rel).is_file(), rel)
+        self.assertFalse(self.arm_failed.exists())
+
+    def test_an_update_that_cannot_fit_says_so_and_leaves_a_fallback_that_boots(self):
+        # Running 26110201, blessed, from its own boot files; its fallback
+        # boots old.ext4.
+        self.boot_files(self.image('26110201'))
+        self.arm()
+        name = f'{STEM}26110201'
+        running = self.entries / f'marathon-q25-b-{name}.conf'
+        (self.entries / f'marathon-q25-b-{name}+3.conf').rename(running)
+        self.boot(next(line for line in running.read_text().splitlines() if line.startswith('options ')))
+        (self.root / 'etc/os-release').write_text(OS_RELEASE.replace('26110101', '26110201'))
+        # Downloading 26110301 made sysupdate delete old.ext4.
+        (self.images / 'old.ext4').unlink()
+        self.boot_files(self.image('26110301'))
+        self.esp_free(1000)
+        before = {rel: text for rel, text in self.esp_tree().items() if rel.startswith(f'q25-boot/{name}/')}
+        result = self.arm('--reboot', check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('KiB needed', result.stdout)
+        self.assertEqual(self.arm_failed.read_text(), 'version=26110301\nreason=space\n')
+        fallback = (self.entries / 'marathon-q25-a-fallback.conf').read_text()
+        self.assertIn(f'q25.rootfs_file=/var/lib/marathon/images/{name}.ext4', fallback)
+        self.assertIn(f'linux /q25-boot/{name}/linux.efi\n', fallback)
+        self.assertTrue(fallback.endswith('version 0\n'))
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()),
+                         ['everyday.conf', 'marathon-q25-a-fallback.conf', running.name])
+        self.assertEqual({rel: text for rel, text in self.esp_tree().items() if rel.startswith('q25-boot/')}, before)
+        self.assertFalse((self.bin / 'systemctl.log').exists())
 
 
 if __name__ == '__main__':
