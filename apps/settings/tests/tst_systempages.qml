@@ -696,6 +696,40 @@ TestCase {
         verify(!remote.enabled);
     }
 
+    function test_remoteConnectionLateOnOffersNoPassword() {
+        const s = open("developer");
+        compare(child(s.page, "passwordField").text, "");
+        Security.remoteConnection = "on";
+        compare(child(s.page, "passwordField").text, "");
+        verify(child(s.page, "saveButton").visible);
+        verify(!child(s.page, "saveButton").enabled);
+    }
+
+    function test_remoteConnectionLateOffOffersAPassword() {
+        const s = open("developer");
+        compare(child(s.page, "passwordField").text, "");
+        Security.remoteConnection = "off";
+        compare(child(s.page, "passwordField").text, "abcd-efgh-jkmn");
+    }
+
+    function test_remoteConnectionOnDropsAnUntouchedSuggestion() {
+        Security.remoteConnection = "off";
+        const s = open("developer");
+        Security.remoteConnection = "on";
+        compare(child(s.page, "passwordField").text, "");
+        verify(!child(s.page, "saveButton").enabled);
+    }
+
+    function test_remoteConnectionOnKeepsATypedPassword() {
+        const s = open("developer");
+        child(s.page, "passwordField").text = "my-own-password";
+        Security.remoteConnection = "off";
+        compare(child(s.page, "passwordField").text, "my-own-password");
+        Security.remoteConnection = "on";
+        compare(child(s.page, "passwordField").text, "my-own-password");
+        verify(child(s.page, "saveButton").enabled);
+    }
+
     function test_remoteConnectionOnWithoutAPin() {
         Security.remoteConnection = "off";
         const s = open("developer");
@@ -706,6 +740,7 @@ TestCase {
         Security.remoteConnectionApplied();
         verify(!child(s.page, "remoteSwitch").busy);
         verify(child(s.page, "remoteSwitch").checked);
+        compare(child(s.page, "passwordField").text, "abcd-efgh-jkmn");
         verify(!child(s.page, "saveButton").enabled);
     }
 
