@@ -68,6 +68,30 @@ TestCase {
         compare(Qt.inputMethod.keyboardRectangle.height, 0);
     }
 
+    // An app lays itself out from the first keyboard rect it hears, so a
+    // keyboard coming up reports all of it at once, not just the
+    // prediction bar first (issue #263).
+    function test_firstRectangleIsTheWholeKeyboard() {
+        field.focus = false;
+        tryVerify(() => !vkb.active && !keyboard().active);
+        wait(100);
+        const context = keyboard().inputContext;
+        const heights = [];
+        const record = () => {
+            if (context.keyboardRectangle.height > 0)
+                heights.push(context.keyboardRectangle.height);
+        };
+        context.keyboardRectangleChanged.connect(record);
+        window.requestActivate();
+        field.forceActiveFocus();
+        tryVerify(() => vkb.active && keyboard().active, 5000, "keyboard not up");
+        tryVerify(() => heights.length > 0, 5000, "no keyboard rect");
+        // Long enough for a lagging layout to report again.
+        wait(100);
+        context.keyboardRectangleChanged.disconnect(record);
+        compare(heights.join(), String(keyboard().height));
+    }
+
     function test_typingKeepsTheFieldFocused() {
         const keys = ["h", "i", "shift", "t"];
         for (let i = 0; i < keys.length; ++i) {
