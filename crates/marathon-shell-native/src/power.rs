@@ -1676,6 +1676,7 @@ static WAKES: LazyLock<Mutex<HashMap<String, Vec<Sender<bool>>>>> = LazyLock::ne
 fn state(power: &Power) -> State {
     State::from([
         ("dozing".to_owned(), value(!display::screen_on())),
+        ("locked".to_owned(), value(crate::session::locked())),
         ("batteryLevel".to_owned(), value(power.battery_level)),
         ("isCharging".to_owned(), value(power.is_charging)),
         ("isPluggedIn".to_owned(), value(power.is_plugged_in)),

@@ -2,6 +2,11 @@
 //! and polls for tags only while the screen is also on, so its field never
 //! runs in a pocket. A tag's first record shows as a notification; a web
 //! link on it opens in Pacific when the notification is tapped.
+//!
+//! While Deckard's Android runs on a phone whose controller it can take
+//! (its runtime's `nfc`), Android's NFC stack has the controller, for
+//! reader mode and card emulation by Android apps: neard powers it down,
+//! and Deckard turns Android's NFC on and off with the setting.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,10 +29,14 @@ const NEARD: &str = "org.neard";
 const ADAPTER: &str = "org.neard.Adapter";
 const TAG: &str = "org.neard.Tag";
 const RECORD: &str = "org.neard.Record";
+const DECKARD: &str = "org.marathonos.Deckard";
+const DECKARD_PATH: &str = "/org/marathonos/Deckard";
+const DECKARD_IFACE: &str = "org.marathonos.Deckard1";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static SCREEN_ON: AtomicBool = AtomicBool::new(true);
 static ADAPTER_PRESENT: AtomicBool = AtomicBool::new(false);
+static ANDROID_HAS_IT: AtomicBool = AtomicBool::new(false);
 static WAKE: OnceLock<Sender<()>> = OnceLock::new();
 /// The wait after the first failed try at what the adapter should be doing;
 /// each failure after it doubles the wait, up to `MAX_WAIT`.
@@ -59,6 +68,7 @@ fn wake() {
         let (tx, rx) = async_channel::bounded(4);
         io::each_system_bus(move |bus| run(bus, rx.clone()));
         io::each_session_bus(follow_taps);
+        io::each_session_bus(follow_android);
         tx
     });
     wake.try_send(()).ok();
@@ -294,7 +304,7 @@ async fn apply(bus: &zbus::Connection, neard: &mut Neard) -> Result<(), String> 
     let Some(path) = neard.adapter.clone() else {
         return Ok(());
     };
-    let enabled = ENABLED.load(Ordering::Relaxed);
+    let enabled = ENABLED.load(Ordering::Relaxed) && !ANDROID_HAS_IT.load(Ordering::Relaxed);
     let poll = enabled && SCREEN_ON.load(Ordering::Relaxed) && neard.tags.is_empty();
     let adapter = match zbus::Proxy::new(bus, NEARD, path.clone(), ADAPTER).await {
         Ok(a) => a,
@@ -383,6 +393,78 @@ async fn show(record: &HashMap<String, OwnedValue>) {
     }
 }
 
+/// Whether a Deckard runtime dictionary says Android runs, or is starting,
+/// and can take the controller: its NFC stack opens the controller while it
+/// boots, which fails while neard has it powered.
+fn android_has_it(runtime: &HashMap<String, OwnedValue>) -> bool {
+    matches!(
+        text(runtime, "state").as_deref(),
+        Some("starting" | "running")
+    ) && flag(runtime, "nfc")
+}
+
+fn set_android(has_it: bool) {
+    if ANDROID_HAS_IT.swap(has_it, Ordering::Relaxed) != has_it {
+        wake();
+    }
+}
+
+/// Follows Deckard's runtime: Android takes the controller while it runs.
+async fn follow_android(session: zbus::Connection) {
+    let rule = MatchRule::builder()
+        .msg_type(MessageType::Signal)
+        .path(DECKARD_PATH)
+        .interface(DECKARD_IFACE)
+        .member("RuntimeChanged")
+        .build();
+    let changes = match rule {
+        Ok(rule) => {
+            MessageStream::for_match_rule(rule, &session, std::num::NonZeroUsize::new(8)).await
+        }
+        Err(e) => Err(e),
+    };
+    let owners = async {
+        DBusProxy::new(&session)
+            .await?
+            .receive_name_owner_changed_with_args(&[(0, DECKARD)])
+            .await
+    };
+    let (Ok(changes), Ok(owners)) = (changes, owners.await) else {
+        return log::warn("nfc", "cannot follow Deckard");
+    };
+    let read = || async {
+        let reply = session
+            .call_method(
+                Some(DECKARD),
+                DECKARD_PATH,
+                Some(DECKARD_IFACE),
+                "GetRuntime",
+                &(),
+            )
+            .await;
+        reply
+            .ok()
+            .and_then(|r| r.body().deserialize::<HashMap<String, OwnedValue>>().ok())
+            .is_some_and(|runtime| android_has_it(&runtime))
+    };
+    set_android(read().await);
+    let events = changes
+        .filter_map(|m| {
+            let runtime: HashMap<String, OwnedValue> = m.ok()?.body().deserialize().ok()?;
+            Some(Some(android_has_it(&runtime)))
+        })
+        .or(owners.map(|_| None));
+    let mut events = std::pin::pin!(events);
+    while let Some(event) = events.next().await {
+        let has_it = match event {
+            Some(has_it) => has_it,
+            // Deckard came or went: ask it, or nobody has Android.
+            None => read().await,
+        };
+        set_android(has_it);
+    }
+}
+
 async fn follow_taps(session: zbus::Connection) {
     let actions = async {
         NotificationsProxy::new(&session)
@@ -429,6 +511,25 @@ mod tests {
         assert_eq!(waits, [1, 2, 4, 8, 16, 32, 60, 60, 60, 60]);
         assert!(!retry.ready(now + Duration::from_secs(59)));
         assert!(retry.ready(now + MAX_WAIT));
+    }
+
+    #[test]
+    fn android_has_the_controller_while_it_starts_or_runs_on_an_nci_phone() {
+        let runtime = |state: &str, nfc: bool| {
+            HashMap::from([
+                (
+                    "state".to_owned(),
+                    OwnedValue::from(zbus::Str::from(state.to_owned())),
+                ),
+                ("nfc".to_owned(), OwnedValue::from(nfc)),
+            ])
+        };
+        assert!(android_has_it(&runtime("running", true)));
+        assert!(!android_has_it(&runtime("running", false)));
+        assert!(android_has_it(&runtime("starting", true)));
+        assert!(!android_has_it(&runtime("stopping", true)));
+        assert!(!android_has_it(&runtime("stopped", true)));
+        assert!(!android_has_it(&HashMap::new()));
     }
 
     #[test]

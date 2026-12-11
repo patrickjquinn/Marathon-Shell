@@ -2,12 +2,20 @@
 //! transitions. Unlocking within `lockDelay` seconds of locking skips the PIN.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use crate::{io, log};
+use crate::{io, log, power};
+
+/// Whether the session is locked, for Power1's state.
+static LOCKED: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn locked() -> bool {
+    LOCKED.load(Ordering::Relaxed)
+}
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -161,6 +169,8 @@ impl Session {
             0
         };
         self.is_locked_changed();
+        LOCKED.store(locked, Ordering::Relaxed);
+        power::state_changed();
         crate::status_led::locked(locked);
     }
 
