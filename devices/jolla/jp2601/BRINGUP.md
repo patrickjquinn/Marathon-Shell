@@ -686,6 +686,17 @@ differently:
   re-reads power-good on both. On a charger it stays at 10 s: the
   charger's TS pin is not on the thermistor and its watchdog is off, so
   this check is the only stop at 55 C and below 0 C.
+- **Series: `linux-mt6858` r60, 0386 (no system idle while the GPUEB
+  answers).** 26121101 (r59) hard-reset every 1-1.5 h (`HW_reboot`). The
+  console ramoops of all five resets on 2026-12-11 shows one sequence: "No
+  answer to GPUFreq IPI command 6" (power off) after 10 s, then at the next
+  runtime resume "Failed to boot MCU", "Soft reset timeout", and the
+  watchdog. Toggling `power/control` on/auto with the screen off failed on
+  the 8th cycle; with the `system-vcore` idle state disabled on every CPU,
+  60 cycles passed. A CPU waking every 500 ms did not bring the answer, so
+  the EB stalls, not only its interrupt. 0386 holds a CPU latency request
+  of 0 from each command until its answer (1-21 ms). Why 26120801 went two
+  days without it is not settled; no r57-r59 patch touches the GPU path.
 - **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
   host and bus gates are its real `pericfg_ao` clocks and turn off when
   mtk-sd runtime-suspends. No measurable change in screen-off drain. The

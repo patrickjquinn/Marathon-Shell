@@ -51,11 +51,12 @@
 # VCP decoder: a default bitstream buffer size, the stream's codec told to
 # the firmware, and the coded formats and sizes the firmware reports),
 # then 0383 (the battery's charge from the gauge's coulomb counter), then
-# 0384-0385 (the charger's temperature checked only on a charger)
+# 0384-0385 (the charger's temperature checked only on a charger), then
+# 0386 (no system-level idle while the GPUEB answers)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=59
+pkgrel=60
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -480,6 +481,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
 	0384-dt-bindings-mfd-mediatek-mt6720-Require-the-charger-.patch
 	0385-power-supply-mt6720-charger-Poll-the-temperature-onl.patch
+	0386-pmdomain-mediatek-mtk-mfg-Keep-the-CPUs-awake-while-.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -960,5 +962,6 @@ f3869442a8e618d7d4e6ccb3b72c5a1793c08acfc48e8285c473992afcaf31d1a46f3af52c890d76
 63745361ebb11a5041cc9feeec9a3f3b1171e21975d62744ffb67c9077ede3f68e012f59cf74102b3ec05c1e97e5cf82983b47cd608e84e402ad00bc6d0fcc71  0383-power-supply-mt6720-battery-Count-the-charge-with-th.patch
 461621cf2be2d04cc07abc2ac9ceb2cbe58724260f354dccf94773c2db35d63b822ce330861097803ad984b8795441dc4b91d2f0b4978bebeb6ee88a9abc3daa  0384-dt-bindings-mfd-mediatek-mt6720-Require-the-charger-.patch
 1221588df62ec08cbcaf324336cbc6fcf2bd02f37ae2b324a209e165aa0ecd030ec12bda4191789c38f9e3b5c62d546111a41e8abeb24190f7fb6089d745e894  0385-power-supply-mt6720-charger-Poll-the-temperature-onl.patch
+87c32f66f4a139fe55215d768af8dcd9c090dcdc63306b273a51a8af78f2105ca4f5819bdc76cc76b0f94faabbcd5d1c3168f53d6eb3f5078beff53ca2c55340  0386-pmdomain-mediatek-mtk-mfg-Keep-the-CPUs-awake-while-.patch
 f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
 "

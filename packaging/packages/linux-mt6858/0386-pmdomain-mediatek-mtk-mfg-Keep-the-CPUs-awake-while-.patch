@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 11 Dec 2026 14:17:25 +0000
+Subject: [PATCH] pmdomain: mediatek: mtk-mfg: Keep the CPUs awake while the EB
+ answers
+
+On the MT6858, the GPUEB sometimes never answers a power-control IPI
+that turns the GPU off: "No answer to GPUFreq IPI command 6" after 10 s.
+The domain then stays on as far as genpd knows, while the EB has left
+the GPU unpowered, so the next runtime resume cannot boot Panthor's MCU,
+and its reset stalls the bus until the watchdog resets the phone.
+
+It happens when the SoC enters its system-level idle state (26 MHz off,
+vcore low) while the EB works: GPU power cycles from runtime PM with
+the screen off failed on the 8th cycle, and passed 60 cycles with that
+idle state disabled. A CPU waking every 500 ms did not bring the answer,
+so the EB itself stalls, not just its interrupt.
+
+Hold a CPU latency request of 0 from sending a command until its answer.
+It lasts the EB's answer time, 1-21 ms, at each GPU power on or off.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c | 23 +++++++++++++++++---
+ 1 file changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+index 6f77fc2..981d8a4 100644
+--- a/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
++++ b/drivers/pmdomain/mediatek/mtk-mfg-pmdomain.c
+@@ -23,6 +23,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/pm_domain.h>
+ #include <linux/pm_opp.h>
++#include <linux/pm_qos.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/units.h>
+@@ -304,6 +305,7 @@ struct mtk_mfg {
+ 	struct dev_pm_opp_data *stack_opps;
+ 	struct mtk_mfg_mbox *gf_mbox;
+ 	struct mtk_mfg_mbox *slp_mbox;
++	struct pm_qos_request cpu_qos;
+ 	const struct mtk_mfg_variant *variant;
+ };
+ 
+@@ -326,6 +328,12 @@ struct mtk_mfg_variant {
+ 	bool single_commit;
+ 	/** @ipi_timeout_ms: how long the EB may take to answer, 500 if 0 */
+ 	unsigned int ipi_timeout_ms;
++	/**
++	 * @ipi_cpus_awake: keep the CPUs out of deep idle until the EB has
++	 * answered, as the EB stalls if the SoC enters a system-level low power
++	 * state while it powers the GPU on or off
++	 */
++	bool ipi_cpus_awake;
+ 	int (*init)(struct mtk_mfg *mfg);
+ };
+ 
+@@ -504,7 +512,8 @@ static int mtk_mfg_eb_wait_ready(struct mtk_mfg *mfg)
+ static int mtk_mfg_send_ipi(struct mtk_mfg *mfg, struct mtk_mfg_ipi_msg *msg)
+ {
+ 	struct device *dev = &mfg->pdev->dev;
+-	unsigned long wait;
++	unsigned long timeout = msecs_to_jiffies(mfg->variant->ipi_timeout_ms ?: 500);
++	unsigned long wait = 0;
+ 	int ret;
+ 
+ 	msg->magic = mfg->ipi_magic;
+@@ -519,14 +528,21 @@ static int mtk_mfg_send_ipi(struct mtk_mfg *mfg, struct mtk_mfg_ipi_msg *msg)
+ 
+ 	reinit_completion(&mfg->gf_mbox->rx_done);
+ 
++	if (mfg->variant->ipi_cpus_awake)
++		cpu_latency_qos_add_request(&mfg->cpu_qos, 0);
++
+ 	ret = mbox_send_message(mfg->gf_mbox->ch, msg);
++	if (ret >= 0)
++		wait = wait_for_completion_timeout(&mfg->gf_mbox->rx_done, timeout);
++
++	if (mfg->variant->ipi_cpus_awake)
++		cpu_latency_qos_remove_request(&mfg->cpu_qos);
++
+ 	if (ret < 0) {
+ 		dev_err(dev, "Cannot send GPUFreq IPI command: %pe\n", ERR_PTR(ret));
+ 		return ret;
+ 	}
+ 
+-	wait = wait_for_completion_timeout(&mfg->gf_mbox->rx_done,
+-					   msecs_to_jiffies(mfg->variant->ipi_timeout_ms ?: 500));
+ 	if (!wait) {
+ 		dev_err(dev, "No answer to GPUFreq IPI command %u\n", le32_to_cpu(msg->cmd));
+ 		return -ETIMEDOUT;
+@@ -777,6 +793,7 @@ static const struct mtk_mfg_variant mtk_mfg_mt6858_variant = {
+ 	.single_commit = true,
+ 	/* As long as the vendor driver waits */
+ 	.ipi_timeout_ms = 10000,
++	.ipi_cpus_awake = true,
+ 	.init = mtk_mfg_mt6858_init,
+ };
+ 
+-- 
+2.55.0
+

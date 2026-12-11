@@ -48,6 +48,8 @@ PATCHES = {
     PKG + "linux-mt6858": [
         ("power-supply-mt6720-battery-Read-the-ADCs-once-per-b",
          "UPower's polls go back to ~35 PMIC I2C transfers each (#279)"),
+        ("pmdomain-mediatek-mtk-mfg-Keep-the-CPUs-awake-while-",
+         "the GPUEB stalls in system idle and the GPU's runtime PM resets the phone"),
     ],
 }
 
