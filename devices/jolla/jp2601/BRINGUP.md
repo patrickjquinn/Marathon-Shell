@@ -697,6 +697,15 @@ differently:
   the EB stalls, not only its interrupt. 0386 holds a CPU latency request
   of 0 from each command until its answer (1-21 ms). Why 26120801 went two
   days without it is not settled; no r57-r59 patch touches the GPU path.
+  On the phone (r60 kernel on the 26121101 root, 2026-12-11): 150 cycles
+  of the same loop with `system-vcore` enabled, no GPU error, then 1 h 38
+  min up with `auto` and no reset.
+- **Series: `linux-mt6858` r61, 0387 (a missed EB answer fails cleanly).
+  Not exercised on the phone: r60 no longer misses one.** A power off the
+  EB does not answer now takes the domain as off, so the next resume asks
+  the EB to power on again; a GPU that stays off fails that power on (no
+  answer, or the MTCMOS count check) and Panthor's resume returns an error
+  rather than resetting an unpowered GPU into a bus hang.
 - **Series: `linux-mt6858` r39, 0336-0339 (MSDC1 gates, UFS M-PHY).** MSDC1's
   host and bus gates are its real `pericfg_ao` clocks and turn off when
   mtk-sd runtime-suspends. No measurable change in screen-off drain. The
