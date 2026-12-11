@@ -141,6 +141,14 @@ class TestNativeClientScale : public QObject {
     }
 
     // This test process was not started by a shell, so it is a native client.
+    void containerClientsAreFound() {
+        QVERIFY(NativeClientScale::inContainer("0::/lxc.payload.deckard/system/uid_0/pid_225\n"));
+        QVERIFY(!NativeClientScale::inContainer(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/foot.service\n"));
+        QVERIFY(!NativeClientScale::inContainer("0::/lxc.monitor.deckard\n"));
+        QVERIFY(!NativeClientScale::inContainer(QByteArray()));
+    }
+
     void nativeClientIsToldTheScale() {
         QTemporaryDir runtime;
         qputenv("XDG_RUNTIME_DIR", runtime.path().toLocal8Bit());

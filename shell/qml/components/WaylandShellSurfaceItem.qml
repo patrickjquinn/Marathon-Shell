@@ -26,7 +26,7 @@ NativeSurfaceItem {
     // A native client draws in its own pixels, the shell's over nativeScale.
     // The item takes the surface's size in those and is scaled up, so popups,
     // subsurfaces and touch points map 1:1 onto the client's coordinates.
-    readonly property real clientScale: !isPreview && launchCompositor && launchCompositor.usesNativeScale(surface) ? launchCompositor.nativeScale : 1
+    readonly property real clientScale: !isPreview && launchCompositor ? (launchCompositor.nativeScale > 0 ? launchCompositor.clientScale(surface) : 1) : 1
     readonly property size availableSize: parent ? Qt.size(Math.round(parent.width / clientScale), Math.round(parent.height / clientScale)) : Qt.size(0, 0)
     // An app whose minimum size is bigger than the screen is scaled down to
     // fit, as Phosh's scale-to-fit does, and sized to fill it once scaled.

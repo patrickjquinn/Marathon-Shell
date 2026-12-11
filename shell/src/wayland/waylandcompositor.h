@@ -112,7 +112,7 @@ class WaylandCompositor : public QWaylandCompositor {
     void             setCoverSize(const QSize &size);
     qreal            nativeScale() const;
     QVariantMap      marathonSurfaces() const;
-    void             setNativeScale(qreal scale);
+    void             setNativeScale(qreal scale, qreal containerScale);
 
     Q_INVOKABLE void launchApp(const QString &command, const QVariantMap &env = {});
     Q_INVOKABLE void closeWindow(int surfaceId);
@@ -127,7 +127,8 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE bool configureSettled(int surfaceId) const;
     // The user touched or typed in the last ms milliseconds.
     bool             recentUserInput(int ms) const;
-    Q_INVOKABLE bool usesNativeScale(QWaylandSurface *surface) const;
+    // The scale the item draws a client's surface at: 1 for the shell's own.
+    Q_INVOKABLE qreal clientScale(QWaylandSurface *surface) const;
     // A client the shell started to run a Marathon (Silica) app.
     Q_INVOKABLE bool isFirstParty(QWaylandSurface *surface) const;
     // An app that lays out for a desktop is sized to the panel in its own

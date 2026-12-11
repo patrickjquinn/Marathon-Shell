@@ -59,8 +59,9 @@ TestCase {
         function resizeToplevel(top, size) {
             sizes = sizes.concat([Qt.size(size.width, size.height)]);
         }
-        function usesNativeScale() {
-            return false;
+        property real nativeScale: 1
+        function clientScale() {
+            return 1;
         }
         function laysOutForDesktop() {
             return false;

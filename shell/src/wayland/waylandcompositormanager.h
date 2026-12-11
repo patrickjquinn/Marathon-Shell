@@ -27,7 +27,7 @@ class WaylandCompositorManager : public QObject {
         m_apps = apps;
     }
     // Held until the compositor exists, which QML creates later.
-    void setNativeScale(qreal scale);
+    void setNativeScale(qreal scale, qreal containerScale);
 #ifdef HAVE_WAYLAND
     WaylandCompositor *compositor() const {
         return m_compositor;
@@ -39,7 +39,8 @@ class WaylandCompositorManager : public QObject {
 
   private:
     Apps *m_apps        = nullptr;
-    qreal m_nativeScale = 1.0;
+    qreal m_nativeScale    = 1.0;
+    qreal m_containerScale = 1.0;
 #ifdef HAVE_WAYLAND
     WaylandCompositor *m_compositor = nullptr;
 #endif

@@ -91,6 +91,10 @@ bool NativeClientScale::startedByShell(const QByteArray &environment, qint64 she
     return false;
 }
 
+bool NativeClientScale::inContainer(const QByteArray &cgroup) {
+    return cgroup.contains("/lxc.payload.");
+}
+
 QSize NativeClientScale::toLogical(const QSize &size, qreal scale) {
     return QSize(qRound(size.width() / scale), qRound(size.height() / scale));
 }
@@ -99,11 +103,29 @@ void NativeClientScale::setScale(qreal scale) {
     if (qFuzzyCompare(scale, m_scale))
         return;
     m_scale = scale;
-    for (OutputWatch *watch : std::as_const(m_outputs))
-        sendOutputScale(watch);
-    for (const FractionalScale *fractional : std::as_const(m_fractional))
-        wp_fractional_scale_v1_send_preferred_scale(fractional->resource, toWire(m_scale));
+    resendScale(false);
     emit scaleChanged();
+}
+
+void NativeClientScale::setContainerScale(qreal scale) {
+    if (qFuzzyCompare(scale, m_containerScale))
+        return;
+    m_containerScale = scale;
+    resendScale(true);
+    emit scaleChanged();
+}
+
+void NativeClientScale::resendScale(bool contained) {
+    for (OutputWatch *watch : std::as_const(m_outputs)) {
+        if (m_contained.contains(wl_resource_get_client(watch->output)) == contained)
+            sendOutputScale(watch);
+    }
+    for (const FractionalScale *fractional : std::as_const(m_fractional)) {
+        wl_client *client = wl_resource_get_client(fractional->resource);
+        if (m_contained.contains(client) == contained)
+            wp_fractional_scale_v1_send_preferred_scale(fractional->resource,
+                                                        toWire(scaleFor(client)));
+    }
 }
 
 void NativeClientScale::clientCreated(wl_listener *listener, void *data) {
@@ -116,6 +138,9 @@ void NativeClientScale::clientCreated(wl_listener *listener, void *data) {
     QFile      environment(QStringLiteral("/proc/%1/environ").arg(pid));
     const bool firstParty = pid > 0 && environment.open(QIODevice::ReadOnly) &&
         startedByShell(environment.readAll(), QCoreApplication::applicationPid());
+    QFile      cgroup(QStringLiteral("/proc/%1/cgroup").arg(pid));
+    const bool contained =
+        pid > 0 && cgroup.open(QIODevice::ReadOnly) && inContainer(cgroup.readAll());
 
     auto *watch                   = new ClientWatch{};
     watch->self                   = self;
@@ -128,6 +153,8 @@ void NativeClientScale::clientCreated(wl_listener *listener, void *data) {
     self->m_clients.insert(watch);
     if (firstParty)
         self->m_firstParty.insert(client);
+    if (contained)
+        self->m_contained.insert(client);
 }
 
 void NativeClientScale::clientDestroyed(wl_listener *listener, void *) {
@@ -135,6 +162,7 @@ void NativeClientScale::clientDestroyed(wl_listener *listener, void *) {
     wl_list_remove(&watch->resourceCreated.link);
     wl_list_remove(&watch->destroyed.link);
     watch->self->m_firstParty.remove(watch->client);
+    watch->self->m_contained.remove(watch->client);
     watch->self->m_clients.remove(watch);
     delete watch;
 }
@@ -174,7 +202,8 @@ void NativeClientScale::outputDestroyed(wl_listener *listener, void *) {
 void NativeClientScale::sendOutputScale(void *data) {
     auto *watch    = static_cast<OutputWatch *>(data);
     watch->pending = nullptr;
-    wl_output_send_scale(watch->output, static_cast<int32_t>(std::ceil(watch->self->m_scale)));
+    const qreal scale = watch->self->scaleFor(wl_resource_get_client(watch->output));
+    wl_output_send_scale(watch->output, static_cast<int32_t>(std::ceil(scale)));
     wl_output_send_done(watch->output);
 }
 

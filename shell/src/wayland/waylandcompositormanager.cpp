@@ -23,7 +23,7 @@ WaylandCompositor *WaylandCompositorManager::createCompositor(QQuickWindow *wind
 
     m_compositor = new WaylandCompositor(window);
     m_compositor->setApps(m_apps);
-    m_compositor->setNativeScale(m_nativeScale);
+    m_compositor->setNativeScale(m_nativeScale, m_containerScale);
     emit compositorCreated(m_compositor);
     return m_compositor;
 #else
@@ -31,10 +31,11 @@ WaylandCompositor *WaylandCompositorManager::createCompositor(QQuickWindow *wind
 #endif
 }
 
-void WaylandCompositorManager::setNativeScale(qreal scale) {
-    m_nativeScale = scale;
+void WaylandCompositorManager::setNativeScale(qreal scale, qreal containerScale) {
+    m_nativeScale    = scale;
+    m_containerScale = containerScale;
 #ifdef HAVE_WAYLAND
     if (m_compositor)
-        m_compositor->setNativeScale(scale);
+        m_compositor->setNativeScale(scale, containerScale);
 #endif
 }
