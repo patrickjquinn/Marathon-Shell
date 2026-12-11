@@ -113,14 +113,23 @@ fn apps_root(shell: &str) -> Option<PathBuf> {
     write(&root.join("cgroup.subtree_control"), "+io");
     // A cgroup's uclamp.min is capped by its parent's, and new ones start
     // at 0, so the slices above an app must not cap its boost.
-    for open in [
-        slice.clone(),
-        root.clone(),
-        slice.with_file_name("app.slice"),
-    ] {
+    for open in [slice.clone(), root.clone()] {
         write(&open.join("cpu.uclamp.min"), "max");
     }
+    open_boost_cap(&slice.with_file_name("app.slice"));
     Some(root)
+}
+
+/// Lets the scopes in `slice` be boosted. A slice that keeps the cpu
+/// controller to itself runs its services in its own cpu cgroup, where
+/// "max" would hold every one of them at full speed, so it stays at 0.
+fn open_boost_cap(slice: &Path) {
+    let delegates_cpu = fs::read_to_string(slice.join("cgroup.subtree_control"))
+        .is_ok_and(|controllers| controllers.split_whitespace().any(|c| c == "cpu"));
+    write(
+        &slice.join("cpu.uclamp.min"),
+        if delegates_cpu { "max" } else { "0" },
+    );
 }
 
 impl AppCgroups {
@@ -200,6 +209,9 @@ impl AppCgroups {
             // systemd has no uclamp property; the user manager's app.slice
             // is ours to write.
             if let Some(dir) = self.scope_dirs.get(app_id) {
+                if let Some(slice) = dir.parent() {
+                    open_boost_cap(slice);
+                }
                 write_uclamp(dir, front);
             }
             let priorities = Arc::clone(&self.scope_priorities);
@@ -513,6 +525,28 @@ mod tests {
             "default 25"
         );
         assert!(!dir.path().join("cpu.uclamp.min").exists());
+    }
+
+    #[test]
+    fn a_slice_that_keeps_the_cpu_controller_is_not_boosted() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("cgroup.subtree_control"), "memory pids\n").unwrap();
+        fs::write(dir.path().join("cpu.uclamp.min"), "max").unwrap();
+        open_boost_cap(dir.path());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("cpu.uclamp.min")).unwrap(),
+            "0"
+        );
+        fs::write(
+            dir.path().join("cgroup.subtree_control"),
+            "cpu memory pids\n",
+        )
+        .unwrap();
+        open_boost_cap(dir.path());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("cpu.uclamp.min")).unwrap(),
+            "max"
+        );
     }
 
     #[test]
