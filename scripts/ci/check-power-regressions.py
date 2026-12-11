@@ -70,6 +70,9 @@ DEVICE_FILES = {
 PROFILE_CODE = [
     ("crates/marathon-power-profiles/src/main.rs", r"fn a_boot_never_starts_in_performance\(",
      "the test that a boot never starts in performance (#278)"),
+    ("packaging/packages/marathon-base-config/APKBUILD",
+     r"(?m)^-kernel\.sched_util_clamp_min_rt_default = 0$",
+     "the RT tasks' clamp default of 0 (without it each RT wakeup runs a cluster at fmax)"),
     ("crates/marathon-shell-native/src/power.rs", r'"HoldProfile"',
      "the shell's charger boost as a hold that ends with the shell (#278)"),
 ]
