@@ -202,7 +202,7 @@ Do all of this in one sitting, in this order:
 1. **OTA feed.** Push the tested feed directory:
 
    ```sh
-   scripts/ota/marathon-ota github-sync --feed <feeds>/test/<image id> --image-id <image id> \
+   scripts/ota/marathon-ota github-sync --feed <feeds>/test --image-id <image id> \
        --github patrickjquinn/marathon-updates --channel test
    ```
 
