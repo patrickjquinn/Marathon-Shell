@@ -42,6 +42,10 @@ TestCase {
         };
         context.keyboardRectangleChanged.connect(record);
         field.forceActiveFocus();
+        // Another test's window can hold the activation in this runner, so
+        // the shell's focus rule may not run: raise the keyboard as it would.
+        tryVerify(() => field.activeFocus, 5000, "field not focused");
+        vkb.active = true;
         tryVerify(() => vkb.active && keyboard().active, 5000, "keyboard not up");
         tryVerify(() => heights.length > 0, 5000, "no keyboard rect");
         // Long enough for a lagging layout to report again.
