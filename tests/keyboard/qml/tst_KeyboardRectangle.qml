@@ -33,17 +33,20 @@ TestCase {
         keyboard().currentLayout = "qwerty";
         // Settled while down: only the prediction bar counts.
         wait(100);
+        // What the input context hands to the shell and the apps.
+        const context = keyboard().inputContext;
         const heights = [];
         const record = () => {
-            if (Qt.inputMethod.keyboardRectangle.height > 0)
-                heights.push(Qt.inputMethod.keyboardRectangle.height);
+            if (context.keyboardRectangle.height > 0)
+                heights.push(context.keyboardRectangle.height);
         };
-        Qt.inputMethod.keyboardRectangleChanged.connect(record);
+        context.keyboardRectangleChanged.connect(record);
         field.forceActiveFocus();
-        tryVerify(() => keyboard().active && heights.length > 0);
+        tryVerify(() => vkb.active && keyboard().active, 5000, "keyboard not up");
+        tryVerify(() => heights.length > 0, 5000, "no keyboard rect");
         // Long enough for a lagging layout to report again.
         wait(100);
-        Qt.inputMethod.keyboardRectangleChanged.disconnect(record);
+        context.keyboardRectangleChanged.disconnect(record);
         compare(heights.join(), String(keyboard().height));
     }
 
