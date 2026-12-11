@@ -153,6 +153,31 @@ TestCase {
         compare(kept.savedPage.value, "");
     }
 
+    function test_onlyTypingLoadsTheModels() {
+        const app = makeApp(stores("what is a marathon", ""));
+        const input = findChild(app.findMainPage(), "input");
+        compare(input.text, "what is a marathon");
+        compare(Pilot.warms, 0);
+        input.text = "";
+        input.forceActiveFocus();
+        keyClick(Qt.Key_W);
+        compare(Pilot.warms, 1);
+        keyClick(Qt.Key_H);
+        compare(Pilot.warms, 1);
+    }
+
+    function test_onlyTypingInTheOverlayLoadsTheModels() {
+        const overlay = createTemporaryObject(overlayComponent, testCase);
+        const input = findChild(overlay, "overlayInput");
+        input.text = "what is a marathon";
+        compare(Pilot.warms, 0);
+        input.text = "";
+        overlay.show();
+        verify(input.activeFocus);
+        keyClick(Qt.Key_W);
+        compare(Pilot.warms, 1);
+    }
+
     function test_thawRestoresNothingAndRefreshes() {
         const kept = stores("", "");
         const app = makeApp(kept);
