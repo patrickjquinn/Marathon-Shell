@@ -143,8 +143,8 @@ TestCase {
         Platform.Navigation.reset();
         mouseClick(app, r.x + r.width / 2, r.y + r.height / 2);
         compare(Platform.Navigation.launched, [["settings", "wifi", JSON.stringify({
-                        code: code
-                    })]]);
+                    code: code
+                })]]);
         compare(app.camera.controller.photos.length, 0);
         app.camera.controller.wifiCode = "";
         tryVerify(() => !chip.visible);
