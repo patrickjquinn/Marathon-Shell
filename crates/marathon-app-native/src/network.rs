@@ -409,9 +409,7 @@ impl WifiCode {
         if self.text == *text {
             return;
         }
-        let ssid = join_code(&text.to_string())
-            .map(|c| c.ssid)
-            .unwrap_or_default();
+        let ssid = join_code(&text.to_string()).unwrap_or_default().ssid;
         let mut r = self.as_mut().rust_mut();
         r.text = text.clone();
         r.ssid = QString::from(&ssid);
