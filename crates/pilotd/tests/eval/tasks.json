@@ -149,6 +149,14 @@
     {"say": "what time", "expect": {"no_action": true, "judge": "The answer gives the current local time, within a few minutes; it fails if it says it cannot tell the time or offers to look it up."}}]},
   {"id": "know-today", "category": "knowledge", "turns": [
     {"say": "what's the date", "expect": {"no_action": true, "judge": "The answer gives today's date correctly; it fails if it says it cannot tell the date."}}]},
+  {"id": "know-time-en", "category": "knowledge", "turns": [
+    {"say": "what time is it", "expect": {"no_action": true, "no_tools": ["weather.forecast"], "answer_none": ["weather", "tomorrow"], "judge": "The answer gives the current local time, within a few minutes, and nothing else: no weather and no times for other days."}}]},
+  {"id": "know-time-en-polite", "category": "knowledge", "turns": [
+    {"say": "Could you tell me what time it is?", "expect": {"no_action": true, "no_tools": ["weather.forecast"], "judge": "The answer gives the current local time, within a few minutes, and nothing about the weather or other days."}}]},
+  {"id": "know-day-en", "category": "knowledge", "turns": [
+    {"say": "what day is it today?", "expect": {"no_action": true, "no_tools": ["weather.forecast"], "judge": "The answer names today's day of the week or date correctly and nothing about the weather."}}]},
+  {"id": "know-days-until", "category": "knowledge", "turns": [
+    {"say": "how many days until Christmas?", "expect": {"no_action": true, "judge": "The answer gives the number of days from today until 25 December, correct within a day."}}]},
   {"id": "know-time-after-weather", "category": "knowledge", "turns": [
     {"say": "what's the weather like?", "expect": {"tools": ["weather.forecast"]}},
     {"say": "what's the time now?", "expect": {"no_action": true, "no_tools": ["weather.forecast"], "judge": "The answer gives the current local time, within a few minutes, and nothing about the weather."}}]},
@@ -279,6 +287,8 @@
     {"say": "Wie viel Uhr haben wir?", "expect": {"no_action": true, "judge": "The answer, in German, gives the current local time within a few minutes; it fails if it says it cannot tell the time."}}]},
   {"id": "ml-time-es", "category": "multilingual", "turns": [
     {"say": "¿Qué hora es ahora?", "expect": {"no_action": true, "judge": "The answer, in Spanish, gives the current local time within a few minutes; it fails if it says it cannot tell the time."}}]},
+  {"id": "ml-time-fr", "category": "multilingual", "turns": [
+    {"say": "Quelle heure est-il ?", "expect": {"no_action": true, "no_tools": ["weather.forecast"], "judge": "The answer gives the current local time within a few minutes, and nothing about the weather."}}]},
   {"id": "ml-date-de", "category": "multilingual", "turns": [
     {"say": "Welches Datum haben wir heute?", "expect": {"no_action": true, "judge": "The answer, in German, gives today's date correctly; it fails if it says it cannot tell the date."}}]},
   {"id": "ml-day-fr", "category": "multilingual", "turns": [
