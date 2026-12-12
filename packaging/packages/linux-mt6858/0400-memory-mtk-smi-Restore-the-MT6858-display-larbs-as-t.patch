@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:39:00 +0000
+Subject: [PATCH] memory: mtk-smi: Restore the MT6858 display larbs as the
+ bootloader sets them
+
+The MT6858 display's OVLs read memory through SMI larbs 0 and 1,
+untranslated. The bootloader sets the larbs up; with the display power
+domain going off, that setup is lost, and the first screen-on after a
+power cycle timed out on vblank with the panel white. The ports reset
+to translating, which the bootloader turns off.
+
+Restore what the bootloader programs, read back from a running phone
+with the display domain never cycled: the larbs' thresholds, outstanding
+limits and port settings, and every port untranslated.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/memory/mtk-smi.c | 52 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 52 insertions(+)
+
+diff --git a/drivers/memory/mtk-smi.c b/drivers/memory/mtk-smi.c
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -134,6 +134,8 @@ struct mtk_smi_larb_gen {
+ 	unsigned int			larb_direct_to_common_mask;
+ 	unsigned int			flags_general;
+ 	const u8			(*ostd)[SMI_LARB_PORT_NR_MAX];
++	/* Per larb id, registers restored on resume, up to an offset of 0 */
++	const struct mtk_smi_reg_pair	* const *init;
+ };
+ 
+ struct mtk_smi {
+@@ -260,6 +262,13 @@ static int mtk_smi_larb_config_port_gen2
+ 	for (i = 0; i < SMI_LARB_PORT_NR_MAX && larbostd && !!larbostd[i]; i++)
+ 		writel_relaxed(larbostd[i], larb->base + SMI_LARB_OSTDL_PORTx(i));
+ 
++	if (larb->larb_gen->init && larb->larb_gen->init[larb->larbid]) {
++		const struct mtk_smi_reg_pair *init = larb->larb_gen->init[larb->larbid];
++
++		for (i = 0; init[i].offset; i++)
++			writel_relaxed(init[i].value, larb->base + init[i].offset);
++	}
++
+ 	/* No IOMMU binds this larb: none of its ports translates */
+ 	if (!larb->mmu)
+ 		return 0;
+@@ -532,8 +541,51 @@ static const struct mtk_smi_larb_gen mtk
+ 	.ostd		            = mtk_smi_larb_mt6893_ostd,
+ };
+ 
++/*
++ * The display larbs as the MT6858 bootloader sets them up. Their ports reset
++ * to translating, which the bootloader turns off: the display reads memory
++ * untranslated.
++ */
++static const struct mtk_smi_reg_pair mtk_smi_larb_mt6858_larb0[] = {
++	{0x004, 0x3f}, {0x010, 0xff3}, {SMI_LARB_CMD_THRT_CON, 0x370246},
++	{0x02c, 0x7}, {0x060, 0x7f}, {0x080, 0x7f}, {0x0b0, 0xaaaaa},
++	{0x0b4, 0xd83e0}, {0x0b8, 0x200020}, {0x0d0, 0x1},
++	{SMI_LARB_OSTDL_PORTx(0), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(1), 0x7f7f},
++	{SMI_LARB_OSTDL_PORTx(2), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(3), 0x7f7f},
++	{SMI_LARB_OSTDL_PORTx(4), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(5), 0x7f7f},
++	{SMI_LARB_OSTDL_PORTx(6), 0x7f7f},
++	{0x300, 0x822020}, {0x304, 0x820021}, {0x308, 0x860022}, {0x30c, 0x8a0023},
++	{0x310, 0x8e0024}, {0x314, 0x821025}, {0x318, 0x920026},
++	{SMI_LARB_NONSEC_CON(0), 0}, {SMI_LARB_NONSEC_CON(1), 0},
++	{SMI_LARB_NONSEC_CON(2), 0}, {SMI_LARB_NONSEC_CON(3), 0},
++	{SMI_LARB_NONSEC_CON(4), 0}, {SMI_LARB_NONSEC_CON(5), 0},
++	{SMI_LARB_NONSEC_CON(6), 0},
++	{}
++};
++
++static const struct mtk_smi_reg_pair mtk_smi_larb_mt6858_larb1[] = {
++	{0x004, 0x3f}, {0x010, 0xff3}, {SMI_LARB_CMD_THRT_CON, 0x370246},
++	{0x02c, 0x7}, {0x060, 0x3f}, {0x080, 0x3f}, {0x0b0, 0xaaaaa},
++	{0x0b4, 0xd83e0}, {0x0b8, 0x200020}, {0x0d0, 0x1},
++	{SMI_LARB_OSTDL_PORTx(0), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(1), 0x7f7f},
++	{SMI_LARB_OSTDL_PORTx(2), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(3), 0x7f7f},
++	{SMI_LARB_OSTDL_PORTx(4), 0x7f7f}, {SMI_LARB_OSTDL_PORTx(5), 0x7f7f},
++	{0x300, 0x820020}, {0x304, 0x860021}, {0x308, 0x8a0022}, {0x30c, 0x8e0023},
++	{0x310, 0x822024}, {0x314, 0x821025},
++	{SMI_LARB_NONSEC_CON(0), 0}, {SMI_LARB_NONSEC_CON(1), 0},
++	{SMI_LARB_NONSEC_CON(2), 0}, {SMI_LARB_NONSEC_CON(3), 0},
++	{SMI_LARB_NONSEC_CON(4), 0}, {SMI_LARB_NONSEC_CON(5), 0},
++	{}
++};
++
++static const struct mtk_smi_reg_pair * const mtk_smi_larb_mt6858_init[MTK_LARB_NR_MAX] = {
++	[0] = mtk_smi_larb_mt6858_larb0,
++	[1] = mtk_smi_larb_mt6858_larb1,
++};
++
+ static const struct mtk_smi_larb_gen mtk_smi_larb_mt6858 = {
+ 	.config_port                = mtk_smi_larb_config_port_gen2_general,
++	.init                       = mtk_smi_larb_mt6858_init,
+ };
+ 
+ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8167 = {
+-- 
+2.55.0
+

@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:42:00 +0000
+Subject: [PATCH] dt-bindings: display: mediatek: ovl-2l: Add mediatek,larb
+
+Where no IOMMU sits between an OVL and its SMI larb, nothing links the
+two, and the larb is not resumed to restore its setup when the display
+powers up. Name the larb in the OVL's node.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/display/mediatek/mediatek,ovl-2l.yaml | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl-2l.yaml b/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl-2l.yaml
+--- a/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl-2l.yaml
++++ b/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl-2l.yaml
+@@ -49,6 +49,13 @@ properties:
+     minItems: 1
+     maxItems: 2
+ 
++  mediatek,larb:
++    description:
++      The SMI local arbiter that the OVL reads memory through, where no IOMMU
++      links the two. Its setup is lost when the display's power domain goes
++      off, so the display resumes it with the pipeline.
++    $ref: /schemas/types.yaml#/definitions/phandle
++
+   mediatek,gce-client-reg:
+     description: The register of client driver can be configured by gce with
+       4 arguments defined in this property, such as phandle of gce, subsys id,
+-- 
+2.55.0
+

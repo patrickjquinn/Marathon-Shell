@@ -843,6 +843,29 @@ differently:
   It needs an SMI common and larb driver that restores that state, as the
   Q25 did. Measured at screen-off idle it saved nothing (77.9 against 74.7
   mA), so it is parked.
+- **Series: `linux-mt6858` r62, 0388-0403 (26 MHz and VCORE off at
+  screen-off). Compile-tested only; not run on the phone.** The SPM's
+  hardware clock-gate check holds 26M/VCORE while CSI_RX, MM_PROC, MM_INFRA
+  or TVDPLL is on (`~/q25-build/jolla-power/SLEEP-REPORT.md`); each alone
+  measures ~0, so all go together:
+  - CSI_RX: 0388 takes a bootloader-left default-off domain over so genpd
+    can switch it off; camera/0009 enables runtime PM on the CSI PHYs,
+    which held it from the overlay's apply on.
+  - MM_PROC and MM_INFRA: 0391-0393 halt the VCP a second after its last
+    user (codec instances, the display and camera MMDVFS votes), as the
+    stock `vcp.ko` does: GIPC bit 13 at cfg (0x1ec24000) + 0x98, harts
+    report 0x34 at core0 +0x54/+0x58, core0 status 7, SMC 0x52c op 2,
+    devapc off, runtime PM put. TF-A's op 3 refuses while core0 +0x04
+    bit 0 (its own hold, set by op 2) is set, so the domain must power
+    off between halt and the next release; the driver says so if not.
+  - DIS0 and TVDPLL: runtime PM in mmsys and the mutex (r40), the mutex
+    holding the display APB bus, SMI common and 26M gates, larb0/1 with
+    the bootloader's setup (read on the phone with DIS0 never cycled: all
+    ports untranslated, OSTDL 0x7f7f) linked to the DRM device. DIS0's
+    `top_disp0_sel` is its domain clock, so it drops with the domain.
+  - New risks: MM_INFRA power-cycles for the first time (MM IOMMU under
+    the GenieZone hyp-MMU; the display SMI common's mainline init); a VCP
+    halted before genpd's sync_state cannot restart until it.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first

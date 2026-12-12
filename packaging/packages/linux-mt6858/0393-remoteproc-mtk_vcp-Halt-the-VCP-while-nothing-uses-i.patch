@@ -1,0 +1,538 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:18:00 +0000
+Subject: [PATCH] remoteproc: mtk_vcp: Halt the VCP while nothing uses it
+
+The VCP stayed runtime-active from its attach on, so MM_PROC_DORMANT
+stayed on, and through the VCP's device link the MM IOMMU and MM_INFRA
+too. Both domains are inputs of the SPM's hardware clock-gate check on
+MT6858, which then never lets the SoC drop its 26 MHz clock or VCORE at
+idle, screen off or not.
+
+Start the firmware with its first user and halt it a second after the
+last one is done, as the stock driver does: raise the halt interrupt,
+wait for both harts to report that they are ready to reboot and for the
+core to be gated and halted, then hold the core in reset and drop the
+devapc setup, the core clock and the runtime PM reference. TF-A keeps a
+held core held until its domain powers off, and reloads the image from
+its DRAM copy at the next release, so a restart is the same release as
+the first one.
+
+The display's MMDVFS vote, cast while the panel is prepared, and the
+camera's count as users: a vote keeps the firmware running until it is
+withdrawn, and the init no longer casts the display's vote itself. With
+the screen off and no codec open the VCP then goes off.
+
+If the domain stayed on, for instance before genpd's sync_state, the
+next start fails with -EBUSY instead of asking TF-A for a release it
+refuses.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/remoteproc/mtk_vcp.c | 328 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-----------------------------------------------------------------------------------------------------------
+ 1 file changed, 221 insertions(+), 107 deletions(-)
+
+diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
+--- a/drivers/remoteproc/mtk_vcp.c
++++ b/drivers/remoteproc/mtk_vcp.c
+@@ -5,12 +5,15 @@
+  * The boot loader loads the VCP's signed firmware and holds the core in
+  * reset; TF-A releases it. The driver attaches: it hands the firmware a
+  * shared DRAM block, asks TF-A to release the core and then talks to the
+- * firmware's services over the VCP mailboxes.
++ * firmware's services over the VCP mailboxes. The core runs only while a
++ * client uses it: when the last one is done the firmware is halted and the
++ * core's power domain goes off; TF-A reloads the image at the next release.
+  */
+ 
+ #include <linux/arm-smccc.h>
+ #include <linux/clk.h>
+ #include <linux/delay.h>
++#include <linux/devm-helpers.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/genalloc.h>
+ #include <linux/interrupt.h>
+@@ -35,11 +38,20 @@
+ #define VCP_OP_RESET_SET		2
+ #define VCP_OP_RESET_RELEASE		3
+ 
++/* cfg */
++#define VCP_GIPC_IN_SET			0x98
++#define VCP_GIPC_HALT			BIT(13)
++
+ /* cfg_core0 */
+ #define VCP_CORE0_RSTN			0x00
++#define VCP_CORE0_HELD			0x04	/* TF-A's reset hold, until power off */
+ #define VCP_CORE0_DRAM_ADDR		0x44
+ #define VCP_CORE0_DRAM_SIZE		0x48
++#define VCP_CORE0_HART0_STATE		0x54
++#define VCP_CORE0_HART1_STATE		0x58
++#define VCP_HART_READY_TO_REBOOT	0x34
+ #define VCP_CORE0_STATUS		0x70
++#define VCP_CORE0_GATED_HALTED		GENMASK(2, 0)	/* gated, both harts halted */
+ #define VCP_CORE0_PC			0x80
+ 
+ #define VCP_MBOX_NUM			5
+@@ -47,6 +59,9 @@
+ #define VCP_IPI_NUM			37
+ #define VCP_READY_TIMEOUT_MS		2000
+ #define VCP_TX_TIMEOUT_MS		100
++#define VCP_HALT_TIMEOUT_US		(200 * USEC_PER_MSEC)
++#define VCP_STOP_TIMEOUT_US		(500 * USEC_PER_MSEC)
++#define VCP_IDLE_DELAY_MS		1000
+ 
+ 
+ #define VCP_LOGGER_INIT			0x4c4f4701
+@@ -104,6 +119,7 @@ struct mtk_vcp {
+ 	void __iomem *sram;
+ 	size_t sram_size;
+ 	void __iomem *core0;
++	void __iomem *cfg;
+ 	struct clk *clk_mmup;
+ 	struct clk *clk_pll;
+ 	struct clk *clk_26m;
+@@ -127,9 +143,11 @@ struct mtk_vcp {
+ 	struct mutex mmdvfs_lock;	/* the MMDVFS sync words */
+ 	struct drm_panel_follower follower;
+ 
+-	struct mutex pm_lock;		/* users */
++	struct mutex pm_lock;		/* users, votes, starting and halting */
+ 	unsigned int users;
+-	bool attached;
++	unsigned long votes;		/* MMDVFS users with a vote cast */
++	struct delayed_work idle_work;
++	bool attached;			/* the firmware runs */
+ };
+ 
+ /* The firmware's 32-bit windows onto the IOMMU's 36-bit address space */
+@@ -291,7 +309,7 @@ static int vcp_ipi_send(struct mtk_vcp *
+ int mtk_vcp_ipi_send(struct mtk_vcp *vcp, unsigned int id, const void *buf,
+ 		     unsigned int len)
+ {
+-	if (vcp->rproc->state != RPROC_ATTACHED)
++	if (!READ_ONCE(vcp->attached))
+ 		return -ENODEV;
+ 	return vcp_ipi_send(vcp, id, buf, len);
+ }
+@@ -349,8 +367,6 @@ static void vcp_log_work(struct work_str
+ 	u32 wr;
+ 	char c;
+ 
+-	if (vcp->rproc->state != RPROC_ATTACHED)
+-		return;
+ 	wr = readl(vcp->sram + log->end);
+ 	if (wr >= log->maxlen)
+ 		goto out;
+@@ -430,34 +446,12 @@ static void vcp_relatch_clock(struct mtk
+ 		dev_warn(vcp->dev, "MMUP clock re-latch failed: %d\n", ret);
+ }
+ 
+-static int vcp_prepare(struct rproc *rproc)
+-{
+-	struct mtk_vcp *vcp = rproc->priv;
+-	int ret;
+-
+-	ret = pm_runtime_resume_and_get(vcp->dev);
+-	if (ret)
+-		return ret;
+-	ret = clk_prepare_enable(vcp->clk_mmup);
+-	if (ret)
+-		pm_runtime_put(vcp->dev);
+-	return ret;
+-}
+-
+-static int vcp_unprepare(struct rproc *rproc)
+-{
+-	struct mtk_vcp *vcp = rproc->priv;
+-
+-	clk_disable_unprepare(vcp->clk_mmup);
+-	pm_runtime_put(vcp->dev);
+-	return 0;
+-}
+-
+ /*
+  * The firmware runs the multimedia DVFS (mmdvfs) and would lower the MM
+  * clocks, display included, once the decoder stops voting: it knows only
+- * the votes it is sent. Start it as the vendor driver does, then hold the
+- * display's vote at its top OPP (0), where the bootloader left the clocks.
++ * the votes it is sent. Start it as the vendor driver does; the display
++ * votes for its top OPP (0), where the bootloader left the clocks, while
++ * the panel is prepared.
+  */
+ #define VCP_IPI_OUT_MMDVFS	9
+ #define MMDVFS_FUNC_INIT	0
+@@ -546,43 +540,182 @@ static void vcp_mmdvfs_init(struct mtk_v
+ 		m[MMDVFS_USR_OPP + i] = MMDVFS_NO_OPP;
+ 
+ 	ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_INIT, MMDVFS_NO_OPP, MMDVFS_NO_OPP);
+-	if (!ret) {
+-		m[MMDVFS_VOTE_OPP_USR + MMDVFS_USER_DISP_AP] = MMDVFS_DISP_TOP_OPP;
+-		ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, MMDVFS_USER_DISP_AP,
+-				      MMDVFS_DISP_TOP_OPP);
++	if (ret)
++		dev_warn(vcp->dev, "mmdvfs: init failed: %d\n", ret);
++}
++
++/* Release the core: TF-A reloads the firmware into SRAM and starts it */
++static int vcp_boot(struct mtk_vcp *vcp)
++{
++	struct arm_smccc_res res;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(vcp->dev);
++	if (ret)
++		return ret;
++	ret = clk_prepare_enable(vcp->clk_mmup);
++	if (ret)
++		goto err_put;
++
++	reinit_completion(&vcp->ready);
++	memset(vcp->shm, 0, vcp->mem_ofs[MTK_VCP_MEM_NUM]);
++	vcp->log = (struct mtk_vcp_log) { };
++
++	if (readl(vcp->core0 + VCP_CORE0_RSTN)) {
++		/* Running: an earlier driver instance left it on */
++		arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
++		dev_info(vcp->dev, "core was out of reset (%08x), reset: %lx\n",
++			 readl(vcp->core0 + VCP_CORE0_RSTN), res.a0);
+ 	}
++	if (readl(vcp->core0 + VCP_CORE0_HELD) & 1) {
++		dev_err(vcp->dev, "core still held: its power domain did not go off\n");
++		ret = -EBUSY;
++		goto err_clk;
++	}
++
++	arm_smccc_smc(MTK_SIP_VCP_DAPC, 1, 0, 0, 0, 0, 0, 0, &res);
++	if (res.a0) {
++		dev_err(vcp->dev, "devapc setup failed: %lx\n", res.a0);
++		ret = -EIO;
++		goto err_clk;
++	}
++	vcp_relatch_clock(vcp);
++
++	/* TF-A hands these to the firmware when it releases the core */
++	writel(mtk_vcp_pack_iova(vcp->shm_iova), vcp->core0 + VCP_CORE0_DRAM_ADDR);
++	writel(vcp->shm_size, vcp->core0 + VCP_CORE0_DRAM_SIZE);
++	/* a2 = 1: reload the SRAM image from TF-A's DRAM copy */
++	arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_RELEASE, 1, 0, 0, 0, 0, 0, &res);
++	if (res.a0) {
++		dev_err(vcp->dev, "release failed: %lx\n", res.a0);
++		ret = -EIO;
++		goto err_dapc;
++	}
++
++	if (!wait_for_completion_timeout(&vcp->ready,
++					 msecs_to_jiffies(VCP_READY_TIMEOUT_MS))) {
++		dev_err(vcp->dev, "no ready message: status %08x pc %08x\n",
++			readl(vcp->core0 + VCP_CORE0_STATUS),
++			readl(vcp->core0 + VCP_CORE0_PC));
++		arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
++		ret = -ETIMEDOUT;
++		goto err_dapc;
++	}
++	enable_irq(vcp->wdt_irq);
++	vcp_mmdvfs_init(vcp);
++	WRITE_ONCE(vcp->attached, true);
++	return 0;
++
++err_dapc:
++	arm_smccc_smc(MTK_SIP_VCP_DAPC, 0, 0, 0, 0, 0, 0, 0, &res);
++err_clk:
++	clk_disable_unprepare(vcp->clk_mmup);
++err_put:
++	pm_runtime_put_sync(vcp->dev);
++	return ret;
++}
++
++/*
++ * Halt the firmware as the stock driver does, then hold the core in reset
++ * and let its power domain go off. TF-A keeps the core held until then, so
++ * the domain has to power off before the next release.
++ */
++static void vcp_halt(struct mtk_vcp *vcp)
++{
++	struct arm_smccc_res res;
++	u32 val;
++	int ret;
++
++	WRITE_ONCE(vcp->attached, false);
++	disable_irq(vcp->wdt_irq);
++	cancel_delayed_work_sync(&vcp->log_work);
++
++	writel(VCP_GIPC_HALT, vcp->cfg + VCP_GIPC_IN_SET);
++	ret = readl_poll_timeout(vcp->core0 + VCP_CORE0_HART0_STATE, val,
++				 val == VCP_HART_READY_TO_REBOOT, 10, VCP_HALT_TIMEOUT_US);
++	if (!ret)
++		ret = readl_poll_timeout(vcp->core0 + VCP_CORE0_HART1_STATE, val,
++					 val == VCP_HART_READY_TO_REBOOT, 10,
++					 VCP_HALT_TIMEOUT_US);
++	if (!ret)
++		ret = readl_poll_timeout(vcp->core0 + VCP_CORE0_STATUS, val,
++					 (val & VCP_CORE0_GATED_HALTED) ==
++					 VCP_CORE0_GATED_HALTED, 100, VCP_STOP_TIMEOUT_US);
+ 	if (ret)
+-		dev_warn(vcp->dev, "mmdvfs: display vote failed: %d\n", ret);
+-	else
+-		dev_info(vcp->dev, "mmdvfs: display held at OPP %d\n", MMDVFS_DISP_TOP_OPP);
++		dev_warn(vcp->dev, "firmware did not halt: status %08x pc %08x\n",
++			 readl(vcp->core0 + VCP_CORE0_STATUS),
++			 readl(vcp->core0 + VCP_CORE0_PC));
++
++	arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
++	if (res.a0)
++		dev_warn(vcp->dev, "reset refused: %lx\n", res.a0);
++	arm_smccc_smc(MTK_SIP_VCP_DAPC, 0, 0, 0, 0, 0, 0, 0, &res);
++
++	clk_disable_unprepare(vcp->clk_mmup);
++	pm_runtime_put_sync(vcp->dev);
++}
++
++static int vcp_get_locked(struct mtk_vcp *vcp)
++{
++	int ret;
++
++	lockdep_assert_held(&vcp->pm_lock);
++	if (!READ_ONCE(vcp->attached)) {
++		ret = vcp_boot(vcp);
++		if (ret)
++			return ret;
++	}
++	vcp->users++;
++	return 0;
++}
++
++static void vcp_put_locked(struct mtk_vcp *vcp)
++{
++	lockdep_assert_held(&vcp->pm_lock);
++	if (WARN_ON(!vcp->users))
++		return;
++	if (!--vcp->users)
++		mod_delayed_work(system_wq, &vcp->idle_work,
++				 msecs_to_jiffies(VCP_IDLE_DELAY_MS));
++}
++
++static void vcp_idle_work(struct work_struct *work)
++{
++	struct mtk_vcp *vcp = container_of(work, struct mtk_vcp, idle_work.work);
++
++	guard(mutex)(&vcp->pm_lock);
++	if (!vcp->users && READ_ONCE(vcp->attached))
++		vcp_halt(vcp);
+ }
+ 
+ /**
+  * mtk_vcp_use() - keep the VCP's firmware running
+  * @vcp: the VCP
+  *
+- * A client holds the VCP for as long as it has state in the firmware, a
+- * codec instance for example, and ends that with mtk_vcp_unuse().
++ * Starts the firmware if it was halted. Its services keep no state across
++ * a halt, so a client holds the VCP for as long as it has state in the
++ * firmware, a codec instance for example, and ends that with mtk_vcp_unuse().
+  *
+  * Return: 0, or a negative error code if the firmware could not be started.
+  */
+ int mtk_vcp_use(struct mtk_vcp *vcp)
+ {
+ 	guard(mutex)(&vcp->pm_lock);
+-	vcp->users++;
+-	return 0;
++	return vcp_get_locked(vcp);
+ }
+ EXPORT_SYMBOL_GPL(mtk_vcp_use);
+ 
+ /**
+  * mtk_vcp_unuse() - end a mtk_vcp_use()
+  * @vcp: the VCP
++ *
++ * The firmware is halted, and the VCP powered off, shortly after its last
++ * user is done.
+  */
+ void mtk_vcp_unuse(struct mtk_vcp *vcp)
+ {
+ 	guard(mutex)(&vcp->pm_lock);
+-	if (!WARN_ON(!vcp->users))
+-		vcp->users--;
++	vcp_put_locked(vcp);
+ }
+ EXPORT_SYMBOL_GPL(mtk_vcp_unuse);
+ 
+@@ -594,18 +727,42 @@ EXPORT_SYMBOL_GPL(mtk_vcp_unuse);
+  *
+  * The firmware sets each user's clock from that user's vote alone, so a
+  * block clocked by it has to vote while it runs. Vote only while the block
+- * is powered.
++ * is powered. A vote keeps the firmware running until it is withdrawn.
+  */
+ int mtk_vcp_mmdvfs_vote(struct mtk_vcp *vcp, unsigned int user, u8 opp)
+ {
+ 	u32 *m = mtk_vcp_mem(vcp, MTK_VCP_MEM_MMDVFS, NULL, NULL);
++	bool vote = opp != MMDVFS_NO_OPP;
++	bool voted;
++	int ret;
+ 
+ 	if (user >= MMDVFS_USER_NUM)
+ 		return -EINVAL;
+-	if (!READ_ONCE(vcp->attached))
+-		return -ENODEV;
++
++	guard(mutex)(&vcp->pm_lock);
++	voted = vcp->votes & BIT(user);
++	if (!vote && !voted)
++		return 0;
++	if (vote && !voted) {
++		ret = vcp_get_locked(vcp);
++		if (ret)
++			return ret;
++	}
++
+ 	m[MMDVFS_VOTE_OPP_USR + user] = opp;
+-	return vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, user, opp);
++	ret = vcp_mmdvfs_send(vcp, MMDVFS_FUNC_VOTE_OPP, user, opp);
++	if (vote && !voted && ret) {
++		vcp_put_locked(vcp);
++		return ret;
++	}
++
++	if (vote) {
++		vcp->votes |= BIT(user);
++	} else {
++		vcp->votes &= ~BIT(user);
++		vcp_put_locked(vcp);
++	}
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(mtk_vcp_mmdvfs_vote);
+ 
+@@ -613,8 +770,6 @@ static int vcp_disp_vote(struct mtk_vcp
+ {
+ 	int ret;
+ 
+-	if (!READ_ONCE(vcp->attached))
+-		return 0;
+ 	ret = mtk_vcp_mmdvfs_vote(vcp, MMDVFS_USER_DISP_AP, opp);
+ 	if (ret)
+ 		dev_warn(vcp->dev, "mmdvfs: display vote %u failed: %d\n", opp, ret);
+@@ -624,7 +779,8 @@ static int vcp_disp_vote(struct mtk_vcp
+ /*
+  * The display needs its vote only while it runs: drop it when the panel
+  * is unprepared, after the display pipeline stopped, and cast it again
+- * when the panel is prepared, before the pipeline starts.
++ * when the panel is prepared, before the pipeline starts. With the screen
++ * off and no codec open the VCP then halts.
+  */
+ static int vcp_panel_prepared(struct drm_panel_follower *follower)
+ {
+@@ -648,73 +804,25 @@ static void vcp_remove_follower(void *da
+ 	drm_panel_remove_follower(data);
+ }
+ 
++/* The firmware starts with its first user */
+ static int vcp_attach(struct rproc *rproc)
+ {
+-	struct mtk_vcp *vcp = rproc->priv;
+-	struct arm_smccc_res res;
+-
+-	reinit_completion(&vcp->ready);
+-	memset(vcp->shm, 0, vcp->mem_ofs[MTK_VCP_MEM_NUM]);
+-
+-	if (readl(vcp->core0 + VCP_CORE0_RSTN)) {
+-		/* Running: an earlier driver instance left it on */
+-		arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
+-		dev_info(vcp->dev, "core was out of reset (%08x), reset: %lx\n",
+-			 readl(vcp->core0 + VCP_CORE0_RSTN), res.a0);
+-	}
+-
+-	arm_smccc_smc(MTK_SIP_VCP_DAPC, 1, 0, 0, 0, 0, 0, 0, &res);
+-	if (res.a0) {
+-		dev_err(vcp->dev, "devapc setup failed: %lx\n", res.a0);
+-		return -EIO;
+-	}
+-	vcp_relatch_clock(vcp);
+-
+-	/* TF-A hands these to the firmware when it releases the core */
+-	writel(mtk_vcp_pack_iova(vcp->shm_iova), vcp->core0 + VCP_CORE0_DRAM_ADDR);
+-	writel(vcp->shm_size, vcp->core0 + VCP_CORE0_DRAM_SIZE);
+-	/* a2 = 1: reload the SRAM image from TF-A's DRAM copy */
+-	arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_RELEASE, 1, 0, 0, 0, 0, 0, &res);
+-	if (res.a0) {
+-		dev_err(vcp->dev, "release failed: %lx\n", res.a0);
+-		return -EIO;
+-	}
+-
+-	if (!wait_for_completion_timeout(&vcp->ready,
+-					 msecs_to_jiffies(VCP_READY_TIMEOUT_MS))) {
+-		dev_err(vcp->dev, "no ready message: status %08x pc %08x\n",
+-			readl(vcp->core0 + VCP_CORE0_STATUS),
+-			readl(vcp->core0 + VCP_CORE0_PC));
+-		arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
+-		return -ETIMEDOUT;
+-	}
+-	enable_irq(vcp->wdt_irq);
+-	vcp_mmdvfs_init(vcp);
+-	WRITE_ONCE(vcp->attached, true);
+ 	return 0;
+ }
+ 
+-/*
+- * TF-A refuses both the reset and a new release once the core runs (both
+- * return -1), so the core keeps running; the stock driver halts the
+- * firmware first, which is not done here yet.
+- */
+ static int vcp_stop(struct rproc *rproc)
+ {
+ 	struct mtk_vcp *vcp = rproc->priv;
+-	struct arm_smccc_res res;
+ 
+-	disable_irq(vcp->wdt_irq);
+-	cancel_delayed_work_sync(&vcp->log_work);
+-	arm_smccc_smc(MTK_SIP_VCP_CONTROL, VCP_OP_RESET_SET, 1, 0, 0, 0, 0, 0, &res);
+-	if (res.a0)
+-		dev_warn(vcp->dev, "core left running: reset refused (%lx)\n", res.a0);
+-	return res.a0 ? -EBUSY : 0;
++	guard(mutex)(&vcp->pm_lock);
++	if (vcp->users)
++		return -EBUSY;
++	if (READ_ONCE(vcp->attached))
++		vcp_halt(vcp);
++	return 0;
+ }
+ 
+ static const struct rproc_ops vcp_ops = {
+-	.prepare = vcp_prepare,
+-	.unprepare = vcp_unprepare,
+ 	.attach = vcp_attach,
+ 	.stop = vcp_stop,
+ 	.da_to_va = vcp_da_to_va,
+@@ -874,6 +982,9 @@ static int mtk_vcp_probe(struct platform
+ 	vcp->core0 = devm_platform_ioremap_resource_byname(pdev, "cfg-core0");
+ 	if (IS_ERR(vcp->core0))
+ 		return PTR_ERR(vcp->core0);
++	vcp->cfg = devm_platform_ioremap_resource_byname(pdev, "cfg");
++	if (IS_ERR(vcp->cfg))
++		return PTR_ERR(vcp->cfg);
+ 
+ 	vcp->clk_mmup = devm_clk_get(dev, "mmup");
+ 	if (IS_ERR(vcp->clk_mmup))
+@@ -921,6 +1032,9 @@ static int mtk_vcp_probe(struct platform
+ 	ret = devm_pm_runtime_enable(dev);
+ 	if (ret)
+ 		return ret;
++	ret = devm_delayed_work_autocancel(dev, &vcp->idle_work, vcp_idle_work);
++	if (ret)
++		return ret;
+ 
+ 	/* Before the core runs: a deferral here must not follow its start. */
+ 	if (drm_is_panel_follower(dev)) {
+@@ -980,7 +1094,7 @@ static struct platform_driver mtk_vcp_dr
+ 	.driver = {
+ 		.name = "mtk-vcp",
+ 		.of_match_table = mtk_vcp_of_match,
+-		/* TF-A does not release the core a second time */
++		/* A client can hold the core at any time */
+ 		.suppress_bind_attrs = true,
+ 	},
+ };
+-- 
+2.55.0
+
