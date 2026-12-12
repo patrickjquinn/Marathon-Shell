@@ -3,6 +3,7 @@ import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
+import MarathonOS.Settings 1.0
 import "SettingsLogic.js" as Logic
 import "pages"
 import "cover"
@@ -11,6 +12,7 @@ ApplicationWindow {
     id: app
 
     property string route: typeof MARATHON_APP_ROUTE !== "undefined" ? MARATHON_APP_ROUTE : ""
+    property string routeParams: typeof MARATHON_APP_ROUTE_PARAMS !== "undefined" ? MARATHON_APP_ROUTE_PARAMS : ""
 
     // Opens the page for a route name ("wifi", "/about", "appmanager/<appId>"); false if there is none.
     // replace drops whatever was open above the main page, for links from outside the app.
@@ -37,6 +39,14 @@ ApplicationWindow {
         linkPage = fromLink ? page : null;
         linkHasTarget = !!fromLink && arg !== "";
         return true;
+    }
+
+    // A link from another app. Wi-Fi with params.code (a WIFI: join code,
+    // as the camera reads one) also offers to join that network.
+    function openLink(name, params, operation) {
+        if (name === "wifi" && params && params.code)
+            SettingsController.showWifiCode(String(params.code));
+        return openPage(name, operation, true, true);
     }
 
     // The page a link from another app opened, and whether it opens one more
@@ -84,7 +94,7 @@ ApplicationWindow {
     appId: "settings"
     Component.onCompleted: {
         if (route !== "")
-            openPage(route, PageStackAction.Immediate, false, true);
+            openLink(route, Logic.routeParams(routeParams), PageStackAction.Immediate);
     }
 
     Connections {
@@ -94,7 +104,7 @@ ApplicationWindow {
         function onDeepLinkRequested(appId, route, params) {
             if (appId === app.appId) {
                 app.activate();
-                app.openPage(route, undefined, true, true);
+                app.openLink(route, params);
             }
         }
         function onSettingsNavigationRequested(page, subpage, params) {

@@ -67,6 +67,16 @@ function routeArgument(route) {
     return String(route || "").replace(/^\/+/, "").split("?")[0].split("/").slice(1).join("/");
 }
 
+// A link's parameters (JSON); {} for none, or for what is no JSON object.
+function routeParams(json) {
+    try {
+        const params = JSON.parse(json);
+        return params !== null && typeof params === "object" ? params : {};
+    } catch (e) {
+        return {};
+    }
+}
+
 // What the main page lists, in order, and what search looks through.
 const sections = [
     {

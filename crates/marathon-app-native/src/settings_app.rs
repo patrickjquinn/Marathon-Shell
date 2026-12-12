@@ -219,6 +219,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "showHiddenNetworkDialog"]
         fn show_hidden_network_dialog(self: Pin<&mut SettingsController>);
+        /// Offers to join the network of a Wi-Fi join code (a `WIFI:` QR
+        /// payload), filled in; false if `code` is none.
+        #[qinvokable]
+        #[cxx_name = "showWifiCode"]
+        fn show_wifi_code(self: Pin<&mut SettingsController>, code: &QString) -> bool;
         #[qinvokable]
         #[cxx_name = "connectHiddenNetwork"]
         fn connect_hidden_network(
@@ -1275,6 +1280,31 @@ impl SettingsController {
         r.wifi_dialog_error = QString::default();
         r.wifi_dialog_visible = true;
         self.wifi_dialog_changed();
+    }
+
+    fn show_wifi_code(mut self: Pin<&mut Self>, code: &QString) -> bool {
+        let Some(code) = crate::network::join_code(&code.to_string()) else {
+            return false;
+        };
+        let security = match (code.hidden, code.security.as_str()) {
+            (true, "") => "none",
+            (true, "SAE" | "WPA3") => "sae",
+            (true, _) => "wpa-psk",
+            (false, "") => "Open",
+            (false, security) => security,
+        };
+        let mut r = self.as_mut().rust_mut();
+        r.wifi_dialog_hidden = code.hidden;
+        r.wifi_dialog_ssid = q(&code.ssid);
+        r.wifi_dialog_strength = 0;
+        r.wifi_dialog_security = q(security);
+        r.wifi_dialog_secured = !code.security.is_empty();
+        r.wifi_dialog_password = q(&code.password);
+        r.wifi_dialog_connecting = false;
+        r.wifi_dialog_error = QString::default();
+        r.wifi_dialog_visible = true;
+        self.wifi_dialog_changed();
+        true
     }
 
     fn connect_hidden_network(

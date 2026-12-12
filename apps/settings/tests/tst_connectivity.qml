@@ -292,6 +292,81 @@ TestCase {
         verify(retry.canAccept);
     }
 
+    function linkedApp(properties) {
+        const app = createTemporaryObject(appComponent, testCase, properties || {});
+        tryVerify(() => app.pageStack.currentPage !== null);
+        return app;
+    }
+
+    // The camera's link: Wi-Fi, with the code it read.
+    function test_joinCodeOffersItsNetworkFilledIn() {
+        const app = linkedApp();
+        verify(app.openLink("wifi", {
+            code: "WIFI:T:WPA;S:Home;P:hunter22;;"
+        }));
+        const dialog = activeDialog(app);
+        compare(dialog.password, "hunter22");
+        verify(dialog.secured);
+        verify(dialog.canAccept);
+        compare(SettingsController.calls, [["wifiCode", "WIFI:T:WPA;S:Home;P:hunter22;;"]]);
+        dialog.accept();
+        tryVerify(() => SettingsController.calls.length === 2);
+        compare(SettingsController.calls[1], ["wifiPassword", "Home", "hunter22"]);
+    }
+
+    function test_joinCodeOfAnOpenNetworkAsksNoPassword() {
+        const app = linkedApp();
+        app.openLink("wifi", {
+            code: "WIFI:T:nopass;S:Guest;;"
+        });
+        const dialog = activeDialog(app);
+        verify(!dialog.secured);
+        verify(!child(dialog, "passwordField").visible);
+        verify(dialog.canAccept);
+        dialog.accept();
+        tryVerify(() => SettingsController.calls.length === 2);
+        compare(SettingsController.calls[1], ["wifiPassword", "Guest", ""]);
+    }
+
+    function test_joinCodeOfAHiddenNetworkAddsIt() {
+        const app = linkedApp();
+        app.openLink("wifi", {
+            code: "WIFI:S:Attic;T:WPA;P:secret12;H:true;;"
+        });
+        const dialog = activeDialog(app);
+        verify(dialog.hasOwnProperty("ssid"));
+        compare(dialog.ssid, "Attic");
+        compare(dialog.security, "wpa-psk");
+        compare(dialog.password, "secret12");
+        dialog.accept();
+        tryVerify(() => SettingsController.calls.length === 2);
+        compare(SettingsController.calls[1], ["hidden", "Attic", "wpa-psk", "secret12"]);
+    }
+
+    // Settings was not running: the route and its parameters come at launch.
+    function test_joinCodeAtLaunch() {
+        const app = linkedApp({
+            route: "wifi",
+            routeParams: JSON.stringify({
+                code: "WIFI:T:WPA;S:Home;P:hunter22;;"
+            })
+        });
+        compare(activeDialog(app).password, "hunter22");
+    }
+
+    function test_linkWithoutAJoinCodeOnlyOpensWifi() {
+        const app = linkedApp({
+            route: "wifi",
+            routeParams: "{not json"
+        });
+        verify(app.openLink("wifi", {
+            code: "https://example.com"
+        }));
+        tryCompare(app.pageStack.currentPage, "status", PageStatus.Active);
+        verify(!app.pageStack.currentPage.hasOwnProperty("canAccept"));
+        verify(!SettingsController.wifiDialogVisible);
+    }
+
     function test_wifiWithoutAdapter() {
         Network.wifiAvailable = false;
         const s = open("wifi");
