@@ -126,7 +126,7 @@ class WaylandCompositor : public QWaylandCompositor {
     // The client has acked every configure its toplevel was sent.
     Q_INVOKABLE bool configureSettled(int surfaceId) const;
     // The user touched or typed in the last ms milliseconds.
-    bool             recentUserInput(int ms) const;
+    bool recentUserInput(int ms) const;
     // The scale the item draws a client's surface at: 1 for the shell's own.
     Q_INVOKABLE qreal clientScale(QWaylandSurface *surface) const;
     // A client the shell started to run a Marathon (Silica) app.

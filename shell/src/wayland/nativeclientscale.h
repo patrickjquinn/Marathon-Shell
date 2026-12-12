@@ -32,7 +32,7 @@ class NativeClientScale : public QObject {
     // user's interface size, in quarter steps and never below 1.
     static qreal fromDpi(qreal dpi, qreal userScale, qreal base);
     // A client the shell started carries MARATHON_SHELL_PID=<its pid>.
-    static bool  startedByShell(const QByteArray &environment, qint64 shellPid);
+    static bool startedByShell(const QByteArray &environment, qint64 shellPid);
     // A process in an LXC container's payload cgroup (Deckard's Android).
     static bool  inContainer(const QByteArray &cgroup);
     static QSize toLogical(const QSize &size, qreal scale);

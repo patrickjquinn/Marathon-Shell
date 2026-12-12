@@ -200,8 +200,8 @@ void NativeClientScale::outputDestroyed(wl_listener *listener, void *) {
 }
 
 void NativeClientScale::sendOutputScale(void *data) {
-    auto *watch    = static_cast<OutputWatch *>(data);
-    watch->pending = nullptr;
+    auto *watch       = static_cast<OutputWatch *>(data);
+    watch->pending    = nullptr;
     const qreal scale = watch->self->scaleFor(wl_resource_get_client(watch->output));
     wl_output_send_scale(watch->output, static_cast<int32_t>(std::ceil(scale)));
     wl_output_send_done(watch->output);

@@ -38,7 +38,7 @@ class WaylandCompositorManager : public QObject {
 #endif
 
   private:
-    Apps *m_apps        = nullptr;
+    Apps *m_apps           = nullptr;
     qreal m_nativeScale    = 1.0;
     qreal m_containerScale = 1.0;
 #ifdef HAVE_WAYLAND
