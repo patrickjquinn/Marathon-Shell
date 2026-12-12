@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Sailfish.Silica 1.0
 import Sailfish.Silica 1.0 as S
+import Marathon.Platform 1.0 as Platform
 import MarathonApp.Camera 1.0
 
 // The camera's controls over the viewfinder. On a tall screen they lie in
@@ -423,6 +424,53 @@ PinchArea {
                 color: "black"
                 font.pixelSize: root.captureView.labelSize
                 font.letterSpacing: root.unit * 0.2
+            }
+        }
+
+        // A Wi-Fi join code in view: Settings offers to join its network.
+        Rectangle {
+            objectName: "wifiCodeChip"
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            // Under the lock tag, and under the top band where the frame runs beneath it.
+            y: Math.max(0, (root.wide ? 0 : root.barSize) - root.frame.y) + root.unit * 7
+            width: Math.min(wifiLabel.implicitWidth, (root.glyphRotation === 0 ? parent.width : parent.height) - root.unit * 8) + root.unit * 4
+            height: Math.max(root.unit * 6, wifiLabel.implicitHeight + root.unit * 2)
+            radius: height / 2
+            color: wifiArea.pressed ? Qt.darker(root._highlight, 1.2) : root._highlight
+            opacity: wifiCode.ssid !== "" && !root._recording ? 1 : 0
+            visible: opacity > 0
+            rotation: root.glyphRotation
+            Behavior on opacity {
+                FadeAnimation {}
+            }
+
+            Platform.WifiCode {
+                id: wifiCode
+
+                text: root.camera.controller.wifiCode
+            }
+
+            Label {
+                id: wifiLabel
+
+                anchors.centerIn: parent
+                width: parent.width - root.unit * 4
+                //: %1 is the network's name, read from a QR code
+                text: qsTr("Join Wi-Fi network “%1”").arg(wifiCode.ssid)
+                truncationMode: TruncationMode.Fade
+                horizontalAlignment: Text.AlignHCenter
+                color: "black"
+                font.pixelSize: root.captureView.labelSize
+            }
+
+            MouseArea {
+                id: wifiArea
+
+                anchors.fill: parent
+                onClicked: Platform.Navigation.launchAppWithRoute("settings", "wifi", JSON.stringify({
+                    code: root.camera.controller.wifiCode
+                }))
             }
         }
 

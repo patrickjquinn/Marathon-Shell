@@ -14,6 +14,7 @@
 #include <cmath>
 #include <turbojpeg.h>
 #include <utility>
+#include <ZXing/ReadBarcode.h>
 #include "SoftwareVideoOutput.h"
 
 namespace {
@@ -49,6 +50,12 @@ namespace {
     constexpr int    kMeterEvery  = 4;
     constexpr int    kMeterLag    = 12;
     constexpr double kMeterSettle = 0.04;
+    // QR codes: how often the viewfinder is looked at (ms), in a grey copy
+    // of this many pixels on its long side, and how long a join code stays
+    // offered once it has left the view (ms).
+    constexpr int kCodeEvery = 333;
+    constexpr int kCodeSize  = 800;
+    constexpr int kCodeHold  = 3000;
 
     // The mean linear luminance of a sixth of the frame each way around a
     // point, from a grid of samples.
@@ -114,6 +121,10 @@ CameraController::CameraController(QObject *parent)
     connect(m_session, &CameraSession::error, this, &CameraController::fail);
     m_thread.setObjectName("camera");
     m_thread.start();
+
+    m_codeHold.setSingleShot(true);
+    m_codeHold.setInterval(kCodeHold);
+    connect(&m_codeHold, &QTimer::timeout, this, [this] { setWifiCode(QString()); });
 
     const QDBusMessage ask = QDBusMessage::createMethodCall(kShell, kFlashlightPath, kFlashlight,
                                                             QStringLiteral("IsAvailable"));
@@ -230,6 +241,50 @@ void CameraController::onFrameReady() {
         m_videoSink->present(frame);
     }
     meter(frame);
+    readCode(frame);
+}
+
+// Off the UI thread, on a small grey copy: the frame itself goes back to
+// the session's pool at once.
+void CameraController::readCode(const QImage &frame) {
+    if (m_readingCode || m_recording ||
+        (m_codeClock.isValid() && m_codeClock.elapsed() < kCodeEvery))
+        return;
+    m_codeClock.start();
+    m_readingCode = true;
+
+    const QImage               grey = frame.scaled(kCodeSize, kCodeSize, Qt::KeepAspectRatio)
+                                          .convertToFormat(QImage::Format_Grayscale8);
+    QPointer<CameraController> self(this);
+    QThreadPool::globalInstance()->start([self, grey] {
+        ZXing::ReaderOptions options;
+        options.setFormats(ZXing::BarcodeFormat::QRCode);
+        const ZXing::Result code =
+            ZXing::ReadBarcode({grey.constBits(), grey.width(), grey.height(),
+                                ZXing::ImageFormat::Lum, int(grey.bytesPerLine())},
+                               options);
+        const QString text = code.isValid() ? QString::fromStdString(code.text()) : QString();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, text] {
+            if (!self)
+                return;
+            self->m_readingCode = false;
+            if (text.startsWith(QLatin1String("WIFI:"), Qt::CaseInsensitive)) {
+                self->setWifiCode(text);
+                self->m_codeHold.start();
+            }
+        });
+    });
+}
+
+QString CameraController::wifiCode() const {
+    return m_wifiCode;
+}
+
+void CameraController::setWifiCode(const QString &code) {
+    if (m_wifiCode == code)
+        return;
+    m_wifiCode = code;
+    emit wifiCodeChanged();
 }
 
 // From the exposure shown, which the frames already have.

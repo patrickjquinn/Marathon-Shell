@@ -1,3 +1,5 @@
 module Marathon.Platform
 singleton Lifecycle 1.0 Lifecycle.qml
 singleton Power 1.0 Power.qml
+singleton Navigation 1.0 Navigation.qml
+WifiCode 1.0 WifiCode.qml

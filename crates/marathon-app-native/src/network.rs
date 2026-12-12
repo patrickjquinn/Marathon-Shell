@@ -152,9 +152,23 @@ pub mod qobject {
 
     impl cxx_qt::Threading for Network {}
     impl cxx_qt::Initialize for Network {}
+
+    extern "RustQt" {
+        #[qobject]
+        /// Text a camera read, such as a QR code's.
+        #[qproperty(QString, text, READ, WRITE = set_text, NOTIFY = changed)]
+        /// The network of the Wi-Fi join code in `text`; "" if it is none.
+        #[qproperty(QString, ssid, READ, NOTIFY = changed)]
+        type WifiCode = super::WifiCodeRust;
+
+        #[qsignal]
+        fn changed(self: Pin<&mut WifiCode>);
+        #[cxx_name = "setText"]
+        fn set_text(self: Pin<&mut WifiCode>, text: &QString);
+    }
 }
 
-use qobject::Network;
+use qobject::{Network, WifiCode};
 
 const NETWORK: Service = Service::shell("Network");
 
@@ -334,9 +348,163 @@ fn wifi_payload(ssid: &str, password: &str) -> String {
     }
 }
 
+/// A Wi-Fi join code read back: `WIFI:`, then `K:value;` fields in any
+/// order, `\` escaping the next character, and `;;` at the end.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct JoinCode {
+    pub ssid: String,
+    /// `T` upper-cased (WPA, WEP, SAE); "" for an open network.
+    pub security: String,
+    pub password: String,
+    pub hidden: bool,
+}
+
+pub(crate) fn join_code(text: &str) -> Option<JoinCode> {
+    let body = text
+        .get(..5)
+        .filter(|p| p.eq_ignore_ascii_case("WIFI:"))
+        .and_then(|_| text.get(5..))?;
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => field.extend(chars.next()),
+            ';' => fields.push(std::mem::take(&mut field)),
+            c => field.push(c),
+        }
+    }
+    fields.push(field);
+    let mut code = JoinCode::default();
+    let mut kind = String::new();
+    for field in fields.iter().take_while(|f| !f.is_empty()) {
+        match field.split_once(':') {
+            Some(("S", v)) => v.clone_into(&mut code.ssid),
+            Some(("T", v)) => kind = v.to_ascii_uppercase(),
+            Some(("P", v)) => v.clone_into(&mut code.password),
+            Some(("H", v)) => code.hidden = v.eq_ignore_ascii_case("true"),
+            _ => {}
+        }
+    }
+    code.security = match kind.as_str() {
+        "NOPASS" => String::new(),
+        "" if code.password.is_empty() => String::new(),
+        "" => "WPA".to_owned(),
+        _ => kind,
+    };
+    if code.security.is_empty() {
+        code.password.clear();
+    }
+    (!code.ssid.is_empty()).then_some(code)
+}
+
+#[derive(Default)]
+pub struct WifiCodeRust {
+    text: QString,
+    ssid: QString,
+}
+
+impl WifiCode {
+    fn set_text(mut self: Pin<&mut Self>, text: &QString) {
+        if self.text == *text {
+            return;
+        }
+        let ssid = join_code(&text.to_string()).unwrap_or_default().ssid;
+        let mut r = self.as_mut().rust_mut();
+        r.text = text.clone();
+        r.ssid = QString::from(&ssid);
+        self.changed();
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::wifi_payload;
+    use super::{join_code, wifi_payload, JoinCode};
+
+    fn code(ssid: &str, security: &str, password: &str, hidden: bool) -> JoinCode {
+        JoinCode {
+            ssid: ssid.to_owned(),
+            security: security.to_owned(),
+            password: password.to_owned(),
+            hidden,
+        }
+    }
+
+    #[test]
+    fn join_codes_read_back_what_we_make() {
+        for (ssid, password) in [
+            ("Home", "hunter22"),
+            ("Cafe;1", ""),
+            ("A", "p:w\"q"),
+            ("a\\b;c,d:e\"f", "x;y,z\\:\""),
+            ("Café ☕", "pässwörd"),
+        ] {
+            let security = if password.is_empty() { "" } else { "WPA" };
+            assert_eq!(
+                join_code(&wifi_payload(ssid, password)),
+                Some(code(ssid, security, password, false)),
+                "{ssid}"
+            );
+        }
+    }
+
+    #[test]
+    fn join_codes_take_fields_in_any_order() {
+        assert_eq!(
+            join_code("WIFI:P:secret12;H:true;T:WPA;S:Attic;;"),
+            Some(code("Attic", "WPA", "secret12", true))
+        );
+        assert_eq!(
+            join_code("wifi:S:Lab;T:sae;P:k\\;ey;H:TRUE;;"),
+            Some(code("Lab", "SAE", "k;ey", true))
+        );
+        assert_eq!(
+            join_code("WIFI:S:Old;T:WEP;P:abcde;H:false;;"),
+            Some(code("Old", "WEP", "abcde", false))
+        );
+    }
+
+    #[test]
+    fn join_codes_without_a_password_are_open() {
+        assert_eq!(
+            join_code("WIFI:T:nopass;S:Guest;;"),
+            Some(code("Guest", "", "", false))
+        );
+        assert_eq!(
+            join_code("WIFI:S:Guest;;"),
+            Some(code("Guest", "", "", false))
+        );
+        assert_eq!(
+            join_code("WIFI:S:Guest;T:;;"),
+            Some(code("Guest", "", "", false))
+        );
+        assert_eq!(
+            join_code("WIFI:T:nopass;S:Guest;P:ignored;;"),
+            Some(code("Guest", "", "", false))
+        );
+        // No type but a password: WPA, as other readers take it.
+        assert_eq!(
+            join_code("WIFI:S:Flat;P:12345678;;"),
+            Some(code("Flat", "WPA", "12345678", false))
+        );
+    }
+
+    #[test]
+    fn join_codes_end_at_their_end_and_need_a_network() {
+        assert_eq!(
+            join_code("WIFI:S:Net;;P:after;"),
+            Some(code("Net", "", "", false))
+        );
+        assert_eq!(
+            join_code("WIFI:S:Net;P:unterminated"),
+            Some(code("Net", "WPA", "unterminated", false))
+        );
+        assert_eq!(join_code("WIFI:T:WPA;P:secret12;;"), None);
+        assert_eq!(join_code("WIFI:S:;;"), None);
+        assert_eq!(join_code("https://example.com/WIFI:S:x;;"), None);
+        assert_eq!(join_code("WIFI"), None);
+        assert_eq!(join_code(""), None);
+    }
 
     #[test]
     fn join_codes_escape_what_the_format_reserves() {

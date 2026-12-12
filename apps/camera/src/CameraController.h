@@ -8,6 +8,7 @@
 #include <QMap>
 #include <QPointF>
 #include <QThread>
+#include <QTimer>
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -72,6 +73,9 @@ class CameraController : public QObject {
     // The camera focuses on request (libcamera's autofocus controls).
     Q_PROPERTY(bool focusSupported READ focusSupported NOTIFY viewfinderChanged)
     Q_PROPERTY(FocusState focusState READ focusState NOTIFY focusStateChanged)
+    // The text of a Wi-Fi join code (a QR code's WIFI:) in view; "" once
+    // none has been seen for a few seconds.
+    Q_PROPERTY(QString wifiCode READ wifiCode NOTIFY wifiCodeChanged)
 
   public:
     explicit CameraController(QObject *parent = nullptr);
@@ -105,6 +109,7 @@ class CameraController : public QObject {
 
     bool         isRecording() const;
     bool         takingStill() const;
+    QString      wifiCode() const;
 
     // Enumerates the cameras without starting one.
     Q_INVOKABLE void discover();
@@ -171,6 +176,7 @@ class CameraController : public QObject {
     void takingStillChanged();
     void squarePhotosChanged();
     void hardwareIspChanged();
+    void wifiCodeChanged();
     void errorOccurred(const QString &message);
     void photoExposed();
     void photoSaved(const QString &url);
@@ -183,6 +189,8 @@ class CameraController : public QObject {
     void    onStreamingChanged(bool streaming);
     void    onFrameReady();
     void    meter(const QImage &frame);
+    void    readCode(const QImage &frame);
+    void    setWifiCode(const QString &code);
     void    sendExposure();
     void    setTorch(bool on);
     void    followTorch();
@@ -244,4 +252,11 @@ class CameraController : public QObject {
     bool          m_recording = false;
     QImage        m_recordingPoster;
     QString       m_posterPath;
+
+    // QR codes: since the last look, whether one is being read, and the
+    // code's hold after it leaves the view.
+    QElapsedTimer m_codeClock;
+    bool          m_readingCode = false;
+    QString       m_wifiCode;
+    QTimer        m_codeHold;
 };

@@ -78,6 +78,15 @@ pub fn signal<B>(name: &'static str, member: &'static str, body: B)
 where
     B: Serialize + DynamicType + Send + Sync + 'static,
 {
+    signal_to(None, name, member, body);
+}
+
+/// As [`signal`], to `destination` alone when one is given: the bus hands a
+/// unicast signal to no other client.
+pub fn signal_to<B>(destination: Option<String>, name: &'static str, member: &'static str, body: B)
+where
+    B: Serialize + DynamicType + Send + Sync + 'static,
+{
     io::spawn(async move {
         named().await;
         let Ok(bus) = io::session_bus().await else {
@@ -86,7 +95,7 @@ where
         let interface = format!("{NAME}.{name}1");
         if let Err(e) = bus
             .emit_signal(
-                None::<&str>,
+                destination.as_deref(),
                 path(name).as_str(),
                 interface.as_str(),
                 member,

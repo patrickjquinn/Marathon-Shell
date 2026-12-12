@@ -873,6 +873,7 @@ int main(int argc, char *argv[]) {
         "NavigationRouter",
         exposeClient<marathon::platform::Navigation>(ctx, "NavigationService", false));
     exposeClient<marathon::platform::Haptics>(ctx, "HapticService");
+    qmlRegisterType<marathon::platform::WifiCode>("Marathon.Platform", 1, 0, "WifiCode");
 
     marathon::platform::Notifications *notifications = nullptr;
     if (hasPerm("notifications")) {

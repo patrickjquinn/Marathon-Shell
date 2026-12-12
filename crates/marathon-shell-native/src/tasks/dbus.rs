@@ -32,8 +32,11 @@ pub(super) fn switcher_changed(app_id: &str) {
     ipc::signal("Navigation", "SwitcherAppChanged", (app_id.to_owned(),));
 }
 
+/// To the app's runner only: the parameters can carry a secret, such as a
+/// Wi-Fi join code's password.
 pub(super) fn deep_link(app_id: &str, route: &str, params: &str) {
-    ipc::signal(
+    ipc::signal_to(
+        Some(runner_name(app_id)),
         "Navigation",
         "DeepLinkRequested",
         (app_id.to_owned(), route.to_owned(), params.to_owned()),

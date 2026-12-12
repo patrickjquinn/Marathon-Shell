@@ -149,6 +149,12 @@ struct PlatformNetwork {
     QML_SINGLETON
 };
 
+struct PlatformWifiCode {
+    Q_GADGET
+    QML_FOREIGN(marathon::platform::WifiCode)
+    QML_NAMED_ELEMENT(WifiCode)
+};
+
 struct PlatformModem {
     Q_GADGET
     QML_FOREIGN(marathon::platform::Modem)

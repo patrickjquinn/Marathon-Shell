@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import Sailfish.Silica 1.0
+import Marathon.Platform 1.0 as Platform
 import MarathonApp.Camera 1.0
 
 TestCase {
@@ -122,6 +123,38 @@ TestCase {
         tryVerify(() => app.recording);
         mouseClick(app, r.x + r.width / 2, r.y + r.height / 2);
         tryVerify(() => !app.recording);
+    }
+
+    function test_wifiCodeOffersToJoin_data() {
+        return windows();
+    }
+
+    // A Wi-Fi QR code in view: a tap hands it to Settings.
+    function test_wifiCodeOffersToJoin(data) {
+        const app = makeApp(data);
+        const code = "WIFI:T:WPA;S:Home;P:hunter22;;";
+        const chip = findChild(app, "wifiCodeChip");
+        verify(!chip.visible);
+        app.camera.controller.wifiCode = code;
+        tryCompare(chip, "opacity", 1);
+        const r = verifyInside(app, "wifiCodeChip");
+        verify(r.width < app.width, "the chip spans " + r.width);
+        verify(!overlaps(r, rect(app, findChild(app, "shutter"))), "the chip overlaps the shutter");
+        Platform.Navigation.reset();
+        mouseClick(app, r.x + r.width / 2, r.y + r.height / 2);
+        compare(Platform.Navigation.launched, [["settings", "wifi", JSON.stringify({
+                    code: code
+                })]]);
+        compare(app.camera.controller.photos.length, 0);
+        app.camera.controller.wifiCode = "";
+        tryVerify(() => !chip.visible);
+    }
+
+    function test_otherCodesOfferNothing() {
+        const app = makeApp(windows()[1]);
+        app.camera.controller.wifiCode = "WIFI:T:WPA;P:nonetwork;;";
+        wait(50);
+        verify(!findChild(app, "wifiCodeChip").visible);
     }
 
     // Each lens is a 7 mm target, its label as large as PHOTO and VIDEO.
