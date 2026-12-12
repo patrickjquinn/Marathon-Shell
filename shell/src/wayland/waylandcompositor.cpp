@@ -1391,19 +1391,21 @@ qreal WaylandCompositor::nativeScale() const {
     return m_nativeClientScale->scale();
 }
 
-void WaylandCompositor::setNativeScale(qreal scale) {
-    qInfo() << "[WaylandCompositor] Native client scale" << scale;
+void WaylandCompositor::setNativeScale(qreal scale, qreal containerScale) {
+    qInfo() << "[WaylandCompositor] Native client scale" << scale << "container" << containerScale;
     m_nativeClientScale->setScale(scale);
+    m_nativeClientScale->setContainerScale(containerScale);
+}
+
+qreal WaylandCompositor::clientScale(QWaylandSurface *surface) const {
+    return surface && surface->client() ?
+        m_nativeClientScale->scaleFor(surface->client()->client()) :
+        1.0;
 }
 
 bool WaylandCompositor::isFirstParty(QWaylandSurface *surface) const {
     return surface && surface->client() &&
         m_nativeClientScale->isFirstParty(surface->client()->client());
-}
-
-bool WaylandCompositor::usesNativeScale(QWaylandSurface *surface) const {
-    return surface && surface->client() &&
-        !m_nativeClientScale->isFirstParty(surface->client()->client());
 }
 
 void WaylandCompositor::cancelTouch(QQuickItem *item) {

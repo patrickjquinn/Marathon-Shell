@@ -17,7 +17,10 @@ struct wl_resource;
 // app draws at desktop size on a phone panel. Fractional clients get it from
 // wp_fractional_scale_v1; integer-only ones (GTK3) get its ceiling as their
 // wl_output scale and are drawn scaled down. Marathon's own clients scale
-// themselves, so they see neither and stay at 1.
+// themselves, so they see neither and stay at 1. A container's composer
+// (Deckard's Android) keeps the scale of the default interface size: it sizes
+// its display once, from a size pinned at that scale, and follows the
+// interface size by its density instead.
 class NativeClientScale : public QObject {
     Q_OBJECT
 
@@ -29,7 +32,9 @@ class NativeClientScale : public QObject {
     // user's interface size, in quarter steps and never below 1.
     static qreal fromDpi(qreal dpi, qreal userScale, qreal base);
     // A client the shell started carries MARATHON_SHELL_PID=<its pid>.
-    static bool  startedByShell(const QByteArray &environment, qint64 shellPid);
+    static bool startedByShell(const QByteArray &environment, qint64 shellPid);
+    // A process in an LXC container's payload cgroup (Deckard's Android).
+    static bool  inContainer(const QByteArray &cgroup);
     static QSize toLogical(const QSize &size, qreal scale);
     static uint  toWire(qreal scale) {
         return static_cast<uint>(qRound(scale * 120));
@@ -39,11 +44,14 @@ class NativeClientScale : public QObject {
         return m_scale;
     }
     void setScale(qreal scale);
+    void setContainerScale(qreal scale);
     bool isFirstParty(wl_client *client) const {
         return m_firstParty.contains(client);
     }
     qreal scaleFor(wl_client *client) const {
-        return isFirstParty(client) ? 1.0 : m_scale;
+        if (isFirstParty(client))
+            return 1.0;
+        return m_contained.contains(client) ? m_containerScale : m_scale;
     }
     // First-party clients do not see the fractional scale global.
     bool allowsGlobal(const wl_client *client, const wl_global *global) const {
@@ -71,6 +79,7 @@ class NativeClientScale : public QObject {
     static void fractionalDestroyed(struct wl_resource *resource);
 
     void        watchOutput(struct wl_resource *output);
+    void        resendScale(bool contained);
 
     struct wl_display      *m_display;
     struct wl_global       *m_global        = nullptr;
@@ -78,6 +87,8 @@ class NativeClientScale : public QObject {
     qreal                   m_scale         = 1.0;
     QSet<ClientWatch *>     m_clients;
     QSet<wl_client *>       m_firstParty;
+    QSet<wl_client *>       m_contained;
+    qreal                   m_containerScale = 1.0;
     QSet<OutputWatch *>     m_outputs;
     QSet<FractionalScale *> m_fractional;
 };
