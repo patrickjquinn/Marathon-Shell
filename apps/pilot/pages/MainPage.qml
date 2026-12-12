@@ -389,8 +389,9 @@ Page {
                     height: Math.min(implicitHeight, page.height / 4)
                     placeholderText: qsTr("Ask Pilot")
                     labelVisible: false
-                    // The first word typed loads the models on the phone.
-                    readonly property bool typed: text.trim() !== ""
+                    // The first word typed loads the models on the phone; a draft
+                    // put back after a kill is not typed.
+                    readonly property bool typed: activeFocus && text.trim() !== ""
                     onTypedChanged: if (typed)
                         Pilot.warm()
                     // Send (or a tap anywhere) leaves the keyboard up for the next question.
