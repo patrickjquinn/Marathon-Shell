@@ -4,5 +4,6 @@ singleton KeyboardSettingsStore 1.0 KeyboardSettingsStore.qml
 singleton MmsSettings 1.0 MmsSettings.qml
 singleton PortalPermissions 1.0 PortalPermissions.qml
 singleton SettingsController 1.0 SettingsController.qml
+BatteryDetails 1.0 BatteryDetails.qml
 StorageInfo 1.0 StorageInfo.qml
 TimeZoneList 1.0 TimeZoneList.qml

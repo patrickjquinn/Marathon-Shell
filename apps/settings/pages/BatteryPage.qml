@@ -3,6 +3,7 @@ import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
+import MarathonOS.Settings 1.0
 import "../SettingsLogic.js" as Logic
 
 Page {
@@ -50,6 +51,16 @@ Page {
         if (Power.isPowerSaveMode)
             Power.setPowerSaveMode(false);
         Power.setPowerProfile(value);
+    }
+
+    BatteryDetails {
+        id: details
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: page.status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+        onTriggered: details.refresh()
     }
 
     SilicaFlickable {
@@ -114,6 +125,35 @@ Page {
                         }
                     }
                 }
+            }
+
+            SectionHeader {
+                visible: details.available
+                text: qsTr("Details")
+            }
+            DetailItem {
+                objectName: "voltageItem"
+                visible: details.available
+                label: qsTr("Voltage")
+                value: qsTr("%1 V").arg(details.voltage.toFixed(2))
+            }
+            DetailItem {
+                objectName: "currentItem"
+                visible: details.available
+                label: Power.isCharging ? qsTr("Charging current") : qsTr("Current")
+                value: qsTr("%1 mA").arg(Math.round(details.current * 1000))
+            }
+            DetailItem {
+                objectName: "powerItem"
+                visible: details.available
+                label: Power.isCharging ? qsTr("Charging power") : qsTr("Power")
+                value: qsTr("%1 W").arg(details.power.toFixed(2))
+            }
+            DetailItem {
+                objectName: "temperatureItem"
+                visible: details.available && details.hasTemperature
+                label: qsTr("Temperature")
+                value: qsTr("%1 °C").arg(details.temperature.toFixed(1))
             }
 
             SectionHeader {

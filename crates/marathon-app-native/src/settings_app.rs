@@ -1,5 +1,5 @@
 //! Settings app types (`MarathonOS.Settings`): `MmsSettings`, `StorageInfo`,
-//! `TimeZoneList`, `KeyboardSettingsStore`, and `SettingsController`.
+//! `BatteryDetails`, `TimeZoneList`, `KeyboardSettingsStore`, and `SettingsController`.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
@@ -78,6 +78,23 @@ pub mod qobject {
 
         #[qinvokable]
         fn refresh(self: Pin<&mut StorageInfo>);
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qproperty(bool, available, READ, NOTIFY = changed)]
+        #[qproperty(f64, voltage, READ, NOTIFY = changed)]
+        #[qproperty(f64, current, READ, NOTIFY = changed)]
+        #[qproperty(f64, power, READ, NOTIFY = changed)]
+        #[qproperty(bool, has_temperature, cxx_name = "hasTemperature", READ, NOTIFY = changed)]
+        #[qproperty(f64, temperature, READ, NOTIFY = changed)]
+        type BatteryDetails = super::BatteryDetailsRust;
+
+        #[qsignal]
+        fn changed(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn refresh(self: Pin<&mut BatteryDetails>);
     }
 
     extern "RustQt" {
@@ -301,13 +318,17 @@ pub mod qobject {
     impl cxx_qt::Threading for MmsSettings {}
     impl cxx_qt::Initialize for MmsSettings {}
     impl cxx_qt::Initialize for StorageInfo {}
+    impl cxx_qt::Initialize for BatteryDetails {}
     impl cxx_qt::Threading for KeyboardSettingsStore {}
     impl cxx_qt::Initialize for KeyboardSettingsStore {}
     impl cxx_qt::Threading for SettingsController {}
     impl cxx_qt::Initialize for SettingsController {}
 }
 
-use qobject::{KeyboardSettingsStore, MmsSettings, SettingsController, StorageInfo, TimeZoneList};
+use qobject::{
+    BatteryDetails, KeyboardSettingsStore, MmsSettings, SettingsController, StorageInfo,
+    TimeZoneList,
+};
 
 fn q(s: &str) -> QString {
     QString::from(s)
@@ -556,6 +577,89 @@ impl StorageInfo {
         rust.total_space_string = format_bytes(total);
         rust.available_space_string = format_bytes(avail);
         rust.used_space_string = format_bytes(used);
+        self.changed();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// BatteryDetails
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct BatteryDetailsRust {
+    available: bool,
+    voltage: f64,
+    current: f64,
+    power: f64,
+    has_temperature: bool,
+    temperature: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BatteryReading {
+    volts: f64,
+    amps: f64,
+    celsius: Option<f64>,
+}
+
+fn supply_number(path: &std::path::Path) -> Option<f64> {
+    let value: f64 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    value.is_finite().then_some(value)
+}
+
+/// The first battery that reports a voltage, skipping the supplies listed in
+/// the board's power-supply-ignore policy. The current's sign differs between
+/// drivers, so it is reported as a magnitude.
+fn read_battery(root: &std::path::Path, ignored: &str) -> Option<BatteryReading> {
+    let ignored: Vec<&str> = ignored
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let mut supplies: Vec<PathBuf> = fs::read_dir(root)
+        .ok()?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    supplies.sort();
+    supplies.into_iter().find_map(|dir| {
+        let name = dir.file_name()?.to_str()?;
+        if ignored.contains(&name) || fs::read_to_string(dir.join("type")).ok()?.trim() != "Battery"
+        {
+            return None;
+        }
+        let volts = supply_number(&dir.join("voltage_now")).filter(|uv| *uv > 0.0)? / 1e6;
+        let amps = supply_number(&dir.join("current_now")).unwrap_or(0.0).abs() / 1e6;
+        let celsius = supply_number(&dir.join("temp")).map(|tenths| tenths / 10.0);
+        Some(BatteryReading {
+            volts,
+            amps,
+            celsius,
+        })
+    })
+}
+
+impl cxx_qt::Initialize for BatteryDetails {
+    fn initialize(self: Pin<&mut Self>) {
+        self.refresh();
+    }
+}
+
+impl BatteryDetails {
+    fn refresh(mut self: Pin<&mut Self>) {
+        let ignored = fs::read_to_string("/etc/marathon/power-supply-ignore").unwrap_or_default();
+        let reading = read_battery(std::path::Path::new("/sys/class/power_supply"), &ignored);
+        let mut rust = self.as_mut().rust_mut();
+        rust.available = reading.is_some();
+        let reading = reading.unwrap_or(BatteryReading {
+            volts: 0.0,
+            amps: 0.0,
+            celsius: None,
+        });
+        rust.voltage = reading.volts;
+        rust.current = reading.amps;
+        rust.power = reading.volts * reading.amps;
+        rust.has_temperature = reading.celsius.is_some();
+        rust.temperature = reading.celsius.unwrap_or(0.0);
         self.changed();
     }
 }
@@ -1490,4 +1594,83 @@ fn ipv4_addresses() -> Vec<(String, Ipv4Addr)> {
     // SAFETY: the list getifaddrs returned, freed once.
     unsafe { libc::freeifaddrs(list) };
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::{read_battery, BatteryReading};
+    use std::fs;
+    use std::path::Path;
+
+    fn supply(root: &Path, name: &str, files: &[(&str, &str)]) {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        for (file, value) in files {
+            fs::write(dir.join(file), format!("{value}\n")).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_battery_is_read_skipping_ignored_and_empty_supplies() {
+        let root = tempfile::tempdir().unwrap();
+        supply(
+            root.path(),
+            "a-charger",
+            &[("type", "USB"), ("voltage_now", "5000000")],
+        );
+        supply(root.path(), "b-empty-battery", &[("type", "Battery")]);
+        supply(
+            root.path(),
+            "c-ignored",
+            &[("type", "Battery"), ("voltage_now", "4000000")],
+        );
+        supply(
+            root.path(),
+            "d-battery",
+            &[
+                ("type", "Battery"),
+                ("voltage_now", "3869714"),
+                ("current_now", "-173395"),
+            ],
+        );
+        let reading = read_battery(root.path(), "# redundant\nc-ignored\n").unwrap();
+        assert!((reading.volts - 3.869_714).abs() < 1e-9);
+        assert!((reading.amps - 0.173_395).abs() < 1e-9);
+        assert_eq!(reading.celsius, None);
+    }
+
+    #[test]
+    fn temperature_is_in_tenths_of_a_degree() {
+        let root = tempfile::tempdir().unwrap();
+        supply(
+            root.path(),
+            "battery",
+            &[
+                ("type", "Battery"),
+                ("voltage_now", "3748000"),
+                ("current_now", "128173"),
+                ("temp", "310"),
+            ],
+        );
+        assert_eq!(
+            read_battery(root.path(), ""),
+            Some(BatteryReading {
+                volts: 3.748,
+                amps: 0.128_173,
+                celsius: Some(31.0)
+            })
+        );
+    }
+
+    #[test]
+    fn no_battery_reads_as_none() {
+        let root = tempfile::tempdir().unwrap();
+        supply(
+            root.path(),
+            "charger",
+            &[("type", "USB"), ("voltage_now", "0")],
+        );
+        assert_eq!(read_battery(root.path(), ""), None);
+    }
 }
