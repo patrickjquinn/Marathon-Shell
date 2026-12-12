@@ -346,6 +346,12 @@ mod tests {
     }
 
     #[test]
+    fn marathons_additions_put_eirs_phone_apn_first() {
+        let xml = include_str!("../../../packaging/packages/marathon-base-config/apns-conf.xml");
+        assert_eq!(carrier_apns(xml, "27203")[0].1, "data.myeirmobile.ie");
+    }
+
+    #[test]
     fn picks_the_carriers_internet_apns() {
         let xml = r#"<apns>
   <apn carrier="Broadband To Go" mcc="272" mnc="03" apn="broadband.eircommbb.ie" type="default,supl"/>
