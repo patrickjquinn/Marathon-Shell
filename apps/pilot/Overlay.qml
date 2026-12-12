@@ -394,8 +394,9 @@ Item {
                         height: Math.min(implicitHeight, Screen.height / 4)
                         placeholderText: overlay.onScreen.length > 0 ? qsTr("Ask about this, or anything") : qsTr("Ask Pilot")
                         labelVisible: false
-                        // The first word typed loads the models on the phone.
-                        readonly property bool typed: text.trim() !== ""
+                        // The first word typed loads the models on the phone; a draft
+                        // put back after a kill is not typed.
+                        readonly property bool typed: activeFocus && text.trim() !== ""
                         onTypedChanged: if (typed)
                             Pilot.warm()
                         // Enter sends and its key also gave a new line: an empty field
