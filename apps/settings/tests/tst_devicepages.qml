@@ -438,8 +438,14 @@ TestCase {
         const s = open("battery");
         compare(child(s.page, "levelLabel").text, "80%");
         compare(child(s.page, "statusLabel").text, "Discharging");
+        compare(child(s.page, "voltageItem").value, "3.87 V");
+        compare(child(s.page, "currentItem").label, "Current");
+        compare(child(s.page, "currentItem").value, "173 mA");
+        compare(child(s.page, "powerItem").value, "0.67 W");
+        verify(!child(s.page, "temperatureItem").visible);
         Power.isCharging = true;
         compare(child(s.page, "statusLabel").text, "Charging");
+        compare(child(s.page, "currentItem").label, "Charging current");
         compare(findChild(s.page, "saverSwitch"), null);
         const profile = child(s.page, "profileCombo");
         compare(profile.currentIndex, 1);
