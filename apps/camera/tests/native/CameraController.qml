@@ -56,6 +56,7 @@ QtObject {
     property real exposureCompensation: 0
     readonly property bool exposureLockSupported: true
     property bool exposureLocked: false
+    property string wifiCode: ""
 
     signal readyChanged
     signal viewfinderRestarted
