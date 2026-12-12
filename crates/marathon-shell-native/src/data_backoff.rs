@@ -47,6 +47,11 @@ impl Backoff {
     pub(crate) fn stopped(&self) -> bool {
         self.failures >= MAX_FAILURES
     }
+
+    /// Whether a retry is scheduled.
+    pub(crate) fn waiting(&self) -> bool {
+        self.failing() && !self.stopped()
+    }
 }
 
 /// `NetworkManager`'s device state went from activating (prepare 40 to
@@ -91,6 +96,7 @@ mod tests {
             .collect();
         assert_eq!(waits, [10, 20, 40, 80, 160]);
         assert!(backoff.stopped());
+        assert!(!backoff.waiting());
         assert!(backoff.reset());
         assert!(!backoff.failing());
         assert!(!backoff.reset());
@@ -101,6 +107,7 @@ mod tests {
         let mut backoff = Backoff::default();
         let first = backoff.failed().map(|(_, generation)| generation);
         assert!(first.is_some_and(|g| backoff.due(g)));
+        assert!(backoff.waiting());
         backoff.reset();
         assert!(!first.is_some_and(|g| backoff.due(g)));
         let next = backoff.failed().map(|(_, generation)| generation);
