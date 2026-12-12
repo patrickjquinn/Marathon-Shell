@@ -11,7 +11,8 @@
 #     SIM task and the modem asserts; any byte sent during EFUN aborts it.
 # The APN comes from /etc/q25-modem/modem.conf (IA_APN, IA_PROTOCOL), or
 # else from the SIM's carrier.
-APNS=/usr/share/mobile-broadband-provider-info/apns-conf.xml
+# Marathon's additions first: carriers the upstream database lacks.
+APNS="/usr/share/marathon/apns-conf.xml /usr/share/mobile-broadband-provider-info/apns-conf.xml"
 IA_APN=
 IA_PROTOCOL=IPV4V6
 [ -r /etc/q25-modem/modem.conf ] && . /etc/q25-modem/modem.conf
@@ -89,7 +90,7 @@ carrier_apn() {
 	[ $((0x${ad:-02} & 15)) = 3 ] && len=3 || len=2
 	mcc=$(echo "$imsi" | cut -c1-3)
 	mnc=$(echo "$imsi" | cut -c4-$((3 + len)))
-	[ -n "$mcc" ] && grep " mcc=\"$mcc\" mnc=\"$mnc\" " "$APNS" | grep 'type="[^"]*default' |
+	[ -n "$mcc" ] && grep -hs " mcc=\"$mcc\" mnc=\"$mnc\" " $APNS | grep 'type="[^"]*default' |
 		sed -n 's/.* apn="\([^"]*\)".*/\1/p' | head -n 1
 }
 

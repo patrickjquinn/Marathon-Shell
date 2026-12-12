@@ -1424,6 +1424,12 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
             Some(Event::Command(Command::DataRetry(generation))) => {
                 if wwan && state.data_retries.due(generation) {
+                    if crate::apn::fill_without_attach(&bus).await {
+                        log::warn(
+                            "modem",
+                            "mobile data: no LTE attach PDN, using the carrier's APN",
+                        );
+                    }
                     if let Err(e) = data_on_register(&bus, &state).await {
                         log::warn("modem", format_args!("mobile data retry: {e}"));
                     }

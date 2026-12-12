@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Carriers missing from mobile-broadband-provider-info, in its AOSP
+     apns-conf.xml format. Read before it by the shell and the modem bring-up. -->
+<apns version="8">
+	<!-- tescomobile.ie help centre, "send settings" -->
+	<apn carrier="Tesco Mobile Internet" mcc="272" mnc="11" apn="tescomobile.liffeytelecom.com" type="default,supl,ia"/>
+</apns>
