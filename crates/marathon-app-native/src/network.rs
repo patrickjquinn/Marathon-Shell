@@ -152,9 +152,23 @@ pub mod qobject {
 
     impl cxx_qt::Threading for Network {}
     impl cxx_qt::Initialize for Network {}
+
+    extern "RustQt" {
+        #[qobject]
+        /// Text a camera read, such as a QR code's.
+        #[qproperty(QString, text, READ, WRITE = set_text, NOTIFY = changed)]
+        /// The network of the Wi-Fi join code in `text`; "" if it is none.
+        #[qproperty(QString, ssid, READ, NOTIFY = changed)]
+        type WifiCode = super::WifiCodeRust;
+
+        #[qsignal]
+        fn changed(self: Pin<&mut WifiCode>);
+        #[cxx_name = "setText"]
+        fn set_text(self: Pin<&mut WifiCode>, text: &QString);
+    }
 }
 
-use qobject::Network;
+use qobject::{Network, WifiCode};
 
 const NETWORK: Service = Service::shell("Network");
 
@@ -382,6 +396,27 @@ pub(crate) fn join_code(text: &str) -> Option<JoinCode> {
         code.password.clear();
     }
     (!code.ssid.is_empty()).then_some(code)
+}
+
+#[derive(Default)]
+pub struct WifiCodeRust {
+    text: QString,
+    ssid: QString,
+}
+
+impl WifiCode {
+    fn set_text(mut self: Pin<&mut Self>, text: &QString) {
+        if self.text == *text {
+            return;
+        }
+        let ssid = join_code(&text.to_string())
+            .map(|c| c.ssid)
+            .unwrap_or_default();
+        let mut r = self.as_mut().rust_mut();
+        r.text = text.clone();
+        r.ssid = QString::from(&ssid);
+        self.changed();
+    }
 }
 
 #[cfg(test)]
