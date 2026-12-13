@@ -11,6 +11,7 @@ use std::time::Duration;
 use futures_lite::StreamExt;
 use marathon_rt::daemon::{admit, same_number};
 use marathon_rt::{io, log};
+use phonenumber::country;
 use zbus::fdo::{ObjectManagerProxy, PropertiesProxy};
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -46,6 +47,32 @@ pub fn normalise(number: &str) -> Option<String> {
     (3..=20)
         .contains(&digits.len())
         .then(|| format!("{plus}{digits}"))
+}
+
+/// `number` in E.164 where it reads as a number of `region`, the SIM's
+/// country: dialled there, or international without its `+`, as a SIM's
+/// own-number record keeps it (`ModemManager` drops `+CNUM`'s type).
+pub fn e164(number: &str, region: Option<country::Id>) -> String {
+    let Some(region) = region else {
+        return number.to_owned();
+    };
+    if number.starts_with('+') {
+        return number.to_owned();
+    }
+    let valid = |n: phonenumber::PhoneNumber| {
+        n.is_valid()
+            .then(|| n.format().mode(phonenumber::Mode::E164).to_string())
+    };
+    phonenumber::parse(None, format!("+{number}"))
+        .ok()
+        .filter(|n| n.country().id() == Some(region))
+        .and_then(valid)
+        .or_else(|| {
+            phonenumber::parse(Some(region), number)
+                .ok()
+                .and_then(valid)
+        })
+        .unwrap_or_else(|| number.to_owned())
 }
 
 /// `marathon-own-number@<number>.service`, its instance escaped as
@@ -207,13 +234,13 @@ impl OwnNumber {
         number: String,
     ) -> fdo::Result<String> {
         admit(&self.core.bus, &h, "OwnNumber", &["system"]).await?;
+        let region = self.core.store.with(|s| s.region()).await;
         let number = if number.trim().is_empty() {
             None
         } else {
-            Some(
-                normalise(&number)
-                    .ok_or_else(|| fdo::Error::InvalidArgs("Not a phone number".into()))?,
-            )
+            let n = normalise(&number)
+                .ok_or_else(|| fdo::Error::InvalidArgs("Not a phone number".into()))?;
+            Some(e164(&n, region))
         };
         let (before, on_sim) = {
             let mut numbers = lock(&self.numbers);
@@ -321,6 +348,8 @@ pub async fn watch(core: Core, numbers: Arc<Mutex<Numbers>>) {
         };
         match read {
             Ok((sim, on_sim)) => {
+                let region = core.store.with(|s| s.region()).await;
+                let on_sim = on_sim.iter().map(|n| e164(n, region)).collect();
                 let before = {
                     let mut n = lock(&numbers);
                     let before = n.current();
@@ -354,6 +383,18 @@ mod tests {
         assert_eq!(normalise("call me"), None);
         assert_eq!(normalise("+353*1"), None);
         assert_eq!(normalise("1".repeat(21).as_str()), None);
+    }
+
+    #[test]
+    fn a_sims_number_is_read_in_e164() {
+        let ie = Some(country::Id::IE);
+        assert_eq!(e164("35315550100", ie), "+35315550100");
+        assert_eq!(e164("015550100", ie), "+35315550100");
+        assert_eq!(e164("+35315550100", ie), "+35315550100");
+        assert_eq!(e164("35315550100", None), "35315550100");
+        // Digits that are not this country's stay as the SIM gave them.
+        assert_eq!(e164("14155550142", ie), "14155550142");
+        assert_eq!(e164("123", ie), "123");
     }
 
     #[test]
