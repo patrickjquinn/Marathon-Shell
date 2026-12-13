@@ -54,8 +54,9 @@ Item {
     width: Theme.itemSizeSmall
     height: Theme.itemSizeSmall
 
-    readonly property real arm: Theme.paddingLarge * 1.1
-    readonly property real tipX: width / 2 - direction * width * 0.18 - direction * arm * 0.35
+    readonly property real arm: Theme.paddingLarge * 0.8
+    // The tip just inside the screen edge, the arms reaching inwards.
+    readonly property real tipX: width / 2 - direction * Theme.paddingSmall
 
     Repeater {
         model: 2
@@ -65,15 +66,15 @@ Item {
             readonly property int up: index === 0 ? -1 : 1
 
             width: chevron.arm + height
-            height: Theme.paddingLarge * 1.2
+            height: Theme.paddingLarge
             x: chevron.tipX - chevron.direction * chevron.arm * 0.3536 - width / 2
             y: chevron.height / 2 + up * chevron.arm * 0.3536 - height / 2
             rotation: up * chevron.direction * -45
             ratio: 0.0
             color: chevron.color
             backgroundColor: palette.backgroundGlowColor
-            radius: 0.14
-            falloffRadius: 0.2
+            radius: 0.2
+            falloffRadius: 0.13
         }
     }
 }

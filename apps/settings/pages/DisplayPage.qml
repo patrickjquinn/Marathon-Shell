@@ -155,7 +155,7 @@ Page {
                 width: parent.width
                 // Off while Night light is: set it with the warmth showing.
                 enabled: Display.nightLightEnabled
-                label: Display.nightLightEnabled ? qsTr("Warmth") : qsTr("Warmth, with Night light on")
+                label: Display.nightLightEnabled ? qsTr("Warmth") : qsTr("Warmth (needs Night light)")
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1

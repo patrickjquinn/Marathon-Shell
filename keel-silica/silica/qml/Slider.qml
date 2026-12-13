@@ -95,7 +95,7 @@ SliderBase {
         // Marathon: the handle is an upright bar of light across the groove, so it
         // reads as something to hold rather than as a switched-on dot.
         x: slider._highlightX + (Theme.itemSizeMedium - width) / 2
-        width: Theme.itemSizeExtraSmall * 0.7
+        width: Theme.itemSizeExtraSmall * 0.62
         height: Theme.itemSizeExtraSmall * 0.44
         rotation: 90
         ratio: 0.0
