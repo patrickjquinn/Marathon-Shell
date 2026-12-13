@@ -3,13 +3,14 @@ import QtQuick
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
+import MarathonOS.Settings 1.0
 
 // Letters that open apps (Settings.speedKeys, letter to app id): held on the
 // home screen, or pressed with the convenience key (or Super) anywhere.
 Page {
     id: page
 
-    readonly property var apps: (Apps.getAllAppIds() || []).map(id => Apps.getApp(id)).filter(a => a && a.name).sort((a, b) => a.name.localeCompare(b.name))
+    readonly property var apps: (Apps.getAllAppIds() || []).map(id => Apps.getApp(id)).concat(AndroidApps.apps || []).filter(a => a && a.name).sort((a, b) => a.name.localeCompare(b.name))
     readonly property var letters: Object.keys(Settings.speedKeys || {}).sort()
 
     // An app this list doesn't have (a Shipwright or desktop app): its id's

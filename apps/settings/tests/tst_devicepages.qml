@@ -535,4 +535,24 @@ TestCase {
         compare(apps.objectName, "speedKeyApps");
         compare(apps.letter, "f");
     }
+
+    function test_speedKeysOpenAndroidApps() {
+        AndroidApps.apps = [
+            {
+                id: "deckard.org.example.aardvark",
+                pkg: "org.example.aardvark",
+                name: "Aardvark"
+            }
+        ];
+        Settings.speedKeys = {};
+        const s = open("speedkeys");
+        child(s.page, "assignSpeedKey").clicked(null);
+        const capture = pushed(s.app, s.page);
+        keyClick(Qt.Key_A);
+        const apps = pushed(s.app, capture);
+        child(apps, "speedKeyApp-deckard.org.example.aardvark").clicked(null);
+        compare(Settings.speedKeys.a, "deckard.org.example.aardvark");
+        compare(s.page.nameOf("deckard.org.example.aardvark"), "Aardvark");
+        AndroidApps.reset();
+    }
 }
