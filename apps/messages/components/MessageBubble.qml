@@ -125,17 +125,17 @@ ListItem {
         color: root.outgoing || root.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
     }
 
-    // Sending, or not sent with a way to try again.
+    // Sending, not sent with a way to try again, or received without a part.
     Label {
         id: status
 
         objectName: "bubbleStatus"
         anchors.top: time.visible ? time.bottom : body.bottom
-        x: parent.width - width - Theme.horizontalPageMargin
-        visible: root.outgoing && (root.message.status === "sending" || root.message.status === "failed")
-        text: root.message.status === "failed" ? qsTr("Not sent · Tap to try again") : qsTr("Sending…")
+        x: root.outgoing ? parent.width - width - Theme.horizontalPageMargin : Theme.horizontalPageMargin
+        visible: root.outgoing ? root.message.status === "sending" || root.message.status === "failed" : root.message.status === "incomplete"
+        text: root.message.status === "failed" ? qsTr("Not sent · Tap to try again") : root.message.status === "incomplete" ? qsTr("Part of this message didn't arrive") : qsTr("Sending…")
         font.pixelSize: Theme.fontSizeTiny
-        color: root.message.status === "failed" ? Theme.errorColor : Theme.secondaryHighlightColor
+        color: root.message.status === "failed" ? Theme.errorColor : root.outgoing ? Theme.secondaryHighlightColor : Theme.secondaryColor
 
         MouseArea {
             anchors.fill: parent
