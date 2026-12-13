@@ -128,6 +128,11 @@ impl Store {
         display_number(number, self.region)
     }
 
+    /// The SIM's country, once the modem has said.
+    pub fn region(&self) -> Option<country::Id> {
+        self.region
+    }
+
     /// Reads national numbers as dialled in `region` from now on, and
     /// rekeys the threads not yet keyed in E.164, merging those it had split.
     pub fn set_region(&mut self, region: country::Id) -> rusqlite::Result<bool> {

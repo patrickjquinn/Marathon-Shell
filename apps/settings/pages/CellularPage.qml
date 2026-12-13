@@ -12,10 +12,28 @@ Page {
     readonly property bool ready: Modem.available && Modem.simPresent
     readonly property bool connected: Modem.dataConnected
 
+    function editNumber() {
+        const dialog = pageStack.push(Qt.resolvedUrl("OwnNumberDialog.qml"), {
+            number: OwnNumber.number
+        });
+        dialog.accepted.connect(() => OwnNumber.save(dialog.number.trim()));
+    }
+
     onStatusChanged: if (status === PageStatus.Active && ready)
         Modem.loadApn()
     onConnectedChanged: if (ready)
         Modem.loadApn()
+
+    Connections {
+        target: OwnNumber
+
+        function onSaved(kept) {
+            Notices.show(kept === "sim" ? qsTr("Number saved on the SIM") : kept === "phone" ? qsTr("Number saved on this phone. The SIM wouldn't store it.") : qsTr("Number removed"));
+        }
+        function onFailed(error) {
+            Notices.show(qsTr("Couldn't save the number: %1").arg(error));
+        }
+    }
 
     SilicaFlickable {
         anchors.fill: parent
@@ -65,6 +83,36 @@ Page {
                             text: Logic.networkModeTitle(modelData)
                             onClicked: Modem.setAllowedModes(modelData)
                         }
+                    }
+                }
+            }
+            ListItem {
+                id: numberEntry
+
+                readonly property string subtitle: OwnNumber.text !== "" ? OwnNumber.text : qsTr("Not known. Tap to add it.")
+
+                objectName: "numberEntry"
+                visible: page.ready
+                contentHeight: Theme.itemSizeMedium
+                Accessible.name: qsTr("My number") + ", " + subtitle
+                onClicked: page.editNumber()
+
+                Column {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+
+                    Label {
+                        width: parent.width
+                        text: qsTr("My number")
+                        color: numberEntry.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    }
+                    Label {
+                        width: parent.width
+                        text: numberEntry.subtitle
+                        truncationMode: TruncationMode.Fade
+                        font.pixelSize: Theme.fontSizeExtraSmall
+                        color: numberEntry.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
                     }
                 }
             }

@@ -593,6 +593,16 @@ function androidAccessKind(kind) {
 }
 
 // MMS carrier settings (mmsd-tng). Its placeholders for "not set".
+// A phone number as the SIM can store it, as marathon-telephonyd checks it:
+// an optional +, then 3 to 20 digits among spaces, dashes, dots and brackets.
+function ownNumberValid(text) {
+    const t = String(text).trim();
+    if (!/^\+?[0-9 ().-]*$/.test(t))
+        return false;
+    const digits = t.replace(/[^0-9]/g, "").length;
+    return digits >= 3 && digits <= 20;
+}
+
 function mmsValue(value) {
     const v = String(value || "");
     return v === "http://mms.invalid" || v === "apn.invalid" || v === "NULL" ? "" : v;
