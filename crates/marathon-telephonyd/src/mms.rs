@@ -108,9 +108,9 @@ async fn discover(core: &Core) {
     provision(core).await;
 }
 
-/// Sets mmsd-tng's carrier settings from the carrier database while they
-/// are unset. mmsd-tng looks them up itself only by the connected APN, which
-/// many networks assign without naming it.
+/// Sets mmsd-tng's carrier settings from Marathon's carrier file, else the
+/// carrier database, while they are unset. mmsd-tng looks them up itself
+/// only by the connected APN, which many networks assign without naming it.
 async fn provision(core: &Core) {
     let settings: Props = call(core, MANAGER, MODEM_MANAGER, "ViewSettings", &())
         .await
@@ -127,11 +127,14 @@ async fn provision(core: &Core) {
     let apn = modem::data_apn(&system).await.unwrap_or_default();
     let lookup = operator.clone();
     let Some(carrier) = blocking::unblock(move || {
-        modem::carrier_of(
-            &std::fs::read_to_string(modem::PROVIDERS).ok()?,
-            &lookup,
-            &apn,
-        )
+        let marathon = std::fs::read_to_string(modem::MARATHON_APNS).unwrap_or_default();
+        modem::carrier_of_apns(&marathon, &lookup).or_else(|| {
+            modem::carrier_of(
+                &std::fs::read_to_string(modem::PROVIDERS).ok()?,
+                &lookup,
+                &apn,
+            )
+        })
     })
     .await
     else {
