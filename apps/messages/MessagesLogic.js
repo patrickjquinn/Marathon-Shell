@@ -17,6 +17,12 @@ function sameNumber(a, b) {
     return x.slice(-9) === y.slice(-9);
 }
 
+// Whoever keeps this number among any of theirs.
+function contactFor(contacts, number) {
+    const numbers = c => c.phones && c.phones.length > 0 ? c.phones.map(e => e.value) : [c.phone];
+    return (contacts || []).find(c => c && numbers(c).some(n => sameNumber(n, number))) || null;
+}
+
 function isPhoneNumber(text) {
     return /^\+?[\d\s\-().]+$/.test(text) && digits(text).length >= 3;
 }
