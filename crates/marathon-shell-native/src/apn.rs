@@ -13,6 +13,10 @@ use crate::network::{SavedConnectionProxy, Settings};
 
 const MM: &str = "org.freedesktop.ModemManager1";
 const APNS: &str = "/usr/share/mobile-broadband-provider-info/apns-conf.xml";
+/// Carriers the upstream database lacks, in the same format; read first.
+const MARATHON_APNS: &str = "/usr/share/marathon/apns-conf.xml";
+/// `ModemManager` access technologies with an EPS attach PDN: LTE and 5G NR.
+const ATTACH_TECHNOLOGIES: u32 = (1 << 14) | (1 << 15);
 
 /// A carrier APN: (name, apn, user, password).
 pub type Suggestion = (String, String, String, String);
@@ -30,9 +34,57 @@ pub async fn read(bus: &zbus::Connection) -> (String, String, Vec<Suggestion>) {
                 .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
         })
         .unwrap_or_default();
-    let suggestions =
-        std::fs::read_to_string(APNS).map_or_default(|xml| carrier_apns(&xml, &operator));
+    let suggestions = [MARATHON_APNS, APNS]
+        .iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .flat_map(|xml| carrier_apns(&xml, &operator))
+        .collect();
     (live, custom, suggestions)
+}
+
+/// With no APN set, data rides the LTE attach PDN; on 2G or 3G there is none
+/// and the bearer needs an APN of its own. Saves the carrier's first internet
+/// APN on the profile then, as if picked in Settings; whether it did.
+pub async fn fill_without_attach(bus: &zbus::Connection) -> bool {
+    if access_technologies(bus)
+        .await
+        .is_none_or(|t| t & ATTACH_TECHNOLOGIES != 0)
+    {
+        return false;
+    }
+    let (_, custom, suggestions) = read(bus).await;
+    let Some((_, apn, user, password)) = suggestions.into_iter().next() else {
+        return false;
+    };
+    if !custom.is_empty() {
+        return false;
+    }
+    match set(bus, &apn, &user, &password).await {
+        Ok(_) => true,
+        Err(e) => {
+            crate::log::warn("modem", format_args!("carrier APN: {e}"));
+            false
+        }
+    }
+}
+
+async fn access_technologies(bus: &zbus::Connection) -> Option<u32> {
+    let objects = ObjectManagerProxy::builder(bus)
+        .destination(MM)
+        .path("/org/freedesktop/ModemManager1")
+        .build()
+        .await
+        .ok()?
+        .get_managed_objects()
+        .await
+        .ok()?;
+    objects.values().find_map(|interfaces| {
+        let modem = interfaces
+            .iter()
+            .find(|(k, _)| k.as_str() == "org.freedesktop.ModemManager1.Modem")?
+            .1;
+        u32::try_from(modem.get("AccessTechnologies")?).ok()
+    })
 }
 
 /// Sets the profile's APN and credentials, "" for automatic; whether mobile
@@ -283,6 +335,20 @@ mod tests {
             in_use(true, Some("data.mymeteor.ie".to_owned()), attach()),
             "data.mymeteor.ie"
         );
+    }
+
+    #[test]
+    fn marathons_additions_name_tesco_mobile_ireland() {
+        let xml = include_str!("../../../packaging/packages/marathon-base-config/apns-conf.xml");
+        let found = carrier_apns(xml, "27211");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].1, "tescomobile.liffeytelecom.com");
+    }
+
+    #[test]
+    fn marathons_additions_put_eirs_phone_apn_first() {
+        let xml = include_str!("../../../packaging/packages/marathon-base-config/apns-conf.xml");
+        assert_eq!(carrier_apns(xml, "27203")[0].1, "data.myeirmobile.ie");
     }
 
     #[test]

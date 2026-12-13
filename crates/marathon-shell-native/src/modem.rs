@@ -1424,6 +1424,12 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
             Some(Event::Command(Command::DataRetry(generation))) => {
                 if wwan && state.data_retries.due(generation) {
+                    if crate::apn::fill_without_attach(&bus).await {
+                        log::warn(
+                            "modem",
+                            "mobile data: no LTE attach PDN, using the carrier's APN",
+                        );
+                    }
                     if let Err(e) = data_on_register(&bus, &state).await {
                         log::warn("modem", format_args!("mobile data retry: {e}"));
                     }
@@ -1511,11 +1517,13 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
             }
         }
         let registered = matches!(state.registration, 1 | 5);
-        if registered && !was_registered && wwan && !state.data_retries.failing() {
-            // NetworkManager gives up after a few tries; a new registration
-            // is a new chance. At most once a minute, for a modem that flaps.
+        if registered && !was_registered && wwan && !state.data_retries.waiting() {
+            // NetworkManager and the shell give up after a few tries; a new
+            // registration is a new chance. At most once a minute, for a
+            // modem that flaps.
             if data_tried.is_none_or(|t| t.elapsed() >= DATA_RETRY_GAP) {
                 data_tried = Some(Instant::now());
+                data_retries_reset(&bus, &mut state).await;
                 if let Err(e) = data_on_register(&bus, &state).await {
                     log::warn("modem", format_args!("mobile data on registration: {e}"));
                 }

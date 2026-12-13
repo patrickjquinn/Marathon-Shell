@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=77
+pkgrel=79
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -85,8 +85,10 @@ source="
 	marathon-flatpak-gc.timer
 	20-marathon-connectivity.conf
 	marathon-pstore-keep
+	apns-conf.xml
 "
 package() {
+	install -Dm644 "$srcdir/apns-conf.xml" "$pkgdir/usr/share/marathon/apns-conf.xml"
 	install -Dm644 "$srcdir/20-marathon-connectivity.conf" \
 		"$pkgdir/usr/lib/NetworkManager/conf.d/20-marathon-connectivity.conf"
 	install -Dm644 "$srcdir/50-marathon-watchdog.conf" \
@@ -464,4 +466,5 @@ d10016488f9eb217cae82aa0274f2b388f54bb9aefc47e340b3ddff7cb341912638b626800293013
 593a9a00f4291e3d502934f1ebb74546602a50f16e4ad681cda0565f9515d76d3ff4545040d0afbfdd84f3b857fe3970b0bc7048759ed3cbee9a2c9e4ae413ff  marathon-flatpak-gc.timer
 8bc62ab94330af78f4d7ed3e3a791cb9bbfed7839e053a793cd4c68e12d8643d01cc1b625e2fba911c97535b407e6df41db7e4f84ddc1c1e979c1c310b73d8af  20-marathon-connectivity.conf
 7e2fbb2ed0275f8f7c8f25e401b198b7fe0490b225d9ffea3373b39c69908570a78c33b5c0ea37eaa0114e1305456452c2403bdbdef5947d78e56b34a8276a4d  marathon-pstore-keep
+bc159548d455be3edeb719a8824c583e3400f92129497a18e4978eb372eb2d29d6c9c5121c14cb163f2bd8502ea0ce2a33a747f74712071222ffa5755770b7cc  apns-conf.xml
 "

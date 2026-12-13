@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Carriers missing from mobile-broadband-provider-info, or whose phone
+     APN it does not list first, in its AOSP apns-conf.xml format. Read
+     before it by the shell and the modem bring-up. -->
+<apns version="8">
+	<!-- tescomobile.ie help centre, "send settings" -->
+	<apn carrier="Tesco Mobile Internet" mcc="272" mnc="11" apn="tescomobile.liffeytelecom.com" type="default,supl,ia"/>
+	<!-- It lists eir's broadband dongle APN first, which eir refuses to a
+	     phone once the attach PDN is gone. -->
+	<apn carrier="eir Mobile Data" mcc="272" mnc="03" apn="data.myeirmobile.ie" type="default,supl,ia"/>
+</apns>
