@@ -589,6 +589,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 numbers: Arc::clone(&numbers),
             },
         )
+        .await?;
     bus.object_server()
         .at(ussd::PATH, ussd::UssdService { core: core.clone() })
         .await?;
