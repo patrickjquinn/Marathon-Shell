@@ -1,0 +1,9 @@
+// The phone's owner's messages service brings the MMS data connection up and down.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "user" &&
+        /^marathon-mms-bearer@[A-Za-z0-9_.\\]+\.service$/.test(action.lookup("unit")) &&
+        (action.lookup("verb") == "start" || action.lookup("verb") == "stop")) {
+        return polkit.Result.YES;
+    }
+});

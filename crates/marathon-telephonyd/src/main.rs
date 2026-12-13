@@ -3,6 +3,7 @@
 //! them. Texts go through `ModemManager`, MMS through mmsd-tng
 //! (docs/MMS.md); the shell admits each caller (`Permissions1.Admit`).
 
+mod bearer;
 mod history;
 mod mms;
 mod modem;
@@ -602,6 +603,9 @@ fn main() -> ExitCode {
         if flag == "--write-sim-number" {
             return sim_number::main(number);
         }
+    }
+    if args.first().map(String::as_str) == Some("mms-bearer") {
+        return bearer::helper(&args[1..]);
     }
     match async_io::block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
