@@ -60,9 +60,21 @@ impl PrivateBus {
 
     /// Runs `exe` on this bus with `home` as its home, until it owns `name`.
     pub async fn run(&mut self, exe: &str, home: &Path, name: &str) -> zbus::Result<()> {
+        self.run_with_system_bus(exe, home, name, "unix:path=/nonexistent")
+            .await
+    }
+
+    /// As `run`, with `system` as the daemon's system bus.
+    pub async fn run_with_system_bus(
+        &mut self,
+        exe: &str,
+        home: &Path,
+        name: &str,
+        system: &str,
+    ) -> zbus::Result<()> {
         let daemon = Command::new(exe)
             .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
-            .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent")
+            .env("DBUS_SYSTEM_BUS_ADDRESS", system)
             .env("HOME", home)
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_CACHE_HOME", home.join("cache"))

@@ -3,10 +3,14 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use marathon_rt::testing::PrivateBus;
+use zbus::object_server::SignalEmitter;
 use zbus::Connection;
 use zbus::OwnedVariant as OwnedValue;
+use zbus::{ObjectPath, OwnedObjectPath};
 
 const BUS: &str = "org.marathonos.Telephony";
 
@@ -127,5 +131,166 @@ fn only_system_apps_may_fake_a_text_or_read_mms_settings() {
         assert!(denied(&settings));
         let conversations = rows(call(&app, "Sms", "GetConversations", &()).await.unwrap());
         assert_eq!(conversations, Vec::new());
+    });
+}
+
+/// `ModemManager`'s object list: one modem, with messaging.
+struct Modems;
+
+#[zbus::interface(name = "org.freedesktop.DBus.ObjectManager")]
+#[allow(clippy::unused_self, reason = "a D-Bus method")]
+impl Modems {
+    fn get_managed_objects(
+        &self,
+    ) -> HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>> {
+        let messaging = HashMap::from([(
+            "org.freedesktop.ModemManager1.Modem.Messaging".to_owned(),
+            HashMap::new(),
+        )]);
+        HashMap::from([(
+            OwnedObjectPath::try_from("/org/freedesktop/ModemManager1/Modem/0").unwrap(),
+            messaging,
+        )])
+    }
+}
+
+/// `ModemManager`'s messaging, holding the texts the test gives it.
+struct Messaging(Arc<Mutex<Vec<OwnedObjectPath>>>);
+
+#[zbus::interface(name = "org.freedesktop.ModemManager1.Modem.Messaging")]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the method's D-Bus arguments"
+)]
+impl Messaging {
+    fn list(&self) -> Vec<OwnedObjectPath> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn delete(&self, path: OwnedObjectPath) {
+        self.0.lock().unwrap().retain(|p| *p != path);
+    }
+
+    #[zbus(signal)]
+    async fn added(
+        emitter: &SignalEmitter<'_>,
+        path: ObjectPath<'_>,
+        received: bool,
+    ) -> zbus::Result<()>;
+}
+
+/// A text in `ModemManager`.
+struct Sms {
+    state: u32,
+    text: String,
+}
+
+#[zbus::interface(name = "org.freedesktop.ModemManager1.Sms")]
+#[allow(clippy::unused_self, reason = "D-Bus properties")]
+impl Sms {
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        self.state
+    }
+
+    #[zbus(property)]
+    fn text(&self) -> String {
+        self.text.clone()
+    }
+
+    #[zbus(property)]
+    fn number(&self) -> String {
+        "+14155550142".to_owned()
+    }
+
+    #[zbus(property)]
+    fn timestamp(&self) -> String {
+        "2026-12-13T17:25:33Z".to_owned()
+    }
+}
+
+#[test]
+fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        let texts = Arc::new(Mutex::new(Vec::new()));
+        let mm = zbus::connection::Builder::address(bus.address.as_str())
+            .name("org.freedesktop.ModemManager1")
+            .serve_at("/org/freedesktop/ModemManager1", Modems)
+            .serve_at(
+                "/org/freedesktop/ModemManager1/Modem/0",
+                Messaging(Arc::clone(&texts)),
+            )
+            .build()
+            .await
+            .unwrap();
+        let address = bus.address.clone();
+        bus.run_with_system_bus(
+            env!("CARGO_BIN_EXE_marathon-telephonyd"),
+            home.path(),
+            BUS,
+            &address,
+        )
+        .await
+        .unwrap();
+        let app = bus.connect().await.unwrap();
+        let conversations =
+            || async { rows(call(&app, "Sms", "GetConversations", &()).await.unwrap()) };
+
+        // The first part comes: ModemManager adds the text, still receiving.
+        let path = "/org/freedesktop/ModemManager1/SMS/0";
+        let first = Sms {
+            state: 2,
+            text: "Marathon ".to_owned(),
+        };
+        mm.object_server().at(path, first).await.unwrap();
+        texts
+            .lock()
+            .unwrap()
+            .push(OwnedObjectPath::try_from(path).unwrap());
+        let modem = mm
+            .object_server()
+            .interface::<_, Messaging>("/org/freedesktop/ModemManager1/Modem/0")
+            .await
+            .unwrap();
+        Messaging::added(
+            modem.signal_emitter(),
+            ObjectPath::try_from(path).unwrap(),
+            true,
+        )
+        .await
+        .unwrap();
+        async_io::Timer::after(Duration::from_millis(500)).await;
+        assert_eq!(conversations().await, Vec::new());
+
+        // The last part comes: only the text's state changes.
+        let sms = mm.object_server().interface::<_, Sms>(path).await.unwrap();
+        {
+            let mut sms = sms.get_mut().await;
+            sms.text = "Marathon multipart".to_owned();
+            sms.state = 3;
+        }
+        let emitter = sms.signal_emitter();
+        let sms = sms.get().await;
+        sms.text_changed(emitter).await.unwrap();
+        sms.state_changed(emitter).await.unwrap();
+        drop(sms);
+
+        // Well before the minute's sweep.
+        let until = Instant::now() + Duration::from_secs(10);
+        let threads = loop {
+            let threads = conversations().await;
+            if !threads.is_empty() || Instant::now() > until {
+                break threads;
+            }
+            async_io::Timer::after(Duration::from_millis(100)).await;
+        };
+        assert_eq!(threads.len(), 1);
+        assert_eq!(text(&threads[0], "lastMessage"), "Marathon multipart");
+        assert!(texts.lock().unwrap().is_empty());
     });
 }

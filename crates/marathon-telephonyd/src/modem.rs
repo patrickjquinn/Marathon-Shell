@@ -297,7 +297,26 @@ async fn drain(core: &Core, bus: &zbus::Connection) -> zbus::Result<()> {
     Ok(())
 }
 
-/// Drains the modem at start, on each `Messaging.Added`, when `ModemManager`
+/// A rule's signals, or none if it cannot be followed.
+async fn signals(
+    bus: &zbus::Connection,
+    rule: zbus::Result<MatchRule<'static>>,
+    what: &str,
+) -> futures_lite::stream::Boxed<()> {
+    let stream = match rule {
+        Ok(rule) => MessageStream::for_match_rule(rule, bus, None).await,
+        Err(e) => Err(e),
+    };
+    match stream {
+        Ok(stream) => stream.map(|_| ()).boxed(),
+        Err(e) => {
+            log::warn("Sms", format_args!("no {what}: {e}"));
+            futures_lite::stream::pending().boxed()
+        }
+    }
+}
+
+/// Drains the modem at start, on each `Messaging.Added` and change to a text, when `ModemManager`
 /// comes onto the bus and, while it is there, once a minute. While it is not
 /// there nothing is asked of it (asking would try to start it) and a failure
 /// is logged once, not each minute.
@@ -316,23 +335,26 @@ pub async fn watch(core: &Core) {
         },
         None => futures_lite::stream::pending().boxed(),
     };
-    let rule = MatchRule::builder()
+    let added = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(MM)
         .interface(MESSAGING)
         .member("Added")
         .build();
-    let added = match rule {
-        Ok(rule) => MessageStream::for_match_rule(rule, &bus, None).await,
-        Err(e) => Err(e),
-    };
-    let mut added = match added {
-        Ok(stream) => stream.map(|_| ()).boxed(),
-        Err(e) => {
-            log::warn("Sms", format_args!("no Messaging.Added: {e}"));
-            futures_lite::stream::pending().boxed()
-        }
-    };
+    // A text of several parts is added when its first part comes, and is
+    // received when its last part does.
+    let changed = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(MM)
+        .path_namespace("/org/freedesktop/ModemManager1/SMS")
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .arg(0, SMS)
+        .build();
+    let mut added =
+        signals(&bus, added, "Messaging.Added")
+            .await
+            .or(signals(&bus, changed, "Sms changes").await);
     let mut mcc = None;
     let mut failing: Option<String> = None;
     loop {
