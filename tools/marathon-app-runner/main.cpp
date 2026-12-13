@@ -772,9 +772,8 @@ int main(int argc, char *argv[]) {
             return new marathon::platform::PortalPermissions();
         });
     qmlRegisterSingletonType<marathon::platform::OwnNumber>(
-        "MarathonOS.Settings", 1, 0, "OwnNumber", [](QQmlEngine *, QJSEngine *) -> QObject * {
-            return new marathon::platform::OwnNumber();
-        });
+        "MarathonOS.Settings", 1, 0, "OwnNumber",
+        [](QQmlEngine *, QJSEngine *) -> QObject * { return new marathon::platform::OwnNumber(); });
     qmlRegisterSingletonType<marathon::platform::MmsSettings>(
         "MarathonOS.Settings", 1, 0, "MmsSettings", [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::MmsSettings();
