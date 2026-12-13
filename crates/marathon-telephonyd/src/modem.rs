@@ -23,6 +23,9 @@ const MODEM: &str = "org.freedesktop.ModemManager1.Modem";
 const SIM: &str = "org.freedesktop.ModemManager1.Sim";
 const BEARER: &str = "org.freedesktop.ModemManager1.Bearer";
 pub const PROVIDERS: &str = "/usr/share/mobile-broadband-provider-info/serviceproviders.xml";
+/// Marathon's additions to the carrier database (marathon-base-config), in
+/// AOSP's apns-conf.xml format; read before it.
+pub const MARATHON_APNS: &str = "/usr/share/marathon/apns-conf.xml";
 /// `MMSmsState`.
 const RECEIVED: u32 = 3;
 const SENT: u32 = 5;
@@ -154,6 +157,33 @@ pub fn carrier_of(text: &str, operator: &str, data_apn: &str) -> Option<Carrier>
         .position(|c| c.apn.eq_ignore_ascii_case(data_apn))
         .unwrap_or(0);
     (!found.is_empty()).then(|| found.swap_remove(pick))
+}
+
+/// `operator`'s MMS settings in an apns-conf.xml (AOSP's format): the first
+/// entry for it whose type includes mms, its proxy and port joined.
+pub fn carrier_of_apns(text: &str, operator: &str) -> Option<Carrier> {
+    let doc = roxmltree::Document::parse(text).ok()?;
+    doc.descendants()
+        .filter(|n| n.has_tag_name("apn"))
+        .find_map(|n| {
+            let id = format!("{}{}", n.attribute("mcc")?, n.attribute("mnc")?);
+            let mms = n
+                .attribute("type")
+                .is_some_and(|t| t.split(',').any(|t| t.trim() == "mms"));
+            if id != operator || !mms {
+                return None;
+            }
+            let proxy = match (n.attribute("mmsproxy"), n.attribute("mmsport")) {
+                (Some(host), Some(port)) if !host.is_empty() => format!("{host}:{port}"),
+                (Some(host), _) => host.to_owned(),
+                _ => String::new(),
+            };
+            Some(Carrier {
+                apn: n.attribute("apn")?.to_owned(),
+                mmsc: n.attribute("mmsc")?.to_owned(),
+                proxy,
+            })
+        })
 }
 
 async fn properties(bus: &zbus::Connection, path: OwnedObjectPath) -> Option<PropertiesProxy<'_>> {
@@ -514,7 +544,7 @@ pub async fn send(core: &Core, recipient: String, text: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{carrier_of, country, country_of, iso_ms, Carrier, SendError};
+    use super::{carrier_of, carrier_of_apns, country, country_of, iso_ms, Carrier, SendError};
 
     #[test]
     #[allow(clippy::unwrap_used, reason = "tests")]
@@ -562,6 +592,20 @@ mod tests {
 </serviceproviders>"#;
         assert_eq!(country_of(providers, "272"), Some(country::Id::IE));
         assert_eq!(country_of(providers, "999"), None);
+    }
+
+    #[test]
+    fn marathons_carrier_file_gives_tesco_its_mms_settings() {
+        let xml = include_str!("../../../packaging/packages/marathon-base-config/apns-conf.xml");
+        let tesco = Carrier {
+            apn: "tescomobile.liffeytelecom.com".to_owned(),
+            mmsc: "http://mmc1/servlets/mms".to_owned(),
+            proxy: "10.1.11.19:8080".to_owned(),
+        };
+        assert_eq!(carrier_of_apns(xml, "27211"), Some(tesco));
+        // eir's entry is data only: its MMS settings come from the database.
+        assert_eq!(carrier_of_apns(xml, "27203"), None);
+        assert_eq!(carrier_of_apns(xml, "2721"), None);
     }
 
     #[test]
