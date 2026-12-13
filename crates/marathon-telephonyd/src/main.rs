@@ -6,6 +6,8 @@
 mod history;
 mod mms;
 mod modem;
+mod own_number;
+mod sim_number;
 mod store;
 
 use std::collections::HashMap;
@@ -564,7 +566,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
         )
         .await?;
+    let numbers = Arc::new(Mutex::new(own_number::Numbers::open(
+        shell_data().join("marathon/own-numbers"),
+    )));
+    bus.object_server()
+        .at(
+            own_number::PATH,
+            own_number::OwnNumber {
+                core: core.clone(),
+                numbers: Arc::clone(&numbers),
+            },
+        )
+        .await?;
     bus.request_name(BUS_NAME).await?;
+    io::spawn(own_number::watch(core.clone(), numbers));
     let texts = core.clone();
     io::spawn(async move { modem::watch(&texts).await });
     mms::watch(&core).await;
@@ -572,6 +587,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, number] = args.as_slice() {
+        if flag == "--write-sim-number" {
+            return sim_number::main(number);
+        }
+    }
     match async_io::block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

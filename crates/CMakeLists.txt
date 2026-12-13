@@ -297,6 +297,13 @@ marathon_daemon(marathon-maild org.marathonos.Mail)
 marathon_daemon(marathon-medialibd org.marathonos.MediaLibrary)
 marathon_daemon(marathon-radiod org.marathonos.Radio)
 marathon_daemon(marathon-telephonyd org.marathonos.Telephony)
+# Root writes the own number to the SIM, which the session asks systemd for.
+configure_file(marathon-telephonyd/data/marathon-own-number@.service.in
+    marathon-own-number@.service @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/marathon-own-number@.service"
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
+install(FILES marathon-telephonyd/data/50-marathon-own-number.rules
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)
 # Mail's IDLE push runs from login, not only once the app opens.
 install(CODE "set(_wants \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/systemd/user/graphical-session.target.wants\")
     file(MAKE_DIRECTORY \"\${_wants}\")

@@ -10,6 +10,7 @@ async-io = "2.6.0"
 blocking = "1.7.0"
 futures-lite = "2.6.1"
 image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+libc = "0.2.191"
 marathon-rt = { path = "../marathon-rt" }
 phonenumber = "0.3.10"
 roxmltree = "0.21.2"
