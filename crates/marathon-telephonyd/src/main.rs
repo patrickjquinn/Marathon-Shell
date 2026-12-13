@@ -3,6 +3,7 @@
 //! them. Texts go through `ModemManager`, MMS through mmsd-tng
 //! (docs/MMS.md); the shell admits each caller (`Permissions1.Admit`).
 
+mod bearer;
 mod history;
 mod mms;
 mod modem;
@@ -572,6 +573,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("mms-bearer") {
+        return bearer::helper(&args[1..]);
+    }
     match async_io::block_on(run()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

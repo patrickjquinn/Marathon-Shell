@@ -25,6 +25,23 @@ one-to-one MMS works.
 - Pictures are scaled down by the daemon to fit mmsd-tng's
   `TotalMaxAttachmentSize` (300 KB when mmsd-tng reports none).
 
+## The MMS bearer
+
+mmsd-tng sends and fetches only over a connected bearer on `MMS_APN`, bound
+to that bearer's interface. Where the MMS APN isn't the internet one (eir's
+`mms.mymeteor.ie`), or mobile data is off, there is none: mmsd-tng sends
+`BearerHandlerError` 4 or 1 and holds the message. telephonyd (`bearer.rs`)
+then starts root's `marathon-mms-bearer@<apn>.service`, which:
+
+- creates a bearer on the APN through ModemManager and connects it;
+- gives the bearer's interface its static IPv4 address, with no route or
+  DNS, so only mmsd-tng's bound sockets use it.
+
+telephonyd then calls `ProcessMessageQueue()`, and stops the unit once MMS
+has been quiet for 90 s, which disconnects and deletes the bearer. A polkit
+rule (`50-marathon-mms.rules`) lets the phone's user start and stop only
+that unit. NetworkManager can't do this: it hides the modem's network ports.
+
 ## Storage
 
 `messages.db` (marathon-telephonyd), migrated in place:
@@ -57,7 +74,7 @@ one place. Callable only by the Settings app (system permission).
 | `GetMmsSettings() → a{sv}` | mmsd-tng's `ViewSettings()` merged with its service's `GetProperties()`; empty when mmsd-tng is not running |
 | `SetMmsSettings(a{sv})` | The modem keys go to `ChangeAllSettings()`, then `ProcessMessageQueue()` so queued messages retry; the service keys go to `SetProperty()` one by one |
 | signal `MmsSettingsChanged(a{sv})` | After a change, or mmsd-tng's own `SettingsChanged(apn, mmsc, proxy)` from its auto-configuration |
-| signal `MmsBearerError(u code)` | mmsd-tng's `BearerHandlerError`: 0 MMSC misconfigured, 1 no bearer active, 2 interface disconnected, 3 APN not connected |
+| signal `MmsBearerError(u code)` | mmsd-tng's `BearerHandlerError` that telephonyd couldn't fix: 0 MMSC misconfigured, 1 no bearer active, 2 interface disconnected, 3 APN not connected, 4 no bearer on the MMS APN |
 
 Keys (mmsd-tng's names, to verify on a device with mmsd-tng running):
 

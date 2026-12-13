@@ -297,6 +297,13 @@ marathon_daemon(marathon-maild org.marathonos.Mail)
 marathon_daemon(marathon-medialibd org.marathonos.MediaLibrary)
 marathon_daemon(marathon-radiod org.marathonos.Radio)
 marathon_daemon(marathon-telephonyd org.marathonos.Telephony)
+# MMS on its own access point: root connects the bearer telephonyd asks for.
+configure_file(marathon-telephonyd/data/marathon-mms-bearer@.service.in
+    marathon-mms-bearer@.service @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/marathon-mms-bearer@.service"
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
+install(FILES marathon-telephonyd/data/50-marathon-mms.rules
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/rules.d)
 # Mail's IDLE push runs from login, not only once the app opens.
 install(CODE "set(_wants \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/systemd/user/graphical-session.target.wants\")
     file(MAKE_DIRECTORY \"\${_wants}\")
