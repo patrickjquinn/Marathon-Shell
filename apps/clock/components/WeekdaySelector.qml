@@ -48,8 +48,8 @@ Grid {
                 // As TextSwitch: a lit dot on the days it rings, a ring of light on the others.
                 ring: day.selected ? 0.0 : 0.36
                 radius: day.selected ? 0.22 : 0.05
-                brightness: day.selected ? 1.0 : 0.35
-                falloffRadius: day.selected ? defaultFalloffRadius : 0.04
+                brightness: day.selected ? 1.0 : (day.palette.colorScheme === Theme.DarkOnLight ? 0.22 : 0.35)
+                falloffRadius: day.selected ? defaultFalloffRadius : (day.palette.colorScheme === Theme.DarkOnLight ? 0.018 : 0.04)
             }
             Label {
                 id: dayName

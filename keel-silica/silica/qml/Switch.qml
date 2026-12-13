@@ -89,14 +89,15 @@ SilicaMouseArea {
             ring: switchItem.checked ? 0.0 : 0.36
             radius: switchItem.checked ? 0.22 : 0.05
             falloffRadius: switchItem.checked ? defaultFalloffRadius // Modified by Shipwright for Qt 6: qualified
-                                   : (switchItem.palette.colorScheme === Theme.LightOnDark ? 0.04 : 0.04)
+                                   : (switchItem.palette.colorScheme === Theme.LightOnDark ? 0.04 : 0.018)
             Behavior on falloffRadius {
                 NumberAnimation { duration: switchItem.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }
             // KLUDGE: Behavior and State don't play well together
             // http://qt-project.org/doc/qt-5/qtquick-statesanimations-behaviors.html
             // force re-evaluation of brightness when returning to default state
-            brightness: { return switchItem.checked ? 1.0 : 0.35 }
+            // On a light ambience the stippled falloff reads as grit, not light: fainter there.
+            brightness: { return switchItem.checked ? 1.0 : (switchItem.palette.colorScheme === Theme.DarkOnLight ? 0.22 : 0.35) }
             Behavior on brightness {
                 NumberAnimation { duration: switchItem.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }

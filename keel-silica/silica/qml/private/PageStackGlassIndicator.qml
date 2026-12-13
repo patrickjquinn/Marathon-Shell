@@ -74,7 +74,7 @@ Item {
             color: chevron.color
             backgroundColor: palette.backgroundGlowColor
             radius: 0.2
-            falloffRadius: 0.13
+            falloffRadius: palette.colorScheme === Theme.DarkOnLight ? 0.07 : 0.13
         }
     }
 }
