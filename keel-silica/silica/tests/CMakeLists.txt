@@ -18,7 +18,7 @@ add_test(NAME keel_silica_qml
     COMMAND ${KEEL_QMLTESTRUNNER} -import "${KEEL_QML_OUTPUT_DIR}"
             -input "${CMAKE_CURRENT_SOURCE_DIR}/qml")
 set_tests_properties(keel_silica_qml PROPERTIES
-    ENVIRONMENT "${_keel_test_env}" TIMEOUT 300)
+    ENVIRONMENT "${_keel_test_env};KEEL_DCONF_FILE=${CMAKE_CURRENT_BINARY_DIR}/silica-qml-dconf.json" TIMEOUT 300)
 
 # Theme.pagedScrolling: lists page a swipe at a time (Marathon's e-paper).
 add_test(NAME keel_silica_pagedscrolling

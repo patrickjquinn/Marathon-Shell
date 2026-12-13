@@ -45,8 +45,11 @@ Grid {
                 anchors.bottomMargin: -Theme.paddingLarge
                 color: day.down ? Theme.highlightColor : day.selected ? Theme.lightPrimaryColor : Theme.primaryColor
                 backgroundColor: day.selected ? day.palette.backgroundGlowColor : "transparent"
-                dimmed: !day.selected
-                falloffRadius: day.selected ? defaultFalloffRadius : 0.075
+                // As TextSwitch: a lit dot on the days it rings, a ring of light on the others.
+                ring: day.selected ? 0.0 : 0.36
+                radius: day.selected ? 0.22 : 0.07
+                brightness: day.selected ? 1.0 : 0.6
+                falloffRadius: day.selected ? defaultFalloffRadius : 0.05
             }
             Label {
                 id: dayName

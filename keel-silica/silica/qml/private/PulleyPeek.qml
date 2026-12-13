@@ -13,8 +13,24 @@ Item {
 
     property Item menu
 
+    property bool _shown
+
+    // Once per page, the first time it shows, after it has settled; never
+    // while the person is already scrolling, so nothing moves under a tap.
     function pageActivated(): void {
-        if (counter.active && menu && menu.visible && menu.enabled && menu._atInitialPosition) {
+        if (!_shown && counter.active)
+            delay.restart()
+    }
+
+    Timer {
+        id: delay
+        interval: 500
+        onTriggered: {
+            const flickable = root.menu ? root.menu.flickable : null
+            if (root._shown || !flickable || !root.menu._pageActive || flickable.moving || flickable.dragging
+                    || !root.menu.visible || !root.menu.enabled || !root.menu._atInitialPosition)
+                return
+            root._shown = true
             counter.increase()
             hint.peek()
         }
