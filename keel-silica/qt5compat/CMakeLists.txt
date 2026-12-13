@@ -144,6 +144,8 @@ if(TARGET silicaplugin)
                 -import "${KEEL_QML_OUTPUT_DIR}"
                 -input "${CMAKE_CURRENT_SOURCE_DIR}/../silica/tests/qml")
     set_tests_properties(keel_qt5compat_silica_regression PROPERTIES
-        ENVIRONMENT "${_qt5compat_env};QML_IMPORT_PATH=${KEEL_QT5COMPAT_OUTPUT_DIR}:${KEEL_QML_OUTPUT_DIR}"
+        # Its own settings store: the Silica tests count first-time hints there,
+        # and keel_silica_qml runs the same tests alongside.
+        ENVIRONMENT "${_qt5compat_env};QML_IMPORT_PATH=${KEEL_QT5COMPAT_OUTPUT_DIR}:${KEEL_QML_OUTPUT_DIR};KEEL_DCONF_FILE=${CMAKE_CURRENT_BINARY_DIR}/qt5compat-dconf.json"
         TIMEOUT 300)
 endif()

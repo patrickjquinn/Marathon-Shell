@@ -36,6 +36,9 @@ class KeelGlassItem : public QQuickItem
     Q_PROPERTY(qreal falloffRadius READ falloffRadius WRITE setFalloffRadius NOTIFY falloffRadiusChanged)
     Q_PROPERTY(qreal defaultFalloffRadius READ defaultFalloffRadius CONSTANT)
     Q_PROPERTY(qreal ratio READ ratio WRITE setRatio NOTIFY ratioChanged)
+    // Marathon: above 0 the glow follows a ring of this radius (a fraction of
+    // half the height) instead of filling a dot: an unlit indicator.
+    Q_PROPERTY(qreal ring READ ring WRITE setRing NOTIFY ringChanged)
     Q_PROPERTY(bool dashed READ dashed WRITE setDashed NOTIFY dashedChanged)
     Q_PROPERTY(qreal dashLength READ dashLength WRITE setDashLength NOTIFY dashLengthChanged)
     Q_PROPERTY(qreal dashMargin READ dashMargin WRITE setDashMargin NOTIFY dashMarginChanged)
@@ -70,6 +73,8 @@ public:
     qreal defaultFalloffRadius() const { return 0.17; }
     qreal ratio() const { return m_ratio; }
     void setRatio(qreal r) { set(m_ratio, r, &KeelGlassItem::ratioChanged); }
+    qreal ring() const { return m_ring; }
+    void setRing(qreal r) { set(m_ring, r, &KeelGlassItem::ringChanged); }
     bool dashed() const { return m_dashed; }
     void setDashed(bool d) { set(m_dashed, d, &KeelGlassItem::dashedChanged); }
     qreal dashLength() const { return m_dashLength; }
@@ -92,6 +97,7 @@ public:
         qreal x0, x1, cy, core, falloff, strength;
         bool dashed;
         qreal dashStart, dashPeriod;
+        qreal ring;
     };
     Shape shape() const;
     // The glow as the software scene graph shows it (and as the tests read it).
@@ -105,6 +111,7 @@ signals:
     void radiusChanged();
     void falloffRadiusChanged();
     void ratioChanged();
+    void ringChanged();
     void dashedChanged();
     void dashLengthChanged();
     void dashMarginChanged();
@@ -141,6 +148,7 @@ private:
     qreal m_radius = 0.22;
     qreal m_falloffRadius = 0.17;
     qreal m_ratio = 1.0;
+    qreal m_ring = 0.0;
     bool m_dashed = false;
     qreal m_dashLength = 0;
     qreal m_dashMargin = 0;
