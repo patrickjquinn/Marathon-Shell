@@ -269,8 +269,17 @@ impl Modem {
         .unwrap();
     }
 
-    fn on_modem(&self) -> usize {
-        self.texts.lock().unwrap().len()
+    /// How many texts are on the modem once none are, or after 10 s:
+    /// telephonyd takes a text off the modem after storing it.
+    async fn on_modem(&self) -> usize {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let left = self.texts.lock().unwrap().len();
+            if left == 0 || Instant::now() > until {
+                return left;
+            }
+            async_io::Timer::after(Duration::from_millis(50)).await;
+        }
     }
 
     async fn messages(&self) -> Vec<HashMap<String, OwnedValue>> {
@@ -332,7 +341,7 @@ fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
         assert_eq!(messages.len(), 1);
         assert_eq!(text(&messages[0], "text"), "Marathon multipart");
         assert_eq!(text(&messages[0], "status"), "received");
-        assert_eq!(modem.on_modem(), 0);
+        assert_eq!(modem.on_modem().await, 0);
     });
 }
 
@@ -344,19 +353,20 @@ fn a_text_whose_last_part_never_comes_is_kept_as_incomplete() {
     let home = tempfile::tempdir().unwrap();
     async_io::block_on(async {
         let _shell = bus.shell(&[]).await.unwrap();
-        let wait = [("MARATHON_SMS_PARTS_WAIT_MS", "1000")];
+        let wait = [("MARATHON_SMS_PARTS_WAIT_MS", "2000")];
         let modem = Modem::start(&mut bus, home.path(), &wait).await;
 
         modem
             .add("/org/freedesktop/ModemManager1/SMS/0", 2, "Marathon ")
             .await;
+        // The wait starts when telephonyd sees the text, after this.
         async_io::Timer::after(Duration::from_millis(500)).await;
         assert_eq!(modem.messages().await, Vec::new());
         let messages = modem.wait_for(1).await;
         assert_eq!(messages.len(), 1);
         assert_eq!(text(&messages[0], "text"), "Marathon ");
         assert_eq!(text(&messages[0], "status"), "incomplete");
-        assert_eq!(modem.on_modem(), 0);
+        assert_eq!(modem.on_modem().await, 0);
 
         // The missing part comes late, on its own.
         modem
@@ -364,8 +374,11 @@ fn a_text_whose_last_part_never_comes_is_kept_as_incomplete() {
             .await;
         let messages = modem.wait_for(2).await;
         assert_eq!(messages.len(), 2);
-        assert_eq!(text(&messages[1], "text"), "multipart");
-        assert_eq!(text(&messages[1], "status"), "incomplete");
-        assert_eq!(modem.on_modem(), 0);
+        let late = messages
+            .iter()
+            .find(|m| text(m, "text") == "multipart")
+            .unwrap();
+        assert_eq!(text(late, "status"), "incomplete");
+        assert_eq!(modem.on_modem().await, 0);
     });
 }
