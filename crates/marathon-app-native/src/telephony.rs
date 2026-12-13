@@ -1,4 +1,5 @@
-//! `Telephony`: the shell's Telephony1, voice calls.
+//! `Telephony`: the shell's Telephony1, voice calls, and marathon-telephonyd's
+//! Ussd1, carrier codes such as `*100#`.
 
 use std::pin::Pin;
 
@@ -45,6 +46,26 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "dialEmergency"]
         fn dial_emergency(self: &Telephony, number: &QString);
+        /// A USSD code's reply; `waiting` when the network asks for an answer.
+        #[qsignal]
+        #[cxx_name = "ussdReply"]
+        fn ussd_reply(self: Pin<&mut Self>, text: &QString, waiting: bool);
+        /// A USSD code that failed, in the modem's words.
+        #[qsignal]
+        #[cxx_name = "ussdFailed"]
+        fn ussd_failed(self: Pin<&mut Self>, reason: &QString);
+
+        /// Sends a USSD code such as `*100#` to the network.
+        #[qinvokable]
+        #[cxx_name = "sendUssd"]
+        fn send_ussd(self: &Telephony, code: &QString);
+        /// Answers the network's USSD question.
+        #[qinvokable]
+        #[cxx_name = "respondUssd"]
+        fn respond_ussd(self: &Telephony, text: &QString);
+        #[qinvokable]
+        #[cxx_name = "cancelUssd"]
+        fn cancel_ussd(self: &Telephony);
         #[qinvokable]
         fn answer(self: &Telephony);
         #[qinvokable]
@@ -79,6 +100,7 @@ pub mod qobject {
 use qobject::Telephony;
 
 const TELEPHONY: Service = Service::shell("Telephony");
+const USSD: Service = Service::on("org.marathonos.Telephony", "Ussd");
 
 #[derive(Default)]
 pub struct TelephonyRust {
@@ -197,5 +219,29 @@ impl Telephony {
 
     fn dial_emergency(&self, number: &QString) {
         self.dial(number);
+    }
+
+    fn ussd(&self, method: &'static str, text: &QString) {
+        let (qt, text) = (self.qt_thread(), text.to_string());
+        io::spawn(async move {
+            let reply = USSD.ask::<_, (String, bool)>(method, &(text,)).await;
+            qt.queue(move |obj| match reply {
+                Ok((text, waiting)) => obj.ussd_reply(&QString::from(&text), waiting),
+                Err(e) => obj.ussd_failed(&QString::from(&crate::shell::message(&e))),
+            })
+            .ok();
+        });
+    }
+
+    fn send_ussd(&self, code: &QString) {
+        self.ussd("Initiate", code);
+    }
+
+    fn respond_ussd(&self, text: &QString) {
+        self.ussd("Respond", text);
+    }
+
+    fn cancel_ussd(&self) {
+        USSD.call("Cancel", ());
     }
 }

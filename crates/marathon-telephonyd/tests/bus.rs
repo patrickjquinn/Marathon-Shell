@@ -382,3 +382,31 @@ fn a_text_whose_last_part_never_comes_is_kept_as_incomplete() {
         assert_eq!(modem.on_modem().await, 0);
     });
 }
+
+#[test]
+fn only_ussd_codes_go_to_the_network_and_only_for_the_phone() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-telephonyd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let number = call::<(String, bool)>(&app, "Ussd", "Initiate", &("015550100",)).await;
+        assert!(
+            matches!(&number, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::InvalidArgs(_)))
+        );
+        // No ModemManager here: the code fails, and says so.
+        let no_modem = call::<(String, bool)>(&app, "Ussd", "Initiate", &("*100#",)).await;
+        assert!(
+            matches!(&no_modem, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::Failed(_)))
+        );
+        drop(shell);
+        let _shell = bus.shell(&["telephony", "phone"]).await.unwrap();
+        let refused = call::<(String, bool)>(&app, "Ussd", "Initiate", &("*100#",)).await;
+        assert!(denied(&refused));
+    });
+}

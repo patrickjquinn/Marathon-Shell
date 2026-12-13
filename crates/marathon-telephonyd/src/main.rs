@@ -8,6 +8,7 @@ mod history;
 mod mms;
 mod modem;
 mod store;
+mod ussd;
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -574,6 +575,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                 log,
             },
         )
+        .await?;
+    bus.object_server()
+        .at(ussd::PATH, ussd::UssdService { core: core.clone() })
         .await?;
     bus.request_name(BUS_NAME).await?;
     let texts = core.clone();
