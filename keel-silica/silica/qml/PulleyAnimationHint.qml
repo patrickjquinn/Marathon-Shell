@@ -54,8 +54,11 @@ MouseArea {
 
     enabled: menu && menu.enabled && menu.visible
 
-    onClicked: {
-        if (menu._atInitialPosition) {
+    onClicked: peek()
+
+    // Marathon: callable, so a page can show its menu without a tap.
+    function peek(): void {
+        if (menu && menu._atInitialPosition) {
             _bounceBack = false
             menuPeek.start()
         }

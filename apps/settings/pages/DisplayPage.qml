@@ -144,7 +144,7 @@ Page {
             }
             TextSwitch {
                 objectName: "nightLightSwitch"
-                text: qsTr("Night light")
+                text: qsTr("Use Night light")
                 description: Display.warmLightAvailable ? qsTr("Warms the front light, which is easier on your eyes and sleep in the evening") : qsTr("Warms the screen's colours, which is easier on your eyes and sleep in the evening")
                 automaticCheck: false
                 checked: Display.nightLightEnabled
@@ -209,7 +209,7 @@ Page {
             }
             TextSwitch {
                 objectName: "nightshadeSwitch"
-                text: qsTr("Nightshade")
+                text: qsTr("Use Nightshade")
                 description: qsTr("On the charger at night, a dim clock on a black screen stays up instead of the screen turning off")
                 automaticCheck: false
                 checked: Settings.nightshadeEnabled
