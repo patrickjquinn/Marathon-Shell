@@ -37,9 +37,12 @@ S.BackgroundItem {
         width: S.Theme.itemSizeExtraSmall * 0.75
         height: width
         opacity: root.enabled ? 1.0 : S.Theme.opacityLow
-        dimmed: !root.checked
-        falloffRadius: root.checked ? defaultFalloffRadius : (root.palette.colorScheme === S.Theme.LightOnDark ? 0.075 : 0.1)
-        color: root.highlighted ? root.palette.highlightColor : dimmed ? root.palette.primaryColor : S.Theme.lightPrimaryColor
+        // As TextSwitch: a lit dot when chosen, a ring of light when not (sized for this smaller item).
+        ring: root.checked ? 0.0 : 0.48
+        radius: root.checked ? 0.22 : 0.067
+        brightness: root.checked ? 1.0 : (root.palette.colorScheme === S.Theme.DarkOnLight ? 0.22 : 0.35)
+        falloffRadius: root.checked ? defaultFalloffRadius : (root.palette.colorScheme === S.Theme.DarkOnLight ? 0.024 : 0.053)
+        color: root.highlighted ? root.palette.highlightColor : !root.checked ? root.palette.primaryColor : root.palette.colorScheme === S.Theme.DarkOnLight ? root.palette.highlightColor : S.Theme.lightPrimaryColor
         backgroundColor: root.checked ? root.palette.backgroundGlowColor : "transparent"
     }
 

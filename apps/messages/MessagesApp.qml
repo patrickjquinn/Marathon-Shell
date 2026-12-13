@@ -156,7 +156,7 @@ ApplicationWindow {
             }, operation);
             return;
         }
-        const contact = (Contacts.contacts || []).find(c => Logic.sameNumber(c.phone, number));
+        const contact = Logic.contactFor(Contacts.contacts, number);
         const conversation = conversationFor(number, contact ? contact.name : "");
         if (body !== "")
             addToDraft(conversation.id, body);

@@ -169,7 +169,7 @@ TestCase {
 
     function test_newContactDialogAdds() {
         const app = makeApp();
-        app.pageStack.push(Qt.resolvedUrl("../pages/ContactEditorDialog.qml"), {
+        app.pageStack.push(app.contactEditor, {
             contact: null
         });
         waitIdle(app);
@@ -192,7 +192,7 @@ TestCase {
 
     function test_editContactDialogUpdates() {
         const app = makeApp();
-        app.pageStack.push(Qt.resolvedUrl("../pages/ContactEditorDialog.qml"), {
+        app.pageStack.push(app.contactEditor, {
             contact: Contacts.contacts[0]
         });
         waitIdle(app);
@@ -206,7 +206,7 @@ TestCase {
 
     function test_contactKeepsSeveralNumbersAndANote() {
         const app = makeApp();
-        app.pageStack.push(Qt.resolvedUrl("../pages/ContactEditorDialog.qml"), {
+        app.pageStack.push(app.contactEditor, {
             contact: null
         });
         waitIdle(app);
@@ -235,7 +235,7 @@ TestCase {
         compare(grace.note, "Navy");
         compare(grace.phone, "+1 202 555 0101");
 
-        app.pageStack.push(Qt.resolvedUrl("../pages/ContactEditorDialog.qml"), {
+        app.pageStack.push(app.contactEditor, {
             contact: grace
         });
         waitIdle(app);
@@ -257,9 +257,28 @@ TestCase {
         return out;
     }
 
+    function test_callerNamedByAnyOfTheirNumbers() {
+        Contacts.updateContact(3, {
+            phones: [
+                {
+                    type: "mobile",
+                    value: "+1 555 123 4567"
+                },
+                {
+                    type: "work",
+                    value: "+1 202 555 0199"
+                }
+            ]
+        });
+        const app = makeApp();
+        compare(app.contactName("2025550199"), "Grace Hopper");
+        compare(app.contactName("+1 555 123 4567"), "Grace Hopper");
+        compare(app.contactName("+1 202 555 0100"), "");
+    }
+
     function test_rejectedDialogDiscards() {
         const app = makeApp();
-        app.pageStack.push(Qt.resolvedUrl("../pages/ContactEditorDialog.qml"), {
+        app.pageStack.push(app.contactEditor, {
             contact: Contacts.contacts[0]
         });
         waitIdle(app);

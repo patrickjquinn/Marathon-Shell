@@ -16,6 +16,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 glow;      // core, length, fade, strength
     vec4 dash;      // on (0 or 1), start, period, dashLength
     vec4 extra;     // the item's origin in the scene; halo length; end of the dashes
+    vec4 ring;      // x: ring radius, 0 for a dot
 };
 out gl_PerVertex { vec4 gl_Position; };
 void main()

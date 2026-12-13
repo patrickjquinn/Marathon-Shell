@@ -488,6 +488,18 @@ TestCase {
         verify(!child(s.page, "installButton").visible);
         verify(!child(s.page, "rebootButton").visible);
         verify(child(s.page, "checkItem").enabled);
+        verify(child(s.page, "checkButton").visible);
+    }
+
+    function test_updateCheckButton() {
+        Updates.state = "upToDate";
+        const s = open("updates");
+        const check = child(s.page, "checkButton");
+        verify(check.visible);
+        check.clicked(null);
+        compare(Updates.calls, [["check"]]);
+        Updates.state = "downloading";
+        verify(!check.visible);
     }
 
     function test_updateNotInstalled() {

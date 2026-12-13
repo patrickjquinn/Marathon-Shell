@@ -9,6 +9,8 @@ QtObject {
 
     signal incomingCall(string number)
     signal callFailed(string reason)
+    signal ussdReply(string text, bool waiting)
+    signal ussdFailed(string reason)
 
     function reset() {
         callState = "idle";
@@ -29,6 +31,15 @@ QtObject {
     function dialEmergency(number) {
         record("emergency:" + number);
         activeNumber = number;
+    }
+    function sendUssd(code) {
+        record("ussd:" + code);
+    }
+    function respondUssd(text) {
+        record("ussd-respond:" + text);
+    }
+    function cancelUssd() {
+        record("ussd-cancel");
     }
     function answer() {
         record("answer");

@@ -15,13 +15,15 @@
 # the OK of ATD or ATA does not fail the call), 0124 (ATH when +CHUP fails),
 # 0125 (calls the modem lists and nothing tracks get a call object), 0126
 # (+ESIMS and +EIF mtu reports are no command reply), 0127 (an answered
-# incoming call does not time out).
+# incoming call does not time out), 0129 (a +CMTI waits for a busy SMS
+# storage instead of being lost), 0130 (USSD on MediaTek modems), 0131 (a
+# multipart SMS still receiving has the text of its parts so far).
 # It provides modemmanager, so installing it (q25-modem depends on it)
 # replaces Alpine's daemon; nothing else pulls it in. libmm-glib stays
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
 pkgname=modemmanager-mtk-ccci
 pkgver=1.25.95_git20261005
-pkgrel=23
+pkgrel=25
 _commit=7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a
 pkgdesc="ModemManager with MediaTek CCCI (SoC modem) support"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -74,6 +76,9 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0126-mtk-ccci-idle-reports.patch
 	0127-base-call-an-answered-incoming-call-no-longer-times-.patch
 	0128-mtk-ccci-define-a-context-for-a-custom-apn.patch
+	0129-broadband-modem-wait-for-a-busy-sms-storage.patch
+	0130-mtk-ccci-ussd-on-mediatek.patch
+	0131-base-sms-text-of-the-parts-so-far.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -136,4 +141,7 @@ f284d6554056092430413320389cf0f3602198d663821c18211069b5ce604d67acf9852510a2887d
 dd8f0ca8f7ad2b1af4d1a8412b00020426cfc9d968d9e7e8f91b1607934248baca62cbeef86f2346b3d8966d5da557c0b8d02137b609823fdaee6eb4b23b5354  0126-mtk-ccci-idle-reports.patch
 07e0c0ba17a5e05407d9a54ca4995471a4c20d410d877afc9c2ab9832ad0755e549cb6c030e9d3312da0a7169395232aac632abe416c0d7911958ac927977619  0127-base-call-an-answered-incoming-call-no-longer-times-.patch
 57dfbeda60e2065de935c156f599ff415c021e1e93c7f9882fed08ae8492b3b605d4691377741a88fca3dee71179175e886d560efabdad36c0b59df41f79396f  0128-mtk-ccci-define-a-context-for-a-custom-apn.patch
+9b99e64c83c70b14bfe636fab2d85ccf8ea5e4bb0426a0822802bad08f66500ab1ee3ed671644b1285857dafba24a6af2e141e96a387a4a6f29068c091313c8f  0129-broadband-modem-wait-for-a-busy-sms-storage.patch
+778f74d10fe774a53379e7dd5a9f94a892e5d585e7e501b30af363d33ab5026b95e82b4db17e120bd846ffcbb6b1ca652b4a87b6344afa5d7e4dfcfa2311d407  0130-mtk-ccci-ussd-on-mediatek.patch
+220090b3525ef6a15e2f09bee474b010f84105cd2de9e6fa863fc9dc9f00d7ffe7cfd82aa0b4f79f1a60e2d42f6ea5ac090f2beaf6f4ae7940cd8bd35696acbb  0131-base-sms-text-of-the-parts-so-far.patch
 "

@@ -1,0 +1,132 @@
+From 49bc4d6fdfd973e6e6bb83a52e88de11dda3691f Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:00:03 +0000
+Subject: [PATCH] mtk-ccci: USSD works on MediaTek modems
+
+Three things stopped every USSD request on the Q25's MT6789 modem:
+
+- The modem takes the AT+CUSD string as text, whatever AT+CSCS says.
+  It answered OK to the HEX form the generic encoder gives and sent
+  those digits to the network, which replied +CUSD: 4. ModemManager
+  took the OK as success and never tried the text form, so requests
+  failed with MobileEquipment.NotSupported. The plugin now encodes
+  USSD as text.
+- MediaTek writes "+CUSD: 2, "<text>",15", with a space after the comma.
+  The reply decoder expected a quote straight after it and cut the
+  reply at its first comma. Spaces there are now skipped.
+- Networks such as Tesco Mobile Ireland end a one-shot reply, a balance
+  check for example, with status 2 (terminated by network) and the text.
+  That was reported as "USSD terminated by network" and the text was
+  lost. A status 2 that carries text now completes the request with it,
+  as status 0 does; one without text still aborts.
+---
+ src/mm-broadband-modem.c                      | 21 ++++++++++++---
+ .../mtk-ccci/mm-broadband-modem-mtk-ccci.c    | 27 ++++++++++++++++++-
+ 2 files changed, 44 insertions(+), 4 deletions(-)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index 276a715..081ca5c 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -6582,15 +6582,20 @@ decode_ussd_response (MMBroadbandModem *self,
+         return NULL;
+     }
+ 
++    /* MediaTek modems put a space after the comma */
++    p++;
++    while (*p == ' ')
++        p++;
++
+     /* Assume the string is the next field, and strip quotes. While doing this,
+      * we also skip any other additional field we may have afterwards */
+-    if (p[1] == '"') {
+-        str = g_strdup (&p[2]);
++    if (p[0] == '"') {
++        str = g_strdup (&p[1]);
+         p = strchr (str, '"');
+         if (p)
+             *p = '\0';
+     } else {
+-        str = g_strdup (&p[1]);
++        str = g_strdup (&p[0]);
+         p = strchr (str, ',');
+         if (p)
+             *p = '\0';
+@@ -6662,6 +6667,16 @@ cusd_process_string (MMBroadbandModem *self,
+         break;
+ 
+     case 2:
++        /* Terminated by network: some networks end the session this way
++         * with the reply to the user's request as its text. */
++        if (strchr (str, ',')) {
++            converted = decode_ussd_response (self, str, &error);
++            if (!converted || task)
++                break;
++            mm_iface_modem_3gpp_ussd_update_network_notification (MM_IFACE_MODEM_3GPP_USSD (self), converted);
++            g_clear_pointer (&converted, g_free);
++            break;
++        }
+         /* Response to the user's request? */
+         if (task)
+             error = g_error_new (MM_CORE_ERROR, MM_CORE_ERROR_ABORTED, "USSD terminated by network");
+diff --git a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+index 3192245..8c3a4ad 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+@@ -23,6 +23,7 @@
+ #include "mm-bearer-list.h"
+ #include "mm-iface-modem.h"
+ #include "mm-iface-modem-voice.h"
++#include "mm-iface-modem-3gpp-ussd.h"
+ #include "mm-call-list.h"
+ #include "mm-base-call.h"
+ #include "mm-base-bearer.h"
+@@ -41,13 +42,15 @@
+ 
+ static void iface_modem_init (MMIfaceModemInterface *iface);
+ static void iface_modem_voice_init (MMIfaceModemVoiceInterface *iface);
++static void iface_modem_3gpp_ussd_init (MMIfaceModem3gppUssdInterface *iface);
+ static void netagent_pdn_down (MMBroadbandModemMtkCcci *self, guint id);
+ 
+ static MMIfaceModemVoiceInterface *iface_modem_voice_parent;
+ 
+ G_DEFINE_TYPE_EXTENDED (MMBroadbandModemMtkCcci, mm_broadband_modem_mtk_ccci, MM_TYPE_BROADBAND_MODEM, 0,
+                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM, iface_modem_init)
+-                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_VOICE, iface_modem_voice_init))
++                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_VOICE, iface_modem_voice_init)
++                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_3GPP_USSD, iface_modem_3gpp_ussd_init))
+ 
+ struct _MMBroadbandModemMtkCcciPrivate {
+     GRegex *eif_ifdown_regex;
+@@ -1242,6 +1245,28 @@ iface_modem_voice_init (MMIfaceModemVoiceInterface *iface)
+     iface->cleanup_unsolicited_events_finish = modem_voice_cleanup_unsolicited_events_finish;
+ }
+ 
++/*****************************************************************************/
++/* USSD */
++
++/* The modem takes the USSD string as text, whatever AT+CSCS says, and
++ * answers OK to the HEX form the generic encoder gives, sending those
++ * digits to the network, which answers +CUSD: 4 (not supported). */
++static gchar *
++modem_3gpp_ussd_encode (MMIfaceModem3gppUssd  *self,
++                        const gchar           *command,
++                        guint                 *scheme,
++                        GError               **error)
++{
++    *scheme = MM_MODEM_GSM_USSD_SCHEME_7BIT;
++    return g_strdup (command);
++}
++
++static void
++iface_modem_3gpp_ussd_init (MMIfaceModem3gppUssdInterface *iface)
++{
++    iface->encode = modem_3gpp_ussd_encode;
++}
++
+ /*****************************************************************************/
+ 
+ MMBroadbandModemMtkCcci *
+-- 
+2.55.0
+
