@@ -123,8 +123,10 @@ TestCase {
 
     function test_nightLight() {
         const s = open("display");
+        verify(!child(s.page, "nightLightWarmth").enabled);
         child(s.page, "nightLightSwitch").clicked(null);
         verify(Display.nightLightEnabled);
+        verify(child(s.page, "nightLightWarmth").enabled);
 
         const warmth = child(s.page, "nightLightWarmth");
         compare(warmth.value, 61);

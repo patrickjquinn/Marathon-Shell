@@ -138,6 +138,13 @@ Page {
                 label: qsTr("%1%").arg(Updates.progress)
             }
             Button {
+                objectName: "checkButton"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: ["idle", "upToDate", "error", "rolledBack", "notInstalled"].indexOf(page.updateState) >= 0
+                text: qsTr("Check now")
+                onClicked: Updates.checkNow()
+            }
+            Button {
                 objectName: "installButton"
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: page.updateState === "available"

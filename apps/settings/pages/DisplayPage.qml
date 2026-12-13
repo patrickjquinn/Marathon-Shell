@@ -57,7 +57,7 @@ Page {
 
                 objectName: "brightnessSlider"
                 width: parent.width
-                label: qsTr("Brightness")
+                label: Display.autoBrightnessEnabled ? qsTr("Brightness, automatic") : qsTr("Brightness")
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1
@@ -73,7 +73,7 @@ Page {
                 objectName: "autoBrightnessSwitch"
                 visible: Display.lightSensorAvailable
                 text: qsTr("Automatic brightness")
-                description: qsTr("Adjusts brightness to the light around you")
+                description: qsTr("Follows the light around you and learns from the slider")
                 automaticCheck: false
                 checked: Display.autoBrightnessEnabled
                 onClicked: Display.autoBrightnessEnabled = !checked
@@ -144,7 +144,7 @@ Page {
             }
             TextSwitch {
                 objectName: "nightLightSwitch"
-                text: qsTr("Night light")
+                text: qsTr("Use Night light")
                 description: Display.warmLightAvailable ? qsTr("Warms the front light, which is easier on your eyes and sleep in the evening") : qsTr("Warms the screen's colours, which is easier on your eyes and sleep in the evening")
                 automaticCheck: false
                 checked: Display.nightLightEnabled
@@ -153,7 +153,9 @@ Page {
             Slider {
                 objectName: "nightLightWarmth"
                 width: parent.width
-                label: qsTr("Warmth")
+                // Off while Night light is: set it with the warmth showing.
+                enabled: Display.nightLightEnabled
+                label: Display.nightLightEnabled ? qsTr("Warmth") : qsTr("Warmth (needs Night light)")
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1
@@ -207,7 +209,7 @@ Page {
             }
             TextSwitch {
                 objectName: "nightshadeSwitch"
-                text: qsTr("Nightshade")
+                text: qsTr("Use Nightshade")
                 description: qsTr("On the charger at night, a dim clock on a black screen stays up instead of the screen turning off")
                 automaticCheck: false
                 checked: Settings.nightshadeEnabled
