@@ -84,22 +84,25 @@ SilicaMouseArea {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             opacity: root.enabled ? 1.0 : Theme.opacityLow
-            dimmed: !root.checked // Modified by Shipwright for Qt 6: qualified
+            // Marathon: off is a ring of light, on a lit dot: a shape apart, not only a brightness.
+            dimmed: false
+            ring: root.checked ? 0.0 : 0.36
+            radius: root.checked ? 0.22 : 0.07
             falloffRadius: root.checked ? defaultFalloffRadius // Modified by Shipwright for Qt 6: qualified
-                                   : (root.palette.colorScheme === Theme.LightOnDark ? 0.075 : 0.1)
+                                   : (root.palette.colorScheme === Theme.LightOnDark ? 0.05 : 0.05)
             Behavior on falloffRadius {
                 NumberAnimation { duration: root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }
             // KLUDGE: Behavior and State don't play well together
             // http://qt-project.org/doc/qt-5/qtquick-statesanimations-behaviors.html
             // force re-evaluation of brightness when returning to default state
-            brightness: { return 1.0 }
+            brightness: { return root.checked ? 1.0 : 0.6 }
             Behavior on brightness {
                 NumberAnimation { duration: root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }
             color: highlighted ? root.palette.highlightColor
-                               : dimmed ? root.palette.primaryColor
-                                        : Theme.lightPrimaryColor
+                               : !root.checked ? root.palette.primaryColor
+                                        : root.palette.colorScheme === Theme.DarkOnLight ? root.palette.highlightColor : Theme.lightPrimaryColor
             backgroundColor: root.checked || root.busy ? root.palette.backgroundGlowColor : "transparent" // Modified by Shipwright for Qt 6: qualified
         }
         states: State {
@@ -108,6 +111,7 @@ SilicaMouseArea {
                 target: indicator
                 brightness: busyTimer.brightness
                 dimmed: false
+                ring: 0.0
                 falloffRadius: busyTimer.falloffRadius
                 opacity: 1.0
             }

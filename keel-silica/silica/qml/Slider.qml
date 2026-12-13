@@ -92,11 +92,15 @@ SliderBase {
     GlassItem {
         id: highlight
 
-        x: slider._highlightX
-        width: Theme.itemSizeMedium
-        height: Theme.itemSizeMedium
-        radius: 0.17
-        falloffRadius: 0.17
+        // Marathon: the handle is an upright bar of light across the groove, so it
+        // reads as something to hold rather than as a switched-on dot.
+        x: slider._highlightX + (Theme.itemSizeMedium - width) / 2
+        width: Theme.itemSizeExtraSmall * 0.7
+        height: Theme.itemSizeExtraSmall * 0.44
+        rotation: 90
+        ratio: 0.0
+        radius: 0.3
+        falloffRadius: 0.32
         anchors.verticalCenter: background.verticalCenter
         visible: slider.handleVisible // Modified by Shipwright for Qt 6: qualified
         color: slider.highlighted ? slider.highlightColor : slider.color

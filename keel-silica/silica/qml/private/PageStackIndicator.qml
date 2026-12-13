@@ -116,7 +116,7 @@ SilicaItem {
                     ? (canNavigateForward ? 1.0 : Theme.opacityHigh)
                     : 0.0)
 
-        PageStackGlassIndicator { }
+        PageStackGlassIndicator { direction: indicators.currentNavigation == PageNavigation.Forward ? 1 : -1 }
     }
 
     Item {
@@ -150,7 +150,7 @@ SilicaItem {
 
         PageStackGlassIndicator {
             opacity: indicators.clickablePageIndicators ? 1.0 : Theme.opacityHigh
-            color: indicators.backIndicatorHighlighted ? palette.highlightColor : Theme.lightPrimaryColor // Modified by Shipwright for Qt 6: qualified
+            color: indicators.backIndicatorHighlighted ? palette.highlightColor : (palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor) // Modified by Shipwright for Qt 6: qualified; Marathon: dark ink on a light ambience
         }
     }
 
@@ -204,8 +204,9 @@ SilicaItem {
         }
 
         PageStackGlassIndicator {
+            direction: 1
             opacity: indicators.clickablePageIndicators ? 1.0 : Theme.opacityHigh
-            color: indicators.forwardIndicatorHighlighted ? palette.highlightColor : Theme.lightPrimaryColor // Modified by Shipwright for Qt 6: qualified
+            color: indicators.forwardIndicatorHighlighted ? palette.highlightColor : (palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor) // Modified by Shipwright for Qt 6: qualified; Marathon: dark ink on a light ambience
         }
     }
 
