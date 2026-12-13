@@ -81,6 +81,12 @@ ApplicationWindow {
         number = String(number || "").trim();
         if (number.length === 0)
             return;
+        if (!emergencyOnly && Phone.isUssd(number)) {
+            pageStack.push(Qt.resolvedUrl("pages/UssdPage.qml"), {
+                code: number
+            });
+            return;
+        }
         const emergency = emergencyOnly || Phone.isEmergency(number);
         // dialEmergency leaves an audit record before dialling.
         if (emergency)

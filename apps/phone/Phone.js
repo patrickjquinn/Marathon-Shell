@@ -54,6 +54,13 @@ function sameNumber(a, b) {
     return x.slice(-9) === y.slice(-9);
 }
 
+// A carrier code such as *100#, which goes to the network as USSD, as
+// marathon-telephonyd checks it; *#06# (the IMEI) is not one.
+function isUssd(code) {
+    const c = String(code || "").trim();
+    return /^[*#][0-9*#]*#$/.test(c) && c.length >= 2 && c !== "*#06#";
+}
+
 function isEmergency(number) {
     return emergencyNumbers.indexOf(String(number || "").trim()) !== -1;
 }
