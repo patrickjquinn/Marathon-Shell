@@ -14,7 +14,7 @@ TabItem {
     readonly property var people: Phone.peopleRows(phone.contacts, query)
 
     function newContact() {
-        phone.pageStack.push(Qt.resolvedUrl("ContactEditorDialog.qml"), {
+        phone.pageStack.push(phone.contactEditor, {
             contact: null
         });
     }

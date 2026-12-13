@@ -41,11 +41,40 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import Sailfish.Silica.private // Modified by Shipwright for Qt 6: native types of this module
 
-GlassItem {
-    anchors.centerIn: parent
-    color: Theme.lightPrimaryColor
-    backgroundColor: palette.backgroundGlowColor
-    radius: 0.22
-    falloffRadius: 0.18
-}
+// Marathon: a chevron of light pointing the way (-1 back, 1 forward) rather
+// than the switch's dot. The item is centred on the screen edge; the chevron
+// sits in the half that shows.
+Item {
+    id: chevron
 
+    property int direction: -1
+    property color color: palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor
+
+    anchors.centerIn: parent
+    width: Theme.itemSizeSmall
+    height: Theme.itemSizeSmall
+
+    readonly property real arm: Theme.paddingLarge * 0.8
+    // The tip just inside the screen edge, the arms reaching inwards.
+    readonly property real tipX: width / 2 - direction * Theme.paddingSmall
+
+    Repeater {
+        model: 2
+
+        GlassItem {
+            required property int index
+            readonly property int up: index === 0 ? -1 : 1
+
+            width: chevron.arm + height
+            height: Theme.paddingLarge
+            x: chevron.tipX - chevron.direction * chevron.arm * 0.3536 - width / 2
+            y: chevron.height / 2 + up * chevron.arm * 0.3536 - height / 2
+            rotation: up * chevron.direction * -45
+            ratio: 0.0
+            color: chevron.color
+            backgroundColor: palette.backgroundGlowColor
+            radius: 0.2
+            falloffRadius: palette.colorScheme === Theme.DarkOnLight ? 0.07 : 0.13
+        }
+    }
+}

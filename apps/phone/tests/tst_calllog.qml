@@ -183,6 +183,157 @@ TestCase {
         });
     }
 
+    function waitIdle(app) {
+        tryVerify(() => !app.pageStack.busy);
+    }
+
+    function test_menuSavesAnUnknownNumber() {
+        const t = openLog();
+        const item = itemAt(t.list, 0);
+        verify(!menuItem(item, "openContactMenuItem").visible);
+        const save = menuItem(item, "saveContactMenuItem");
+        verify(save.visible);
+        save.clicked();
+        item.closeMenu();
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        const page = t.app.pageStack.currentPage;
+        compare(page.number, "+15551234567");
+        findChild(page, "createContactItem").clicked(null);
+        tryVerify(() => t.app.pageStack.depth === 3);
+        waitIdle(t.app);
+        const dialog = t.app.pageStack.currentPage;
+        findChild(dialog, "nameField").text = "Mary Jackson";
+        dialog.accept();
+        tryVerify(() => t.app.pageStack.depth === 1);
+        compare(Contacts.contacts.length, 1);
+        compare(Contacts.contacts[0].phone, "+15551234567");
+        tryCompare(findChild(itemAt(t.list, 0), "callerLabel"), "text", "Mary Jackson");
+        verify(menuItem(itemAt(t.list, 0), "openContactMenuItem").visible);
+    }
+
+    function test_menuAddsTheNumberToAContact() {
+        Contacts.contacts = [
+            {
+                id: 4,
+                name: "Mary Jackson",
+                phone: "+1 757 555 0100",
+                phones: [
+                    {
+                        type: "work",
+                        value: "+1 757 555 0100"
+                    }
+                ]
+            }
+        ];
+        const t = openLog();
+        const item = itemAt(t.list, 0);
+        menuItem(item, "saveContactMenuItem").clicked();
+        item.closeMenu();
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        const list = findChild(t.app.pageStack.currentPage, "contactList");
+        tryCompare(list, "count", 1);
+        list.currentIndex = 0;
+        list.currentItem.clicked(null);
+        tryVerify(() => t.app.pageStack.depth === 3);
+        waitIdle(t.app);
+        t.app.pageStack.currentPage.accept();
+        tryVerify(() => t.app.pageStack.depth === 1);
+        compare(Contacts.contacts[0].phones, [
+            {
+                type: "work",
+                value: "+1 757 555 0100"
+            },
+            {
+                type: "mobile",
+                value: "+15551234567"
+            }
+        ]);
+        tryCompare(findChild(itemAt(t.list, 0), "callerLabel"), "text", "Mary Jackson");
+    }
+
+    function test_menuOpensAKnownContact() {
+        Contacts.contacts = [
+            {
+                id: 1,
+                name: "Bob Byrne",
+                phone: "+353 1 555 0000",
+                phones: [
+                    {
+                        type: "home",
+                        value: "+353 1 555 0000"
+                    },
+                    {
+                        type: "mobile",
+                        value: "087 123 4567"
+                    }
+                ]
+            }
+        ];
+        const t = openLog();
+        const item = itemAt(t.list, 1);
+        compare(findChild(item, "callerLabel").text, "Bob Byrne");
+        verify(!menuItem(item, "saveContactMenuItem").visible);
+        menuItem(item, "openContactMenuItem").clicked();
+        item.closeMenu();
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        compare(t.app.pageStack.currentPage.contactId, 1);
+    }
+
+    function test_otherAppsSaveANumber() {
+        const t = openLog();
+        t.app.handleRoute("/contact/save", {
+            number: "+15551234567",
+            name: "Mary"
+        });
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        const page = t.app.pageStack.currentPage;
+        compare(page.number, "+15551234567");
+        compare(page.name, "Mary");
+        verify(findChild(page, "createContactItem").visible);
+    }
+
+    function test_otherAppsOpenANumbersContact() {
+        Contacts.contacts = [
+            {
+                id: 1,
+                name: "Bob Byrne",
+                phone: "087 123 4567"
+            }
+        ];
+        const t = openLog();
+        t.app.handleRoute("/contact", {
+            number: "+353 87 123 4567"
+        });
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        compare(t.app.pageStack.currentPage.contactId, 1);
+        t.app.pageStack.pop();
+        waitIdle(t.app);
+        t.app.handleRoute("/contact", {
+            number: "+15551234567"
+        });
+        tryVerify(() => t.app.pageStack.depth === 2);
+        waitIdle(t.app);
+        compare(t.app.pageStack.currentPage.number, "+15551234567");
+    }
+
+    function test_launchedToSaveANumber() {
+        const app = createTemporaryObject(appComponent, testCase, {
+            callLogSeen: seenStub,
+            route: "/contact/save",
+            routeParams: JSON.stringify({
+                email: "mary@example.com"
+            })
+        });
+        tryVerify(() => app.pageStack.depth === 2);
+        waitIdle(app);
+        compare(app.pageStack.currentPage.email, "mary@example.com");
+    }
+
     function test_menuDeleteAfterRemorse() {
         const t = openLog();
         const item = itemAt(t.list, 0);

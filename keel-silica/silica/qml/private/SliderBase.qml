@@ -123,6 +123,8 @@ SilicaMouseArea {
     }
 
     highlighted: down
+    // Marathon: disabled fades as TextSwitch and ComboBox do; upstream drew it fully lit.
+    opacity: enabled ? 1.0 : Theme.opacityLow
 
     DragFilter.orientations: Qt.Vertical
     onPreventStealingChanged: if (preventStealing) slider.DragFilter.end()

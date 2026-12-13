@@ -68,11 +68,14 @@ impl Core {
     }
 
     /// Stores an incoming message with its attachments and tells the apps.
+    /// `status` is "received", or "incomplete" for a text a part of which
+    /// never came.
     pub async fn receive(
         &self,
         sender: String,
         text: String,
         timestamp: i64,
+        status: &'static str,
         mms_path: String,
         attachments: Vec<(String, String, Vec<u8>)>,
     ) {
@@ -86,7 +89,7 @@ impl Core {
                     text: &body,
                     timestamp,
                     outgoing: false,
-                    status: "received",
+                    status,
                     mms_path: &mms_path,
                 };
                 let id = s.insert(&m)?;
@@ -244,7 +247,14 @@ impl SmsService {
         // A test hook: an app with only `sms` could forge a text from anyone.
         admit(&self.0.bus, &h, "Sms", &["system"]).await?;
         self.0
-            .receive(sender, message, now_ms(), String::new(), Vec::new())
+            .receive(
+                sender,
+                message,
+                now_ms(),
+                "received",
+                String::new(),
+                Vec::new(),
+            )
             .await;
         Ok(())
     }

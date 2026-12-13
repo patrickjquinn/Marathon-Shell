@@ -4,6 +4,7 @@ BackgroundItem 1.0 BackgroundItem.qml
 Button 1.0 Button.qml
 SecondaryButton 1.0 SecondaryButton.qml
 ComboBox 1.0 ComboBox.qml
+ContactEditorDialog 1.0 ContactEditorDialog.qml
 ContextMenu 1.0 ContextMenu.qml
 DatePickerDialog 1.0 DatePickerDialog.qml
 Dialog 1.0 Dialog.qml
@@ -20,6 +21,7 @@ PullDownMenu 1.0 PullDownMenu.qml
 PushUpMenu 1.0 PushUpMenu.qml
 RemorseItem 1.0 RemorseItem.qml
 RemorsePopup 1.0 RemorsePopup.qml
+SaveContactPage 1.0 SaveContactPage.qml
 SearchField 1.0 SearchField.qml
 SectionHeader 1.0 SectionHeader.qml
 SilicaFlickable 1.0 SilicaFlickable.qml

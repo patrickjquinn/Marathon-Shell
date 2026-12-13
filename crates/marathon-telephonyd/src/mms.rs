@@ -225,7 +225,8 @@ async fn added(core: &Core, path: String, props: Props) {
     if stored.unwrap_or_default() {
         return;
     }
-    core.receive(sender, text, when, path, attachments).await;
+    core.receive(sender, text, when, "received", path, attachments)
+        .await;
 }
 
 async fn status_changed(core: &Core, path: String, status: &str) {

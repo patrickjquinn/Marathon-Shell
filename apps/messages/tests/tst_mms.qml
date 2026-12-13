@@ -149,6 +149,23 @@ TestCase {
         verify(findChild(page, "bubbleStatus").text.indexOf("Sending") >= 0);
     }
 
+    function test_aTextMissingAPartSaysSo() {
+        const page = conversationWith([
+            {
+                id: 9,
+                text: "Your code is",
+                timestamp: now - 1000,
+                isOutgoing: false,
+                sender: "+15551234567",
+                status: "incomplete",
+                attachments: []
+            }
+        ]);
+        let bubble = null;
+        tryVerify(() => (bubble = findChild(page, "bubbleStatus")) !== null && bubble.visible);
+        verify(bubble.text.indexOf("didn't arrive") >= 0);
+    }
+
     function test_aReceivedPictureShows() {
         const page = conversationWith([
             {

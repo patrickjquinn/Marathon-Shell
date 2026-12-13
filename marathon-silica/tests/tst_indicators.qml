@@ -93,9 +93,9 @@ TestCase {
     function test_filterChipShowsStateWithAGlassDot() {
         const c = createTemporaryObject(chip, testCase);
         const dot = findChild(c, "chipIndicator");
-        verify(dot.dimmed);
+        verify(dot.ring > 0, "a ring of light when not chosen");
         c.checked = true;
-        verify(!dot.dimmed);
+        compare(dot.ring, 0, "a lit dot when chosen");
         compare(c._backgroundColor.a, 0);
     }
 

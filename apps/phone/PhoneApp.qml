@@ -50,20 +50,66 @@ ApplicationWindow {
             phone: root
         }
     }
+    property Component contactEditor: Component {
+        ContactEditorDialog {
+            contacts: Contacts
+        }
+    }
+    property Component saveContactPage: Component {
+        SaveContactPage {
+            contacts: Contacts
+            onOpenContactRequested: contact => root.openContact(contact.id)
+        }
+    }
+
+    function contactFor(number) {
+        return contacts.find(c => Phone.contactEntries(c, "phones", "phone", "mobile").some(e => Phone.sameNumber(e.value, number))) || null;
+    }
 
     function contactName(number) {
-        const match = contacts.find(c => Phone.sameNumber(c.phone, number));
+        const match = contactFor(number);
         return match ? match.name : "";
+    }
+
+    function openContact(id) {
+        pageStack.push(Qt.resolvedUrl("pages/ContactPage.qml"), {
+            phone: root,
+            contactId: id
+        });
+    }
+
+    // A number or address from the call log or another app.
+    function saveContact(number, email, name) {
+        requestContacts();
+        pageStack.push(saveContactPage, {
+            number: number || "",
+            email: email || "",
+            name: name || ""
+        });
     }
 
     // "/call" fills the dialer; another app never places the call itself.
     // "history", a missed call's notification, shows the call log.
+    // "/contact/save" saves a number or address; "/contact" opens the
+    // number's contact, or saves the number when nobody has it.
     function handleRoute(name, params) {
         if (name === "history" && !inCall) {
             const main = pageStack.currentPage as MainPage;
             if (main && main.tabs)
                 main.tabs.moveTo(1);
             markCallLogSeen();
+            return;
+        }
+        if ((name === "/contact/save" || name === "/contact") && !inCall) {
+            const number = String((params && params.number) || "").trim();
+            const email = String((params && params.email) || "").trim();
+            if (number === "" && email === "")
+                return;
+            const known = name === "/contact" && number !== "" ? contactFor(number) : null;
+            if (known)
+                openContact(known.id);
+            else
+                saveContact(number, email, params.name);
             return;
         }
         if (name !== "/call" || inCall)
@@ -276,7 +322,7 @@ ApplicationWindow {
             callStartedAt = Date.now();
             showCallPage();
         }
-        if (route === "/call" || route === "history") {
+        if (route === "/call" || route === "history" || route === "/contact/save" || route === "/contact") {
             let params = {};
             try {
                 params = JSON.parse(routeParams || "{}");
