@@ -1,0 +1,46 @@
+From 766f5a02ce77cecd159ac54138a4a627fdff6523 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:00:40 +0000
+Subject: [PATCH] base-sms: a multipart SMS still receiving has the text of its
+ parts so far
+
+Only the state of an incomplete multipart SMS was valid on D-Bus, so a
+client could not keep a message one of whose parts never comes. Set its
+text to that of the parts taken so far, in sequence order; the full
+text replaces it when the last part comes.
+---
+ src/mm-base-sms.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/src/mm-base-sms.c b/src/mm-base-sms.c
+index 4f67d5e..fc33e7d 100644
+--- a/src/mm-base-sms.c
++++ b/src/mm-base-sms.c
+@@ -1072,8 +1072,22 @@ mm_base_sms_multipart_take_part (MMBaseSms *self,
+     if (g_list_length (self->priv->parts) == 1)
+         initialize_sms (self);
+ 
+-    /* We only populate contents when the multipart SMS is complete */
+-    if (mm_base_sms_multipart_is_complete (self)) {
++    /* We only populate contents when the multipart SMS is complete; until
++     * then the text is that of the parts so far, so that a client can keep
++     * it if the rest never comes */
++    if (!mm_base_sms_multipart_is_complete (self)) {
++        g_autoptr(GString)  text = g_string_new (NULL);
++        GList              *l;
++
++        for (l = self->priv->parts; l; l = g_list_next (l)) {
++            const gchar *parttext;
++
++            parttext = mm_sms_part_get_text ((MMSmsPart *)l->data);
++            if (parttext)
++                g_string_append (text, parttext);
++        }
++        g_object_set (self, "text", text->str, NULL);
++    } else {
+         GError *inner_error = NULL;
+ 
+         if (!assemble_sms (self, &inner_error)) {
+-- 
+2.55.0
+

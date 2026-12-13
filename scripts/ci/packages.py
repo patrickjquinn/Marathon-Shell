@@ -38,6 +38,7 @@ GROUPS = {
     "deckard-images": (["deckard-images"], AP, [], False),
     "llm-runtime": (["marathon-llm-runtime"], AP, [], False),
     "modemmanager": (["modemmanager-mtk-ccci"], AP, [], False),
+    "mmsd-tng": (["mmsd-tng"], AP, [], False),
     "shoal-pilotd": (["shoal-pilotd"], PILOT_SRC, [], False),
     "keel-mcp": (["keel-mcp"], PILOT_SRC, [], False),
     "marathon-gnssd": (["marathon-gnssd"], PILOT_SRC, [], False),
