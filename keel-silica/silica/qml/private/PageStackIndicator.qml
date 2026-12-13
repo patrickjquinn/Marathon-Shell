@@ -113,10 +113,10 @@ SilicaItem {
         opacity: backNavigation && horizontalNavigationStyle && indicators.currentNavigation == PageNavigation.Back // Modified by Shipwright for Qt 6: qualified
                  ? 1.0
                  : (forwardNavigation && indicators.currentNavigation == PageNavigation.Forward // Modified by Shipwright for Qt 6: qualified
-                    ? (canNavigateForward ? 1.0 : Theme.opacityHigh)
+                    ? (canNavigateForward ? 1.0 : Theme.opacityLow)
                     : 0.0)
 
-        PageStackGlassIndicator { }
+        PageStackGlassIndicator { direction: indicators.currentNavigation == PageNavigation.Forward ? 1 : -1 }
     }
 
     Item {
@@ -134,7 +134,7 @@ SilicaItem {
         visible: backNavigation
         // fade out as we approach the right edge
         opacity: partnerPageIndicator.forwardNavigation
-                 ? (partnerPageIndicator.canNavigateForward ? 1.0 : Theme.opacityHigh)
+                 ? (partnerPageIndicator.canNavigateForward ? 1.0 : Theme.opacityLow)
                  : (container ? Math.min((indicators.width - indicators.currentLateralOffset) / (indicators.width / 4), 1.0) // Modified by Shipwright for Qt 6: qualified
                               : 0.0)
 
@@ -150,7 +150,7 @@ SilicaItem {
 
         PageStackGlassIndicator {
             opacity: indicators.clickablePageIndicators ? 1.0 : Theme.opacityHigh
-            color: indicators.backIndicatorHighlighted ? palette.highlightColor : Theme.lightPrimaryColor // Modified by Shipwright for Qt 6: qualified
+            color: indicators.backIndicatorHighlighted ? palette.highlightColor : (palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor) // Modified by Shipwright for Qt 6: qualified; Marathon: dark ink on a light ambience
         }
     }
 
@@ -165,7 +165,8 @@ SilicaItem {
             // if back navigation is not availble in transitionPartner, then fade out as we near the left edge
             var backNavOpacity = partnerPageIndicator.backNavigation
                     ? 1.0 : Math.min(1.0, (indicators.currentLateralOffset + indicators.width) / (indicators.width / 4)) // Modified by Shipwright for Qt 6: qualified
-            backNavOpacity *= canNavigateForward ? 1.0 : Theme.opacityHigh
+            // Marathon: as faint as the dimmed accept text beside it.
+            backNavOpacity *= canNavigateForward ? 1.0 : Theme.opacityLow
 
             if (indicators.currentLateralOffset == 0.0 && !root.busy) { // Modified by Shipwright for Qt 6: qualified
                 fadeAnim.to = container && forwardNavigation ? backNavOpacity : 0.0
@@ -204,8 +205,9 @@ SilicaItem {
         }
 
         PageStackGlassIndicator {
+            direction: 1
             opacity: indicators.clickablePageIndicators ? 1.0 : Theme.opacityHigh
-            color: indicators.forwardIndicatorHighlighted ? palette.highlightColor : Theme.lightPrimaryColor // Modified by Shipwright for Qt 6: qualified
+            color: indicators.forwardIndicatorHighlighted ? palette.highlightColor : (palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor) // Modified by Shipwright for Qt 6: qualified; Marathon: dark ink on a light ambience
         }
     }
 

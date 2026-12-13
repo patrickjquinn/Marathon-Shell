@@ -1,0 +1,118 @@
+From 10e415ab970fb86efc786ea6d78aee785cd31d9e Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 17:42:11 +0000
+Subject: [PATCH] broadband-modem: wait for a busy SMS storage instead of
+ losing a +CMTI
+
+A +CMTI locks mem1 to read the new part. If another part is being read,
+or a message deleted, the lock fails with a retry error and the
+indication was dropped, so the part stayed unread in storage and its
+multipart SMS stayed 'receiving' until the storage was listed again.
+Parts of one message arrive back to back, so this happens whenever a
+part's indication comes while the previous part is still being read.
+
+Retry the lock every 100 ms for up to 10 s.
+---
+ src/mm-broadband-modem.c | 50 ++++++++++++++++++++++++++++++++--------
+ 1 file changed, 40 insertions(+), 10 deletions(-)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index 276a715..70c3d1f 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -7489,8 +7489,14 @@ modem_messaging_setup_cleanup_unsolicited_events_finish (MMIfaceModemMessaging *
+     return g_task_propagate_boolean (G_TASK (res), error);
+ }
+ 
++/* How long a +CMTI waits for the SMS storages another read or delete holds */
++#define SMS_PART_LOCK_RETRY_MS 100
++#define SMS_PART_LOCK_RETRIES  100
++
+ typedef struct {
+-    guint idx;
++    guint        idx;
++    MMSmsStorage storage;
++    guint        retries;
+ } SmsPartContext;
+ 
+ static void
+@@ -7552,6 +7558,24 @@ sms_part_ready (MMBroadbandModem *self,
+     g_object_unref (task);
+ }
+ 
++static void indication_lock_storages_ready (MMIfaceModemMessaging *messaging,
++                                            GAsyncResult          *res,
++                                            GTask                 *task);
++
++static gboolean
++indication_lock_storages (GTask *task)
++{
++    SmsPartContext *ctx;
++
++    ctx = g_task_get_task_data (task);
++    mm_iface_modem_messaging_lock_storages (MM_IFACE_MODEM_MESSAGING (g_task_get_source_object (task)),
++                                            ctx->storage,
++                                            MM_SMS_STORAGE_UNKNOWN,
++                                            (GAsyncReadyCallback)indication_lock_storages_ready,
++                                            task);
++    return G_SOURCE_REMOVE;
++}
++
+ static void
+ indication_lock_storages_ready (MMIfaceModemMessaging *messaging,
+                                 GAsyncResult          *res,
+@@ -7561,9 +7585,19 @@ indication_lock_storages_ready (MMIfaceModemMessaging *messaging,
+     gchar *command;
+     GError *error = NULL;
+ 
++    ctx = g_task_get_task_data (task);
++
+     if (!mm_iface_modem_messaging_lock_storages_finish (messaging, res, &error)) {
+-        /* TODO: we should either make this lock() never fail, by automatically
+-         * retrying after some time, or otherwise retry here. */
++        /* The storages are busy while another part is read or a message is
++         * deleted; parts of a multipart message arrive back to back, so wait
++         * for them instead of losing this part. */
++        if (g_error_matches (error, MM_CORE_ERROR, MM_CORE_ERROR_RETRY) &&
++            ctx->retries++ < SMS_PART_LOCK_RETRIES) {
++            g_error_free (error);
++            g_timeout_add (SMS_PART_LOCK_RETRY_MS, (GSourceFunc)indication_lock_storages, task);
++            return;
++        }
++        mm_obj_warn (messaging, "couldn't read SMS part %u: %s", ctx->idx, error->message);
+         g_task_return_error (task, error);
+         g_object_unref (task);
+         return;
+@@ -7572,7 +7606,6 @@ indication_lock_storages_ready (MMIfaceModemMessaging *messaging,
+     /* Storage now set and locked */
+ 
+     /* Retrieve the message */
+-    ctx = g_task_get_task_data (task);
+     command = g_strdup_printf ("+CMGR=%d", ctx->idx);
+     mm_base_modem_at_command (MM_BASE_MODEM (messaging),
+                               command,
+@@ -7615,18 +7648,15 @@ cmti_received (MMPortSerialAt *port,
+         return;
+     }
+ 
+-    ctx = g_new (SmsPartContext, 1);
++    ctx = g_new0 (SmsPartContext, 1);
+     ctx->idx = idx;
++    ctx->storage = storage;
+ 
+     task = g_task_new (self, NULL, NULL, NULL);
+     g_task_set_task_data (task, ctx, g_free);
+ 
+     /* First, request to set the proper storage to read from */
+-    mm_iface_modem_messaging_lock_storages (MM_IFACE_MODEM_MESSAGING (self),
+-                                            storage,
+-                                            MM_SMS_STORAGE_UNKNOWN,
+-                                            (GAsyncReadyCallback)indication_lock_storages_ready,
+-                                            task);
++    indication_lock_storages (task);
+ }
+ 
+ static void
+-- 
+2.55.0
+

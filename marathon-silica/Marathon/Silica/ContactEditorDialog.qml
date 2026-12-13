@@ -1,15 +1,34 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Sailfish.Silica 1.0
-import Marathon.Silica 1.0
-import Marathon.Platform 1.0
-import "../Phone.js" as Phone
+import Sailfish.Silica as S
+import "Contact.js" as Contact
 
+// `contacts` is Marathon.Platform's Contacts. Editing `contact`, `number` and
+// `email` are added to it; a new contact starts with `name`, `number` and `email`.
 Dialog {
     id: root
 
+    property var contacts
     property var contact: null
+    property string name
+    property string number
+    property string email
+
+    function kindName(kind) {
+        switch (kind) {
+        case "mobile":
+            return qsTr("Mobile");
+        case "home":
+            return qsTr("Home");
+        case "work":
+            return qsTr("Work");
+        case "fax":
+            return qsTr("Fax");
+        default:
+            return qsTr("Other");
+        }
+    }
 
     // Numbers or addresses, each in its own field with its kind under it.
     component Details: Column {
@@ -63,41 +82,26 @@ Dialog {
                 placeholderText: details.placeholder
                 inputMethodHints: details.hints
                 labelComponent: Component {
-                    MiniComboBox {
+                    S.MiniComboBox {
                         id: kind
 
                         // Its own field's entry: field.index read 0 here for every field.
                         readonly property var entry: _textField ? _textField.entry : null
 
                         menu: ContextMenu {
-                            MenuItem {
-                                text: Phone.kindName(Phone.kinds[0])
-                                visible: details.kinds.indexOf(Phone.kinds[0]) !== -1
-                                onClicked: kind.entry.type = Phone.kinds[0]
-                            }
-                            MenuItem {
-                                text: Phone.kindName(Phone.kinds[1])
-                                visible: details.kinds.indexOf(Phone.kinds[1]) !== -1
-                                onClicked: kind.entry.type = Phone.kinds[1]
-                            }
-                            MenuItem {
-                                text: Phone.kindName(Phone.kinds[2])
-                                visible: details.kinds.indexOf(Phone.kinds[2]) !== -1
-                                onClicked: kind.entry.type = Phone.kinds[2]
-                            }
-                            MenuItem {
-                                text: Phone.kindName(Phone.kinds[3])
-                                visible: details.kinds.indexOf(Phone.kinds[3]) !== -1
-                                onClicked: kind.entry.type = Phone.kinds[3]
-                            }
-                            MenuItem {
-                                text: Phone.kindName(Phone.kinds[4])
-                                visible: details.kinds.indexOf(Phone.kinds[4]) !== -1
-                                onClicked: kind.entry.type = Phone.kinds[4]
+                            Repeater {
+                                model: details.kinds
+
+                                MenuItem {
+                                    required property string modelData
+
+                                    text: root.kindName(modelData)
+                                    onClicked: kind.entry.type = modelData
+                                }
                             }
                         }
                         // Set, not bound: the combo box clears its index until its field is found.
-                        onEntryChanged: currentIndex = entry ? Phone.kinds.indexOf(entry.type) : -1
+                        onEntryChanged: currentIndex = entry ? details.kinds.indexOf(entry.type) : -1
                     }
                 }
                 onTextChanged: {
@@ -113,19 +117,19 @@ Dialog {
             objectName: details.fieldName + "Add"
             onClicked: details.addEntry()
 
-            Label {
-                x: Theme.horizontalPageMargin
+            S.Label {
+                x: S.Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 anchors.verticalCenter: parent.verticalCenter
                 text: details.addText
-                color: addItem.highlighted ? Theme.highlightColor : Theme.primaryColor
-                truncationMode: TruncationMode.Fade
+                color: addItem.highlighted ? S.Theme.highlightColor : S.Theme.primaryColor
+                truncationMode: S.TruncationMode.Fade
             }
         }
     }
 
-    canAccept: nameField.text.trim().length > 0 && phones.filled > 0
-    onAcceptBlocked: Notices.show(nameField.text.trim().length === 0 ? qsTr("Add a name first") : qsTr("Add a phone number first"))
+    canAccept: nameField.text.trim().length > 0 && (phones.filled > 0 || emails.filled > 0)
+    onAcceptBlocked: S.Notices.show(nameField.text.trim().length === 0 ? qsTr("Add a name first") : qsTr("Add a phone number or email first"))
     onAccepted: {
         const data = {
             name: nameField.text.trim(),
@@ -134,10 +138,13 @@ Dialog {
             note: noteField.text.trim()
         };
         if (contact)
-            Contacts.updateContact(contact.id, data);
+            contacts.updateContact(contact.id, data);
         else
-            Contacts.createContact(data);
+            contacts.createContact(data);
     }
+    // Someone saving a number they were given types the name first.
+    onStatusChanged: if (status === S.PageStatus.Active && !contact && name === "" && (number !== "" || email !== ""))
+        nameField.forceActiveFocus()
 
     SilicaFlickable {
         anchors.fill: parent
@@ -159,15 +166,15 @@ Dialog {
                 width: parent.width
                 label: qsTr("Name")
                 placeholderText: qsTr("Name")
-                text: root.contact ? root.contact.name || "" : ""
-                EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: phones.focusField(0)
+                text: root.contact ? root.contact.name || "" : root.name
+                S.EnterKey.iconSource: "image://theme/icon-m-enter-next"
+                S.EnterKey.onClicked: phones.focusField(0)
             }
             Details {
                 id: phones
 
-                entries: Phone.contactEntries(root.contact, "phones", "phone", "mobile")
-                kinds: Phone.kinds
+                entries: Contact.withEntry(Contact.phones(root.contact), root.number, "mobile", Contact.sameNumber)
+                kinds: Contact.phoneKinds
                 fieldName: "phoneField"
                 placeholder: qsTr("Phone")
                 addText: qsTr("Add phone number")
@@ -176,8 +183,8 @@ Dialog {
             Details {
                 id: emails
 
-                entries: Phone.contactEntries(root.contact, "emails", "email", "home")
-                kinds: ["home", "work", "other"]
+                entries: Contact.withEntry(Contact.emails(root.contact), root.email, "home", Contact.sameEmail)
+                kinds: Contact.emailKinds
                 fieldName: "emailField"
                 placeholder: qsTr("Email")
                 addText: qsTr("Add email address")
@@ -194,6 +201,6 @@ Dialog {
             }
         }
 
-        VerticalScrollDecorator {}
+        S.VerticalScrollDecorator {}
     }
 }

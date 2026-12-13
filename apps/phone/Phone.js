@@ -132,9 +132,6 @@ function lastOutgoing(history) {
     return best ? String(best.number) : "";
 }
 
-// The kinds of number and address a contact keeps, as marathon-davd names them.
-const kinds = ["mobile", "home", "work", "other", "fax"];
-
 function kindName(kind) {
     switch (kind) {
     case "mobile":

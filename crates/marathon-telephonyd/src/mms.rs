@@ -16,7 +16,7 @@ use zbus::fdo;
 use zbus::{MatchRule, MessageStream};
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
-use crate::{modem, Core, SmsService};
+use crate::{bearer, modem, Core, SmsService};
 
 const BUS: &str = "org.ofono.mms";
 const MANAGER: &str = "/org/ofono/mms";
@@ -220,7 +220,13 @@ async fn added(core: &Core, path: String, props: Props) {
     let when = field::<String>(&props, "Date")
         .and_then(|d| modem::iso_ms(&d))
         .unwrap_or_else(crate::now_ms);
-    core.receive(sender, text, when, path, attachments).await;
+    let (who, said) = (sender.clone(), text.clone());
+    let stored = core.store.with(move |s| s.has(&who, when, &said)).await;
+    if stored.unwrap_or_default() {
+        return;
+    }
+    core.receive(sender, text, when, "received", path, attachments)
+        .await;
 }
 
 async fn status_changed(core: &Core, path: String, status: &str) {
@@ -234,6 +240,29 @@ async fn status_changed(core: &Core, path: String, status: &str) {
             format_args!("cannot find the message sent as {path}: {e}"),
         ),
     }
+}
+
+/// Has mmsd-tng retry what it holds: sends and fetches waiting on a bearer.
+pub async fn process_queue(core: &Core) {
+    if let Err(e) = call::<()>(core, MANAGER, MODEM_MANAGER, "ProcessMessageQueue", &()).await {
+        log::warn("Mms", format_args!("mmsd-tng did not retry its queue: {e}"));
+    }
+}
+
+/// mmsd-tng has no bearer on the MMS APN: one of our own fixes that,
+/// anything else is the person's to know about.
+async fn bearer_error(core: &Core, reason: u32) {
+    if bearer::fixable(reason) {
+        let settings: Props = call(core, MANAGER, MODEM_MANAGER, "ViewSettings", &())
+            .await
+            .unwrap_or_default();
+        if let Some(apn) = field::<String>(&settings, "MMS_APN") {
+            if bearer::open(core, apn).await {
+                return;
+            }
+        }
+    }
+    SmsService::mms_bearer_error(&core.sms(), reason).await.ok();
 }
 
 /// Follows mmsd-tng: its name, its service, its messages and its settings.
@@ -257,6 +286,7 @@ pub async fn watch(core: &Core) {
     ) else {
         return log::warn("Mms", "cannot follow mmsd-tng");
     };
+    bearer::close_leftovers().await;
     discover(core).await;
     let mut events = std::pin::pin!(signals.or(owners));
     while let Some(Ok(message)) = events.next().await {
@@ -277,6 +307,7 @@ pub async fn watch(core: &Core) {
             ("org.ofono.mms.Manager", "ServiceAdded") => discover(core).await,
             ("org.ofono.mms.Manager", "ServiceRemoved") => forget(core).await,
             (SERVICE, "MessageAdded") => {
+                bearer::used();
                 if let Ok((path, props)) = body.deserialize::<(OwnedObjectPath, Props)>() {
                     added(core, path.to_string(), props).await;
                 }
@@ -293,6 +324,7 @@ pub async fn watch(core: &Core) {
             ("org.ofono.mms.Message", "PropertyChanged") => {
                 if let Ok((name, value)) = body.deserialize::<(String, OwnedValue)>() {
                     if let (true, Ok(status)) = (name == "Status", String::try_from(value)) {
+                        bearer::used();
                         if status == "sent" || status == "sending_failed" {
                             status_changed(core, path, &status).await;
                         }
@@ -322,8 +354,8 @@ pub async fn watch(core: &Core) {
                 }
             }
             (MODEM_MANAGER, "BearerHandlerError") => {
-                if let Ok((code,)) = body.deserialize::<(u32,)>() {
-                    SmsService::mms_bearer_error(&core.sms(), code).await.ok();
+                if let Some(code) = bearer::error_code(&body) {
+                    bearer_error(core, code).await;
                 }
             }
             _ => {}

@@ -1,0 +1,57 @@
+From 75b95e0a2d36ed2805c3747166dc34f7c0d00a13 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:07:34 +0000
+Subject: [PATCH] modemmanager: push each SMS WAP once
+
+The same SMS can reach mmsd_process_sms twice: from its Added signal and
+from a listing of all SMS, or from two state-change handlers. Each push
+created another copy of the MMS notification. Remember the paths pushed
+and skip one already pushed; ModemManager numbers its SMS afresh when it
+restarts, so forget them when the modem goes away.
+---
+ plugins/modemmanager.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/plugins/modemmanager.c b/plugins/modemmanager.c
+index 4de1f4e..812b204 100644
+--- a/plugins/modemmanager.c
++++ b/plugins/modemmanager.c
+@@ -107,6 +107,7 @@ struct modem_data
+   gboolean                 autoprocess_sms_wap;
+   gboolean                 get_all_sms_timeout;
+   gboolean                 modem_number_known;
++  GHashTable              *pushed_sms;                          // Paths of the SMS WAPs already pushed
+ };
+ 
+ typedef struct
+@@ -614,8 +615,16 @@ mmsd_process_sms (MMSms *sms)
+       DBG ("Received SMS WAP!");
+       if (modem->modem_ready == TRUE)
+         {
+-          mms_service_push_notify (modem->service, data, data_len);
+           path = mm_sms_get_path (sms);
++          if (!modem->pushed_sms)
++            modem->pushed_sms = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
++          // The same SMS can come both as new and in a listing of them all
++          if (path && !g_hash_table_add (modem->pushed_sms, g_strdup (path)))
++            {
++              DBG ("SMS WAP %s was already pushed", path);
++              return;
++            }
++          mms_service_push_notify (modem->service, data, data_len);
+           if (path)
+             {
+               DBG ("Deleting SMS Now...");
+@@ -1790,6 +1799,9 @@ mmsd_modem_unavailable (void)
+   if (modem->autoprocess_sms_wap)
+     mmsd_disconnect_from_sms_wap ();
+   modem->get_all_sms_timeout = FALSE;
++  // ModemManager numbers its SMS afresh when it restarts
++  if (modem->pushed_sms)
++    g_hash_table_remove_all (modem->pushed_sms);
+   g_signal_handler_disconnect (gdbus_modem,
+                                modem->modem_state_watch_id);
+   g_object_unref (modem->sim);
+-- 
+2.55.0
+
