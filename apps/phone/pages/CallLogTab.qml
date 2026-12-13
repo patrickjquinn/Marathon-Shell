@@ -52,7 +52,8 @@ TabItem {
 
             required property var modelData
             readonly property string number: modelData.number || ""
-            readonly property string name: modelData.contactName || root.phone.contactName(number)
+            readonly property var contact: number !== "" ? root.phone.contactFor(number) : null
+            readonly property string name: contact ? contact.name : modelData.contactName || ""
             readonly property bool missed: modelData.type === "missed"
             readonly property bool declined: modelData.type === "rejected"
             readonly property int count: modelData.ids.length
@@ -81,6 +82,18 @@ TabItem {
                         visible: item.number !== ""
                         text: qsTr("Send message")
                         onClicked: root.phone.sendMessage(item.number)
+                    }
+                    MenuItem {
+                        objectName: "openContactMenuItem"
+                        visible: item.contact !== null
+                        text: qsTr("Open contact")
+                        onClicked: root.phone.openContact(item.contact.id)
+                    }
+                    MenuItem {
+                        objectName: "saveContactMenuItem"
+                        visible: item.number !== "" && item.contact === null
+                        text: qsTr("Save to contacts")
+                        onClicked: root.phone.saveContact(item.number)
                     }
                     MenuItem {
                         objectName: "deleteMenuItem"
