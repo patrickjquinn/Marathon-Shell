@@ -220,7 +220,8 @@ async fn added(core: &Core, path: String, props: Props) {
     let when = field::<String>(&props, "Date")
         .and_then(|d| modem::iso_ms(&d))
         .unwrap_or_else(crate::now_ms);
-    core.receive(sender, text, when, path, attachments).await;
+    core.receive(sender, text, when, "received", path, attachments)
+        .await;
 }
 
 async fn status_changed(core: &Core, path: String, status: &str) {
