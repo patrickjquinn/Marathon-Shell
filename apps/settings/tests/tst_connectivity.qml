@@ -5,6 +5,7 @@ import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import MarathonOS.Settings 1.0
 import ".."
+import "../SettingsLogic.js" as Logic
 
 TestCase {
     id: testCase
@@ -26,6 +27,9 @@ TestCase {
 
     function init() {
         Modem.reset();
+        OwnNumber.reset();
+        Notices._queue = [];
+        Notices._dismissCurrent();
         Network.reset();
         Security.reset();
         Bluetooth.reset();
@@ -637,6 +641,54 @@ TestCase {
         Modem.registered = false;
         compare(child(s.page, "operatorItem").value, "No service");
         verify(!child(s.page, "signalItem").visible);
+    }
+
+    function test_cellularShowsMyNumber() {
+        OwnNumber.number = "+35315550100";
+        OwnNumber.text = "+353 1 555 0100";
+        const s = open("cellular");
+        const entry = child(s.page, "numberEntry");
+        compare(entry.subtitle, "+353 1 555 0100");
+        OwnNumber.text = "";
+        compare(entry.subtitle, "Not known. Tap to add it.");
+        Modem.simPresent = false;
+        verify(!entry.visible);
+    }
+
+    // The person corrects the number; the SIM keeps it, or the phone does.
+    function test_cellularSavesMyNumber() {
+        OwnNumber.number = "+35315550199";
+        const s = open("cellular");
+        child(s.page, "numberEntry").clicked(null);
+        const dialog = activeDialog(s.app);
+        const field = child(dialog, "numberField");
+        compare(field.text, "+35315550199");
+        field.text = "call me";
+        verify(!dialog.canAccept);
+        verify(field.errorHighlight);
+        field.text = " +353 1 555 0100 ";
+        verify(dialog.canAccept);
+        dialog.accept();
+        tryCompare(s.app.pageStack, "currentPage", s.page);
+        compare(OwnNumber.calls, ["+353 1 555 0100"]);
+        tryVerify(() => Notices._current !== null);
+        compare(Notices._current.text, "Number saved on the SIM");
+
+        Notices._dismissCurrent();
+        OwnNumber.kept = "phone";
+        OwnNumber.save("+35315550100");
+        tryVerify(() => Notices._current !== null && Notices._current.text.indexOf("this phone") >= 0);
+        Notices._dismissCurrent();
+        OwnNumber.failed("Not a phone number");
+        tryVerify(() => Notices._current !== null && Notices._current.text === "Couldn't save the number: Not a phone number");
+    }
+
+    function test_ownNumberValidation() {
+        verify(Logic.ownNumberValid("+353 (1) 555-0100"));
+        verify(Logic.ownNumberValid("015550100"));
+        verify(!Logic.ownNumberValid("12"));
+        verify(!Logic.ownNumberValid("+353*1"));
+        verify(!Logic.ownNumberValid("1".repeat(21)));
     }
 
     function test_cellularShowsTheApnSet() {

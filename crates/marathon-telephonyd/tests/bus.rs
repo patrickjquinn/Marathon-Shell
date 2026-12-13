@@ -410,3 +410,36 @@ fn only_ussd_codes_go_to_the_network_and_only_for_the_phone() {
         assert!(denied(&refused));
     });
 }
+
+#[test]
+fn the_own_number_is_unknown_without_a_sim_and_set_by_settings_only() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-telephonyd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        assert_eq!(
+            call::<(String, String)>(&app, "OwnNumber", "GetNumber", &())
+                .await
+                .unwrap(),
+            (String::new(), String::new())
+        );
+        let typo = call::<String>(&app, "OwnNumber", "SetNumber", &("call me",)).await;
+        assert!(
+            matches!(&typo, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::InvalidArgs(_)))
+        );
+        let no_sim = call::<String>(&app, "OwnNumber", "SetNumber", &("+353 1 555 0100",)).await;
+        assert!(
+            matches!(&no_sim, Err(zbus::Error::FDO(e)) if matches!(**e, zbus::fdo::Error::Failed(_)))
+        );
+        drop(shell);
+        let _shell = bus.shell(&["system"]).await.unwrap();
+        let refused = call::<String>(&app, "OwnNumber", "SetNumber", &("+353 1 555 0100",)).await;
+        assert!(denied(&refused));
+    });
+}
