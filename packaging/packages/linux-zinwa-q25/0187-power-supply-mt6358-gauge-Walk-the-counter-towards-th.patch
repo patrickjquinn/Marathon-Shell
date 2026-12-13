@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sun, 13 Dec 2026 12:18:02 +0000
+Subject: [PATCH] power: supply: mt6358-gauge: Walk the counter towards the
+ voltage at rest
+
+The counter's zero is off by a few tens of milliamperes on the Zinwa
+Q25, and nothing corrects it between end of charge and near empty: over
+48 hours of standby from full the gauge read 43% while the battery's
+loaded voltage at 23 mA, 3.667 V, sat at 5% on its OCV table. Compared
+against the resistance-corrected voltage, the counter fell short by a
+near-constant 20 to 25 mA at standby drains of 40 mA and 120 mA alike,
+an offset rather than a scale error. The low-voltage rule then pulled
+the gauge from 43% to 4% in one step and userspace shut down at once.
+
+At a light load, below the 100 mA at which the seed is taken again,
+read the voltage against the OCV table on every poll as near empty
+already does. When the two disagree by more than three points for a
+minute, move the anchor one point towards the voltage. The error stays
+bounded wherever the battery is, and the reported level never moves by
+more than a point a minute on this account.
+
+Replayed against those 48 hours of samples, the gauge stays within 2.3
+points of the voltage's figure (3.3 at the 95th percentile) instead of
+drifting to 38 points.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/power/supply/mt6358-gauge.c | 53 ++++++++++++++++++++++-------
+ 1 file changed, 40 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/power/supply/mt6358-gauge.c b/drivers/power/supply/mt6358-gauge.c
+index 34604e7dd..08e02fc1c 100644
+--- a/drivers/power/supply/mt6358-gauge.c
++++ b/drivers/power/supply/mt6358-gauge.c
+@@ -8,7 +8,8 @@
+  * first seed was taken under load, then tracked with the counter and
+  * re-anchored at 100% whenever the charger reports the end of charge. When
+  * discharging near empty, where the OCV curve is steep, the voltage takes
+- * over from the counter whenever it reads lower.
++ * over from the counter whenever it reads lower; elsewhere, at rest, the
++ * counter is walked towards the voltage when they drift apart.
+  */
+ 
+ #include <linux/bits.h>
+@@ -52,6 +53,9 @@
+ /* Below this the OCV curve is steep enough to trust over the counter. */
+ #define MT6358_FG_LOW_CAPACITY		5
+ #define MT6358_FG_LOW_SAMPLES		3
++/* Elsewhere the counter is walked towards it a point a minute at most. */
++#define MT6358_FG_DRIFT_CAPACITY	3
++#define MT6358_FG_DRIFT_SAMPLES		6
+ #define MT6358_FG_POLL_MS		(10 * MSEC_PER_SEC)
+ 
+ struct mt6358_gauge {
+@@ -67,6 +71,7 @@ struct mt6358_gauge {
+ 	bool anchored;
+ 	bool relaxed;
+ 	unsigned int low_samples;
++	unsigned int drift_samples;
+ 	s32 anchor_count;
+ 	int anchor_uah;
+ 	int capacity;
+@@ -219,13 +224,17 @@ static int mt6358_gauge_seed(struct mt6358_gauge *gauge)
+ }
+ 
+ /*
+- * Discharging near empty, follow the voltage down when it reads below the
+- * counter.
++ * Discharging, let the voltage correct the counter. Near empty, where the OCV
++ * curve is steep, follow it down whenever it reads lower. Elsewhere, at a
++ * light load, walk the counter a point a minute towards it whenever the two
++ * disagree by more than a few points: an error in the counter's zero, a few
++ * tens of milliamperes, otherwise builds up over days of standby.
+  */
+-static int mt6358_gauge_follow_empty(struct mt6358_gauge *gauge,
+-				     const struct mt6358_gauge_sample *sample)
++static int mt6358_gauge_follow_voltage(struct mt6358_gauge *gauge,
++				       const struct mt6358_gauge_sample *sample)
+ {
+-	int uv, soc, ret;
++	int full = gauge->info->charge_full_design_uah;
++	int uv, soc, cap, ret;
+ 
+ 	if (sample->current_ua > 0)
+ 		goto reset;
+@@ -238,20 +247,38 @@ static int mt6358_gauge_follow_empty(struct mt6358_gauge *gauge,
+ 	if (soc < 0)
+ 		return soc;
+ 
+-	if (soc >= MT6358_FG_LOW_CAPACITY ||
+-	    soc >= mt6358_gauge_capacity(gauge, sample))
+-		goto reset;
++	cap = mt6358_gauge_capacity(gauge, sample);
++
++	if (soc < MT6358_FG_LOW_CAPACITY && soc < cap) {
++		gauge->drift_samples = 0;
++		if (++gauge->low_samples >= MT6358_FG_LOW_SAMPLES) {
++			gauge->anchor_count = sample->count;
++			gauge->anchor_uah = mult_frac(full, soc, 100);
++		}
++		return 0;
++	}
++	gauge->low_samples = 0;
++
++	if (-sample->current_ua >= MT6358_FG_RELAX_UA ||
++	    abs(cap - soc) <= MT6358_FG_DRIFT_CAPACITY) {
++		gauge->drift_samples = 0;
++		return 0;
++	}
++
++	if (++gauge->drift_samples >= MT6358_FG_DRIFT_SAMPLES) {
++		int step = mult_frac(full, 1, 100);
+ 
+-	if (++gauge->low_samples >= MT6358_FG_LOW_SAMPLES) {
++		gauge->anchor_uah = clamp(mt6358_gauge_charge_now(gauge, sample) +
++					  (soc < cap ? -step : step), 0, full);
+ 		gauge->anchor_count = sample->count;
+-		gauge->anchor_uah = mult_frac(gauge->info->charge_full_design_uah,
+-					      soc, 100);
++		gauge->drift_samples = 0;
+ 	}
+ 
+ 	return 0;
+ 
+ reset:
+ 	gauge->low_samples = 0;
++	gauge->drift_samples = 0;
+ 	return 0;
+ }
+ 
+@@ -294,7 +321,7 @@ static void mt6358_gauge_work(struct work_struct *work)
+ 			if (ret)
+ 				break;
+ 		} else {
+-			ret = mt6358_gauge_follow_empty(gauge, &sample);
++			ret = mt6358_gauge_follow_voltage(gauge, &sample);
+ 			if (ret)
+ 				break;
+ 		}
+-- 
+2.55.0
+
