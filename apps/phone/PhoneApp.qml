@@ -50,9 +50,18 @@ ApplicationWindow {
             phone: root
         }
     }
+    property Component contactEditor: Component {
+        ContactEditorDialog {
+            contacts: Contacts
+        }
+    }
+
+    function contactFor(number) {
+        return contacts.find(c => Phone.contactEntries(c, "phones", "phone", "mobile").some(e => Phone.sameNumber(e.value, number))) || null;
+    }
 
     function contactName(number) {
-        const match = contacts.find(c => Phone.sameNumber(c.phone, number));
+        const match = contactFor(number);
         return match ? match.name : "";
     }
 
