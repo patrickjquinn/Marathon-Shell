@@ -209,14 +209,15 @@ impl Sms {
     }
 }
 
-#[test]
-fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
-    let Some(mut bus) = PrivateBus::start() else {
-        return;
-    };
-    let home = tempfile::tempdir().unwrap();
-    async_io::block_on(async {
-        let _shell = bus.shell(&[]).await.unwrap();
+/// A stand-in `ModemManager` on the test's bus, and telephonyd using it.
+struct Modem {
+    mm: Connection,
+    texts: Arc<Mutex<Vec<OwnedObjectPath>>>,
+    app: Connection,
+}
+
+impl Modem {
+    async fn start(bus: &mut PrivateBus, home: &std::path::Path, env: &[(&str, &str)]) -> Self {
         let texts = Arc::new(Mutex::new(Vec::new()));
         let mm = zbus::connection::Builder::address(bus.address.as_str())
             .name("org.freedesktop.ModemManager1")
@@ -231,28 +232,30 @@ fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
         let address = bus.address.clone();
         bus.run_with_system_bus(
             env!("CARGO_BIN_EXE_marathon-telephonyd"),
-            home.path(),
+            home,
             BUS,
             &address,
+            env,
         )
         .await
         .unwrap();
         let app = bus.connect().await.unwrap();
-        let conversations =
-            || async { rows(call(&app, "Sms", "GetConversations", &()).await.unwrap()) };
+        Self { mm, texts, app }
+    }
 
-        // The first part comes: ModemManager adds the text, still receiving.
-        let path = "/org/freedesktop/ModemManager1/SMS/0";
-        let first = Sms {
-            state: 2,
-            text: "Marathon ".to_owned(),
+    /// A part of a text comes, the first of it: `ModemManager` adds it.
+    async fn add(&self, path: &str, state: u32, text: &str) {
+        let sms = Sms {
+            state,
+            text: text.to_owned(),
         };
-        mm.object_server().at(path, first).await.unwrap();
-        texts
+        self.mm.object_server().at(path, sms).await.unwrap();
+        self.texts
             .lock()
             .unwrap()
             .push(OwnedObjectPath::try_from(path).unwrap());
-        let modem = mm
+        let modem = self
+            .mm
             .object_server()
             .interface::<_, Messaging>("/org/freedesktop/ModemManager1/Modem/0")
             .await
@@ -264,11 +267,55 @@ fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
         )
         .await
         .unwrap();
+    }
+
+    fn on_modem(&self) -> usize {
+        self.texts.lock().unwrap().len()
+    }
+
+    async fn messages(&self) -> Vec<HashMap<String, OwnedValue>> {
+        rows(
+            call(&self.app, "Sms", "GetMessages", &("+14155550142",))
+                .await
+                .unwrap(),
+        )
+    }
+
+    /// The stored messages once there are `count`, or after 10 s.
+    async fn wait_for(&self, count: usize) -> Vec<HashMap<String, OwnedValue>> {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let messages = self.messages().await;
+            if messages.len() >= count || Instant::now() > until {
+                return messages;
+            }
+            async_io::Timer::after(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+#[test]
+fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        let modem = Modem::start(&mut bus, home.path(), &[]).await;
+
+        let path = "/org/freedesktop/ModemManager1/SMS/0";
+        modem.add(path, 2, "Marathon ").await;
         async_io::Timer::after(Duration::from_millis(500)).await;
-        assert_eq!(conversations().await, Vec::new());
+        assert_eq!(modem.messages().await, Vec::new());
 
         // The last part comes: only the text's state changes.
-        let sms = mm.object_server().interface::<_, Sms>(path).await.unwrap();
+        let sms = modem
+            .mm
+            .object_server()
+            .interface::<_, Sms>(path)
+            .await
+            .unwrap();
         {
             let mut sms = sms.get_mut().await;
             sms.text = "Marathon multipart".to_owned();
@@ -281,16 +328,44 @@ fn a_text_of_several_parts_is_stored_when_its_last_part_comes() {
         drop(sms);
 
         // Well before the minute's sweep.
-        let until = Instant::now() + Duration::from_secs(10);
-        let threads = loop {
-            let threads = conversations().await;
-            if !threads.is_empty() || Instant::now() > until {
-                break threads;
-            }
-            async_io::Timer::after(Duration::from_millis(100)).await;
-        };
-        assert_eq!(threads.len(), 1);
-        assert_eq!(text(&threads[0], "lastMessage"), "Marathon multipart");
-        assert!(texts.lock().unwrap().is_empty());
+        let messages = modem.wait_for(1).await;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(text(&messages[0], "text"), "Marathon multipart");
+        assert_eq!(text(&messages[0], "status"), "received");
+        assert_eq!(modem.on_modem(), 0);
+    });
+}
+
+#[test]
+fn a_text_whose_last_part_never_comes_is_kept_as_incomplete() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        let wait = [("MARATHON_SMS_PARTS_WAIT_MS", "1000")];
+        let modem = Modem::start(&mut bus, home.path(), &wait).await;
+
+        modem
+            .add("/org/freedesktop/ModemManager1/SMS/0", 2, "Marathon ")
+            .await;
+        async_io::Timer::after(Duration::from_millis(500)).await;
+        assert_eq!(modem.messages().await, Vec::new());
+        let messages = modem.wait_for(1).await;
+        assert_eq!(messages.len(), 1);
+        assert_eq!(text(&messages[0], "text"), "Marathon ");
+        assert_eq!(text(&messages[0], "status"), "incomplete");
+        assert_eq!(modem.on_modem(), 0);
+
+        // The missing part comes late, on its own.
+        modem
+            .add("/org/freedesktop/ModemManager1/SMS/1", 2, "multipart")
+            .await;
+        let messages = modem.wait_for(2).await;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(text(&messages[1], "text"), "multipart");
+        assert_eq!(text(&messages[1], "status"), "incomplete");
+        assert_eq!(modem.on_modem(), 0);
     });
 }
