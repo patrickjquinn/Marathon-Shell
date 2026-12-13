@@ -87,16 +87,16 @@ SilicaMouseArea {
             // Marathon: off is a ring of light, on a lit dot: a shape apart, not only a brightness.
             dimmed: false
             ring: switchItem.checked ? 0.0 : 0.36
-            radius: switchItem.checked ? 0.22 : 0.07
+            radius: switchItem.checked ? 0.22 : 0.05
             falloffRadius: switchItem.checked ? defaultFalloffRadius // Modified by Shipwright for Qt 6: qualified
-                                   : (switchItem.palette.colorScheme === Theme.LightOnDark ? 0.05 : 0.05)
+                                   : (switchItem.palette.colorScheme === Theme.LightOnDark ? 0.04 : 0.04)
             Behavior on falloffRadius {
                 NumberAnimation { duration: switchItem.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }
             // KLUDGE: Behavior and State don't play well together
             // http://qt-project.org/doc/qt-5/qtquick-statesanimations-behaviors.html
             // force re-evaluation of brightness when returning to default state
-            brightness: { return switchItem.checked ? 1.0 : 0.6 }
+            brightness: { return switchItem.checked ? 1.0 : 0.35 }
             Behavior on brightness {
                 NumberAnimation { duration: switchItem.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
             }

@@ -39,9 +39,9 @@ S.BackgroundItem {
         opacity: root.enabled ? 1.0 : S.Theme.opacityLow
         // As TextSwitch: a lit dot when chosen, a ring of light when not (sized for this smaller item).
         ring: root.checked ? 0.0 : 0.48
-        radius: root.checked ? 0.22 : 0.093
-        brightness: root.checked ? 1.0 : 0.6
-        falloffRadius: root.checked ? defaultFalloffRadius : 0.065
+        radius: root.checked ? 0.22 : 0.067
+        brightness: root.checked ? 1.0 : 0.35
+        falloffRadius: root.checked ? defaultFalloffRadius : 0.053
         color: root.highlighted ? root.palette.highlightColor
                                 : !root.checked ? root.palette.primaryColor
                                 : root.palette.colorScheme === S.Theme.DarkOnLight ? root.palette.highlightColor : S.Theme.lightPrimaryColor

@@ -102,7 +102,8 @@ Item {
             width: parent.width
             visible: text !== ""
             text: tile.status
-            color: Silica.Theme.secondaryColor
+            // Silica's highlight for what is on, as Settings shows a chosen value.
+            color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
             font.family: Silica.Theme.fontFamily
             font.pixelSize: Silica.Theme.fontSizeTiny
             elide: Text.ElideRight
