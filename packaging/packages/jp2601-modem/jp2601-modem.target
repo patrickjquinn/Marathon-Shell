@@ -5,7 +5,7 @@ ConditionPathExists=/proc/device-tree/soc/mddriver@d180000
 # requirement would carry that restart up to the target and, through
 # PartOf, to fsd, rpcd and mdinit while MD1 reboots.
 Wants=jp2601-modem-stack.service jp2601-modem-nv.service jp2601-ccci-rpcd.service jp2601-ccci-fsd.service jp2601-ccci-mdinit.service jp2601-modem-init.service
-Wants=jp2601-modem-reset.path
+Wants=jp2601-modem-reset.path jp2601-modem-sim-watch.service
 After=jp2601-modem-init.service
 
 [Install]

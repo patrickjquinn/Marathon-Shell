@@ -2,10 +2,10 @@
 # starts jp2601-modem.target at boot when the DTB has the mddriver node. LK
 # loads the modem image; the ECCCI modules ship in linux-mt6858's
 # mt6858-modem-modules; the open CCCI daemons and the SIM power-up script
-# build from q25-modem.
+# and its SIM watcher build from q25-modem.
 pkgname=jp2601-modem
 pkgver=1.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Jolla Phone (2026) MD1 modem stack: CCCI daemons and services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -15,7 +15,8 @@ depends="kmod util-linux mt6858-modem-modules modemmanager-mtk-ccci mobile-broad
 makedepends="gcc make musl-dev linux-headers"
 _units="jp2601-modem.target jp2601-modem-stack.service jp2601-modem-nv.service
  jp2601-ccci-rpcd.service jp2601-ccci-fsd.service jp2601-ccci-mdinit.service jp2601-modem-init.service
- jp2601-modem-reset.path jp2601-modem-reset.service jp2601-call-audio.service"
+ jp2601-modem-reset.path jp2601-modem-reset.service jp2601-modem-sim-watch.service
+ jp2601-call-audio.service"
 source="jp2601-modem-up jp2601-modem-nv properties 78-jp2601-modem.rules jp2601-call-audio
  ModemManager-jp2601-call-audio.conf $_units"
 
@@ -23,7 +24,7 @@ prepare() {
 	default_prepare
 	mkdir -p "$builddir"
 	cp -r "$startdir/../q25-modem/userspace/." "$builddir/"
-	cp "$startdir/../q25-modem/q25-modem-init" "$srcdir/"
+	cp "$startdir/../q25-modem/q25-modem-init" "$startdir/../q25-modem/q25-modem-sim-watch" "$srcdir/"
 }
 
 build() {
@@ -38,7 +39,7 @@ package() {
 	for m in ccci_mdinit ccci_fsd ccci_rpcd jp2601-speech; do
 		install -Dm755 "$builddir/out/$m" "$x/$m"
 	done
-	for m in jp2601-modem-up jp2601-modem-nv q25-modem-init jp2601-call-audio; do
+	for m in jp2601-modem-up jp2601-modem-nv q25-modem-init q25-modem-sim-watch jp2601-call-audio; do
 		install -Dm755 "$srcdir/$m" "$x/$m"
 	done
 	# The daemons' property shim reads its defaults from here.
