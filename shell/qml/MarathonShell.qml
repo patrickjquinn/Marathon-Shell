@@ -1076,6 +1076,14 @@ Item {
                 stop();
         }
 
+        // The next cycle dims first again, unless the hold is still there.
+        function postpone() {
+            dimState.restore();
+            rearm();
+            if (running)
+                idleDimTimer.restart();
+        }
+
         interval: effectiveInterval > 0 ? effectiveInterval : defaultIntervalMs
         repeat: false
         onArmedChanged: rearm()
@@ -1084,12 +1092,12 @@ Item {
             const inhibitor = shell.compositor ? shell.compositor.idleInhibitor() : "";
             if (inhibitor) {
                 Logger.warn("Shell", "Idle blank postponed: " + inhibitor + " inhibits idle");
-                idleScreenTimer.rearm();
+                idleScreenTimer.postpone();
                 return;
             }
             if (Power.hasActiveCalls) {
                 Logger.warn("Shell", "Idle blank postponed: a call is active");
-                idleScreenTimer.rearm();
+                idleScreenTimer.postpone();
                 return;
             }
             SessionStore.isLocked = true;
@@ -1157,7 +1165,12 @@ Item {
         // window).
         running: idleScreenTimer.running && !dimState.dimmed
         repeat: false
-        onTriggered: dimState.dim()
+        // What postpones the blank keeps the screen bright too.
+        onTriggered: {
+            if ((shell.compositor && shell.compositor.idleInhibitor()) || Power.hasActiveCalls)
+                return;
+            dimState.dim();
+        }
     }
 
     // Restore on any input. compositor.userActivity already wires to

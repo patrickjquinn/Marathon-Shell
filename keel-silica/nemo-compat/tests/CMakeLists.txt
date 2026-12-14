@@ -31,6 +31,23 @@ set_tests_properties(keel_nemo_dbus_nobus PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/keel-no-bus;DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nonexistent/keel-no-bus"
     TIMEOUT 60)
 
+# DisplayBlanking's idle inhibitors, seen by a compositor in the test from an
+# app on Qt's Wayland platform.
+find_package(Qt6 ${KEEL_QT_MIN_VERSION} QUIET COMPONENTS WaylandCompositor)
+if(KEEL_HAVE_IDLE_INHIBIT AND TARGET Qt6::WaylandCompositor)
+    qt_add_executable(displayblankingclient displayblankingclient.cpp)
+    target_compile_definitions(displayblankingclient PRIVATE KEEL_QML_DIR="${KEEL_QML_OUTPUT_DIR}")
+    target_link_libraries(displayblankingclient PRIVATE Qt6::Core Qt6::Gui Qt6::Qml)
+    add_dependencies(displayblankingclient keepaliveplugin)
+    qt_add_executable(tst_displayblanking_wayland tst_displayblanking_wayland.cpp)
+    target_compile_definitions(tst_displayblanking_wayland PRIVATE
+        KEEL_DISPLAYBLANKING_CLIENT="$<TARGET_FILE:displayblankingclient>")
+    target_link_libraries(tst_displayblanking_wayland PRIVATE Qt6::Core Qt6::Gui Qt6::Test Qt6::WaylandCompositor)
+    add_dependencies(tst_displayblanking_wayland displayblankingclient)
+    add_test(NAME keel_nemo_displayblanking_wayland COMMAND tst_displayblanking_wayland)
+    set_tests_properties(keel_nemo_displayblanking_wayland PROPERTIES TIMEOUT 60)
+endif()
+
 find_program(KEEL_DBUS_RUN_SESSION dbus-run-session)
 if(NOT KEEL_DBUS_RUN_SESSION)
     message(WARNING "dbus-run-session not found; nemo-compat tests are not registered")

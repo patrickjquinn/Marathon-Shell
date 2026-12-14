@@ -29,11 +29,17 @@
 **
 ****************************************************************************************/
 
+// Modified for Keel (Qt6), 2026 Shipwright: also holds the screen through
+// the Wayland idle inhibit protocol. See keel/nemo-compat/PROVENANCE.md.
+
 #ifndef DISPLAYBLANKING_P_H_
 # define DISPLAYBLANKING_P_H_
 
 # include "displayblanking.h"
 # include "mceiface.h"
+# ifdef KEEL_HAVE_IDLE_INHIBIT
+#  include "wayland/idleinhibit.h"
+# endif
 
 class QTimer;
 
@@ -78,6 +84,9 @@ private:
 
     ComNokiaMceRequestInterface *m_mce_req_iface;
     ComNokiaMceSignalInterface *m_mce_signal_iface;
+#ifdef KEEL_HAVE_IDLE_INHIBIT
+    IdleInhibit m_idleInhibit;
+#endif
 };
 
 class DisplayBlankingPrivate

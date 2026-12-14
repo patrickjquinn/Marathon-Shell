@@ -211,6 +211,6 @@ Page {
     }
 
     DisplayBlanking {
-        preventBlanking: (galleryLoader.item && (galleryLoader.item as GalleryView).playing) || captureView.camera.videoRecorder.recorderState == CameraRecorder.RecordingState
+        preventBlanking: (galleryLoader.item && (galleryLoader.item as GalleryView).playing) || captureView.effectiveActive
     }
 }

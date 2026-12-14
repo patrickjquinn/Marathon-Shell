@@ -134,6 +134,43 @@ endif()
 if(NOT KEEL_HAVE_MCE_HEADERS)
     target_include_directories(keepaliveplugin PRIVATE keepalive/compat)
 endif()
+# DisplayBlanking holds the screen on through MCE on Sailfish OS and through
+# the compositor's zwp_idle_inhibit_manager_v1 elsewhere (Marathon has no
+# MCE). With KEEL_REQUIRE_IDLE_INHIBIT=ON (Marathon's package) the latter's
+# absence is an error.
+option(KEEL_REQUIRE_IDLE_INHIBIT "Fail if DisplayBlanking cannot use the Wayland idle inhibit protocol" OFF)
+if(PkgConfig_FOUND)
+    pkg_check_modules(KEEL_NEMO_WAYLAND QUIET IMPORTED_TARGET wayland-client)
+    pkg_get_variable(KEEL_WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+endif()
+find_program(KEEL_WAYLAND_SCANNER wayland-scanner)
+set(_idle_inhibit_xml "${KEEL_WAYLAND_PROTOCOLS_DIR}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml")
+if(TARGET Qt6::GuiPrivate AND KEEL_NEMO_WAYLAND_FOUND AND KEEL_WAYLAND_SCANNER AND EXISTS "${_idle_inhibit_xml}")
+    set(_idle_inhibit_gen "${CMAKE_CURRENT_BINARY_DIR}/idle-inhibit")
+    file(MAKE_DIRECTORY "${_idle_inhibit_gen}")
+    add_custom_command(
+        OUTPUT "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client-protocol.h"
+               "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-protocol.c"
+        COMMAND "${KEEL_WAYLAND_SCANNER}" client-header "${_idle_inhibit_xml}"
+                "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client-protocol.h"
+        COMMAND "${KEEL_WAYLAND_SCANNER}" private-code "${_idle_inhibit_xml}"
+                "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-protocol.c"
+        DEPENDS "${_idle_inhibit_xml}")
+    enable_language(C)
+    target_sources(keepaliveplugin PRIVATE
+        keepalive/wayland/idleinhibit.cpp keepalive/wayland/idleinhibit.h
+        "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-client-protocol.h"
+        "${_idle_inhibit_gen}/idle-inhibit-unstable-v1-protocol.c")
+    target_include_directories(keepaliveplugin PRIVATE "${_idle_inhibit_gen}")
+    target_compile_definitions(keepaliveplugin PRIVATE KEEL_HAVE_IDLE_INHIBIT)
+    target_link_libraries(keepaliveplugin PRIVATE Qt6::Gui Qt6::GuiPrivate PkgConfig::KEEL_NEMO_WAYLAND)
+    set(KEEL_HAVE_IDLE_INHIBIT ON)
+elseif(KEEL_REQUIRE_IDLE_INHIBIT)
+    message(FATAL_ERROR "Nemo.KeepAlive: Qt6 GUI private headers, wayland-client, wayland-scanner or "
+                        "wayland-protocols missing (KEEL_REQUIRE_IDLE_INHIBIT is ON)")
+else()
+    message(STATUS "Nemo.KeepAlive: no Wayland idle inhibit; DisplayBlanking holds the screen through MCE only")
+endif()
 keel_nemo_module(keepaliveplugin Nemo/KeepAlive)
 keel_nemo_legacy(org/nemomobile/keepalive org.nemomobile.keepalive.qmldir)
 
