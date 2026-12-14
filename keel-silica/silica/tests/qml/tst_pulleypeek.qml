@@ -35,6 +35,27 @@ ApplicationWindow {
     }
 
     Component {
+        id: laterMenuPage
+        Page {
+            property alias menu: loader.item
+            property alias loader: loader
+            SilicaFlickable {
+                id: flickable
+                anchors.fill: parent
+                contentHeight: parent.height * 2
+                Loader {
+                    id: loader
+                    active: false
+                    sourceComponent: PullDownMenu {
+                        flickable: flickable
+                        MenuItem { text: "Refresh" }
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
         id: counterComponent
         FirstTimeUseCounter {
             key: "/desktop/marathon/hints/pulley_peek"
@@ -81,5 +102,15 @@ ApplicationWindow {
             verify(!a.active && !b.active)
         }
 
+        // A menu made after its page became active still peeks.
+        function test_menuMadeOnAnActivePage() {
+            peeks.value = 0
+            const page = window.pageStack.push(laterMenuPage, {}, PageStackAction.Immediate)
+            tryCompare(page, "status", PageStatus.Active)
+            page.loader.active = true
+            tryVerify(() => page.menu && page.menu._hinting, 2000, "the late menu peeks")
+            tryVerify(() => !page.menu._hinting && page.menu._atInitialPosition, 5000)
+            compare(peeks.value, 1)
+        }
     }
 }
