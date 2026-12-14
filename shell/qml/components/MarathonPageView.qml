@@ -51,7 +51,8 @@ Item {
             const frames = _frames();
             const past = frames ? frames.trackpadStep(dx, dy, false) : dx;
             if (past < 0) {
-                frames.selected = -1;
+                if (frames)
+                    frames.selected = -1;
                 pageView.currentIndex = 0;
                 HapticManager.light();
             } else if (past > 0) {
@@ -66,7 +67,6 @@ Item {
         const grid = _grid();
         if (grid === null || grid.pageItemCount === 0)
             return;
-        selectionTimeout.restart();
         const count = grid.pageItemCount;
         const cols = grid.columns;
         if (selected < 0 || selected >= count) {
