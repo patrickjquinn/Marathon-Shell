@@ -1984,7 +1984,10 @@ mod tests {
             seen_at(&hints(json!({"x-marathon-seen": 9_000_000})), 2_000),
             Some(2_000)
         );
-        assert_eq!(seen_at(&hints(json!({"x-marathon-seen": "x"})), 2_000), None);
+        assert_eq!(
+            seen_at(&hints(json!({"x-marathon-seen": "x"})), 2_000),
+            None
+        );
     }
 
     #[test]
