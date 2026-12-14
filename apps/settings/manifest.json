@@ -186,6 +186,11 @@
       "description": "All files, installing apps, alarms and more for Android apps",
       "keywords": ["special access", "all files", "install unknown apps", "alarms", "unrestricted battery", "notification access", "usage access", "display over other apps", "picture in picture", "accessibility", "device admin", "android"]
     },
+    "pilot": {
+      "title": "Pilot",
+      "description": "Turn the assistant on or off",
+      "keywords": ["pilot", "assistant", "ai"]
+    },
     "hiddenapps": {
       "title": "Hidden apps",
       "description": "Hide apps from the app grid",

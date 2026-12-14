@@ -175,10 +175,10 @@ impl cxx_qt::Initialize for PilotClient {
                     let on = *s.pilot_enabled();
                     ENABLED.store(on, Ordering::Relaxed);
                     io::spawn(switch(on));
-                    follow.queue(|obj| obj.show_available()).ok();
+                    follow.queue(PilotClient::show_available).ok();
                 })
                 .release();
-            qt.queue(|obj| obj.show_available()).ok();
+            qt.queue(PilotClient::show_available).ok();
         });
     }
 }
