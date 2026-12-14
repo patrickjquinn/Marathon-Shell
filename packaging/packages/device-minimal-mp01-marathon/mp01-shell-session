@@ -20,4 +20,9 @@ fi
 # AFBC corrupts through mediatek-drm on the Q25; off until checked here.
 export PAN_MESA_DEBUG=noafbc
 unset QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS QT_FONT_DPI
+if [ -r /etc/mp01/keyboard-layout.env ]; then
+    set -a
+    . /etc/mp01/keyboard-layout.env
+    set +a
+fi
 exec /usr/bin/marathon-shell-session "$@"

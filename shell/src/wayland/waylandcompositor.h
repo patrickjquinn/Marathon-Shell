@@ -70,6 +70,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(QString speedKeyLetters MEMBER m_speedKeyLetters NOTIFY speedKeysChanged)
     Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
     Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
+    // Whether the last press of the mic key (KEY_VOICECOMMAND) typed a
+    // character, as with the MP01's Alt, rather than being the assistant key.
+    Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -155,6 +158,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE int  trackpadFocus() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);
     Q_INVOKABLE void injectKey(int key, int modifiers, bool pressed);
+    bool             voiceKeyTyped() const {
+        return m_voiceKeyTyped;
+    }
     // System back for a native app's window: dismisses its popup, closes its
     // dialog or sends its toolkit's back key, then emits nativeBackUnhandled
     // if the app showed no change (docs/NATIVE_APP_LIFECYCLE.md).
@@ -416,6 +422,7 @@ class WaylandCompositor : public QWaylandCompositor {
     // The menu (BlackBerry) key: pressed, the app's menu; held, home.
     QTimer                  m_menuHoldTimer;
     bool                    m_menuDown = false;
+    bool                    m_voiceKeyTyped = false;
     bool                    m_menuHeld = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
