@@ -1,0 +1,250 @@
+From e3a6532f8d867d352114b7a98d00a718a4a53942 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrickjquinn@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:33:12 +0000
+Subject: [PATCH] mtk-ccci: a SIM inserted or removed while running is picked
+ up
+
+These modems send no +ESIMS when a card goes into or out of the slot
+(a raw capture on the Q25 showed none), so ModemManager kept a SIM that
+was gone, and a modem that failed for want of a SIM stayed failed after
+one was inserted.
+
+What they do send: a card inserted while the radio is on is initialized
+by the modem itself, which reports its type with +EUSIM. With no SIM
+known, the plugin takes that as an insertion. A removed card shows only
+as the registration going away, so a modem left unregistered for 10 s
+is asked +CPIN?, and "SIM not inserted" is a removal. Either reprobes
+the modem through ModemManager's SIM hot swap, and the AT ports stay
+open while the modem is not enabled so a failed modem still reads
++EUSIM. +EUSIM is otherwise only taken, as the radio powering a known
+SIM up sends it too.
+---
+ .../mtk-ccci/mm-broadband-modem-mtk-ccci.c    | 163 ++++++++++++++++++
+ 1 file changed, 163 insertions(+)
+
+diff --git a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+index 8c3a4ad..f1d6dde 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+@@ -62,6 +62,10 @@ struct _MMBroadbandModemMtkCcciPrivate {
+     GRegex *no_carrier_regex;
+     GRegex *ims_reports_regex;
+     GRegex *idle_reports_regex;
++    GRegex *eusim_regex;
++    /* SIM hot swap */
++    gulong  sim_state_id;
++    guint   sim_check_id;
+     /* PDN interfaces the modem brought up by itself (IMS), by +EIF id */
+     MMNetagentMtkCcci *netagent;
+     GHashTable        *pdns;
+@@ -462,6 +466,9 @@ setup_ports (MMBroadbandModem *_self)
+                                                        NULL, NULL, NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->idle_reports_regex,
+                                                        NULL, NULL, NULL);
++        /* Taken, until SIM hot swap is set up */
++        mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->eusim_regex,
++                                                       NULL, NULL, NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->ims_reports_regex,
+                                                        NULL, NULL, NULL);
+         mm_port_serial_at_enable_unsolicited_msg_handler (ports[i], self->priv->no_carrier_regex,
+@@ -678,6 +685,154 @@ modem_power_down (MMIfaceModem        *self,
+     efun (self, FALSE, callback, user_data);
+ }
+ 
++/*****************************************************************************/
++/* SIM hot swap (Modem interface)
++ *
++ * These modems send no +ESIMS when a card goes in or out. A card inserted
++ * while the radio is on is initialized by the modem itself, which then
++ * reports its type with +EUSIM; with no SIM known, that is an insertion. A
++ * card pulled out shows only as the registration going away, so a modem
++ * left unregistered for a while is asked for its SIM (+CPIN?), and "SIM
++ * not inserted" is a removal. Either reprobes the modem. */
++
++#define SIM_CHECK_DELAY_S 10
++
++static void
++sim_hot_swap_unwatch (MMBroadbandModemMtkCcci *self)
++{
++    if (self->priv->sim_check_id) {
++        g_source_remove (self->priv->sim_check_id);
++        self->priv->sim_check_id = 0;
++    }
++    if (self->priv->sim_state_id) {
++        g_signal_handler_disconnect (self, self->priv->sim_state_id);
++        self->priv->sim_state_id = 0;
++    }
++}
++
++static void
++eusim_received (MMPortSerialAt          *port,
++                GMatchInfo              *match_info,
++                MMBroadbandModemMtkCcci *self)
++{
++    g_autoptr(MMBaseSim) sim = NULL;
++
++    /* Also sent when the radio powers a known SIM up */
++    g_object_get (self, MM_IFACE_MODEM_SIM, &sim, NULL);
++    if (sim)
++        return;
++    mm_obj_msg (self, "SIM insertion detected");
++    mm_iface_modem_process_sim_event (MM_IFACE_MODEM (self));
++}
++
++static void
++sim_check_ready (MMBaseModem             *_self,
++                 GAsyncResult            *res,
++                 MMBroadbandModemMtkCcci *self)
++{
++    g_autoptr(GError) error = NULL;
++
++    if (!mm_base_modem_at_command_finish (_self, res, &error) &&
++        g_error_matches (error, MM_MOBILE_EQUIPMENT_ERROR, MM_MOBILE_EQUIPMENT_ERROR_SIM_NOT_INSERTED)) {
++        mm_obj_msg (self, "SIM removal detected");
++        mm_iface_modem_process_sim_event (MM_IFACE_MODEM (self));
++    }
++    g_object_unref (self);
++}
++
++static gboolean
++unregistered (MMBroadbandModemMtkCcci *self)
++{
++    MMModemState state = MM_MODEM_STATE_UNKNOWN;
++
++    g_object_get (self, MM_IFACE_MODEM_STATE, &state, NULL);
++    return state == MM_MODEM_STATE_ENABLED || state == MM_MODEM_STATE_SEARCHING;
++}
++
++static gboolean
++sim_check (MMBroadbandModemMtkCcci *self)
++{
++    self->priv->sim_check_id = 0;
++    if (unregistered (self))
++        mm_base_modem_at_command (MM_BASE_MODEM (self), "+CPIN?", 5, FALSE,
++                                  (GAsyncReadyCallback) sim_check_ready, g_object_ref (self));
++    return G_SOURCE_REMOVE;
++}
++
++static void
++modem_state_changed (MMBroadbandModemMtkCcci *self)
++{
++    if (!unregistered (self)) {
++        if (self->priv->sim_check_id) {
++            g_source_remove (self->priv->sim_check_id);
++            self->priv->sim_check_id = 0;
++        }
++        return;
++    }
++    if (!self->priv->sim_check_id)
++        self->priv->sim_check_id = g_timeout_add_seconds (SIM_CHECK_DELAY_S,
++                                                          (GSourceFunc) sim_check, self);
++}
++
++static void
++handle_eusim (MMBroadbandModemMtkCcci *self,
++              gboolean                 handle)
++{
++    MMPortSerialAt *ports[2];
++    guint           i;
++
++    ports[0] = mm_base_modem_peek_port_primary (MM_BASE_MODEM (self));
++    ports[1] = mm_base_modem_peek_port_secondary (MM_BASE_MODEM (self));
++    for (i = 0; i < G_N_ELEMENTS (ports); i++) {
++        if (ports[i])
++            mm_port_serial_at_add_unsolicited_msg_handler (
++                ports[i],
++                self->priv->eusim_regex,
++                handle ? (MMPortSerialAtUnsolicitedMsgFn) eusim_received : NULL,
++                handle ? self : NULL,
++                NULL);
++    }
++}
++
++static gboolean
++modem_setup_sim_hot_swap_finish (MMIfaceModem  *self,
++                                 GAsyncResult  *res,
++                                 GError       **error)
++{
++    return g_task_propagate_boolean (G_TASK (res), error);
++}
++
++static void
++modem_setup_sim_hot_swap (MMIfaceModem        *_self,
++                          GAsyncReadyCallback  callback,
++                          gpointer             user_data)
++{
++    MMBroadbandModemMtkCcci *self = MM_BROADBAND_MODEM_MTK_CCCI (_self);
++    GTask                   *task;
++    g_autoptr(GError)        error = NULL;
++
++    task = g_task_new (self, NULL, callback, user_data);
++    handle_eusim (self, TRUE);
++    self->priv->sim_state_id = g_signal_connect (self, "notify::" MM_IFACE_MODEM_STATE,
++                                                 G_CALLBACK (modem_state_changed), NULL);
++    /* The ports stay open, so a card inserted while the modem is not
++     * enabled (failed with no SIM) is seen too */
++    if (!mm_broadband_modem_sim_hot_swap_ports_context_init (MM_BROADBAND_MODEM (self), &error))
++        mm_obj_warn (self, "failed to initialize SIM hot swap ports context: %s", error->message);
++    g_task_return_boolean (task, TRUE);
++    g_object_unref (task);
++}
++
++static void
++modem_cleanup_sim_hot_swap (MMIfaceModem *_self)
++{
++    MMBroadbandModemMtkCcci *self = MM_BROADBAND_MODEM_MTK_CCCI (_self);
++
++    sim_hot_swap_unwatch (self);
++    handle_eusim (self, FALSE);
++    mm_broadband_modem_sim_hot_swap_ports_context_reset (MM_BROADBAND_MODEM (self));
++}
++
+ /*****************************************************************************/
+ /* Call list (Voice interface)
+  *
+@@ -1288,6 +1443,7 @@ mm_broadband_modem_mtk_ccci_new (const gchar  *device,
+                           * PPP on the AT channel */
+                          MM_BASE_MODEM_DATA_NET_SUPPORTED, TRUE,
+                          MM_BASE_MODEM_DATA_TTY_SUPPORTED, FALSE,
++                         MM_IFACE_MODEM_SIM_HOT_SWAP_SUPPORTED, TRUE,
+                          NULL);
+ }
+ 
+@@ -1311,6 +1467,8 @@ mm_broadband_modem_mtk_ccci_init (MMBroadbandModemMtkCcci *self)
+      * stay in the buffer and are read as the next command's reply. */
+     self->priv->idle_reports_regex = g_regex_new ("\\r\\n\\+(ESIMS:|EIF:\\s*\\d+\\s*,\\s*mtu\\s*,)[^\\r\\n]*\\r\\n",
+                                                   G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
++    self->priv->eusim_regex = g_regex_new ("\\r\\n\\+EUSIM:[^\\r\\n]*\\r\\n",
++                                           G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->ims_reports_regex = g_regex_new ("\\r\\n\\+(CIREGU|CIREPI|CIREPH|EIREG|EIMSREGINFO|EIMS|EIMSGEO|EIRS|EWIFIPDNACT)[:=][^\\r\\n]*\\r\\n",
+                                                  G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->call_progress_regex = g_regex_new ("\\r\\n\\+(ECPI|ESIPCPI|ESPEECH|EIMSVCAP|EVOCD):[^\\r\\n]*\\r\\n",
+@@ -1330,6 +1488,7 @@ dispose (GObject *object)
+     MMBroadbandModemMtkCcci *self = MM_BROADBAND_MODEM_MTK_CCCI (object);
+ 
+     lte_return_unwatch (self);
++    sim_hot_swap_unwatch (self);
+     g_clear_object (&self->priv->mipc);
+ 
+     G_OBJECT_CLASS (mm_broadband_modem_mtk_ccci_parent_class)->dispose (object);
+@@ -1351,6 +1510,7 @@ finalize (GObject *object)
+     g_regex_unref (self->priv->no_carrier_regex);
+     g_regex_unref (self->priv->ims_reports_regex);
+     g_regex_unref (self->priv->idle_reports_regex);
++    g_regex_unref (self->priv->eusim_regex);
+ 
+     G_OBJECT_CLASS (mm_broadband_modem_mtk_ccci_parent_class)->finalize (object);
+ }
+@@ -1366,6 +1526,9 @@ iface_modem_init (MMIfaceModemInterface *iface)
+     iface->modem_power_up_finish = modem_power_finish;
+     iface->modem_power_down = modem_power_down;
+     iface->modem_power_down_finish = modem_power_finish;
++    iface->setup_sim_hot_swap = modem_setup_sim_hot_swap;
++    iface->setup_sim_hot_swap_finish = modem_setup_sim_hot_swap_finish;
++    iface->cleanup_sim_hot_swap = modem_cleanup_sim_hot_swap;
+ }
+ 
+ /*****************************************************************************/
+-- 
+2.55.0
+
