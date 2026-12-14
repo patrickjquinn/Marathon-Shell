@@ -228,10 +228,9 @@ pub enum Format {
 /// The engine's drive buffer as ECO scanout words, one per panel pixel.
 ///
 /// # Panics
-/// If `drive` or `out` has the wrong size.
+/// If `out` is not one word per pixel of `drive`.
 pub fn expand_eco(drive: &[u8], map: EcoMap, out: &mut [u32]) {
-    assert_eq!(drive.len(), DRIVE_BYTES);
-    assert_eq!(out.len(), PANEL_W * PANEL_H);
+    assert_eq!(out.len(), drive.len() * 4);
     for (px, w) in out.as_chunks_mut::<4>().0.iter_mut().zip(drive) {
         for (i, o) in px.iter_mut().enumerate() {
             *o = map.word((w >> (6 - 2 * i)) & 3);

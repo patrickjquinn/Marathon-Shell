@@ -13,6 +13,7 @@ gles = ["dep:glow", "dep:khronos-egl"]
 [dependencies]
 glow = { version = "0.18.0", optional = true }
 khronos-egl = { version = "6.0.0", features = ["static"], optional = true }
+libc = "0.2.191"
 
 [lints]
 workspace = true

@@ -66,8 +66,17 @@ impl Scheduler {
     pub fn running(&self) -> bool {
         matches!(
             self.state,
-            State::Running | State::Draining | State::Dozing | State::DozeDrain
+            State::Running | State::Draining | State::Dozing | State::DozeDrain | State::DozeOff
         )
+    }
+
+    /// While not running: the frame at which [`vblank`](Self::vblank) has something to do
+    /// (turn the link off), if any.
+    pub fn deadline(&self) -> Option<u64> {
+        match self.state {
+            State::Stopped { at } => Some(at.saturating_add(self.hold_off)),
+            _ => None,
+        }
     }
 
     /// New target content (or a change of `allow_grey`). Returns true if the link must be turned
