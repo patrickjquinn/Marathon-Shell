@@ -54,6 +54,13 @@ TestCase {
             pinScreen.handleInput(d);
     }
 
+    // With the navigation bar hidden (safeAreaBottom 0 here) the footer sits
+    // on the bottom edge, not above a bar that isn't there.
+    function test_footerSitsAboveOnlyAShownNavigationBar() {
+        const footer = findChild(pinScreen, "pinFooter");
+        compare(footer.y + footer.height, pinScreen.height - Constants.safeAreaBottom);
+    }
+
     function test_fourDigitPinSubmitsWithAccept() {
         type("1234");
         wait(200);

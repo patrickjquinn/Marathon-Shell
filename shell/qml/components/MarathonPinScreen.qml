@@ -260,7 +260,7 @@ Item {
         anchors.centerIn: parent
         // Rises into place as the pad fades in.
         scale: 0.94 + 0.06 * pinScreen.opacity
-        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.navBarHeight - footer.height) / 2) : Math.round(-20 * Constants.scaleFactor)
+        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.safeAreaBottom - footer.height) / 2) : Math.round(-20 * Constants.scaleFactor)
         spacing: Math.round(pinScreen.columnSpacing * Constants.scaleFactor)
         z: 100
         // layer.enabled removed — see note at the root pinScreen Item.
@@ -650,7 +650,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.leftMargin: Silica.Theme.horizontalPageMargin - Silica.Theme.paddingLarge
         anchors.rightMargin: Silica.Theme.horizontalPageMargin - Silica.Theme.paddingLarge
-        anchors.bottomMargin: Constants.navBarHeight
+        anchors.bottomMargin: Constants.safeAreaBottom
         height: cancelButton.height
         z: 100
 
