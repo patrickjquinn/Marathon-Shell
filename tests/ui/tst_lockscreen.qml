@@ -429,6 +429,22 @@ TestCase {
         SettingsManagerCpp.screenTimeout = 0;
     }
 
+    // Setup is read, not glanced at: the shell's idle timer covers it.
+    function test_noGlanceDuringSetup() {
+        SettingsManagerCpp.screenTimeout = 60000;
+        SessionStore.isLocked = true;
+        lockScreen.inSetup = true;
+        lockScreen.glanceMs = 100;
+        Display.offReasons = [];
+        Display.turnScreenOn();
+        wait(400);
+        verify(Display.screenOn);
+        compare(Display.offReasons.length, 0);
+        lockScreen.inSetup = false;
+        lockScreen.glanceMs = 10000;
+        SettingsManagerCpp.screenTimeout = 0;
+    }
+
     // A pocket or a bag touches the screen too: a tap alone doesn't hold it.
     function test_aStrayTouchDoesNotHoldANotificationWake() {
         SettingsManagerCpp.screenTimeout = 60000;

@@ -61,7 +61,8 @@ Item {
     Timer {
         interval: 2500
         repeat: true
-        running: root.visible && root.greetings.length > 1
+        // E-paper keeps the first: a changing word ghosts into the next.
+        running: root.visible && root.greetings.length > 1 && !MColors.eink
         onTriggered: root.shown = (root.shown + 1) % root.greetings.length
     }
 

@@ -41,12 +41,13 @@ Item {
         id: backdrop
 
         anchors.fill: parent
+        visible: !MColors.eink
     }
 
     Rectangle {
         anchors.fill: parent
-        color: "black"
-        opacity: 0.35
+        color: MColors.eink ? MColors.background : "black"
+        opacity: MColors.eink ? 1 : 0.35
     }
 
     // The home grid keeps room below for the dock, which the preview leaves

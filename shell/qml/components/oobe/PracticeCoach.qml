@@ -28,7 +28,10 @@ Item {
         demoStarted = false;
         demoDone = false;
         hint.stop();
-        if (running)
+        // E-paper skips the moving demo and offers the way on at once.
+        if (running && MColors.eink)
+            demoDone = true;
+        else if (running)
             idle.restart();
         else
             idle.stop();
@@ -36,7 +39,7 @@ Item {
 
     onRunningChanged: reset()
     onFailedTriesChanged: {
-        if (!running || demoStarted)
+        if (!running || demoStarted || demoDone)
             return;
         if (failedTries >= maxFailedTries)
             demoStarted = true;
