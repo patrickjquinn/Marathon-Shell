@@ -1,15 +1,17 @@
-# Alpine's community/qt6-qtbase (6.12.1-r0) with one patch: 0100 stops a
+# Alpine's community/qt6-qtbase (6.12.1-r0) with two patches: 0100 stops a
 # crash when a touchscreen is removed right after it appears (evdevtouch's
 # handler, built into libQt6EglFSDeviceIntegration, dereferenced its private
 # data in the destructor although the constructor never created it). The
 # shell segfaulted on the Zinwa Q25 this way. Sent upstream.
+# 0101 stamps evdevtouch's touch events with the device's event time, which
+# the shell forwards to Wayland clients as wl_touch time.
 # A pkgrel high enough to outrank Alpine's; keep pkgver with Alpine's.
 # The group tag is just to easily find this APKBUILD by some scripts for automation
 # group=qt6
 maintainer="Bart Ribbers <bribbers@disroot.org>"
 pkgname=qt6-qtbase
 pkgver=6.12.1
-pkgrel=100
+pkgrel=101
 pkgdesc="A cross-platform application and UI framework"
 url="https://qt.io/"
 arch="all"
@@ -85,6 +87,7 @@ source="https://download.qt.io/$_rel/qt/${pkgver%.*}/${pkgver/_/-}/submodules/qt
 	symlinks.patch
 	fix-wayland-deadlock.patch
 	0100-evdevtouch-Don-t-unregister-a-device-that-never-open.patch
+	0101-evdevtouch-Give-touch-events-the-device-s-event-time.patch
 	"
 options="!check" # Tests don't currently run for some reason
 
@@ -218,4 +221,5 @@ aaa6336a2c58df647bd668fc9e4608eb362c1ef6212491938fc28f94590f4690c2c9bf3f995ad915
 89d324b8f8db6603a847d018680405a309917e95f49e2a7e611550be5caea681c8f06935b52214c089ea66bbea634cdf4bac86d92ae1b1def5c250be5b2ab3d8  symlinks.patch
 ad5a3afabb6af8c7c2eaa43dedf0eb81c9fe94051de2ae63fee77bae1aa6cf4b5f0b705380ad65d3f94339a6e7d1c21c2f83f276dd983110de1bd2a6e453c794  fix-wayland-deadlock.patch
 2e1deacc3e9d37766d0eda05445208eb5a14dc73d933d240fc059244fd1d033daea955c613eb428b598d052794fc06511a85f37cdc35207c5b8568a7755c28b0  0100-evdevtouch-Don-t-unregister-a-device-that-never-open.patch
+13f7745fcdd2e7a2682f7d3732b459d78bd51ef393028c1e2a1fb984c3364c90e1b9f293be6a2333f753e37c0fe02c60c7279dc5f2df738c7835464cc2d6996c  0101-evdevtouch-Give-touch-events-the-device-s-event-time.patch
 "
