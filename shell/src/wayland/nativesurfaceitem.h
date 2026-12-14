@@ -6,6 +6,7 @@
 #include <QPointer>
 #include <QTimer>
 
+class QWaylandSeat;
 class QWaylandXdgPopup;
 class QWaylandXdgSurface;
 
@@ -29,6 +30,8 @@ class NativeSurfaceItem : public QWaylandQuickShellSurfaceItem {
     void wheelEvent(QWheelEvent *event) override;
 
   private:
+    bool sendFingerScroll(QWaylandSeat *seat, QWheelEvent *event);
+
     // A pointer-fallback touch: a tap clicks, a hold presses, and a drag
     // goes to the app as touch, which these apps do scroll from.
     enum class TouchPointer {

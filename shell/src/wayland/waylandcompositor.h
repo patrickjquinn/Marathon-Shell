@@ -144,6 +144,11 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void setCompositorActive(bool active);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
+    // What the trackpad's swipes are for: the shell's own screen, an
+    // Android window, or another app's.
+    enum TrackpadFocus { TrackpadShell, TrackpadAndroid, TrackpadApp };
+    Q_ENUM(TrackpadFocus)
+    Q_INVOKABLE int  trackpadFocus() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);
     Q_INVOKABLE void injectKey(int key, int modifiers, bool pressed);
     // System back for a native app's window: dismisses its popup, closes its
@@ -152,6 +157,8 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void sendNativeBack(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeForward(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeScrollToTop(int surfaceId);
+    // The menu key to a native app's window (Android's options menu).
+    Q_INVOKABLE void sendNativeMenu(int surfaceId);
     // The pill's back drag over a marathon_surface_v1 window, at a point in
     // scene coordinates; endBackGesture cancels it unless back went out.
     Q_INVOKABLE void sendBackProgress(int surfaceId, qreal progress, const QPointF &scenePosition);
@@ -197,6 +204,8 @@ class WaylandCompositor : public QWaylandCompositor {
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
     void systemHomeTriggered();
+    // The BlackBerry key, pressed and let go.
+    void systemMenuTriggered();
     void systemCallTriggered();
     void systemEndTriggered();
     void systemSwitcherTriggered();
@@ -229,6 +238,8 @@ class WaylandCompositor : public QWaylandCompositor {
     void coverChanged(const QString &appId);
 
   private:
+    // The client surface with keyboard focus, if one is on screen.
+    QWaylandSurface *focusedClientSurface() const;
     QString focusedToolkit() const;
     void    watchNativeBack(QWaylandSurface *surface, int surfaceId,
                             const std::function<void()> &fallback = {});
@@ -393,6 +404,10 @@ class WaylandCompositor : public QWaylandCompositor {
     char                    m_speedLetterDown   = 0;
     KeyboardModifiers      *m_keyboardModifiers = nullptr;
     SymControl              m_symControl;
+    // The menu (BlackBerry) key: pressed, the app's menu; held, home.
+    QTimer                  m_menuHoldTimer;
+    bool                    m_menuDown = false;
+    bool                    m_menuHeld = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
     QTimer                  m_hiddenFrameTimer;

@@ -60,6 +60,7 @@ Page {
             bottomMargin: mini.height
         }
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
         clip: true
 
         Column {

@@ -377,6 +377,20 @@ TestCase {
         verify(child(page, "placeholder").enabled);
     }
 
+    // The trackpad's selection sits on an event, not on its date heading.
+    function test_agendaRowsTakeTheSelection() {
+        const app = makeApp([ev(1), ev(2, {
+                date: "2026-01-01"
+            })]);
+        const page = app.pageStack.push(Qt.resolvedUrl("../pages/AgendaPage.qml"), {
+            app: app
+        }, PageStackAction.Immediate);
+        const view = child(page, "agendaView");
+        tryVerify(() => view._trackpadList);
+        view._trackpadReveal();
+        verify(findChild(view.currentItem, "eventItem").activeFocus);
+    }
+
     function test_agendaOpensAtToday() {
         const past = [];
         for (let i = 1; i <= 15; i++)

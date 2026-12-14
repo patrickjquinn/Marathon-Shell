@@ -1,7 +1,11 @@
 #include "trackpadinput.h"
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QGuiApplication>
+#include <QStandardPaths>
 #include <QInputMethodQueryEvent>
 #include <QPointingDevice>
 #include <QSocketNotifier>
@@ -21,9 +25,13 @@ namespace {
     constexpr qreal kSlowGain  = 0.7;
     constexpr qreal kGainSlope = 0.35;
     constexpr qreal kMaxSpeed  = 10.0;
-    // Gesture: px of scroll per count, and counts per caret step.
-    constexpr qreal kScrollGain = 4.0;
-    constexpr qreal kCaretStep  = 10.0;
+    // WaylandCompositor::TrackpadFocus.
+    constexpr int kFocusShell   = 0;
+    constexpr int kFocusAndroid = 1;
+    // Gesture: counts per caret step (scrolling is TrackpadGesture's).
+    constexpr qreal kCaretStep = 10.0;
+    // A flick moves on with the display.
+    constexpr int kFrameMs = 16;
     // How long after its last report the trackpad still counts as in use.
     constexpr int kActiveMs = 500;
     // Counts along one axis that make a stroke, and the pause that ends one:
@@ -58,7 +66,104 @@ TrackpadInput::TrackpadInput(QObject *parent)
         m_active = false;
         emit activeChanged();
     });
+    m_frame = new QTimer(this);
+    m_frame->setInterval(kFrameMs);
+    m_frame->setTimerType(Qt::PreciseTimer);
+    connect(m_frame, &QTimer::timeout, this, &TrackpadInput::frame);
+    loadTuning();
     open();
+}
+
+// A file of `name = value` lines in the config folder overrides the swipe's
+// tuning, read again when it changes, so the feel can be tried out on the
+// phone itself. Without it the built-in values hold.
+void TrackpadInput::loadTuning() {
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
+                         QStringLiteral("/marathon/trackpad.conf");
+    if (!m_watcher) {
+        m_watcher = new QFileSystemWatcher(this);
+        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &TrackpadInput::loadTuning);
+        connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &TrackpadInput::loadTuning);
+        m_watcher->addPath(QFileInfo(path).absolutePath());
+    }
+    if (QFile::exists(path) && !m_watcher->files().contains(path))
+        m_watcher->addPath(path);
+    TrackpadGesture::Tuning tuning;
+    QFile                   file(path);
+    m_log.reset();
+    if (file.open(QIODevice::ReadOnly)) {
+        const QHash<QByteArray, double *> fields = {
+            {"endMs", &tuning.endMs},
+            {"lockCounts", &tuning.lockCounts},
+            {"lockRatio", &tuning.lockRatio},
+            {"backtrackCounts", &tuning.backtrackCounts},
+            {"slowGain", &tuning.slowGain},
+            {"gainSlope", &tuning.gainSlope},
+            {"fastSpeed", &tuning.fastSpeed},
+            {"flingMinVelocity", &tuning.flingMinVelocity},
+            {"flingMinTravel", &tuning.flingMinTravel},
+            {"flingBoost", &tuning.flingBoost},
+            {"maxFling", &tuning.maxFling},
+            {"flingTauMs", &tuning.flingTauMs},
+            {"flingStop", &tuning.flingStop},
+            {"velocityWindowMs", &tuning.velocityWindowMs},
+            {"stepCounts", &tuning.stepCounts},
+            {"fastStepCounts", &tuning.fastStepCounts},
+            {"fastStepSpeed", &tuning.fastStepSpeed},
+        };
+        while (!file.atEnd()) {
+            const QList<QByteArray> parts = file.readLine().split('=');
+            if (parts.size() != 2)
+                continue;
+            bool         ok    = false;
+            const double value = parts[1].trimmed().toDouble(&ok);
+            // `record = 1`: each report, as "ms dx dy", into
+            // $XDG_RUNTIME_DIR/trackpad.log, to tune from real swipes.
+            if (parts[0].trimmed() == "record" && ok && value != 0) {
+                m_log = std::make_unique<QFile>(
+                    QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
+                    QStringLiteral("/trackpad.log"));
+                if (!m_log->open(QIODevice::Append | QIODevice::Text))
+                    m_log.reset();
+            }
+            if (double *field = fields.value(parts[0].trimmed()); field && ok)
+                *field = value;
+        }
+    }
+    // Settings > Trackpad's speed scales how far a swipe goes and how soon a
+    // selection steps, around the tuning above.
+    static const double kSpeedScale[] = {0.6, 0.8, 1.0, 1.25, 1.55};
+    const double        scale         = kSpeedScale[qBound(1, m_speed, 5) - 1];
+    tuning.slowGain *= scale;
+    tuning.gainSlope *= scale;
+    tuning.stepCounts /= scale;
+    tuning.fastStepCounts /= scale;
+    m_gesture.tuning() = tuning;
+    m_stepper.tuning() = tuning;
+}
+
+void TrackpadInput::setSpeed(int speed) {
+    speed = qBound(1, speed, 5);
+    if (m_speed == speed)
+        return;
+    m_speed = speed;
+    loadTuning();
+    emit speedChanged();
+}
+
+void TrackpadInput::setNavigation(bool on) {
+    if (m_navigation == on)
+        return;
+    m_navigation = on;
+    stopGestures();
+    emit navigationChanged();
+}
+
+// A swipe under way ends where it is: its scroll stops, its steps reset.
+void TrackpadInput::stopGestures() {
+    scroll(m_gesture.stop());
+    m_stepper.stop();
+    m_frame->stop();
 }
 
 TrackpadInput::~TrackpadInput() {
@@ -73,6 +178,7 @@ void TrackpadInput::setMode(const QString &mode) {
         return;
     m_mode  = mode;
     m_carry = m_steps = QPointF();
+    stopGestures();
     emit modeChanged();
 }
 
@@ -121,15 +227,17 @@ void TrackpadInput::readEvents() {
         QTimer::singleShot(2000, this, &TrackpadInput::open);
         return;
     }
-    if (n > 0) {
-        m_idle->start();
-        if (!m_active) {
-            m_active = true;
-            emit activeChanged();
-        }
-    }
     for (ssize_t i = 0; i < n / ssize_t(sizeof(input_event)); ++i) {
         const input_event &e = events[i];
+        // Movement, not the press: a press with nothing selected only shows
+        // the selection.
+        if (e.type == EV_REL) {
+            m_idle->start();
+            if (!m_active) {
+                m_active = true;
+                emit activeChanged();
+            }
+        }
         if (e.type == EV_REL && e.code == REL_X) {
             m_frameDx += e.value;
         } else if (e.type == EV_REL && e.code == REL_Y) {
@@ -138,6 +246,11 @@ void TrackpadInput::readEvents() {
             button(e.value == 1);
         } else if (e.type == EV_SYN && e.code == SYN_REPORT && (m_frameDx || m_frameDy)) {
             const qint64 now = m_clock.elapsed();
+            if (m_log) {
+                m_log->write(QByteArray::number(now) + ' ' + QByteArray::number(m_frameDx) + ' ' +
+                             QByteArray::number(m_frameDy) + '\n');
+                m_log->flush();
+            }
             motion(m_frameDx, m_frameDy, now - m_lastFrameMs);
             m_lastFrameMs = now;
             m_frameDx = m_frameDy = 0;
@@ -225,11 +338,38 @@ bool TrackpadInput::typing() const {
     return enabled;
 }
 
+// What has focus, as the compositor sees it (TrackpadFocus).
+int TrackpadInput::focus() const {
+    int focus = 0; // the shell's own screen
+    if (m_compositor)
+        QMetaObject::invokeMethod(m_compositor, "trackpadFocus", Qt::DirectConnection,
+                                  Q_RETURN_ARG(int, focus));
+    return focus;
+}
+
+// A step goes to what is in front, which decides what it moves: the
+// shell's own screen, an Android window as its arrow pad, else the app in
+// front (appStep, through Tasks to its runner).
+void TrackpadInput::deliverStep(int focus, int dx, int dy) {
+    if (focus == kFocusShell && m_navigation) {
+        emit step(dx, dy);
+    } else if (focus == kFocusAndroid && m_androidArrows) {
+        if (dy)
+            key(dy > 0 ? Qt::Key_Down : Qt::Key_Up, dy > 0 ? KEY_DOWN : KEY_UP);
+        else
+            key(dx > 0 ? Qt::Key_Right : Qt::Key_Left, dx > 0 ? KEY_RIGHT : KEY_LEFT);
+    } else {
+        emit appStep(dx, dy);
+    }
+}
+
 void TrackpadInput::gesture(int dx, int dy) {
     QWindow *w = window();
     if (!w)
         return;
+    const qint64 now = m_clock.elapsed();
     if (typing()) {
+        stopGestures();
         m_steps += QPointF(dx, dy);
         while (qMax(std::abs(m_steps.x()), std::abs(m_steps.y())) >= kCaretStep) {
             if (std::abs(m_steps.x()) >= std::abs(m_steps.y())) {
@@ -244,12 +384,49 @@ void TrackpadInput::gesture(int dx, int dy) {
         }
         return;
     }
-    m_steps            = QPointF();
-    const qreal   gain = m_naturalScroll ? kScrollGain : -kScrollGain;
-    const QPoint  pixels(qRound(dx * gain), qRound(dy * gain));
+    m_steps = QPointF();
+    // The same reports read twice: as steps, and as the distance, which
+    // scrolls unless the steps alone move what has focus.
+    const int focus = this->focus();
+    for (const TrackpadGesture::Step &s : m_stepper.navigate(dx, dy, now))
+        deliverStep(focus, s.dx, s.dy);
+    const bool stepsOnly = (focus == kFocusShell && m_navigation) ||
+        (focus == kFocusAndroid && m_androidArrows);
+    if (!stepsOnly)
+        scroll(m_gesture.scroll(dx, dy, now));
+    if (!m_frame->isActive())
+        m_frame->start();
+}
+
+// Between reports: a swipe's end, a flick's next move.
+void TrackpadInput::frame() {
+    const qint64 now = m_clock.elapsed();
+    scroll(m_gesture.tick(now));
+    m_stepper.tick(now);
+    if (!m_gesture.busy() && !m_stepper.busy())
+        m_frame->stop();
+}
+
+// As a touchpad scrolls, in phases, so a list follows the swipe exactly and
+// settles where it ends; the flick's moves are more of the same swipe.
+void TrackpadInput::scroll(const std::vector<TrackpadGesture::Scroll> &scrolls) {
+    QWindow *w = window();
+    if (!w)
+        return;
     const QPointF centre(w->width() / 2.0, w->height() / 2.0);
-    QWindowSystemInterface::handleWheelEvent(w, ulong(m_clock.elapsed()), m_device, centre,
-                                             w->mapToGlobal(centre), pixels, pixels * 12);
+    const qreal   sign = m_naturalScroll ? 1 : -1;
+    for (const TrackpadGesture::Scroll &s : scrolls) {
+        const QPoint    pixels(qRound(s.dx * sign), qRound(s.dy * sign));
+        Qt::ScrollPhase phase = Qt::ScrollUpdate;
+        if (s.phase == TrackpadGesture::Phase::Begin)
+            phase = Qt::ScrollBegin;
+        else if (s.phase == TrackpadGesture::Phase::End)
+            phase = Qt::ScrollEnd;
+        QWindowSystemInterface::handleWheelEvent(w, ulong(m_clock.elapsed()), m_device, centre,
+                                                 w->mapToGlobal(centre), pixels, pixels * 12,
+                                                 Qt::NoModifier, phase,
+                                                 Qt::MouseEventSynthesizedBySystem);
+    }
 }
 
 void TrackpadInput::button(bool pressed) {
@@ -262,8 +439,13 @@ void TrackpadInput::button(bool pressed) {
     if (!w)
         return;
     if (m_mode != QLatin1String("mouse")) {
-        if (pressed)
-            key(Qt::Key_Return, KEY_ENTER);
+        if (pressed) {
+            stopGestures();
+            if (m_navigation && focus() == kFocusShell)
+                emit activated();
+            else
+                key(Qt::Key_Return, KEY_ENTER);
+        }
         return;
     }
     m_buttons.setFlag(Qt::LeftButton, pressed);

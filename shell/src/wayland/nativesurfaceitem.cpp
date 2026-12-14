@@ -8,7 +8,11 @@
 #include <QTouchEvent>
 #include <QWheelEvent>
 #include <QWaylandCompositor>
+#include <QWaylandPointer>
+#include <QtWaylandCompositor/private/qwaylandpointer_p.h>
 #include <QWaylandSeat>
+#include <QWaylandSurface>
+#include <QWaylandView>
 #include <QWaylandXdgShell>
 #include <QWaylandXdgSurface>
 
@@ -126,7 +130,48 @@ void NativeSurfaceItem::wheelEvent(QWheelEvent *event) {
     if (seat && inputEventsEnabled() && seat->mouseFocus() != view() &&
         inputRegionContains(event->position()))
         sendMouseMoveEvent(event->position(), seat);
+    if (seat && event->phase() != Qt::NoScrollPhase && inputEventsEnabled() &&
+        inputRegionContains(event->position()) && sendFingerScroll(seat, event)) {
+        event->accept();
+        return;
+    }
     QWaylandQuickShellSurfaceItem::wheelEvent(event);
+}
+
+// A trackpad swipe as a touchpad's (wl_pointer v5): pixels from a finger in
+// one frame, and the stop at its end, which the app reads as a scroll's
+// phases, as the shell's own lists do. QWaylandPointer sends only a wheel's
+// steps. False for an app whose pointer predates frames; it gets the wheel.
+bool NativeSurfaceItem::sendFingerScroll(QWaylandSeat *seat, QWheelEvent *event) {
+    QWaylandPointer *pointer = seat->pointer();
+    QWaylandView    *focus   = seat->mouseFocus();
+    if (!pointer || !focus || !focus->surface() || !focus->surface()->client())
+        return false;
+    auto *d = static_cast<QWaylandPointerPrivate *>(QObjectPrivate::get(pointer));
+    const auto resources = d->resourceMap().values(focus->surface()->waylandClient());
+    if (resources.isEmpty())
+        return false;
+    for (auto *resource : resources) {
+        if (wl_resource_get_version(resource->handle) < WL_POINTER_AXIS_SOURCE_SINCE_VERSION)
+            return false;
+    }
+    const uint32_t time  = compositor()->currentTimeMsecs();
+    const QPoint   delta = event->pixelDelta();
+    for (auto *resource : resources) {
+        d->send_axis_source(resource->handle, WL_POINTER_AXIS_SOURCE_FINGER);
+        if (delta.x() != 0)
+            d->send_axis(resource->handle, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
+                         wl_fixed_from_int(-delta.x()));
+        if (delta.y() != 0)
+            d->send_axis(resource->handle, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
+                         wl_fixed_from_int(-delta.y()));
+        if (event->phase() == Qt::ScrollEnd) {
+            d->send_axis_stop(resource->handle, time, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
+            d->send_axis_stop(resource->handle, time, WL_POINTER_AXIS_VERTICAL_SCROLL);
+        }
+        d->send_frame(resource->handle);
+    }
+    return true;
 }
 
 void NativeSurfaceItem::releasePointer() {

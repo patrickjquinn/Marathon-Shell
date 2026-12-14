@@ -60,6 +60,7 @@ T *exposeClient(QQmlContext *ctx, const char *name, bool singleton = true) {
 #include "marathon-app-native/src/world_clock.cxxqt.h"
 
 #include "diag/frametiming.h"
+#include "trackpadsteps.h"
 #include "marathon-app-native/src/rt.cxxqt.h"
 
 #ifdef Q_OS_LINUX
@@ -948,6 +949,21 @@ int main(int argc, char *argv[]) {
         [&]() { lifecycle.answer(invokeRoot(appRoot, "handleForward", "forwardPressed")); });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::scrollToTopRequested,
                      &lifecycle, [&]() { scrollToTop(appRoot, &view); });
+    // The BlackBerry key opens the page's menu (Silica's pulley keys); a
+    // trackpad step moves Silica's selection, when a view takes one.
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::menuRequested, &lifecycle,
+                     [&view]() { marathon::runner::sendKey(&view, Qt::Key_Menu); });
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::stepRequested, &lifecycle,
+                     [&view, &lifecycle](int dx, int dy) {
+                         if (lifecycle.getSelecting())
+                             marathon::runner::sendKey(&view,
+                                                       marathon::runner::stepKey(dx, dy));
+                     });
+    marathon::runner::TrackpadScrollFilter trackpadScroll(
+        [&lifecycle]() { return lifecycle.getSelecting(); });
+    if (qEnvironmentVariableIsSet("MARATHON_TRACKPAD"))
+        view.installEventFilter(&trackpadScroll);
+    ctx->setContextProperty("MarathonTrackpad", &lifecycle);
     // Keel.Actions owns its name on Qt's session-bus connection.
     auto actionsReleased = std::make_shared<bool>(false);
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::prepareFreezeRequested,

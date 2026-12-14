@@ -46,6 +46,21 @@ Item {
         // qmllint enable missing-property
     }
 
+    // Open on the emoji page (the Sym key alone); again, put it away.
+    function toggleEmoji() {
+        const kb = marathonKeyboardLoader.item as MarathonKeyboard;
+        if (active && kb && kb.currentLayout === "emoji") {
+            active = false;
+            return;
+        }
+        active = true;
+        Qt.callLater(() => {
+            const shown = marathonKeyboardLoader.item as MarathonKeyboard;
+            if (shown)
+                shown.currentLayout = "emoji";
+        });
+    }
+
     function refreshFieldHints() {
         if (marathonKeyboardLoader.item)
             (marathonKeyboardLoader.item as MarathonKeyboard).refreshFieldHints();

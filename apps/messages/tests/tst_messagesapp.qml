@@ -184,6 +184,15 @@ TestCase {
         tryCompare(Sms, "read", ["a"]);
     }
 
+    // A thread is read, so the trackpad scrolls it rather than stepping bubbles.
+    function test_threadKeepsTrackpadScrolling() {
+        const app = makeApp();
+        app.openConversation(sample()[0]);
+        const conv = waitForPage(app, "conversation");
+        tryCompare(conv, "status", PageStatus.Active);
+        verify(!findChild(conv, "messageList")._trackpadList);
+    }
+
     // A text into the open thread is read while it is on screen, and not
     // while something covers it.
     function test_openThreadReadsOnlyWhileShown() {

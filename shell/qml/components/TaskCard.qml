@@ -24,6 +24,8 @@ Item {
     property bool gridMoving: false
     property bool gridDragging: false
     property bool suppressTapOpen: false
+    // The trackpad's selection is on this card.
+    property bool selected: false
     property Item nativeSurfaceItem: null
     property bool nativeSurfaceActive: false
     property Item registeredSurfaceItem: null
@@ -199,6 +201,28 @@ Item {
 
         scale: closing ? 0.7 : (pressed ? 0.97 : 1)
         opacity: closeFade
+
+        Rectangle {
+            objectName: "selection"
+
+            anchors.fill: parent
+            anchors.margins: -Theme.paddingSmall
+            z: 10
+            radius: Theme.paddingMedium + Theme.paddingSmall
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.highlightColor
+            opacity: taskCard.selected ? 1 : 0
+
+            Behavior on opacity {
+                enabled: Constants.enableAnimations
+
+                NumberAnimation {
+                    duration: MMotion.durationFor("microPress")
+                    easing.type: Easing.OutCubic
+                }
+            }
+        }
 
         SequentialAnimation {
             id: closeAnimation

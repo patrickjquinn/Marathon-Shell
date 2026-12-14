@@ -261,6 +261,9 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "nativeScrollToTopRequested"]
         fn native_scroll_to_top_requested(self: Pin<&mut Tasks>, surface_id: i32);
+        #[qsignal]
+        #[cxx_name = "nativeMenuRequested"]
+        fn native_menu_requested(self: Pin<&mut Tasks>, surface_id: i32);
 
         // The compositor's events.
         #[cxx_name = "appLaunched"]
@@ -353,6 +356,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "handleSystemScrollToTop"]
         fn handle_system_scroll_to_top(self: Pin<&mut Tasks>) -> bool;
+        /// The BlackBerry key: the app in front shows its menu. False with
+        /// no app to send it to.
+        #[qinvokable]
+        #[cxx_name = "handleSystemMenu"]
+        fn handle_system_menu(self: Pin<&mut Tasks>) -> bool;
+        /// One deliberate trackpad step for the Marathon app in front,
+        /// whose runner decides what it moves. False when there is none.
+        #[qinvokable]
+        #[cxx_name = "handleTrackpadStep"]
+        fn handle_trackpad_step(self: Pin<&mut Tasks>, dx: i32, dy: i32) -> bool;
         #[qinvokable]
         #[cxx_name = "minimizeForegroundApp"]
         fn minimize_foreground_app(self: Pin<&mut Tasks>) -> bool;

@@ -63,6 +63,7 @@ Page {
         objectName: "storeSettingsView"
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
 
         Column {
             id: column

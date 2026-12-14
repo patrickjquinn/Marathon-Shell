@@ -25,6 +25,8 @@ Item {
     property bool editing: false
     // Apps being uninstalled, by id; their icons stay hidden until they go.
     property var removing: ({})
+    // The trackpad's selection on this page, -1 for none.
+    property int selectedIndex: -1
     readonly property int startIndex: pageIndex * itemsPerPage
     readonly property int pageItemCount: {
         if (!appModel)
@@ -56,6 +58,13 @@ Item {
     signal editRequested
     signal editDone
     signal uninstallConfirmed(var app)
+
+    // Opens the app in cell `index` of this page, as a tap does.
+    function launchAt(index) {
+        const cell = iconRepeater.itemAt(index) as IconCell;
+        if (cell && cell.appData)
+            cell.launch();
+    }
 
     // The icons rise in one after another, as setup hands over.
     function playEntrance() {
@@ -182,6 +191,39 @@ Item {
                 to: 1
                 duration: MMotion.durationFor("entrance")
                 easing.type: Easing.OutCubic
+            }
+        }
+
+        // The trackpad's selection: the cell lit behind its icon and name.
+        Rectangle {
+            objectName: "selection"
+            readonly property bool shown: appGrid.selectedIndex === iconCell.index && iconCell.appData !== null && !appGrid.editing
+
+            anchors.centerIn: contentColumn
+            width: Math.min(iconCell.width - Silica.Theme.paddingSmall, contentColumn.width + 2 * Silica.Theme.paddingMedium)
+            height: contentColumn.height + 2 * Silica.Theme.paddingMedium
+            radius: Silica.Theme.paddingLarge
+            color: Silica.Theme.rgba(Silica.Theme.highlightBackgroundColor, Silica.Theme.highlightBackgroundOpacity)
+            border.width: 2
+            border.color: Silica.Theme.highlightColor
+            opacity: shown ? 1 : 0
+            scale: shown ? 1 : 0.92
+
+            Behavior on opacity {
+                enabled: Constants.enableAnimations
+
+                NumberAnimation {
+                    duration: MMotion.durationFor("microPress")
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Behavior on scale {
+                enabled: Constants.enableAnimations
+
+                NumberAnimation {
+                    duration: MMotion.durationFor("microPress")
+                    easing.type: Easing.OutCubic
+                }
             }
         }
 

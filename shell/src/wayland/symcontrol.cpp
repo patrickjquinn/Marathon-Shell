@@ -19,10 +19,19 @@ bool SymControl::filter(QObject *watched, QEvent *event, QWaylandSeat *seat) {
     const auto *keyEvent = static_cast<QKeyEvent *>(event);
     const bool  press    = type == QEvent::KeyPress;
     if (keyEvent->nativeVirtualKey() == KeyRouting::Level5ShiftKeysym) {
+        if (keyEvent->isAutoRepeat())
+            return false;
+        if (!press && m_symOnly && m_symSince.elapsed() < 400 && tapped)
+            tapped();
+        if (press)
+            m_symSince.start();
         m_symHeld = press;
+        m_symOnly = press;
         m_symCode = keyEvent->nativeScanCode();
         return false;
     }
+    if (press)
+        m_symOnly = false;
     // The Ctrl form comes back through the window's filters.
     if (m_sending)
         return false;

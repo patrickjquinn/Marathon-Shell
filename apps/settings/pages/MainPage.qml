@@ -142,6 +142,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
         focus: true
+        trackpadSelects: true
         Keys.onPressed: function (event) {
             if (event.key === Qt.Key_Escape && page.searching) {
                 searchField.text = "";

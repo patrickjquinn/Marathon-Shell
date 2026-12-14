@@ -390,6 +390,31 @@ impl Tasks {
         true
     }
 
+    pub(super) fn handle_system_menu(mut self: Pin<&mut Self>) -> bool {
+        let front = self.lifecycle.foreground.clone();
+        if front.is_empty() {
+            return false;
+        }
+        if Self::is_marathon_app(&front) || self.is_keel_host(&front) {
+            dbus::runner(&front, "Menu", ());
+            return true;
+        }
+        let Some(surface) = self.native_surface(&front) else {
+            return false;
+        };
+        self.as_mut().native_menu_requested(surface);
+        true
+    }
+
+    pub(super) fn handle_trackpad_step(self: Pin<&mut Self>, dx: i32, dy: i32) -> bool {
+        let front = self.lifecycle.foreground.clone();
+        if front.is_empty() || !(Self::is_marathon_app(&front) || self.is_keel_host(&front)) {
+            return false;
+        }
+        dbus::runner(&front, "Step", (dx, dy));
+        true
+    }
+
     pub(super) fn native_back_unhandled(mut self: Pin<&mut Self>, surface_id: i32) {
         let front = self.lifecycle.foreground.clone();
         if self.native_surface(&front) == Some(surface_id) {
