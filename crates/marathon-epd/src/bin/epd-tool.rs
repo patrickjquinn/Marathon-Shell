@@ -172,32 +172,51 @@ fn bench(args: &[String]) -> Res<()> {
 fn gpu_bench(scenarios: &[Scenario], ticks: usize, wf: &EngineWaveform, p: &Params) -> Res<()> {
     use marathon_epd::engine::idle_state;
     use marathon_epd::gpu::GpuEngine;
-    let g = GpuEngine::new(PANEL_W, PANEL_H, &wf.lut)?;
+    use marathon_epd::link::{to_xrgb8888, Format};
+    let mut g = GpuEngine::new(PANEL_W, PANEL_H, &wf.lut)?;
+    g.set_scanout(2, Format::Link)?;
     println!(
-        "GPU ({}), {ticks} ticks, 800x600; dispatch = upload target + compute + wait:",
+        "GPU ({}), {ticks} ticks, 800x600, link v2 scanout. readback = tick + glFinish + read \
+         back + CPU pack; zero-copy = submit + fence wait (on the phone nothing waits):",
         g.renderer
     );
     let mut drive = vec![0u8; drive_len(PANEL_W, PANEL_H)];
+    let mut wire = vec![0u8; FRAME_BYTES];
+    let mut fb = vec![0u32; PANEL_W * PANEL_H];
+    let mut seq = Sequencer::default();
     for sc in scenarios {
-        g.upload_state(
-            &vec![idle_state(15); PANEL_W * PANEL_H],
-            &vec![p.rest_dc(15); PANEL_W * PANEL_H],
-        );
-        let mut tg = vec![target(15, true, CLASS_AUTO); PANEL_W * PANEL_H];
-        let (mut d, mut full) = (Vec::new(), Vec::new());
-        for t in 0..ticks {
-            (sc.step)(t, &mut tg);
-            let t0 = Instant::now();
-            if t % 2 == 0 {
-                g.dispatch(&tg, p);
-                d.push(t0.elapsed().as_secs_f64() * 1e3);
-            } else {
-                std::hint::black_box(g.tick(&tg, p, &mut drive));
-                full.push(t0.elapsed().as_secs_f64() * 1e3);
+        let (mut readback, mut zero, mut submit, mut tiles) =
+            (Vec::new(), Vec::new(), Vec::new(), 0u64);
+        for zero_copy in [false, true] {
+            g.upload_state(
+                &vec![idle_state(15); PANEL_W * PANEL_H],
+                &vec![p.rest_dc(15); PANEL_W * PANEL_H],
+            );
+            let mut tg = vec![target(15, true, CLASS_AUTO); PANEL_W * PANEL_H];
+            for t in 0..ticks {
+                (sc.step)(t, &mut tg);
+                let h = seq.drive(Some((0, 599)));
+                let t0 = Instant::now();
+                if zero_copy {
+                    let (fence, stats) = g.submit(&tg, p, t % 2, &h)?;
+                    submit.push(t0.elapsed().as_secs_f64() * 1e3);
+                    fence.wait()?;
+                    zero.push(t0.elapsed().as_secs_f64() * 1e3);
+                    std::hint::black_box(stats);
+                    tiles += u64::from(g.tiles_run());
+                } else {
+                    std::hint::black_box(g.tick(&tg, p, &mut drive));
+                    pack_frame(&h, &drive, &mut wire);
+                    to_xrgb8888(&wire, &mut fb);
+                    std::hint::black_box(&fb);
+                    readback.push(t0.elapsed().as_secs_f64() * 1e3);
+                }
             }
         }
-        report(&format!("{} (dispatch)", sc.name), d);
-        report(&format!("{} (+readback)", sc.name), full);
+        report(&format!("{} (readback)", sc.name), readback);
+        report(&format!("{} (zero-copy)", sc.name), zero);
+        report(&format!("{} (submit only)", sc.name), submit);
+        println!("    tiles run per tick: {}", tiles / ticks as u64);
     }
     Ok(())
 }

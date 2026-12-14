@@ -1,0 +1,45 @@
+#version 310 es
+// The drive buffer as scanout, on the GPU: one XRGB8888 word per DSI pixel (link.rs
+// `to_xrgb8888`), written as an RGBA8 texel whose bytes are that word's in memory order. The
+// scanout is a dmabuf imported as ABGR8888 on the phone, a plain texture on a host.
+// uFormat 0: link v2 (link.rs `pack_frame`), with the header's 32 bytes. 1: ECO (`expand_eco`).
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 3) readonly buffer Drive { uint drv[]; };
+layout(std430, binding = 12) readonly buffer Header { uint hdr[8]; };
+layout(rgba8, binding = 0) writeonly uniform highp image2D uOut;
+
+uniform uint uWidth;
+uniform uint uHeight;
+uniform uint uFormat;
+uniform uint uBit0;
+uniform uint uBit1;
+
+// bitfieldExtract, not (w >> 8u * (i & 3u)) & 255u: Asahi Mesa 26.1.8 returned 0 for the shift form
+// here (see lutLen in tcon.comp).
+uint driveByte(uint i) {
+    return bitfieldExtract(drv[i >> 2], int(8u * (i & 3u)), 8);
+}
+
+uint wireByte(uint y, uint j) {
+    if (j < 32u) return y == 0u ? bitfieldExtract(hdr[j >> 2], int(8u * (j & 3u)), 8) : 0u;
+    j -= 32u;
+    return j < uWidth / 4u ? driveByte(y * (uWidth / 4u) + j) : 0u;
+}
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= uWidth || y >= uHeight) return;
+    uint w;
+    if (uFormat == 0u) {
+        uint j = 3u * x;
+        w = wireByte(y, j) << 16 | wireByte(y, j + 1u) << 8 | wireByte(y, j + 2u);
+    } else {
+        uint p = y * uWidth + x;
+        uint c = (driveByte(p >> 2) >> (6u - 2u * (p & 3u))) & 3u;
+        if (c == 3u) c = 0u;
+        w = ((c & 1u) * 255u) << uBit0 | ((c >> 1) * 255u) << uBit1;
+    }
+    imageStore(uOut, ivec2(x, y), vec4(uvec4(w & 255u, (w >> 8) & 255u, (w >> 16) & 255u, 0u)) / 255.0);
+}
