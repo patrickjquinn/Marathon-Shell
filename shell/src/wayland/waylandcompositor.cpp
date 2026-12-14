@@ -1157,13 +1157,6 @@ QObject *WaylandCompositor::shellSurfaceById(int surfaceId) {
 
 namespace {
 
-    // Android sizes its windows itself (persist.waydroid.width/height) and
-    // re-plugs its display on every sized configure; a 0x0 one it takes as
-    // "the compositor defers", so its windows only get those.
-    bool sizesItself(const QWaylandXdgToplevel *toplevel) {
-        return AndroidAppId::isAndroid(toplevel->appId());
-    }
-
     // On screen: one of its views is shown, or drawn by a shown WindowTextureItem.
     bool surfaceShown(const QWaylandSurface *surface) {
         const QList<QWaylandView *> views = surface->views();
@@ -1427,8 +1420,7 @@ void WaylandCompositor::nudgeSurface(int surfaceId) {
     if (surface->property("foreignClient").toBool())
         return;
     QWaylandXdgSurface *xdg = m_xdgSurfaceMap.value(surfaceId);
-    if (!xdg || !xdg->toplevel() || sizesItself(xdg->toplevel()) ||
-        ToplevelConfigure::repeat(xdg->toplevel()))
+    if (!xdg || !xdg->toplevel() || ToplevelConfigure::repeat(xdg->toplevel()))
         return;
     QWaylandXdgToplevel *top  = xdg->toplevel();
     const QSize          size = appConfigureSize(surface);
@@ -1450,7 +1442,7 @@ void WaylandCompositor::resizeToplevel(QWaylandXdgToplevel *toplevel, const QSiz
         configureToplevelState(toplevel, false, true);
         return;
     }
-    ToplevelConfigure::resize(toplevel, sizesItself(toplevel) ? QSize(0, 0) : size);
+    ToplevelConfigure::resize(toplevel, size);
 }
 
 bool WaylandCompositor::recentUserInput(int ms) const {
@@ -1688,9 +1680,8 @@ void WaylandCompositor::mapToplevel(QWaylandXdgToplevel *toplevel, QWaylandXdgSu
         MarathonSurfaceV1 *marathon = m_marathonSurfaceManager->forSurface(surface);
         if (marathon)
             marathon->sendInsets(QMargins(), 0);
-        const bool  ownSize     = sizesItself(toplevel);
-        const QSize initialSize = ownSize ? QSize(0, 0) : appConfigureSize(surface);
-        if (ownSize || (initialSize.width() > 0 && initialSize.height() > 0)) {
+        const QSize initialSize = appConfigureSize(surface);
+        if (initialSize.width() > 0 && initialSize.height() > 0) {
             QList<QWaylandXdgToplevel::State> states{QWaylandXdgToplevel::MaximizedState};
             if ((!marathon || marathon->focusable()) &&
                 !surface->property("mappedInBackground").toBool())
@@ -1786,9 +1777,7 @@ void WaylandCompositor::configureToplevelState(QWaylandXdgToplevel *toplevel, bo
         states << QWaylandXdgToplevel::FullscreenState;
     if (toplevel->activated())
         states << QWaylandXdgToplevel::ActivatedState;
-    const QSize size = sizesItself(toplevel) ? QSize(0, 0) :
-        fullscreen                           ? fullOutputConfigureSize(surface) :
-                                               appConfigureSize(surface);
+    const QSize size = fullscreen ? fullOutputConfigureSize(surface) : appConfigureSize(surface);
     ToplevelConfigure::send(toplevel, size, states);
 }
 
