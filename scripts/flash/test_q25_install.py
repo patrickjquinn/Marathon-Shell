@@ -81,7 +81,31 @@ UBOOT = b'U-Boot mt6789-q25 ' + bytes(range(256)) * 20
 
 LAYOUT = {  # name: (offset, size), in a small stand-in for the Q25's GPT
     'misc': (8 * BLOCK, 64 << 10), 'seccfg': (1 * MiB, 64 << 10), 'boot_a': (2 * MiB, 128 << 10),
-    'lk_a': (4 * MiB, qi.LK_SIZE), 'lk_b': (8 * MiB, qi.LK_SIZE), 'userdata': (16 * MiB, 64 * MiB)}
+    'lk_a': (4 * MiB, qi.LK_SIZE), 'lk_b': (8 * MiB, qi.LK_SIZE), 'md1img_a': (12 * MiB, MiB),
+    'super': (13 * MiB, 3 * MiB), 'userdata': (16 * MiB, 64 * MiB)}
+
+
+def stock(store, system_ok=True, cow=False):
+    """Android's slot a as Marathon finds it: md1img_a, and super listing system_a and vendor_a."""
+    md1 = bytearray(BLOCK)
+    md1[8:14] = b'md1rom'
+    store.write(LAYOUT['md1img_a'][0], bytes(md1))
+    sup = LAYOUT['super'][0]
+    geo = struct.pack('<II32sIII', qi.LP_GEOMETRY_MAGIC, 52, bytes(32), 64 << 10, 2, BLOCK)
+    store.write(sup + BLOCK, geo + bytes(BLOCK - len(geo)))
+    names = ['system_a', 'vendor_a'] + (['system_a-cow'] if cow else [])
+    parts = b''.join(struct.pack('<36sIIII', n.encode(), 1, i, 1, 0) for i, n in enumerate(names))
+    extents = b''.join(struct.pack('<QIQI', 8, 0, (1 + i) * MiB // 512, 0) for i in range(len(names)))
+    head = bytearray(256)
+    struct.pack_into('<IHHI', head, 0, qi.LP_HEADER_MAGIC, 10, 2, 256)
+    struct.pack_into('<III', head, 80, 0, len(names), 52)
+    struct.pack_into('<III', head, 92, len(parts), len(names), 24)
+    store.write(sup + 3 * BLOCK, bytes(head) + parts + extents + bytes(16 * BLOCK - 256 - len(parts) - len(extents)))
+    for i in range(2):
+        sb = bytearray(BLOCK)
+        if system_ok or i:
+            struct.pack_into('<H', sb, 1024 + 56, 0xEF53)
+        store.write(sup + (1 + i) * MiB, bytes(sb))
 
 
 def gpt(layout, disk_end):
@@ -380,9 +404,10 @@ class Flow(unittest.TestCase):
         self.store.write(0, gpt(LAYOUT, 128 * MiB))
         self.store.write(LAYOUT['lk_a'][0], stock_lk())
         self.store.write(LAYOUT['lk_b'][0], stock_lk()[:-BLOCK] + b'B' * BLOCK)
+        stock(self.store)
         self.image = self.dir / 'm.userdata.img'
         self.image.write_bytes(sparse(self.CHUNKS))
-        self.args = SimpleNamespace(backup_dir=self.dir / 'backups', from_backup=None)
+        self.args = SimpleNamespace(backup_dir=self.dir / 'backups', from_backup=None, yes=False)
         self.log = []
 
     def job(self):
@@ -488,6 +513,40 @@ class Flow(unittest.TestCase):
                 with unittest.mock.patch.object(FakePhone, 'write', write):
                     self.run_install(one_write=one_write)
                 self.assertTrue(seen and all(seen))
+
+    def test_a_phone_without_its_modem_software_is_warned_about_before_any_write(self):
+        for kind in ('overwritten', 'updating'):
+            with self.subTest(kind=kind):
+                self.setUp()
+                stock(self.store, system_ok=kind != 'overwritten', cow=kind == 'updating')
+                ui = QuietUi()
+                with self.assertRaises(qi.Fail):
+                    qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+                self.assertEqual(self.writes(), [])
+                self.assertEqual(ui.asked, ['Install anyway? [y/N] '])
+                said = '\n'.join(ui.text)
+                self.assertIn(qi.STOCK_WARNING, said)
+                self.assertIn('slot b: md1img_b holds no modem image', said)
+                self.assertIn('system_a holds no file system' if kind == 'overwritten' else
+                              'system_a is in the middle of an Android update', said)
+
+    def test_yes_installs_without_the_modem_software_and_asks_once(self):
+        stock(self.store, system_ok=False)
+        self.args.yes = True
+        ui = QuietUi()
+        job = self.job()
+        self.assertTrue(qi.run_sessions(ui, job, qi.install_session, lambda ui, a: FakePhone(self.store, self.log)))
+        self.assertIn(qi.STOCK_WARNING, '\n'.join(ui.text))
+        self.assertTrue(job.state['stock_checked'])
+        ui = QuietUi()
+        qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertNotIn(qi.STOCK_WARNING, '\n'.join(ui.text), 'checked once per phone')
+
+    def test_an_intact_slot_passes_quietly(self):
+        ui = QuietUi()
+        qi.run_sessions(ui, self.job(), qi.install_session, lambda ui, a: FakePhone(self.store, self.log))
+        self.assertEqual(ui.asked, [])
+        self.assertIn('    found in one slot; Marathon keeps a copy on its first start', ui.text)
 
     def test_a_second_run_finds_everything_done(self):
         self.run_install()

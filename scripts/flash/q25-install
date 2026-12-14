@@ -635,6 +635,65 @@ def check_q25(table, hwcode, need=0):
         raise Fail("the image is bigger than the phone's userdata partition")
 
 
+# ---------------------------------------------------------------- the phone's own modem software
+
+# Marathon copies the modem image (md1img), the IMS daemons (vendor, with
+# system's libraries) and the GNSS image (vendor) from one Android slot to
+# the carrier on its first start (q25-modem's q25-stock-copy), and checks
+# there that md1img, vendor and system are the same build.
+LP_GEOMETRY_MAGIC, LP_HEADER_MAGIC = 0x616C4467, 0x414C5030
+
+
+def lp_partitions(phone, sup, slot):
+    """Slot's partitions in super's metadata: name -> [(offset in super, length)]."""
+    geo = phone.read(sup.offset + BLOCK, BLOCK)
+    if _u32(geo, 0) != LP_GEOMETRY_MAGIC:
+        return None
+    meta_max = _u32(geo, 40)
+    head = phone.read(sup.offset + 3 * BLOCK + slot * meta_max, -(-meta_max // BLOCK) * BLOCK)
+    if _u32(head, 0) != LP_HEADER_MAGIC:
+        return None
+    header_size = _u32(head, 8)
+    (poff, pnum, psize), (eoff, _, esize) = (struct.unpack_from('<III', head, 80 + 12 * i) for i in range(2))
+    tables, parts = head[header_size:], {}
+    for i in range(pnum):
+        raw, _, first, count, _ = struct.unpack_from('<36sIIII', tables, poff + i * psize)
+        parts[raw.rstrip(b'\0').decode()] = [
+            (start * 512, sectors * 512) for sectors, _, start, _ in
+            (struct.unpack_from('<QIQI', tables, eoff + (first + j) * esize) for j in range(count))]
+    return parts
+
+
+def slot_problem(phone, table, slot):
+    """Why Android slot SLOT ('a' or 'b') can't give Marathon the modem software, or None."""
+    md1 = table.parts.get(f'md1img_{slot}')
+    if md1 is None or phone.read(md1.offset, BLOCK)[8:14] != b'md1rom':
+        return f'md1img_{slot} holds no modem image'
+    sup = table.parts.get('super')
+    parts = lp_partitions(phone, sup, 'ab'.index(slot)) if sup else None
+    if parts is None:
+        return 'super holds no partition table'
+    for name in (f'system_{slot}', f'vendor_{slot}'):
+        if f'{name}-cow' in parts:
+            return f'{name} is in the middle of an Android update'
+        if not parts.get(name):
+            return f'super has no {name}'
+        if struct.unpack_from('<H', phone.read(sup.offset + parts[name][0][0], BLOCK), 1024 + 56)[0] != 0xEF53:
+            return f'{name} holds no file system Marathon can read; Android or another system has overwritten it'
+    return None
+
+
+def stock_problems(phone, table):
+    """[] if one slot holds what Marathon copies, else each slot's reason."""
+    problems = []
+    for slot in 'ab':
+        why = slot_problem(phone, table, slot)
+        if why is None:
+            return []
+        problems.append(f'slot {slot}: {why}')
+    return problems
+
+
 # ---------------------------------------------------------------- mtkclient
 
 def da_write(da, addr, length, pieces, progress, tail):
@@ -908,6 +967,8 @@ def install_session(ui, phone, job):
     check_q25(table, phone.hwcode, job.plan.size)
     job.bind(phone)
     bdir = backup(ui, phone, table, job)
+    if not job.state.get('stock_checked'):
+        check_stock(ui, phone, table, job)
     lk = pad_block(splice_uboot((bdir / 'lk_a.bin').read_bytes(), job.uboot))
     ui.step('Writing U-Boot to lk_a and lk_b')
     if any(phone.read(table.parts[n].offset, len(lk)) != lk for n in ('lk_a', 'lk_b')):
@@ -945,6 +1006,19 @@ def install_session(ui, phone, job):
     if not verify(phone, ud, job, windows):
         raise Fail('userdata did not read back as written. Run the installer again to rewrite it.')
     return finish(ui, phone)
+
+
+def check_stock(ui, phone, table, job):
+    ui.step("Checking the phone's own modem software")
+    problems = stock_problems(phone, table)
+    if problems:
+        ui.say(STOCK_WARNING + ''.join(f'\n    {p}' for p in problems))
+        if not job.args.yes and ui.ask('Install anyway? [y/N] ').strip().lower() not in ('y', 'yes'):
+            raise Fail('nothing was changed. Put Android back with its own firmware, then run the installer again')
+    else:
+        ui.say('    found in one slot; Marathon keeps a copy on its first start')
+    job.state['stock_checked'] = True
+    job.save()
 
 
 def verify(phone, ud, job, windows):
@@ -1119,6 +1193,10 @@ LK_NOTICE = ('    From here until the install finishes, the phone cannot start A
              '    If the installer stops, run it again. It carries on from where it was, and you put\n'
              '    the phone into download mode the same way: cable in, hold both volume keys, then\n'
              '    hold power until it restarts.')
+STOCK_WARNING = ("    Marathon takes the phone's modem software (for texts, VoLTE calls and GNSS) from Android's\n"
+                 "    partitions. Neither slot holds it intact, so after installing the phone will be without\n"
+                 "    texts and VoLTE calls, or without the mobile network, and Settings > Mobile network\n"
+                 "    will say so:")
 RESTART_BY_HAND = ('To start it: unplug the phone, then hold power until it restarts (about 10 to 15\n'
                    'seconds).')
 
