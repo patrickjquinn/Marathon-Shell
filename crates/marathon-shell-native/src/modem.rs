@@ -17,6 +17,9 @@ const DATA_RETRY_GAP: Duration = Duration::from_secs(60);
 const EMERGENCY_HOLD: Duration = Duration::from_mins(5);
 /// The longest an emergency call waits for the radio to come on.
 const WAKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The phone's own modem software that could not be kept, one part a line
+/// (modem, ims, gnss); written before the shell starts (q25-stock-copy).
+const FIRMWARE_MISSING: &str = "/run/marathon-modem-firmware-missing";
 
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
@@ -213,6 +216,7 @@ pub struct ModemRust {
     call: Option<String>,
     logged: Option<LoggedCall>,
     actor: Option<Sender<Command>>,
+    firmware_missing: Vec<String>,
 }
 
 /// The call being logged for the history: who, which way, when.
@@ -311,6 +315,7 @@ impl cxx_qt::Initialize for Modem {
         let mut rust = self.as_mut().rust_mut();
         rust.actor = Some(tx);
         rust.call_state = QString::from("idle");
+        rust.firmware_missing = firmware_missing(FIRMWARE_MISSING);
         let push = |obj: Pin<&mut Self>| ipc::signal("Modem", "StateChanged", (state(&obj),));
         self.as_mut().on_modem_available_changed(push).release();
         self.as_mut().on_modem_enabled_changed(push).release();
@@ -772,7 +777,22 @@ fn state(modem: &Modem) -> State {
             value(supported.collect::<Vec<_>>()),
         ),
         ("allowedModes".to_owned(), value(modem.current_modes)),
+        (
+            "firmwareMissing".to_owned(),
+            value(modem.firmware_missing.clone()),
+        ),
     ])
+}
+
+/// The parts of the modem software the file at `path` names as missing.
+fn firmware_missing(path: &str) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 #[derive(Clone)]
@@ -2378,9 +2398,23 @@ trait Call {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        add_check_route, call_change, gsm_settings, is_check_route, is_emergency, mm_enum,
-        network_type, set_data, Event, LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
+        add_check_route, call_change, firmware_missing, gsm_settings, is_check_route, is_emergency,
+        mm_enum, network_type, set_data, Event, LoggedCall, SavedSettings, Snapshot, POWER_LOW,
+        POWER_ON,
     };
+
+    #[test]
+    fn missing_modem_software_is_read_a_part_a_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+        let path = path.to_str().unwrap();
+        assert!(
+            firmware_missing(path).is_empty(),
+            "no file: nothing missing"
+        );
+        std::fs::write(path, "ims\ngnss\n\n").unwrap();
+        assert_eq!(firmware_missing(path), ["ims", "gnss"]);
+    }
 
     #[test]
     fn a_callers_number_that_comes_after_the_call_is_taken() {

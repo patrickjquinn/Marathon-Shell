@@ -3,7 +3,7 @@
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
+use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 use marathon_rt::io;
 
 use crate::shell::{get, mirror, Service, Update};
@@ -16,6 +16,8 @@ pub mod qobject {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qlist.h");
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+        include!("cxx-qt-lib/qstringlist.h");
+        type QStringList = cxx_qt_lib::QStringList;
     }
 
     extern "RustQt" {
@@ -34,6 +36,8 @@ pub mod qobject {
         #[qproperty(bool, data_roaming_allowed, cxx_name = "dataRoamingAllowed", READ, NOTIFY = state_changed)]
         #[qproperty(QList_QVariant, supported_modes, cxx_name = "supportedModes", READ, NOTIFY = state_changed)]
         #[qproperty(u32, mode_mask, cxx_name = "allowedModes", READ, NOTIFY = state_changed)]
+        /// The phone's own modem software that is missing: "modem", "ims", "gnss".
+        #[qproperty(QStringList, firmware_missing, cxx_name = "firmwareMissing", READ, NOTIFY = state_changed)]
         /// The APN data uses now, after loadApn().
         #[qproperty(QString, apn, READ, NOTIFY = apn_changed)]
         /// The APN set by hand, "" for automatic.
@@ -101,6 +105,7 @@ pub struct ModemRust {
     data_roaming_allowed: bool,
     supported_modes: QList<QVariant>,
     mode_mask: u32,
+    firmware_missing: QStringList,
     apn: QString,
     custom_apn: QString,
     carrier_apns: QList<QVariant>,
@@ -125,6 +130,7 @@ impl cxx_qt::Initialize for Modem {
             m.data_roaming_allowed = get(&s, "dataRoamingAllowed");
             m.supported_modes = get(&s, "supportedModes");
             m.mode_mask = get(&s, "allowedModes");
+            m.firmware_missing = get(&s, "firmwareMissing");
             obj.state_changed();
         });
     }
