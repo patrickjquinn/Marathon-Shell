@@ -18,6 +18,7 @@
 #include "marathon-surface-v1-server.h"
 #include "src/components/windowtextureitem.h"
 #include "src/wayland/idleinhibit.h"
+#include "src/wayland/eventtimetouch.h"
 #include "marathon-shell-native/src/device.cxxqt.h"
 #include "src/services/inputitemgeometry.h"
 #include "src/services/processtree.h"
@@ -3034,6 +3035,10 @@ QString WaylandCompositor::focusedToolkit() const {
         return {};
     const QString appId = focus->property("appId").toString();
     return appId.isEmpty() ? QString() : m_apps->getApp(appId).value("toolkit").toString();
+}
+
+QWaylandTouch *WaylandCompositor::createTouchDevice(QWaylandSeat *seat) {
+    return new EventTimeTouch(seat);
 }
 
 qint64 WaylandCompositor::monotonicUs() {

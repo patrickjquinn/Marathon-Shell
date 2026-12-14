@@ -353,6 +353,19 @@ if(TARGET Qt6::WaylandCompositorPrivate AND WAYLAND_CLIENT_FOUND)
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
+# wl_touch times: a touch event's own, on CLOCK_MONOTONIC
+if(TARGET Qt6::WaylandCompositorPrivate AND WAYLAND_CLIENT_FOUND)
+    find_package(Qt6 COMPONENTS GuiPrivate QUIET)
+    add_executable(test_shell_eventtimetouch test_eventtimetouch.cpp)
+    target_link_libraries(test_shell_eventtimetouch
+        Qt6::Test Qt6::Gui Qt6::GuiPrivate Qt6::WaylandCompositor Qt6::WaylandCompositorPrivate
+        ${WAYLAND_CLIENT_LIBRARIES})
+    target_include_directories(test_shell_eventtimetouch PRIVATE ${CMAKE_SOURCE_DIR}/shell
+        ${WAYLAND_CLIENT_INCLUDE_DIRS})
+    add_test(NAME Shell_EventTimeTouch COMMAND test_shell_eventtimetouch)
+    set_tests_properties(Shell_EventTimeTouch PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
 # The Q25's Sym key is Ctrl for copy, paste, cut, select all and undo
 if(TARGET Qt6::WaylandCompositorPrivate)
     find_package(Qt6 COMPONENTS GuiPrivate QUIET)

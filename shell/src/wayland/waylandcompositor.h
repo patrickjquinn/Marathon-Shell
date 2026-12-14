@@ -218,8 +218,9 @@ class WaylandCompositor : public QWaylandCompositor {
                           qint64 launchPid);
 
   protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-    void retainedSelectionReceived(QMimeData *data) override;
+    bool           eventFilter(QObject *watched, QEvent *event) override;
+    void           retainedSelectionReceived(QMimeData *data) override;
+    QWaylandTouch *createTouchDevice(QWaylandSeat *seat) override;
 
   public:
     // The surface of a Keel app's cover window, or null.
