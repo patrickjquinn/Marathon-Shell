@@ -190,7 +190,7 @@ fn camera_nodes() -> Vec<String> {
 }
 
 /// The keyboard has a trackpad (the Q25's "BBQX0 trackpad"), as
-/// TrackpadInput finds it: an app's runner then knows its wheel scrolling
+/// `TrackpadInput` finds it: an app's runner then knows its wheel scrolling
 /// comes from it.
 fn keyboard_trackpad() -> bool {
     static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
