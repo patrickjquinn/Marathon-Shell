@@ -189,11 +189,13 @@ pub(crate) fn set_auto_clear(on: bool) {
 
 pub(crate) fn screen(on: bool) {
     input(Input::Screen { on });
+    crate::epd::screen(on);
 }
 
 /// Most of the screen changed at once: it counts toward the next clear.
 pub(crate) fn replaced() {
     input(Input::Replaced);
+    crate::epd::replaced();
 }
 
 pub(crate) fn refresh() {
@@ -207,6 +209,7 @@ pub(crate) fn sleep() {
 
 fn press(x: f32, y: f32) {
     input(Input::Press { x, y });
+    crate::epd::input();
 }
 
 fn motion(x: f32, y: f32) {
@@ -223,6 +226,7 @@ fn scroll() {
 
 fn key() {
     input(Input::Key);
+    crate::epd::input();
 }
 
 fn frame() {

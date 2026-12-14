@@ -457,6 +457,7 @@ impl Display {
         if crate::device::VALUES.display_technology() == "epaper" {
             self.as_mut().rust_mut().refresh_controls =
                 eink::start(Path::new("/sys/bus/i2c/devices"));
+            crate::epd::start();
         }
         if let Some(class) = Path::new(&backlight_dir.to_string()).parent() {
             self.as_mut().rust_mut().leds_dir = class.join("leds");

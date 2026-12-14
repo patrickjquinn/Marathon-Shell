@@ -22,6 +22,7 @@ paths but the difference is below the noise floor for a 60–120 Hz touch UI.
 |---|---|---|---|---|
 | Wayland compositor | render thread | `SCHED_FIFO` | 75 | `shell/src/wayland/waylandcompositor.cpp` |
 | Input/UI main thread | shell main thread | `SCHED_FIFO` | 85 | `shell/main.cpp` (when enabled) |
+| E-paper direct drive | `EpdTcon` | `SCHED_FIFO` | 70 | `crates/marathon-shell-native/src/epd.rs` (MP01, `MARATHON_EPD_DIRECT=1`) |
 | Marathon apps | runner threads | `SCHED_OTHER` | -- | (apps inherit normal scheduling) |
 
 These priorities live below the conventional system slots that should always

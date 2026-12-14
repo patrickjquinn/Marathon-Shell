@@ -3823,6 +3823,7 @@ dependencies = [
  "libc",
  "marathon-apps",
  "marathon-eink",
+ "marathon-epd",
  "marathon-i18n",
  "marathon-keyboard",
  "marathon-permissions",

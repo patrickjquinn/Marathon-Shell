@@ -341,6 +341,13 @@ fn eglfs_cards() -> Vec<std::path::PathBuf> {
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|j| j["device"].as_str().map(std::path::PathBuf::from));
     if let Some(card) = configured {
+        // Headless eglfs renders on a render node; e-paper direct drive holds the card.
+        if card
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("renderD"))
+        {
+            return vec![crate::epd::card()];
+        }
         return vec![card];
     }
     let mut cards: Vec<_> = std::fs::read_dir("/dev/dri")
