@@ -6,6 +6,7 @@
 import QtQuick 2.6
 import QtTest 1.0
 import Sailfish.Silica 1.0
+import Sailfish.Silica.private 1.0 as Private
 
 Item {
     id: root
@@ -58,6 +59,12 @@ Item {
         model: 0
         ViewPlaceholder { id: placeholder; enabled: emptyView.count === 0; text: "Nothing"; hintText: "Pull down" }
         VerticalScrollDecorator { id: decorator }
+    }
+
+    SilicaItem {
+        id: lightAmbience
+        palette.colorScheme: Theme.DarkOnLight
+        Private.PageStackGlassIndicator { id: chevron }
     }
 
     CoverBackground {
@@ -186,6 +193,14 @@ Item {
                 sw.busy = false
                 compare(dot.radius, 0.05)
             }
+        }
+
+        // The page stack's chevron takes Silica's palette: dark ink on a light ambience.
+        function test_page_indicator_palette() {
+            verify(Qt.colorEqual(chevron.palette.highlightColor, lightAmbience.palette.highlightColor))
+            compare(chevron.palette.colorScheme, Theme.DarkOnLight)
+            verify(Qt.colorEqual(chevron.color, lightAmbience.palette.primaryColor))
+            verify(!Qt.colorEqual(chevron.color, Theme.lightPrimaryColor))
         }
 
         function test_labels() {
