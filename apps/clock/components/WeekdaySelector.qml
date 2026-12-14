@@ -39,11 +39,12 @@ Grid {
 
             GlassItem {
                 id: dot
+                objectName: "weekdayDot"
 
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: dayName.top
                 anchors.bottomMargin: -Theme.paddingLarge
-                color: day.down ? Theme.highlightColor : day.selected ? Theme.lightPrimaryColor : Theme.primaryColor
+                color: day.down ? day.palette.highlightColor : !day.selected ? day.palette.primaryColor : day.palette.colorScheme === Theme.DarkOnLight ? day.palette.highlightColor : Theme.lightPrimaryColor
                 backgroundColor: day.selected ? day.palette.backgroundGlowColor : "transparent"
                 // As TextSwitch: a lit dot on the days it rings, a ring of light on the others.
                 ring: day.selected ? 0.0 : 0.36
