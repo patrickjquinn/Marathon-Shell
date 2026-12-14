@@ -195,6 +195,8 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      [=](int pid) { tasks->appClosed(pid); });
     QObject::connect(wc, &WaylandCompositor::nativeBackUnhandled, tasks,
                      &Tasks::nativeBackUnhandled);
+    QObject::connect(wc, &WaylandCompositor::nativeMenuUnhandled, tasks,
+                     &Tasks::nativeMenuUnhandled);
     QObject::connect(wc, &WaylandCompositor::surfaceDestroyed, tasks,
                      [=](QWaylandSurface *, int surfaceId) { tasks->windowDestroyed(surfaceId); });
     QObject::connect(wc, &WaylandCompositor::surfaceActivated, tasks,

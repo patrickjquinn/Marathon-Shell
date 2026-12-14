@@ -22,12 +22,15 @@ namespace marathon::runner {
         return dx > 0 ? Qt::Key_Right : Qt::Key_Left;
     }
 
-    // A key pressed and let go in the window, where its focused item takes it.
-    inline void sendKey(QQuickWindow *window, int key) {
-        for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
-            QKeyEvent event(type, key, Qt::NoModifier);
-            QCoreApplication::sendEvent(window, &event);
-        }
+    // A key pressed and let go in the window, where its focused item takes
+    // it. True if an item accepted the press.
+    inline bool sendKey(QQuickWindow *window, int key) {
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+        press.ignore();
+        QCoreApplication::sendEvent(window, &press);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &release);
+        return press.isAccepted();
     }
 
     // Installed on the app's window when the keyboard has a trackpad

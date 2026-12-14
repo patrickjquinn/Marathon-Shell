@@ -299,6 +299,8 @@ pub mod qobject {
         );
         #[cxx_name = "nativeBackUnhandled"]
         fn native_back_unhandled(self: Pin<&mut Tasks>, surface_id: i32);
+        #[cxx_name = "nativeMenuUnhandled"]
+        fn native_menu_unhandled(self: Pin<&mut Tasks>, surface_id: i32);
 
         // The shell's state it follows, set by main.cpp.
         #[cxx_name = "setDevice"]
@@ -422,6 +424,10 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "systemBackUnhandled"]
         fn system_back_unhandled(self: Pin<&mut Tasks>);
+        /// The BlackBerry key went to an app, and it had no menu.
+        #[qsignal]
+        #[cxx_name = "systemMenuUnhandled"]
+        fn system_menu_unhandled(self: Pin<&mut Tasks>);
         #[qsignal]
         #[cxx_name = "allAppsStopped"]
         fn all_apps_stopped(self: Pin<&mut Tasks>);

@@ -490,9 +490,15 @@ impl Lifecycle1 {
         self.gui(RunnerLifecycle::scroll_to_top_requested).await
     }
 
-    async fn menu(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+    /// The menu key: false if the page has no menu to open.
+    async fn menu(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
         caller_is_shell(&h).await?;
-        self.gui(RunnerLifecycle::menu_requested).await
+        self.gui(|mut obj| {
+            obj.as_mut().rust_mut().handled = false;
+            obj.as_mut().menu_requested();
+            obj.handled
+        })
+        .await
     }
 
     async fn step(&self, dx: i32, dy: i32, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {

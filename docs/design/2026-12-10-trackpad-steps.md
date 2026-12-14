@@ -57,14 +57,17 @@ what we need).
   scrolling moves the content (tools/marathon-app-runner/trackpadsteps.h).
 - **The BlackBerry key**, pressed and let go, is `systemMenuTriggered`; the
   shell asks `Tasks.handleSystemMenu`, which calls the runner's
-  `Lifecycle1.Menu` (the page's pulley opens) or sends Menu to a native or
-  Android window, as Back does. With no app in front, and when held, home.
+  `Lifecycle1.Menu` (the page's pulley opens; it answers false when the
+  page has no menu) or sends Menu to a native, Keel or Android window,
+  watched for a change as Back is. With no menu, no app in front, or
+  when held, home.
 
 ## Tests
 
 - `tests/shell/test_runnertrackpad.cpp`: wheel events as the Q25's app
   receives them, through a window: content scrolls with no selection, does
-  not while selecting; steps and Menu reach the focused item as keys.
+  not while selecting; steps and Menu reach the focused item as keys, and
+  a Menu nothing takes reports it.
 - `marathon-silica/tests/tst_trackpadlists.qml`: which views take steps,
   the first step showing the selection, rows, grids, header controls,
   dialogs and pages of controls.

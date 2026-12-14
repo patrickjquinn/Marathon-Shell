@@ -949,10 +949,13 @@ int main(int argc, char *argv[]) {
         [&]() { lifecycle.answer(invokeRoot(appRoot, "handleForward", "forwardPressed")); });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::scrollToTopRequested,
                      &lifecycle, [&]() { scrollToTop(appRoot, &view); });
-    // The BlackBerry key opens the page's menu (Silica's pulley keys); a
-    // trackpad step moves Silica's selection, when a view takes one.
+    // The BlackBerry key opens the page's menu (Silica's pulley keys), and
+    // says whether there was one; a trackpad step moves Silica's selection,
+    // when a view takes one.
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::menuRequested, &lifecycle,
-                     [&view]() { marathon::runner::sendKey(&view, Qt::Key_Menu); });
+                     [&view, &lifecycle]() {
+                         lifecycle.answer(marathon::runner::sendKey(&view, Qt::Key_Menu));
+                     });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::stepRequested, &lifecycle,
                      [&view, &lifecycle](int dx, int dy) {
                          if (lifecycle.getSelecting())

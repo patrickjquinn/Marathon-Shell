@@ -55,7 +55,11 @@ class TestRunnerTrackpad : public QObject {
                     objectName: "keys"
                     focus: true
                     property var keys: []
-                    Keys.onPressed: event => keys = keys.concat([event.key])
+                    property bool hasMenu: true
+                    Keys.onPressed: event => {
+                        keys = keys.concat([event.key]);
+                        event.accepted = event.key !== Qt.Key_Menu || hasMenu;
+                    }
                 }
             })",
                           QUrl());
@@ -99,6 +103,18 @@ class TestRunnerTrackpad : public QObject {
         marathon::runner::sendKey(m_window.get(), Qt::Key_Menu);
         const QVariantList keys = m_keys->property("keys").toList();
         QCOMPARE(keys, QVariantList({int(Qt::Key_Down), int(Qt::Key_Menu)}));
+    }
+
+    // The runner answers the shell's Menu with whether a menu took the key;
+    // with none, the shell goes home.
+    void menuSaysWhetherAPageTookIt() {
+        QVERIFY(marathon::runner::sendKey(m_window.get(), Qt::Key_Menu));
+        m_keys->setProperty("hasMenu", false);
+        QVERIFY(!marathon::runner::sendKey(m_window.get(), Qt::Key_Menu));
+        m_keys->setProperty("hasMenu", true);
+        m_keys->setFocus(false);
+        QVERIFY(!m_keys->hasActiveFocus());
+        QVERIFY(!marathon::runner::sendKey(m_window.get(), Qt::Key_Menu));
     }
 };
 

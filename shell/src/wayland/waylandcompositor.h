@@ -161,7 +161,8 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void sendNativeBack(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeForward(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeScrollToTop(int surfaceId);
-    // The menu key to a native app's window (Android's options menu).
+    // The menu key to a native app's window (Android's options menu); emits
+    // nativeMenuUnhandled if the app showed no change.
     Q_INVOKABLE void sendNativeMenu(int surfaceId);
     // The pill's back drag over a marathon_surface_v1 window, at a point in
     // scene coordinates; endBackGesture cancels it unless back went out.
@@ -207,6 +208,7 @@ class WaylandCompositor : public QWaylandCompositor {
     void appClosed(int pid);
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
+    void nativeMenuUnhandled(int surfaceId);
     void systemHomeTriggered();
     // The BlackBerry key, pressed and let go.
     void systemMenuTriggered();
@@ -245,8 +247,10 @@ class WaylandCompositor : public QWaylandCompositor {
     // The client surface with keyboard focus, if one is on screen.
     QWaylandSurface *focusedClientSurface() const;
     QString          focusedToolkit() const;
-    void             watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                                     const std::function<void()> &fallback = {});
+    // unhandled replaces nativeBackUnhandled when the key was not back.
+    void watchNativeBack(QWaylandSurface *surface, int surfaceId,
+                         const std::function<void()> &fallback  = {},
+                         const std::function<void()> &unhandled = {});
     // sent runs once the key has gone out, which can be after the call returns.
     void sendKeyTo(QWaylandSurface *surface, int key, Qt::KeyboardModifiers modifiers,
                    const std::function<void()> &sent = {});

@@ -1260,6 +1260,12 @@ Item {
         function onSystemBackUnhandled() {
             shell.backOutOfApp();
         }
+
+        // The BlackBerry key in an app with no menu goes home.
+        function onSystemMenuUnhandled() {
+            if (!SessionStore.isLocked)
+                shell.handleHomeKey();
+        }
         target: Tasks
     }
 

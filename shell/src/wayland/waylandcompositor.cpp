@@ -2920,8 +2920,16 @@ void WaylandCompositor::sendNativeForward(int surfaceId, bool keelHosted) {
 
 void WaylandCompositor::sendNativeMenu(int surfaceId) {
     QWaylandSurface *surface = m_surfaceMap.value(surfaceId);
-    if (surface && surface->client())
-        sendKeyTo(surface, Qt::Key_Menu, Qt::NoModifier);
+    if (!surface || !surface->client()) {
+        emit nativeMenuUnhandled(surfaceId);
+        return;
+    }
+    QPointer<QWaylandSurface> target(surface);
+    sendKeyTo(surface, Qt::Key_Menu, Qt::NoModifier, [this, target, surfaceId]() {
+        if (target)
+            watchNativeBack(target, surfaceId, {},
+                            [this, surfaceId]() { emit nativeMenuUnhandled(surfaceId); });
+    });
 }
 
 // Ctrl+Home: the top in GTK's scrolled windows and web pages; Android's
@@ -2935,7 +2943,8 @@ void WaylandCompositor::sendNativeScrollToTop(int surfaceId) {
 // Wayland has no reply to a key: back counts as handled once the app shows a
 // change, and as unhandled if the watch window passes without one.
 void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                                        const std::function<void()> &fallback) {
+                                        const std::function<void()> &fallback,
+                                        const std::function<void()> &unhandled) {
     static const int watchMs = [] {
         bool      ok = false;
         const int ms = qEnvironmentVariableIntValue("MARATHON_NATIVE_BACK_MS", &ok);
@@ -2987,10 +2996,12 @@ void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
                 if (created->client() == client)
                     changed();
             });
-    const auto verdict = [this, watch, settled, surfaceId, fallback]() {
+    const auto verdict = [this, watch, settled, surfaceId, fallback, unhandled]() {
         if (!*settled) {
             if (fallback)
                 fallback();
+            else if (unhandled)
+                unhandled();
             else
                 emit nativeBackUnhandled(surfaceId);
         }

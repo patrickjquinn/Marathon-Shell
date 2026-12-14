@@ -396,7 +396,7 @@ impl Tasks {
             return false;
         }
         if Self::is_marathon_app(&front) {
-            dbus::runner(&front, "Menu", ());
+            dbus::runner_menu(self.qt_thread(), front);
             return true;
         }
         let Some(surface) = self.native_surface(&front) else {
@@ -425,6 +425,19 @@ impl Tasks {
     pub(super) fn runner_back_unhandled(mut self: Pin<&mut Self>, app_id: &str) {
         if self.lifecycle.foreground == app_id {
             self.as_mut().system_back_unhandled();
+        }
+    }
+
+    pub(super) fn native_menu_unhandled(mut self: Pin<&mut Self>, surface_id: i32) {
+        let front = self.lifecycle.foreground.clone();
+        if self.native_surface(&front) == Some(surface_id) {
+            self.as_mut().system_menu_unhandled();
+        }
+    }
+
+    pub(super) fn runner_menu_unhandled(mut self: Pin<&mut Self>, app_id: &str) {
+        if self.lifecycle.foreground == app_id {
+            self.as_mut().system_menu_unhandled();
         }
     }
 
