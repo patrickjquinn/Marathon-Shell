@@ -9,6 +9,8 @@ MouseArea {
     property string icon
     property string text
     property bool checked
+    // A switch, not a button: lit when on, a ring when off, as Silica's.
+    property bool checkable
     property color color: Theme.rgba(Theme.primaryColor, 0.08)
     property real size: Theme.itemSizeLarge
     // The largest disc in the row: each disc centres in it, so labels line up.
@@ -20,6 +22,7 @@ MouseArea {
     opacity: enabled ? 1 : Theme.opacityLow
     Accessible.role: Accessible.Button
     Accessible.name: text
+    Accessible.checkable: checkable
     Accessible.checked: checked
     Accessible.onPressAction: root.clicked(null)
 
@@ -30,7 +33,9 @@ MouseArea {
         width: root.size
         height: width
         radius: width / 2
-        color: root.pressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity) : root.checked ? Theme.highlightColor : root.color
+        color: root.pressed ? Theme.rgba(Theme.highlightBackgroundColor, Theme.highlightBackgroundOpacity) : root.checked ? Theme.highlightColor : root.checkable ? "transparent" : root.color
+        border.width: root.checkable && !root.checked && !root.pressed ? Math.max(1, Math.round(Theme.paddingSmall / 4)) : 0
+        border.color: Theme.secondaryColor
 
         Icon {
             objectName: root.name + "Icon"

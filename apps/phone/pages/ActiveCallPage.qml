@@ -159,6 +159,7 @@ Page {
         CallButton {
             name: "speaker"
             width: root.column
+            checkable: true
             checked: root.speaker
             icon: "image://theme/icon-m-speaker"
             text: qsTr("Speaker")
@@ -178,6 +179,7 @@ Page {
         CallButton {
             name: "mute"
             width: root.column
+            checkable: true
             checked: root.muted
             icon: "image://theme/icon-m-mic-mute"
             text: qsTr("Mute")
