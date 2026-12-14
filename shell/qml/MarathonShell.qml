@@ -61,7 +61,7 @@ Item {
     property var pendingNotification: null
     property IncomingCallOverlay incomingCallOverlay: null
     property var shellWindow: Window.window
-    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.navBarHeight
+    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
@@ -822,7 +822,7 @@ Item {
             // The swipe brings it in with the home screen or the PIN pad,
             // still to the touch until the swipe is done.
             PropertyChanges {
-                navBar.visible: UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0)
                 navBar.opacity: UIStore.quickSettingsHeight > 0 ? 1 : Math.pow(lockScreen.swipeProgress, 0.7)
                 navBar.enabled: UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: lockScreen.swipeProgress > 0 && !shell.sessionOpen
@@ -853,7 +853,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: true
+                navBar.visible: Constants.navBarShown
                 navBar.pinScreenMode: true
             }
         },
@@ -888,7 +888,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
+                navBar.visible: Constants.navBarShown
                 navBar.pinScreenMode: false
             }
         },
@@ -929,7 +929,7 @@ Item {
             }
 
             PropertyChanges {
-                navBar.visible: Constants.navBarShown || UIStore.quickSettingsHeight > 0
+                navBar.visible: Constants.navBarShown
                 navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
