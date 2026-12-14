@@ -144,6 +144,22 @@ Item {
             compare(slider.sliderValue, 10)
         }
 
+        // The handle, and the value above it, sit over the value's point on the groove.
+        function test_slider_handle_over_value() {
+            var handle = slider._highlightItem
+            var centre = function() { return handle.x + handle.width / 2 }
+            var start = slider.leftMargin + slider._highlightPadding
+            var end = slider.width - slider.rightMargin - slider._highlightPadding
+            slider.value = 0
+            tryVerify(function() { return Math.abs(centre() - start) < 1 }, 2000, "at the start: " + centre())
+            slider.value = 10
+            tryVerify(function() { return Math.abs(centre() - end) < 1 }, 2000, "at the end: " + centre())
+            slider.value = 5
+            tryVerify(function() { return Math.abs(centre() - (start + end) / 2) < 1 }, 2000, "midway: " + centre())
+            var label = slider._valueLabel
+            verify(Math.abs(label.x + label.scale * label.width / 2 - centre()) < 1, "the value over the handle")
+        }
+
         function test_labels() {
             compare(section.horizontalAlignment, Text.AlignRight)
             verify(Qt.colorEqual(section.color, Theme.secondaryColor))
