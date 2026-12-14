@@ -47,30 +47,21 @@ S.SilicaListView {
     property bool trackpadSelects: true
     property Item _trackpadPage
     // Whether the rows take a selection, judged by a row: the current one, or
-    // with none current (a model that was reset) the top one in view. Looked
-    // at again once rows are made, as they come after the count.
+    // with none current (a model that was reset) a made one. Rows are made
+    // after the count changes, as children of the content item.
     property bool _rowsSelect
     function _checkRows() {
         const row = currentItem !== null ? currentItem : count > 0 ? TrackpadLists.madeDelegate(root) : null;
         _rowsSelect = count > 0 && row !== null && row.activeFocusOnTab === true;
-        if (count > 0 && row === null && rowsRetry.tries < 10) {
-            ++rowsRetry.tries;
-            rowsRetry.restart();
-        } else {
-            rowsRetry.tries = 0;
-        }
-    }
-    Timer {
-        id: rowsRetry
-
-        property int tries: 0
-
-        interval: 100
-        onTriggered: root._checkRows()
     }
     onCountChanged: Qt.callLater(_checkRows)
-    onContentYChanged: if (!_rowsSelect && count > 0)
-        Qt.callLater(_checkRows)
+    Connections {
+        target: root.contentItem
+        function onChildrenChanged() {
+            if (!root._rowsSelect)
+                Qt.callLater(root._checkRows);
+        }
+    }
     // Controls in the header (Music's categories, a page's switches) are
     // stops above the rows; with no rows they are the list.
     property bool _headerStops

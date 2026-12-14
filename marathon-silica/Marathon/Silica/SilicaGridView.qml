@@ -49,24 +49,15 @@ S.SilicaGridView {
     function _checkCells() {
         const cell = currentItem !== null ? currentItem : count > 0 ? TrackpadLists.madeDelegate(root) : null;
         _cellsSelect = count > 0 && cell !== null && cell.activeFocusOnTab === true;
-        if (count > 0 && cell === null && cellsRetry.tries < 10) {
-            ++cellsRetry.tries;
-            cellsRetry.restart();
-        } else {
-            cellsRetry.tries = 0;
-        }
-    }
-    Timer {
-        id: cellsRetry
-
-        property int tries: 0
-
-        interval: 100
-        onTriggered: root._checkCells()
     }
     onCountChanged: Qt.callLater(_checkCells)
-    onContentYChanged: if (!_cellsSelect && count > 0)
-        Qt.callLater(_checkCells)
+    Connections {
+        target: root.contentItem
+        function onChildrenChanged() {
+            if (!root._cellsSelect)
+                Qt.callLater(root._checkCells);
+        }
+    }
     readonly property bool _trackpadList: trackpadSelects && visible && _cellsSelect && flow === GridView.FlowLeftToRight && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
 
     on_TrackpadListChanged: TrackpadLists.want(root, _trackpadList, typeof MarathonTrackpad !== "undefined" ? MarathonTrackpad : null)
