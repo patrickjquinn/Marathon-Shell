@@ -157,6 +157,18 @@ TestCase {
         verify(!from.visible);
     }
 
+    // On a schedule Night light is off between its hours; its warmth stays settable.
+    function test_nightLightWarmthOnSchedule() {
+        const s = open("display");
+        const warmth = child(s.page, "nightLightWarmth");
+        verify(!warmth.enabled);
+        pick(child(s.page, "nightLightSchedule"), 1);
+        compare(Display.nightLightSchedule, "sunset");
+        verify(!Display.nightLightEnabled);
+        verify(warmth.enabled);
+        compare(warmth.label, "Warmth");
+    }
+
     // A warm front light: the same warmth, as a share of the warm LEDs.
     function test_nightLightWarmLight() {
         const s = open("display");
