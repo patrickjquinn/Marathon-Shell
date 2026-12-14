@@ -1078,9 +1078,12 @@ Item {
         // QML Timer with interval 0 fires on next tick, so gate `running`
         // on a positive interval — otherwise selecting "Never" would
         // blank the screen immediately.
-        readonly property int effectiveInterval: SettingsManagerCpp ? SettingsManagerCpp.screenTimeout : defaultIntervalMs
+        readonly property int screenTimeout: SettingsManagerCpp ? SettingsManagerCpp.screenTimeout : defaultIntervalMs
+        // Setup is read, not glanced at: it blanks after ten minutes at the soonest.
+        readonly property bool inSetup: SettingsManagerCpp && !SettingsManagerCpp.firstRunComplete
+        readonly property int effectiveInterval: inSetup && screenTimeout > 0 ? Math.max(screenTimeout, 600000) : screenTimeout
 
-        readonly property bool armed: effectiveInterval > 0 && Display.screenOn && !SessionStore.isLocked && !AlarmManagerCpp.hasActiveAlarm
+        readonly property bool armed: effectiveInterval > 0 && Display.screenOn && (!SessionStore.isLocked || inSetup) && !AlarmManagerCpp.hasActiveAlarm
 
         // restart() on activity would start a timer whose `running` binding
         // says no ("Never", locked, screen off) and break that binding for
@@ -2553,6 +2556,7 @@ Item {
         anchors.fill: parent
         z: Constants.zIndexLockScreen
         comboLength: comboEntry.combo.length
+        inSetup: !SettingsManagerCpp.firstRunComplete
         onIdleExpired: reason => nightshade.idle(reason)
         onUnlockAccepted: {
             Logger.state("Shell", "locked", "unlocked");
