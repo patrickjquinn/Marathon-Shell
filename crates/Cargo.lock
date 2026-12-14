@@ -3634,6 +3634,7 @@ version = "0.1.0"
 dependencies = [
  "glow",
  "khronos-egl",
+ "libc",
 ]
 
 [[package]]

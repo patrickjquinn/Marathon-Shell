@@ -1,0 +1,37 @@
+#version 310 es
+// Which 16x16 tiles tcon.comp runs this tick: those whose target changed, those it marked busy
+// last tick, or all of them (uAll). The rest are settled and undriven, so stepping them would
+// change nothing. Writes the list and the indirect dispatch's group count.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 2) readonly buffer Target { uint tgw[]; };
+layout(std430, binding = 7) buffer Busy { uint busy[]; };
+layout(std430, binding = 8) writeonly buffer Tiles { uint tiles[]; };
+layout(std430, binding = 9) buffer Prev { uint prev[]; };
+layout(std430, binding = 10) buffer Cmd { uint groups; uint gy; uint gz; };
+
+uniform uint uWords16;
+uniform uint uHeight;
+uniform uint uAll;
+
+void main() {
+    uint t = gl_GlobalInvocationID.x;
+    if (t >= uWords16 * ((uHeight + 15u) / 16u)) return;
+    uint tx = t % uWords16;
+    uint y0 = (t / uWords16) * 16u;
+    bool changed = false;
+    for (uint y = y0; y < min(y0 + 16u, uHeight); ++y) {
+        for (uint q = 0u; q < 4u; ++q) {
+            uint i = (y * uWords16 + tx) * 4u + q;
+            uint v = tgw[i];
+            if (v != prev[i]) {
+                prev[i] = v;
+                changed = true;
+            }
+        }
+    }
+    if (uAll != 0u || changed || busy[t] != 0u) {
+        busy[t] = 0u;
+        tiles[atomicAdd(groups, 1u)] = t;
+    }
+}

@@ -1,5 +1,6 @@
 //! The drive-frame format between the `SoC` and a dumb DSI-to-EPD bridge (link v2, see
-//! `tools/epaper-bridge-rtl/DESIGN.md`): the stock MP01 DSI mode, RGB888 800×600, one panel row
+//! `tools/epaper-bridge-rtl/DESIGN.md`), and the one-code-per-pixel format for the stock CPLD
+//! ([`expand_eco`]). Link v2 uses the stock MP01 DSI mode, RGB888 800×600, one panel row
 //! per DSI line, so the panel frame rate is the DSI frame rate and no display-mode change is
 //! needed.
 //!
@@ -191,6 +192,52 @@ pub fn to_xrgb8888(wire: &[u8], out: &mut [u32]) {
     }
 }
 
+/// Which channels of an XRGB8888 scanout word carry a code's two bits on the stock-CPLD (ECO)
+/// route, as shifts (0 blue, 8 green, 16 red). The CPLD reduces each DSI pixel to 2 bits itself,
+/// so that route takes one code per pixel, each bit a full-scale channel (0x00 or 0xFF) so that
+/// dithering or rounding in the display path cannot flip it. Calibrate at bring-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EcoMap {
+    pub bit0: u32,
+    pub bit1: u32,
+}
+
+impl Default for EcoMap {
+    fn default() -> Self {
+        Self { bit0: 8, bit1: 16 }
+    }
+}
+
+impl EcoMap {
+    /// One pixel's scanout word. Code 11 is sent as 00.
+    pub fn word(self, code: u8) -> u32 {
+        let code = if code == 3 { 0 } else { u32::from(code) };
+        ((code & 1) * 0xFF) << self.bit0 | ((code >> 1) * 0xFF) << self.bit1
+    }
+}
+
+/// What the scanout buffer holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// Link v2 for the custom bridge: [`pack_frame`] then [`to_xrgb8888`].
+    Link,
+    /// The stock CPLD: [`expand_eco`].
+    Eco(EcoMap),
+}
+
+/// The engine's drive buffer as ECO scanout words, one per panel pixel.
+///
+/// # Panics
+/// If `out` is not one word per pixel of `drive`.
+pub fn expand_eco(drive: &[u8], map: EcoMap, out: &mut [u32]) {
+    assert_eq!(out.len(), drive.len() * 4);
+    for (px, w) in out.as_chunks_mut::<4>().0.iter_mut().zip(drive) {
+        for (i, o) in px.iter_mut().enumerate() {
+            *o = map.word((w >> (6 - 2 * i)) & 3);
+        }
+    }
+}
+
 /// `SoC` side of the sequence contract.
 #[derive(Debug, Default)]
 pub struct Sequencer {
@@ -360,6 +407,29 @@ mod tests {
         let mut fb = vec![0u32; DSI_W * DSI_H];
         to_xrgb8888(&wire, &mut fb);
         assert_eq!(fb[0], u32::from_be_bytes([0, b'E', b'P', b'D']));
+    }
+
+    #[test]
+    fn eco_is_one_full_scale_code_per_pixel() {
+        let m = EcoMap::default();
+        assert_eq!(
+            [0, 1, 2, 3].map(|c| m.word(c)),
+            [0, 0x00_FF00, 0xFF_0000, 0]
+        );
+        let swapped = EcoMap { bit0: 0, bit1: 8 };
+        assert_eq!(swapped.word(2), 0x00_FF00);
+        // Columns 0..4 of row 1: black, white, none, reserved.
+        let mut drive = vec![0u8; DRIVE_BYTES];
+        drive[ROW_BYTES] = 0b01_10_00_11;
+        let mut out = vec![1u32; PANEL_W * PANEL_H];
+        expand_eco(&drive, m, &mut out);
+        assert_eq!(&out[PANEL_W..PANEL_W + 4], &[0x00_FF00, 0xFF_0000, 0, 0]);
+        assert_eq!(out.iter().filter(|&&w| w != 0).count(), 2);
+        // Every channel byte is full scale.
+        assert!(out
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .all(|b| b == 0 || b == 0xFF));
     }
 
     #[test]
