@@ -1070,7 +1070,8 @@ impl Notifications {
         if let Some(tag) = n.hints.get("tag").and_then(Json::as_str) {
             self.as_mut().dismiss_tagged(&q(&n.app_id), &q(tag));
         }
-        let now = clock::now();
+        let seen = seen_at(&n.hints, clock::now());
+        let now = seen.unwrap_or_else(clock::now);
         let mut hints = n.hints;
         hints.insert("expire_timeout".into(), json!(n.expire_timeout));
         let category = hints
@@ -1111,8 +1112,9 @@ impl Notifications {
         let mut rows = self.rows.clone();
         rows.insert(0, row.clone());
         self.as_mut().set_rows(rows);
-        // Progress is for the Hub; it doesn't call for attention.
-        if !ongoing {
+        // Progress is for the Hub, and a repeat was news once; neither calls
+        // for attention.
+        if !ongoing && seen.is_none() {
             self.as_mut().announce(&row, priority);
         }
         u32::try_from(id).unwrap_or_default()
@@ -1883,6 +1885,13 @@ enum Edit {
 /// The removals (back to front), then the insertions and changes (front to
 /// back) that make `old` into `new`; `None` if kept rows changed order.
 /// The Hub's priority for the freedesktop urgency hint.
+/// When the person was first shown a notification its sender posts again
+/// (`x-marathon-seen`, ms since the epoch), in seconds no later than `now`.
+fn seen_at(hints: &serde_json::Map<String, Json>, now: i64) -> Option<i64> {
+    let at = hints.get("x-marathon-seen")?.as_i64()?;
+    Some((at / 1000).clamp(0, now))
+}
+
 fn priority_of(hints: &serde_json::Map<String, Json>) -> i32 {
     match hints.get("urgency").and_then(Json::as_i64) {
         Some(0) => 0,
@@ -1930,8 +1939,8 @@ fn edits(old: &[Row], new: &[Row]) -> Option<Vec<Edit>> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        app_from_cgroup, edits, held_until, installed_in, retain_source_name, source_summaries,
-        Edit, Row, SOURCE_NAME, UPDATE_EVERY,
+        app_from_cgroup, edits, held_until, installed_in, retain_source_name, seen_at,
+        source_summaries, Edit, Row, SOURCE_NAME, UPDATE_EVERY,
     };
     use crate::apps::App;
     use serde_json::json;
@@ -1961,6 +1970,24 @@ mod tests {
             Some("org.gnome.Fractal")
         );
         assert_eq!(found(&["Telegram Desktop"]), None);
+    }
+
+    #[test]
+    fn a_repeat_keeps_the_time_it_was_first_shown() {
+        let hints = |value: serde_json::Value| value.as_object().unwrap().clone();
+        assert_eq!(seen_at(&hints(json!({})), 2_000), None);
+        assert_eq!(
+            seen_at(&hints(json!({"x-marathon-seen": 1_500_999})), 2_000),
+            Some(1_500)
+        );
+        assert_eq!(
+            seen_at(&hints(json!({"x-marathon-seen": 9_000_000})), 2_000),
+            Some(2_000)
+        );
+        assert_eq!(
+            seen_at(&hints(json!({"x-marathon-seen": "x"})), 2_000),
+            None
+        );
     }
 
     #[test]
