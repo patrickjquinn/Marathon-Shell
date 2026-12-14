@@ -57,7 +57,12 @@ class TrackpadGesture {
         double fastStepSpeed  = 99;
     };
 
-    enum class Phase { Begin, Update, Momentum, End };
+    enum class Phase {
+        Begin,
+        Update,
+        Momentum,
+        End
+    };
     struct Scroll {
         double dx;
         double dy;
@@ -87,7 +92,12 @@ class TrackpadGesture {
     std::vector<Scroll> stop();
 
   private:
-    enum class Axis { None, X, Y, Free };
+    enum class Axis {
+        None,
+        X,
+        Y,
+        Free
+    };
     struct Sample {
         int64_t ms;
         double  px;
@@ -95,36 +105,36 @@ class TrackpadGesture {
     };
 
     // Starts a swipe when the last one is over; true when it did.
-    bool   begin(int64_t ms);
+    bool begin(int64_t ms);
     // The report along the swipe's axis, with the thumb's lift dropped.
-    bool   filter(double &dx, double &dy);
-    double gain(double counts, int64_t dtMs) const;
-    void   endSwipe(std::vector<Scroll> &out, int64_t ms);
+    bool                filter(double &dx, double &dy);
+    double              gain(double counts, int64_t dtMs) const;
+    void                endSwipe(std::vector<Scroll> &out, int64_t ms);
 
-    Tuning m_tuning;
+    Tuning              m_tuning;
 
-    bool    m_inSwipe     = false;
-    bool    m_begun       = false;
-    int64_t m_lastMs      = 0;
-    Axis    m_axis        = Axis::None;
-    double  m_travelX     = 0;
-    double  m_travelY     = 0;
-    double  m_pendingX    = 0;
-    double  m_pendingY    = 0;
-    double  m_direction   = 0;
-    double  m_backtrack   = 0;
-    double  m_swipePixels = 0;
-    double  m_carryX      = 0;
-    double  m_carryY      = 0;
+    bool                m_inSwipe     = false;
+    bool                m_begun       = false;
+    int64_t             m_lastMs      = 0;
+    Axis                m_axis        = Axis::None;
+    double              m_travelX     = 0;
+    double              m_travelY     = 0;
+    double              m_pendingX    = 0;
+    double              m_pendingY    = 0;
+    double              m_direction   = 0;
+    double              m_backtrack   = 0;
+    double              m_swipePixels = 0;
+    double              m_carryX      = 0;
+    double              m_carryY      = 0;
     std::vector<Sample> m_samples;
 
-    bool    m_flinging = false;
-    double  m_flingVx  = 0;
-    double  m_flingVy  = 0;
-    int64_t m_flingMs  = 0;
+    bool                m_flinging = false;
+    double              m_flingVx  = 0;
+    double              m_flingVy  = 0;
+    int64_t             m_flingMs  = 0;
 
-    double m_stepX = 0;
-    double m_stepY = 0;
+    double              m_stepX = 0;
+    double              m_stepY = 0;
 };
 
 #endif

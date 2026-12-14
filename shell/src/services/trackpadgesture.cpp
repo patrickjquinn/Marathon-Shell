@@ -20,17 +20,17 @@ namespace {
 bool TrackpadGesture::begin(int64_t ms) {
     if (m_inSwipe)
         return false;
-    m_inSwipe     = true;
-    m_begun       = false;
-    m_lastMs      = ms;
-    m_axis        = Axis::None;
-    m_travelX     = m_travelY = 0;
-    m_pendingX    = m_pendingY = 0;
-    m_direction   = 0;
-    m_backtrack   = 0;
-    m_swipePixels = 0;
-    m_carryX      = m_carryY = 0;
-    m_stepX       = m_stepY = 0;
+    m_inSwipe = true;
+    m_begun   = false;
+    m_lastMs  = ms;
+    m_axis    = Axis::None;
+    m_travelX = m_travelY = 0;
+    m_pendingX = m_pendingY = 0;
+    m_direction             = 0;
+    m_backtrack             = 0;
+    m_swipePixels           = 0;
+    m_carryX = m_carryY = 0;
+    m_stepX = m_stepY = 0;
     m_samples.clear();
     return true;
 }
@@ -53,12 +53,12 @@ bool TrackpadGesture::filter(double &dx, double &dy) {
         dx         = m_pendingX;
         dy         = m_pendingY;
         m_pendingX = m_pendingY = 0;
-        m_direction = m_axis == Axis::X ? sign(m_travelX) : sign(m_travelY);
+        m_direction             = m_axis == Axis::X ? sign(m_travelX) : sign(m_travelY);
     }
     if (m_axis == Axis::Free)
         return dx != 0 || dy != 0;
 
-    double &along = m_axis == Axis::X ? dx : dy;
+    double &along                 = m_axis == Axis::X ? dx : dy;
     (m_axis == Axis::X ? dy : dx) = 0;
     if (along * m_direction < 0) {
         m_backtrack += std::abs(along);
@@ -80,7 +80,7 @@ bool TrackpadGesture::filter(double &dx, double &dy) {
 double TrackpadGesture::gain(double counts, int64_t dtMs) const {
     const double speed = counts * 8.0 / std::max<double>(double(dtMs), 4.0);
     return m_tuning.slowGain +
-           m_tuning.gainSlope * std::clamp(speed - 1.0, 0.0, m_tuning.fastSpeed);
+        m_tuning.gainSlope * std::clamp(speed - 1.0, 0.0, m_tuning.fastSpeed);
 }
 
 std::vector<TrackpadGesture::Scroll> TrackpadGesture::scroll(int dx, int dy, int64_t ms) {
@@ -91,9 +91,9 @@ std::vector<TrackpadGesture::Scroll> TrackpadGesture::scroll(int dx, int dy, int
         m_begun    = false;
         out.push_back({0, 0, Phase::End});
     }
-    const bool   fresh = begin(ms);
-    const int64_t dt   = fresh ? 8 : ms - m_lastMs;
-    m_lastMs           = ms;
+    const bool    fresh = begin(ms);
+    const int64_t dt    = fresh ? 8 : ms - m_lastMs;
+    m_lastMs            = ms;
     double fx = dx, fy = dy;
     if (!filter(fx, fy))
         return out;
@@ -117,7 +117,7 @@ std::vector<TrackpadGesture::Step> TrackpadGesture::navigate(int dx, int dy, int
     const int64_t dt    = fresh ? 8 : ms - m_lastMs;
     m_lastMs            = ms;
     std::vector<Step> out;
-    double fx = dx, fy = dy;
+    double            fx = dx, fy = dy;
     if (!filter(fx, fy))
         return out;
     // A selection moves along one axis at a time: a diagonal swipe goes the
@@ -162,7 +162,7 @@ void TrackpadGesture::endSwipe(std::vector<Scroll> &out, int64_t ms) {
     const double span =
         m_samples.empty() ? 1.0 : std::max(16.0, double(m_lastMs - m_samples.front().ms) + 8.0);
     double       vx = sumX / span, vy = sumY / span;
-    const double v  = std::hypot(vx, vy);
+    const double v = std::hypot(vx, vy);
     if (v >= m_tuning.flingMinVelocity && m_swipePixels >= m_tuning.flingMinTravel) {
         const double boost = std::min(m_tuning.flingBoost, m_tuning.maxFling / v);
         m_flingVx          = vx * boost;

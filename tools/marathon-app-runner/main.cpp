@@ -956,8 +956,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::stepRequested, &lifecycle,
                      [&view, &lifecycle](int dx, int dy) {
                          if (lifecycle.getSelecting())
-                             marathon::runner::sendKey(&view,
-                                                       marathon::runner::stepKey(dx, dy));
+                             marathon::runner::sendKey(&view, marathon::runner::stepKey(dx, dy));
                      });
     marathon::runner::TrackpadScrollFilter trackpadScroll(
         [&lifecycle]() { return lifecycle.getSelecting(); });

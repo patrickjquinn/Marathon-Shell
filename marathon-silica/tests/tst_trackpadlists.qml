@@ -551,4 +551,3 @@ TestCase {
         verify(list.currentItem.activeFocus);
     }
 }
-

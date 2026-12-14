@@ -74,8 +74,7 @@ S.SilicaListView {
     // Controls in the header (Music's categories, a page's switches) are
     // stops above the rows; with no rows they are the list.
     property bool _headerStops
-    readonly property bool _trackpadList: trackpadSelects && visible && (_rowsSelect || (count === 0 && _headerStops))
-        && orientation === ListView.Vertical && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
+    readonly property bool _trackpadList: trackpadSelects && visible && (_rowsSelect || (count === 0 && _headerStops)) && orientation === ListView.Vertical && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
 
     function _findHeaderStops() {
         _headerStops = headerItem !== null && verticalLayoutDirection === ListView.TopToBottom && TrackpadLists.hasStop(headerItem);

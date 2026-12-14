@@ -67,8 +67,7 @@ S.SilicaGridView {
     onCountChanged: Qt.callLater(_checkCells)
     onContentYChanged: if (!_cellsSelect && count > 0)
         Qt.callLater(_checkCells)
-    readonly property bool _trackpadList: trackpadSelects && visible && _cellsSelect
-        && flow === GridView.FlowLeftToRight && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
+    readonly property bool _trackpadList: trackpadSelects && visible && _cellsSelect && flow === GridView.FlowLeftToRight && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
 
     on_TrackpadListChanged: TrackpadLists.want(root, _trackpadList, typeof MarathonTrackpad !== "undefined" ? MarathonTrackpad : null)
     Component.onCompleted: {

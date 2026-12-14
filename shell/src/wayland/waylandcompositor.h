@@ -146,7 +146,11 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE bool focusedTextInputEnabled() const;
     // What the trackpad's swipes are for: the shell's own screen, an
     // Android window, or another app's.
-    enum TrackpadFocus { TrackpadShell, TrackpadAndroid, TrackpadApp };
+    enum TrackpadFocus {
+        TrackpadShell,
+        TrackpadAndroid,
+        TrackpadApp
+    };
     Q_ENUM(TrackpadFocus)
     Q_INVOKABLE int  trackpadFocus() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);
@@ -240,9 +244,9 @@ class WaylandCompositor : public QWaylandCompositor {
   private:
     // The client surface with keyboard focus, if one is on screen.
     QWaylandSurface *focusedClientSurface() const;
-    QString focusedToolkit() const;
-    void    watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                            const std::function<void()> &fallback = {});
+    QString          focusedToolkit() const;
+    void             watchNativeBack(QWaylandSurface *surface, int surfaceId,
+                                     const std::function<void()> &fallback = {});
     // sent runs once the key has gone out, which can be after the call returns.
     void sendKeyTo(QWaylandSurface *surface, int key, Qt::KeyboardModifiers modifiers,
                    const std::function<void()> &sent = {});
@@ -401,9 +405,9 @@ class WaylandCompositor : public QWaylandCompositor {
     QString                m_speedKeyModifier  = QStringLiteral("super");
     bool                   m_speedModifierHeld = false;
     // The letter a speed key took the press of: its release is taken too.
-    char                    m_speedLetterDown   = 0;
-    KeyboardModifiers      *m_keyboardModifiers = nullptr;
-    SymControl              m_symControl;
+    char               m_speedLetterDown   = 0;
+    KeyboardModifiers *m_keyboardModifiers = nullptr;
+    SymControl         m_symControl;
     // The menu (BlackBerry) key: pressed, the app's menu; held, home.
     QTimer                  m_menuHoldTimer;
     bool                    m_menuDown = false;

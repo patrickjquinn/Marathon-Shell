@@ -26,12 +26,12 @@ class SymControl {
     std::function<void()> tapped;
 
   private:
-    bool    m_symHeld = false;
-    bool    m_symOnly = false;
+    bool          m_symHeld = false;
+    bool          m_symOnly = false;
     QElapsedTimer m_symSince;
-    bool    m_sending = false;
-    bool    m_app     = false;
-    bool    m_history = false;
-    quint32 m_symCode = 0;
-    int     m_key     = 0;
+    bool          m_sending = false;
+    bool          m_app     = false;
+    bool          m_history = false;
+    quint32       m_symCode = 0;
+    int           m_key     = 0;
 };

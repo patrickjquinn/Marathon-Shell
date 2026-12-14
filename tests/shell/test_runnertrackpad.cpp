@@ -11,12 +11,12 @@
 class TestRunnerTrackpad : public QObject {
     Q_OBJECT
 
-    QQmlEngine                    m_engine;
-    std::unique_ptr<QQuickWindow> m_window;
-    QQuickItem                   *m_flick = nullptr;
-    QQuickItem                   *m_keys  = nullptr;
-    bool                          m_selecting = false;
-    ulong                         m_time      = 1000;
+    QQmlEngine                                              m_engine;
+    std::unique_ptr<QQuickWindow>                           m_window;
+    QQuickItem                                             *m_flick     = nullptr;
+    QQuickItem                                             *m_keys      = nullptr;
+    bool                                                    m_selecting = false;
+    ulong                                                   m_time      = 1000;
     std::unique_ptr<marathon::runner::TrackpadScrollFilter> m_filter;
 
     // The trackpad's scrolling as an app on the Q25 receives it: a wheel

@@ -79,7 +79,7 @@ TrackpadInput::TrackpadInput(QObject *parent)
 // phone itself. Without it the built-in values hold.
 void TrackpadInput::loadTuning() {
     const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
-                         QStringLiteral("/marathon/trackpad.conf");
+        QStringLiteral("/marathon/trackpad.conf");
     if (!m_watcher) {
         m_watcher = new QFileSystemWatcher(this);
         connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &TrackpadInput::loadTuning);
@@ -390,8 +390,8 @@ void TrackpadInput::gesture(int dx, int dy) {
     const int focus = this->focus();
     for (const TrackpadGesture::Step &s : m_stepper.navigate(dx, dy, now))
         deliverStep(focus, s.dx, s.dy);
-    const bool stepsOnly = (focus == kFocusShell && m_navigation) ||
-        (focus == kFocusAndroid && m_androidArrows);
+    const bool stepsOnly =
+        (focus == kFocusShell && m_navigation) || (focus == kFocusAndroid && m_androidArrows);
     if (!stepsOnly)
         scroll(m_gesture.scroll(dx, dy, now));
     if (!m_frame->isActive())
@@ -422,10 +422,9 @@ void TrackpadInput::scroll(const std::vector<TrackpadGesture::Scroll> &scrolls) 
             phase = Qt::ScrollBegin;
         else if (s.phase == TrackpadGesture::Phase::End)
             phase = Qt::ScrollEnd;
-        QWindowSystemInterface::handleWheelEvent(w, ulong(m_clock.elapsed()), m_device, centre,
-                                                 w->mapToGlobal(centre), pixels, pixels * 12,
-                                                 Qt::NoModifier, phase,
-                                                 Qt::MouseEventSynthesizedBySystem);
+        QWindowSystemInterface::handleWheelEvent(
+            w, ulong(m_clock.elapsed()), m_device, centre, w->mapToGlobal(centre), pixels,
+            pixels * 12, Qt::NoModifier, phase, Qt::MouseEventSynthesizedBySystem);
     }
 }
 

@@ -72,9 +72,9 @@ class TestTrackpadGesture : public QObject {
     }
 
     void theThumbLiftingIsNotAMoveBack() {
-        G       g1, g2;
-        Frames  clean = repeat(8, 0, -6);
-        Frames  lift  = clean;
+        G      g1, g2;
+        Frames clean = repeat(8, 0, -6);
+        Frames lift  = clean;
         lift.push_back({1, 3});
         lift.push_back({0, 2});
         const Result a = run(g1, clean), b = run(g2, lift);
@@ -83,8 +83,8 @@ class TestTrackpadGesture : public QObject {
     }
 
     void aRealTurnScrollsBack() {
-        G      g;
-        Frames turn = repeat(6, 0, -4);
+        G            g;
+        Frames       turn = repeat(6, 0, -4);
         const Frames back = repeat(8, 0, 4);
         turn.insert(turn.end(), back.begin(), back.end());
         const Result r = run(g, turn);
@@ -93,7 +93,7 @@ class TestTrackpadGesture : public QObject {
     }
 
     void aGrazeDoesNothing() {
-        G g;
+        G            g;
         const Result r = run(g, {{1, 0}, {2, 1}, {1, -1}});
         QCOMPARE(r.swipeX + r.flickX, 0.0);
         QCOMPARE(r.swipeY + r.flickY, 0.0);
