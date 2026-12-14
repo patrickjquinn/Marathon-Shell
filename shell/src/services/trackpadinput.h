@@ -24,8 +24,8 @@ class QWindow;
 //   mode "gesture": a swipe is read whole (TrackpadGesture) as two things
 //                   at once: a distance, sent as touchpad scrolling to
 //                   what has focus, and deliberate steps, which go to a
-//                   focused app that takes them (marathon_trackpad_v1)
-//                   and decides what they move. While a field takes text
+//                   focused app's runner (Lifecycle1.Step), which
+//                   decides what they move. While a field takes text
 //                   swipes move the caret; the press is Enter.
 //   navigation:     the shell's own screen in front moves a selection (the
 //                   home grid, Frames): steps are step(), the press

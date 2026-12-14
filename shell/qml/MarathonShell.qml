@@ -196,7 +196,6 @@ Item {
         pageView.currentIndex = 1;
     }
 
-    // A hardware home key does nothing on the lock screen.
     // The BlackBerry key: the menu of the app in front, else home.
     function handleMenuKey() {
         if (SessionStore.isLocked)
@@ -205,6 +204,7 @@ Item {
             handleHomeKey();
     }
 
+    // A hardware home key does nothing on the lock screen.
     function handleHomeKeyPress() {
         if (!SessionStore.isLocked)
             handleHomeKey();
