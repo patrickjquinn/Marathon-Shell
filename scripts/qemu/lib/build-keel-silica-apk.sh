@@ -51,7 +51,7 @@ apk add --no-cache --quiet \
     build-base cargo cmake samurai \
     qt6-qtbase-dev qt6-qtbase-private-dev \
     qt6-qtdeclarative-dev qt6-qtdeclarative-private-dev \
-    mlite-dev dconf-dev pkgconf 2>&1 | tail -3 || true
+    wayland-dev wayland-protocols mlite-dev dconf-dev pkgconf 2>&1 | tail -3 || true
 
 mkdir -p /root/.abuild
 abuild-keygen -a -n -q

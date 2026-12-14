@@ -33,5 +33,6 @@ exec sudo podman run --rm --privileged --network host \
         git config --global --add safe.directory "*"
         # Nested containers use the host network: their bridge reached no mirror.
         mkdir -p /etc/containers/containers.conf.d
-        printf "[containers]\nnetns = \"host\"\n" > /etc/containers/containers.conf.d/50-ci.conf
+        # abuild 3.19.0_rc1 removes /tmp before abuild-sign runs ("mktemp: : No such file").
+        printf "[containers]\nnetns = \"host\"\nenv = [\"TMPDIR=/root\"]\n" > /etc/containers/containers.conf.d/50-ci.conf
         '"$1"
