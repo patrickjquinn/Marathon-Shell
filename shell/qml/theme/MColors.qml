@@ -112,4 +112,7 @@ QtObject {
             "amber": "#ffa31a",
             "green": "#33d17a"
         })
+    // E-paper's sleep screen, which the panel keeps with the display off.
+    readonly property color sleepScreenPaper: "#ffffff"
+    readonly property color sleepScreenInk: "#000000"
 }

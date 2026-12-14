@@ -21,6 +21,7 @@ QtObject {
     property var offReasons: []
     // E-paper: as display.rs, with what the shell asked of the panel.
     property bool refreshControls: false
+    property bool sleepScreen: false
     property string refreshMode: "quality"
     property string restingRefreshMode: "quality"
     property bool autoClear: true
@@ -34,6 +35,7 @@ QtObject {
     }
     signal screenStateChanged(bool on)
     function turnScreenOn() {
+        sleepScreen = false;
         screenOn = true;
         screenStateChanged(true);
     }

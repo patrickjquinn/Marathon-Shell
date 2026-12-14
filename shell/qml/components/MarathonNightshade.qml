@@ -8,17 +8,21 @@ import "../core/Weather.js" as Weather
 // Nightshade: on the charger within its hours, the idle timer leaves a dim
 // bedside clock up instead of turning the screen off. Static but for one
 // redraw a minute, when the clock turns and the face drifts against burn-in.
+// On e-paper the same face, ink on paper, is the sleep screen the panel
+// keeps with the display off (Display.sleepScreen); it is not redrawn, so its
+// clock is the time the screen went off.
 Item {
     id: root
 
-    readonly property bool active: Display.nightshade
+    readonly property bool asleep: Display.sleepScreen === true
+    readonly property bool active: Display.nightshade || asleep
     // Minutes since the epoch: each one a step of the drift.
     property int step: 0
     readonly property var items: SettingsManagerCpp.nightshadeItems || []
-    readonly property color tint: MColors.nightshadeTints[SettingsManagerCpp.nightshadeTint] || MColors.nightshadeTints.red
+    readonly property color tint: asleep ? MColors.sleepScreenInk : MColors.nightshadeTints[SettingsManagerCpp.nightshadeTint] || MColors.nightshadeTints.red
     readonly property real drift: Math.round(Silica.Theme.paddingLarge * 2)
     readonly property var path: [[0, 0], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]
-    readonly property point offset: Qt.point(path[step % path.length][0] * drift, path[step % path.length][1] * drift)
+    readonly property point offset: asleep ? Qt.point(0, 0) : Qt.point(path[step % path.length][0] * drift, path[step % path.length][1] * drift)
 
     function due() {
         const now = new Date();
@@ -66,7 +70,7 @@ Item {
                 root.leave("");
         }
 
-        enabled: root.active
+        enabled: Display.nightshade
         target: Power
     }
 
@@ -76,7 +80,7 @@ Item {
                 root.leave("");
         }
 
-        enabled: root.active
+        enabled: Display.nightshade
         target: AlarmManagerCpp
     }
 
@@ -85,7 +89,7 @@ Item {
             root.tick();
         }
 
-        enabled: root.active
+        enabled: Display.nightshade
         target: SystemStatusStore
     }
 
@@ -109,15 +113,23 @@ Item {
         id: face
 
         Rectangle {
-            color: MColors.nightshadeBackground
+            objectName: "nightshadeBackground"
+            color: root.asleep ? MColors.sleepScreenPaper : MColors.nightshadeBackground
 
             MouseArea {
+                function show() {
+                    if (root.asleep)
+                        Display.turnScreenOn("tap on the sleep screen");
+                    else
+                        root.leave("");
+                }
+
                 anchors.fill: parent
                 Accessible.role: Accessible.Button
                 //: Tapping the bedside clock brings back the lock screen
                 Accessible.name: qsTr("Show the lock screen")
-                Accessible.onPressAction: root.leave("")
-                onClicked: root.leave("")
+                Accessible.onPressAction: show()
+                onClicked: show()
             }
 
             Column {
@@ -150,16 +162,25 @@ Item {
                     text: SystemStatusStore.timeString
                     color: root.tint
                     font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * 1.9)
-                    font.weight: Font.ExtraLight
+                    font.weight: root.asleep ? Font.Normal : Font.ExtraLight
                     font.features: ({
                             "tnum": 1
                         })
                 }
 
+                Silica.Label {
+                    objectName: "nightshadeDate"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: root.asleep
+                    text: SystemStatusStore.dateString
+                    color: root.tint
+                    font.pixelSize: Silica.Theme.fontSizeMedium
+                }
+
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: Silica.Theme.paddingLarge
-                    opacity: 0.7
+                    opacity: root.asleep ? 1 : 0.7
 
                     Row {
                         objectName: "nightshadeBattery"

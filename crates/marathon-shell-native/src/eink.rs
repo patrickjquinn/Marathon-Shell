@@ -200,6 +200,11 @@ pub(crate) fn refresh() {
     input(Input::Clear);
 }
 
+/// The sleep screen is drawn: clear it onto the panel, which keeps it.
+pub(crate) fn sleep() {
+    input(Input::Sleep);
+}
+
 fn press(x: f32, y: f32) {
     input(Input::Press { x, y });
 }
