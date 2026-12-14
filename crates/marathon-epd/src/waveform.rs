@@ -7,6 +7,8 @@
 use std::fmt;
 use std::path::Path;
 
+use crate::temp::Band;
+
 pub const NONE: u8 = 0;
 pub const BLACK: u8 = 1;
 pub const WHITE: u8 = 2;
@@ -125,16 +127,11 @@ impl Waveform {
     /// grey. Both modes have one temperature band.
     pub fn reference() -> Self {
         const RAIL: usize = 12;
-        let mut bin = Table::default();
         let mut grey = Table::default();
         for src in 0..16u8 {
             for dst in 0..16u8 {
                 if src == dst {
                     continue;
-                }
-                if dst == 0 || dst == 15 {
-                    let n = (RAIL * usize::from(src.abs_diff(dst))).div_ceil(15);
-                    bin.set(src, dst, &vec![if dst == 15 { WHITE } else { BLACK }; n]);
                 }
                 // White frames needed to lift black to `dst`.
                 let m = (RAIL * usize::from(dst) + 7) / 15;
@@ -158,7 +155,32 @@ impl Waveform {
                     tables: vec![1],
                 },
             ],
-            tables: vec![bin, grey],
+            tables: vec![binary(RAIL), grey],
+        }
+    }
+
+    /// The fast path's set: a [`binary`] table per temperature band, each with its band's
+    /// frame count, and `grey` in every band.
+    pub fn fast(bands: &[Band], grey: &Table) -> Self {
+        let n = bands.len();
+        let mut tables: Vec<Table> = bands
+            .iter()
+            .map(|b| binary(usize::try_from(b.frames).unwrap_or(usize::MAX)))
+            .collect();
+        tables.push(grey.clone());
+        Self {
+            temps: bands.iter().map(|b| b.min_c).collect(),
+            modes: vec![
+                Mode {
+                    name: "BIN".into(),
+                    tables: (0..n).collect(),
+                },
+                Mode {
+                    name: "GREY".into(),
+                    tables: vec![n; n],
+                },
+            ],
+            tables,
         }
     }
 
@@ -399,6 +421,21 @@ impl<'a> Ini<'a> {
 
 /// The engine's flattened tables, shaped for a GPU storage buffer: 16 codes per `u32`
 /// (frame `f` in bits `2*(f%16)`), `words` words per (src, dst) pair, 256 pairs per table.
+/// Straight drive toward a rail, `rail` frames rail to rail and proportionally fewer from a grey,
+/// so a black/white round trip nets zero.
+pub fn binary(rail: usize) -> Table {
+    let mut t = Table::default();
+    for src in 0..16u8 {
+        for dst in [0u8, 15] {
+            if src != dst {
+                let n = (rail * usize::from(src.abs_diff(dst))).div_ceil(15);
+                t.set(src, dst, &vec![if dst == 15 { WHITE } else { BLACK }; n]);
+            }
+        }
+    }
+    t
+}
+
 #[derive(Debug, Clone)]
 pub struct Lut {
     pub words: usize,
