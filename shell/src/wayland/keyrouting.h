@@ -18,10 +18,11 @@ namespace KeyRouting {
 
     // xkbcommon scan codes are evdev's + 8. Qt has no keys for these, or
     // (KEY_MENU) shares its key with a PC keyboard's menu key.
-    inline constexpr quint32 AppSelectScanCode = 580 + 8;
-    inline constexpr quint32 MenuScanCode      = 139 + 8;
-    inline constexpr quint32 PickupScanCode    = 445 + 8;
-    inline constexpr quint32 HangupScanCode    = 446 + 8;
+    inline constexpr quint32 AppSelectScanCode    = 580 + 8;
+    inline constexpr quint32 MenuScanCode         = 139 + 8;
+    inline constexpr quint32 PickupScanCode       = 445 + 8;
+    inline constexpr quint32 HangupScanCode       = 446 + 8;
+    inline constexpr quint32 VoiceCommandScanCode = 582 + 8;
     // A trackpad's click (KEY_SELECT), which apps take as Return (KEY_ENTER).
     inline constexpr quint32 SelectScanCode = 353 + 8;
     inline constexpr quint32 EnterScanCode  = 28 + 8;

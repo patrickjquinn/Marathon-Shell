@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=10
+pkgrel=11
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -168,6 +168,7 @@ _board="
 	mp01-0041-dt-bindings-pinctrl-awinic-aw9523-Describe-LEDs-on-t.patch
 	mp01-0042-pinctrl-aw9523-Drive-LEDs-on-the-outputs.patch
 	mp01-0043-arm64-dts-mediatek-mp01-Light-the-keyboard.patch
+	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -360,6 +361,7 @@ ee4d33d99598764c4b44e65e927a2d2bc795b71a65d4946dbd93993e3e8ea665b66f23219d259dc3
 c0404b159325d5b8769ce96afe0c54453fbee97eea933a9e618785483d50f9947727ad3aad69b9b0f574d0aeb6553ed1e3d90d7123f52d31164acd8fa229a0a5  mp01-0041-dt-bindings-pinctrl-awinic-aw9523-Describe-LEDs-on-t.patch
 7fb1d9906f041b562c84c6a678c828965888eba9f6065d869a6b547890e4dc105c67dc582aa9a571f62e51d7074deca4e07cfe15f414809a7076dedf4a2798e8  mp01-0042-pinctrl-aw9523-Drive-LEDs-on-the-outputs.patch
 82f8ee6f6dd8ec1a00677bc2658ca104374212b0e40b503efddf3d103baf5603f4cb868817a38402ef7d3cbb048769c4e48e467248a64ff8107af049b2307928  mp01-0043-arm64-dts-mediatek-mp01-Light-the-keyboard.patch
+20b0842c3b9b55cd35a0530aedbffa396373ea1b2947f33d6e2f97a75343c6ca1e89bfe01f406a175a385bfbd9ab420881c7b835f092cb56c42054e463a8e044  mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
 9f0586dc6ec86a5893e8fcf64e91255a9f64375d33e96d57bc199b15807b38610b2c1b5fd03ade40f8bc787a0a33bc717d0e9d97f167526d471cf000166c85d5  0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch

@@ -1352,6 +1352,10 @@ Item {
                     shell.assistOpenedApp = false;
                     return;
                 }
+                if (shell.compositor && shell.compositor.voiceKeyTyped) {
+                    assistHoldTimer.stop();
+                    return;
+                }
                 if (assistHoldTimer.running) {
                     assistHoldTimer.stop();
                     shell.runAssistAction(SettingsManagerCpp.assistKeyPress);
@@ -1383,7 +1387,10 @@ Item {
         id: assistHoldTimer
 
         interval: 500
-        onTriggered: shell.runAssistAction(SettingsManagerCpp.assistKeyHold)
+        onTriggered: {
+            if (!(shell.compositor && shell.compositor.voiceKeyTyped))
+                shell.runAssistAction(SettingsManagerCpp.assistKeyHold);
+        }
     }
 
     // The power key, read from /dev/input whichever window has focus. A

@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+// Minimal Phone MP01 built-in keyboard: Alt outputs follow the legends
+// printed on the keys; 0 is Alt+Space and . is Alt+mic. The mic key alone
+// is the shell's assistant key.
+default partial alphanumeric_keys modifier_keys
+xkb_symbols "printed" {
+    include "us(basic)"
+    include "level3(lalt_switch)"
+    name[Group1] = "Minimal Phone MP01";
+    // BlackBerry's Shift and Alt: a tap holds for the next key, a second tap
+    // locks, a third unlocks; held down they work as usual.
+    key <LFSH> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ Shift_L ],
+                 actions[Group1]=[ LatchMods(modifiers=Shift,latchToLock,clearLocks) ] };
+    key <RTSH> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ Shift_R ],
+                 actions[Group1]=[ LatchMods(modifiers=Shift,latchToLock,clearLocks) ] };
+    key <LALT> { type[Group1]="ONE_LEVEL", symbols[Group1]=[ ISO_Level3_Shift ],
+                 actions[Group1]=[ LatchMods(modifiers=LevelThree,latchToLock,clearLocks) ] };
+    key <AD01> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ q, Q, ampersand, ampersand ] };
+    key <AD02> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ w, W, 1, 1 ] };
+    key <AD03> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ e, E, 2, 2 ] };
+    key <AD04> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ r, R, 3, 3 ] };
+    key <AD05> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ t, T, minus, minus ] };
+    key <AD06> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ y, Y, underscore, underscore ] };
+    key <AD07> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ u, U, plus, plus ] };
+    key <AD08> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ i, I, exclam, exclam ] };
+    key <AD09> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ o, O, numbersign, numbersign ] };
+    key <AD10> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ p, P, dollar, dollar ] };
+    key <AC01> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ a, A, at, at ] };
+    key <AC02> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ s, S, 4, 4 ] };
+    key <AC03> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ d, D, 5, 5 ] };
+    key <AC04> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ f, F, 6, 6 ] };
+    key <AC05> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ g, G, equal, equal ] };
+    key <AC06> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ h, H, colon, colon ] };
+    key <AC07> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ j, J, semicolon, semicolon ] };
+    key <AC08> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ k, K, apostrophe, apostrophe ] };
+    key <AC09> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ l, L, quotedbl, quotedbl ] };
+    key <AB01> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ z, Z, 7, 7 ] };
+    key <AB02> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ x, X, 8, 8 ] };
+    key <AB03> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ c, C, 9, 9 ] };
+    key <AB04> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ v, V, asterisk, asterisk ] };
+    key <AB05> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ b, B, percent, percent ] };
+    key <AB06> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ n, N, question, question ] };
+    key <AB07> { type[Group1]="FOUR_LEVEL_SEMIALPHABETIC", [ m, M, comma, comma ] };
+    key <SPCE> { type[Group1]="FOUR_LEVEL", [ space, space, 0, 0 ] };
+    key <I590> { type[Group1]="FOUR_LEVEL", [ XF86VoiceCommand, XF86VoiceCommand, period, period ] };
+};

@@ -3279,6 +3279,10 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
         if (type == QEvent::KeyPress)
             emit keyPressed();
 
+        if (type == QEvent::KeyPress &&
+            static_cast<QKeyEvent *>(event)->nativeScanCode() == KeyRouting::VoiceCommandScanCode &&
+            !static_cast<QKeyEvent *>(event)->isAutoRepeat())
+            m_voiceKeyTyped = !static_cast<QKeyEvent *>(event)->text().isEmpty();
         if (m_keyboardModifiers && m_keyboardModifiers->filter(watched, event, defaultSeat()))
             return true;
         if (m_symControl.filter(watched, event, defaultSeat()))
