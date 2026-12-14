@@ -160,6 +160,34 @@ Item {
             verify(Math.abs(label.x + label.scale * label.width / 2 - centre()) < 1, "the value over the handle")
         }
 
+        function glassIn(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.ring !== undefined)
+                    return c
+                var found = glassIn(c)
+                if (found)
+                    return found
+            }
+            return null
+        }
+
+        // Busy pulses a lit dot, whether the switch was on or off.
+        function test_switch_busy_dot() {
+            var switches = [plainSwitch, textSwitch]
+            for (var i = 0; i < switches.length; ++i) {
+                var sw = switches[i]
+                var dot = glassIn(sw)
+                sw.checked = false
+                compare(dot.radius, 0.05)
+                sw.busy = true
+                compare(dot.ring, 0.0)
+                compare(dot.radius, 0.22)
+                sw.busy = false
+                compare(dot.radius, 0.05)
+            }
+        }
+
         function test_labels() {
             compare(section.horizontalAlignment, Text.AlignRight)
             verify(Qt.colorEqual(section.color, Theme.secondaryColor))
