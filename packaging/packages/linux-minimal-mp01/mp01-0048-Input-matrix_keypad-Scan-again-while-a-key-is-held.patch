@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 22:10:00 +0000
+Subject: [PATCH] Input: matrix_keypad - Scan again while a key is held
+
+The keypad scans when a row interrupt fires on either edge. A key held
+down keeps its row asserted, so a second key on the same row changes
+nothing the interrupt sees and is never reported. On the Minimal Phone
+MP01, Alt shares its row with Q, W, A, S and Z, and Alt held with W
+typed nothing.
+
+Schedule another scan, after the debounce interval, for as long as a
+key is down. A keypad with nothing held still scans only on interrupts.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/input/keyboard/matrix_keypad.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/input/keyboard/matrix_keypad.c b/drivers/input/keyboard/matrix_keypad.c
+--- a/drivers/input/keyboard/matrix_keypad.c
++++ b/drivers/input/keyboard/matrix_keypad.c
+@@ -150,6 +150,7 @@
+ 	uint32_t new_state[MATRIX_MAX_COLS];
+ 	int row, col, code;
+ 	u32 init_row_state, new_row_state;
++	bool held = false;
+ 
+ 	/* read initial row state to detect changes between scan */
+ 	init_row_state = read_row_state(keypad);
+@@ -168,6 +169,7 @@
+ 		activate_col(keypad, col, true);
+ 
+ 		new_state[col] = read_row_state(keypad);
++		held |= new_state[col];
+ 
+ 		activate_col(keypad, col, false);
+ 	}
+@@ -201,9 +203,12 @@
+ 		keypad->scan_pending = false;
+ 	enable_row_irqs(keypad);
+ 
+-	/* read new row state and detect if value has changed */
++	/*
++	 * Scan again while a key is held: a second key on a held key's row
++	 * leaves that row asserted and raises no interrupt.
++	 */
+ 	new_row_state = read_row_state(keypad);
+-	if (init_row_state != new_row_state)
++	if (init_row_state != new_row_state || held)
+ 		matrix_keypad_schedule_scan(keypad);
+ }
+ 
