@@ -1,2 +1,8 @@
 # The e-paper panel's KMS device, whichever card number it gets next to Panfrost's.
 SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="mediatek-drm", SYMLINK+="dri/mp01-display"
+# E-paper direct drive (mediatek_drm.direct_drive, linux-minimal-mp01 mp01-0044):
+# the shell switches it, and only with MARATHON_EPD_DIRECT=1.
+ACTION=="add", SUBSYSTEM=="module", KERNEL=="mediatek_drm", \
+	TEST=="/sys/module/mediatek_drm/parameters/direct_drive", \
+	RUN+="/bin/chgrp video /sys/module/mediatek_drm/parameters/direct_drive", \
+	RUN+="/bin/chmod g+w /sys/module/mediatek_drm/parameters/direct_drive"
