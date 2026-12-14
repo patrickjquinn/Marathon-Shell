@@ -32,9 +32,27 @@ ModemManager stays the telephony stack. MediaTek's IMS daemons run
 unmodified, each in a bubblewrap sandbox, from the phone's own stock
 partitions (no blobs redistributed).
 
-- **Runtime** (`q25-ims-runtime`): mounts stock `system_a`, `vendor_a` and
-  the ART runtime APEX payload read-only from `super` (`q25-lp-map` reads
-  liblp's metadata). Units in stock order: `q25-ims-stack`, `-ua`, `-imcb`,
+- **Copy** (`q25-stock-copy`): on the first start, and each start until it
+  has everything, copies the modem image (the first 64 MiB of `md1img`),
+  the four daemons with the vendor and system libraries they load (their
+  `DT_NEEDED` closure, as the linker finds it without a namespace config,
+  and `libnetd_client.so`, which bionic loads), the runtime APEX's file
+  system, both `build.prop` files and vendor's `libmnl.so` (GNSS) to the
+  carrier, `/.q25-carrier/root/var/lib/marathon/stock-firmware`, which
+  outlives every root, with `SHA256SUMS` and a `manifest.json` naming the
+  slot and builds. Android's Virtual A/B updates and ROMs in the other slot
+  overwrite `system_a` and `vendor_a` (#502), so after this nothing reads
+  Android's partitions. It reads them with `debugfs` (nothing mounted or
+  written), slot a then slot b, and takes one slot whose `md1img` is the
+  build vendor's `init.md_apps.rc` names (`ro.vendor.md_apps.load_verno`)
+  and whose system and vendor have the same build fingerprint; a slot in
+  the middle of an update (a `-cow` partition) is not read. What it could
+  not copy (`modem`, `ims`, `gnss`) goes to
+  `/run/marathon-modem-firmware-missing`, which the shell publishes as
+  `Modem.firmwareMissing` and Settings > Mobile network shows. The
+  installer warns before it writes anything when neither slot holds them.
+- **Runtime** (`q25-ims-runtime`): binds the copy's system, vendor and
+  runtime APEX into the sandbox read-only. Units in stock order: `q25-ims-stack`, `-ua`, `-imcb`,
   `-imsm`, after `ccci_mdinit` and before `q25-modem-init` powers the radio,
   as `vendor.volte_md_status=ready` starts them on stock.
 - **Sandbox**: only the daemon's own `ccci_ims*` devices; exactly the

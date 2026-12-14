@@ -4,22 +4,22 @@
 # ECCCI modules are built with the kernel and ship in q25-kernel-modules.
 pkgname=q25-modem
 pkgver=1.0.0
-pkgrel=30
+pkgrel=31
 pkgdesc="Zinwa Q25 MD1 modem stack: CCCI daemons and services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="GPL-2.0-only AND Apache-2.0"
 options="!check !strip !tracedeps"
-depends="kmod util-linux q25-kernel-modules>=7.0.0-r30 modemmanager-mtk-ccci
+depends="python3 e2fsprogs-extra device-mapper kmod util-linux q25-kernel-modules>=7.0.0-r30 modemmanager-mtk-ccci
  mobile-broadband-provider-info bubblewrap"
 makedepends="gcc make musl-dev linux-headers"
 _units="q25-modem.target q25-modem-owner.service q25-modem-stack.service q25-modem-nv.service
  q25-ccci-rpcd.service q25-ccci-fsd.service q25-ccci-mdinit.service q25-modem-init.service
- q25-modem-reset.path q25-modem-reset.service q25-modem-sim-watch.service q25-md1-firmware.service q25-call-audio.service
+ q25-modem-reset.path q25-modem-reset.service q25-modem-sim-watch.service q25-stock-copy.service q25-call-audio.service
  q25-ims-runtime.service q25-ims-logd.service q25-ims-propd.service q25-ims-stack.service q25-ims-ua.service
  q25-ims-imcb.service q25-ims-imsm.service"
 source="q25-modem-up q25-modem-nv q25-modem-init q25-modem-sim-watch q25-call-audio q25-ims-runtime ims.prop properties modem.conf
- 78-q25-modem.rules q25-modem.conf.modprobe q25-modem.dtbo q25-md1-firmware $_units
+ 78-q25-modem.rules q25-modem.conf.modprobe q25-modem.dtbo q25-stock-copy $_units
  ModemManager-q25-call-audio.conf"
 
 prepare() {
@@ -34,17 +34,18 @@ build() {
 
 package() {
     local x="$pkgdir/usr/libexec/q25-modem" m u
-    for m in ccci_mdinit ccci_fsd ccci_rpcd q25-speech q25-lp-map q25-ims-props q25-ims-logd q25-ims-exec; do
+    for m in ccci_mdinit ccci_fsd ccci_rpcd q25-speech q25-ims-props q25-ims-logd q25-ims-exec; do
         install -Dm755 "$builddir/out/$m" "$x/$m"
     done
     install -d "$pkgdir/usr/bin"
     ln -s ../libexec/q25-modem/q25-speech "$pkgdir/usr/bin/q25-speech"
-    for m in q25-modem-up q25-modem-nv q25-modem-init q25-modem-sim-watch q25-call-audio q25-md1-firmware q25-ims-runtime; do
+    for m in q25-modem-up q25-modem-nv q25-modem-init q25-modem-sim-watch q25-call-audio q25-stock-copy q25-ims-runtime; do
         install -Dm755 "$srcdir/$m" "$x/$m"
     done
-    # q25-md1-firmware.service copies the image there on first boot.
+    # q25-stock-copy.service copies the phone's own image to the carrier once.
     install -d "$pkgdir/usr/lib/firmware/q25-md1"
-    ln -s /var/lib/q25-md1/md1img.img "$pkgdir/usr/lib/firmware/q25-md1/md1img.img"
+    ln -s /.q25-carrier/root/var/lib/marathon/stock-firmware/md1img.img \
+        "$pkgdir/usr/lib/firmware/q25-md1/md1img.img"
     install -Dm644 "$srcdir/properties" "$pkgdir/etc/q25-modem/properties"
     install -Dm644 "$srcdir/ims.prop" "$pkgdir/usr/share/q25-modem/ims.prop"
     install -Dm644 "$srcdir/modem.conf" "$pkgdir/etc/q25-modem/modem.conf"
@@ -56,6 +57,8 @@ package() {
     for u in $_units; do
         install -Dm644 "$srcdir/$u" "$pkgdir/usr/lib/systemd/system/$u"
     done
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../q25-stock-copy.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/q25-stock-copy.service"
     install -Dm644 "$srcdir/ModemManager-q25-call-audio.conf" \
         "$pkgdir/usr/lib/systemd/system/ModemManager.service.d/50-q25-call-audio.conf"
 }
@@ -63,18 +66,18 @@ sha512sums="
 ad89c3f2a02151cc1ebd956b51cff044e4ff1fe62ed393726f73beb97088569cf897189718b6d78663a41a9ac242c2a8e7a0935db7cc1fb2741af020376f8396  q25-modem-up
 feafd0fb05726d0106a576721521de5a8cff6ad9c4b2dd98ed4da965cbc8d9acc585285b8cc5bf1954b8ac17d8ba4cd583ef8d882ab1ec805e0f4a86cd63998d  q25-modem-nv
 62b519607e6453fac00b330b48edff6b1de18ccb1c347ebe0a9b280d0b9b976cc390fa74c6a48960eeee133dc7a8dd1d841a011447fab39458a893f3cdbecc54  q25-modem-init
-592b0655df21ea8d3b3d45f7c391f8052701a945d39412cc7dd885d5c15d6721df64c94bd5c12121fd0ddf56895deb7ca2e073a657e9a39472d3abd572ca1e7c  q25-modem-sim-watch
+92856a0ed3c6b883784f8b2e4201960cc77a5a9226a5cf135b1d4278c36d61194e7d63c2399242621db1d119cde3ab8972348e6988c4a8f4e20cc8894a3989f7  q25-modem-sim-watch
 52045229f3866af3fff554062bfd4efa2aeeb590059e9e221826b65144514ab543bec874e2605a3f1c7b2c3c408fb74795341b875d23f9559e64b9f766cac593  q25-call-audio
-e6812e776beb95d77ca6880005a9b7b6ca661ab09fc4ee626ad65ff123ad1054a9865b00bcdd93028216591c0e68183726b3d8d9cb812f299103b70166b16d49  q25-ims-runtime
+92be0404bff4d5e72611e22e20f140b2fd52133307f5d4a7cdc6bc972f84bd64cc539139677ca87867e95438acac4e9fc4bdb3cc2b843211dda22a0bd2a73017  q25-ims-runtime
 6b9630d429af2c08f67a8912f95ca8fbdb72e85726b689fb606495dee820f217b60a3154b82cd7571413d9778e48ade617419989480cc08c7ea0a50e5b385012  ims.prop
-9ff481adbffd3c92ebbc911e754a5cf753c572a8fbebf7bb2cf96b6d74fdf623e69ae91d8e67471948db9765c4aa8e9b400308b8cb46c3de8c261ddf025d62fe  properties
+0506ab2033b25e361708be15e0a61f6cc01b530d3e318184db25ceebd0f26a9bc42cc80496b4dd53b4e84de0f908e65804262d3aad2dc89e3c082ed3e1174bab  properties
 75757bc6ab8e9a0427827e2402e5747a07acf30c1ef959f48580f77e7847d9897ad0fd673e4127ced1d0c66d83d6a9e73bc42585a8931b8c1ad607533f2f01a9  modem.conf
 9c0473a1185803e9e66b406772fb6bf398983155ee6e264ba2a43815df45e03c29e4041b195dd627c9bd0dafbfa22ea61755ebe14ece4a1b3a14c470e208282b  78-q25-modem.rules
 8ef3d056d8509e4f871fe2b7833a5e15ee7097517e6ac8e5a7c6c7a40c3f2494da3578fec7c471dad46376394f32f2eb56818090ffbcefee5bfc6ca42013f4d2  q25-modem.conf.modprobe
 150fa4492634645845a7961575d8d96838fc7cde3624613dcfc26eb075d85f95a0a52fc9053341fac05a010762597bc172afa763a1341ae1b8f61c3563842a29  q25-modem.dtbo
-23ee0f2578ae39bf1aa29e5cdc0e84ec1ecd24fba17b22a8814b0f69a90bed4425bae044105fb0404284d9be9e5a51472443ab6c13b534e171587c508e8d2fb2  q25-md1-firmware
-527a511cfd2de133378198b0fcc50cc52bef81debd6020a573338c6a5cb8f82b9946b51d1f0aaf2930f5ec304fa268a60880b613f045ca0730a5c88eb8e1403b  q25-modem.target
-1daa9fc0334941c6d621791d92b6bf1fc335d154a2259fde463d511683aa01c562d21efb01c68c837004980af7763a5e21293fdf4389ffedb880a8b17d3cf068  q25-modem-owner.service
+a10d7ecd5d09900ed1d17888cfd8a4f8ecdbc0cb4ca4d67f504e16afc1f2e05e8ac41f25d30e36816a2965d161425960d463db0dd14c4947c654f5287f426545  q25-stock-copy
+0d471da033a3059c272555ca27a7c3f799840ac020be0fb561e22f0069d8a028350ebd74d7eb174e304204a72068ef5648e958f736afb77b50b86604600458bf  q25-modem.target
+979c7fdf2799a80f186150739c4a8fecf2881d9a3ccdce89b1f3cfb401aae307368bf71b7391cb64255c0d01e50a5ee5441faaa7914837e226647cf262f8855e  q25-modem-owner.service
 afdd4e415e32789b557e32993cddedd64ae45c564a4c311b5097cde83ab3168019a78359eb94cae6e95136634636cd6ff90aef8cdc174f8fa6459efc5d108ee1  q25-modem-stack.service
 e2be82e88817e9cbe16b738f24668085d84100bc92eeb6265e14b9bbc0b7d98c187b25915bf25246f07b7c13117a3668d83281e40d258b8bdbd22c3c69b76f63  q25-modem-nv.service
 a04b2854a0769a11bea2599ebc14fc4de91161de805dd720c815743ec9f45dfdfd984df2573c6a785b7d9d978c0dfed7469a2fb687ae47bfb613c8db072ae34f  q25-ccci-rpcd.service
@@ -84,9 +87,9 @@ b8eeab90dfc2656b7c01fce9268199de859d3f2fa5511f253b14dd17c275aa3c36d7a04422140576
 a5bee7fca7538728756f296a65dc078e14856864210a8b8baa7b1083a382c3da97f310351bc771dd12a5e7b3aabb339e9174c3207d61d48b988dcfce76e43478  q25-modem-reset.path
 68855619a9156a2f4865bef479a3569c3eb05a6ebb5b3e534389b65c4d37716b74badf2f8d5cc69181360ac0401b167037a9953f7ede693f12c30f6b85b0846c  q25-modem-reset.service
 e2a31ace31935ac5db0245738d6ef5398c6a0bee482a29963cc789aa09319ce1206a1ab5d4c6c3cd055a53083c48e2d26e478f1df7ad072cbc060014d3bdaaf1  q25-modem-sim-watch.service
-3265118b03cccc13f1a0ffc99dc8e40e5559de8bbce3b88754d9fa18142f2644006ddd8db9bfa488fa0aa615b747c44e95bd1caf8700dcdf07ef28f104dde414  q25-md1-firmware.service
+4ff0050b23a949d7bc1d9bcb3385cfbfb063f68c8b06eda538f8dba485396ee66467e0d8543ddceafa0293802e9157b063732b0f4d8cf2c74bd97f8c9a2aa8ab  q25-stock-copy.service
 af40fc079a060d5b7a41d2e610cf33f1b94ac7245aa1bbf698874d4f411450a7193644a2d8fda60792a845d78c302f9671f7c46dca324712918d8158277d4c13  q25-call-audio.service
-63c1c783bb358559da2b29641a2b850dca29ae891b09993656803fc0024c22acc3d0d66d5ebba8c60a470c15637fdeb5f75acf22cc16b8e02170603af76c3b6c  q25-ims-runtime.service
+3f54e433167b906da57298c1950c09672a7a900bbfc90866c435ddd1d69be9998a6857418540dfb5919cedd8ae0a7f1471147320888f264cd2b10592842afc00  q25-ims-runtime.service
 475b190c92bf124220bed2af9dd6d82302d60d456bd674da03e823984c2bc45e13526ed8cee563751dcf867217e99450edf9a5cc248ebc06a286abf8409ce0da  q25-ims-logd.service
 f668dc9d087ce9c3ef33a026574e99e77b4bc81688602f7764d411c8633248a9016f3508ad54147c9e426af48a168a761fdbde494311120e3cad6a23ed76a751  q25-ims-propd.service
 1e5798beebd566aa3f1e86587523a121eabe37ef35cc76019e06b205ec07c9e23c3c85ded513abe1e8715ff1adfb67c3e92eec3e098a9891565961fb7507e710  q25-ims-stack.service

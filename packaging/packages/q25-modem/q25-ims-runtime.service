@@ -1,7 +1,7 @@
 [Unit]
-Description=Q25 IMS: the stock IMS runtime, read-only from super
-Requires=dev-disk-by\x2dpartlabel-super.device
-After=dev-disk-by\x2dpartlabel-super.device local-fs.target
+Description=Q25 IMS: the stock IMS runtime, from its copy on the carrier
+Wants=q25-stock-copy.service
+After=q25-stock-copy.service local-fs.target
 PartOf=q25-modem.target
 
 [Service]
