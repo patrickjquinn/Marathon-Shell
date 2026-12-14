@@ -366,7 +366,7 @@ properties! {
     trackpad_mode: QString = QString::from("gesture"), "trackpadMode", trackpad_mode_changed, set_trackpad_mode(&QString);
     trackpad_natural_scroll: bool = true, "trackpadNaturalScroll", trackpad_natural_scroll_changed, set_trackpad_natural_scroll(bool);
     trackpad_speed: i32 = 3, "trackpadSpeed", trackpad_speed_changed, set_trackpad_speed(i32);
-    trackpad_android_arrows: bool = true, "trackpadAndroidArrows", trackpad_android_arrows_changed, set_trackpad_android_arrows(bool);
+    trackpad_android_arrows: bool = false, "trackpadAndroidArrows", trackpad_android_arrows_changed, set_trackpad_android_arrows(bool);
     show_navigation_bar: bool = true, "showNavigationBar", show_navigation_bar_changed, set_show_navigation_bar(bool);
     app_grid_columns: i32, "appGridColumns", app_grid_columns_changed, set_app_grid_columns(i32);
     search_native_apps: bool = true, "searchNativeApps", search_native_apps_changed, set_search_native_apps(bool);

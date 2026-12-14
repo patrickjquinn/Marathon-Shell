@@ -41,7 +41,9 @@ what we need).
   - The shell's own screen in front (home grid, Frames: `navigation`): the
     steps are `step()` for its QML and nothing scrolls.
   - An Android window, with Settings > Trackpad > "Arrow keys in Android
-    apps" on: the steps are arrow keys and nothing scrolls.
+    apps" on (it is off by default, as on other keyboard phones, since
+    apps not built for D-pad focus can't be scrolled then): the steps are
+    arrow keys and nothing scrolls.
   - Otherwise `appStep()`: `Tasks.handleTrackpadStep` calls the runner of
     the Marathon app in front (`Lifecycle1.Step`); other apps get nothing
     but the scrolling.

@@ -577,7 +577,7 @@ properties! {
     // How far a swipe goes, 1 (least) to 5; 3 is TrackpadGesture's own tuning.
     trackpad_speed: i32 = 3, "keys/trackpadSpeed", "trackpadSpeed", trackpad_speed_changed, on_trackpad_speed_changed, set_trackpad_speed(i32);
     // In Android apps, swipes are the arrow pad (as a TV remote's), the press OK.
-    trackpad_android_arrows: bool = true, "keys/trackpadAndroidArrows", "trackpadAndroidArrows", trackpad_android_arrows_changed, on_trackpad_android_arrows_changed, set_trackpad_android_arrows(bool);
+    trackpad_android_arrows: bool = false, "keys/trackpadAndroidArrows", "trackpadAndroidArrows", trackpad_android_arrows_changed, on_trackpad_android_arrows_changed, set_trackpad_android_arrows(bool);
     // Shown at first, as setup teaches it; hidden from Settings where keys do its work.
     show_navigation_bar: bool = true, "ui/showNavigationBar", "showNavigationBar", show_navigation_bar_changed, on_show_navigation_bar_changed, set_show_navigation_bar(bool);
     app_grid_columns: i32 = 0, "apps/gridColumns", "appGridColumns", app_grid_columns_changed, on_app_grid_columns_changed, set_app_grid_columns(i32);
