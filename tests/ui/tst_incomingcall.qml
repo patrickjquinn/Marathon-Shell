@@ -186,6 +186,26 @@ TestCase {
         compare(unlockSpy.count, 1);
     }
 
+    // Speaker and mute are switches, as Silica's: lit when on, a ring when off.
+    function test_callTogglesAreRingsWhenOff() {
+        SessionStore.isLocked = true;
+        Modem.callMuted = false;
+        Modem.speakerphone = false;
+        host.item.connected();
+        for (const name of ["muteCall", "speakerCall"]) {
+            const disc = findChild(findChild(host.item, name), "disc");
+            compare(disc.color.a, 0, name + " off: no fill");
+            verify(disc.border.width > 0, name + " off: a ring");
+        }
+        const keypad = findChild(findChild(host.item, "unlockForCall"), "disc");
+        compare(keypad.border.width, 0, "a button stays a filled disc");
+        Modem.callMuted = true;
+        const mute = findChild(findChild(host.item, "muteCall"), "disc");
+        compare(mute.border.width, 0);
+        verify(mute.color.a > 0, "on: lit");
+        Modem.callMuted = false;
+    }
+
     function luminance(c) {
         const lin = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
         return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);

@@ -102,6 +102,8 @@ Item {
         property string label
         property color fill: MColors.controlFill
         property bool checked: false
+        // A switch, not a button: lit when on, a ring when off, as Silica's.
+        property bool checkable: false
         property real size: callOverlay.smallButton
         property real box: size
 
@@ -111,6 +113,7 @@ Item {
         height: box + Silica.Theme.paddingMedium + caption.height
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.checkable: checkable
         Accessible.checked: checked
         Accessible.onPressAction: activated()
 
@@ -123,7 +126,9 @@ Item {
             width: button.size
             height: width
             radius: width / 2
-            color: button.checked ? Silica.Theme.highlightColor : button.fill
+            color: button.checked ? Silica.Theme.highlightColor : button.checkable ? "transparent" : button.fill
+            border.width: button.checkable && !button.checked ? Math.max(1, Math.round(Silica.Theme.paddingSmall / 4)) : 0
+            border.color: Silica.Theme.lightSecondaryColor
             scale: tap.pressed ? 0.92 : 1
 
             Behavior on scale {
@@ -373,6 +378,7 @@ Item {
                 objectName: "speakerCall"
                 iconName: "speaker-high"
                 label: qsTr("Speaker")
+                checkable: true
                 checked: Modem.speakerphone
                 onActivated: Modem.setSpeakerphone(!Modem.speakerphone)
             }
@@ -386,6 +392,7 @@ Item {
                 objectName: "muteCall"
                 iconName: "microphone-slash"
                 label: qsTr("Mute")
+                checkable: true
                 checked: Modem.callMuted
                 onActivated: Modem.setCallMuted(!Modem.callMuted)
             }
