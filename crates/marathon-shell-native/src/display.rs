@@ -110,6 +110,9 @@ pub mod qobject {
         /// The screen is on as Nightshade's bedside clock: the backlight held
         /// at its lowest level, auto-brightness paused.
         #[qproperty(bool, nightshade, READ, WRITE = set_nightshade, NOTIFY)]
+        /// An e-paper panel showing the sleep screen: drawn and cleared
+        /// before the display powers down, as the panel keeps its picture.
+        #[qproperty(bool, sleep_screen, cxx_name = "sleepScreen", READ, NOTIFY)]
         /// An e-paper panel whose waveform the shell picks (eink.rs).
         #[qproperty(bool, refresh_controls, cxx_name = "refreshControls", READ, CONSTANT)]
         /// The waveform the panel is in: quality, text or fast.
@@ -237,6 +240,10 @@ static SCREEN_ON: AtomicBool = AtomicBool::new(true);
 
 /// How long the keyboard stays lit after the last key or screen wake.
 const KEYBOARD_LIGHT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The sleep screen's frame reaching the panel, then the panel's clear
+/// (the driver's clear and its 100 ms restore) finishing before power-down.
+const SLEEP_SCREEN_DRAWN: Duration = Duration::from_millis(400);
+const SLEEP_SCREEN_CLEARED: Duration = Duration::from_millis(1600);
 
 /// Whether the screen is on, from any thread.
 pub(crate) fn screen_on() -> bool {
@@ -285,6 +292,9 @@ pub struct DisplayRust {
     /// The brightness to come back to after Nightshade.
     day_brightness: f64,
     refresh_controls: bool,
+    sleep_screen: bool,
+    /// Counts sleep screens, so a wake drops the one on its way.
+    sleeps: u64,
     refresh_mode: QString,
     resting_refresh_mode: QString,
     auto_clear: bool,
@@ -334,6 +344,8 @@ impl Default for DisplayRust {
             nightshade: false,
             day_brightness: 0.5,
             refresh_controls: false,
+            sleep_screen: false,
+            sleeps: 0,
             refresh_mode: QString::from("quality"),
             resting_refresh_mode: QString::from("quality"),
             auto_clear: true,
@@ -836,9 +848,49 @@ impl Display {
         self.set_screen(true);
     }
 
-    fn turn_screen_off(self: Pin<&mut Self>, reason: &QString) {
+    fn turn_screen_off(mut self: Pin<&mut Self>, reason: &QString) {
+        if self.refresh_controls && self.screen_on && !self.proximity_blanked {
+            if !self.sleep_screen {
+                log::warn(
+                    "display",
+                    format_args!("screen off by {reason}, after the sleep screen"),
+                );
+                self.as_mut().sleep_screen_then_off();
+            }
+            return;
+        }
         log::warn("display", format_args!("screen off by {reason}"));
         self.set_screen(false);
+    }
+
+    /// E-paper keeps its last picture with the display off: the sleep screen
+    /// goes up, the panel clears onto it, and then the display powers down.
+    fn sleep_screen_then_off(mut self: Pin<&mut Self>) {
+        let sleep = {
+            let mut rust = self.as_mut().rust_mut();
+            rust.sleeps += 1;
+            rust.sleeps
+        };
+        set!(self, sleep_screen, sleep_screen_changed, true);
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            Timer::after(SLEEP_SCREEN_DRAWN).await;
+            let cleared = qt.queue(move |obj| {
+                if obj.sleeps == sleep && obj.sleep_screen {
+                    eink::sleep();
+                }
+            });
+            if cleared.is_err() {
+                return;
+            }
+            Timer::after(SLEEP_SCREEN_CLEARED).await;
+            qt.queue(move |obj| {
+                if obj.sleeps == sleep && obj.sleep_screen {
+                    obj.set_screen(false);
+                }
+            })
+            .ok();
+        });
     }
 
     fn force_screen_on(mut self: Pin<&mut Self>) {
@@ -860,6 +912,10 @@ impl Display {
         let was_on = self.screen_on;
         if !on {
             self.as_mut().set_keyboards_lit(false);
+        }
+        if on && self.sleep_screen {
+            self.as_mut().rust_mut().sleeps += 1;
+            set!(self, sleep_screen, sleep_screen_changed, false);
         }
         if let (false, Some(panel)) = (on, &self.panel) {
             if let Err(e) = fs::write(panel.dir.join("bl_power"), "4\n") {

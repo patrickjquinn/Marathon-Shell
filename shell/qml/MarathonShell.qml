@@ -1398,7 +1398,7 @@ Item {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn && !Display.nightshade) {
+            } else if (Display.screenOn && !Display.nightshade && !Display.sleepScreen) {
                 powerButtonTimer.start();
             }
         }
@@ -1413,7 +1413,7 @@ Item {
                 Display.turnScreenOff("power key on " + device);
             } else if (Display.nightshade) {
                 nightshade.leave("");
-            } else if (!Display.screenOn) {
+            } else if (!Display.screenOn || Display.sleepScreen) {
                 Display.turnScreenOn("power key on " + device);
             }
         }
