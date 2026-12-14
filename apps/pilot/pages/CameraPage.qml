@@ -8,6 +8,7 @@
 
 import QtQuick
 import QtMultimedia
+import Nemo.KeepAlive 1.2
 import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import MarathonOS.Pilot 1.0
@@ -35,6 +36,10 @@ Page {
             }
         }
         videoOutput: viewfinder
+    }
+
+    DisplayBlanking {
+        preventBlanking: camera.active
     }
 
     VideoOutput {

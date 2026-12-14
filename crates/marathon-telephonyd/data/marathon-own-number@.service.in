@@ -1,0 +1,12 @@
+[Unit]
+Description=Write the phone's own number to the SIM
+
+[Service]
+Type=oneshot
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/marathon-telephonyd --write-sim-number %I
+TimeoutStartSec=50
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+PrivateNetwork=yes

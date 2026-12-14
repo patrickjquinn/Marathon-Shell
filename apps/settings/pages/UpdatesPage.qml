@@ -65,6 +65,7 @@ Page {
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
 
         PullDownMenu {
             busy: page.busy
@@ -136,6 +137,13 @@ Page {
                 maximumValue: 100
                 value: Updates.progress
                 label: qsTr("%1%").arg(Updates.progress)
+            }
+            Button {
+                objectName: "checkButton"
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: ["idle", "upToDate", "error", "rolledBack", "notInstalled"].indexOf(page.updateState) >= 0
+                text: qsTr("Check now")
+                onClicked: Updates.checkNow()
             }
             Button {
                 objectName: "installButton"

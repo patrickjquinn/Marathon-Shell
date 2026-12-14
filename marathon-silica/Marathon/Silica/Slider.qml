@@ -1,5 +1,6 @@
 import QtQuick
 import Sailfish.Silica as S
+import "TrackpadLists.js" as TrackpadLists
 
 S.Slider {
     id: root
@@ -25,6 +26,8 @@ S.Slider {
     }
     Keys.onPressed: function (event) {
         if (!root.enabled)
+            return;
+        if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && TrackpadLists.stepping(root))
             return;
         const page = (root.maximumValue - root.minimumValue) / 10;
         switch (event.key) {

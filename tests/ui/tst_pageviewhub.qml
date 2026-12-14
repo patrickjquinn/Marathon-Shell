@@ -140,4 +140,23 @@ TestCase {
         verify(!sheet.open);
         verify(!pages.hubOverlayOpen);
     }
+
+    // The trackpad passes through Frames, card by card: left to the Hub,
+    // right to the apps.
+    function test_trackpadPassesThroughFrames() {
+        const across = dx => {
+            for (let i = 0; i < 4 && pageView().currentIndex === 1; ++i)
+                pages.trackpadStep(dx, 0);
+        };
+        pages.jumpToIndex(1);
+        tryCompare(pageView(), "currentIndex", 1);
+        verify(pages.trackpadNavigates);
+        across(1);
+        tryCompare(pageView(), "currentIndex", 2);
+        pages.jumpToIndex(1);
+        tryCompare(pageView(), "currentIndex", 1);
+        across(-1);
+        tryCompare(pageView(), "currentIndex", 0);
+        verify(!pages.trackpadNavigates);
+    }
 }

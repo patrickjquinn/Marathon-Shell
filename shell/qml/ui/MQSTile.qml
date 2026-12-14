@@ -3,8 +3,9 @@ import MarathonOS.Shell
 import Sailfish.Silica 1.0 as Silica
 
 // Quick Settings switch, as BB10's: a disc with the glyph at the left, lit
-// when on; what it is and how it stands at the right ("SKYZMTGV" over
-// "Wi-Fi · good"). A tap switches it; holding it opens its settings page.
+// when on, a ring when off and faded when unavailable, as Silica's switches;
+// what it is and how it stands at the right ("SKYZMTGV" over "Wi-Fi · good").
+// A tap switches it; holding it opens its settings page.
 Item {
     id: tile
 
@@ -12,6 +13,8 @@ Item {
     property string label: ""
     property string status: ""
     property bool on: false
+    // Nothing a tap could switch (no SIM): faded, and a tap does nothing.
+    property bool available: true
     // One-shot actions (Screenshot, Camera) are buttons, not switches.
     property bool checkable: true
     // Its settings page, if it has one: holding the tile opens it.
@@ -32,12 +35,17 @@ Item {
     Accessible.name: status !== "" ? label + ", " + status : label
     Accessible.checkable: checkable
     Accessible.checked: checkable && on
-    Accessible.onPressAction: toggled()
+    Accessible.onPressAction: tap()
     // Tab reaches each tile on a hardware keyboard; Return or Space toggles it.
     activeFocusOnTab: true
-    Keys.onReturnPressed: toggled()
-    Keys.onEnterPressed: toggled()
-    Keys.onSpacePressed: toggled()
+    Keys.onReturnPressed: tap()
+    Keys.onEnterPressed: tap()
+    Keys.onSpacePressed: tap()
+
+    function tap() {
+        if (available)
+            toggled();
+    }
 
     MPressHighlight {
         anchors.fill: parent
@@ -66,17 +74,16 @@ Item {
         width: tile.discSize
         height: width
         radius: width / 2
-        color: lit ? MColors.accentFill : MColors.controlFill
-        opacity: pressed ? 0.6 : 1
-        border.width: MColors.eink && !lit ? 1 : 0
-        border.color: MColors.border
+        color: lit ? MColors.accentFill : "transparent"
+        opacity: (tile.available ? 1 : Silica.Theme.opacityLow) * (pressed ? 0.6 : 1)
+        border.width: lit ? 0 : Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
+        border.color: MColors.eink ? MColors.border : Silica.Theme.secondaryColor
 
         GlyphIcon {
             anchors.centerIn: parent
             name: tile.iconName
             size: tile.glyphSize
-            // Ink on an off tile's paper on e-paper.
-            color: MColors.eink && !parent.lit ? Silica.Theme.primaryColor : "white"
+            color: parent.lit ? "white" : Silica.Theme.primaryColor
         }
     }
 
@@ -88,6 +95,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Silica.Theme.paddingSmall
         anchors.verticalCenter: parent.verticalCenter
+        opacity: tile.available ? 1 : Silica.Theme.opacityLow
 
         Text {
             width: parent.width
@@ -102,7 +110,8 @@ Item {
             width: parent.width
             visible: text !== ""
             text: tile.status
-            color: Silica.Theme.secondaryColor
+            // Silica's highlight for what is on, as Settings shows a chosen value.
+            color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
             font.family: Silica.Theme.fontFamily
             font.pixelSize: Silica.Theme.fontSizeTiny
             elide: Text.ElideRight
@@ -126,7 +135,7 @@ Item {
         id: tileMouse
 
         anchors.fill: parent
-        onClicked: tile.toggled()
+        onClicked: tile.tap()
         // Held: its settings page, or what `held` does where it has none.
         onPressAndHold: tile.hasPage ? tile.opened() : tile.held()
     }

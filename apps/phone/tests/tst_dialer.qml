@@ -4,6 +4,7 @@ import Sailfish.Silica 1.0
 import Marathon.Silica 1.0
 import Marathon.Platform 1.0
 import ".."
+import "../Phone.js" as Phone
 
 TestCase {
     id: testCase
@@ -303,5 +304,69 @@ TestCase {
         compare(app.dialedNumber, "57");
         keyClick(Qt.Key_Backspace);
         compare(app.dialedNumber, "5");
+    }
+    function ussdPage(app) {
+        tryVerify(() => app.pageStack.currentPage.objectName === "ussdPage" && !app.pageStack.busy);
+        return app.pageStack.currentPage;
+    }
+
+    // A carrier code goes to the network, not into a call.
+    function test_ussdCodeShowsTheNetworksReply() {
+        const app = makeApp();
+        type(app, "*100#");
+        findChild(app.pageStack.currentPage, "callButton").clicked(null);
+        const page = ussdPage(app);
+        compare(Telephony.log, ["ussd:*100#"]);
+        verify(findChild(page, "ussdBusy").running);
+        Telephony.ussdReply("Your balance is EUR 5.00", false);
+        compare(findChild(page, "ussdReply").text, "Your balance is EUR 5.00");
+        verify(!findChild(page, "ussdAnswer").visible);
+        compare(findChild(page, "ussdClose").text, "Done");
+        findChild(page, "ussdClose").clicked(null);
+        tryVerify(() => app.pageStack.currentPage.objectName !== "ussdPage" && !app.pageStack.busy);
+        compare(Telephony.log, ["ussd:*100#"]);
+        compare(app.callNumber, "");
+    }
+
+    function test_ussdMenuTakesAnAnswerOrIsCancelled() {
+        const app = makeApp();
+        type(app, "*123#");
+        findChild(app.pageStack.currentPage, "callButton").clicked(null);
+        const page = ussdPage(app);
+        Telephony.ussdReply("1. Balance 2. Offers", true);
+        const answer = findChild(page, "ussdAnswer");
+        verify(answer.visible);
+        const send = findChild(page, "ussdSend");
+        verify(!send.enabled);
+        answer.text = "1";
+        send.clicked(null);
+        compare(Telephony.log, ["ussd:*123#", "ussd-respond:1"]);
+        verify(findChild(page, "ussdBusy").running);
+        Telephony.ussdReply("Pick an offer: 1. Data 2. Texts", true);
+        compare(findChild(page, "ussdClose").text, "Cancel");
+        findChild(page, "ussdClose").clicked(null);
+        tryVerify(() => app.pageStack.currentPage.objectName !== "ussdPage" && !app.pageStack.busy);
+        compare(Telephony.log[Telephony.log.length - 1], "ussd-cancel");
+    }
+
+    function test_ussdFailureIsShown() {
+        const app = makeApp();
+        type(app, "*100#");
+        findChild(app.pageStack.currentPage, "callButton").clicked(null);
+        const page = ussdPage(app);
+        Telephony.ussdFailed("No modem");
+        compare(findChild(page, "ussdReply").text, "Couldn't send the code: No modem");
+    }
+
+    function test_onlyCarrierCodesAreUssd() {
+        verify(Phone.isUssd("*100#"));
+        verify(Phone.isUssd("#100#"));
+        verify(!Phone.isUssd("*#06#"));
+        verify(!Phone.isUssd("0871234567"));
+        verify(!Phone.isUssd("*100"));
+        const app = makeApp();
+        type(app, "*#06#");
+        findChild(app.pageStack.currentPage, "callButton").clicked(null);
+        compare(Telephony.log, ["dial:*#06#"]);
     }
 }

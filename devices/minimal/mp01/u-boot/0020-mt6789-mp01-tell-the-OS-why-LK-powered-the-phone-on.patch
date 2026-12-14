@@ -1,0 +1,171 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: tell the OS why LK powered the phone on
+
+On the Q25, U-Boot reads the preloader's boot reason and boot mode from
+its boot tags and passes them on as /chosen/marathon,boot-reason and
+marathon,boot-mode, so the OS can start its charging target when a
+charger turned the phone on. Chain-loaded, that code is left out: LK
+has read the tags and freed their memory before it starts U-Boot, and
+the OS gets Marathon's tree, not LK's. Plugging a charger into a
+switched-off MP01 started the whole system.
+
+Take both from what LK hands over instead, once its tree is copied.
+The boot mode is LK's own choice, already in MediaTek's numbers, in
+/chosen/atag,boot (size, tag, mode, type; little-endian), so a charger
+start shows as 8, kernel power-off charging. The boot reason reaches
+the kernel only by name, as androidboot.bootreason in the bootconfig
+LK appends to its initrd (/chosen linux,initrd-start/end): each entry
+is "\nandroidboot.<key>=<value>", then the size, the checksum and
+"#BOOTCONFIG\n". The name goes back to its number through the table
+LK's own image uses (usb is 1, the charger). Names LK picks for a
+reset from its exception records, such as "reboot", have no single
+number and are left out, as is either property LK did not provide.
+
+ft_system_setup() then sets them as the Q25 does, and U-Boot prints
+what it found.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/chainload.c b/arch/arm/mach-mediatek/mt6789/chainload.c
+index bbe7485f..9e2a1c72 100644
+--- a/arch/arm/mach-mediatek/mt6789/chainload.c
++++ b/arch/arm/mach-mediatek/mt6789/chainload.c
+@@ -5,7 +5,7 @@
+  * nodes, and U-Boot relocates below 3 GiB into the highest free stretch
+  * that no /reserved-memory or /memreserve/ entry covers. Those entries stay
+  * out of U-Boot's allocations and go on to the OS's tree, with LK's panel
+- * as its simple-framebuffer.
++ * as its simple-framebuffer and why LK booted.
+  */
+ 
+ #include <dm.h>
+@@ -19,6 +19,7 @@
+ #include <asm/global_data.h>
+ #include <asm/sections.h>
+ #include <asm/system.h>
++#include <asm/unaligned.h>
+ #include <linux/errno.h>
+ #include <linux/kernel.h>
+ #include <linux/libfdt.h>
+@@ -201,6 +202,83 @@ phys_addr_t board_get_usable_ram_top(phys_size_t __maybe_unused total_size)
+ /* LK's tree, copied once U-Boot can allocate: EFI may load over the original */
+ static void *lk_fdt;
+ 
++#define BOOTCONFIG_MAGIC	"#BOOTCONFIG\n"
++#define BOOTCONFIG_MAGIC_LEN	12
++#define LK_BOOT_REASON		"\nandroidboot.bootreason="
++
++/* LK's names for the preloader's boot reasons, and their numbers */
++static const struct {
++	const char *name;
++	u32 value;
++} lk_boot_reasons[] = {
++	{ "PowerKey", 0 }, { "usb", 1 }, { "rtc", 2 }, { "wdt", 3 },
++	{ "tool_by_pass_pwk", 5 }, { "2sec_reboot", 6 }, { "unknown_reboot", 7 },
++	{ "wdt_sw", 9 }, { "wdt_hw", 10 }, { "ocp", 30 }, { "reboot_longkey", 31 },
++	{ "power_loss", 32 }, { "RebootException", 33 },
++};
++
++static struct {
++	bool valid;
++	u32 value;
++} boot_reason, boot_mode;
++
++static ulong chosen_addr(const void *fdt, int chosen, const char *name)
++{
++	int len;
++	const fdt32_t *cell = fdt_getprop(fdt, chosen, name, &len);
++
++	return cell && (len == 4 || len == 8) ? fdt_read_number(cell, len / 4) : 0;
++}
++
++/*
++ * LK passes the boot mode it chose in /chosen/atag,boot (size, tag, mode,
++ * type, little-endian), and the boot reason only by name, in the bootconfig
++ * it appends to the initrd: one "\nandroidboot.<key>=<value>" per entry.
++ */
++static void lk_boot_reason(const void *fdt)
++{
++	const char *data, *val = NULL;
++	ulong start, end, hdr;
++	const u8 *atag;
++	int chosen, len, i;
++	u32 size;
++
++	chosen = fdt_path_offset(fdt, "/chosen");
++	if (chosen < 0)
++		return;
++	atag = fdt_getprop(fdt, chosen, "atag,boot", &len);
++	if (atag && len >= 12) {
++		boot_mode.valid = true;
++		boot_mode.value = get_unaligned_le32(atag + 8);
++	}
++
++	start = chosen_addr(fdt, chosen, "linux,initrd-start");
++	end = chosen_addr(fdt, chosen, "linux,initrd-end");
++	if (start && end >= start + 8 + BOOTCONFIG_MAGIC_LEN &&
++	    !memcmp((void *)end - BOOTCONFIG_MAGIC_LEN, BOOTCONFIG_MAGIC,
++		    BOOTCONFIG_MAGIC_LEN)) {
++		hdr = end - BOOTCONFIG_MAGIC_LEN - 8;
++		size = get_unaligned_le32((void *)hdr);
++		data = (const char *)hdr - size;
++		if (size <= hdr - start && memchr(data, '\0', size))
++			val = strstr(data, LK_BOOT_REASON);
++	}
++	if (val) {
++		val += strlen(LK_BOOT_REASON);
++		len = strcspn(val, "\n");
++		for (i = 0; i < ARRAY_SIZE(lk_boot_reasons); i++) {
++			if (strlen(lk_boot_reasons[i].name) == len &&
++			    !strncmp(val, lk_boot_reasons[i].name, len)) {
++				boot_reason.valid = true;
++				boot_reason.value = lk_boot_reasons[i].value;
++				break;
++			}
++		}
++	}
++	printf("LK boot mode %d, boot reason %.*s\n",
++	       boot_mode.valid ? (int)boot_mode.value : -1, val ? len : 0, val ?: "");
++}
++
+ int board_late_init(void)
+ {
+ 	const void *fdt = (const void *)get_prev_bl_fdt_addr();
+@@ -210,6 +288,7 @@ int board_late_init(void)
+ 		return -ENOMEM;
+ 	memcpy(lk_fdt, fdt, fdt_totalsize(fdt));
+ 	boot_fdt_add_mem_rsv_regions(lk_fdt);
++	lk_boot_reason(lk_fdt);
+ 	return 0;
+ }
+ 
+@@ -295,6 +374,24 @@ static int ft_framebuffer(void *blob)
+ 				       priv->line_length, "a8r8g8b8");
+ }
+ 
++/*
++ * Why the phone powered on, as the Q25's U-Boot passes it on:
++ * /chosen/marathon,boot-reason (MediaTek's numbers: 0 power key, 1 charger,
++ * 2 RTC alarm, 3+ reset) and marathon,boot-mode.
++ */
++static int ft_boot_reason(void *blob)
++{
++	int chosen = fdt_find_or_add_subnode(blob, 0, "chosen");
++
++	if (chosen < 0)
++		return chosen;
++	if (boot_reason.valid)
++		fdt_setprop_u32(blob, chosen, "marathon,boot-reason", boot_reason.value);
++	if (boot_mode.valid)
++		fdt_setprop_u32(blob, chosen, "marathon,boot-mode", boot_mode.value);
++	return 0;
++}
++
+ int ft_system_setup(void *blob, struct bd_info *bd)
+ {
+ 	int ret;
+@@ -304,5 +401,6 @@ int ft_system_setup(void *blob, struct bd_info *bd)
+ 	ret = ft_lk_reserved(blob);
+ 	if (ret)
+ 		printf("LK reserved-memory not passed on: %d\n", ret);
++	ret = ret ?: ft_boot_reason(blob);
+ 	return ret ?: ft_framebuffer(blob);
+ }

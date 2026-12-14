@@ -48,6 +48,8 @@ Item {
     // Woken and not unlocked, the screen goes off this long after the wake
     // or the last use of the lock screen.
     property int glanceMs: 10000
+    // First-run setup, locked until it ends: the shell's own idle timer covers it.
+    property bool inSetup: false
     signal unlockRequested
     // The dissolve after acceptUnlock() is done: unlock without asking again.
     signal unlockAccepted
@@ -171,7 +173,7 @@ Item {
         // — same logic as MarathonShell.idleScreenTimer. Otherwise a 0
         // interval fires every tick and blanks the lock screen immediately.
         // Locked covers the PIN pad, which hides the lock screen.
-        readonly property bool armed: (lockScreen.visible || SessionStore.isLocked) && Display.screenOn && !Display.nightshade && !AlarmManagerCpp.hasActiveAlarm && (typeof SettingsManagerCpp === 'undefined' || SettingsManagerCpp.screenTimeout > 0)
+        readonly property bool armed: (lockScreen.visible || SessionStore.isLocked) && !lockScreen.inSetup && Display.screenOn && !Display.nightshade && !AlarmManagerCpp.hasActiveAlarm && (typeof SettingsManagerCpp === 'undefined' || SettingsManagerCpp.screenTimeout > 0)
 
         function rearm() {
             if (armed)

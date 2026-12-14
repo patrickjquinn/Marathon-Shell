@@ -20,6 +20,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 glow;      // core, length, fade, strength
     vec4 dash;      // on (0 or 1), start, period, dashLength
     vec4 extra;     // the item's origin in the scene; halo length; end of the dashes
+    vec4 ring;      // x: ring radius, 0 for a dot
 };
 
 // Keel's 8x8 glass dither (keel/silica/ambience/make-ambience.py), 0..1;
@@ -43,10 +44,11 @@ float ditherAt(vec2 p)
 }
 
 // One glow, premultiplied.
-vec4 glowAt(float d, float core, float len, vec4 c, float strength, float dither)
+vec4 glowAt(float r, float core, float len, vec4 c, float strength, float dither)
 {
+    float d = ring.x > 0.0 ? abs(r - ring.x) : r;
     float i = d <= core ? 1.0 : exp(-(d - core) / max(0.5, len));
-    float toEdge = shape.w - d;
+    float toEdge = shape.w - r;
     if (toEdge <= 0.0)
         return vec4(0.0);
     if (toEdge < glow.z)

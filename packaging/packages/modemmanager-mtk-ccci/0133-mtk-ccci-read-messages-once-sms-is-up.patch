@@ -1,0 +1,604 @@
+From 06b4d37c03bedccf36247ae372872acb3671e0b7 Mon Sep 17 00:00:00 2001
+From: Zepto <XGZepto@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 07:32:10 -0500
+Subject: [PATCH 1/3] mtk-ccci: read messages once the modem's SMS service is
+ up
+
+A MediaTek modem's SMS service comes up some time after the radio, and on
+the Zinwa Q25 only with the IMS daemons running; it announces it with
++EIND: 1. Until then every SMS command fails, +CNMI=? included. When
+ModemManager probed the modem before that, it either found no messaging
+support at all or enabled messaging with no storage ("cannot set default
+storage"), and never read an incoming message: messages stayed on the
+SIM until ModemManager was restarted.
+
+- The messaging interface gets mm_iface_modem_messaging_storages_ready()
+  for plugins whose modem announces its SMS service. When enabling found
+  no storage reported, messaging waits for it; then it loads the
+  supported and current storages and runs the rest of the enable
+  sequence (SMS format, default storage, the messages already stored,
+  new message indications) without installing the unsolicited message
+  handlers a second time. Disabling the modem ends the wait.
+- Enabling asks for the storages once more as it finishes, for a service
+  that came up before ModemManager was listening, and a +EIND: 1 that
+  comes while the storages are being asked for asks again if that fails.
+- The mtk-ccci plugin reports messaging as supported, as the modem has
+  an SMS service, and calls it on +EIND: 1.
+- A failed +CMGF=? or +CMGF=0 is no longer final: the format is asked
+  for again once the service is up instead of staying in text mode.
+---
+ src/mm-broadband-modem.c                      |   8 +-
+ src/mm-iface-modem-messaging.c                | 318 ++++++++++++++----
+ src/mm-iface-modem-messaging.h                |   5 +
+ .../mtk-ccci/mm-broadband-modem-mtk-ccci.c    |  60 ++++
+ 4 files changed, 331 insertions(+), 60 deletions(-)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index d337dad..0abcc1c 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -7407,6 +7407,8 @@ cmgf_set_ready (MMBroadbandModem *self,
+         mm_obj_dbg (self, "failed to set preferred SMS mode: %s; assuming text mode'", error->message);
+         g_error_free (error);
+         self->priv->modem_messaging_sms_pdu_mode = FALSE;
++        /* The SMS service may not be up yet: ask for the modes again next time */
++        self->priv->sms_supported_modes_checked = FALSE;
+     } else
+         mm_obj_dbg (self, "successfully set preferred SMS mode: '%s'",
+                     self->priv->modem_messaging_sms_pdu_mode ? "PDU" : "text");
+@@ -7450,7 +7452,9 @@ cmgf_format_check_ready (MMBroadbandModem *self,
+                                            &error)) {
+         mm_obj_dbg (self, "failed to query supported SMS modes: %s", error->message);
+         g_error_free (error);
+-    }
++    } else
++        /* An error may only mean the SMS service isn't up yet: ask again */
++        self->priv->sms_supported_modes_checked = TRUE;
+ 
+     /* Only use text mode if PDU mode not supported */
+     self->priv->modem_messaging_sms_pdu_mode = TRUE;
+@@ -7463,8 +7467,6 @@ cmgf_format_check_ready (MMBroadbandModem *self,
+                         "will anyway default to PDU mode");
+     }
+ 
+-    self->priv->sms_supported_modes_checked = TRUE;
+-
+     set_preferred_sms_format (self, task);
+ }
+ 
+diff --git a/src/mm-iface-modem-messaging.c b/src/mm-iface-modem-messaging.c
+index be085bf..129d4bd 100644
+--- a/src/mm-iface-modem-messaging.c
++++ b/src/mm-iface-modem-messaging.c
+@@ -27,11 +27,15 @@
+ #define SUPPORT_CHECKED_TAG "messaging-support-checked-tag"
+ #define SUPPORTED_TAG       "messaging-supported-tag"
+ #define STORAGE_CONTEXT_TAG "messaging-storage-context-tag"
++#define STORAGE_WAIT_TAG    "messaging-storage-wait-tag"
+ 
+ static GQuark support_checked_quark;
+ static GQuark supported_quark;
+ static GQuark storage_context_quark;
+ 
++static void storage_wait_start (MMIfaceModemMessaging *self);
++static void storage_wait_stop  (MMIfaceModemMessaging *self);
++
+ G_DEFINE_INTERFACE (MMIfaceModemMessaging, mm_iface_modem_messaging, MM_TYPE_IFACE_MODEM)
+ 
+ /*****************************************************************************/
+@@ -745,6 +749,8 @@ mm_iface_modem_messaging_disable (MMIfaceModemMessaging *self,
+     DisablingContext *ctx;
+     GTask *task;
+ 
++    storage_wait_stop (self);
++
+     ctx = g_new0 (DisablingContext, 1);
+     ctx->step = DISABLING_STEP_FIRST;
+ 
+@@ -785,6 +791,9 @@ struct _EnablingContext {
+     EnablingStep step;
+     MmGdbusModemMessaging *skeleton;
+     guint mem1_storage_index;
++    /* Set up again once the modem reports its storages: the unsolicited
++     * message handlers are already in place */
++    gboolean storages_ready;
+ };
+ 
+ static void
+@@ -1078,9 +1087,22 @@ interface_enabling_step (GTask *task)
+                           NULL);
+         }
+ 
+-        if (default_storage == MM_SMS_STORAGE_UNKNOWN)
+-            mm_obj_warn (self, "cannot set default storage, none of the suggested ones supported");
+-        else if (MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage &&
++        if (default_storage == MM_SMS_STORAGE_UNKNOWN) {
++            StorageContext *storage_ctx;
++
++            storage_ctx = get_storage_context (self);
++            /* No storage reported at all: the modem's SMS service may not be
++             * up yet. Messaging is set up once the plugin reports it is
++             * (mm_iface_modem_messaging_storages_ready()). */
++            if (!ctx->storages_ready &&
++                (!storage_ctx->supported_mem2 || !storage_ctx->supported_mem2->len) &&
++                MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->load_supported_storages &&
++                MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->load_supported_storages_finish) {
++                mm_obj_info (self, "no SMS storage reported yet: waiting for the modem's SMS service");
++                storage_wait_start (self);
++            } else
++                mm_obj_warn (self, "cannot set default storage, none of the suggested ones supported");
++        } else if (MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage &&
+                  MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage_finish) {
+             MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage (
+                 self,
+@@ -1105,7 +1127,8 @@ interface_enabling_step (GTask *task)
+ 
+     case ENABLING_STEP_SETUP_UNSOLICITED_EVENTS:
+         /* Allow setting up unsolicited events */
+-        if (MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events &&
++        if (!ctx->storages_ready &&
++            MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events &&
+             MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events_finish) {
+             MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events (
+                 self,
+@@ -1130,6 +1153,9 @@ interface_enabling_step (GTask *task)
+         /* fall through */
+ 
+     case ENABLING_STEP_LAST:
++        /* The SMS service may have come up before the wait started */
++        if (!ctx->storages_ready)
++            mm_iface_modem_messaging_storages_ready (self);
+         /* We are done without errors! */
+         g_task_return_boolean (task, TRUE);
+         g_object_unref (task);
+@@ -1142,6 +1168,175 @@ interface_enabling_step (GTask *task)
+     g_assert_not_reached ();
+ }
+ 
++/*****************************************************************************/
++/* Storages the modem did not report while it enabled, asked for once it
++ * says its SMS service is up */
++
++/* Kept while enabled messaging waits for storages */
++typedef struct {
++    gboolean asking;
++    /* The service came up while asking: ask again if that failed */
++    gboolean again;
++} StorageWait;
++
++static GQuark storage_wait_quark;
++
++static void publish_supported_storages (MMIfaceModemMessaging *self,
++                                        MmGdbusModemMessaging *skeleton);
++
++static StorageWait *
++get_storage_wait (MMIfaceModemMessaging *self)
++{
++    if (G_UNLIKELY (!storage_wait_quark))
++        storage_wait_quark = g_quark_from_static_string (STORAGE_WAIT_TAG);
++    return g_object_get_qdata (G_OBJECT (self), storage_wait_quark);
++}
++
++static void
++storage_wait_start (MMIfaceModemMessaging *self)
++{
++    if (!get_storage_wait (self))
++        g_object_set_qdata_full (G_OBJECT (self), storage_wait_quark,
++                                 g_new0 (StorageWait, 1), g_free);
++}
++
++static void
++storage_wait_stop (MMIfaceModemMessaging *self)
++{
++    if (get_storage_wait (self))
++        g_object_set_qdata (G_OBJECT (self), storage_wait_quark, NULL);
++}
++
++static void
++storages_ready_enabled (MMIfaceModemMessaging *self,
++                        GAsyncResult          *res,
++                        gpointer               user_data)
++{
++    g_autoptr(GError) error = NULL;
++
++    if (!g_task_propagate_boolean (G_TASK (res), &error))
++        mm_obj_warn (self, "couldn't set up messaging with the storages reported: %s", error->message);
++    else
++        mm_obj_info (self, "messaging set up with the storages reported");
++}
++
++/* Takes the skeleton reference */
++static void
++storages_ready_enable (MMIfaceModemMessaging *self,
++                       MmGdbusModemMessaging *skeleton)
++{
++    EnablingContext *ctx;
++    GTask           *task;
++
++    /* The SMS format, the default storage, the messages already stored, and
++     * new message indications, as enabling would have set them up */
++    ctx = g_new0 (EnablingContext, 1);
++    ctx->step = ENABLING_STEP_SETUP_SMS_FORMAT;
++    ctx->storages_ready = TRUE;
++    ctx->skeleton = skeleton;
++    task = g_task_new (self, NULL, (GAsyncReadyCallback)storages_ready_enabled, NULL);
++    g_task_set_task_data (task, ctx, (GDestroyNotify)enabling_context_free);
++    interface_enabling_step (task);
++}
++
++static void
++storages_ready_current_loaded (MMIfaceModemMessaging *self,
++                               GAsyncResult          *res,
++                               MmGdbusModemMessaging *skeleton)
++{
++    MMSmsStorage      current_storage = MM_SMS_STORAGE_UNKNOWN;
++    g_autoptr(GError) error = NULL;
++
++    if (!MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->init_current_storages_finish (
++            self, res, &current_storage, &error))
++        mm_obj_dbg (self, "couldn't read the current storages: %s", error->message);
++    else
++        g_object_set (self,
++                      MM_IFACE_MODEM_MESSAGING_SMS_DEFAULT_STORAGE, current_storage,
++                      NULL);
++    storages_ready_enable (self, skeleton);
++}
++
++static void
++storages_ready_loaded (MMIfaceModemMessaging *self,
++                       GAsyncResult          *res,
++                       gpointer               user_data)
++{
++    StorageWait           *wait;
++    StorageContext        *storage_ctx;
++    MmGdbusModemMessaging *skeleton = NULL;
++    GArray                *mem1 = NULL;
++    GArray                *mem2 = NULL;
++    GArray                *mem3 = NULL;
++    g_autoptr(GError)      error = NULL;
++
++    MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->load_supported_storages_finish (
++        self, res, &mem1, &mem2, &mem3, &error);
++
++    /* Disabled meanwhile */
++    wait = get_storage_wait (self);
++    if (wait)
++        g_object_get (self, MM_IFACE_MODEM_MESSAGING_DBUS_SKELETON, &skeleton, NULL);
++    if (!wait || !skeleton || !mem1 || !mem2 || !mem3 || !mem2->len) {
++        g_clear_pointer (&mem1, g_array_unref);
++        g_clear_pointer (&mem2, g_array_unref);
++        g_clear_pointer (&mem3, g_array_unref);
++        g_clear_object (&skeleton);
++        if (wait) {
++            mm_obj_info (self, "the modem reported no SMS storage yet: %s",
++                         error ? error->message : "none listed");
++            wait->asking = FALSE;
++            if (wait->again) {
++                wait->again = FALSE;
++                mm_iface_modem_messaging_storages_ready (self);
++            }
++        }
++        return;
++    }
++    storage_wait_stop (self);
++
++    storage_ctx = get_storage_context (self);
++    g_clear_pointer (&storage_ctx->supported_mem1, g_array_unref);
++    g_clear_pointer (&storage_ctx->supported_mem2, g_array_unref);
++    g_clear_pointer (&storage_ctx->supported_mem3, g_array_unref);
++    storage_ctx->supported_mem1 = mem1;
++    storage_ctx->supported_mem2 = mem2;
++    storage_ctx->supported_mem3 = mem3;
++    publish_supported_storages (self, skeleton);
++
++    /* The storages in use, as initialization would have read them */
++    if (MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->init_current_storages &&
++        MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->init_current_storages_finish) {
++        MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->init_current_storages (
++            self,
++            (GAsyncReadyCallback)storages_ready_current_loaded,
++            skeleton);
++        return;
++    }
++    storages_ready_enable (self, skeleton);
++}
++
++void
++mm_iface_modem_messaging_storages_ready (MMIfaceModemMessaging *self)
++{
++    StorageWait *wait;
++
++    /* Only while enabled messaging waits for storages */
++    wait = get_storage_wait (self);
++    if (!wait)
++        return;
++    if (wait->asking) {
++        wait->again = TRUE;
++        return;
++    }
++    mm_obj_info (self, "asking the modem for its SMS storages");
++    wait->asking = TRUE;
++    MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->load_supported_storages (
++        self,
++        (GAsyncReadyCallback)storages_ready_loaded,
++        NULL);
++}
++
+ void
+ mm_iface_modem_messaging_enable (MMIfaceModemMessaging *self,
+                                  GCancellable *cancellable,
+@@ -1213,6 +1408,66 @@ skip_unknown_storages (GArray *mem)
+     }
+ }
+ 
++static void
++publish_supported_storages (MMIfaceModemMessaging *self,
++                            MmGdbusModemMessaging *skeleton)
++{
++    StorageContext *storage_ctx;
++    gchar *mem1;
++    gchar *mem2;
++    gchar *mem3;
++    GArray *supported_storages;
++    guint i;
++
++    storage_ctx = get_storage_context (self);
++
++    /* Never add unknown storages */
++    skip_unknown_storages (storage_ctx->supported_mem1);
++    skip_unknown_storages (storage_ctx->supported_mem2);
++    skip_unknown_storages (storage_ctx->supported_mem3);
++
++    mem1 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem1->data,
++                                                storage_ctx->supported_mem1->len);
++    mem2 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem2->data,
++                                                storage_ctx->supported_mem2->len);
++    mem3 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem3->data,
++                                                storage_ctx->supported_mem3->len);
++
++    mm_obj_dbg (self, "supported storages loaded:");
++    mm_obj_dbg (self, "  mem1 (list/read/delete) storages: '%s'", mem1);
++    mm_obj_dbg (self, "  mem2 (write/send) storages:       '%s'", mem2);
++    mm_obj_dbg (self, "  mem3 (reception) storages:        '%s'", mem3);
++    g_free (mem1);
++    g_free (mem2);
++    g_free (mem3);
++
++    /* We set in the interface the list of storages which are allowed for
++     * both write/send and receive */
++    supported_storages = g_array_sized_new (FALSE, FALSE, sizeof (guint32), storage_ctx->supported_mem2->len);
++    for (i = 0; i < storage_ctx->supported_mem2->len; i++) {
++        gboolean found = FALSE;
++        guint j;
++
++        for (j = 0; j < storage_ctx->supported_mem3->len && !found; j++) {
++            if (g_array_index (storage_ctx->supported_mem3, MMSmsStorage, j) ==
++                g_array_index (storage_ctx->supported_mem2, MMSmsStorage, i))
++                found = TRUE;
++        }
++
++        if (found) {
++            guint32 val;
++
++            val = g_array_index (storage_ctx->supported_mem2, MMSmsStorage, i);
++            g_array_append_val (supported_storages, val);
++        }
++    }
++
++    mm_gdbus_modem_messaging_set_supported_storages (
++        skeleton,
++        mm_common_sms_storages_garray_to_variant (supported_storages));
++    g_array_unref (supported_storages);
++}
++
+ static void
+ load_supported_storages_ready (MMIfaceModemMessaging *self,
+                                GAsyncResult *res,
+@@ -1233,59 +1488,8 @@ load_supported_storages_ready (MMIfaceModemMessaging *self,
+             &error)) {
+         mm_obj_dbg (self, "couldn't load supported storages: %s", error->message);
+         g_error_free (error);
+-    } else {
+-        gchar *mem1;
+-        gchar *mem2;
+-        gchar *mem3;
+-        GArray *supported_storages;
+-        guint i;
+-
+-        /* Never add unknown storages */
+-        skip_unknown_storages (storage_ctx->supported_mem1);
+-        skip_unknown_storages (storage_ctx->supported_mem2);
+-        skip_unknown_storages (storage_ctx->supported_mem3);
+-
+-        mem1 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem1->data,
+-                                                    storage_ctx->supported_mem1->len);
+-        mem2 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem2->data,
+-                                                    storage_ctx->supported_mem2->len);
+-        mem3 = mm_common_build_sms_storages_string ((MMSmsStorage *)(gpointer)storage_ctx->supported_mem3->data,
+-                                                    storage_ctx->supported_mem3->len);
+-
+-        mm_obj_dbg (self, "supported storages loaded:");
+-        mm_obj_dbg (self, "  mem1 (list/read/delete) storages: '%s'", mem1);
+-        mm_obj_dbg (self, "  mem2 (write/send) storages:       '%s'", mem2);
+-        mm_obj_dbg (self, "  mem3 (reception) storages:        '%s'", mem3);
+-        g_free (mem1);
+-        g_free (mem2);
+-        g_free (mem3);
+-
+-        /* We set in the interface the list of storages which are allowed for
+-         * both write/send and receive */
+-        supported_storages = g_array_sized_new (FALSE, FALSE, sizeof (guint32), storage_ctx->supported_mem2->len);
+-        for (i = 0; i < storage_ctx->supported_mem2->len; i++) {
+-            gboolean found = FALSE;
+-            guint j;
+-
+-            for (j = 0; j < storage_ctx->supported_mem3->len && !found; j++) {
+-                if (g_array_index (storage_ctx->supported_mem3, MMSmsStorage, j) ==
+-                    g_array_index (storage_ctx->supported_mem2, MMSmsStorage, i))
+-                    found = TRUE;
+-            }
+-
+-            if (found) {
+-                guint32 val;
+-
+-                val = g_array_index (storage_ctx->supported_mem2, MMSmsStorage, i);
+-                g_array_append_val (supported_storages, val);
+-            }
+-        }
+-
+-        mm_gdbus_modem_messaging_set_supported_storages (
+-            ctx->skeleton,
+-            mm_common_sms_storages_garray_to_variant (supported_storages));
+-        g_array_unref (supported_storages);
+-    }
++    } else
++        publish_supported_storages (self, ctx->skeleton);
+ 
+     /* Go on to next step */
+     ctx->step++;
+diff --git a/src/mm-iface-modem-messaging.h b/src/mm-iface-modem-messaging.h
+index 6cf7a0f..79453d6 100644
+--- a/src/mm-iface-modem-messaging.h
++++ b/src/mm-iface-modem-messaging.h
+@@ -173,6 +173,11 @@ gboolean mm_iface_modem_messaging_disable_finish (MMIfaceModemMessaging *self,
+ /* Shutdown Messaging interface */
+ void mm_iface_modem_messaging_shutdown (MMIfaceModemMessaging *self);
+ 
++/* For a plugin whose modem announces when its SMS service is up: if enabling
++ * found no storage (the service wasn't up yet), messaging asks for the
++ * storages now and finishes setting up */
++void mm_iface_modem_messaging_storages_ready (MMIfaceModemMessaging *self);
++
+ /* Bind properties for simple GetStatus() */
+ void mm_iface_modem_messaging_bind_simple_status (MMIfaceModemMessaging *self,
+                                                   MMSimpleStatus *status);
+diff --git a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+index f1d6dde..09d2f33 100644
+--- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+@@ -23,6 +23,7 @@
+ #include "mm-bearer-list.h"
+ #include "mm-iface-modem.h"
+ #include "mm-iface-modem-voice.h"
++#include "mm-iface-modem-messaging.h"
+ #include "mm-iface-modem-3gpp-ussd.h"
+ #include "mm-call-list.h"
+ #include "mm-base-call.h"
+@@ -42,6 +43,7 @@
+ 
+ static void iface_modem_init (MMIfaceModemInterface *iface);
+ static void iface_modem_voice_init (MMIfaceModemVoiceInterface *iface);
++static void iface_modem_messaging_init (MMIfaceModemMessagingInterface *iface);
+ static void iface_modem_3gpp_ussd_init (MMIfaceModem3gppUssdInterface *iface);
+ static void netagent_pdn_down (MMBroadbandModemMtkCcci *self, guint id);
+ 
+@@ -50,6 +52,7 @@ static MMIfaceModemVoiceInterface *iface_modem_voice_parent;
+ G_DEFINE_TYPE_EXTENDED (MMBroadbandModemMtkCcci, mm_broadband_modem_mtk_ccci, MM_TYPE_BROADBAND_MODEM, 0,
+                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM, iface_modem_init)
+                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_VOICE, iface_modem_voice_init)
++                        G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_MESSAGING, iface_modem_messaging_init)
+                         G_IMPLEMENT_INTERFACE (MM_TYPE_IFACE_MODEM_3GPP_USSD, iface_modem_3gpp_ussd_init))
+ 
+ struct _MMBroadbandModemMtkCcciPrivate {
+@@ -66,6 +69,7 @@ struct _MMBroadbandModemMtkCcciPrivate {
+     /* SIM hot swap */
+     gulong  sim_state_id;
+     guint   sim_check_id;
++    GRegex *eind_regex;
+     /* PDN interfaces the modem brought up by itself (IMS), by +EIF id */
+     MMNetagentMtkCcci *netagent;
+     GHashTable        *pdns;
+@@ -406,6 +410,20 @@ call_progress_received (MMPortSerialAt          *port,
+ {
+ }
+ 
++/* +EIND: what the modem has finished bringing up; 1 is the SMS service */
++static void
++eind_received (MMPortSerialAt          *port,
++               GMatchInfo              *match_info,
++               MMBroadbandModemMtkCcci *self)
++{
++    guint ind = 0;
++
++    if (mm_get_uint_from_match_info (match_info, 1, &ind) && ind == 1) {
++        mm_obj_info (self, "the modem's SMS service is up");
++        mm_iface_modem_messaging_storages_ready (MM_IFACE_MODEM_MESSAGING (self));
++    }
++}
++
+ static void
+ setup_ports (MMBroadbandModem *_self)
+ {
+@@ -471,6 +489,12 @@ setup_ports (MMBroadbandModem *_self)
+                                                        NULL, NULL, NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->ims_reports_regex,
+                                                        NULL, NULL, NULL);
++        mm_port_serial_at_add_unsolicited_msg_handler (
++            ports[i],
++            self->priv->eind_regex,
++            (MMPortSerialAtUnsolicitedMsgFn) eind_received,
++            self,
++            NULL);
+         mm_port_serial_at_enable_unsolicited_msg_handler (ports[i], self->priv->no_carrier_regex,
+                                                           FALSE);
+     }
+@@ -1400,6 +1424,39 @@ iface_modem_voice_init (MMIfaceModemVoiceInterface *iface)
+     iface->cleanup_unsolicited_events_finish = modem_voice_cleanup_unsolicited_events_finish;
+ }
+ 
++/*****************************************************************************/
++/* Messaging */
++
++/* The modem has an SMS service, but every SMS command, +CNMI=? included,
++ * fails until it is up, some time after the radio comes on: when the modem
++ * is probed it may not be yet. It says when it is (+EIND: 1). */
++static gboolean
++modem_messaging_check_support_finish (MMIfaceModemMessaging  *self,
++                                      GAsyncResult           *res,
++                                      GError                **error)
++{
++    return g_task_propagate_boolean (G_TASK (res), error);
++}
++
++static void
++modem_messaging_check_support (MMIfaceModemMessaging *self,
++                               GAsyncReadyCallback    callback,
++                               gpointer               user_data)
++{
++    GTask *task;
++
++    task = g_task_new (self, NULL, callback, user_data);
++    g_task_return_boolean (task, TRUE);
++    g_object_unref (task);
++}
++
++static void
++iface_modem_messaging_init (MMIfaceModemMessagingInterface *iface)
++{
++    iface->check_support = modem_messaging_check_support;
++    iface->check_support_finish = modem_messaging_check_support_finish;
++}
++
+ /*****************************************************************************/
+ /* USSD */
+ 
+@@ -1469,6 +1526,8 @@ mm_broadband_modem_mtk_ccci_init (MMBroadbandModemMtkCcci *self)
+                                                   G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->eusim_regex = g_regex_new ("\\r\\n\\+EUSIM:[^\\r\\n]*\\r\\n",
+                                            G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
++    self->priv->eind_regex = g_regex_new ("\\r\\n\\+EIND:\\s*(\\d+)\\s*\\r\\n",
++                                          G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->ims_reports_regex = g_regex_new ("\\r\\n\\+(CIREGU|CIREPI|CIREPH|EIREG|EIMSREGINFO|EIMS|EIMSGEO|EIRS|EWIFIPDNACT)[:=][^\\r\\n]*\\r\\n",
+                                                  G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->call_progress_regex = g_regex_new ("\\r\\n\\+(ECPI|ESIPCPI|ESPEECH|EIMSVCAP|EVOCD):[^\\r\\n]*\\r\\n",
+@@ -1511,6 +1570,7 @@ finalize (GObject *object)
+     g_regex_unref (self->priv->ims_reports_regex);
+     g_regex_unref (self->priv->idle_reports_regex);
+     g_regex_unref (self->priv->eusim_regex);
++    g_regex_unref (self->priv->eind_regex);
+ 
+     G_OBJECT_CLASS (mm_broadband_modem_mtk_ccci_parent_class)->finalize (object);
+ }
+-- 
+2.53.0
+

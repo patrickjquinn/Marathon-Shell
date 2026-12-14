@@ -144,6 +144,15 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void setCompositorActive(bool active);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
+    // What the trackpad's swipes are for: the shell's own screen, an
+    // Android window, or another app's.
+    enum TrackpadFocus {
+        TrackpadShell,
+        TrackpadAndroid,
+        TrackpadApp
+    };
+    Q_ENUM(TrackpadFocus)
+    Q_INVOKABLE int  trackpadFocus() const;
     Q_INVOKABLE void setOutputOrientation(const QString &orientation);
     Q_INVOKABLE void injectKey(int key, int modifiers, bool pressed);
     // System back for a native app's window: dismisses its popup, closes its
@@ -152,6 +161,9 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void sendNativeBack(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeForward(int surfaceId, bool keelHosted);
     Q_INVOKABLE void sendNativeScrollToTop(int surfaceId);
+    // The menu key to a native app's window (Android's options menu); emits
+    // nativeMenuUnhandled if the app showed no change.
+    Q_INVOKABLE void sendNativeMenu(int surfaceId);
     // The pill's back drag over a marathon_surface_v1 window, at a point in
     // scene coordinates; endBackGesture cancels it unless back went out.
     Q_INVOKABLE void sendBackProgress(int surfaceId, qreal progress, const QPointF &scenePosition);
@@ -196,7 +208,10 @@ class WaylandCompositor : public QWaylandCompositor {
     void appClosed(int pid);
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
+    void nativeMenuUnhandled(int surfaceId);
     void systemHomeTriggered();
+    // The BlackBerry key, pressed and let go.
+    void systemMenuTriggered();
     void systemCallTriggered();
     void systemEndTriggered();
     void systemSwitcherTriggered();
@@ -218,8 +233,9 @@ class WaylandCompositor : public QWaylandCompositor {
                           qint64 launchPid);
 
   protected:
-    bool eventFilter(QObject *watched, QEvent *event) override;
-    void retainedSelectionReceived(QMimeData *data) override;
+    bool           eventFilter(QObject *watched, QEvent *event) override;
+    void           retainedSelectionReceived(QMimeData *data) override;
+    QWaylandTouch *createTouchDevice(QWaylandSeat *seat) override;
 
   public:
     // The surface of a Keel app's cover window, or null.
@@ -229,9 +245,13 @@ class WaylandCompositor : public QWaylandCompositor {
     void coverChanged(const QString &appId);
 
   private:
-    QString focusedToolkit() const;
-    void    watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                            const std::function<void()> &fallback = {});
+    // The client surface with keyboard focus, if one is on screen.
+    QWaylandSurface *focusedClientSurface() const;
+    QString          focusedToolkit() const;
+    // unhandled replaces nativeBackUnhandled when the key was not back.
+    void watchNativeBack(QWaylandSurface *surface, int surfaceId,
+                         const std::function<void()> &fallback  = {},
+                         const std::function<void()> &unhandled = {});
     // sent runs once the key has gone out, which can be after the call returns.
     void sendKeyTo(QWaylandSurface *surface, int key, Qt::KeyboardModifiers modifiers,
                    const std::function<void()> &sent = {});
@@ -390,9 +410,13 @@ class WaylandCompositor : public QWaylandCompositor {
     QString                m_speedKeyModifier  = QStringLiteral("super");
     bool                   m_speedModifierHeld = false;
     // The letter a speed key took the press of: its release is taken too.
-    char                    m_speedLetterDown   = 0;
-    KeyboardModifiers      *m_keyboardModifiers = nullptr;
-    SymControl              m_symControl;
+    char               m_speedLetterDown   = 0;
+    KeyboardModifiers *m_keyboardModifiers = nullptr;
+    SymControl         m_symControl;
+    // The menu (BlackBerry) key: pressed, the app's menu; held, home.
+    QTimer                  m_menuHoldTimer;
+    bool                    m_menuDown = false;
+    bool                    m_menuHeld = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
     QTimer                  m_hiddenFrameTimer;

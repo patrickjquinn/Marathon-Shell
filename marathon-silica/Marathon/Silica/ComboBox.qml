@@ -1,6 +1,7 @@
 import QtQuick
 import Sailfish.Silica as S
 import "Activation.js" as Activation
+import "TrackpadLists.js" as TrackpadLists
 
 S.ComboBox {
     id: root
@@ -31,6 +32,8 @@ S.ComboBox {
             return;
         if (Activation.isActivationKey(event)) {
             root._openFromKeyboard();
+        } else if ((event.key === Qt.Key_Down || event.key === Qt.Key_Up) && TrackpadLists.stepping(root)) {
+            return;
         } else if (event.key === Qt.Key_Down) {
             root.currentIndex = Math.min(root._itemCount() - 1, root.currentIndex + 1);
         } else if (event.key === Qt.Key_Up) {

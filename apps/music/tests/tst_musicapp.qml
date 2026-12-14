@@ -150,6 +150,23 @@ TestCase {
         compare(findChild(app.pageStack.currentPage, "pageHeader").title, "Artists");
     }
 
+    // The trackpad steps through the categories, and its click opens one.
+    function test_categoriesTakeTheSelection() {
+        const app = makeApp();
+        const page = app.pageStack.currentPage;
+        const view = mainView(app);
+        const categories = findChild(page, "categories");
+        tryVerify(() => view._trackpadList);
+        page.forceActiveFocus();
+        keyClick(Qt.Key_Down);
+        verify(categories.itemAt(0).activeFocus);
+        keyClick(Qt.Key_Down);
+        verify(categories.itemAt(1).activeFocus);
+        keyClick(Qt.Key_Return);
+        tryCompare(app.pageStack, "depth", 2);
+        compare(app.pageStack.currentPage.title, "All songs");
+    }
+
     function test_searchIsInThePulley() {
         const app = makeApp();
         const page = app.pageStack.currentPage;

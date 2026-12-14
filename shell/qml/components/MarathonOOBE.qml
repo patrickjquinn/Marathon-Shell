@@ -23,6 +23,8 @@ Item {
     readonly property bool asksOnline: Network.wifiAvailable
     // Enrolment needs the PIN this run sets.
     readonly property bool asksFingerprint: asksPasscode && Security.hasFingerprintReader
+    // E-paper shows paper, not the wallpaper.
+    readonly property bool asksLook: !MColors.eink
     property bool leaving: false
     property real exitShrink: 0
     // 0 full screen, 1 at 45 %: the flick on the last beat, then the way out.
@@ -34,7 +36,7 @@ Item {
     // exists: the first-run setter won't replace one. Unlock with a touch
     // only with a reader, and only until it has been left forwards.
     function skips(b) {
-        return (b === online && !asksOnline) || (b === passcode && Security.hasQuickPIN) || (b === fingerprint && (!asksFingerprint || fingerprint.pin === ""));
+        return (b === online && !asksOnline) || (b === passcode && Security.hasQuickPIN) || (b === look && !asksLook) || (b === fingerprint && (!asksFingerprint || fingerprint.pin === ""));
     }
 
     function step(by) {
@@ -130,14 +132,16 @@ Item {
 
             objectName: "oobeBackdrop"
             anchors.fill: parent
+            visible: !MColors.eink
             // Detached from the setting: Make it yours drives it through reveal().
             Component.onCompleted: current = SettingsManagerCpp.wallpaperPath
         }
 
         Rectangle {
+            objectName: "oobeScrim"
             anchors.fill: parent
-            color: AmbienceService.light ? "white" : "black"
-            opacity: AmbienceService.light ? 0.45 : 0.62
+            color: MColors.eink ? MColors.background : AmbienceService.light ? "white" : "black"
+            opacity: MColors.eink ? 1 : AmbienceService.light ? 0.45 : 0.62
         }
 
         Shape {
@@ -148,6 +152,7 @@ Item {
             height: width
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -parent.height / 8
+            visible: !MColors.eink
             opacity: 0.6
             // Software rendering repaints this large gradient for every opacity tick.
             // Keep its resting appearance without a perpetual CPU paint workload.
@@ -245,8 +250,8 @@ Item {
             anchors.top: statusBar.bottom
             height: implicitHeight
             visible: oobeRoot.beat >= 1 && oobeRoot.beat <= 6
-            count: 6 - (oobeRoot.asksOnline ? 0 : 1) - (oobeRoot.asksPasscode ? 0 : 1) - (oobeRoot.asksFingerprint ? 0 : 1)
-            current: oobeRoot.beat - (!oobeRoot.asksOnline && oobeRoot.beat > 1 ? 1 : 0) - (!oobeRoot.asksPasscode && oobeRoot.beat > 2 ? 1 : 0) - (!oobeRoot.asksFingerprint && oobeRoot.beat > 3 ? 1 : 0)
+            count: 6 - (oobeRoot.asksOnline ? 0 : 1) - (oobeRoot.asksPasscode ? 0 : 1) - (oobeRoot.asksFingerprint ? 0 : 1) - (oobeRoot.asksLook ? 0 : 1)
+            current: oobeRoot.beat - (!oobeRoot.asksOnline && oobeRoot.beat > 1 ? 1 : 0) - (!oobeRoot.asksPasscode && oobeRoot.beat > 2 ? 1 : 0) - (!oobeRoot.asksFingerprint && oobeRoot.beat > 3 ? 1 : 0) - (!oobeRoot.asksLook && oobeRoot.beat > 4 ? 1 : 0)
         }
 
         Item {

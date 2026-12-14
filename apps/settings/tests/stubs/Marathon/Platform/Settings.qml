@@ -12,10 +12,13 @@ QtObject {
             "s": "settings"
         })
     property string assistKeyHold: "pilot-voice"
+    property bool pilotEnabled: true
     property string privacySwitch: "microphone,camera,location"
     property bool nfcEnabled: true
     property string trackpadMode: "gesture"
     property bool trackpadNaturalScroll: true
+    property int trackpadSpeed: 3
+    property bool trackpadAndroidArrows: false
     property bool showNavigationBar: true
     property var hiddenApps: []
     property int appGridColumns: 0
@@ -59,6 +62,7 @@ QtObject {
 
     function reset() {
         showNavigationBar = true;
+        pilotEnabled = true;
         timeZone = "Europe/London";
         wallpaperPath = "file:///wallpapers/slate-aurora.svg";
         timeFormat = "24h";

@@ -3,7 +3,7 @@
 //! that has `Messaging`.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_io::Timer;
 use futures_lite::StreamExt;
@@ -23,7 +23,11 @@ const MODEM: &str = "org.freedesktop.ModemManager1.Modem";
 const SIM: &str = "org.freedesktop.ModemManager1.Sim";
 const BEARER: &str = "org.freedesktop.ModemManager1.Bearer";
 pub const PROVIDERS: &str = "/usr/share/mobile-broadband-provider-info/serviceproviders.xml";
+/// Marathon's additions to the carrier database (marathon-base-config), in
+/// AOSP's apns-conf.xml format; read before it.
+pub const MARATHON_APNS: &str = "/usr/share/marathon/apns-conf.xml";
 /// `MMSmsState`.
+const RECEIVING: u32 = 2;
 const RECEIVED: u32 = 3;
 const SENT: u32 = 5;
 
@@ -156,6 +160,33 @@ pub fn carrier_of(text: &str, operator: &str, data_apn: &str) -> Option<Carrier>
     (!found.is_empty()).then(|| found.swap_remove(pick))
 }
 
+/// `operator`'s MMS settings in an apns-conf.xml (AOSP's format): the first
+/// entry for it whose type includes mms, its proxy and port joined.
+pub fn carrier_of_apns(text: &str, operator: &str) -> Option<Carrier> {
+    let doc = roxmltree::Document::parse(text).ok()?;
+    doc.descendants()
+        .filter(|n| n.has_tag_name("apn"))
+        .find_map(|n| {
+            let id = format!("{}{}", n.attribute("mcc")?, n.attribute("mnc")?);
+            let mms = n
+                .attribute("type")
+                .is_some_and(|t| t.split(',').any(|t| t.trim() == "mms"));
+            if id != operator || !mms {
+                return None;
+            }
+            let proxy = match (n.attribute("mmsproxy"), n.attribute("mmsport")) {
+                (Some(host), Some(port)) if !host.is_empty() => format!("{host}:{port}"),
+                (Some(host), _) => host.to_owned(),
+                _ => String::new(),
+            };
+            Some(Carrier {
+                apn: n.attribute("apn")?.to_owned(),
+                mmsc: n.attribute("mmsc")?.to_owned(),
+                proxy,
+            })
+        })
+}
+
 async fn properties(bus: &zbus::Connection, path: OwnedObjectPath) -> Option<PropertiesProxy<'_>> {
     PropertiesProxy::builder(bus)
         .destination(MM)
@@ -244,9 +275,64 @@ fn field<T: TryFrom<OwnedValue>>(props: &HashMap<String, OwnedValue>, key: &str)
         .and_then(|v| T::try_from(v).ok())
 }
 
-/// Moves each received text into the store. A text still arriving is
-/// left, and one without text (an MMS notification) is left for mmsd-tng.
-async fn drain(core: &Core, bus: &zbus::Connection) -> zbus::Result<()> {
+/// How long a text of several parts waits for a missing part before the
+/// parts that came are kept: a network retries a part it could not deliver
+/// within minutes (one came six minutes late in testing). The tests shorten
+/// it with `MARATHON_SMS_PARTS_WAIT_MS`.
+fn parts_wait() -> Duration {
+    std::env::var("MARATHON_SMS_PARTS_WAIT_MS")
+        .ok()
+        .and_then(|ms| ms.parse().ok())
+        .map_or(Duration::from_mins(15), Duration::from_millis)
+}
+
+/// Stores a text from the modem unless it is stored already; false if the
+/// store could not say, so the text stays on the modem.
+async fn keep(
+    core: &Core,
+    props: &HashMap<String, OwnedValue>,
+    text: String,
+    status: &'static str,
+) -> bool {
+    let sender: String = field(props, "Number").unwrap_or_default();
+    let timestamp = field::<String>(props, "Timestamp")
+        .and_then(|t| iso_ms(&t))
+        .unwrap_or_else(now_ms);
+    let (who, said) = (sender.clone(), text.clone());
+    match core
+        .store
+        .with(move |s| s.has(&who, timestamp, &said))
+        .await
+    {
+        Ok(false) => {
+            core.receive(sender, text, timestamp, status, String::new(), Vec::new())
+                .await;
+            true
+        }
+        Ok(true) => true,
+        Err(e) => {
+            log::warn(
+                "Sms",
+                format_args!("cannot check whether a text from {sender} is stored: {e}"),
+            );
+            false
+        }
+    }
+}
+
+/// Moves each received text into the store. A text still arriving is left
+/// until `parts_wait` after it was first seen in `arriving`, then its parts
+/// so far are kept as incomplete; a part that comes later arrives as a text
+/// of its own. One without text (an MMS notification) is left for mmsd-tng.
+/// Returns when the next text still arriving is due.
+async fn drain(
+    core: &Core,
+    bus: &zbus::Connection,
+    arriving: &mut HashMap<OwnedObjectPath, Instant>,
+) -> zbus::Result<Option<Instant>> {
+    let wait = parts_wait();
+    let mut seen = Vec::new();
+    let mut due: Option<Instant> = None;
     for modem in modems(bus).await? {
         for path in modem.list().await? {
             let props = PropertiesProxy::builder(bus)
@@ -257,48 +343,61 @@ async fn drain(core: &Core, bus: &zbus::Connection) -> zbus::Result<()> {
             let props = props.get_all(SMS.try_into()?).await?;
             let state: u32 = field(&props, "State").unwrap_or_default();
             let text: String = field(&props, "Text").unwrap_or_default();
-            if state == SENT {
-                modem.delete(&path).await.ok();
-            }
-            if state != RECEIVED || text.is_empty() {
-                continue;
-            }
-            let sender: String = field(&props, "Number").unwrap_or_default();
-            let timestamp = field::<String>(&props, "Timestamp")
-                .and_then(|t| iso_ms(&t))
-                .unwrap_or_else(now_ms);
-            let (who, said) = (sender.clone(), text.clone());
-            match core
-                .store
-                .with(move |s| s.has(&who, timestamp, &said))
-                .await
-            {
-                Ok(false) => {
-                    core.receive(sender.clone(), text, timestamp, String::new(), Vec::new())
-                        .await;
+            let done = match state {
+                SENT => true,
+                RECEIVED if !text.is_empty() => keep(core, &props, text, "received").await,
+                RECEIVING => {
+                    let since = *arriving.entry(path.clone()).or_insert_with(Instant::now);
+                    if since.elapsed() < wait {
+                        let at = since + wait;
+                        due = Some(due.map_or(at, |d| d.min(at)));
+                        false
+                    } else if text.is_empty() {
+                        log::warn("Sms", format_args!("{path} never came in full"));
+                        true
+                    } else {
+                        keep(core, &props, text, "incomplete").await
+                    }
                 }
-                Ok(true) => {}
-                Err(e) => {
+                _ => false,
+            };
+            if done {
+                if let Err(e) = modem.delete(&path).await {
                     log::warn(
                         "Sms",
-                        format_args!("cannot check whether a text from {sender} is stored: {e}"),
+                        format_args!("cannot delete {path} from the modem: {e}"),
                     );
-                    continue;
                 }
             }
-            if let Err(e) = modem.delete(&path).await {
-                log::warn(
-                    "Sms",
-                    format_args!("cannot delete {path} from the modem: {e}"),
-                );
-            }
+            seen.push(path);
         }
     }
-    Ok(())
+    arriving.retain(|path, _| seen.contains(path));
+    Ok(due)
 }
 
-/// Drains the modem at start, on each `Messaging.Added`, when `ModemManager`
-/// comes onto the bus and, while it is there, once a minute. While it is not
+/// A rule's signals, or none if it cannot be followed.
+async fn signals(
+    bus: &zbus::Connection,
+    rule: zbus::Result<MatchRule<'static>>,
+    what: &str,
+) -> futures_lite::stream::Boxed<()> {
+    let stream = match rule {
+        Ok(rule) => MessageStream::for_match_rule(rule, bus, None).await,
+        Err(e) => Err(e),
+    };
+    match stream {
+        Ok(stream) => stream.map(|_| ()).boxed(),
+        Err(e) => {
+            log::warn("Sms", format_args!("no {what}: {e}"));
+            futures_lite::stream::pending().boxed()
+        }
+    }
+}
+
+/// Drains the modem at start, on each `Messaging.Added` and change to a text, when `ModemManager`
+/// comes onto the bus and, while it is there, once a minute and when a text
+/// still arriving is due. While it is not
 /// there nothing is asked of it (asking would try to start it) and a failure
 /// is logged once, not each minute.
 pub async fn watch(core: &Core) {
@@ -316,26 +415,31 @@ pub async fn watch(core: &Core) {
         },
         None => futures_lite::stream::pending().boxed(),
     };
-    let rule = MatchRule::builder()
+    let added = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender(MM)
         .interface(MESSAGING)
         .member("Added")
         .build();
-    let added = match rule {
-        Ok(rule) => MessageStream::for_match_rule(rule, &bus, None).await,
-        Err(e) => Err(e),
-    };
-    let mut added = match added {
-        Ok(stream) => stream.map(|_| ()).boxed(),
-        Err(e) => {
-            log::warn("Sms", format_args!("no Messaging.Added: {e}"));
-            futures_lite::stream::pending().boxed()
-        }
-    };
+    // A text of several parts is added when its first part comes, and is
+    // received when its last part does.
+    let changed = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(MM)
+        .path_namespace("/org/freedesktop/ModemManager1/SMS")
+        .interface("org.freedesktop.DBus.Properties")
+        .member("PropertiesChanged")
+        .arg(0, SMS)
+        .build();
+    let mut added =
+        signals(&bus, added, "Messaging.Added")
+            .await
+            .or(signals(&bus, changed, "Sms changes").await);
     let mut mcc = None;
     let mut failing: Option<String> = None;
+    let mut arriving = HashMap::new();
     loop {
+        let mut due = None;
         let present = match &dbus {
             Some(dbus) => match zbus::names::BusName::try_from(MM) {
                 Ok(name) => dbus.name_has_owner(name).await.unwrap_or(true),
@@ -345,7 +449,10 @@ pub async fn watch(core: &Core) {
         };
         let result = if present {
             follow_region(core, &bus, &mut mcc).await;
-            drain(core, &bus).await.map_err(|e| e.to_string())
+            drain(core, &bus, &mut arriving)
+                .await
+                .map(|next| due = next)
+                .map_err(|e| e.to_string())
         } else {
             Err("ModemManager is not running".to_owned())
         };
@@ -366,7 +473,8 @@ pub async fn watch(core: &Core) {
         });
         if present {
             futures_lite::future::or(signal, async {
-                Timer::after(Duration::from_mins(1)).await;
+                let sweep = Instant::now() + Duration::from_mins(1);
+                Timer::at(due.map_or(sweep, |due: Instant| due.min(sweep))).await;
             })
             .await;
         } else {
@@ -514,7 +622,7 @@ pub async fn send(core: &Core, recipient: String, text: String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{carrier_of, country, country_of, iso_ms, Carrier, SendError};
+    use super::{carrier_of, carrier_of_apns, country, country_of, iso_ms, Carrier, SendError};
 
     #[test]
     #[allow(clippy::unwrap_used, reason = "tests")]
@@ -562,6 +670,20 @@ mod tests {
 </serviceproviders>"#;
         assert_eq!(country_of(providers, "272"), Some(country::Id::IE));
         assert_eq!(country_of(providers, "999"), None);
+    }
+
+    #[test]
+    fn marathons_carrier_file_gives_tesco_its_mms_settings() {
+        let xml = include_str!("../../../packaging/packages/marathon-base-config/apns-conf.xml");
+        let tesco = Carrier {
+            apn: "tescomobile.liffeytelecom.com".to_owned(),
+            mmsc: "http://mmc1/servlets/mms".to_owned(),
+            proxy: "10.1.11.19:8080".to_owned(),
+        };
+        assert_eq!(carrier_of_apns(xml, "27211"), Some(tesco));
+        // eir's entry is data only: its MMS settings come from the database.
+        assert_eq!(carrier_of_apns(xml, "27203"), None);
+        assert_eq!(carrier_of_apns(xml, "2721"), None);
     }
 
     #[test]

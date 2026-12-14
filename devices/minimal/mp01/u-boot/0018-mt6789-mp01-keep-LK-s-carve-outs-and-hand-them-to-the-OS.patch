@@ -1,0 +1,182 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: keep LK's carve-outs and hand them to the OS
+
+The OS gets Marathon's own device tree, not LK's vendor one, so what LK
+knows about memory has to be carried over. LK's tree describes DRAM and,
+as /reserved-memory mblock-* nodes with reg and mostly no-map, the
+regions the firmware, TEE, modem, SCP and the panel's buffer use, many
+of them fenced by the EMI MPU: a CPU access there is an external abort.
+
+Once U-Boot can allocate, it copies LK's tree (EFI may load over the
+original) and adds those regions and LK's /memreserve/ entries to LMB,
+so neither U-Boot nor EFI allocations land in them, and EFI's memory
+map, which Linux takes DRAM from, keeps them out.
+
+ft_system_setup() then copies them into the OS's tree: each
+/reserved-memory child with reg, keeping no-map; reusable pools are
+left out, since the vendor kernel lends them to its own drivers and
+nothing else owns them. /memory comes from the same banks already.
+If that fails the tree is not handed over, and the boot stops.
+
+It also describes LK's panel as the OS's /chosen simple-framebuffer, as
+U-Boot drew in it (800x600, 3200-byte rows, a8r8g8b8; LK's reserved
+framebuffer region covers it), or updates the OS tree's own
+simple-framebuffer. The panel is held in portrait and scanned out
+landscape: the OS turns its console with fbcon=rotate:3, as U-Boot's
+rot 3.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/chainload.c b/arch/arm/mach-mediatek/mt6789/chainload.c
+index bf106129..bbe7485f 100644
+--- a/arch/arm/mach-mediatek/mt6789/chainload.c
++++ b/arch/arm/mach-mediatek/mt6789/chainload.c
+@@ -3,11 +3,18 @@
+  * MT6789 U-Boot started by the stock LK as a Linux kernel. x0, kept by
+  * save_boot_params(), points at LK's device tree: DRAM comes from its memory
+  * nodes, and U-Boot relocates below 3 GiB into the highest free stretch
+- * that no /reserved-memory or /memreserve/ entry covers.
++ * that no /reserved-memory or /memreserve/ entry covers. Those entries stay
++ * out of U-Boot's allocations and go on to the OS's tree, with LK's panel
++ * as its simple-framebuffer.
+  */
+ 
++#include <dm.h>
+ #include <fdt_support.h>
++#include <fdtdec.h>
++#include <image.h>
+ #include <init.h>
++#include <malloc.h>
++#include <video.h>
+ #include <asm/armv8/mmu.h>
+ #include <asm/global_data.h>
+ #include <asm/sections.h>
+@@ -190,3 +197,112 @@ phys_addr_t board_get_usable_ram_top(phys_size_t __maybe_unused total_size)
+ {
+ 	return reloc_top;
+ }
++
++/* LK's tree, copied once U-Boot can allocate: EFI may load over the original */
++static void *lk_fdt;
++
++int board_late_init(void)
++{
++	const void *fdt = (const void *)get_prev_bl_fdt_addr();
++
++	lk_fdt = malloc(fdt_totalsize(fdt));
++	if (!lk_fdt)
++		return -ENOMEM;
++	memcpy(lk_fdt, fdt, fdt_totalsize(fdt));
++	boot_fdt_add_mem_rsv_regions(lk_fdt);
++	return 0;
++}
++
++/*
++ * LK's carve-outs: firmware, TEE, modem and the panel's buffer, most of them
++ * no-map and fenced by the EMI MPU. Reusable pools are left to the OS.
++ */
++static int ft_lk_reserved(void *blob)
++{
++	struct fdt_resource res;
++	struct fdt_memory mem;
++	char name[32];
++	u64 addr, size;
++	int i, node, sub, ret;
++
++	for (i = 0; i < fdt_num_mem_rsv(lk_fdt); i++) {
++		if (fdt_get_mem_rsv(lk_fdt, i, &addr, &size))
++			continue;
++		ret = fdt_add_mem_rsv(blob, addr, size);
++		if (ret)
++			return ret;
++	}
++
++	node = fdt_path_offset(lk_fdt, "/reserved-memory");
++	if (node < 0)
++		return 0;
++	fdt_for_each_subnode(sub, lk_fdt, node) {
++		if (fdt_getprop(lk_fdt, sub, "reusable", NULL) ||
++		    !fdtdec_get_is_enabled(lk_fdt, sub))
++			continue;
++		strlcpy(name, fdt_get_name(lk_fdt, sub, NULL), sizeof(name));
++		name[strcspn(name, "@")] = '\0';
++		for (i = 0; !fdt_get_resource(lk_fdt, sub, "reg", i, &res); i++) {
++			mem.start = res.start;
++			mem.end = res.end;
++			ret = fdtdec_add_reserved_memory(blob, name, &mem, NULL, 0, NULL,
++							 fdt_getprop(lk_fdt, sub, "no-map", NULL) ?
++							 FDTDEC_RESERVED_MEMORY_NO_MAP : 0);
++			/* The OS's tree has its own node of that name and address */
++			if (ret && ret != -FDT_ERR_EXISTS)
++				return ret;
++		}
++	}
++	return 0;
++}
++
++/* The panel's buffer as the OS's /chosen simple-framebuffer, as U-Boot drew in it */
++static int ft_framebuffer(void *blob)
++{
++	struct video_uc_plat *plat;
++	struct video_priv *priv;
++	struct udevice *dev;
++	int chosen, off, ret;
++
++	if (uclass_first_device_err(UCLASS_VIDEO, &dev))
++		return 0;
++	plat = dev_get_uclass_plat(dev);
++	priv = dev_get_uclass_priv(dev);
++	if (priv->bpix != VIDEO_BPP32)
++		return 0;
++
++	off = fdt_node_offset_by_compatible(blob, -1, "simple-framebuffer");
++	if (off < 0) {
++		chosen = fdt_find_or_add_subnode(blob, 0, "chosen");
++		if (chosen < 0)
++			return chosen;
++		/* Linux takes missing cells from the root, U-Boot does not */
++		if (!fdt_getprop(blob, chosen, "#address-cells", NULL)) {
++			ret = fdt_setprop_u32(blob, chosen, "#address-cells", 2);
++			ret = ret ?: fdt_setprop_u32(blob, chosen, "#size-cells", 2);
++			ret = ret ?: fdt_setprop_empty(blob, chosen, "ranges");
++			if (ret)
++				return ret;
++		}
++		off = fdt_add_subnode(blob, chosen, "framebuffer");
++		if (off < 0)
++			return off;
++		ret = fdt_setprop_string(blob, off, "compatible", "simple-framebuffer");
++		if (ret)
++			return ret;
++	}
++	return fdt_setup_simplefb_node(blob, off, plat->base, priv->xsize, priv->ysize,
++				       priv->line_length, "a8r8g8b8");
++}
++
++int ft_system_setup(void *blob, struct bd_info *bd)
++{
++	int ret;
++
++	if (!lk_fdt)
++		return -ENODATA;
++	ret = ft_lk_reserved(blob);
++	if (ret)
++		printf("LK reserved-memory not passed on: %d\n", ret);
++	return ret ?: ft_framebuffer(blob);
++}
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+index 33f6ca25..cce01019 100644
+--- a/configs/mt6789_mp01_chainload_defconfig
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -16,6 +16,7 @@ CONFIG_BOOTDELAY=0
+ CONFIG_SYS_DEVICE_NULLDEV=y
+ # CONFIG_DISPLAY_CPUINFO is not set
+ # CONFIG_BOARD_INIT is not set
++CONFIG_BOARD_LATE_INIT=y
+ CONFIG_HUSH_PARSER=y
+ # CONFIG_CMD_SAVEENV is not set
+ CONFIG_EFI_PARTITION=y
+@@ -42,3 +43,5 @@ CONFIG_VIDEO_SIMPLE=y
+ CONFIG_WATCHDOG_TIMEOUT_MSECS=15000
+ CONFIG_WDT=y
+ CONFIG_WDT_MTK=y
++CONFIG_OF_SYSTEM_SETUP=y
++CONFIG_SYS_FDT_PAD=0x8000

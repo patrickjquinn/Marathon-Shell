@@ -333,6 +333,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "pilot"
+        title: qsTr("Pilot")
+        description: "Turning Pilot, the assistant, on or off."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "updates"
         title: qsTr("Software updates")
         description: "Checking for and installing system updates, automatic updates and developer updates."

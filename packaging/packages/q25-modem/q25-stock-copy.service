@@ -1,0 +1,15 @@
+[Unit]
+Description=Q25: keep the phone's own modem, IMS and GNSS software on the carrier
+Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/hardware/mt6789-ims.md
+RequiresMountsFor=/.q25-carrier/root
+Wants=dev-disk-by\x2dpartlabel-super.device dev-disk-by\x2dpartlabel-md1img_a.device dev-disk-by\x2dpartlabel-md1img_b.device
+After=dev-disk-by\x2dpartlabel-super.device dev-disk-by\x2dpartlabel-md1img_a.device dev-disk-by\x2dpartlabel-md1img_b.device
+Before=q25-modem-owner.service q25-ims-runtime.service q25-gnss-firmware.service greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/q25-modem/q25-stock-copy
+
+[Install]
+WantedBy=multi-user.target

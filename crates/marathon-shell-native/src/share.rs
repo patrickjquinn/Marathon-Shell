@@ -197,7 +197,8 @@ fn open_shared(pid: u32, path: &str, shared: &[PathBuf]) -> Option<(OwnedFd, Str
 fn app_targets(mime: &str, left_out: &[String]) -> Vec<(String, Target, Props)> {
     let mut out = Vec::new();
     for app in crate::apps::all() {
-        if left_out.contains(&app.id) {
+        // Pilot off, "Ask Pilot" goes from the sheet with it.
+        if left_out.contains(&app.id) || (app.id == "shoal-pilot" && !crate::pilot::enabled()) {
             continue;
         }
         let Some(manifest) = crate::apps::manifest(&app.id) else {

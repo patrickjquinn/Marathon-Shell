@@ -8,6 +8,8 @@ import "../SettingsLogic.js" as Logic
 Page {
     id: page
 
+    readonly property var actions: Logic.assistKeyChoices(Settings.pilotEnabled)
+
     component ActionCombo: ComboBox {
         id: combo
 
@@ -16,11 +18,11 @@ Page {
 
         width: parent.width
         Binding on currentIndex {
-            value: Logic.assistKeyActions.findIndex(a => a.id === combo.current)
+            value: page.actions.findIndex(a => a.id === Logic.assistKeyAction(combo.current, Settings.pilotEnabled))
         }
         menu: ContextMenu {
             Repeater {
-                model: Logic.assistKeyActions
+                model: page.actions
 
                 MenuItem {
                     required property var modelData
@@ -35,6 +37,7 @@ Page {
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
 
         Column {
             id: column

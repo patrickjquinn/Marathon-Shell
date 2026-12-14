@@ -123,8 +123,10 @@ TestCase {
 
     function test_nightLight() {
         const s = open("display");
+        verify(!child(s.page, "nightLightWarmth").enabled);
         child(s.page, "nightLightSwitch").clicked(null);
         verify(Display.nightLightEnabled);
+        verify(child(s.page, "nightLightWarmth").enabled);
 
         const warmth = child(s.page, "nightLightWarmth");
         compare(warmth.value, 61);
@@ -507,6 +509,37 @@ TestCase {
         verify(!natural.visible);
         Settings.trackpadMode = "gesture";
         Settings.trackpadNaturalScroll = true;
+    }
+
+    function test_trackpadSpeed() {
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadSpeed = 3;
+        const s = open("trackpad");
+        const speed = child(s.page, "trackpadSpeed");
+        verify(speed.visible);
+        compare(speed.value, 3);
+        compare(speed.valueText, "Normal");
+        speed.value = 2;
+        compare(Settings.trackpadSpeed, 2);
+        compare(speed.valueText, "Slower");
+        Settings.trackpadMode = "mouse";
+        verify(!speed.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadSpeed = 3;
+    }
+
+    function test_trackpadAndroidArrows() {
+        Settings.trackpadMode = "gesture";
+        const s = open("trackpad");
+        const arrows = child(s.page, "trackpadAndroidArrows");
+        verify(arrows.visible);
+        verify(!arrows.checked);
+        arrows.clicked(null);
+        verify(Settings.trackpadAndroidArrows);
+        Settings.trackpadMode = "mouse";
+        verify(!arrows.visible);
+        Settings.trackpadMode = "gesture";
+        Settings.trackpadAndroidArrows = false;
     }
 
     function test_navigationBarSwitch() {

@@ -57,6 +57,7 @@ TestCase {
     }
 
     function cleanup() {
+        MColors.eink = false;
         window.height = 1140;
         SessionStore.isLocked = false;
         SettingsManagerCpp.firstRunComplete = false;
@@ -622,5 +623,43 @@ TestCase {
         wait(1700);
         compare(oobe.beat, 5);
         verify(child("oobeSize").visible);
+    }
+
+    // E-paper: setup is ink on paper from the first frame, with no wallpaper under it.
+    function test_einkSetupIsInkOnPaper() {
+        MColors.eink = true;
+        oobe = createTemporaryObject(oobeComponent, window.contentItem);
+        verify(!child("oobeBackdrop").visible);
+        verify(!child("oobeGlow").visible);
+        const scrim = child("oobeScrim");
+        compare(scrim.color, MColors.background);
+        compare(scrim.color, Qt.color("#ffffff"));
+        compare(scrim.opacity, 1);
+    }
+
+    function test_einkSkipsMakeItYours() {
+        MColors.eink = true;
+        oobe = createTemporaryObject(oobeComponent, window.contentItem);
+        const progress = child("oobeProgress");
+        oobe.beat = 3;
+        oobe.advance();
+        compare(oobe.beat, 5);
+        compare(progress.count, 4);
+        compare(progress.current, 3);
+        swipeBack();
+        compare(oobe.beat, 2);
+    }
+
+    // A changing word ghosts on the panel, and so does the moving demo:
+    // one greeting, and Begin from the start.
+    function test_einkHelloHoldsOneGreetingAndOffersBegin() {
+        MColors.eink = true;
+        oobe = createTemporaryObject(oobeComponent, window.contentItem);
+        const hello = child("oobeHello");
+        verify(child("helloBegin").visible);
+        wait(3000);
+        compare(hello.shown, 0);
+        mouseClick(child("helloBegin"));
+        compare(oobe.beat, 1);
     }
 }

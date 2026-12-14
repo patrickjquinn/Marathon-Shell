@@ -1,0 +1,256 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] arm: mediatek: mt6789: show chain-load progress on the panel
+
+On the MP01 the first chain-loaded U-Boot reset without writing its
+marker, and nothing said how far it got: there is no serial console, and
+the video console exists only after relocation.
+
+earlyfb draws 16x32 text straight into the board's simple-framebuffer
+before relocation, with the MMU off: mach_cpu_init() says U-Boot has
+started and at which EL, and dram_init() reports LK's tree, the DRAM it
+found and the relocation top, or which check failed. It also maps the
+framebuffer uncached (every mem_map region that holds it), so the video
+console's last lines reach the panel even if U-Boot hangs before the
+next cache flush.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/Makefile b/arch/arm/mach-mediatek/mt6789/Makefile
+index cc6b5e98..da06ad97 100644
+--- a/arch/arm/mach-mediatek/mt6789/Makefile
++++ b/arch/arm/mach-mediatek/mt6789/Makefile
+@@ -2,7 +2,7 @@
+ 
+ obj-y += init.o
+ ifdef CONFIG_MT6789_CHAINLOADED
+-obj-y += chainload.o
++obj-y += chainload.o earlyfb.o
+ obj-$(CONFIG_CMDLINE) += alive.o
+ else
+ obj-$(CONFIG_CMDLINE) += pm_fw.o
+diff --git a/arch/arm/mach-mediatek/mt6789/chainload.c b/arch/arm/mach-mediatek/mt6789/chainload.c
+index 2716dc9d..bf106129 100644
+--- a/arch/arm/mach-mediatek/mt6789/chainload.c
++++ b/arch/arm/mach-mediatek/mt6789/chainload.c
+@@ -11,10 +11,12 @@
+ #include <asm/armv8/mmu.h>
+ #include <asm/global_data.h>
+ #include <asm/sections.h>
++#include <asm/system.h>
+ #include <linux/errno.h>
+ #include <linux/kernel.h>
+ #include <linux/libfdt.h>
+ #include <linux/sizes.h>
++#include "earlyfb.h"
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -24,6 +26,8 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define RELOC_SPAN	SZ_64M
+ #define MAX_BUSY	64
+ 
++#define FAIL(err, fmt, ...) (earlyfb_printf("FAIL " fmt, ##__VA_ARGS__), (err))
++
+ struct range {
+ 	u64 start;
+ 	u64 end;
+@@ -84,6 +88,13 @@ restart:
+ 	return top;
+ }
+ 
++int mach_cpu_init(void)
++{
++	earlyfb_setup();
++	earlyfb_printf("U-Boot started, EL%u", current_el());
++	return 0;
++}
++
+ int dram_init(void)
+ {
+ 	ulong fdt_addr = get_prev_bl_fdt_addr();
+@@ -96,21 +107,22 @@ int dram_init(void)
+ 
+ 	if (fdt_addr < DRAM_BASE || fdt_addr >= DRAM_BASE + DRAM_MAX ||
+ 	    fdt_addr % 8 || fdt_check_header(fdt))
+-		return -ENODATA;
++		return FAIL(-ENODATA, "x0 %#lx: no FDT", fdt_addr);
++	earlyfb_printf("x0 FDT %#lx ok", fdt_addr);
+ 
+ 	ac = fdt_address_cells(fdt, 0);
+ 	sc = fdt_size_cells(fdt, 0);
+ 	if (!cells_ok(ac, sc))
+-		return -EINVAL;
++		return FAIL(-EINVAL, "FDT / cells %d/%d", ac, sc);
+ 	for (node = fdt_node_offset_by_prop_value(fdt, -1, "device_type", "memory",
+ 						  sizeof("memory"));
+ 	     node >= 0;
+ 	     node = fdt_node_offset_by_prop_value(fdt, node, "device_type", "memory",
+ 						  sizeof("memory")))
+ 		if (!add_regs(fdt, node, ac, sc, banks, &bank_num, ARRAY_SIZE(banks)))
+-			return -E2BIG;
++			return FAIL(-E2BIG, "over %zu DRAM banks", ARRAY_SIZE(banks));
+ 	if (!bank_num)
+-		return -ENODATA;
++		return FAIL(-ENODATA, "FDT has no memory");
+ 	for (i = 1; i < bank_num; i++)
+ 		for (j = i; j > 0 && banks[j - 1].start > banks[j].start; j--) {
+ 			tmp = banks[j];
+@@ -125,26 +137,26 @@ int dram_init(void)
+ 		ac = fdt_address_cells(fdt, node);
+ 		sc = fdt_size_cells(fdt, node);
+ 		if (!cells_ok(ac, sc))
+-			return -EINVAL;
++			return FAIL(-EINVAL, "reserved-memory cells %d/%d", ac, sc);
+ 		fdt_for_each_subnode(sub, fdt, node)
+ 			if (!add_regs(fdt, sub, ac, sc, busy, &n, MAX_BUSY))
+-				return -E2BIG;
++				return FAIL(-E2BIG, "over %d busy ranges", MAX_BUSY);
+ 	}
+ 	for (i = 0; i < fdt_num_mem_rsv(fdt); i++)
+ 		if (fdt_get_mem_rsv(fdt, i, &addr, &size) ||
+ 		    !add_range(busy, &n, MAX_BUSY, addr, size))
+-			return -E2BIG;
++			return FAIL(-E2BIG, "over %d busy ranges", MAX_BUSY);
+ 	/* LK's tree itself, and this copy of U-Boot with its early stack */
+ 	image_end = max((ulong)__bss_end, (ulong)__bss_start + CONFIG_SYS_INIT_SP_BSS_OFFSET);
+ 	if (!add_range(busy, &n, MAX_BUSY, fdt_addr, fdt_totalsize(fdt)) ||
+ 	    !add_range(busy, &n, MAX_BUSY, (ulong)__image_copy_start,
+ 		       image_end - (ulong)__image_copy_start))
+-		return -E2BIG;
++		return FAIL(-E2BIG, "over %d busy ranges", MAX_BUSY);
+ 
+ 	hi = min3(banks[0].end, banks[0].start + SZ_2G, 4ULL * SZ_1G);
+ 	reloc_top = free_top(busy, n, banks[0].start, hi);
+ 	if (!reloc_top)
+-		return -ENOMEM;
++		return FAIL(-ENOMEM, "no free 64M below %#llx", hi);
+ 
+ 	gd->ram_base = banks[0].start;
+ 	gd->ram_size = 0;
+@@ -157,6 +169,9 @@ int dram_init(void)
+ 	if (banks[bank_num - 1].end > high->phys)
+ 		high->size = banks[bank_num - 1].end - high->phys;
+ 
++	earlyfb_printf("DRAM %llu MiB, %d banks", (unsigned long long)gd->ram_size >> 20,
++		       bank_num);
++	earlyfb_printf("relocating below %#llx", (unsigned long long)reloc_top);
+ 	return 0;
+ }
+ 
+diff --git a/arch/arm/mach-mediatek/mt6789/earlyfb.c b/arch/arm/mach-mediatek/mt6789/earlyfb.c
+new file mode 100644
+index 00000000..eb0f5fcf
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6789/earlyfb.c
+@@ -0,0 +1,99 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Text on the board's simple-framebuffer before relocation, while there is
++ * no console: the panel LK left running is the only place a chain-loaded
++ * U-Boot can show how far it got. The framebuffer is also made uncached,
++ * so that whatever the console draws reaches it even if U-Boot then hangs.
++ */
++
++#include <fdtdec.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <video_font_ter16x32.h>
++#include <asm/armv8/mmu.h>
++#include <asm/global_data.h>
++#include <asm/io.h>
++#include <linux/libfdt.h>
++#include <linux/string.h>
++#include "earlyfb.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define GLYPH_W		16
++#define GLYPH_H		32
++#define INK		0xff000000
++#define PAPER		0xffffffff
++
++static struct {
++	ulong base;
++	u32 width;
++	u32 height;
++	u32 stride;
++	u32 line;
++} efb __section(".data");
++
++void earlyfb_setup(void)
++{
++	const void *fdt = gd->fdt_blob;
++	struct mm_region *r;
++	fdt_size_t size;
++	fdt_addr_t base;
++	const char *format;
++	u32 width, height, stride;
++	int node;
++
++	node = fdt_node_offset_by_compatible(fdt, -1, "simple-framebuffer");
++	if (node < 0)
++		return;
++	format = fdt_getprop(fdt, node, "format", NULL);
++	base = fdtdec_get_addr_size_auto_parent(fdt, fdt_parent_offset(fdt, node), node,
++						"reg", 0, &size, false);
++	width = fdtdec_get_uint(fdt, node, "width", 0);
++	height = fdtdec_get_uint(fdt, node, "height", 0);
++	stride = fdtdec_get_uint(fdt, node, "stride", 0);
++	if (!format || (strcmp(format, "a8r8g8b8") && strcmp(format, "x8r8g8b8")) ||
++	    base == FDT_ADDR_T_NONE || base % 4 || !width || !height ||
++	    stride < width * 4 || stride % 4 || size < (fdt_size_t)stride * height)
++		return;
++
++	for (r = mem_map; r->size; r++)
++		if (base >= r->phys && base + size <= r->phys + r->size)
++			r->attrs = PTE_BLOCK_MEMTYPE(MT_NORMAL_NC) | PTE_BLOCK_INNER_SHARE |
++				   PTE_BLOCK_PXN | PTE_BLOCK_UXN;
++
++	efb.base = base;
++	efb.width = width;
++	efb.height = height;
++	efb.stride = stride;
++}
++
++void earlyfb_printf(const char *fmt, ...)
++{
++	char buf[64];
++	va_list args;
++	u32 col, x, y, len;
++
++	if (!efb.base || (gd->flags & GD_FLG_RELOC) || (efb.line + 1) * GLYPH_H > efb.height)
++		return;
++
++	va_start(args, fmt);
++	vsnprintf(buf, sizeof(buf), fmt, args);
++	va_end(args);
++	len = strlen(buf);
++
++	/* Whole rows, so the line stands out on whatever LK left */
++	for (col = 0; col < efb.width / GLYPH_W; col++) {
++		u8 c = col < len ? buf[col] : ' ';
++		const u8 *glyph = video_fontdata_16x32 + c * GLYPH_H * GLYPH_W / 8;
++
++		for (y = 0; y < GLYPH_H; y++) {
++			ulong row = efb.base + (efb.line * GLYPH_H + y) * efb.stride +
++				    col * GLYPH_W * 4;
++			u32 bits = glyph[2 * y] << 8 | glyph[2 * y + 1];
++
++			for (x = 0; x < GLYPH_W; x++)
++				__raw_writel(bits & (0x8000 >> x) ? INK : PAPER, row + x * 4);
++		}
++	}
++	efb.line++;
++}
+diff --git a/arch/arm/mach-mediatek/mt6789/earlyfb.h b/arch/arm/mach-mediatek/mt6789/earlyfb.h
+new file mode 100644
+index 00000000..9ed11566
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6789/earlyfb.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __MT6789_EARLYFB_H
++#define __MT6789_EARLYFB_H
++
++void earlyfb_setup(void);
++void earlyfb_printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++
++#endif

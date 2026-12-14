@@ -3,8 +3,10 @@
      APN it does not list first, in its AOSP apns-conf.xml format. Read
      before it by the shell and the modem bring-up. -->
 <apns version="8">
-	<!-- tescomobile.ie help centre, "send settings" -->
-	<apn carrier="Tesco Mobile Internet" mcc="272" mnc="11" apn="tescomobile.liffeytelecom.com" type="default,supl,ia"/>
+	<!-- tescomobile.ie help centre, "send settings". MMS through the same
+	     APN: the proxy and MMSC answered an MMS retrieve from a Q25 on Tesco
+	     (13 Dec 2026); first listed on community.48.ie. -->
+	<apn carrier="Tesco Mobile Internet" mcc="272" mnc="11" apn="tescomobile.liffeytelecom.com" type="default,supl,ia,mms" mmsc="http://mmc1/servlets/mms" mmsproxy="10.1.11.19" mmsport="8080"/>
 	<!-- It lists eir's broadband dongle APN first, which eir refuses to a
 	     phone once the attach PDN is gone. -->
 	<apn carrier="eir Mobile Data" mcc="272" mnc="03" apn="data.myeirmobile.ie" type="default,supl,ia"/>

@@ -49,21 +49,31 @@ Page {
             hintText: qsTr("Pull down to add one")
         }
 
-        delegate: Column {
+        // A scope, so the selection lands on the event under the date.
+        delegate: FocusScope {
             id: entry
 
             required property var modelData
             required property int index
 
             width: view.width
+            height: entryColumn.height
+            activeFocusOnTab: true
 
-            SectionHeader {
-                visible: entry.index === 0 || page.shown[entry.index - 1].date !== entry.modelData.date
-                text: page.app.dateText(entry.modelData)
-            }
-            EventItem {
-                app: page.app
-                modelData: entry.modelData
+            Column {
+                id: entryColumn
+
+                width: parent.width
+
+                SectionHeader {
+                    visible: entry.index === 0 || page.shown[entry.index - 1].date !== entry.modelData.date
+                    text: page.app.dateText(entry.modelData)
+                }
+                EventItem {
+                    app: page.app
+                    modelData: entry.modelData
+                    focus: true
+                }
             }
         }
 

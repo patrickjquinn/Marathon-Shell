@@ -52,15 +52,17 @@ TestCase {
         });
         Contacts.contacts = [
             {
+                id: 1,
                 name: "Bob Smith",
                 phone: "+15559876543"
             },
             {
+                id: 2,
                 name: "Alice",
                 phone: "+15551234567"
             }
         ];
-        Contacts.added = [];
+        Contacts.log = [];
         Telephony.hasModem = true;
         const store = storeStub.createObject(test, {
             value: state || "{}"
@@ -180,6 +182,15 @@ TestCase {
         compare(conv.conversation.id, "a");
         compare(findChild(conv, "messageList").count, 2);
         tryCompare(Sms, "read", ["a"]);
+    }
+
+    // A thread is read, so the trackpad scrolls it rather than stepping bubbles.
+    function test_threadKeepsTrackpadScrolling() {
+        const app = makeApp();
+        app.openConversation(sample()[0]);
+        const conv = waitForPage(app, "conversation");
+        tryCompare(conv, "status", PageStatus.Active);
+        verify(!findChild(conv, "messageList")._trackpadList);
     }
 
     // A text into the open thread is read while it is on screen, and not
@@ -445,35 +456,98 @@ TestCase {
         ]);
     }
 
+    function openSave(app, conv, how) {
+        if (how === "header")
+            findChild(conv, "contactHeader").clicked(null);
+        else
+            findChild(conv, "addContactItem").clicked();
+        tryVerify(() => page(app).hasOwnProperty("saved") && !app.pageStack.busy);
+        return page(app);
+    }
+
     function test_addUnknownNumberToContacts() {
         const app = makeApp();
         app.openConversation(sample()[1]);
         const conv = waitForPage(app, "conversation");
         compare(conv.contactName, "");
-        findChild(conv, "addContactItem").clicked();
-        tryVerify(() => page(app).hasOwnProperty("number") && !app.pageStack.busy);
+        compare(findChild(conv, "pageHeader").description, "Tap to save to contacts");
+        const save = openSave(app, conv, "pulley");
+        compare(save.number, "+447700900123");
+        findChild(save, "createContactItem").clicked(null);
+        tryVerify(() => page(app).hasOwnProperty("canAccept") && !app.pageStack.busy);
         const dialog = page(app);
         verify(!dialog.canAccept);
+        tryVerify(() => findChild(dialog, "nameField").activeFocus);
+        keyClick(Qt.Key_D);
+        compare(findChild(dialog, "nameField").text, "d");
         findChild(dialog, "nameField").text = "Dana";
         dialog.accept();
         tryVerify(() => page(app) === conv && !app.pageStack.busy);
-        compare(Contacts.added, [
+        compare(Contacts.log.length, 1);
+        compare(Contacts.log[0][0], "create");
+        compare(Contacts.log[0][1].name, "Dana");
+        compare(Contacts.log[0][1].phones, [
             {
-                name: "Dana",
-                phone: "+447700900123"
+                type: "mobile",
+                value: "+447700900123"
             }
         ]);
         compare(conv.contactName, "Dana");
+        verify(!findChild(conv, "addContactItem").visible);
     }
 
-    function test_addContactNameTakesKeysAtOnce() {
+    function test_headerAddsTheNumberToSomeoneKept() {
         const app = makeApp();
         app.openConversation(sample()[1]);
         const conv = waitForPage(app, "conversation");
-        findChild(conv, "addContactItem").clicked();
-        tryVerify(() => page(app).hasOwnProperty("number") && page(app).status === PageStatus.Active);
-        keyClick(Qt.Key_D);
-        compare(findChild(page(app), "nameField").text, "d");
+        const save = openSave(app, conv, "header");
+        const list = findChild(save, "contactList");
+        findChild(save, "searchField").text = "bob";
+        tryCompare(list, "count", 1);
+        list.currentIndex = 0;
+        list.currentItem.clicked(null);
+        tryVerify(() => page(app).hasOwnProperty("canAccept") && !app.pageStack.busy);
+        page(app).accept();
+        tryVerify(() => page(app) === conv && !app.pageStack.busy);
+        compare(Contacts.log[0][0], "update");
+        compare(Contacts.log[0][1], 1);
+        compare(Contacts.log[0][2].phones.map(e => e.value), ["+15559876543", "+447700900123"]);
+        compare(conv.contactName, "Bob Smith");
+    }
+
+    function test_headerOpensAKnownContactInPhone() {
+        const app = makeApp();
+        Navigation.launches = [];
+        app.openConversation(sample()[0]);
+        const conv = waitForPage(app, "conversation");
+        verify(!findChild(conv, "addContactItem").visible);
+        findChild(conv, "contactHeader").clicked(null);
+        compare(Navigation.launches, [
+            {
+                appId: "phone",
+                route: "/contact",
+                params: JSON.stringify({
+                    number: "+15551234567"
+                })
+            }
+        ]);
+    }
+
+    function test_senderNamesAreNotSaved() {
+        const app = makeApp();
+        const bank = {
+            id: "c",
+            contactName: "",
+            contactNumber: "BANK",
+            lastMessage: "Your code",
+            lastTimestamp: now,
+            unreadCount: 0
+        };
+        app.openConversation(bank);
+        const conv = waitForPage(app, "conversation");
+        verify(!findChild(conv, "addContactItem").visible);
+        verify(!findChild(conv, "contactHeader").enabled);
+        compare(findChild(conv, "pageHeader").description, "");
     }
 
     function test_bubblesHaveNoFillAndCanBeCopied() {

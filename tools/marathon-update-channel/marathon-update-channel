@@ -6,6 +6,9 @@
 #
 #   marathon-update-channel stable|test   choose, then apply
 #   marathon-update-channel apply         write the copies for the choice (boot)
+#   marathon-update-channel local         download from the directory named on
+#                                         stdin, where the shell fetched the
+#                                         update; apply undoes it
 #
 # Exit status: 0 done, 2 usage, 1 any other failure.
 set -eu
@@ -28,6 +31,30 @@ apply() {
 	done
 }
 
+# sysupdate still checks the copy's signature and checksums.
+local_feed() {
+	read -r dir || [ -n "$dir" ]
+	case $dir in
+	/*) ;;
+	*) exit 2 ;;
+	esac
+	case $dir in
+	*[!A-Za-z0-9/._-]* | *..*) exit 2 ;;
+	esac
+	apply
+	for t in "$image"/*.transfer; do
+		[ -e "$t" ] || continue
+		copy=$run/${t##*/}
+		from=$copy
+		[ -e "$from" ] || from=$t
+		awk -v path="Path=file://$dir/" '
+			/^\[/ { section = $0 }
+			section == "[Source]" && /^Path=/ { $0 = path }
+			{ print }' "$from" > "$copy.new"
+		mv "$copy.new" "$copy"
+	done
+}
+
 case "${1:-}" in
 stable | test)
 	mkdir -p "${conf%/*}"
@@ -36,8 +63,9 @@ stable | test)
 	apply
 	;;
 apply) apply ;;
+local) local_feed ;;
 *)
-	echo "usage: marathon-update-channel stable|test|apply" >&2
+	echo "usage: marathon-update-channel stable|test|apply|local" >&2
 	exit 2
 	;;
 esac

@@ -1,0 +1,19 @@
+[Unit]
+Description=MMS data connection on access point %I
+After=ModemManager.service
+Requisite=ModemManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/marathon-telephonyd mms-bearer up %I
+ExecStop=@CMAKE_INSTALL_FULL_BINDIR@/marathon-telephonyd mms-bearer down %I
+TimeoutStartSec=90
+RuntimeDirectory=marathon-mms-bearer
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

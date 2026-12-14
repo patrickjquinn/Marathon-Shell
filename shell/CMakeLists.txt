@@ -62,6 +62,7 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/nativeclientscale.cpp
         src/wayland/popupplacement.h
         src/wayland/idleinhibit.h
+        src/wayland/eventtimetouch.h
         src/wayland/nativesurfaceitem.h
         src/wayland/nativesurfaceitem.cpp
         src/wayland/xdgactivationv1.h
@@ -489,7 +490,8 @@ find_package(Qt6 REQUIRED COMPONENTS Gui)
 
 # GuiPrivate is Qt-internal; only link it when enabled and available.
 if(TARGET Qt6::GuiPrivate)
-    target_sources(marathon-shell PRIVATE src/services/trackpadinput.h src/services/trackpadinput.cpp)
+    target_sources(marathon-shell PRIVATE src/services/trackpadinput.h src/services/trackpadinput.cpp
+        src/services/trackpadgesture.h src/services/trackpadgesture.cpp)
     target_link_libraries(marathon-shell PRIVATE Qt6::GuiPrivate)
     target_compile_definitions(marathon-shell PRIVATE MARATHON_HAVE_QT_GUI_PRIVATE=1)
 else()

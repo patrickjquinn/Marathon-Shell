@@ -137,6 +137,10 @@ Each changed file says so under its licence header.
    with `required: false`); it starts as null.
 7. `policy/libresourceqt/src/resource-set.cpp`: two debug format arguments
    cast from `qsizetype` to `int`.
+8. `keepalive/displayblanking_p.*`: `preventBlanking` also holds an idle
+   inhibitor on the app's windows (`keepalive/wayland/idleinhibit.*`) when
+   the plugin is built with Wayland. The MCE requests are unchanged: they
+   still serve Sailfish OS, and fail without effect where there is no MCE.
 
 No other upstream file is modified (SPDX header lines were added to the
 copied files). `nemo-dbus/README`, the `.pro` files and
@@ -158,6 +162,11 @@ Shipwright-licensed, written for Keel:
 - `keepalive/compat/mce/*.h`: the six MCE D-Bus names and display state
   strings nemo-keepalive uses, for hosts without `mce-headers`. The values are
   MCE's public D-Bus API. Device builds use `mce-headers`.
+- `keepalive/wayland/idleinhibit.*`: DisplayBlanking's hold on the screen
+  through `zwp_idle_inhibit_manager_v1`, for compositors without MCE
+  (Marathon's): an inhibitor on each window of the app while any
+  DisplayBlanking prevents blanking. The compositor honours it only while the
+  surface is visible.
 - `tests/*`: fake Notifications / MCE / echo services and the test suite.
 - `configuration/compat/keeldconfstore.*`, `mdconfitem.cpp`,
   `mlite-global.h`, `MDConfGroup`, `MDConfItem`: the host fallback store

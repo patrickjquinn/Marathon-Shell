@@ -107,6 +107,7 @@ Page {
         id: flick
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge * 2
+        trackpadSelects: true
 
         Column {
             id: column

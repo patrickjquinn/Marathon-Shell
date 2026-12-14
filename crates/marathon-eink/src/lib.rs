@@ -68,6 +68,9 @@ pub enum Input {
     Clear,
     /// Most of the screen changed at once: an app switch, unlock or Home.
     Replaced,
+    /// The screen is going off on a still face (the sleep screen): rest and
+    /// clear it now, whatever was moving or typed.
+    Sleep,
     Screen {
         on: bool,
     },
@@ -279,6 +282,15 @@ impl Policy {
             Input::Clear => self.clear_asked = self.screen_on,
             Input::Replaced => {
                 self.debt = self.debt.saturating_add(self.tuning.replaced_cost);
+            }
+            Input::Sleep => {
+                self.touch = Touch::Up;
+                self.moved_at = None;
+                self.typed_at = None;
+                self.frames.clear();
+                self.animated_at = None;
+                self.cleared_at = None;
+                self.clear_asked = self.screen_on;
             }
             Input::Screen { on } => {
                 self.screen_on = on;
@@ -705,6 +717,20 @@ mod tests {
         assert_eq!(c.input(1200, Input::Clear), NONE);
         assert_eq!(c.input(5000, Input::Screen { on: true }), vec![]);
         assert_eq!(c.run_until(6000), vec![]);
+    }
+
+    #[test]
+    fn the_sleep_screen_rests_and_clears_at_once() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(1050, Input::Release), NONE);
+        assert_eq!(c.input(1060, Input::Key), NONE);
+        assert_eq!(c.input(1100, Input::Clear), NONE);
+        assert_eq!(c.input(1300, Input::Sleep), vec![QUALITY, Action::Clear]);
+        // One just cleared does not hold the next back.
+        assert_eq!(c.input(1400, Input::Sleep), vec![Action::Clear]);
+        assert_eq!(c.input(2000, Input::Screen { on: false }), NONE);
+        assert_eq!(c.input(2100, Input::Sleep), NONE);
     }
 
     #[test]

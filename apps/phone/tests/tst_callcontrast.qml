@@ -95,6 +95,26 @@ TestCase {
         verifyFill(page, "endCall");
     }
 
+    // Speaker and mute are switches: a ring when off, lit when on. Keypad
+    // stays a filled button.
+    function test_togglesAreRingsWhenOff() {
+        const a = app();
+        a.call("5551234567");
+        tryVerify(() => a.callPage !== null && !a.pageStack.busy);
+        const page = a.callPage;
+        for (const name of ["speaker", "mute"]) {
+            const disc = findChild(page, name + "Disc");
+            compare(disc.color.a, 0, name + " off: no fill");
+            verify(disc.border.width > 0, name + " off: a ring");
+            findChild(page, name + "Button").clicked(null);
+            compare(disc.border.width, 0, name + " on: no ring");
+            compare(disc.color, Theme.highlightColor, name + " on: lit");
+        }
+        const keypad = findChild(page, "keypadDisc");
+        verify(keypad.color.a > 0, "keypad: a filled disc");
+        compare(keypad.border.width, 0);
+    }
+
     function test_incomingButtons() {
         const a = app();
         Telephony.incomingCall("5551234567");

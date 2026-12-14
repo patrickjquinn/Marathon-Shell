@@ -1,0 +1,91 @@
+From: Pat Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] evdevtouch: Give touch events the device's event time
+
+evdevtouch reads each report's evdev time but sends the touch event
+without it, so QTouchEvent::timestamp() is when the reader thread got
+round to the report, not when the device made it. A Wayland compositor
+that forwards the event can only give its clients that later time.
+
+Ask evdev for CLOCK_MONOTONIC times, which QElapsedTimer also counts on
+Linux, and pass each report's time to handleTouchEvent() on the clock
+of QWindowSystemInterfacePrivate::eventTime, so timestamps keep their
+meaning. Without EVIOCSCLOCKID, or before the application has started
+that clock, events are stamped as before. The filtered mode, which
+sends its own points every frame, is unchanged.
+---
+--- a/src/platformsupport/input/evdevtouch/qevdevtouchhandler.cpp
++++ b/src/platformsupport/input/evdevtouch/qevdevtouchhandler.cpp
+@@ -14,6 +14,7 @@
+ #include <QtGui/private/qhighdpiscaling_p.h>
+ #include <QtGui/private/qguiapplication_p.h>
+ #include <QtGui/private/qpointingdevice_p.h>
++#include <qpa/qwindowsysteminterface_p.h>
+ 
+ #include <QtCore/qpointer.h>
+ 
+@@ -106,10 +107,12 @@
+ 
+     double m_timeStamp;
+     double m_lastTimeStamp;
++    bool m_monotonicTime;
+ 
+     int findClosestContact(const QHash<int, Contact> &contacts, int x, int y, int *dist);
+     void addTouchPoint(const Contact &contact, QEventPoint::States *combinedStates);
+     void reportPoints();
++    ulong eventTimestamp() const;
+     void loadMultiScreenMappings();
+ 
+     QPointingDevice *getDeviceForToolType(int toolType);
+@@ -152,7 +155,7 @@
+     : q(q_ptr),
+       m_lastEventType(-1),
+       m_currentSlot(0),
+-      m_timeStamp(0), m_lastTimeStamp(0),
++      m_timeStamp(0), m_lastTimeStamp(0), m_monotonicTime(false),
+       hw_range_x_min(0), hw_range_x_max(0),
+       hw_range_y_min(0), hw_range_y_max(0),
+       hw_pressure_min(0), hw_pressure_max(0),
+@@ -239,6 +242,12 @@
+ 
+     d = new QEvdevTouchScreenData(this, args);
+ 
++#ifdef EVIOCSCLOCKID
++    // evdev stamps events with CLOCK_REALTIME unless asked otherwise.
++    const int clockId = CLOCK_MONOTONIC;
++    d->m_monotonicTime = ioctl(m_fd, EVIOCSCLOCKID, &clockId) == 0;
++#endif
++
+ #if QT_CONFIG(mtdev)
+     const char *mtdevStr = "(mtdev)";
+     d->m_typeB = true;
+@@ -973,7 +982,7 @@
+                 if (m_filtered)
+                     emit q->touchPointsUpdated();
+                 else
+-                    QWindowSystemInterface::handleTouchEvent(nullptr, device, points);
++                    QWindowSystemInterface::handleTouchEvent(nullptr, eventTimestamp(), device, points);
+             }
+         }
+     } else {
+@@ -981,10 +990,20 @@
+         if (m_filtered)
+             emit q->touchPointsUpdated();
+         else
+-            QWindowSystemInterface::handleTouchEvent(nullptr, q->touchDevice(), m_touchPoints);
++            QWindowSystemInterface::handleTouchEvent(nullptr, eventTimestamp(), q->touchDevice(), m_touchPoints);
+     }
+ }
+ 
++// The report's evdev time on the clock of Qt's event timestamps, which counts
++// monotonic milliseconds from when the application started.
++ulong QEvdevTouchScreenData::eventTimestamp() const
++{
++    const QElapsedTimer &eventTime = QWindowSystemInterfacePrivate::eventTime;
++    if (!m_monotonicTime || !eventTime.isValid())
++        return eventTime.elapsed();
++    return ulong(qRound64(m_timeStamp * 1000000) / 1000 - eventTime.msecsSinceReference());
++}
++
+ QEvdevTouchScreenHandlerThread::QEvdevTouchScreenHandlerThread(const QString &device, const QString &spec, QObject *parent)
+     : QDaemonThread(parent), m_device(device), m_spec(spec), m_handler(nullptr), m_touchDeviceRegistered(false)
+     , m_touchUpdatePending(false)

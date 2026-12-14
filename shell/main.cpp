@@ -187,6 +187,7 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      &WaylandCompositor::sendNativeForward);
     QObject::connect(tasks, &Tasks::nativeScrollToTopRequested, wc,
                      &WaylandCompositor::sendNativeScrollToTop);
+    QObject::connect(tasks, &Tasks::nativeMenuRequested, wc, &WaylandCompositor::sendNativeMenu);
 
     QObject::connect(wc, &WaylandCompositor::appLaunched, tasks,
                      [=](const QString &command, int pid) { tasks->appLaunched(command, pid); });
@@ -194,6 +195,8 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      [=](int pid) { tasks->appClosed(pid); });
     QObject::connect(wc, &WaylandCompositor::nativeBackUnhandled, tasks,
                      &Tasks::nativeBackUnhandled);
+    QObject::connect(wc, &WaylandCompositor::nativeMenuUnhandled, tasks,
+                     &Tasks::nativeMenuUnhandled);
     QObject::connect(wc, &WaylandCompositor::surfaceDestroyed, tasks,
                      [=](QWaylandSurface *, int surfaceId) { tasks->windowDestroyed(surfaceId); });
     QObject::connect(wc, &WaylandCompositor::surfaceActivated, tasks,
@@ -1465,7 +1468,10 @@ int main(int argc, char *argv[]) {
         ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
     }
 #if MARATHON_HAVE_QT_GUI_PRIVATE
-    createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+    auto *trackpad = createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+    // The app in front decides what a trackpad step moves (its runner).
+    QObject::connect(trackpad, &TrackpadInput::appStep, tasks,
+                     [tasks](int dx, int dy) { tasks->handleTrackpadStep(dx, dy); });
 #endif
     if (debugEnabled || profileMode) {
         qInfo() << "[Profiler] Hardware Managers initialized:" << timer.elapsed() << "ms";

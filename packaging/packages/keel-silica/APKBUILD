@@ -1,7 +1,7 @@
 # Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
 pkgname=keel-silica
 pkgver=0.1.0
-pkgrel=24
+pkgrel=25
 _qtver=6.12.1
 pkgdesc="Marathon Silica: Sailfish Silica QML components for Qt 6, from Keel"
 url="https://github.com/patrickjquinn/Marathon-Shell"
@@ -20,6 +20,8 @@ makedepends="
 	qt6-qtbase-private-dev
 	qt6-qtdeclarative-dev
 	qt6-qtdeclarative-private-dev
+	wayland-dev
+	wayland-protocols
 	"
 # Marathon Silica is keel-silica/ in this repo, Marathon's fork of Keel.
 # scripts/qemu/lib/build-keel-silica-apk.sh stages its committed tree into
@@ -42,6 +44,7 @@ build() {
 		-DCMAKE_INSTALL_PREFIX=/usr \
 		-DKEEL_QML_INSTALL_DIR=/usr/lib/qt6/qml \
 		-DKEEL_BUILD_NEMO_COMPAT=ON \
+		-DKEEL_REQUIRE_IDLE_INHIBIT=ON \
 		-DKEEL_REQUIRE_MLITE=ON \
 		-DKEEL_BUILD_SAILFISHAPP=ON \
 		-DKEEL_BUILD_PLATFORM=ON \

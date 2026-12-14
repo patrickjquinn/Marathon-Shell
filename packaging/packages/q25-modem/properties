@@ -2,7 +2,7 @@
 # property shim (runtime values live in /run/q25-modem/props/<key>).
 # Daemon/boot keys:
 vendor.service.nvram_restore=Ready
-q25.modem.md1img=/dev/disk/by-partlabel/md1img_a
+q25.modem.md1img=/.q25-carrier/root/var/lib/marathon/stock-firmware/md1img.img
 q25.modem.sar_table_idx=0
 persist.vendor.ccci.md1.dbg_dump=0
 persist.vendor.mtk_usp_md_sbp_code=0

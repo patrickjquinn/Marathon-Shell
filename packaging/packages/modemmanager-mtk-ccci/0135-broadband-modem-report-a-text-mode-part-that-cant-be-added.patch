@@ -1,0 +1,29 @@
+From 690b00a7b0c6e47e174b78c9d65a5a9795660acf Mon Sep 17 00:00:00 2001
+From: Zepto <XGZepto@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:56:17 -0500
+Subject: [PATCH 3/3] broadband-modem: report a text mode SMS part that can't
+ be added
+
+When taking a part listed in text mode failed (a part already taken,
+for example), the error went into the function's own error and the
+debug message read inner_error, which was still NULL.
+---
+ src/mm-broadband-modem.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index 250928e..557a2fb 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -8101,7 +8101,7 @@ sms_text_part_list_ready (MMBroadbandModem *self,
+                                                  part,
+                                                  sms_state_from_str (stat),
+                                                  ctx->list_storage,
+-                                                 &error)) {
++                                                 &inner_error)) {
+             mm_obj_dbg (self, "failed to add SMS: %s", inner_error->message);
+             goto next;
+         }
+-- 
+2.53.0
+

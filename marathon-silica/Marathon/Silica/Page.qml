@@ -1,6 +1,7 @@
 import QtQuick
 import Sailfish.Silica as S
 import "ViewKeys.js" as ViewKeys
+import "TrackpadLists.js" as TrackpadLists
 
 S.Page {
     id: root
@@ -61,8 +62,15 @@ S.Page {
 
     Keys.onPressed: function (event) {
         const view = root._pulleyView(root);
-        if (view)
-            ViewKeys.openPulley(view, event);
+        if (view && ViewKeys.openPulley(view, event))
+            return;
+        // With nothing selected, the trackpad's first step shows the
+        // selection in this page's list, where it is, without moving it.
+        const list = TrackpadLists.current();
+        if (list && TrackpadLists.pageOf(list) === root && TrackpadLists.isStepKey(list, event.key)) {
+            list._trackpadReveal();
+            event.accepted = true;
+        }
     }
 
     // The compositor passes Escape to Keel apps; one that no menu or dialog

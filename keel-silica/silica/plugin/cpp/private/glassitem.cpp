@@ -94,8 +94,9 @@ struct GlassUniforms {
     float glow[4];
     float dash[4];
     float extra[4];
+    float ring[4];
 };
-static_assert(sizeof(GlassUniforms) == 176, "std140 layout of glassitem.frag");
+static_assert(sizeof(GlassUniforms) == 192, "std140 layout of glassitem.frag");
 
 void putColor(float *out, const QColor &c)
 {
@@ -201,6 +202,7 @@ KeelGlassItem::Shape KeelGlassItem::shape() const
         s.x1 = w - h / 2;
     }
     s.strength = qBound(0.0, m_brightness, 1.0) * (m_dimmed ? 0.5 : 1.0);
+    s.ring = qMax<qreal>(0.0, m_ring) * h / 2;
     s.dashed = m_dashed && m_dashLength > 0 && s.x1 > s.x0;
     if (s.dashed) {
         s.dashPeriod = m_dashLength + qMax<qreal>(1.0, m_dashMargin);
@@ -221,6 +223,7 @@ void KeelGlassItem::paintGlow(QImage &image, QPoint origin, qreal x0, qreal x1, 
     // Fade out radially before the item's edges so the glow stays round.
     const qreal reach = qMin(height() / 2, x0 == x1 ? width() / 2 : height() / 2);
     const qreal fade = qMax<qreal>(1.0, 0.3 * reach);
+    const qreal ring = shape().ring;
     for (int y = 0; y < h; ++y) {
         auto *line = reinterpret_cast<QRgb *>(image.scanLine(y));
         const qreal py = y + 0.5;
@@ -235,9 +238,10 @@ void KeelGlassItem::paintGlow(QImage &image, QPoint origin, qreal x0, qreal x1, 
             const qreal nx = px < x0 ? x0 : (px > x1 ? x1 : px);
             const qreal dx = px - nx;
             const qreal dy = py - cy;
-            const qreal d = std::sqrt(dx * dx + dy * dy);
+            const qreal r = std::sqrt(dx * dx + dy * dy);
+            const qreal d = ring > 0 ? std::abs(r - ring) : r;
             qreal i = d <= core ? 1.0 : std::exp(-(d - core) / length);
-            const qreal toEdge = reach - d;
+            const qreal toEdge = reach - r;
             if (toEdge <= 0)
                 continue;
             if (toEdge < fade)
@@ -330,6 +334,8 @@ QSGNode *KeelGlassItem::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)
     const float extraValues[4] = { static_cast<float>(scene.x()), static_cast<float>(scene.y()),
                                    static_cast<float>(s.falloff * 2.2), static_cast<float>(s.x1 + s.dashPeriod) };
     std::memcpy(u.extra, extraValues, sizeof(u.extra));
+    const float ringValues[4] = { static_cast<float>(s.ring), 0, 0, 0 };
+    std::memcpy(u.ring, ringValues, sizeof(u.ring));
     node->markDirty(QSGNode::DirtyMaterial);
     return node;
 }

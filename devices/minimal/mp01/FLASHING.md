@@ -92,9 +92,11 @@ wipes Android's data.
 scripts/flash/flash-minimal-mp01.sh [--slot a|b] boot-uboot-mp01.img marathon-mp01.userdata.img
 ```
 
-`boot-uboot-mp01.img` comes from the MP01 chain-load U-Boot build: the
-Q25's U-Boot series plus the MP01 patches. That build is not in this
-repository yet.
+`boot-uboot-mp01.img` is the chain-load U-Boot: the Q25's U-Boot patches
+0001-0007 and the MP01's in `u-boot/`, built by
+`scripts/mp01/build-mp01-uboot.sh`. `scripts/build-minimal-mp01-image.sh`
+builds it beside the userdata image, and CI's image job (`device=minimal-mp01`)
+uploads both.
 
 The script refuses to run on anything but a single unlocked `Z10`, and
 asks you to type `YES` first. It then runs:

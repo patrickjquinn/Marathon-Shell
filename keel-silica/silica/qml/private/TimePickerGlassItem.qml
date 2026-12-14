@@ -31,13 +31,16 @@ Item {
     }
 
     GlassItem {
-        // Measured: the glow is about 1.4 times a switch's (tests/screenshots/reference/SOURCES.md).
-        width: Math.round(1.4 * Theme.itemSizeExtraSmall)
-        height: width
+        // Marathon: a handle, so a bar of light along the radius (as Slider's),
+        // not the switch's lit dot.
+        width: Math.round(0.9 * Theme.itemSizeExtraSmall)
+        height: Math.round(0.5 * Theme.itemSizeExtraSmall)
         x: (root.width - width) / 2
         y: -height / 2
+        rotation: 90
+        ratio: 0.0
         color: root.highlighted ? Theme.highlightColor : Theme.lightPrimaryColor
-        radius: 0.25
-        falloffRadius: 0.2
+        radius: 0.3
+        falloffRadius: 0.32
     }
 }

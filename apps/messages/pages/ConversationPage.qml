@@ -15,7 +15,10 @@ Page {
     property var conversation
     property var messages: []
     readonly property string recipientNumber: conversation.contactNumber
-    property string contactName: conversation.contactName || ""
+    readonly property var contact: Logic.contactFor(Contacts.contacts, recipientNumber)
+    readonly property string contactName: contact ? contact.name : conversation.contactName || ""
+    // A sender name ("BANK") is not a number to keep.
+    readonly property bool canSaveContact: contactName === "" && Logic.isPhoneNumber(recipientNumber)
     readonly property string shownNumber: conversation.displayNumber || Sms.formatNumber(recipientNumber)
     readonly property bool hasModem: Telephony.hasModem
     readonly property bool canSend: hasModem && pendingText === "" && (input.text.trim() !== "" || attachments.length > 0)
@@ -26,6 +29,18 @@ Page {
     // Texts are read while the thread is on screen, not while it waits
     // behind another app.
     readonly property bool reading: status === PageStatus.Active && Application.state === Qt.ApplicationActive
+
+    function saveContact() {
+        pageStack.push(saveContactPage, {
+            number: recipientNumber
+        });
+    }
+
+    function openContact() {
+        Navigation.launchAppWithRoute("phone", "/contact", JSON.stringify({
+            number: recipientNumber
+        }));
+    }
 
     function markRead() {
         const current = app.conversations.find(c => c.id === conversation.id);
@@ -165,6 +180,7 @@ Page {
     SilicaListView {
         id: view
         objectName: "messageList"
+        trackpadSelects: false
         anchors {
             top: parent.top
             left: parent.left
@@ -174,22 +190,29 @@ Page {
         clip: true
         model: root.messages
 
-        header: PageHeader {
-            title: root.contactName || root.shownNumber
-            description: root.contactName ? root.shownNumber : ""
+        // Tapped, the person's contact, or saving the number as one.
+        header: BackgroundItem {
+            objectName: "contactHeader"
+            width: view.width
+            height: pageHeader.height
+            enabled: root.contact !== null || root.canSaveContact
+            Accessible.name: root.contact ? qsTr("Open contact: %1").arg(root.contactName) : qsTr("Save %1 to contacts").arg(root.shownNumber)
+            onClicked: root.contact ? root.openContact() : root.saveContact()
+
+            PageHeader {
+                id: pageHeader
+
+                title: root.contactName || root.shownNumber
+                description: root.contactName ? root.shownNumber : root.canSaveContact ? qsTr("Tap to save to contacts") : ""
+            }
         }
 
         PullDownMenu {
             MenuItem {
                 objectName: "addContactItem"
-                visible: root.contactName === ""
+                visible: root.canSaveContact
                 text: qsTr("Add to contacts")
-                onClicked: {
-                    const dialog = pageStack.push(Qt.resolvedUrl("AddContactDialog.qml"), {
-                        number: root.recipientNumber
-                    });
-                    dialog.accepted.connect(() => root.contactName = dialog.name);
-                }
+                onClicked: root.saveContact()
             }
             MenuItem {
                 objectName: "callItem"
@@ -351,6 +374,15 @@ Page {
                 Accessible.description: root.hasModem ? "" : qsTr("No SIM — messages can't be sent")
                 onClicked: root.send()
             }
+        }
+    }
+
+    Component {
+        id: saveContactPage
+
+        SaveContactPage {
+            contacts: Contacts
+            onOpenContactRequested: root.openContact()
         }
     }
 

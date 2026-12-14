@@ -6,7 +6,9 @@
 # Fails unless:
 #   - root's password field in /etc/shadow is "*" (rootfs or base confext);
 #   - no authorized_keys are baked in and sshd is not preset on
-#     (MARATHON_DEV_SSH_KEY was empty);
+#     (MARATHON_DEV_SSH_KEY was empty); with DEV_SSH_KEY=<public key>, a
+#     developer image, never released: root and the user may log in with
+#     that key alone, and sshd is preset on;
 #   - no NetworkManager connection is baked in;
 #   - /sbin/init is systemd;
 #   - every file SHA256SUMS lists is a regular file beside it, not a
@@ -39,17 +41,28 @@ for p in /etc/shadow $CONFEXT/etc/shadow; do
 done
 [ $found = 1 ] || bad "shadow: no /etc/shadow in the rootfs or the base confext"
 
+if [ -n "${DEV_SSH_KEY:-}" ]; then
+    for f in /usr/share/factory/root/.ssh/authorized_keys /usr/share/factory/home/user/.ssh/authorized_keys; do
+        if [ "$(cat_img "$f")" = "$DEV_SSH_KEY" ]; then echo "ok   ssh: $f is the developer key"; else bad "ssh: $f is not the developer key alone"; fi
+    done
+    if cat_img /usr/lib/systemd/system-preset/10-marathon.preset | grep -q '^enable sshd.service'; then
+        echo "ok   ssh: sshd is preset on"
+    else
+        bad "ssh: sshd is not preset on"
+    fi
+fi
 keys=0
+[ -z "${DEV_SSH_KEY:-}" ] || keys=dev
 for d in /root/.ssh /home/user/.ssh /etc/ssh/authorized_keys.d /usr/share/factory/root/.ssh \
          $CONFEXT/etc/ssh/authorized_keys.d; do
     if exists "$d" && debugfs -R "ls $d" "$ROOT" 2> /dev/null | grep -q authorized_keys; then
-        bad "ssh: authorized keys under $d"; keys=1
+        [ $keys = dev ] || { bad "ssh: authorized keys under $d"; keys=1; }
     fi
 done
-if cat_img /usr/lib/systemd/system-preset/10-marathon.preset | grep -q '^enable sshd.service'; then
+if [ $keys != dev ] && cat_img /usr/lib/systemd/system-preset/10-marathon.preset | grep -q '^enable sshd.service'; then
     bad "ssh: sshd is preset on"; keys=1
 fi
-[ $keys = 1 ] || echo "ok   ssh: no authorized keys, sshd not preset on"
+[ $keys != 0 ] || echo "ok   ssh: no authorized keys, sshd not preset on"
 
 nm=0
 for d in /etc/NetworkManager/system-connections $CONFEXT/etc/NetworkManager/system-connections; do
@@ -106,5 +119,6 @@ if [ -n "${RELEASE_APKS:-}" ]; then
     fi
 fi
 
+[ -z "${DEV_SSH_KEY:-}" ] || echo "DEVELOPER IMAGE: never release it"
 [ $fail = 0 ] && echo "RESULT: PASS" || echo "RESULT: FAIL"
 exit $fail

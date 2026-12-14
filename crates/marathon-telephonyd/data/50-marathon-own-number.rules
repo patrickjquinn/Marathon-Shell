@@ -1,0 +1,9 @@
+// The phone's user writes their own number to the SIM (marathon-telephonyd).
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        /^marathon-own-number@[^\/]+\.service$/.test(action.lookup("unit")) &&
+        action.lookup("verb") == "start" &&
+        subject.user == "user") {
+        return polkit.Result.YES;
+    }
+});

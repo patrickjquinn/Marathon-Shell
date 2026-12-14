@@ -238,6 +238,30 @@ TestCase {
         compare(Settings.hiddenApps, []);
     }
 
+    function test_pilotSwitch() {
+        const s = open("pilot");
+        const pilot = child(s.page, "pilotSwitch");
+        verify(pilot.checked);
+        compare(pilot.description, "Ask about anything on your phone, by holding the bar or the assistant key");
+        pilot.clicked(null);
+        verify(!Settings.pilotEnabled);
+        verify(!pilot.checked);
+        compare(pilot.description, "Ask about anything on your phone, by holding the bar or the assistant key");
+        pilot.clicked(null);
+        verify(Settings.pilotEnabled);
+    }
+
+    function test_assistKeyOffersPilotOnlyWhileOn() {
+        Settings.assistKeyHold = "pilot-voice";
+        const s = open("assistkey");
+        const hold = child(s.page, "assistHoldCombo");
+        compare(hold.currentIndex, 2);
+        Settings.pilotEnabled = false;
+        compare(s.page.actions.map(a => a.id), ["camera", "none"]);
+        tryCompare(hold, "currentIndex", 1);
+        compare(Settings.assistKeyHold, "pilot-voice");
+    }
+
     function test_appLayout() {
         const s = open("appsort");
         const columns = child(s.page, "columnsCombo");

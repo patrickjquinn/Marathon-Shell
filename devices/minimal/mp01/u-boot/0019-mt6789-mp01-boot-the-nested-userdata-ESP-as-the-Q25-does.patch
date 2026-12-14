@@ -1,0 +1,72 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: boot the nested userdata ESP, as the Q25 does
+
+After the marker, U-Boot starts the OS the Q25's way: it finds the one
+SCSI device with a userdata partition, maps that partition as a disk
+with blkmap (it holds a nested GPT with 4 KiB sectors whose first
+partition is the ESP), and runs bootefi bootmgr, which starts
+systemd-boot from \EFI\BOOT\BOOTAA64.EFI. systemd-boot installs the
+entry's device tree through the EFI fixup protocol, so it gets LK's
+carve-outs and the panel's framebuffer from ft_system_setup().
+
+EFI is reached only when that file is there, so a phone that still has
+Android's userdata goes straight on. The watchdog is stopped just
+before bootefi: the OS may not know it is running.
+
+The outcome stays readable over USB: the OS's own gadget when it
+starts; LK's fastboot when UFS works but there is no OS to start, which
+is also where userdata is flashed; a plain reset, ending in the other
+slot, when U-Boot fails before that.
+---
+diff --git a/board/mediatek/mp01-chainload.env b/board/mediatek/mp01-chainload.env
+index ddc77142..b5164187 100644
+--- a/board/mediatek/mp01-chainload.env
++++ b/board/mediatek/mp01-chainload.env
+@@ -2,7 +2,15 @@ stdin=nulldev
+ stdout=vidconsole
+ stderr=vidconsole
+ 
+-# The result reaches USB as well as the e-paper: on success LK comes up in
+-# fastboot; on failure a plain reset, so LK boots this slot again until its
+-# tries run out and then falls back to the other slot (stock Android).
+-bootcmd=if mp01_alive; then echo '*** OK - fastboot in 10 s ***'; sleep 10; mp01_reboot bootloader; else echo '*** FAILED - reset in 20 s ***'; sleep 20; mp01_reboot; fi
++# The OS as on the Q25: userdata holds a nested GPT (4 KiB sectors) whose
++# first partition is the ESP, with systemd-boot. blkmap makes it a disk.
++mp01_userdata=setenv rootdev; for i in 0 1 2 3 4 5 6 7; do if test -z "${rootdev}" && part start scsi ${i} userdata userdata_start; then setenv rootdev "scsi ${i}"; fi; done; test -n "${rootdev}"
++mp01_blkmap=part start ${rootdev} userdata userdata_start && part size ${rootdev} userdata userdata_size && blkmap create root && blkmap map root 0 0x${userdata_size} linear ${rootdev} 0x${userdata_start}
++# EFI is reached only when the ESP is there; the OS gets no watchdog.
++mp01_os=run mp01_userdata && run mp01_blkmap && test -e blkmap 0:1 /EFI/BOOT/BOOTAA64.EFI && wdt dev watchdog@10007000 && wdt stop && bootefi bootmgr
++
++# Over USB: the OS's own gadget when it starts; fastboot when UFS works but
++# there is no OS to start (flash userdata); a plain reset when U-Boot fails
++# before that, so that LK falls back to the other slot once this one's
++# tries run out.
++bootcmd=if mp01_alive; then run mp01_os; echo '*** no OS - fastboot in 10 s ***'; sleep 10; mp01_reboot bootloader; else echo '*** FAILED - reset in 20 s ***'; sleep 20; mp01_reboot; fi
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+index cce01019..87731457 100644
+--- a/configs/mt6789_mp01_chainload_defconfig
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -11,13 +11,17 @@ CONFIG_MT6789_CHAINLOADED=y
+ CONFIG_SYS_LOAD_ADDR=0x40000000
+ CONFIG_IDENT_STRING=" mt6789-mp01-chainload"
+ CONFIG_DYNAMIC_SYS_CLK_FREQ=y
+-# CONFIG_EFI_LOADER is not set
++CONFIG_EFI_VARIABLE_NO_STORE=y
+ CONFIG_BOOTDELAY=0
+ CONFIG_SYS_DEVICE_NULLDEV=y
+ # CONFIG_DISPLAY_CPUINFO is not set
+ # CONFIG_BOARD_INIT is not set
+ CONFIG_BOARD_LATE_INIT=y
+ CONFIG_HUSH_PARSER=y
++CONFIG_CMD_PART=y
++CONFIG_CMD_WDT=y
++CONFIG_CMD_FAT=y
++CONFIG_CMD_FS_GENERIC=y
+ # CONFIG_CMD_SAVEENV is not set
+ CONFIG_EFI_PARTITION=y
+ CONFIG_OF_EMBED=y
+@@ -45,3 +49,4 @@ CONFIG_WDT=y
+ CONFIG_WDT_MTK=y
+ CONFIG_OF_SYSTEM_SETUP=y
+ CONFIG_SYS_FDT_PAD=0x8000
++CONFIG_BLKMAP=y

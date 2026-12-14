@@ -1,0 +1,90 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: report the result over USB through the reboot mode
+
+Reading the result off the e-paper needs someone at the phone. The
+factory tree's syscon-reboot-mode sits in TOPRGU NONRST_REG2 (0x10007024,
+mask 0xf), which keeps its value over a warm reset, and LK enters
+fastboot when it holds 3 ("bootloader"): the MP01's expdb log shows
+NONRST_REG2 0x2c002003 on the boot that ended in "Notify enter fastboot".
+
+mp01_reboot sets that nibble, to 3 with "bootloader" and to 0 without,
+and resets. The boot command now ends in fastboot when the marker is
+written and read back, and otherwise resets plainly: LK boots this slot
+again until its tries run out, then falls back to the other slot. So
+`fastboot devices` after a run means success, and Android coming up
+means failure. The other reboot modes all start this slot's boot image
+again (there is no recovery partition), so they cannot carry more.
+
+For the same reason a hang must not wait for a person: the watchdog
+starts again after U-Boot stops LK's (15 s, the most the driver sets,
+fed while U-Boot runs) and a panic resets instead of hanging.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/alive.c b/arch/arm/mach-mediatek/mt6789/alive.c
+index 6a9d0a67..43da88ae 100644
+--- a/arch/arm/mach-mediatek/mt6789/alive.c
++++ b/arch/arm/mach-mediatek/mt6789/alive.c
+@@ -32,6 +32,15 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define ALIVE_LEN	SZ_4K
+ #define ALIVE_MAGIC	"MARATHON-UBOOT-MP01-ALIVE"
+ 
++/*
++ * TOPRGU NONRST_REG2 keeps its value over a warm reset. Its low nibble is
++ * the factory tree's syscon-reboot-mode (mask 0xf): LK comes up in
++ * fastboot for 3 ("bootloader"), as after `adb reboot bootloader`.
++ */
++#define RGU_NONRST2		0x10007024
++#define RGU_MODE_MASK		0xf
++#define RGU_MODE_BOOTLOADER	3
++
+ /* infracfg_ao CG2 and topckgen CLK_CFG_13, as in clk-mt6789.c */
+ #define INFRA_CG2_CLR	0x100010a8
+ #define INFRA_CG2_STA	0x100010ac
+@@ -170,3 +179,21 @@ static int do_mp01_alive(struct cmd_tbl *cmdtp, int flag, int argc, char *const
+ U_BOOT_CMD(mp01_alive, 1, 0, do_mp01_alive,
+ 	   "report the boot, scan SCSI and write the MP01 proof-of-life block",
+ 	   "");
++
++static int do_mp01_reboot(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	u32 mode = 0;
++
++	if (argc > 2 || (argc == 2 && strcmp(argv[1], "bootloader")))
++		return CMD_RET_USAGE;
++	if (argc == 2)
++		mode = RGU_MODE_BOOTLOADER;
++
++	clrsetbits_le32(RGU_NONRST2, RGU_MODE_MASK, mode);
++	printf("reboot mode %u, nonrst2 %08x\n", mode, readl(RGU_NONRST2));
++	return do_reset(cmdtp, flag, 1, argv);
++}
++
++U_BOOT_CMD(mp01_reboot, 2, 0, do_mp01_reboot,
++	   "reset; with \"bootloader\", LK comes up in fastboot",
++	   "[bootloader]");
+diff --git a/board/mediatek/mp01-chainload.env b/board/mediatek/mp01-chainload.env
+index c511a790..ddc77142 100644
+--- a/board/mediatek/mp01-chainload.env
++++ b/board/mediatek/mp01-chainload.env
+@@ -2,5 +2,7 @@ stdin=nulldev
+ stdout=vidconsole
+ stderr=vidconsole
+ 
+-# Errors stay on the e-paper for two minutes; success for thirty.
+-bootcmd=if mp01_alive; then echo '*** OK - reset in 30 s ***'; sleep 30; else echo '*** FAILED - reset in 120 s ***'; sleep 120; fi; reset
++# The result reaches USB as well as the e-paper: on success LK comes up in
++# fastboot; on failure a plain reset, so LK boots this slot again until its
++# tries run out and then falls back to the other slot (stock Android).
++bootcmd=if mp01_alive; then echo '*** OK - fastboot in 10 s ***'; sleep 10; mp01_reboot bootloader; else echo '*** FAILED - reset in 20 s ***'; sleep 20; mp01_reboot; fi
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+index 7e007895..33f6ca25 100644
+--- a/configs/mt6789_mp01_chainload_defconfig
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -39,7 +39,6 @@ CONFIG_VIDEO_FONT_16X32=y
+ # CONFIG_VIDEO_LOGO is not set
+ CONFIG_CONSOLE_ROTATION=y
+ CONFIG_VIDEO_SIMPLE=y
+-# CONFIG_WATCHDOG_AUTOSTART is not set
++CONFIG_WATCHDOG_TIMEOUT_MSECS=15000
+ CONFIG_WDT=y
+ CONFIG_WDT_MTK=y
+-CONFIG_PANIC_HANG=y

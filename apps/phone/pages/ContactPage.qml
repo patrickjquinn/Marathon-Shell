@@ -28,6 +28,7 @@ Page {
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
 
         PullDownMenu {
             MenuItem {
@@ -38,7 +39,7 @@ Page {
             MenuItem {
                 objectName: "editMenuItem"
                 text: qsTr("Edit")
-                onClicked: root.phone.pageStack.push(Qt.resolvedUrl("ContactEditorDialog.qml"), {
+                onClicked: root.phone.pageStack.push(root.phone.contactEditor, {
                     contact: root.contact
                 })
             }

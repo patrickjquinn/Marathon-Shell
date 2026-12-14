@@ -37,6 +37,7 @@ const pages = {
     hiddenapps: "HiddenAppsPage.qml",
     appsort: "AppLayoutPage.qml",
     themedapps: "ThemedAppsPage.qml",
+    pilot: "PilotPage.qml",
     store: "StorePage.qml",
     erase: "ErasePage.qml",
     developer: "DeveloperPage.qml",
@@ -121,7 +122,8 @@ const sections = [
             { page: "hiddenapps", title: qsTr("Hidden apps"), icon: "image://theme/icon-m-hidden", keywords: "hide drawer" },
             { page: "appsort", title: qsTr("App grid"), icon: "image://theme/icon-m-app-grid", keywords: "grid columns icons layout filter desktop native search badges" },
             { page: "themedapps", title: qsTr("Themed apps"), icon: "image://theme/icon-m-ambience", keywords: "ambience theme colour color accent gtk gnome libadwaita kde qt android material flatpak" },
-            { page: "store", title: qsTr("App Store"), icon: "image://theme/icon-m-package", keywords: "store flathub f-droid fdroid sources phone mobile desktop automatic updates metered anti-features" }
+            { page: "store", title: qsTr("App Store"), icon: "image://theme/icon-m-package", keywords: "store flathub f-droid fdroid sources phone mobile desktop automatic updates metered anti-features" },
+            { page: "pilot", title: qsTr("Pilot"), icon: "image://theme/icon-m-chat", keywords: "assistant ai ask questions help talk voice" }
         ]
     },
     {
@@ -342,6 +344,19 @@ function trackpadModeTitle(id) {
 function assistKeyActionTitle(id) {
     const action = assistKeyActions.find(a => a.id === id);
     return action ? action.title : "";
+}
+
+// While Pilot is off its actions are neither offered nor done.
+function assistKeyChoices(pilotEnabled) {
+    return assistKeyActions.filter(a => pilotEnabled || !isPilotAction(a.id));
+}
+
+function assistKeyAction(id, pilotEnabled) {
+    return !pilotEnabled && isPilotAction(id) ? "none" : id;
+}
+
+function isPilotAction(id) {
+    return id === "pilot" || id === "pilot-voice";
 }
 
 const screenTimeouts = [
@@ -593,6 +608,16 @@ function androidAccessKind(kind) {
 }
 
 // MMS carrier settings (mmsd-tng). Its placeholders for "not set".
+// A phone number as the SIM can store it, as marathon-telephonyd checks it:
+// an optional +, then 3 to 20 digits among spaces, dashes, dots and brackets.
+function ownNumberValid(text) {
+    const t = String(text).trim();
+    if (!/^\+?[0-9 ().-]*$/.test(t))
+        return false;
+    const digits = t.replace(/[^0-9]/g, "").length;
+    return digits >= 3 && digits <= 20;
+}
+
 function mmsValue(value) {
     const v = String(value || "");
     return v === "http://mms.invalid" || v === "apn.invalid" || v === "NULL" ? "" : v;

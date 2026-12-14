@@ -61,11 +61,13 @@ Page {
         case "trackpad":
             return Logic.trackpadModeTitle(Settings.trackpadMode);
         case "assistkey":
-            return Logic.assistKeyActionTitle(Settings.assistKeyPress) + " · " + Logic.assistKeyActionTitle(Settings.assistKeyHold);
+            return Logic.assistKeyActionTitle(Logic.assistKeyAction(Settings.assistKeyPress, Settings.pilotEnabled)) + " · " + Logic.assistKeyActionTitle(Logic.assistKeyAction(Settings.assistKeyHold, Settings.pilotEnabled));
         case "privacyswitch":
             return Logic.privacySwitchSummary(Settings.privacySwitch);
         case "nfc":
             return Settings.nfcEnabled ? qsTr("On") : qsTr("Off");
+        case "pilot":
+            return Settings.pilotEnabled ? qsTr("On") : qsTr("Off");
         }
         return "";
     }
@@ -142,6 +144,7 @@ Page {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
         focus: true
+        trackpadSelects: true
         Keys.onPressed: function (event) {
             if (event.key === Qt.Key_Escape && page.searching) {
                 searchField.text = "";
