@@ -1,0 +1,106 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] arm: mediatek: mt6789: turn the early panel text like the console
+
+A framebuffer scanned out landscape on a panel held in portrait needs
+its text turned, as LK turns its own. earlyfb now honours the
+simple-framebuffer's "rot" as the video console does, for 0 and for 3:
+glyph tops towards x = 0, reading towards y = 0, each line further
+along x. Any other "rot" leaves the early text off.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/earlyfb.c b/arch/arm/mach-mediatek/mt6789/earlyfb.c
+index eb0f5fcf..795997e2 100644
+--- a/arch/arm/mach-mediatek/mt6789/earlyfb.c
++++ b/arch/arm/mach-mediatek/mt6789/earlyfb.c
+@@ -4,6 +4,8 @@
+  * no console: the panel LK left running is the only place a chain-loaded
+  * U-Boot can show how far it got. The framebuffer is also made uncached,
+  * so that whatever the console draws reaches it even if U-Boot then hangs.
++ * A "rot" of 3 turns the text as the video console's does: tops towards
++ * x = 0, reading towards y = 0.
+  */
+ 
+ #include <fdtdec.h>
+@@ -29,9 +31,24 @@ static struct {
+ 	u32 width;
+ 	u32 height;
+ 	u32 stride;
++	bool rot;
++	u32 cols;
++	u32 lines;
+ 	u32 line;
+ } efb __section(".data");
+ 
++/* (x, y) in the text's own orientation */
++static void efb_pixel(u32 x, u32 y, u32 colour)
++{
++	if (efb.rot) {
++		u32 t = x;
++
++		x = y;
++		y = efb.height - 1 - t;
++	}
++	__raw_writel(colour, efb.base + y * efb.stride + x * 4);
++}
++
+ void earlyfb_setup(void)
+ {
+ 	const void *fdt = gd->fdt_blob;
+@@ -39,7 +56,7 @@ void earlyfb_setup(void)
+ 	fdt_size_t size;
+ 	fdt_addr_t base;
+ 	const char *format;
+-	u32 width, height, stride;
++	u32 width, height, stride, rot;
+ 	int node;
+ 
+ 	node = fdt_node_offset_by_compatible(fdt, -1, "simple-framebuffer");
+@@ -51,7 +68,8 @@ void earlyfb_setup(void)
+ 	width = fdtdec_get_uint(fdt, node, "width", 0);
+ 	height = fdtdec_get_uint(fdt, node, "height", 0);
+ 	stride = fdtdec_get_uint(fdt, node, "stride", 0);
+-	if (!format || (strcmp(format, "a8r8g8b8") && strcmp(format, "x8r8g8b8")) ||
++	rot = fdtdec_get_uint(fdt, node, "rot", 0);
++	if ((rot != 0 && rot != 3) || !format || (strcmp(format, "a8r8g8b8") && strcmp(format, "x8r8g8b8")) ||
+ 	    base == FDT_ADDR_T_NONE || base % 4 || !width || !height ||
+ 	    stride < width * 4 || stride % 4 || size < (fdt_size_t)stride * height)
+ 		return;
+@@ -65,6 +83,9 @@ void earlyfb_setup(void)
+ 	efb.width = width;
+ 	efb.height = height;
+ 	efb.stride = stride;
++	efb.rot = rot;
++	efb.cols = (rot ? height : width) / GLYPH_W;
++	efb.lines = (rot ? width : height) / GLYPH_H;
+ }
+ 
+ void earlyfb_printf(const char *fmt, ...)
+@@ -73,7 +94,7 @@ void earlyfb_printf(const char *fmt, ...)
+ 	va_list args;
+ 	u32 col, x, y, len;
+ 
+-	if (!efb.base || (gd->flags & GD_FLG_RELOC) || (efb.line + 1) * GLYPH_H > efb.height)
++	if (!efb.base || (gd->flags & GD_FLG_RELOC) || efb.line >= efb.lines)
+ 		return;
+ 
+ 	va_start(args, fmt);
+@@ -82,17 +103,16 @@ void earlyfb_printf(const char *fmt, ...)
+ 	len = strlen(buf);
+ 
+ 	/* Whole rows, so the line stands out on whatever LK left */
+-	for (col = 0; col < efb.width / GLYPH_W; col++) {
++	for (col = 0; col < efb.cols; col++) {
+ 		u8 c = col < len ? buf[col] : ' ';
+ 		const u8 *glyph = video_fontdata_16x32 + c * GLYPH_H * GLYPH_W / 8;
+ 
+ 		for (y = 0; y < GLYPH_H; y++) {
+-			ulong row = efb.base + (efb.line * GLYPH_H + y) * efb.stride +
+-				    col * GLYPH_W * 4;
+ 			u32 bits = glyph[2 * y] << 8 | glyph[2 * y + 1];
+ 
+ 			for (x = 0; x < GLYPH_W; x++)
+-				__raw_writel(bits & (0x8000 >> x) ? INK : PAPER, row + x * 4);
++				efb_pixel(col * GLYPH_W + x, efb.line * GLYPH_H + y,
++					  bits & (0x8000 >> x) ? INK : PAPER);
+ 		}
+ 	}
+ 	efb.line++;

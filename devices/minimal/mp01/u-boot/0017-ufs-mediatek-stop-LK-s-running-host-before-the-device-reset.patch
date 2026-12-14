@@ -1,0 +1,143 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] ufs: mediatek: stop LK's running host before the device reset
+
+LK does not shut UFS down before it starts the kernel: its expdb log
+shows it reading and writing UFS right up to the jump, at HS-G3, so
+U-Boot inherits an enabled host with an active link. The MP01 vendor
+kernel (drivers/scsi/ufs/ufs-mediatek.c, built as ufs_mediatek_mod)
+differs from U-Boot in three places on that path:
+
+- ufs_mtk_device_reset() stops the host (HCE = 0) before it pulses
+  RST_n through the SiP call; U-Boot pulsed RST_n under a running host
+  and link;
+- with inline encryption, HCE is written as 0x3, CONTROLLER_ENABLE with
+  CRYPTO_GENERAL_ENABLE, and U-Boot now enables crypto through the SiP
+  call before HCE;
+- it enables ufs_ck, topckgen's ufs_sel (CLK_CFG_12, 0x100000d0, gate
+  bit 31; aes_ufsfde_sel's is bit 23), the parent of the UFS and
+  UNIPRO_SYSCLK gates. mp01_alive read 0x100000d8, which is that
+  register's write-only clear address, so the mux state was never seen.
+
+Do all three. Linux on the MP01 touches no M-PHY, VA09 or MTCMOS (the
+factory tree has no phys, and its node has no such capability), so
+neither does this.
+
+When an HCE attempt fails, the next one first prints REG_UFS_PROBE,
+whose low bits say where the host stopped (2: waiting for the M-PHY,
+3: UniPro reset), and DEBUG_SEL read back, which shows whether
+non-secure writes reach the host at all.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/alive.c b/arch/arm/mach-mediatek/mt6789/alive.c
+index 43da88ae..c1d7e35d 100644
+--- a/arch/arm/mach-mediatek/mt6789/alive.c
++++ b/arch/arm/mach-mediatek/mt6789/alive.c
+@@ -41,19 +41,27 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define RGU_MODE_MASK		0xf
+ #define RGU_MODE_BOOTLOADER	3
+ 
+-/* infracfg_ao CG2 and topckgen CLK_CFG_13, as in clk-mt6789.c */
++/* infracfg_ao CG2 and topckgen CLK_CFG_12, as in clk-mt6789.c */
+ #define INFRA_CG2_CLR	0x100010a8
+ #define INFRA_CG2_STA	0x100010ac
+-#define TOPCK_CFG13	0x100000d8
++#define TOPCK_CFG12	0x100000d0
++#define TOPCK_CFG12_CLR	0x100000d8
+ /* UNIPRO_SYSCLK, UNIPRO_TICK, UFS_SAP_BCLK, UFS, UFS_AES */
+ #define UFS_CG2_BITS	(BIT(11) | BIT(12) | BIT(13) | BIT(28) | BIT(29))
++/* The power-down bits of ufs_sel (the parent of UFS and UNIPRO_SYSCLK) and aes_ufsfde_sel */
++#define UFS_SEL_PDN	(BIT(31) | BIT(23))
+ 
+ /* The clocks Linux enables for the UFS host before using it */
+ static void alive_ufs_clocks(void)
+ {
+ 	u32 cg = readl(INFRA_CG2_STA);
++	u32 sel = readl(TOPCK_CFG12);
+ 
+-	printf("clk: cg2 %08x cfg13 %08x\n", cg, readl(TOPCK_CFG13));
++	printf("clk: cg2 %08x cfg12 %08x\n", cg, sel);
++	if (sel & UFS_SEL_PDN) {
++		writel(sel & UFS_SEL_PDN, TOPCK_CFG12_CLR);
++		printf("clk: ufs_sel opened, cfg12 %08x\n", readl(TOPCK_CFG12));
++	}
+ 	if (cg & UFS_CG2_BITS) {
+ 		writel(cg & UFS_CG2_BITS, INFRA_CG2_CLR);
+ 		printf("clk: ufs gates opened, cg2 %08x\n", readl(INFRA_CG2_STA));
+diff --git a/drivers/ufs/ufs-mediatek.c b/drivers/ufs/ufs-mediatek.c
+index 480a8aef..fa09b269 100644
+--- a/drivers/ufs/ufs-mediatek.c
++++ b/drivers/ufs/ufs-mediatek.c
+@@ -56,14 +56,40 @@ static int ufs_mtk_host_reset(struct ufs_hba *hba)
+ 	return ret;
+ }
+ 
++/*
++ * Where a failed HCE stopped: REG_UFS_PROBE bits 4:0 are the HCE state (1 base,
++ * 2 OOCPR wait, 3 DME reset, 5 DME enable, 6 defaults), 31:28 the link's.
++ * The DEBUG_SEL readback also shows whether non-secure writes land.
++ */
++static void ufs_mtk_dbg_probe(struct ufs_hba *hba)
++{
++	if (((ufshcd_readl(hba, REG_UFS_MTK_IP_VER) >> 16) & 0xff) >= 0x36) {
++		ufshcd_writel(hba, 0x820820, REG_UFS_DEBUG_SEL);
++		ufshcd_writel(hba, 0x0, REG_UFS_DEBUG_SEL_B0);
++		ufshcd_writel(hba, 0x55555555, REG_UFS_DEBUG_SEL_B1);
++		ufshcd_writel(hba, 0xaaaaaaaa, REG_UFS_DEBUG_SEL_B2);
++		ufshcd_writel(hba, 0xffffffff, REG_UFS_DEBUG_SEL_B3);
++	} else {
++		ufshcd_writel(hba, 0x20, REG_UFS_DEBUG_SEL);
++	}
++	printf("ufs: dbgsel %x probe %x\n", ufshcd_readl(hba, REG_UFS_DEBUG_SEL),
++	       ufshcd_readl(hba, REG_UFS_PROBE));
++}
++
+ static int ufs_mtk_hce_enable_notify(struct ufs_hba *hba,
+ 				     enum ufs_notify_change_status status)
+ {
+ 	struct ufs_mtk_host *host = dev_get_priv(hba->dev);
+ 
+ 	if (status == PRE_CHANGE) {
++		static int attempts;
+ 		struct arm_smccc_res res;
+-		int ret = host->unipro_lpm ? 0 : ufs_mtk_host_reset(hba);
++		int ret;
++
++		/* Before the reset pulse: where the previous attempt stopped */
++		if (attempts++)
++			ufs_mtk_dbg_probe(hba);
++		ret = host->unipro_lpm ? 0 : ufs_mtk_host_reset(hba);
+ 
+ 		ufs_mtk_crypto_ctrl(res, 1);
+ 		printf("ufs: host reset %d, crypto %lx\n", ret, res.a0);
+@@ -411,6 +437,13 @@ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ {
+ 	struct arm_smccc_res res;
+ 	unsigned long low;
++	int i;
++
++	/* As Linux: LK hands over a running host and link; stop the host first */
++	ufshcd_writel(hba, CONTROLLER_DISABLE, REG_CONTROLLER_ENABLE);
++	for (i = 0; i < 10 && (ufshcd_readl(hba, REG_CONTROLLER_ENABLE) & CONTROLLER_ENABLE); i++)
++		mdelay(1);
++	printf("ufs: host stopped, hce %x\n", ufshcd_readl(hba, REG_CONTROLLER_ENABLE));
+ 
+ 	ufs_mtk_device_reset_ctrl(0, res);
+ 	low = res.a0;
+diff --git a/drivers/ufs/ufs.c b/drivers/ufs/ufs.c
+index 2dff911b..9fc759b8 100644
+--- a/drivers/ufs/ufs.c
++++ b/drivers/ufs/ufs.c
+@@ -543,7 +543,13 @@ static inline bool ufshcd_is_hba_active(struct ufs_hba *hba)
+  */
+ static inline void ufshcd_hba_start(struct ufs_hba *hba)
+ {
+-	ufshcd_writel(hba, CONTROLLER_ENABLE, REG_CONTROLLER_ENABLE);
++	u32 val = CONTROLLER_ENABLE;
++
++	/* As Linux does when the host has inline encryption */
++	if ((hba->capabilities & MASK_CRYPTO_SUPPORT) &&
++	    !(hba->quirks & UFSHCD_QUIRK_BROKEN_CRYPTO_ENABLE))
++		val |= CRYPTO_GENERAL_ENABLE;
++	ufshcd_writel(hba, val, REG_CONTROLLER_ENABLE);
+ }
+ 
+ /**

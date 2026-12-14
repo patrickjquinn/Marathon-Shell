@@ -1,0 +1,237 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: console on LK's framebuffer, report every step
+
+The video console takes over LK's framebuffer: the first of the three
+600x800 buffers at 0xffa23000 that bl2_ext draws the logo in, 32 bpp,
+rows padded to 608 pixels as LK pads them. The 16x32 font gives 37
+columns by 25 rows, black on white.
+
+mp01_alive now prints the version, LK's tree, the DRAM banks, the
+relocation and the EL, scans SCSI itself and lists each device, then
+reports boot_b, the block check, the write and the readback. On any
+failure the boot command leaves the screen for 120 s before resetting
+(15 s on success). A panic hangs instead of resetting, and the watchdog
+LK left is stopped (the MediaTek driver stops it on probe) and not
+restarted, so a crash stays on the e-paper until the phone is reset by
+hand.
+---
+diff --git a/arch/arm/dts/mt6789-minimal-mp01.dts b/arch/arm/dts/mt6789-minimal-mp01.dts
+index 7f06e717..0c958c6a 100644
+--- a/arch/arm/dts/mt6789-minimal-mp01.dts
++++ b/arch/arm/dts/mt6789-minimal-mp01.dts
+@@ -12,6 +12,25 @@
+ 	model = "Minimal Phone MP01";
+ 	chassis-type = "handset";
+ 	compatible = "minimal,mp01", "mediatek,mt6789";
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <1>;
++		ranges;
++
++		/*
++		 * The first of the three 600x800 buffers bl2_ext and LK draw the
++		 * logo in; rows are 608 pixels, as LK pads them to 32.
++		 */
++		framebuffer@ffa23000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xffa23000 (608 * 800 * 4)>;
++			width = <600>;
++			height = <800>;
++			stride = <(608 * 4)>;
++			format = "a8r8g8b8";
++		};
++	};
+ };
+ 
+ &ufshci {
+diff --git a/arch/arm/mach-mediatek/mt6789/alive.c b/arch/arm/mach-mediatek/mt6789/alive.c
+index bd215735..1cbc6129 100644
+--- a/arch/arm/mach-mediatek/mt6789/alive.c
++++ b/arch/arm/mach-mediatek/mt6789/alive.c
+@@ -2,7 +2,9 @@
+ /*
+  * Proof of life for U-Boot chain-loaded by LK: one 4 KiB block at 63 MiB
+  * into boot_b, past the boot image and short of its AVB footer, that says
+- * U-Boot ran and what DRAM it found. Nothing else is written.
++ * U-Boot ran and what DRAM it found. Nothing else is written. Each step
++ * is reported on the console in lines that fit a 600-pixel-wide panel at
++ * 16x32.
+  */
+ 
+ #include <blk.h>
+@@ -11,10 +13,12 @@
+ #include <init.h>
+ #include <memalign.h>
+ #include <part.h>
++#include <scsi.h>
+ #include <stdio.h>
+ #include <version_string.h>
+ #include <asm/global_data.h>
+ #include <asm/system.h>
++#include <linux/libfdt.h>
+ #include <linux/sizes.h>
+ #include <linux/string.h>
+ 
+@@ -26,6 +30,21 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define ALIVE_LEN	SZ_4K
+ #define ALIVE_MAGIC	"MARATHON-UBOOT-MP01-ALIVE"
+ 
++static void alive_info(void)
++{
++	ulong fdt = get_prev_bl_fdt_addr();
++	int i;
++
++	printf("%s\n", version_string);
++	printf("x0 FDT %#lx: %s\n", fdt, fdt_check_header((void *)fdt) ? "BAD" : "ok");
++	for (i = 0; i < CONFIG_NR_DRAM_BANKS && gd->bd->bi_dram[i].size; i++)
++		printf("DRAM %#llx +%llu MiB\n", (unsigned long long)gd->bd->bi_dram[i].start,
++		       (unsigned long long)gd->bd->bi_dram[i].size >> 20);
++	printf("DRAM total %llu MiB, EL%u\n", (unsigned long long)gd->ram_size >> 20,
++	       current_el());
++	printf("U-Boot %#lx, top %#llx\n", gd->relocaddr, (unsigned long long)gd->ram_top);
++}
++
+ /* The only SCSI device that has ALIVE_PART */
+ static struct blk_desc *alive_find(struct disk_partition *info)
+ {
+@@ -33,19 +52,28 @@ static struct blk_desc *alive_find(struct disk_partition *info)
+ 	struct disk_partition p;
+ 	int i, max = blk_find_max_devnum(UCLASS_SCSI);
+ 
++	if (max < 0) {
++		printf("FAIL no SCSI devices\n");
++		return NULL;
++	}
+ 	for (i = 0; i <= max; i++) {
+ 		desc = blk_get_devnum_by_uclass_id(UCLASS_SCSI, i);
+-		if (!desc || part_get_info_by_name(desc, ALIVE_PART, &p) < 0)
++		if (!desc)
++			continue;
++		printf("scsi %d: %llu x %lu B\n", i, (unsigned long long)desc->lba, desc->blksz);
++		if (part_get_info_by_name(desc, ALIVE_PART, &p) < 0)
+ 			continue;
+ 		if (found) {
+-			printf("%s: on more than one device\n", ALIVE_PART);
++			printf("FAIL %s on two devices\n", ALIVE_PART);
+ 			return NULL;
+ 		}
+ 		found = desc;
+ 		*info = p;
++		printf("  %s LBA %#llx +%#llx\n", ALIVE_PART, (unsigned long long)p.start,
++		       (unsigned long long)p.size);
+ 	}
+ 	if (!found)
+-		printf("%s: not found\n", ALIVE_PART);
++		printf("FAIL %s not found\n", ALIVE_PART);
+ 	return found;
+ }
+ 
+@@ -73,39 +101,50 @@ static int do_mp01_alive(struct cmd_tbl *cmdtp, int flag, int argc, char *const
+ 	struct disk_partition info;
+ 	struct blk_desc *desc;
+ 	lbaint_t lba, cnt;
++	int ret;
+ 
++	alive_info();
++
++	printf("scsi scan...\n");
++	ret = scsi_scan(false);
++	if (ret) {
++		printf("FAIL scsi scan: %d\n", ret);
++		return CMD_RET_FAILURE;
++	}
+ 	desc = alive_find(&info);
+ 	if (!desc)
+ 		return CMD_RET_FAILURE;
+ 	if (!info.blksz || ALIVE_LEN % info.blksz || ALIVE_OFFSET % info.blksz ||
+ 	    (u64)info.size * info.blksz != ALIVE_PART_SIZE) {
+-		printf("%s: %lu blocks of %lu bytes, not %u MiB\n", ALIVE_PART,
+-		       (ulong)info.size, info.blksz, ALIVE_PART_SIZE / SZ_1M);
++		printf("FAIL %s is not %u MiB\n", ALIVE_PART, ALIVE_PART_SIZE / SZ_1M);
+ 		return CMD_RET_FAILURE;
+ 	}
+ 	lba = info.start + ALIVE_OFFSET / info.blksz;
+ 	cnt = ALIVE_LEN / info.blksz;
+ 
+ 	/* Only over zeroes or an earlier marker */
+-	if (blk_dread(desc, lba, cnt, cur) != cnt)
++	if (blk_dread(desc, lba, cnt, cur) != cnt) {
++		printf("FAIL read LBA %#llx\n", (unsigned long long)lba);
+ 		return CMD_RET_FAILURE;
++	}
+ 	if (memcmp(cur, ALIVE_MAGIC "\n", sizeof(ALIVE_MAGIC)) &&
+ 	    memchr_inv(cur, 0, ALIVE_LEN)) {
+-		printf("%s: block at %#x is in use\n", ALIVE_PART, ALIVE_OFFSET);
++		printf("FAIL LBA %#llx is in use\n", (unsigned long long)lba);
+ 		return CMD_RET_FAILURE;
+ 	}
+-	if (alive_text(buf) || blk_dwrite(desc, lba, cnt, buf) != cnt)
++	if (alive_text(buf) || blk_dwrite(desc, lba, cnt, buf) != cnt) {
++		printf("FAIL write LBA %#llx\n", (unsigned long long)lba);
+ 		return CMD_RET_FAILURE;
+-
++	}
+ 	memset(cur, 0xff, ALIVE_LEN);
+ 	if (blk_dread(desc, lba, cnt, cur) != cnt || memcmp(cur, buf, ALIVE_LEN)) {
+-		printf("%s: marker did not read back\n", ALIVE_PART);
++		printf("FAIL readback LBA %#llx\n", (unsigned long long)lba);
+ 		return CMD_RET_FAILURE;
+ 	}
+-	printf("%s: marker written at %#x\n", ALIVE_PART, ALIVE_OFFSET);
++	printf("marker written, LBA %#llx\n", (unsigned long long)lba);
+ 	return CMD_RET_SUCCESS;
+ }
+ 
+ U_BOOT_CMD(mp01_alive, 1, 0, do_mp01_alive,
+-	   "write the MP01 proof-of-life block into boot_b",
++	   "report the boot, scan SCSI and write the MP01 proof-of-life block",
+ 	   "");
+diff --git a/board/mediatek/mp01-chainload.env b/board/mediatek/mp01-chainload.env
+new file mode 100644
+index 00000000..b1eaa458
+--- /dev/null
++++ b/board/mediatek/mp01-chainload.env
+@@ -0,0 +1,6 @@
++stdin=nulldev
++stdout=vidconsole
++stderr=vidconsole
++
++# Errors stay on the e-paper for two minutes; success for fifteen seconds.
++bootcmd=if mp01_alive; then echo '*** OK - reset in 15 s ***'; sleep 15; else echo '*** FAILED - reset in 120 s ***'; sleep 120; fi; reset
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+index b688efd7..2e6119c7 100644
+--- a/configs/mt6789_mp01_chainload_defconfig
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -13,8 +13,7 @@ CONFIG_IDENT_STRING=" mt6789-mp01-chainload"
+ CONFIG_DYNAMIC_SYS_CLK_FREQ=y
+ # CONFIG_EFI_LOADER is not set
+ CONFIG_BOOTDELAY=0
+-CONFIG_USE_BOOTCOMMAND=y
+-CONFIG_BOOTCOMMAND="scsi scan; mp01_alive; reset"
++CONFIG_SYS_DEVICE_NULLDEV=y
+ # CONFIG_DISPLAY_CPUINFO is not set
+ # CONFIG_BOARD_INIT is not set
+ CONFIG_HUSH_PARSER=y
+@@ -22,6 +21,8 @@ CONFIG_HUSH_PARSER=y
+ CONFIG_EFI_PARTITION=y
+ CONFIG_OF_EMBED=y
+ CONFIG_ENV_IS_NOWHERE=y
++CONFIG_ENV_USE_DEFAULT_ENV_TEXT_FILE=y
++CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/mediatek/mp01-chainload.env"
+ CONFIG_NO_NET=y
+ # CONFIG_MMC is not set
+ CONFIG_PHY=y
+@@ -32,5 +33,12 @@ CONFIG_DM_SERIAL=y
+ CONFIG_MTK_SERIAL=y
+ CONFIG_UFS=y
+ CONFIG_UFS_MEDIATEK=y
++CONFIG_VIDEO=y
++# CONFIG_VIDEO_FONT_8X16 is not set
++CONFIG_VIDEO_FONT_16X32=y
++# CONFIG_VIDEO_LOGO is not set
++CONFIG_VIDEO_SIMPLE=y
++# CONFIG_WATCHDOG_AUTOSTART is not set
+ CONFIG_WDT=y
+ CONFIG_WDT_MTK=y
++CONFIG_PANIC_HANG=y

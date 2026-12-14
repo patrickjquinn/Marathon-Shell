@@ -1,0 +1,276 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] arm: mediatek: mt6789: run as a kernel started by the stock LK
+
+MT6789_CHAINLOADED builds U-Boot to be loaded by the phone's own LK from
+boot_a/boot_b as a gzip'd arm64 Image. LK gunzips it to 0x40000000 and
+starts it through BL31's MTK_SIP_KERNEL_BOOT with x0 = its device tree,
+as it would Linux.
+
+The image gets the Linux header with text offset 0 (TEXT_BASE is the
+offset base), so it runs where LK puts it with or without LK applying
+the offset; it stays position independent. SAVE_PREV_BL_FDT_ADDR keeps
+x0 in save_boot_params() before anything else runs.
+
+dram_init() reads the DRAM banks from that tree's memory nodes instead of
+the preloader boot tags, and the regions in use from /reserved-memory,
+/memreserve/, the tree itself and this image. U-Boot relocates to the top
+of the highest free 64 MiB below 3 GiB (the window it used on the Q25);
+on the MP01 that is 0xbf000000, under LK's wifi pool. The last DRAM
+region of mem_map ends where DRAM does. No get_ram_size(): its probe
+writes would land in protected carve-outs. No usable tree: dram_init
+fails and U-Boot stops.
+
+LK has already made the one-shot kernel-boot SMC, loaded the SPM and DPM
+firmware and passed the boot reason, so MTK_SMC_JUMP (bootm's
+MTK_SIP_KERNEL_BOOT and the mtk_sip/mtk_emimpu_grant/mtk_kernel_boot
+commands), mtk_pmfw and the boot-tag code are left out.
+---
+diff --git a/arch/arm/mach-mediatek/Kconfig b/arch/arm/mach-mediatek/Kconfig
+index ea18f3d9..5a54e7af 100644
+--- a/arch/arm/mach-mediatek/Kconfig
++++ b/arch/arm/mach-mediatek/Kconfig
+@@ -15,7 +15,7 @@ config TARGET_MT6789
+ 	select CPU
+ 	select REGMAP
+ 	select SYSCON
+-	select MTK_SMC_JUMP
++	select MTK_SMC_JUMP if !MT6789_CHAINLOADED
+ 	help
+ 	  The MediaTek MT6789 is a ARM64-based SoC with 2x Cortex-A76 and
+ 	  6x Cortex-A55 including UART, SPI, USB, SD/MMC cards, UFS 2.2,
+@@ -198,4 +198,21 @@ config MTK_SMC_JUMP
+ 	  needs to be notified about jumping to kernel, via a SMC call. If this
+ 	  does not happen, there is undefined behaviour.
+ 
++config MT6789_CHAINLOADED
++	bool "Started by the stock LK as a Linux kernel"
++	depends on TARGET_MT6789
++	select INIT_SP_RELATIVE
++	select LINUX_KERNEL_IMAGE_HEADER
++	select SAVE_PREV_BL_FDT_ADDR
++	help
++	  The phone's own LK loads U-Boot from boot_a or boot_b as an arm64
++	  Image and starts it through BL31's MTK_SIP_KERNEL_BOOT, with x0
++	  pointing at its device tree. DRAM and the parts of it that are in
++	  use come from that tree instead of the preloader boot tags. LK has
++	  already made the kernel-boot SMC, loaded the SPM and DPM firmware
++	  and passed the boot reason, so U-Boot does none of that.
++
++config LNX_KRNL_IMG_TEXT_OFFSET_BASE
++	default TEXT_BASE if MT6789_CHAINLOADED
++
+ endif
+diff --git a/arch/arm/mach-mediatek/mt6789/Makefile b/arch/arm/mach-mediatek/mt6789/Makefile
+index 3b614807..93ae3dfd 100644
+--- a/arch/arm/mach-mediatek/mt6789/Makefile
++++ b/arch/arm/mach-mediatek/mt6789/Makefile
+@@ -1,4 +1,8 @@
+ # SPDX-License-Identifier:	GPL-2.0
+ 
+ obj-y += init.o
++ifdef CONFIG_MT6789_CHAINLOADED
++obj-y += chainload.o
++else
+ obj-$(CONFIG_CMDLINE) += pm_fw.o
++endif
+diff --git a/arch/arm/mach-mediatek/mt6789/chainload.c b/arch/arm/mach-mediatek/mt6789/chainload.c
+new file mode 100644
+index 00000000..2716dc9d
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6789/chainload.c
+@@ -0,0 +1,177 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MT6789 U-Boot started by the stock LK as a Linux kernel. x0, kept by
++ * save_boot_params(), points at LK's device tree: DRAM comes from its memory
++ * nodes, and U-Boot relocates below 3 GiB into the highest free stretch
++ * that no /reserved-memory or /memreserve/ entry covers.
++ */
++
++#include <fdt_support.h>
++#include <init.h>
++#include <asm/armv8/mmu.h>
++#include <asm/global_data.h>
++#include <asm/sections.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <linux/libfdt.h>
++#include <linux/sizes.h>
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define DRAM_BASE	SZ_1G
++#define DRAM_MAX	(16ULL * SZ_1G)
++/* Relocated U-Boot, malloc area, page tables and stack */
++#define RELOC_SPAN	SZ_64M
++#define MAX_BUSY	64
++
++struct range {
++	u64 start;
++	u64 end;
++};
++
++static struct range banks[CONFIG_NR_DRAM_BANKS] __section(".data");
++static int bank_num __section(".data");
++static phys_addr_t reloc_top __section(".data");
++
++static bool add_range(struct range *r, int *n, int max, u64 start, u64 size)
++{
++	if (!size)
++		return true;
++	if (*n == max)
++		return false;
++	r[*n].start = start;
++	r[*n].end = start + size;
++	(*n)++;
++	return true;
++}
++
++static bool add_regs(const void *fdt, int node, int ac, int sc,
++		     struct range *r, int *n, int max)
++{
++	const fdt32_t *cell;
++	int len;
++
++	cell = fdt_getprop(fdt, node, "reg", &len);
++	if (!cell)
++		return true;
++	for (len /= 4 * (ac + sc); len > 0; len--, cell += ac + sc)
++		if (!add_range(r, n, max, fdt_read_number(cell, ac),
++			       fdt_read_number(cell + ac, sc)))
++			return false;
++	return true;
++}
++
++static bool cells_ok(int ac, int sc)
++{
++	return ac >= 1 && ac <= 2 && sc >= 1 && sc <= 2;
++}
++
++/* Top of the highest RELOC_SPAN in [lo, hi) that no busy range touches */
++static u64 free_top(const struct range *busy, int n, u64 lo, u64 hi)
++{
++	u64 top = ALIGN_DOWN(hi, SZ_2M);
++	int i;
++
++restart:
++	if (top < lo + RELOC_SPAN)
++		return 0;
++	for (i = 0; i < n; i++) {
++		if (busy[i].start < top && busy[i].end > top - RELOC_SPAN) {
++			top = ALIGN_DOWN(busy[i].start, SZ_2M);
++			goto restart;
++		}
++	}
++	return top;
++}
++
++int dram_init(void)
++{
++	ulong fdt_addr = get_prev_bl_fdt_addr();
++	const void *fdt = (const void *)fdt_addr;
++	struct range busy[MAX_BUSY], tmp;
++	struct mm_region *high;
++	ulong image_end;
++	u64 addr, size, hi;
++	int i, j, n = 0, node, ac, sc;
++
++	if (fdt_addr < DRAM_BASE || fdt_addr >= DRAM_BASE + DRAM_MAX ||
++	    fdt_addr % 8 || fdt_check_header(fdt))
++		return -ENODATA;
++
++	ac = fdt_address_cells(fdt, 0);
++	sc = fdt_size_cells(fdt, 0);
++	if (!cells_ok(ac, sc))
++		return -EINVAL;
++	for (node = fdt_node_offset_by_prop_value(fdt, -1, "device_type", "memory",
++						  sizeof("memory"));
++	     node >= 0;
++	     node = fdt_node_offset_by_prop_value(fdt, node, "device_type", "memory",
++						  sizeof("memory")))
++		if (!add_regs(fdt, node, ac, sc, banks, &bank_num, ARRAY_SIZE(banks)))
++			return -E2BIG;
++	if (!bank_num)
++		return -ENODATA;
++	for (i = 1; i < bank_num; i++)
++		for (j = i; j > 0 && banks[j - 1].start > banks[j].start; j--) {
++			tmp = banks[j];
++			banks[j] = banks[j - 1];
++			banks[j - 1] = tmp;
++		}
++
++	node = fdt_path_offset(fdt, "/reserved-memory");
++	if (node >= 0) {
++		int sub;
++
++		ac = fdt_address_cells(fdt, node);
++		sc = fdt_size_cells(fdt, node);
++		if (!cells_ok(ac, sc))
++			return -EINVAL;
++		fdt_for_each_subnode(sub, fdt, node)
++			if (!add_regs(fdt, sub, ac, sc, busy, &n, MAX_BUSY))
++				return -E2BIG;
++	}
++	for (i = 0; i < fdt_num_mem_rsv(fdt); i++)
++		if (fdt_get_mem_rsv(fdt, i, &addr, &size) ||
++		    !add_range(busy, &n, MAX_BUSY, addr, size))
++			return -E2BIG;
++	/* LK's tree itself, and this copy of U-Boot with its early stack */
++	image_end = max((ulong)__bss_end, (ulong)__bss_start + CONFIG_SYS_INIT_SP_BSS_OFFSET);
++	if (!add_range(busy, &n, MAX_BUSY, fdt_addr, fdt_totalsize(fdt)) ||
++	    !add_range(busy, &n, MAX_BUSY, (ulong)__image_copy_start,
++		       image_end - (ulong)__image_copy_start))
++		return -E2BIG;
++
++	hi = min3(banks[0].end, banks[0].start + SZ_2G, 4ULL * SZ_1G);
++	reloc_top = free_top(busy, n, banks[0].start, hi);
++	if (!reloc_top)
++		return -ENOMEM;
++
++	gd->ram_base = banks[0].start;
++	gd->ram_size = 0;
++	for (i = 0; i < bank_num; i++)
++		gd->ram_size += banks[i].end - banks[i].start;
++
++	/* The last DRAM region of mem_map ends where DRAM does */
++	for (high = mem_map; high[1].size; high++)
++		;
++	if (banks[bank_num - 1].end > high->phys)
++		high->size = banks[bank_num - 1].end - high->phys;
++
++	return 0;
++}
++
++int dram_init_banksize(void)
++{
++	int i;
++
++	for (i = 0; i < bank_num; i++) {
++		gd->bd->bi_dram[i].start = banks[i].start;
++		gd->bd->bi_dram[i].size = banks[i].end - banks[i].start;
++	}
++	return 0;
++}
++
++phys_addr_t board_get_usable_ram_top(phys_size_t __maybe_unused total_size)
++{
++	return reloc_top;
++}
+diff --git a/arch/arm/mach-mediatek/mt6789/init.c b/arch/arm/mach-mediatek/mt6789/init.c
+index 9b67e9bc..9f156e8e 100644
+--- a/arch/arm/mach-mediatek/mt6789/init.c
++++ b/arch/arm/mach-mediatek/mt6789/init.c
+@@ -110,6 +110,8 @@ static struct mm_region vicky_mem_map[] = {
+ 
+ struct mm_region *mem_map = vicky_mem_map;
+ 
++#if !IS_ENABLED(CONFIG_MT6789_CHAINLOADED)
++
+ /* Preloader boot tags, refreshed by bl2_ext before it starts BL33 */
+ #define BOOT_TAG_BASE		0x48600000UL
+ #define BOOT_TAG_AREA		SZ_1M
+@@ -271,3 +273,4 @@ int ft_system_setup(void *blob, struct bd_info *bd)
+ 		fdt_setprop_u32(blob, chosen, "marathon,boot-mode", boot_mode.value);
+ 	return 0;
+ }
++#endif

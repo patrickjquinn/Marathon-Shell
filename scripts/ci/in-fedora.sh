@@ -7,7 +7,8 @@
 #
 # The checkout is /src (the working directory), the build tree /mb
 # (MARATHON_BUILD_DIR), and the apks in $CI_APKS_DIR, if set, /apks.
-# MARATHON_DEV_SSH_KEY is always empty: CI images go to other people.
+# MARATHON_DEV_SSH_KEY is empty unless set (image.yml's dev_ssh_key, a
+# developer image): CI images go to other people.
 # The builders' work trees are on the runner's disk, not the container's
 # overlay root, which refuses the whiteouts Deckard's tests make.
 set -euo pipefail
@@ -20,7 +21,7 @@ for v in MARATHON_ONLY_PACKAGES MARATHON_CCACHE_DIR MARATHON_DEFAULT_GOOGLE_CLIE
 done
 exec sudo podman run --rm --privileged --network host \
     -v /dev:/dev -v "$PWD:/src" -v "$RUNNER_TEMP/mb:/mb" -v "$RUNNER_TEMP/vartmp:/var/tmp" \
-    "${args[@]}" -e MARATHON_BUILD_DIR=/mb -e MARATHON_DEV_SSH_KEY= -w /src \
+    "${args[@]}" -e MARATHON_BUILD_DIR=/mb -e "MARATHON_DEV_SSH_KEY=${MARATHON_DEV_SSH_KEY:-}" -w /src \
     -e DECKARD_BUILD_DIR=/mb/work -e PILOT_BUILD_DIR=/mb/work -e PACIFIC_BUILD_DIR=/mb/work \
     registry.fedoraproject.org/fedora:44 bash -euc '
         dnf -y -q install git python3 podman fuse-overlayfs zstd mtools \
