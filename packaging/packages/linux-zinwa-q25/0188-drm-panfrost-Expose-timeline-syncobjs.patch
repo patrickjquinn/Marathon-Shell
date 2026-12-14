@@ -1,0 +1,31 @@
+From 9c8c18936bb7cdf0185160b407a7361984674d8d Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 08:31:49 +0000
+Subject: [PATCH] drm/panfrost: Expose timeline syncobjs
+
+Explicit sync (linux-drm-syncobj-v1) and its clients need timeline
+syncobjs on the render node. The DRM core implements them for any driver
+that sets DRIVER_SYNCOBJ_TIMELINE; panfrost's submit ioctl only takes
+and returns the syncobjs' current fences, which timeline points resolve
+to through the core's transfer ioctls. Panthor already sets the flag.
+---
+ drivers/gpu/drm/panfrost/panfrost_drv.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panfrost/panfrost_drv.c b/drivers/gpu/drm/panfrost/panfrost_drv.c
+index 712f183b8..b25b8b4b6 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_drv.c
++++ b/drivers/gpu/drm/panfrost/panfrost_drv.c
+@@ -932,7 +932,8 @@ static void panfrost_debugfs_init(struct drm_minor *minor)
+  *	   DRM_PANFROST_PARAM_SELECTED_COHERENCY
+  */
+ static const struct drm_driver panfrost_drm_driver = {
+-	.driver_features	= DRIVER_RENDER | DRIVER_GEM | DRIVER_SYNCOBJ,
++	.driver_features	= DRIVER_RENDER | DRIVER_GEM | DRIVER_SYNCOBJ |
++				  DRIVER_SYNCOBJ_TIMELINE,
+ 	.open			= panfrost_open,
+ 	.postclose		= panfrost_postclose,
+ 	.show_fdinfo		= panfrost_show_fdinfo,
+-- 
+2.55.0
+
