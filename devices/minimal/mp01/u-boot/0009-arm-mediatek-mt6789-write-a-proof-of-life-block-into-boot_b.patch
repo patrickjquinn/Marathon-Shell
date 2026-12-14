@@ -1,0 +1,141 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] arm: mediatek: mt6789: write a proof-of-life block into boot_b
+
+With no serial console and no working USB gadget, the first run on the
+MP01 can only be seen on storage. mp01_alive finds the one SCSI device
+with a boot_b partition, checks that it is 64 MiB of whole blocks, and
+writes one 4 KiB block at 63 MiB into it: past the boot image and short
+of the AVB footer. The block holds "MARATHON-UBOOT-MP01-ALIVE", the
+U-Boot version, the DRAM size and banks it found, LK's tree address,
+ram_top and the exception level, zero-padded. It writes only over zeroes
+or an earlier marker, and reads the block back.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/Makefile b/arch/arm/mach-mediatek/mt6789/Makefile
+index 93ae3dfd..cc6b5e98 100644
+--- a/arch/arm/mach-mediatek/mt6789/Makefile
++++ b/arch/arm/mach-mediatek/mt6789/Makefile
+@@ -3,6 +3,7 @@
+ obj-y += init.o
+ ifdef CONFIG_MT6789_CHAINLOADED
+ obj-y += chainload.o
++obj-$(CONFIG_CMDLINE) += alive.o
+ else
+ obj-$(CONFIG_CMDLINE) += pm_fw.o
+ endif
+diff --git a/arch/arm/mach-mediatek/mt6789/alive.c b/arch/arm/mach-mediatek/mt6789/alive.c
+new file mode 100644
+index 00000000..bd215735
+--- /dev/null
++++ b/arch/arm/mach-mediatek/mt6789/alive.c
+@@ -0,0 +1,111 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Proof of life for U-Boot chain-loaded by LK: one 4 KiB block at 63 MiB
++ * into boot_b, past the boot image and short of its AVB footer, that says
++ * U-Boot ran and what DRAM it found. Nothing else is written.
++ */
++
++#include <blk.h>
++#include <command.h>
++#include <errno.h>
++#include <init.h>
++#include <memalign.h>
++#include <part.h>
++#include <stdio.h>
++#include <version_string.h>
++#include <asm/global_data.h>
++#include <asm/system.h>
++#include <linux/sizes.h>
++#include <linux/string.h>
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define ALIVE_PART	"boot_b"
++#define ALIVE_PART_SIZE	SZ_64M
++#define ALIVE_OFFSET	0x3f00000
++#define ALIVE_LEN	SZ_4K
++#define ALIVE_MAGIC	"MARATHON-UBOOT-MP01-ALIVE"
++
++/* The only SCSI device that has ALIVE_PART */
++static struct blk_desc *alive_find(struct disk_partition *info)
++{
++	struct blk_desc *desc, *found = NULL;
++	struct disk_partition p;
++	int i, max = blk_find_max_devnum(UCLASS_SCSI);
++
++	for (i = 0; i <= max; i++) {
++		desc = blk_get_devnum_by_uclass_id(UCLASS_SCSI, i);
++		if (!desc || part_get_info_by_name(desc, ALIVE_PART, &p) < 0)
++			continue;
++		if (found) {
++			printf("%s: on more than one device\n", ALIVE_PART);
++			return NULL;
++		}
++		found = desc;
++		*info = p;
++	}
++	if (!found)
++		printf("%s: not found\n", ALIVE_PART);
++	return found;
++}
++
++static int alive_text(char *buf)
++{
++	int i, len;
++
++	memset(buf, 0, ALIVE_LEN);
++	len = snprintf(buf, ALIVE_LEN, ALIVE_MAGIC "\n%s\ndram_size=%#llx\n",
++		       version_string, (unsigned long long)gd->ram_size);
++	for (i = 0; i < CONFIG_NR_DRAM_BANKS && gd->bd->bi_dram[i].size; i++)
++		len += snprintf(buf + len, ALIVE_LEN - len, "dram_bank%d=%#llx+%#llx\n", i,
++				(unsigned long long)gd->bd->bi_dram[i].start,
++				(unsigned long long)gd->bd->bi_dram[i].size);
++	len += snprintf(buf + len, ALIVE_LEN - len, "lk_fdt=%#llx\nram_top=%#llx\nel=%u\n",
++			(unsigned long long)get_prev_bl_fdt_addr(),
++			(unsigned long long)gd->ram_top, current_el());
++	return len < ALIVE_LEN ? 0 : -E2BIG;
++}
++
++static int do_mp01_alive(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	ALLOC_CACHE_ALIGN_BUFFER(char, buf, ALIVE_LEN);
++	ALLOC_CACHE_ALIGN_BUFFER(char, cur, ALIVE_LEN);
++	struct disk_partition info;
++	struct blk_desc *desc;
++	lbaint_t lba, cnt;
++
++	desc = alive_find(&info);
++	if (!desc)
++		return CMD_RET_FAILURE;
++	if (!info.blksz || ALIVE_LEN % info.blksz || ALIVE_OFFSET % info.blksz ||
++	    (u64)info.size * info.blksz != ALIVE_PART_SIZE) {
++		printf("%s: %lu blocks of %lu bytes, not %u MiB\n", ALIVE_PART,
++		       (ulong)info.size, info.blksz, ALIVE_PART_SIZE / SZ_1M);
++		return CMD_RET_FAILURE;
++	}
++	lba = info.start + ALIVE_OFFSET / info.blksz;
++	cnt = ALIVE_LEN / info.blksz;
++
++	/* Only over zeroes or an earlier marker */
++	if (blk_dread(desc, lba, cnt, cur) != cnt)
++		return CMD_RET_FAILURE;
++	if (memcmp(cur, ALIVE_MAGIC "\n", sizeof(ALIVE_MAGIC)) &&
++	    memchr_inv(cur, 0, ALIVE_LEN)) {
++		printf("%s: block at %#x is in use\n", ALIVE_PART, ALIVE_OFFSET);
++		return CMD_RET_FAILURE;
++	}
++	if (alive_text(buf) || blk_dwrite(desc, lba, cnt, buf) != cnt)
++		return CMD_RET_FAILURE;
++
++	memset(cur, 0xff, ALIVE_LEN);
++	if (blk_dread(desc, lba, cnt, cur) != cnt || memcmp(cur, buf, ALIVE_LEN)) {
++		printf("%s: marker did not read back\n", ALIVE_PART);
++		return CMD_RET_FAILURE;
++	}
++	printf("%s: marker written at %#x\n", ALIVE_PART, ALIVE_OFFSET);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(mp01_alive, 1, 0, do_mp01_alive,
++	   "write the MP01 proof-of-life block into boot_b",
++	   "");

@@ -1,0 +1,68 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: LK's framebuffer is 800x600, turn the console
+
+On the MP01 the second chain-load test drew its console as scattered
+dots, with LK's orange-state banner turned on the same screen. The
+buffer at 0xffa23000 is 800x600 with 3200-byte rows, as the DSI link
+scans it out (three of them, 1966080 bytes each, are LK's 5898240-byte
+vram), and LK turns its text for a panel held in portrait. The logo
+partition stores its images upright, 600x800, which misled the
+geometry of the previous patch.
+
+Describe the buffer as it is and turn the console by 270 degrees
+(rot 3), so that it reads like LK's banner. The text stays 16x32:
+37 columns by 25 lines. Success now stays on screen for 30 s.
+---
+diff --git a/arch/arm/dts/mt6789-minimal-mp01.dts b/arch/arm/dts/mt6789-minimal-mp01.dts
+index 0c958c6a..0385c27c 100644
+--- a/arch/arm/dts/mt6789-minimal-mp01.dts
++++ b/arch/arm/dts/mt6789-minimal-mp01.dts
+@@ -19,16 +19,18 @@
+ 		ranges;
+ 
+ 		/*
+-		 * The first of the three 600x800 buffers bl2_ext and LK draw the
+-		 * logo in; rows are 608 pixels, as LK pads them to 32.
++		 * The first of the three buffers bl2_ext and LK draw in: 800x600,
++		 * as the DSI link scans it out. The panel is held in portrait,
++		 * so text is turned as LK turns its own: tops towards x = 0.
+ 		 */
+ 		framebuffer@ffa23000 {
+ 			compatible = "simple-framebuffer";
+-			reg = <0x0 0xffa23000 (608 * 800 * 4)>;
+-			width = <600>;
+-			height = <800>;
+-			stride = <(608 * 4)>;
++			reg = <0x0 0xffa23000 (800 * 600 * 4)>;
++			width = <800>;
++			height = <600>;
++			stride = <(800 * 4)>;
+ 			format = "a8r8g8b8";
++			rot = <3>;
+ 		};
+ 	};
+ };
+diff --git a/board/mediatek/mp01-chainload.env b/board/mediatek/mp01-chainload.env
+index b1eaa458..c511a790 100644
+--- a/board/mediatek/mp01-chainload.env
++++ b/board/mediatek/mp01-chainload.env
+@@ -2,5 +2,5 @@ stdin=nulldev
+ stdout=vidconsole
+ stderr=vidconsole
+ 
+-# Errors stay on the e-paper for two minutes; success for fifteen seconds.
+-bootcmd=if mp01_alive; then echo '*** OK - reset in 15 s ***'; sleep 15; else echo '*** FAILED - reset in 120 s ***'; sleep 120; fi; reset
++# Errors stay on the e-paper for two minutes; success for thirty.
++bootcmd=if mp01_alive; then echo '*** OK - reset in 30 s ***'; sleep 30; else echo '*** FAILED - reset in 120 s ***'; sleep 120; fi; reset
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+index 2e6119c7..7e007895 100644
+--- a/configs/mt6789_mp01_chainload_defconfig
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -37,6 +37,7 @@ CONFIG_VIDEO=y
+ # CONFIG_VIDEO_FONT_8X16 is not set
+ CONFIG_VIDEO_FONT_16X32=y
+ # CONFIG_VIDEO_LOGO is not set
++CONFIG_CONSOLE_ROTATION=y
+ CONFIG_VIDEO_SIMPLE=y
+ # CONFIG_WATCHDOG_AUTOSTART is not set
+ CONFIG_WDT=y

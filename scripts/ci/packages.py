@@ -10,8 +10,8 @@ A group is one runner's work: the build-image.sh stage-3 labels it builds
 (MARATHON_ONLY_PACKAGES), in its order. Wave 2 builds against wave 1's
 apks. The package store keeps each group's apks under its key, so a group
 whose inputs did not change is not built again. A group of ONLY goes into
-that device's image alone and builds as it; the rest go into every image
-and build as the Jolla's.
+the images of the devices it names alone and builds as the first; the rest
+go into every image and build as the Jolla's.
 """
 import hashlib
 import json
@@ -63,10 +63,16 @@ GROUPS = {
         "device-zinwa-q25", "q25-connsys-firmware", "q25-gnss-firmware", "q25-gpu-render",
         "q25-modem", "upower-q25", "mt6789-platform", "device-zinwa-q25-marathon",
     ], AP + [LIB + "build-device-marathon-apk.sh", "tools/devices", "devices"], [], False),
+    # The MP01's kernel takes the Q25's SoC series, config and modules.
+    "linux-minimal-mp01": (["linux-minimal-mp01"], AP + ["packaging/packages/linux-zinwa-q25"], [], True),
+    "mp01": ([
+        "device-minimal-mp01", "mt6789-platform", "q25-connsys-firmware", "device-minimal-mp01-marathon",
+    ], AP + [LIB + "build-device-marathon-apk.sh", "tools/devices", "devices"], [], False),
 }
-JOLLA, Q25 = "jolla-jp2601", "zinwa-q25"
-ONLY = {"linux-mt6858": JOLLA, "libfprint": JOLLA, "tensorflow-lite": JOLLA, "small": JOLLA,
-        "linux-zinwa-q25": Q25, "mesa": Q25, "q25": Q25}
+JOLLA, Q25, MP01 = "jolla-jp2601", "zinwa-q25", "minimal-mp01"
+ONLY = {"linux-mt6858": (JOLLA,), "libfprint": (JOLLA,), "tensorflow-lite": (JOLLA,), "small": (JOLLA,),
+        "linux-zinwa-q25": (Q25,), "mesa": (Q25, MP01), "q25": (Q25,),
+        "linux-minimal-mp01": (MP01,), "mp01": (MP01,)}
 # What every group builds through, beside its own builder.
 COMMON = ["scripts/build-image.sh", LIB + "setup-trees.sh", LIB + "check-host.sh"]
 
@@ -96,17 +102,21 @@ def key(name):
     return h.hexdigest()[:16]
 
 
+def for_device(name, device):
+    return device in ONLY.get(name, (device,))
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "matrix":
         wave, device = sys.argv[2:4]
         include = [{"group": n, "labels": " ".join(g[0]), "deps": " ".join(g[2]), "heavy": g[3],
-                    "device": ONLY.get(n, JOLLA)}
+                    "device": ONLY.get(n, (JOLLA,))[0]}
                    for n, g in GROUPS.items()
-                   if (wave == "2") == bool(g[2]) and ONLY.get(n, device) == device]
+                   if (wave == "2") == bool(g[2]) and for_device(n, device)]
         print(json.dumps({"include": include}))
     elif cmd == "groups":
-        print(" ".join(n for n in GROUPS if ONLY.get(n, sys.argv[2]) == sys.argv[2]))
+        print(" ".join(n for n in GROUPS if for_device(n, sys.argv[2])))
     elif cmd == "key":
         print(key(sys.argv[2]))
     else:

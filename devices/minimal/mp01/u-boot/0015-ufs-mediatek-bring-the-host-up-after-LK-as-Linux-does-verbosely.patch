@@ -1,0 +1,236 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] ufs: mediatek: bring the host up after LK as Linux does, verbosely
+
+On the MP01, after LK, the UFS host never completed HCE: "Controller
+enable failed". The ref-clk handshake and the device reset had both
+succeeded. What Linux does before HCE and U-Boot did not:
+
+- before each HCE, pulse the HCI, crypto and UniPro resets (unless
+  UniPro is in low-power mode), then enable inline crypto through the
+  kernel UFS SiP call (MTK_SIP_UFS_CONTROL, UFS_MTK_SIP_CRYPTO_CTRL, 1);
+- try HCE up to three times, from the reset state each time;
+- enable the host's clocks. With no MT6789 clock driver, mp01_alive
+  opens the five UFS gates in infracfg_ao CG2 (UNIPRO_SYSCLK,
+  UNIPRO_TICK, UFS_SAP_BCLK, UFS, UFS_AES) if LK left any closed.
+
+Each step is printed, so the panel shows what LK left (IP version,
+HCE, HCS, REFCLK_CTRL, XOUFS_CTRL, the clock gates), the ref-clk ack,
+the device-reset and crypto SiP results, and HCE, HCS and IS after each
+attempt. Also drop the unused err in ufs_mtk_init().
+
+Bring-up only: the printing belongs out of here once the MP01 boots.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/alive.c b/arch/arm/mach-mediatek/mt6789/alive.c
+index 1cbc6129..6a9d0a67 100644
+--- a/arch/arm/mach-mediatek/mt6789/alive.c
++++ b/arch/arm/mach-mediatek/mt6789/alive.c
+@@ -17,7 +17,9 @@
+ #include <stdio.h>
+ #include <version_string.h>
+ #include <asm/global_data.h>
++#include <asm/io.h>
+ #include <asm/system.h>
++#include <linux/bitops.h>
+ #include <linux/libfdt.h>
+ #include <linux/sizes.h>
+ #include <linux/string.h>
+@@ -30,6 +32,25 @@ DECLARE_GLOBAL_DATA_PTR;
+ #define ALIVE_LEN	SZ_4K
+ #define ALIVE_MAGIC	"MARATHON-UBOOT-MP01-ALIVE"
+ 
++/* infracfg_ao CG2 and topckgen CLK_CFG_13, as in clk-mt6789.c */
++#define INFRA_CG2_CLR	0x100010a8
++#define INFRA_CG2_STA	0x100010ac
++#define TOPCK_CFG13	0x100000d8
++/* UNIPRO_SYSCLK, UNIPRO_TICK, UFS_SAP_BCLK, UFS, UFS_AES */
++#define UFS_CG2_BITS	(BIT(11) | BIT(12) | BIT(13) | BIT(28) | BIT(29))
++
++/* The clocks Linux enables for the UFS host before using it */
++static void alive_ufs_clocks(void)
++{
++	u32 cg = readl(INFRA_CG2_STA);
++
++	printf("clk: cg2 %08x cfg13 %08x\n", cg, readl(TOPCK_CFG13));
++	if (cg & UFS_CG2_BITS) {
++		writel(cg & UFS_CG2_BITS, INFRA_CG2_CLR);
++		printf("clk: ufs gates opened, cg2 %08x\n", readl(INFRA_CG2_STA));
++	}
++}
++
+ static void alive_info(void)
+ {
+ 	ulong fdt = get_prev_bl_fdt_addr();
+@@ -105,6 +126,7 @@ static int do_mp01_alive(struct cmd_tbl *cmdtp, int flag, int argc, char *const
+ 
+ 	alive_info();
+ 
++	alive_ufs_clocks();
+ 	printf("scsi scan...\n");
+ 	ret = scsi_scan(false);
+ 	if (ret) {
+diff --git a/drivers/ufs/ufs-mediatek.c b/drivers/ufs/ufs-mediatek.c
+index 85d6d872..480a8aef 100644
+--- a/drivers/ufs/ufs-mediatek.c
++++ b/drivers/ufs/ufs-mediatek.c
+@@ -37,12 +37,37 @@ static void ufs_mtk_advertise_quirks(struct ufs_hba *hba)
+ 				   UFSHCD_QUIRK_BROKEN_LSDBS_CAP;
+ }
+ 
++/* As Linux does before each HCE, unless UniPro is in low-power mode */
++static int ufs_mtk_host_reset(struct ufs_hba *hba)
++{
++	struct ufs_mtk_host *host = dev_get_priv(hba->dev);
++	int ret = 0;
++
++	if (!host->hci_reset || !host->unipro_reset || !host->crypto_reset)
++		return -ENOENT;
++
++	ret |= reset_assert(host->hci_reset);
++	ret |= reset_assert(host->crypto_reset);
++	ret |= reset_assert(host->unipro_reset);
++	udelay(100);
++	ret |= reset_deassert(host->unipro_reset);
++	ret |= reset_deassert(host->crypto_reset);
++	ret |= reset_deassert(host->hci_reset);
++	return ret;
++}
++
+ static int ufs_mtk_hce_enable_notify(struct ufs_hba *hba,
+ 				     enum ufs_notify_change_status status)
+ {
+ 	struct ufs_mtk_host *host = dev_get_priv(hba->dev);
+ 
+ 	if (status == PRE_CHANGE) {
++		struct arm_smccc_res res;
++		int ret = host->unipro_lpm ? 0 : ufs_mtk_host_reset(hba);
++
++		ufs_mtk_crypto_ctrl(res, 1);
++		printf("ufs: host reset %d, crypto %lx\n", ret, res.a0);
++
+ 		if (host->caps & UFS_MTK_CAP_DISABLE_AH8) {
+ 			ufshcd_writel(hba, 0,
+ 				      REG_AUTO_HIBERNATE_IDLE_TIMER);
+@@ -328,6 +353,7 @@ static int ufs_mtk_setup_ref_clk(struct ufs_hba *hba, bool on)
+ 	return -ETIMEDOUT;
+ 
+ 	out:
++	printf("ufs: refclk %s acked, %x\n", on ? "on" : "off", value);
+ 	host->ref_clk_enabled = on;
+ 	if (on)
+ 		udelay(10);
+@@ -349,10 +375,15 @@ static int ufs_mtk_setup_ref_clk(struct ufs_hba *hba, bool on)
+ static int ufs_mtk_init(struct ufs_hba *hba)
+ {
+ 	struct ufs_mtk_host *priv = dev_get_priv(hba->dev);
+-	int err;
+ 
+ 	priv->hba = hba;
+ 
++	printf("ufs: ip %x hce %x hcs %x\n", ufshcd_readl(hba, REG_UFS_MTK_IP_VER),
++	       ufshcd_readl(hba, REG_CONTROLLER_ENABLE),
++	       ufshcd_readl(hba, REG_CONTROLLER_STATUS));
++	printf("ufs: refclk %x xoufs %x\n", ufshcd_readl(hba, REG_UFS_REFCLK_CTRL),
++	       ufshcd_readl(hba, REG_UFS_XOUFS_CTRL));
++
+ //	err = ufs_mtk_bind_mphy(hba);
+ //	if (err)
+ //	return -ENODEV;
+@@ -379,8 +410,10 @@ static int ufs_mtk_init(struct ufs_hba *hba)
+ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ {
+ 	struct arm_smccc_res res;
++	unsigned long low;
+ 
+ 	ufs_mtk_device_reset_ctrl(0, res);
++	low = res.a0;
+ 
+ 	/*
+ 	 * The reset signal is active low. UFS devices shall detect
+@@ -396,7 +429,7 @@ static int ufs_mtk_device_reset(struct ufs_hba *hba)
+ 	/* Some devices may need time to respond to rst_n */
+ 	udelay(15000);
+ 
+-	dev_info(hba->dev, "device reset done\n");
++	printf("ufs: device reset smc %lx %lx\n", low, res.a0);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/ufs/ufs.c b/drivers/ufs/ufs.c
+index 91f6ad3b..2dff911b 100644
+--- a/drivers/ufs/ufs.c
++++ b/drivers/ufs/ufs.c
+@@ -551,40 +551,45 @@ static inline void ufshcd_hba_start(struct ufs_hba *hba)
+  */
+ static int ufshcd_hba_enable(struct ufs_hba *hba)
+ {
+-	int retry;
++	int attempt, retry;
+ 
+-	if (!ufshcd_is_hba_active(hba))
+-		/* change controller state to "reset state" */
+-		ufshcd_hba_stop(hba);
++	/* As Linux: up to three times, from the reset state each time */
++	for (attempt = 1; attempt <= 3; attempt++) {
++		if (!ufshcd_is_hba_active(hba))
++			/* change controller state to "reset state" */
++			ufshcd_hba_stop(hba);
+ 
+-	ufshcd_ops_hce_enable_notify(hba, PRE_CHANGE);
++		ufshcd_ops_hce_enable_notify(hba, PRE_CHANGE);
+ 
+-	/* start controller initialization sequence */
+-	ufshcd_hba_start(hba);
++		/* start controller initialization sequence */
++		ufshcd_hba_start(hba);
+ 
+-	/*
+-	 * To initialize a UFS host controller HCE bit must be set to 1.
+-	 * During initialization the HCE bit value changes from 1->0->1.
+-	 * When the host controller completes initialization sequence
+-	 * it sets the value of HCE bit to 1. The same HCE bit is read back
+-	 * to check if the controller has completed initialization sequence.
+-	 * So without this delay the value HCE = 1, set in the previous
+-	 * instruction might be read back.
+-	 * This delay can be changed based on the controller.
+-	 */
+-	mdelay(1);
+-
+-	/* wait for the host controller to complete initialization */
+-	retry = 10;
+-	while (ufshcd_is_hba_active(hba)) {
+-		if (retry) {
+-			retry--;
+-		} else {
+-			dev_err(hba->dev, "Controller enable failed\n");
+-			return -EIO;
+-		}
+-		mdelay(5);
++		/*
++		 * To initialize a UFS host controller HCE bit must be set to 1.
++		 * During initialization the HCE bit value changes from 1->0->1.
++		 * When the host controller completes initialization sequence
++		 * it sets the value of HCE bit to 1. The same HCE bit is read back
++		 * to check if the controller has completed initialization sequence.
++		 * So without this delay the value HCE = 1, set in the previous
++		 * instruction might be read back.
++		 * This delay can be changed based on the controller.
++		 */
++		mdelay(1);
++
++		/* wait for the host controller to complete initialization */
++		for (retry = 10; ufshcd_is_hba_active(hba) && retry; retry--)
++			mdelay(5);
++
++		printf("ufs: HCE%d %s hce %x hcs %x is %x\n", attempt,
++		       ufshcd_is_hba_active(hba) ? "FAIL" : "ok",
++		       ufshcd_readl(hba, REG_CONTROLLER_ENABLE),
++		       ufshcd_readl(hba, REG_CONTROLLER_STATUS),
++		       ufshcd_readl(hba, REG_INTERRUPT_STATUS));
++		if (!ufshcd_is_hba_active(hba))
++			break;
+ 	}
++	if (attempt > 3)
++		return -EIO;
+ 
+ 	/* enable UIC related interrupts */
+ 	ufshcd_enable_intr(hba, UFSHCD_UIC_MASK);

@@ -1,0 +1,80 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] arm: dts: mt6789: add the Minimal Phone MP01, chain-loaded
+
+A U-Boot for the MP01 (board Z10) that its stock LK boots from boot_b:
+mt6789.dtsi with UFS enabled and nothing else. The U-Boot UFS driver
+takes no clocks or supplies; LK leaves them on, as on the Q25. DRAM
+comes from LK's tree.
+
+The defconfig scans SCSI, writes the proof-of-life block and resets
+through PSCI. The environment lives nowhere and cannot be saved; no
+EFI, video, USB, MMC or pinctrl. The MediaTek watchdog is started, so a
+hang after relocation resets the phone.
+---
+diff --git a/arch/arm/dts/mt6789-minimal-mp01.dts b/arch/arm/dts/mt6789-minimal-mp01.dts
+new file mode 100644
+index 00000000..7f06e717
+--- /dev/null
++++ b/arch/arm/dts/mt6789-minimal-mp01.dts
+@@ -0,0 +1,19 @@
++// SPDX-License-Identifier: (GPL-2.0 OR MIT)
++/*
++ * Minimal Phone MP01 (board Z10) for U-Boot started by the stock LK. DRAM
++ * comes from LK's device tree. The U-Boot UFS driver takes no clocks or
++ * supplies; LK leaves them on (the factory tree's UFS VCC is MT6366 vemc).
++ */
++
++/dts-v1/;
++#include "mt6789.dtsi"
++
++/ {
++	model = "Minimal Phone MP01";
++	chassis-type = "handset";
++	compatible = "minimal,mp01", "mediatek,mt6789";
++};
++
++&ufshci {
++	status = "okay";
++};
+diff --git a/configs/mt6789_mp01_chainload_defconfig b/configs/mt6789_mp01_chainload_defconfig
+new file mode 100644
+index 00000000..b688efd7
+--- /dev/null
++++ b/configs/mt6789_mp01_chainload_defconfig
+@@ -0,0 +1,36 @@
++CONFIG_ARM=y
++CONFIG_TARGET_MT6789=y
++CONFIG_POSITION_INDEPENDENT=y
++CONFIG_ARCH_MEDIATEK=y
++CONFIG_TEXT_BASE=0x40000000
++CONFIG_SYS_MALLOC_LEN=0x800000
++CONFIG_NR_DRAM_BANKS=8
++CONFIG_DEFAULT_DEVICE_TREE="mt6789-minimal-mp01"
++CONFIG_DM_RESET=y
++CONFIG_MT6789_CHAINLOADED=y
++CONFIG_SYS_LOAD_ADDR=0x40000000
++CONFIG_IDENT_STRING=" mt6789-mp01-chainload"
++CONFIG_DYNAMIC_SYS_CLK_FREQ=y
++# CONFIG_EFI_LOADER is not set
++CONFIG_BOOTDELAY=0
++CONFIG_USE_BOOTCOMMAND=y
++CONFIG_BOOTCOMMAND="scsi scan; mp01_alive; reset"
++# CONFIG_DISPLAY_CPUINFO is not set
++# CONFIG_BOARD_INIT is not set
++CONFIG_HUSH_PARSER=y
++# CONFIG_CMD_SAVEENV is not set
++CONFIG_EFI_PARTITION=y
++CONFIG_OF_EMBED=y
++CONFIG_ENV_IS_NOWHERE=y
++CONFIG_NO_NET=y
++# CONFIG_MMC is not set
++CONFIG_PHY=y
++CONFIG_RESET_TI_SYSCON=y
++CONFIG_SCSI=y
++# CONFIG_REQUIRE_SERIAL_CONSOLE is not set
++CONFIG_DM_SERIAL=y
++CONFIG_MTK_SERIAL=y
++CONFIG_UFS=y
++CONFIG_UFS_MEDIATEK=y
++CONFIG_WDT=y
++CONFIG_WDT_MTK=y

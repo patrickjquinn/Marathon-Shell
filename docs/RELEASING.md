@@ -145,6 +145,14 @@ gh workflow run image.yml -R patrickjquinn/Marathon-Shell --ref main \
 - **The image job** runs the same release gate. Its `gate.txt` (in the
   `.SHA256SUMS` artifact) names the image, `IMAGE_VERSION` and commit.
 - **Download** the three artifacts with `gh run download <run> -n <name>`.
+- **A developer image** for a test phone: `-f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"`
+  (the public key only) gives root and the user key-only SSH. Its artifacts
+  end in `-DEVELOPER` and its gate checks for that key instead of none.
+  Never release or publish one.
+- **The Minimal Phone MP01** (`-f device=minimal-mp01`) has no release lane
+  yet: build it with `dev_ssh_key`. It adds the sparse `.userdata.img` and
+  U-Boot's `boot-uboot-mp01.img` for `scripts/flash/flash-minimal-mp01.sh`
+  (`devices/minimal/mp01/FLASHING.md`).
 - **For `marathon-ota`,** unpack the root sparse under the feed's name:
 
 ```sh

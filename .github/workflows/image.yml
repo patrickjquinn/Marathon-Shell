@@ -6,7 +6,8 @@ name: Image
 # ci-packages draft release, keyed by their inputs, so a group that did not
 # change is not built again. The image job bakes from them and runs the
 # release gate. The image is a workflow artifact only: promoting it is a
-# human step after a device test.
+# human step after a device test. With dev_ssh_key it is a developer image
+# (SSH with that public key), gated as one and never to be promoted.
 
 on:
   workflow_dispatch:
@@ -14,7 +15,7 @@ on:
       device:
         description: Device to build
         type: choice
-        options: [jolla-jp2601, zinwa-q25]
+        options: [jolla-jp2601, zinwa-q25, minimal-mp01]
         default: jolla-jp2601
       rebuild:
         description: Rebuild every package, ignoring the store
@@ -22,6 +23,10 @@ on:
         default: false
       after:
         description: IMAGE_VERSION to bump from (empty for today's first, YYMMDD01)
+        type: string
+        default: ""
+      dev_ssh_key:
+        description: A PUBLIC SSH key (one line) for a developer image that is never released; empty for a release image
         type: string
         default: ""
 
@@ -137,6 +142,19 @@ jobs:
           rm -rf "$RUNNER_TEMP/dl"
           ls -la "$RUNNER_TEMP/apks"
 
+      - name: Developer key
+        if: inputs.dev_ssh_key != ''
+        env:
+          KEY: ${{ inputs.dev_ssh_key }}
+        run: |
+          # One public key, nothing else: ssh-keygen -l reads it as one.
+          case $KEY in *PRIVATE*|*$'\n'*) echo "dev_ssh_key: want one public key line" >&2; exit 1 ;; esac
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/dev.pub"
+          fp=$(ssh-keygen -l -f "$RUNNER_TEMP/dev.pub") || { echo "dev_ssh_key: not a public key" >&2; exit 1; }
+          [ "$(grep -c . "$RUNNER_TEMP/dev.pub")" = 1 ] || { echo "dev_ssh_key: want one key" >&2; exit 1; }
+          echo "::warning::developer image: SSH with $fp; never release it"
+          { echo "MARATHON_DEV_SSH_KEY=$KEY"; echo "DEV=-DEVELOPER"; echo "DEV_FP=$fp"; } >> "$GITHUB_ENV"
+
       - name: Build the image
         env:
           CI_APKS_DIR: ${{ runner.temp }}/apks
@@ -168,32 +186,40 @@ jobs:
               out="$RUNNER_TEMP/mb/q25"
               aports="linux-zinwa-q25 device-zinwa-q25-marathon device-zinwa-q25 q25-modem
                 q25-connsys-firmware mt6789-platform q25-gpu-render" ;;
+            minimal-mp01)
+              out="$RUNNER_TEMP/mb/mp01"
+              aports="linux-minimal-mp01 device-minimal-mp01-marathon device-minimal-mp01
+                q25-connsys-firmware mt6789-platform" ;;
           esac
+          # The MP01 has no Android yet.
+          [ "$DEVICE" = minimal-mp01 ] || aports="$aports deckard"
           sums=$(ls "$out"/*.SHA256SUMS)
           name=$(basename "$sums" .SHA256SUMS)
           version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")
           echo "NAME=$name" >> "$GITHUB_ENV"
           echo "OUT=$out" >> "$GITHUB_ENV"
           echo "::notice::image $name, IMAGE_VERSION $version"
-          { echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
+          { [ -z "${DEV:-}" ] || echo "DEVELOPER IMAGE: SSH with $DEV_FP; never release it"
+            echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
           # shellcheck disable=SC2086 # aports is a list
-          sudo RELEASE_APKS="$RUNNER_TEMP/apks" bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
-            $aports libcamera marathon-shell pacific shipwright-reef keel-silica deckard shoal-pilotd \
+          sudo RELEASE_APKS="$RUNNER_TEMP/apks" DEV_SSH_KEY="${MARATHON_DEV_SSH_KEY:-}" \
+            bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
+            $aports libcamera marathon-shell pacific shipwright-reef keel-silica shoal-pilotd \
             wpewebkit marathon-base-config postmarketos-ui-marathon | tee -a "$RUNNER_TEMP/gate.txt"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ env.NAME }}.ext4.zst
+          name: ${{ env.NAME }}${{ env.DEV }}.ext4.zst
           path: ${{ env.OUT }}/${{ env.NAME }}.ext4.zst
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ env.NAME }}.userdata.img.zst
+          name: ${{ env.NAME }}${{ env.DEV }}.userdata.img.zst
           path: ${{ env.OUT }}/${{ env.NAME }}.userdata.img.zst
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ env.NAME }}.SHA256SUMS
+          name: ${{ env.NAME }}${{ env.DEV }}.SHA256SUMS
           path: |
             ${{ env.OUT }}/${{ env.NAME }}.SHA256SUMS
             ${{ runner.temp }}/gate.txt
@@ -202,7 +228,20 @@ jobs:
       - if: env.DEVICE == 'zinwa-q25'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ env.NAME }}.u-boot
+          name: ${{ env.NAME }}${{ env.DEV }}.u-boot
           path: |
             ${{ env.OUT }}/u-boot-q25.bin
             ${{ env.OUT }}/gimme-uboot.py
+      # The MP01's userdata as fastboot flashes it (Android sparse), and
+      # U-Boot's boot image for boot_b (scripts/flash/flash-minimal-mp01.sh).
+      - if: env.DEVICE == 'minimal-mp01'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}${{ env.DEV }}.userdata.img
+          path: ${{ env.OUT }}/${{ env.NAME }}.userdata.img
+          compression-level: 0
+      - if: env.DEVICE == 'minimal-mp01'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}${{ env.DEV }}.boot-uboot-mp01.img
+          path: ${{ env.OUT }}/boot-uboot-mp01.img
