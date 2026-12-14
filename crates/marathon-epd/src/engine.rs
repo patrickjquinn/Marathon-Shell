@@ -306,6 +306,57 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
     )
 }
 
+/// The panel drove `code` on this pixel once more than the engine stepped it (a frame scanned
+/// twice). A transition whose next frame is that code moves on by one, as does an overshoot; any
+/// other drive only counts toward net drive, which the caller adds as for [`step`].
+pub fn redrive(st: u32, code: u32, p: &Params, lut: &Lut) -> u32 {
+    let mut lvl = st & 15;
+    let mut tgt = (st >> 4) & 15;
+    let mut frame = (st >> 8) & 255;
+    let mut stage = (st >> 16) & 3;
+    let mut rev = (st >> 18) & 1;
+    let mut od = (st >> OD_SHIFT) & 3;
+    if code == 0 {
+        return st;
+    }
+    let table = if stage == STAGE_MONO {
+        p.bin_table
+    } else {
+        p.grey_table
+    };
+    if stage == STAGE_DONE {
+        if od > 0 && code == if lvl == 15 { 2 } else { 1 } {
+            od -= 1;
+        }
+    } else if rev == 0 {
+        let len = lut.len(table, lvl, tgt);
+        if frame < len && lut.code(table, lvl, tgt, frame) == code {
+            frame += 1;
+            if frame >= len {
+                stage = STAGE_DONE;
+                lvl = tgt;
+                frame = 0;
+            }
+        }
+    } else if frame > 0 && invert(lut.code(table, lvl, tgt, frame - 1)) == code {
+        frame -= 1;
+        if frame == 0 {
+            stage = STAGE_DONE;
+            tgt = lvl;
+            rev = 0;
+        }
+    }
+    pack(
+        lvl,
+        tgt,
+        frame,
+        stage,
+        rev,
+        (st >> 19) & 15,
+        (st >> 23) & 15,
+    ) | od << OD_SHIFT
+}
+
 /// Per-tick totals, merged across rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stats {
@@ -496,6 +547,21 @@ impl CpuEngine {
             }
         });
         total
+    }
+
+    /// The panel drove `drive` (a frame this engine produced) once more: see [`redrive`].
+    ///
+    /// # Panics
+    /// If `drive` does not match the panel size.
+    pub fn redrive(&mut self, drive: &[u8], p: &Params, lut: &Lut) {
+        assert_eq!(drive.len(), drive_len(self.width, self.height));
+        for (i, (st, dc)) in self.state.iter_mut().zip(self.dc.iter_mut()).enumerate() {
+            let code = u32::from(drive[i / 4] >> (6 - 2 * (i % 4))) & 3;
+            if code != 0 {
+                *st = redrive(*st, code, p, lut);
+                *dc = dc.saturating_add(if code == 2 { 1 } else { -1 });
+            }
+        }
     }
 }
 
@@ -767,6 +833,44 @@ mod tests {
         assert_eq!((st >> OD_SHIFT) & 3, 1);
         assert_eq!(drive(&mut st, &mut dc, white, &p, &wf.lut), 2);
         assert_eq!((st >> OD_SHIFT) & 3, 0);
+    }
+
+    #[test]
+    fn a_rescanned_frame_counts_toward_the_transition() {
+        let wf = EngineWaveform::reference();
+        let p = Params::new(&wf, 0);
+        let white = target(15, true, CLASS_MONO);
+        let mut e = CpuEngine::new(16, 1, 0, &p);
+        let tg = vec![white; 16];
+        let mut drive = vec![0u8; drive_len(16, 1)];
+        // The panel shows frames 1-3, frame 3 twice: 4 white frames in all, so 8 remain.
+        for _ in 0..3 {
+            e.tick(&tg, &p, &wf.lut, &mut drive);
+        }
+        e.redrive(&drive, &p, &wf.lut);
+        assert_eq!((e.state[0] >> 8) & 255, 4);
+        assert_eq!(e.dc[0], 4);
+        let mut n = 0;
+        while stage(e.state[0]) != STAGE_DONE {
+            e.tick(&tg, &p, &wf.lut, &mut drive);
+            n += 1;
+        }
+        assert_eq!((n, e.dc[0]), (8, 12));
+        // A rescan of the last frame of a transition overdrives the rail: counted, then repaid.
+        e.redrive(&drive, &p, &wf.lut);
+        assert_eq!(e.dc[0], 13);
+        e.tick(&tg, &p, &wf.lut, &mut drive);
+        assert_eq!(drive[0] >> 6, 0);
+        e.tick(&[target(0, false, CLASS_MONO); 16], &p, &wf.lut, &mut drive);
+        let st = e.state[0];
+        // A transition and an overshoot advance on their own code and on nothing else.
+        let mut st2 = redrive(st, 2, &p, &wf.lut);
+        assert_eq!(st2, st);
+        st2 = redrive(st2, 1, &p, &wf.lut);
+        assert_eq!((st2 >> 8) & 255, 2);
+        let od = pack(0, 0, 0, STAGE_DONE, 0, 0, 0) | 2 << OD_SHIFT;
+        assert_eq!(redrive(od, 1, &p, &wf.lut) >> OD_SHIFT, 1);
+        assert_eq!(redrive(od, 2, &p, &wf.lut), od);
     }
 
     #[test]

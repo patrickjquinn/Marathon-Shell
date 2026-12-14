@@ -76,6 +76,8 @@ const CMD: usize = 10;
 /// The second stats buffer: ticks alternate, so one can be read while the next is written.
 const STATS_B: usize = 11;
 const HEADER: usize = 12;
+/// The drive of the tick before the last, for [`GpuEngine::redrive`].
+const DRIVE_PREV: usize = 13;
 
 /// Signalled when a submitted tick's scanout is written.
 pub struct Fence {
@@ -131,7 +133,7 @@ pub struct GpuEngine {
     tcon: glow::Program,
     tiles: glow::Program,
     emit: glow::Program,
-    buffers: [glow::Buffer; 13],
+    buffers: [glow::Buffer; 14],
     scanout: Vec<glow::Texture>,
     format: Format,
     native_fence: bool,
@@ -320,29 +322,73 @@ impl GpuEngine {
         }
     }
 
-    /// Uploads the target and queues the tile and engine passes, writing this tick's stats into
-    /// `stats`.
+    /// Uploads the target and queues one tick, writing its stats into `stats`.
     fn queue(&mut self, target: &[u8], p: &Params, stats: usize) {
         assert_eq!(target.len(), self.width * self.height);
         self.write(TARGET, target);
         let mut reset = [0u32; 5];
         reset[3] = u32::MAX;
         self.write(stats, bytes(&reset));
-        self.write(CMD, bytes(&[0u32, 1, 1]));
         let key = Params {
             quiet_bonus: 0,
             ..*p
         };
         let all = std::mem::take(&mut self.rerun) || self.last != Some(key);
         self.last = Some(key);
-        let gl = &self.gl;
-        // SAFETY: uniforms and dispatches on the current context with all buffers bound.
+        let len = int(drive_len(self.width, self.height));
+        // SAFETY: a copy between two of our buffers of that size, on the current context.
         unsafe {
-            gl.bind_buffer_base(
+            self.gl
+                .bind_buffer(glow::COPY_READ_BUFFER, Some(self.buffers[DRIVE]));
+            self.gl
+                .bind_buffer(glow::COPY_WRITE_BUFFER, Some(self.buffers[DRIVE_PREV]));
+            self.gl.copy_buffer_sub_data(
+                glow::COPY_READ_BUFFER,
+                glow::COPY_WRITE_BUFFER,
+                0,
+                0,
+                len,
+            );
+            self.gl.bind_buffer_base(
                 glow::SHADER_STORAGE_BUFFER,
                 uint(STATS),
                 Some(self.buffers[stats]),
             );
+        }
+        self.passes(p, all, false);
+    }
+
+    /// The panel scanned a frame once more than the engine stepped: the last tick's
+    /// (`before_last` false) or the one before it, whose commit was still pending. Re-applies
+    /// its drive to the state (see [`crate::engine::redrive`]); the drive and stats stay as
+    /// they are.
+    pub fn redrive(&mut self, p: &Params, before_last: bool) {
+        let src = if before_last { DRIVE_PREV } else { DRIVE };
+        // SAFETY: rebinding our own buffers on the current context.
+        unsafe {
+            self.gl.bind_buffer_base(
+                glow::SHADER_STORAGE_BUFFER,
+                uint(DRIVE),
+                Some(self.buffers[src]),
+            );
+        }
+        self.passes(p, true, true);
+        // SAFETY: as above.
+        unsafe {
+            self.gl.bind_buffer_base(
+                glow::SHADER_STORAGE_BUFFER,
+                uint(DRIVE),
+                Some(self.buffers[DRIVE]),
+            );
+        }
+    }
+
+    /// The tile pass (every tile with `all`) and the engine pass over its list.
+    fn passes(&self, p: &Params, all: bool, redrive: bool) {
+        self.write(CMD, bytes(&[0u32, 1, 1]));
+        let gl = &self.gl;
+        // SAFETY: uniforms and dispatches on the current context with all buffers bound.
+        unsafe {
             gl.use_program(Some(self.tiles));
             gl.uniform_1_u32(
                 gl.get_uniform_location(self.tiles, "uAll").as_ref(),
@@ -356,6 +402,7 @@ impl GpuEngine {
             let set = |name: &str, v: u32| {
                 gl.uniform_1_u32(gl.get_uniform_location(self.tcon, name).as_ref(), v);
             };
+            set("uRedrive", u32::from(redrive));
             set("uAllowGrey", u32::from(p.allow_grey));
             set("uQuietFrames", p.quiet_frames);
             set("uQuietBonus", p.quiet_bonus);
@@ -557,20 +604,20 @@ unsafe fn alloc(
     width: usize,
     height: usize,
     lut: &Lut,
-) -> Result<[glow::Buffer; 13], GpuError> {
+) -> Result<[glow::Buffer; 14], GpuError> {
     // SAFETY: the caller guarantees a current context.
     unsafe {
         let mut buffers = Vec::new();
-        for _ in 0..13 {
+        for _ in 0..14 {
             buffers.push(gl.create_buffer()?);
         }
-        let buffers: [glow::Buffer; 13] = buffers
+        let buffers: [glow::Buffer; 14] = buffers
             .try_into()
             .map_err(|v: Vec<_>| GpuError::Gl(format!("{} buffers", v.len())))?;
         let n = width * height;
         let ntiles = width / 16 * height.div_ceil(16);
         let lens: Vec<u32> = lut.lens.iter().map(|&l| u32::from(l)).collect();
-        let sizes: [(usize, Vec<u8>); 13] = [
+        let sizes: [(usize, Vec<u8>); 14] = [
             (STATE, vec![0; n * 4]),
             (DC, vec![0; n]),
             (TARGET, vec![0; n]),
@@ -584,12 +631,13 @@ unsafe fn alloc(
             (CMD, vec![0; 12]),
             (STATS_B, vec![0; 20]),
             (HEADER, vec![0; 32]),
+            (DRIVE_PREV, vec![0; drive_len(width, height)]),
         ];
         for (idx, data) in &sizes {
             let b = buffers[*idx];
             gl.bind_buffer(glow::SHADER_STORAGE_BUFFER, Some(b));
             gl.buffer_data_u8_slice(glow::SHADER_STORAGE_BUFFER, data, glow::DYNAMIC_DRAW);
-            if *idx != STATS_B {
+            if *idx != STATS_B && *idx != DRIVE_PREV {
                 gl.bind_buffer_base(glow::SHADER_STORAGE_BUFFER, uint(*idx), Some(b));
             }
         }
@@ -718,6 +766,7 @@ mod tests {
             .map(|_| target(rng.next() % 16, rng.next().is_multiple_of(2), CLASS_AUTO))
             .collect();
         let (mut dc, mut dg) = (vec![0u8; drive_len(w, h)], vec![0u8; drive_len(w, h)]);
+        let mut prev = vec![0u8; drive_len(w, h)];
         let (mut sg, mut dcg) = (vec![0u32; w * h], vec![0i8; w * h]);
         for tick in 0..400 {
             if tick % 7 < 3 {
@@ -746,10 +795,18 @@ mod tests {
                 freeze: rng.next().is_multiple_of(25),
                 ..base
             };
+            prev.copy_from_slice(&dc);
             let a = cpu.tick(&tg, &p, &wf.lut, &mut dc);
             let b = g.tick(&tg, &p, &mut dg);
             assert_eq!(a, b, "stats, tick {tick}");
             assert!(dc == dg, "drive, tick {tick}");
+            // The panel scans a frame twice now and then: the last one, or the one before when
+            // the last commit missed its vblank.
+            if rng.next().is_multiple_of(9) {
+                let before_last = rng.next().is_multiple_of(2);
+                cpu.redrive(if before_last { &prev } else { &dc }, &p, &wf.lut);
+                g.redrive(&p, before_last);
+            }
             if tick % 50 == 49 {
                 g.download_state(&mut sg, &mut dcg);
                 assert!(sg == cpu.state, "state, tick {tick}");
