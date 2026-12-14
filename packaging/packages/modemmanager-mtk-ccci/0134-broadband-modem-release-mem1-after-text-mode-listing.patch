@@ -1,0 +1,32 @@
+From f86ec2cf647471a0188c49e61e1ac19c2c825974 Mon Sep 17 00:00:00 2001
+From: Zepto <XGZepto@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 08:45:19 -0500
+Subject: [PATCH 2/3] broadband-modem: release mem1 after listing messages in
+ text mode
+
+Listing SMS parts locks the mem1 storage. The PDU mode handler always
+releases it when the listing returns; the text mode one never did, so
+after one listing in text mode every later read (a new +CMTI, the next
+storage's listing) failed with "SMS storage currently locked" and the
+message stayed on the SIM.
+---
+ src/mm-broadband-modem.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
+index 0abcc1c..250928e 100644
+--- a/src/mm-broadband-modem.c
++++ b/src/mm-broadband-modem.c
+@@ -7997,6 +7997,9 @@ sms_text_part_list_ready (MMBroadbandModem *self,
+     const gchar           *response;
+     GError                *error = NULL;
+ 
++    /* As in PDU mode: the listing holds mem1, and nothing else releases it */
++    mm_iface_modem_messaging_unlock_storages (MM_IFACE_MODEM_MESSAGING (self), TRUE, FALSE);
++
+     response = mm_base_modem_at_command_finish (MM_BASE_MODEM (self), res, &error);
+     if (error) {
+         g_task_return_error (task, error);
+-- 
+2.53.0
+
