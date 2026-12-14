@@ -7,8 +7,10 @@
 //! - [`link`]: the drive-frame format and the bridge's acceptance rules.
 //! - [`sched`]: when the loop runs: idle at 0 Hz, instant wake.
 //! - [`temp`]: the panel's temperature and the fast path's bands.
+//! - [`ghost`]: when to clear ghosts.
 
 pub mod engine;
+pub mod ghost;
 #[cfg(feature = "gles")]
 pub mod gpu;
 pub mod link;
