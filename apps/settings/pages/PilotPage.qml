@@ -21,7 +21,7 @@ Page {
             TextSwitch {
                 objectName: "pilotSwitch"
                 text: qsTr("Pilot")
-                description: checked ? qsTr("Ask about anything on your phone, by holding the bar or the assistant key") : qsTr("Off")
+                description: qsTr("Ask about anything on your phone, by holding the bar or the assistant key")
                 automaticCheck: false
                 checked: Settings.pilotEnabled
                 onClicked: Settings.pilotEnabled = !checked

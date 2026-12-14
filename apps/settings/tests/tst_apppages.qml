@@ -246,7 +246,7 @@ TestCase {
         pilot.clicked(null);
         verify(!Settings.pilotEnabled);
         verify(!pilot.checked);
-        compare(pilot.description, "Off");
+        compare(pilot.description, "Ask about anything on your phone, by holding the bar or the assistant key");
         pilot.clicked(null);
         verify(Settings.pilotEnabled);
     }
