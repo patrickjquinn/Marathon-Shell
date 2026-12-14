@@ -39,7 +39,7 @@ Item {
             id: fill
 
             // Never narrower than the glyph and the handle beside it.
-            width: Math.max(parent.height, glyph.x + glyph.width + Silica.Theme.paddingMedium * 2 + handle.width, parent.width * root.fraction)
+            width: Math.max(parent.height, glyph.x + glyph.width + Silica.Theme.paddingSmall * 2 + handle.width, parent.width * root.fraction)
             height: parent.height
             radius: parent.radius
             color: MColors.accentFill
@@ -49,7 +49,7 @@ Item {
                 id: handle
 
                 objectName: "sliderHandle"
-                x: parent.width - width - Silica.Theme.paddingMedium
+                x: parent.width - width - Silica.Theme.paddingSmall
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(2, Math.round(Silica.Theme.paddingSmall / 2))
                 height: Math.round(parent.height / 2)
@@ -65,8 +65,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             name: root.iconName
             size: Silica.Theme.iconSizeSmall
-            // Over the fill: paper on e-paper's black.
-            color: MColors.eink ? MColors.textOnAccent : Silica.Theme.primaryColor
+            // Over the fill: paper on e-paper's black, light on the deep fill.
+            color: MColors.eink ? MColors.textOnAccent : Silica.Theme.lightPrimaryColor
         }
 
         Text {
