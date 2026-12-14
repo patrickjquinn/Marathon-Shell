@@ -21,7 +21,12 @@
 //! its rail (0 at black, the binary table's black-to-white net at white) is repaid while the
 //! pixel rests at a rail where repaying is invisible: extra white frames at white for a black
 //! excess, extra black frames at black for a white excess. The other sign waits for the next
-//! rail.
+//! rail. A pixel at a rail whose excess is over `dc_cap` and repayable there starts nothing
+//! until it has repaid down to the cap. No transition starts whose drive could push the 8-bit counter
+//! past ±127, so it never saturates.
+//!
+//! A finished binary rewind can overshoot its rail by `overshoot` frames (0 to 2), for ink that
+//! does not quite return; repaying absorbs their charge.
 //!
 //! Target byte per pixel: bits 3:0 grey level, bit 4 binary stand-in (the target pass's
 //! dithered/thresholded bit), bits 6:5 region class.
@@ -42,10 +47,17 @@ pub const STAGE_MONO: u32 = 1;
 pub const STAGE_GREY: u32 = 2;
 
 pub const QUIET_MAX: u32 = 15;
+/// Overshoot frames owed after a cancel, bits 28:27 of the state.
+pub const OD_SHIFT: u32 = 27;
+/// The longest cancel overshoot.
+pub const OVERSHOOT_MAX: u32 = 2;
+/// The net drive counter's bound: [`step`] starts nothing that could cross it.
+pub const DC_LIMIT: i32 = 127;
 
 /// Packed pixel state: lvl 3:0 (level shown, or a transition's start), tgt 7:4 (its end),
 /// frame 15:8 (frames applied), stage 17:16, rev 18 (rewinding), last 22:19 (last grey target
-/// seen), quiet 26:23 (frames since that target changed, saturating).
+/// seen), quiet 26:23 (frames since that target changed, saturating), and overshoot frames still
+/// owed in 28:27 (see [`OD_SHIFT`]).
 pub fn pack(lvl: u32, tgt: u32, frame: u32, stage: u32, rev: u32, last: u32, quiet: u32) -> u32 {
     lvl | tgt << 4 | frame << 8 | stage << 16 | rev << 18 | last << 19 | quiet << 23
 }
@@ -80,10 +92,20 @@ pub struct Params {
     /// Net drive of the binary black-to-white transition: the balanced DC value at white.
     pub white_dc: i32,
     pub repay: bool,
+    /// A pixel at a rail whose excess (net drive over its rail's balanced value) is over this
+    /// starts nothing in the same direction until it has repaid. Applies only with `repay`.
+    pub dc_cap: i32,
+    /// Frames a finished binary rewind keeps driving into its rail, at most [`OVERSHOOT_MAX`].
+    pub overshoot: u32,
+    /// Every pixel frozen ([`CLASS_FREEZE`]): transitions in flight finish, nothing starts.
+    pub freeze: bool,
 }
 
 impl Params {
     pub fn new(wf: &EngineWaveform, band: usize) -> Self {
+        let white_dc: i32 = (0..wf.lut.len(wf.bin[band], 0, 15))
+            .map(|f| [0, -1, 1, 0][wf.lut.code(wf.bin[band], 0, 15, f) as usize])
+            .sum();
         Self {
             allow_grey: true,
             quiet_frames: 13,
@@ -91,10 +113,12 @@ impl Params {
             grey_rewind_max: 12,
             bin_table: wf.bin[band],
             grey_table: wf.grey[band],
-            white_dc: (0..wf.lut.len(wf.bin[band], 0, 15))
-                .map(|f| [0, -1, 1, 0][wf.lut.code(wf.bin[band], 0, 15, f) as usize])
-                .sum(),
+            white_dc,
             repay: true,
+            // About one rail-to-rail swing.
+            dc_cap: white_dc.abs(),
+            overshoot: 0,
+            freeze: false,
         }
     }
 
@@ -131,6 +155,46 @@ fn invert(code: u32) -> u32 {
     }
 }
 
+/// The transition (stage, end) a settled pixel at `lvl` with net drive `dc` starts toward
+/// `want`, or `None` while its net drive holds it back.
+#[inline]
+fn start(lvl: u32, want: u32, dc: i32, p: &Params, lut: &Lut) -> Option<(u32, u32)> {
+    let stage = if is_rail(want) || !is_rail(lvl) {
+        STAGE_MONO
+    } else {
+        STAGE_GREY
+    };
+    let tgt = if is_rail(want) || is_rail(lvl) {
+        want
+    } else {
+        rail(want)
+    };
+    let table = if stage == STAGE_MONO {
+        p.bin_table
+    } else {
+        p.grey_table
+    };
+    let whiten = tgt > lvl;
+    // Over the cap with an excess this rail can repay: every start from here (to the other rail,
+    // or a grey whose way back would add to it) waits for the repayment.
+    let capped =
+        p.repay && ((lvl == 0 && dc > p.dc_cap) || (lvl == 15 && dc - p.white_dc < -p.dc_cap));
+    // A transition's length bounds its drive either way. Binary drive goes one way; a grey
+    // table shakes both ways.
+    let reach = i32::try_from(lut.len(table, lvl, tgt) + p.overshoot.min(OVERSHOOT_MAX))
+        .unwrap_or(DC_LIMIT);
+    let up = dc + reach <= DC_LIMIT;
+    let down = dc - reach >= -DC_LIMIT;
+    let room = if stage == STAGE_GREY {
+        up && down
+    } else if whiten {
+        up
+    } else {
+        down
+    };
+    (!capped && room).then_some((stage, tgt))
+}
+
 /// One frame of one pixel: returns the new state and the drive code (0 none, 1 black, 2 white).
 /// The caller adds the code to the pixel's net drive `dc`.
 #[inline]
@@ -142,6 +206,7 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
     let mut rev = (st >> 18) & 1;
     let mut last = (st >> 19) & 15;
     let mut quiet = (st >> 23) & 15;
+    let mut od = (st >> OD_SHIFT) & 3;
 
     let grey = tg & 15;
     let stand = if tg & 16 != 0 { 15 } else { 0 };
@@ -153,7 +218,7 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
         last = grey;
         quiet = 0;
     }
-    let frozen = class == CLASS_FREEZE;
+    let frozen = p.freeze || class == CLASS_FREEZE;
     // Disallowing greys stops new grey transitions; it does not undo greys already shown.
     let showing =
         (stage == STAGE_DONE && lvl == grey) || (stage == STAGE_GREY && rev == 0 && tgt == grey);
@@ -164,6 +229,7 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
         _ => stand,
     };
 
+    let mut blocked = false;
     if !frozen {
         let heading = if rev == 1 { lvl } else { tgt };
         if stage == STAGE_MONO {
@@ -184,18 +250,11 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
                 rev = 0;
             }
         } else if stage == STAGE_DONE && want != lvl {
-            stage = if is_rail(want) || !is_rail(lvl) {
-                STAGE_MONO
+            if let Some((s, t)) = start(lvl, want, dc, p, lut) {
+                (stage, tgt, frame, rev, od) = (s, t, 0, 0, 0);
             } else {
-                STAGE_GREY
-            };
-            tgt = if is_rail(want) || is_rail(lvl) {
-                want
-            } else {
-                rail(want)
-            };
-            frame = 0;
-            rev = 0;
+                blocked = true;
+            }
         }
     }
 
@@ -223,19 +282,28 @@ pub fn step(st: u32, dc: i32, tg: u32, p: &Params, lut: &Lut) -> (u32, u32) {
                 code = invert(lut.code(table, lvl, tgt, frame));
             }
             if frame == 0 {
+                if stage == STAGE_MONO && is_rail(lvl) {
+                    od = p.overshoot.min(OVERSHOOT_MAX);
+                }
                 stage = STAGE_DONE;
                 tgt = lvl;
                 rev = 0;
             }
         }
-    } else if p.repay && !frozen && want == lvl {
+    } else if od > 0 {
+        code = if lvl == 15 { 2 } else { 1 };
+        od -= 1;
+    } else if p.repay && !frozen && (want == lvl || blocked) {
         if lvl == 15 && dc < p.white_dc {
             code = 2;
         } else if lvl == 0 && dc > 0 {
             code = 1;
         }
     }
-    (pack(lvl, tgt, frame, stage, rev, last, quiet), code)
+    (
+        pack(lvl, tgt, frame, stage, rev, last, quiet) | od << OD_SHIFT,
+        code,
+    )
 }
 
 /// Per-tick totals, merged across rows.
@@ -279,7 +347,7 @@ impl Stats {
     }
 }
 
-/// Signed net drive per pixel (white minus black frames), saturating. Telemetry for DC balance.
+/// Signed net drive per pixel (white minus black frames); [`step`] keeps it within ±[`DC_LIMIT`].
 pub type Dc = i8;
 
 /// Drive output: 2 bits per pixel, four pixels per byte, the leftmost in bits 7:6, rows of
@@ -579,11 +647,12 @@ mod tests {
     }
 
     /// Worst |net drive| over a run of random grey and binary content with frequent changes.
-    fn grey_chaos_worst_dc(repay: bool) -> u8 {
+    fn grey_chaos_worst_dc(repay: bool, dc_cap: i32) -> u8 {
         let wf = EngineWaveform::reference();
         let mut p = Params::new(&wf, 0);
         p.quiet_frames = 3;
         p.repay = repay;
+        p.dc_cap = dc_cap;
         let mut e = CpuEngine::new(32, 8, 15, &p);
         e.threads = 1;
         let mut rng = Rng(42);
@@ -609,10 +678,112 @@ mod tests {
     #[test]
     fn grey_source_binary_leak_is_repaid() {
         // Binary transitions out of a grey are not balanced, so without repayment the net drive
-        // of busy pixels runs to the counter's limit; with it, it stays bounded.
-        assert_eq!(grey_chaos_worst_dc(false), 128);
-        let worst = grey_chaos_worst_dc(true);
-        assert!(worst <= 80, "worst {worst}");
+        // of busy pixels runs to the counter's limit, which nothing crosses. Repaying bounds it,
+        // and the cap bounds it further. What remains is excess of the sign a pixel's rail
+        // cannot repay, waiting for the other rail.
+        let free = grey_chaos_worst_dc(false, i32::MAX);
+        assert!((100..=127).contains(&free), "worst {free}");
+        let uncapped = grey_chaos_worst_dc(true, i32::MAX);
+        let capped = grey_chaos_worst_dc(true, 12);
+        assert!(capped < uncapped && capped <= 64, "{capped} vs {uncapped}");
+    }
+
+    /// Steps one pixel, keeping its net drive like the engine does.
+    fn drive(st: &mut u32, dc: &mut i32, tg: u8, p: &Params, lut: &Lut) -> u32 {
+        let (s, c) = step(*st, *dc, u32::from(tg), p, lut);
+        *st = s;
+        *dc += [0, -1, 1, 0][c as usize];
+        c
+    }
+
+    #[test]
+    fn over_the_cap_repays_before_driving_further() {
+        let wf = EngineWaveform::reference();
+        let p = Params::new(&wf, 0);
+        assert_eq!(p.dc_cap, 12);
+        // At black with a white excess of 20: going white would add to it, so it repays down to
+        // the cap with (invisible) black frames first.
+        let (mut st, mut dc) = (idle_state(0), 20);
+        let white = target(15, true, CLASS_MONO);
+        let c: Vec<u32> = (0..20)
+            .map(|_| drive(&mut st, &mut dc, white, &p, &wf.lut))
+            .collect();
+        assert_eq!(&c[..8], &[1; 8]);
+        assert_eq!(&c[8..20], &[2; 12]);
+        assert_eq!((level(st), dc), (15, 24));
+        // The opposite direction is never held back: it reduces the excess.
+        let (mut st, mut dc) = (idle_state(15), p.white_dc + 40);
+        let black = target(0, false, CLASS_MONO);
+        assert_eq!(drive(&mut st, &mut dc, black, &p, &wf.lut), 1);
+        // Without repayment nothing would ever bring it back under, so the cap is off.
+        let q = Params { repay: false, ..p };
+        let (mut st, mut dc) = (idle_state(0), 20);
+        assert_eq!(drive(&mut st, &mut dc, white, &q, &wf.lut), 2);
+    }
+
+    #[test]
+    fn counter_bound_refuses_drive_that_could_cross_it() {
+        let wf = EngineWaveform::reference();
+        let p = Params {
+            repay: false,
+            ..Params::new(&wf, 0)
+        };
+        let white = target(15, true, CLASS_MONO);
+        let (mut st, mut dc) = (idle_state(0), 116);
+        assert_eq!(drive(&mut st, &mut dc, white, &p, &wf.lut), 0);
+        assert_eq!(stage(st), STAGE_DONE);
+        let (mut st, mut dc) = (idle_state(0), 115);
+        assert_eq!(drive(&mut st, &mut dc, white, &p, &wf.lut), 2);
+    }
+
+    #[test]
+    fn cancel_overshoot_is_repaid_at_the_next_rail() {
+        let wf = EngineWaveform::reference();
+        let p = Params {
+            overshoot: 2,
+            ..Params::new(&wf, 0)
+        };
+        let (white, black) = (target(15, true, CLASS_MONO), target(0, false, CLASS_MONO));
+        let (mut st, mut dc) = (idle_state(0), 0);
+        let mut c: Vec<u32> = (0..5)
+            .map(|_| drive(&mut st, &mut dc, white, &p, &wf.lut))
+            .collect();
+        c.extend((0..9).map(|_| drive(&mut st, &mut dc, black, &p, &wf.lut)));
+        // Five back, two past black, then rest: the black excess cannot be repaid at black.
+        assert_eq!(&c[5..], &[1, 1, 1, 1, 1, 1, 1, 0, 0]);
+        assert_eq!((level(st), stage(st), dc), (0, STAGE_DONE, -2));
+        // At white it is repaid with two more white frames.
+        let c: Vec<u32> = (0..16)
+            .map(|_| drive(&mut st, &mut dc, white, &p, &wf.lut))
+            .collect();
+        assert_eq!(&c[..14], &[2; 14]);
+        assert_eq!(&c[14..], &[0, 0]);
+        assert_eq!(dc, p.white_dc);
+        // A new target during the overshoot takes over at once.
+        let (mut st, mut dc) = (idle_state(0), 0);
+        for t in [white, white, black, black, black] {
+            drive(&mut st, &mut dc, t, &p, &wf.lut);
+        }
+        assert_eq!((st >> OD_SHIFT) & 3, 1);
+        assert_eq!(drive(&mut st, &mut dc, white, &p, &wf.lut), 2);
+        assert_eq!((st >> OD_SHIFT) & 3, 0);
+    }
+
+    #[test]
+    fn freeze_finishes_transitions_and_starts_none() {
+        let wf = EngineWaveform::reference();
+        let p = Params::new(&wf, 0);
+        let q = Params { freeze: true, ..p };
+        let white = target(15, true, CLASS_MONO);
+        let (mut st, mut dc) = (idle_state(0), 0);
+        drive(&mut st, &mut dc, white, &p, &wf.lut);
+        let n = (0..30)
+            .filter(|_| drive(&mut st, &mut dc, white, &q, &wf.lut) != 0)
+            .count();
+        assert_eq!((n, level(st), stage(st)), (11, 15, STAGE_DONE));
+        let black = target(0, false, CLASS_MONO);
+        assert_eq!(drive(&mut st, &mut dc, black, &q, &wf.lut), 0);
+        assert_eq!(level(st), 15);
     }
 
     #[test]

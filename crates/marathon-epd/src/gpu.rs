@@ -209,9 +209,15 @@ impl GpuEngine {
             set("uBinTable", p.bin_table);
             set("uGreyTable", p.grey_table);
             set("uRepay", u32::from(p.repay));
+            set("uOvershoot", p.overshoot);
+            set("uFreeze", u32::from(p.freeze));
             gl.uniform_1_i32(
                 gl.get_uniform_location(self.program, "uWhiteDc").as_ref(),
                 p.white_dc,
+            );
+            gl.uniform_1_i32(
+                gl.get_uniform_location(self.program, "uDcCap").as_ref(),
+                p.dc_cap,
             );
             let gx = u32::try_from((self.width / 16).div_ceil(8)).unwrap_or(0);
             let gy = u32::try_from(self.height.div_ceil(8)).unwrap_or(0);
@@ -405,6 +411,9 @@ mod tests {
                 },
                 grey_rewind_max: rng.next() % 30,
                 repay: !rng.next().is_multiple_of(5),
+                dc_cap: (rng.next() % 30).cast_signed(),
+                overshoot: rng.next() % 4,
+                freeze: rng.next().is_multiple_of(25),
                 ..base
             };
             let a = cpu.tick(&tg, &p, &wf.lut, &mut dc);

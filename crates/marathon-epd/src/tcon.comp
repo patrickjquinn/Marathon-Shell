@@ -22,6 +22,9 @@ uniform uint uBinTable;
 uniform uint uGreyTable;
 uniform uint uRepay;
 uniform int uWhiteDc;
+uniform int uDcCap;
+uniform uint uOvershoot;
+uniform uint uFreeze;
 
 const uint DONE = 0u, MONO = 1u, GREY = 2u;
 const uint C_AUTO = 0u, C_MONO = 1u, C_GREY = 2u, C_FREEZE = 3u;
@@ -41,6 +44,17 @@ uint lutCode(uint table, uint s, uint d, uint f) {
     return (codes[pair * uLutWords + (f >> 4)] >> (2u * (f & 15u))) & 3u;
 }
 
+bool mayStart(uint lvl, uint tgt, uint stage, int dc) {
+    uint table = stage == MONO ? uBinTable : uGreyTable;
+    bool whiten = tgt > lvl;
+    bool capped = uRepay != 0u && ((lvl == 0u && dc > uDcCap) || (lvl == 15u && dc - uWhiteDc < -uDcCap));
+    int reach = int(lutLen(table, lvl, tgt) + min(uOvershoot, 2u));
+    bool up = dc + reach <= 127;
+    bool down = dc - reach >= -127;
+    bool room = stage == GREY ? up && down : (whiten ? up : down);
+    return !capped && room;
+}
+
 uint stepPixel(inout uint state, int dc, uint tg) {
     uint lvl = state & 15u;
     uint tgt = (state >> 4) & 15u;
@@ -49,6 +63,7 @@ uint stepPixel(inout uint state, int dc, uint tg) {
     uint rev = (state >> 18) & 1u;
     uint last = (state >> 19) & 15u;
     uint quiet = (state >> 23) & 15u;
+    uint od = (state >> 27) & 3u;
 
     uint grey = tg & 15u;
     uint stand = (tg & 16u) != 0u ? 15u : 0u;
@@ -60,13 +75,14 @@ uint stepPixel(inout uint state, int dc, uint tg) {
         last = grey;
         quiet = 0u;
     }
-    bool frozen = cls == C_FREEZE;
+    bool frozen = uFreeze != 0u || cls == C_FREEZE;
     bool showing = (stage == DONE && lvl == grey) || (stage == GREY && rev == 0u && tgt == grey);
     bool greyOk = uAllowGrey != 0u || showing;
     uint want = stand;
     if (cls == C_AUTO && quiet >= uQuietFrames && greyOk) want = grey;
     if (cls == C_GREY && greyOk) want = grey;
 
+    bool blocked = false;
     if (!frozen) {
         uint heading = rev == 1u ? lvl : tgt;
         if (stage == MONO) {
@@ -82,10 +98,17 @@ uint stepPixel(inout uint state, int dc, uint tg) {
                 rev = 0u;
             }
         } else if (stage == DONE && want != lvl) {
-            stage = (isRail(want) || !isRail(lvl)) ? MONO : GREY;
-            tgt = (isRail(want) || isRail(lvl)) ? want : railOf(want);
-            frame = 0u;
-            rev = 0u;
+            uint s = (isRail(want) || !isRail(lvl)) ? MONO : GREY;
+            uint t = (isRail(want) || isRail(lvl)) ? want : railOf(want);
+            if (mayStart(lvl, t, s, dc)) {
+                stage = s;
+                tgt = t;
+                frame = 0u;
+                rev = 0u;
+                od = 0u;
+            } else {
+                blocked = true;
+            }
         }
     }
 
@@ -109,16 +132,20 @@ uint stepPixel(inout uint state, int dc, uint tg) {
                 code = invert(lutCode(table, lvl, tgt, frame));
             }
             if (frame == 0u) {
+                if (stage == MONO && isRail(lvl)) od = min(uOvershoot, 2u);
                 stage = DONE;
                 tgt = lvl;
                 rev = 0u;
             }
         }
-    } else if (uRepay != 0u && !frozen && want == lvl) {
+    } else if (od > 0u) {
+        code = lvl == 15u ? 2u : 1u;
+        od -= 1u;
+    } else if (uRepay != 0u && !frozen && (want == lvl || blocked)) {
         if (lvl == 15u && dc < uWhiteDc) code = 2u;
         else if (lvl == 0u && dc > 0) code = 1u;
     }
-    state = lvl | tgt << 4 | frame << 8 | stage << 16 | rev << 18 | last << 19 | quiet << 23;
+    state = lvl | tgt << 4 | frame << 8 | stage << 16 | rev << 18 | last << 19 | quiet << 23 | od << 27;
     return code;
 }
 
