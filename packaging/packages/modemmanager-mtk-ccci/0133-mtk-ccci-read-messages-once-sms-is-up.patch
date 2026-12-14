@@ -19,16 +19,19 @@ SIM until ModemManager was restarted.
   sequence (SMS format, default storage, the messages already stored,
   new message indications) without installing the unsolicited message
   handlers a second time. Disabling the modem ends the wait.
+- Enabling asks for the storages once more as it finishes, for a service
+  that came up before ModemManager was listening, and a +EIND: 1 that
+  comes while the storages are being asked for asks again if that fails.
 - The mtk-ccci plugin reports messaging as supported, as the modem has
   an SMS service, and calls it on +EIND: 1.
 - A failed +CMGF=? or +CMGF=0 is no longer final: the format is asked
   for again once the service is up instead of staying in text mode.
 ---
  src/mm-broadband-modem.c                      |   8 +-
- src/mm-iface-modem-messaging.c                | 306 ++++++++++++++----
+ src/mm-iface-modem-messaging.c                | 318 ++++++++++++++----
  src/mm-iface-modem-messaging.h                |   5 +
- .../mtk-ccci/mm-broadband-modem-mtk-ccci.c    |  58 ++++
- 4 files changed, 317 insertions(+), 60 deletions(-)
+ .../mtk-ccci/mm-broadband-modem-mtk-ccci.c    |  60 ++++
+ 4 files changed, 331 insertions(+), 60 deletions(-)
 
 diff --git a/src/mm-broadband-modem.c b/src/mm-broadband-modem.c
 index d337dad..0abcc1c 100644
@@ -64,7 +67,7 @@ index d337dad..0abcc1c 100644
  }
  
 diff --git a/src/mm-iface-modem-messaging.c b/src/mm-iface-modem-messaging.c
-index be085bf..6dfea9f 100644
+index be085bf..129d4bd 100644
 --- a/src/mm-iface-modem-messaging.c
 +++ b/src/mm-iface-modem-messaging.c
 @@ -27,11 +27,15 @@
@@ -92,7 +95,7 @@ index be085bf..6dfea9f 100644
      ctx = g_new0 (DisablingContext, 1);
      ctx->step = DISABLING_STEP_FIRST;
  
-@@ -785,8 +791,12 @@ struct _EnablingContext {
+@@ -785,6 +791,9 @@ struct _EnablingContext {
      EnablingStep step;
      MmGdbusModemMessaging *skeleton;
      guint mem1_storage_index;
@@ -101,11 +104,8 @@ index be085bf..6dfea9f 100644
 +    gboolean storages_ready;
  };
  
-+
  static void
- enabling_context_free (EnablingContext *ctx)
- {
-@@ -1078,9 +1088,22 @@ interface_enabling_step (GTask *task)
+@@ -1078,9 +1087,22 @@ interface_enabling_step (GTask *task)
                            NULL);
          }
  
@@ -131,7 +131,7 @@ index be085bf..6dfea9f 100644
                   MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage_finish) {
              MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->set_default_storage (
                  self,
-@@ -1105,7 +1128,8 @@ interface_enabling_step (GTask *task)
+@@ -1105,7 +1127,8 @@ interface_enabling_step (GTask *task)
  
      case ENABLING_STEP_SETUP_UNSOLICITED_EVENTS:
          /* Allow setting up unsolicited events */
@@ -141,7 +141,17 @@ index be085bf..6dfea9f 100644
              MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events_finish) {
              MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->setup_unsolicited_events (
                  self,
-@@ -1142,6 +1166,165 @@ interface_enabling_step (GTask *task)
+@@ -1130,6 +1153,9 @@ interface_enabling_step (GTask *task)
+         /* fall through */
+ 
+     case ENABLING_STEP_LAST:
++        /* The SMS service may have come up before the wait started */
++        if (!ctx->storages_ready)
++            mm_iface_modem_messaging_storages_ready (self);
+         /* We are done without errors! */
+         g_task_return_boolean (task, TRUE);
+         g_object_unref (task);
+@@ -1142,6 +1168,175 @@ interface_enabling_step (GTask *task)
      g_assert_not_reached ();
  }
  
@@ -152,6 +162,8 @@ index be085bf..6dfea9f 100644
 +/* Kept while enabled messaging waits for storages */
 +typedef struct {
 +    gboolean asking;
++    /* The service came up while asking: ask again if that failed */
++    gboolean again;
 +} StorageWait;
 +
 +static GQuark storage_wait_quark;
@@ -253,15 +265,19 @@ index be085bf..6dfea9f 100644
 +    if (wait)
 +        g_object_get (self, MM_IFACE_MODEM_MESSAGING_DBUS_SKELETON, &skeleton, NULL);
 +    if (!wait || !skeleton || !mem1 || !mem2 || !mem3 || !mem2->len) {
-+        if (wait) {
-+            wait->asking = FALSE;
-+            mm_obj_warn (self, "the modem reported no SMS storage: %s",
-+                         error ? error->message : "none listed");
-+        }
 +        g_clear_pointer (&mem1, g_array_unref);
 +        g_clear_pointer (&mem2, g_array_unref);
 +        g_clear_pointer (&mem3, g_array_unref);
 +        g_clear_object (&skeleton);
++        if (wait) {
++            mm_obj_info (self, "the modem reported no SMS storage yet: %s",
++                         error ? error->message : "none listed");
++            wait->asking = FALSE;
++            if (wait->again) {
++                wait->again = FALSE;
++                mm_iface_modem_messaging_storages_ready (self);
++            }
++        }
 +        return;
 +    }
 +    storage_wait_stop (self);
@@ -292,11 +308,15 @@ index be085bf..6dfea9f 100644
 +{
 +    StorageWait *wait;
 +
-+    /* Only while enabled messaging waits for storages, and not while asking */
++    /* Only while enabled messaging waits for storages */
 +    wait = get_storage_wait (self);
-+    if (!wait || wait->asking)
++    if (!wait)
 +        return;
-+    mm_obj_info (self, "the modem's SMS service is up: asking for its storages");
++    if (wait->asking) {
++        wait->again = TRUE;
++        return;
++    }
++    mm_obj_info (self, "asking the modem for its SMS storages");
 +    wait->asking = TRUE;
 +    MM_IFACE_MODEM_MESSAGING_GET_IFACE (self)->load_supported_storages (
 +        self,
@@ -307,7 +327,7 @@ index be085bf..6dfea9f 100644
  void
  mm_iface_modem_messaging_enable (MMIfaceModemMessaging *self,
                                   GCancellable *cancellable,
-@@ -1213,6 +1396,66 @@ skip_unknown_storages (GArray *mem)
+@@ -1213,6 +1408,66 @@ skip_unknown_storages (GArray *mem)
      }
  }
  
@@ -374,7 +394,7 @@ index be085bf..6dfea9f 100644
  static void
  load_supported_storages_ready (MMIfaceModemMessaging *self,
                                 GAsyncResult *res,
-@@ -1233,59 +1476,8 @@ load_supported_storages_ready (MMIfaceModemMessaging *self,
+@@ -1233,59 +1488,8 @@ load_supported_storages_ready (MMIfaceModemMessaging *self,
              &error)) {
          mm_obj_dbg (self, "couldn't load supported storages: %s", error->message);
          g_error_free (error);
@@ -453,7 +473,7 @@ index 6cf7a0f..79453d6 100644
  void mm_iface_modem_messaging_bind_simple_status (MMIfaceModemMessaging *self,
                                                    MMSimpleStatus *status);
 diff --git a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
-index f1d6dde..500d075 100644
+index f1d6dde..09d2f33 100644
 --- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
 +++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
 @@ -23,6 +23,7 @@
@@ -488,7 +508,7 @@ index f1d6dde..500d075 100644
      /* PDN interfaces the modem brought up by itself (IMS), by +EIF id */
      MMNetagentMtkCcci *netagent;
      GHashTable        *pdns;
-@@ -406,6 +410,18 @@ call_progress_received (MMPortSerialAt          *port,
+@@ -406,6 +410,20 @@ call_progress_received (MMPortSerialAt          *port,
  {
  }
  
@@ -500,14 +520,16 @@ index f1d6dde..500d075 100644
 +{
 +    guint ind = 0;
 +
-+    if (mm_get_uint_from_match_info (match_info, 1, &ind) && ind == 1)
++    if (mm_get_uint_from_match_info (match_info, 1, &ind) && ind == 1) {
++        mm_obj_info (self, "the modem's SMS service is up");
 +        mm_iface_modem_messaging_storages_ready (MM_IFACE_MODEM_MESSAGING (self));
++    }
 +}
 +
  static void
  setup_ports (MMBroadbandModem *_self)
  {
-@@ -471,6 +487,12 @@ setup_ports (MMBroadbandModem *_self)
+@@ -471,6 +489,12 @@ setup_ports (MMBroadbandModem *_self)
                                                         NULL, NULL, NULL);
          mm_port_serial_at_add_unsolicited_msg_handler (ports[i], self->priv->ims_reports_regex,
                                                         NULL, NULL, NULL);
@@ -520,7 +542,7 @@ index f1d6dde..500d075 100644
          mm_port_serial_at_enable_unsolicited_msg_handler (ports[i], self->priv->no_carrier_regex,
                                                            FALSE);
      }
-@@ -1400,6 +1422,39 @@ iface_modem_voice_init (MMIfaceModemVoiceInterface *iface)
+@@ -1400,6 +1424,39 @@ iface_modem_voice_init (MMIfaceModemVoiceInterface *iface)
      iface->cleanup_unsolicited_events_finish = modem_voice_cleanup_unsolicited_events_finish;
  }
  
@@ -560,7 +582,7 @@ index f1d6dde..500d075 100644
  /*****************************************************************************/
  /* USSD */
  
-@@ -1469,6 +1524,8 @@ mm_broadband_modem_mtk_ccci_init (MMBroadbandModemMtkCcci *self)
+@@ -1469,6 +1526,8 @@ mm_broadband_modem_mtk_ccci_init (MMBroadbandModemMtkCcci *self)
                                                    G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
      self->priv->eusim_regex = g_regex_new ("\\r\\n\\+EUSIM:[^\\r\\n]*\\r\\n",
                                             G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
@@ -569,7 +591,7 @@ index f1d6dde..500d075 100644
      self->priv->ims_reports_regex = g_regex_new ("\\r\\n\\+(CIREGU|CIREPI|CIREPH|EIREG|EIMSREGINFO|EIMS|EIMSGEO|EIRS|EWIFIPDNACT)[:=][^\\r\\n]*\\r\\n",
                                                   G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
      self->priv->call_progress_regex = g_regex_new ("\\r\\n\\+(ECPI|ESIPCPI|ESPEECH|EIMSVCAP|EVOCD):[^\\r\\n]*\\r\\n",
-@@ -1511,6 +1568,7 @@ finalize (GObject *object)
+@@ -1511,6 +1570,7 @@ finalize (GObject *object)
      g_regex_unref (self->priv->ims_reports_regex);
      g_regex_unref (self->priv->idle_reports_regex);
      g_regex_unref (self->priv->eusim_regex);
