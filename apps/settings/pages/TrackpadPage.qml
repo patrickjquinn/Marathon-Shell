@@ -70,7 +70,7 @@ Page {
                 automaticCheck: false
                 checked: Settings.trackpadAndroidArrows
                 text: qsTr("Arrow keys in Android apps")
-                description: qsTr("Swipes move from item to item and a click opens it, as a remote does")
+                description: qsTr("Swipes move from item to item and a click opens it, as a remote does. Off, swipes scroll")
                 onClicked: Settings.trackpadAndroidArrows = !Settings.trackpadAndroidArrows
             }
         }
