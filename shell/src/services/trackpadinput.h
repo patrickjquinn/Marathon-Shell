@@ -3,15 +3,11 @@
 
 #include "trackpadgesture.h"
 
-#include <memory>
-
 #include <QElapsedTimer>
-#include <QFile>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
 
-class QFileSystemWatcher;
 class QPointingDevice;
 class QSocketNotifier;
 class QTimer;
@@ -106,50 +102,48 @@ class TrackpadInput : public QObject {
     void activated();
 
   private:
-    void                   open();
-    void                   readEvents();
-    void                   motion(int dx, int dy, qint64 dtMs);
-    void                   button(bool pressed);
-    void                   moveMouse(int dx, int dy, qint64 dtMs);
-    void                   gesture(int dx, int dy);
-    int                    focus() const;
-    void                   deliverStep(int focus, int dx, int dy);
-    void                   stopGestures();
-    void                   scroll(const std::vector<TrackpadGesture::Scroll> &scrolls);
-    void                   frame();
-    void                   loadTuning();
-    void                   strokeMotion(int dx, int dy, qint64 dtMs);
-    bool                   typing() const;
-    void                   key(int qtKey, int evdevCode);
-    QWindow               *window() const;
+    void              open();
+    void              readEvents();
+    void              motion(int dx, int dy, qint64 dtMs);
+    void              button(bool pressed);
+    void              moveMouse(int dx, int dy, qint64 dtMs);
+    void              gesture(int dx, int dy);
+    int               focus() const;
+    void              deliverStep(int focus, int dx, int dy);
+    void              stopGestures();
+    void              scroll(const std::vector<TrackpadGesture::Scroll> &scrolls);
+    void              frame();
+    void              applySpeed();
+    void              strokeMotion(int dx, int dy, qint64 dtMs);
+    bool              typing() const;
+    void              key(int qtKey, int evdevCode);
+    QWindow          *window() const;
 
-    int                    m_fd       = -1;
-    QSocketNotifier       *m_notifier = nullptr;
-    QTimer                *m_idle     = nullptr;
-    QTimer                *m_frame    = nullptr;
-    TrackpadGesture        m_gesture; // the distance
-    TrackpadGesture        m_stepper; // the steps
-    bool                   m_navigation    = false;
-    bool                   m_androidArrows = true;
-    int                    m_speed         = 3;
-    std::unique_ptr<QFile> m_log;
-    QFileSystemWatcher    *m_watcher       = nullptr;
-    bool                   m_active        = false;
-    bool                   m_naturalScroll = true;
-    bool                   m_strokes       = false;
-    QPointF                m_strokeTravel;
-    QChar                  m_lastStroke;
-    QPointingDevice       *m_device = nullptr;
-    QPointer<QObject>      m_compositor;
-    QString                m_mode = QStringLiteral("gesture");
-    QPointF                m_pos;
-    QPointF                m_carry;
-    QPointF                m_steps;
-    Qt::MouseButtons       m_buttons;
-    QElapsedTimer          m_clock;
-    qint64                 m_lastFrameMs = 0;
-    int                    m_frameDx     = 0;
-    int                    m_frameDy     = 0;
+    int               m_fd       = -1;
+    QSocketNotifier  *m_notifier = nullptr;
+    QTimer           *m_idle     = nullptr;
+    QTimer           *m_frame    = nullptr;
+    TrackpadGesture   m_gesture; // the distance
+    TrackpadGesture   m_stepper; // the steps
+    bool              m_navigation    = false;
+    bool              m_androidArrows = true;
+    int               m_speed         = 3;
+    bool              m_active        = false;
+    bool              m_naturalScroll = true;
+    bool              m_strokes       = false;
+    QPointF           m_strokeTravel;
+    QChar             m_lastStroke;
+    QPointingDevice  *m_device = nullptr;
+    QPointer<QObject> m_compositor;
+    QString           m_mode = QStringLiteral("gesture");
+    QPointF           m_pos;
+    QPointF           m_carry;
+    QPointF           m_steps;
+    Qt::MouseButtons  m_buttons;
+    QElapsedTimer     m_clock;
+    qint64            m_lastFrameMs = 0;
+    int               m_frameDx     = 0;
+    int               m_frameDy     = 0;
 };
 
 #endif

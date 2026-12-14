@@ -1,11 +1,7 @@
 #include "trackpadinput.h"
 
 #include <QDir>
-#include <QFile>
-#include <QFileInfo>
-#include <QFileSystemWatcher>
 #include <QGuiApplication>
-#include <QStandardPaths>
 #include <QInputMethodQueryEvent>
 #include <QPointingDevice>
 #include <QSocketNotifier>
@@ -70,70 +66,16 @@ TrackpadInput::TrackpadInput(QObject *parent)
     m_frame->setInterval(kFrameMs);
     m_frame->setTimerType(Qt::PreciseTimer);
     connect(m_frame, &QTimer::timeout, this, &TrackpadInput::frame);
-    loadTuning();
+    applySpeed();
     open();
 }
 
-// A file of `name = value` lines in the config folder overrides the swipe's
-// tuning, read again when it changes, so the feel can be tried out on the
-// phone itself. Without it the built-in values hold.
-void TrackpadInput::loadTuning() {
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
-        QStringLiteral("/marathon/trackpad.conf");
-    if (!m_watcher) {
-        m_watcher = new QFileSystemWatcher(this);
-        connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &TrackpadInput::loadTuning);
-        connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &TrackpadInput::loadTuning);
-        m_watcher->addPath(QFileInfo(path).absolutePath());
-    }
-    if (QFile::exists(path) && !m_watcher->files().contains(path))
-        m_watcher->addPath(path);
+// Settings > Trackpad's speed scales how far a swipe goes and how soon a
+// selection steps, around the built-in tuning.
+void TrackpadInput::applySpeed() {
+    static const double     kSpeedScale[] = {0.6, 0.8, 1.0, 1.25, 1.55};
+    const double            scale         = kSpeedScale[qBound(1, m_speed, 5) - 1];
     TrackpadGesture::Tuning tuning;
-    QFile                   file(path);
-    m_log.reset();
-    if (file.open(QIODevice::ReadOnly)) {
-        const QHash<QByteArray, double *> fields = {
-            {"endMs", &tuning.endMs},
-            {"lockCounts", &tuning.lockCounts},
-            {"lockRatio", &tuning.lockRatio},
-            {"backtrackCounts", &tuning.backtrackCounts},
-            {"slowGain", &tuning.slowGain},
-            {"gainSlope", &tuning.gainSlope},
-            {"fastSpeed", &tuning.fastSpeed},
-            {"flingMinVelocity", &tuning.flingMinVelocity},
-            {"flingMinTravel", &tuning.flingMinTravel},
-            {"flingBoost", &tuning.flingBoost},
-            {"maxFling", &tuning.maxFling},
-            {"flingTauMs", &tuning.flingTauMs},
-            {"flingStop", &tuning.flingStop},
-            {"velocityWindowMs", &tuning.velocityWindowMs},
-            {"stepCounts", &tuning.stepCounts},
-            {"fastStepCounts", &tuning.fastStepCounts},
-            {"fastStepSpeed", &tuning.fastStepSpeed},
-        };
-        while (!file.atEnd()) {
-            const QList<QByteArray> parts = file.readLine().split('=');
-            if (parts.size() != 2)
-                continue;
-            bool         ok    = false;
-            const double value = parts[1].trimmed().toDouble(&ok);
-            // `record = 1`: each report, as "ms dx dy", into
-            // $XDG_RUNTIME_DIR/trackpad.log, to tune from real swipes.
-            if (parts[0].trimmed() == "record" && ok && value != 0) {
-                m_log = std::make_unique<QFile>(
-                    QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
-                    QStringLiteral("/trackpad.log"));
-                if (!m_log->open(QIODevice::Append | QIODevice::Text))
-                    m_log.reset();
-            }
-            if (double *field = fields.value(parts[0].trimmed()); field && ok)
-                *field = value;
-        }
-    }
-    // Settings > Trackpad's speed scales how far a swipe goes and how soon a
-    // selection steps, around the tuning above.
-    static const double kSpeedScale[] = {0.6, 0.8, 1.0, 1.25, 1.55};
-    const double        scale         = kSpeedScale[qBound(1, m_speed, 5) - 1];
     tuning.slowGain *= scale;
     tuning.gainSlope *= scale;
     tuning.stepCounts /= scale;
@@ -147,7 +89,7 @@ void TrackpadInput::setSpeed(int speed) {
     if (m_speed == speed)
         return;
     m_speed = speed;
-    loadTuning();
+    applySpeed();
     emit speedChanged();
 }
 
@@ -246,11 +188,6 @@ void TrackpadInput::readEvents() {
             button(e.value == 1);
         } else if (e.type == EV_SYN && e.code == SYN_REPORT && (m_frameDx || m_frameDy)) {
             const qint64 now = m_clock.elapsed();
-            if (m_log) {
-                m_log->write(QByteArray::number(now) + ' ' + QByteArray::number(m_frameDx) + ' ' +
-                             QByteArray::number(m_frameDy) + '\n');
-                m_log->flush();
-            }
             motion(m_frameDx, m_frameDy, now - m_lastFrameMs);
             m_lastFrameMs = now;
             m_frameDx = m_frameDy = 0;
