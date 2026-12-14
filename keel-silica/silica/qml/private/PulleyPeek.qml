@@ -38,7 +38,8 @@ Item {
 
     FirstTimeUseCounter {
         id: counter
-        limit: 5
+        // Active while count <= limit: five peeks.
+        limit: 4
         key: "/desktop/marathon/hints/pulley_peek"
         ignoreSystemHints: true
     }

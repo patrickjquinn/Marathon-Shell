@@ -6,6 +6,7 @@
 import QtQuick 2.6
 import QtTest 1.0
 import Sailfish.Silica 1.0
+import Sailfish.Silica.private 1.0 as Private
 
 Item {
     id: root
@@ -58,6 +59,12 @@ Item {
         model: 0
         ViewPlaceholder { id: placeholder; enabled: emptyView.count === 0; text: "Nothing"; hintText: "Pull down" }
         VerticalScrollDecorator { id: decorator }
+    }
+
+    SilicaItem {
+        id: lightAmbience
+        palette.colorScheme: Theme.DarkOnLight
+        Private.PageStackGlassIndicator { id: chevron }
     }
 
     CoverBackground {
@@ -142,6 +149,58 @@ Item {
             compare(slider.value, dragged)
             slider.value = 20
             compare(slider.sliderValue, 10)
+        }
+
+        // The handle, and the value above it, sit over the value's point on the groove.
+        function test_slider_handle_over_value() {
+            var handle = slider._highlightItem
+            var centre = function() { return handle.x + handle.width / 2 }
+            var start = slider.leftMargin + slider._highlightPadding
+            var end = slider.width - slider.rightMargin - slider._highlightPadding
+            slider.value = 0
+            tryVerify(function() { return Math.abs(centre() - start) < 1 }, 2000, "at the start: " + centre())
+            slider.value = 10
+            tryVerify(function() { return Math.abs(centre() - end) < 1 }, 2000, "at the end: " + centre())
+            slider.value = 5
+            tryVerify(function() { return Math.abs(centre() - (start + end) / 2) < 1 }, 2000, "midway: " + centre())
+            var label = slider._valueLabel
+            verify(Math.abs(label.x + label.scale * label.width / 2 - centre()) < 1, "the value over the handle")
+        }
+
+        function glassIn(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.ring !== undefined)
+                    return c
+                var found = glassIn(c)
+                if (found)
+                    return found
+            }
+            return null
+        }
+
+        // Busy pulses a lit dot, whether the switch was on or off.
+        function test_switch_busy_dot() {
+            var switches = [plainSwitch, textSwitch]
+            for (var i = 0; i < switches.length; ++i) {
+                var sw = switches[i]
+                var dot = glassIn(sw)
+                sw.checked = false
+                compare(dot.radius, 0.05)
+                sw.busy = true
+                compare(dot.ring, 0.0)
+                compare(dot.radius, 0.22)
+                sw.busy = false
+                compare(dot.radius, 0.05)
+            }
+        }
+
+        // The page stack's chevron takes Silica's palette: dark ink on a light ambience.
+        function test_page_indicator_palette() {
+            verify(Qt.colorEqual(chevron.palette.highlightColor, lightAmbience.palette.highlightColor))
+            compare(chevron.palette.colorScheme, Theme.DarkOnLight)
+            verify(Qt.colorEqual(chevron.color, lightAmbience.palette.primaryColor))
+            verify(!Qt.colorEqual(chevron.color, Theme.lightPrimaryColor))
         }
 
         function test_labels() {

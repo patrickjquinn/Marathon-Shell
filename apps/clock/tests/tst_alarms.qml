@@ -199,6 +199,21 @@ TestCase {
         tryCompare(t.app, "calls", [["save", "", 6, 45, "Run", [0, 1]]]);
     }
 
+    // As TextSwitch: a chosen day's dot is light on a dark ambience, highlight on a light one.
+    function test_weekdayDotColour() {
+        const t = makeDialog({
+            hour: 6,
+            minute: 0
+        });
+        const day = findChild(t.dialog, "weekdays").itemAt(0);
+        const dot = findChild(day, "weekdayDot");
+        verify(Qt.colorEqual(dot.color, day.palette.primaryColor));
+        day.clicked(null);
+        verify(Qt.colorEqual(dot.color, Theme.lightPrimaryColor));
+        day.palette.colorScheme = Theme.DarkOnLight;
+        verify(Qt.colorEqual(dot.color, day.palette.highlightColor));
+    }
+
     function test_dialogEditsExisting() {
         const t = makeDialog({
             alarmId: "a",

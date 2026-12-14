@@ -115,6 +115,7 @@ SilicaMouseArea {
                 brightness: busyTimer.brightness
                 dimmed: false
                 ring: 0.0
+                radius: 0.22
                 falloffRadius: busyTimer.falloffRadius
                 opacity: 1.0
             }

@@ -77,6 +77,9 @@ ConfigurationValue {
             _initiated = true
         }
     }
+    // Marathon: counters on one key share the count, so none acts on a stale
+    // one. Only upwards: a write dconf refused reads back as the old value.
+    onValueChanged: if (_initiated && value > count) count = value
     defaultValue: 0
 
     property ConfigurationValue _hintsEnabled: ConfigurationValue {

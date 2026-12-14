@@ -154,9 +154,9 @@ Page {
             Slider {
                 objectName: "nightLightWarmth"
                 width: parent.width
-                // Off while Night light is: set it with the warmth showing.
-                enabled: Display.nightLightEnabled
-                label: Display.nightLightEnabled ? qsTr("Warmth") : qsTr("Warmth (needs Night light)")
+                // Off while Night light is, unless a schedule will turn it on.
+                enabled: Display.nightLightEnabled || Display.nightLightSchedule !== "off"
+                label: enabled ? qsTr("Warmth") : qsTr("Warmth (needs Night light)")
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1

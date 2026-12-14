@@ -73,7 +73,11 @@ PulleyMenuBase {
     // Marathon: shows the menu to newcomers (private/PulleyPeek.qml).
     property Loader _peek: Loader {
         source: "private/PulleyPeek.qml"
-        onLoaded: item.menu = pullDownMenu
+        onLoaded: {
+            item.menu = pullDownMenu
+            if (pullDownMenu._pageActive)
+                item.pageActivated()
+        }
     }
     // Modified by Shipwright for Qt 6: no flickable until Component.onCompleted (avoids TypeErrors)
     y: flickable ? flickable.originY - height : 0

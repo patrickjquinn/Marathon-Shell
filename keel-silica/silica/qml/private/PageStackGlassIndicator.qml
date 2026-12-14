@@ -44,8 +44,8 @@ import Sailfish.Silica.private // Modified by Shipwright for Qt 6: native types 
 // Marathon: a chevron of light pointing the way (-1 back, 1 forward) rather
 // than the switch's dot. The item is centred on the screen edge; the chevron
 // sits in the half that shows.
-Item {
-    id: chevron
+SilicaItem {
+    id: root
 
     property int direction: -1
     property color color: palette.colorScheme === Theme.DarkOnLight ? palette.primaryColor : Theme.lightPrimaryColor
@@ -65,13 +65,13 @@ Item {
             required property int index
             readonly property int up: index === 0 ? -1 : 1
 
-            width: chevron.arm + height
+            width: root.arm + height
             height: Theme.paddingLarge
-            x: chevron.tipX - chevron.direction * chevron.arm * 0.3536 - width / 2
-            y: chevron.height / 2 + up * chevron.arm * 0.3536 - height / 2
-            rotation: up * chevron.direction * -45
+            x: root.tipX - root.direction * root.arm * 0.3536 - width / 2
+            y: root.height / 2 + up * root.arm * 0.3536 - height / 2
+            rotation: up * root.direction * -45
             ratio: 0.0
-            color: chevron.color
+            color: root.color
             backgroundColor: palette.backgroundGlowColor
             radius: 0.2
             falloffRadius: palette.colorScheme === Theme.DarkOnLight ? 0.07 : 0.13
