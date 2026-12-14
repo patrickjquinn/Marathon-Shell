@@ -328,6 +328,23 @@ TestCase {
         compare(slider.value, SystemControlStore.volume);
     }
 
+    // The handle is a bar of light at the fill's edge, clear of the glyph.
+    function test_sliderHandleFollowsTheValue() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const slider = findChild(qs, "volumeSlider");
+        const handle = findChild(slider, "sliderHandle");
+        const glyph = findChild(slider, "sliderTrack").children.find(c => c.name !== undefined);
+        SystemControlStore.volume = 0;
+        verify(handle.mapToItem(slider, 0, 0).x > glyph.x + glyph.width, "clear of the glyph at 0");
+        const low = handle.mapToItem(slider, 0, 0).x;
+        SystemControlStore.volume = 80;
+        const high = handle.mapToItem(slider, 0, 0).x;
+        verify(high > low, "moves with the value");
+        const edge = slider.width * 0.8;
+        verify(high + handle.width < edge && high + handle.width > edge - 40, "at the fill's edge");
+    }
+
     // The night light warms a front light by the warmth under brightness,
     // shown only on a device with one and while the night light is on.
     function test_warmthSliderWithAWarmLightAtNight() {
