@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 21:16:02 +0000
+Subject: [PATCH 45/47] dt-bindings: display: panel: minimal,z10-eink: Add
+ rail-gpios
+
+The module's controller can keep driving the panel from its own frame
+memory after the host stops. Its driver cuts the module's power on a
+panic or a reboot, where the regulator framework may not be usable, so
+describe the enables of the three supplies the board already gives as
+regulators.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/display/panel/minimal,z10-eink.yaml     | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/panel/minimal,z10-eink.yaml b/Documentation/devicetree/bindings/display/panel/minimal,z10-eink.yaml
+index a0a6f23a..ca1c2a15 100644
+--- a/Documentation/devicetree/bindings/display/panel/minimal,z10-eink.yaml
++++ b/Documentation/devicetree/bindings/display/panel/minimal,z10-eink.yaml
+@@ -44,6 +44,15 @@ properties:
+     description: 3.3 V module supply
+ 
+   reset-gpios: true
++
++  rail-gpios:
++    description: |
++      The enables of the module's supplies, in the order to turn them off.
++      They belong to the supplies' regulators; the module's driver drives
++      them only to cut the module's power on a panic or a reboot, where
++      the regulator framework may not be usable.
++    maxItems: 3
++
+   backlight: true
+   rotation: true
+   port: true
+@@ -75,6 +84,9 @@ examples:
+             vdd18-supply = <&eink_vdd18>;
+             vdd33-supply = <&eink_vdd33>;
+             reset-gpios = <&pio 85 GPIO_ACTIVE_LOW>;
++            rail-gpios = <&pio 43 GPIO_ACTIVE_HIGH>,
++                         <&pio 159 GPIO_ACTIVE_HIGH>,
++                         <&pio 158 GPIO_ACTIVE_HIGH>;
+             backlight = <&frontlight>;
+             rotation = <90>;
+ 
+-- 
+2.55.0
+

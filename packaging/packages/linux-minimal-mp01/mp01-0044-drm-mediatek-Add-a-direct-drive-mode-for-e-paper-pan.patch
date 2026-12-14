@@ -1,0 +1,583 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 21:16:02 +0000
+Subject: [PATCH 44/47] drm/mediatek: Add a direct-drive mode for e-paper panel
+ controllers
+
+An e-paper panel controller that applies each received pixel as a drive
+code, once per scan, needs a display path that cannot drive the panel
+by itself: a frame the host did not mean to send moves ink, and a frame
+sent too often keeps moving it.
+
+Add a direct_drive module parameter, off by default. While it is on:
+
+- only the first overlay plane is scanned out. The other planes are held
+  off and the background, opaque black, is code 0, no drive;
+- a commit to that plane is scanned out for one frame. At a vblank with
+  no new commit the plane goes off, so a client that stalls drives its
+  last codes once and never again;
+- the colour blocks (AAL, CCORR, DITHER, GAMMA) run in relay mode, so the
+  codes reach the encoder unchanged. Relay is re-asserted at every vblank
+  in case a colour update cleared it, and blocks that were not in relay
+  before are taken out of it again when direct drive ends;
+- turning the CRTC off waits one more vblank, for a frame of no drive to
+  go out before the link stops;
+- a panic or a reboot first sends frames of no drive, ahead of the panel
+  driver cutting the panel's power.
+
+The switch is latched at a vblank. Codes committed before it are stale
+either way, so the drive plane starts off in both directions. Off, the
+paths are those of today: nothing is held off and nothing is relayed.
+
+Planes are updated from the vblank interrupt only on SoCs without shadow
+registers and without CMDQ, so direct drive is refused elsewhere.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/gpu/drm/mediatek/mtk_crtc.c       | 242 ++++++++++++++++++++--
+ drivers/gpu/drm/mediatek/mtk_ddp_comp.c   |  25 +++
+ drivers/gpu/drm/mediatek/mtk_ddp_comp.h   |  10 +
+ drivers/gpu/drm/mediatek/mtk_disp_aal.c   |   7 +
+ drivers/gpu/drm/mediatek/mtk_disp_ccorr.c |   7 +
+ drivers/gpu/drm/mediatek/mtk_disp_drv.h   |   3 +
+ drivers/gpu/drm/mediatek/mtk_disp_gamma.c |   7 +
+ 7 files changed, 279 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_crtc.c b/drivers/gpu/drm/mediatek/mtk_crtc.c
+index 10998e6f..71c28536 100644
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -4,11 +4,16 @@
+  */
+ 
+ #include <linux/clk.h>
++#include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/mailbox_controller.h>
++#include <linux/moduleparam.h>
++#include <linux/notifier.h>
+ #include <linux/of.h>
++#include <linux/panic_notifier.h>
+ #include <linux/pm_qos.h>
+ #include <linux/pm_runtime.h>
++#include <linux/reboot.h>
+ #include <linux/soc/mediatek/mtk-cmdq.h>
+ #include <linux/soc/mediatek/mtk-mmsys.h>
+ #include <linux/soc/mediatek/mtk-mutex.h>
+@@ -75,8 +80,36 @@ struct mtk_crtc {
+ 	spinlock_t			config_lock;
+ 
+ 	struct pm_qos_request		cpu_latency;
++
++	/* Direct drive, latched from the parameter at each vblank */
++	bool				dd_active;
++	/* The drive plane was configured at this vblank */
++	bool				dd_fresh;
++	/* The drive plane is on in the hardware */
++	bool				dd_lit;
++	/* Components that were in relay mode before direct drive */
++	unsigned long			dd_relay;
++	struct notifier_block		dd_panic_nb;
++	struct notifier_block		dd_reboot_nb;
+ };
+ 
++/*
++ * E-paper direct drive: every pixel the CRTC sends is a drive code for a
++ * panel controller that applies it once per scan. Only the first overlay
++ * plane is scanned out, the other planes are held off and the background,
++ * opaque black, is code 0 (no drive). Each commit to that plane is scanned
++ * out for one frame: at a vblank with no new commit the plane goes off, so
++ * a stalled client drives its last codes once, never again. The colour
++ * blocks run in relay mode so the codes reach the encoder unchanged.
++ */
++static bool direct_drive;
++module_param(direct_drive, bool, 0644);
++MODULE_PARM_DESC(direct_drive,
++		 "E-paper direct drive: scan out only the first overlay plane, once per commit (default: off)");
++
++/* Frames of no drive the panic and reboot paths send before stopping. */
++#define MTK_CRTC_DD_HOLD_MS		50
++
+ /*
+  * Keeps the system idle states, whose firmware may put DRAM into self-refresh
+  * under a scanning display, off while the CRTC runs; CPU and cluster off stay.
+@@ -140,6 +173,9 @@ static void mtk_crtc_destroy(struct drm_crtc *crtc)
+ 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
+ 	int i;
+ 
++	unregister_reboot_notifier(&mtk_crtc->dd_reboot_nb);
++	atomic_notifier_chain_unregister(&panic_notifier_list,
++					 &mtk_crtc->dd_panic_nb);
+ 	mtk_mutex_put(mtk_crtc->mutex);
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ 	if (mtk_crtc->cmdq_client.chan) {
+@@ -284,6 +320,165 @@ struct mtk_ddp_comp *mtk_ddp_comp_for_plane(struct drm_crtc *crtc,
+ 	return NULL;
+ }
+ 
++static bool mtk_crtc_dd_capable(struct mtk_crtc *mtk_crtc)
++{
++	struct mtk_drm_private *priv = mtk_crtc->base.dev->dev_private;
++
++#if IS_REACHABLE(CONFIG_MTK_CMDQ)
++	if (mtk_crtc->cmdq_client.chan)
++		return false;
++#endif
++	/* A primary, the drive plane and a cursor. */
++	return !priv->data->shadow_register && mtk_crtc->layer_nr > 2;
++}
++
++static struct drm_plane *mtk_crtc_dd_plane(struct mtk_crtc *mtk_crtc)
++{
++	return &mtk_crtc->planes[1];
++}
++
++/* A disabled layer, for the planes direct drive holds off. */
++static struct mtk_plane_state mtk_crtc_dd_off;
++
++static void mtk_crtc_layer_config(struct mtk_crtc *mtk_crtc,
++				  struct drm_plane *plane,
++				  struct mtk_plane_state *state,
++				  struct cmdq_pkt *cmdq_handle)
++{
++	struct mtk_ddp_comp *comp;
++	unsigned int local_layer;
++
++	comp = mtk_ddp_comp_for_plane(&mtk_crtc->base, plane, &local_layer);
++	if (!comp)
++		return;
++
++	if (mtk_crtc->dd_active) {
++		if (plane == mtk_crtc_dd_plane(mtk_crtc))
++			mtk_crtc->dd_fresh = true;
++		else
++			state = &mtk_crtc_dd_off;
++	}
++	mtk_ddp_comp_layer_config(comp, local_layer, state, cmdq_handle);
++}
++
++static void mtk_crtc_dd_layer_off(struct mtk_crtc *mtk_crtc,
++				  struct drm_plane *plane)
++{
++	struct mtk_ddp_comp *comp;
++	unsigned int local_layer;
++
++	comp = mtk_ddp_comp_for_plane(&mtk_crtc->base, plane, &local_layer);
++	if (comp)
++		mtk_ddp_comp_layer_config(comp, local_layer, &mtk_crtc_dd_off,
++					  NULL);
++}
++
++/* At a vblank, before the pending configuration is applied. */
++static void mtk_crtc_dd_vblank(struct mtk_crtc *mtk_crtc)
++{
++	bool on = READ_ONCE(direct_drive);
++	unsigned int i;
++
++	if (on && !mtk_crtc_dd_capable(mtk_crtc)) {
++		drm_warn_once(mtk_crtc->base.dev,
++			      "direct drive needs vblank-time plane updates\n");
++		on = false;
++	}
++
++	if (on == mtk_crtc->dd_active) {
++		/* A colour update since the last vblank may have left relay. */
++		for (i = 0; on && i < mtk_crtc->ddp_comp_nr; i++)
++			mtk_ddp_comp_relay(mtk_crtc->ddp_comp[i], true);
++		return;
++	}
++
++	mtk_crtc->dd_active = on;
++	mtk_crtc->dd_fresh = false;
++	mtk_crtc->dd_lit = false;
++
++	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
++		struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[i];
++
++		if (on)
++			__assign_bit(i, &mtk_crtc->dd_relay,
++				     mtk_ddp_comp_relay(comp, true));
++		else if (!test_bit(i, &mtk_crtc->dd_relay))
++			mtk_ddp_comp_relay(comp, false);
++	}
++
++	/*
++	 * Codes on screen before the switch are stale either way, so the
++	 * drive plane goes off until its next commit. Going off, the other
++	 * planes come back as they are; going on, they go off.
++	 */
++	for (i = 0; i < mtk_crtc->layer_nr; i++) {
++		struct drm_plane *plane = &mtk_crtc->planes[i];
++
++		if (on || plane == mtk_crtc_dd_plane(mtk_crtc)) {
++			mtk_crtc_dd_layer_off(mtk_crtc, plane);
++		} else {
++			to_mtk_plane_state(plane->state)->pending.config = true;
++			mtk_crtc->pending_planes = true;
++		}
++	}
++	drm_info(mtk_crtc->base.dev, "crtc %u: direct drive %s\n",
++		 drm_crtc_index(&mtk_crtc->base), on ? "on" : "off");
++}
++
++/* At a vblank, after the pending configuration was applied. */
++static void mtk_crtc_dd_vblank_done(struct mtk_crtc *mtk_crtc)
++{
++	struct drm_plane *plane = mtk_crtc_dd_plane(mtk_crtc);
++
++	if (!mtk_crtc->dd_active)
++		return;
++
++	if (mtk_crtc->dd_fresh) {
++		mtk_crtc->dd_lit = to_mtk_plane_state(plane->state)->pending.enable;
++	} else if (mtk_crtc->dd_lit) {
++		mtk_crtc_dd_layer_off(mtk_crtc, plane);
++		mtk_crtc->dd_lit = false;
++	}
++	mtk_crtc->dd_fresh = false;
++}
++
++/* Sends frames of no drive, so the panel controller holds every pixel. */
++static void mtk_crtc_dd_hold(struct mtk_crtc *mtk_crtc)
++{
++	unsigned int i;
++
++	for (i = 0; i < mtk_crtc->layer_nr; i++)
++		mtk_crtc_dd_layer_off(mtk_crtc, &mtk_crtc->planes[i]);
++}
++
++static int mtk_crtc_dd_panic(struct notifier_block *nb, unsigned long action,
++			     void *data)
++{
++	struct mtk_crtc *mtk_crtc = container_of(nb, struct mtk_crtc,
++						 dd_panic_nb);
++
++	if (mtk_crtc->enabled && mtk_crtc->dd_active) {
++		mtk_crtc_dd_hold(mtk_crtc);
++		mdelay(MTK_CRTC_DD_HOLD_MS);
++	}
++
++	return NOTIFY_DONE;
++}
++
++static int mtk_crtc_dd_reboot(struct notifier_block *nb, unsigned long action,
++			      void *data)
++{
++	struct mtk_crtc *mtk_crtc = container_of(nb, struct mtk_crtc,
++						 dd_reboot_nb);
++
++	if (mtk_crtc->enabled && mtk_crtc->dd_active) {
++		mtk_crtc_dd_hold(mtk_crtc);
++		msleep(MTK_CRTC_DD_HOLD_MS);
++	}
++
++	return NOTIFY_DONE;
++}
++
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ static void ddp_cmdq_cb(struct mbox_client *cl, void *mssg)
+ {
+@@ -428,17 +623,12 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
+ 	for (i = 0; i < mtk_crtc->layer_nr; i++) {
+ 		struct drm_plane *plane = &mtk_crtc->planes[i];
+ 		struct mtk_plane_state *plane_state;
+-		struct mtk_ddp_comp *comp;
+-		unsigned int local_layer;
+ 
+ 		plane_state = to_mtk_plane_state(plane->state);
+ 
+ 		/* should not enable layer before crtc enabled */
+ 		plane_state->pending.enable = false;
+-		comp = mtk_ddp_comp_for_plane(crtc, plane, &local_layer);
+-		if (comp)
+-			mtk_ddp_comp_layer_config(comp, local_layer,
+-						  plane_state, NULL);
++		mtk_crtc_layer_config(mtk_crtc, plane, plane_state, NULL);
+ 	}
+ 
+ 	return 0;
+@@ -500,7 +690,6 @@ static void mtk_crtc_ddp_config(struct drm_crtc *crtc,
+ 	struct mtk_crtc_state *state = to_mtk_crtc_state(mtk_crtc->base.state);
+ 	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[0];
+ 	unsigned int i;
+-	unsigned int local_layer;
+ 
+ 	/*
+ 	 * TODO: instead of updating the registers here, we should prepare
+@@ -527,12 +716,8 @@ static void mtk_crtc_ddp_config(struct drm_crtc *crtc,
+ 			if (!plane_state->pending.config)
+ 				continue;
+ 
+-			comp = mtk_ddp_comp_for_plane(crtc, plane, &local_layer);
+-
+-			if (comp)
+-				mtk_ddp_comp_layer_config(comp, local_layer,
+-							  plane_state,
+-							  cmdq_handle);
++			mtk_crtc_layer_config(mtk_crtc, plane, plane_state,
++					      cmdq_handle);
+ 			if (!cmdq_handle)
+ 				plane_state->pending.config = false;
+ 		}
+@@ -551,12 +736,8 @@ static void mtk_crtc_ddp_config(struct drm_crtc *crtc,
+ 			if (!plane_state->pending.async_config)
+ 				continue;
+ 
+-			comp = mtk_ddp_comp_for_plane(crtc, plane, &local_layer);
+-
+-			if (comp)
+-				mtk_ddp_comp_layer_config(comp, local_layer,
+-							  plane_state,
+-							  cmdq_handle);
++			mtk_crtc_layer_config(mtk_crtc, plane, plane_state,
++					      cmdq_handle);
+ 			if (!cmdq_handle)
+ 				plane_state->pending.async_config = false;
+ 		}
+@@ -662,14 +843,19 @@ static void mtk_crtc_ddp_irq(void *data)
+ 
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ 	struct drm_device *dev = mtk_crtc->base.dev;
+-	if (!priv->data->shadow_register && !mtk_crtc->cmdq_client.chan)
++	if (!priv->data->shadow_register && !mtk_crtc->cmdq_client.chan) {
++		mtk_crtc_dd_vblank(mtk_crtc);
+ 		mtk_crtc_ddp_config(crtc, NULL);
+-	else if (mtk_crtc->cmdq_vblank_cnt > 0 && --mtk_crtc->cmdq_vblank_cnt == 0)
++		mtk_crtc_dd_vblank_done(mtk_crtc);
++	} else if (mtk_crtc->cmdq_vblank_cnt > 0 && --mtk_crtc->cmdq_vblank_cnt == 0)
+ 		drm_err(dev, "mtk_crtc %d CMDQ execute command timeout!\n",
+ 			drm_crtc_index(&mtk_crtc->base));
+ #else
+-	if (!priv->data->shadow_register)
++	if (!priv->data->shadow_register) {
++		mtk_crtc_dd_vblank(mtk_crtc);
+ 		mtk_crtc_ddp_config(crtc, NULL);
++		mtk_crtc_dd_vblank_done(mtk_crtc);
++	}
+ #endif
+ 	mtk_drm_finish_page_flip(mtk_crtc);
+ }
+@@ -850,6 +1036,9 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
+ #endif
+ 	/* Wait for planes to be disabled */
+ 	drm_crtc_wait_one_vblank(crtc);
++	/* and, driving the panel directly, for a frame of no drive to go out */
++	if (mtk_crtc->dd_active)
++		drm_crtc_wait_one_vblank(crtc);
+ 
+ 	drm_crtc_vblank_off(crtc);
+ 	mtk_crtc_ddp_hw_fini(mtk_crtc);
+@@ -1133,6 +1322,15 @@ int mtk_crtc_create(struct drm_device *drm_dev, const unsigned int *path,
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/* Ahead of the panel's, which takes the panel's power away. */
++	mtk_crtc->dd_panic_nb.notifier_call = mtk_crtc_dd_panic;
++	mtk_crtc->dd_panic_nb.priority = 1;
++	atomic_notifier_chain_register(&panic_notifier_list,
++				       &mtk_crtc->dd_panic_nb);
++	mtk_crtc->dd_reboot_nb.notifier_call = mtk_crtc_dd_reboot;
++	mtk_crtc->dd_reboot_nb.priority = 1;
++	register_reboot_notifier(&mtk_crtc->dd_reboot_nb);
++
+ 	if (gamma_lut_size)
+ 		drm_mode_crtc_set_gamma_size(&mtk_crtc->base, gamma_lut_size);
+ 	drm_crtc_enable_color_mgmt(&mtk_crtc->base, 0, has_ctm, gamma_lut_size);
+diff --git a/drivers/gpu/drm/mediatek/mtk_ddp_comp.c b/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
+index 8c4f2cd9..1aa63b02 100644
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
+@@ -57,6 +57,10 @@
+ #define POSTMASK_RELAY_MODE				BIT(0)
+ #define DISP_REG_POSTMASK_SIZE			0x0030
+ 
++/* The AAL, CCORR, DITHER and GAMMA blocks share this register and bit. */
++#define DISP_REG_PQ_CFG				0x0020
++#define PQ_RELAY_MODE				BIT(0)
++
+ #define DISP_REG_UFO_START			0x0000
+ #define UFO_BYPASS				BIT(2)
+ 
+@@ -111,6 +115,16 @@ void mtk_ddp_write_mask(struct cmdq_pkt *cmdq_pkt, unsigned int value,
+ #endif
+ }
+ 
++bool mtk_ddp_relay(void __iomem *regs, bool on)
++{
++	u32 cfg = readl(regs + DISP_REG_PQ_CFG);
++
++	writel(on ? cfg | PQ_RELAY_MODE : cfg & ~PQ_RELAY_MODE,
++	       regs + DISP_REG_PQ_CFG);
++
++	return cfg & PQ_RELAY_MODE;
++}
++
+ static int mtk_ddp_clk_enable(struct device *dev)
+ {
+ 	struct mtk_ddp_comp_dev *priv = dev_get_drvdata(dev);
+@@ -178,6 +192,13 @@ static void mtk_dither_stop(struct device *dev)
+ 	writel_relaxed(0x0, priv->regs + DISP_REG_DITHER_EN);
+ }
+ 
++static bool mtk_dither_relay(struct device *dev, bool on)
++{
++	struct mtk_ddp_comp_dev *priv = dev_get_drvdata(dev);
++
++	return mtk_ddp_relay(priv->regs, on);
++}
++
+ static void mtk_dither_set(struct device *dev, unsigned int bpc,
+ 			   unsigned int cfg, struct cmdq_pkt *cmdq_pkt)
+ {
+@@ -276,6 +297,7 @@ static const struct mtk_ddp_comp_funcs ddp_aal = {
+ 	.config = mtk_aal_config,
+ 	.start = mtk_aal_start,
+ 	.stop = mtk_aal_stop,
++	.relay = mtk_aal_relay,
+ };
+ 
+ static const struct mtk_ddp_comp_funcs ddp_ccorr = {
+@@ -285,6 +307,7 @@ static const struct mtk_ddp_comp_funcs ddp_ccorr = {
+ 	.start = mtk_ccorr_start,
+ 	.stop = mtk_ccorr_stop,
+ 	.ctm_set = mtk_ccorr_ctm_set,
++	.relay = mtk_ccorr_relay,
+ };
+ 
+ static const struct mtk_ddp_comp_funcs ddp_color = {
+@@ -300,6 +323,7 @@ static const struct mtk_ddp_comp_funcs ddp_dither = {
+ 	.config = mtk_dither_config,
+ 	.start = mtk_dither_start,
+ 	.stop = mtk_dither_stop,
++	.relay = mtk_dither_relay,
+ };
+ 
+ static const struct mtk_ddp_comp_funcs ddp_dpi = {
+@@ -330,6 +354,7 @@ static const struct mtk_ddp_comp_funcs ddp_gamma = {
+ 	.config = mtk_gamma_config,
+ 	.start = mtk_gamma_start,
+ 	.stop = mtk_gamma_stop,
++	.relay = mtk_gamma_relay,
+ };
+ 
+ static const struct mtk_ddp_comp_funcs ddp_merge = {
+diff --git a/drivers/gpu/drm/mediatek/mtk_ddp_comp.h b/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
+index 6a45637f..94bcc76e 100644
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
+@@ -78,6 +78,7 @@ struct mtk_ddp_comp_funcs {
+ 			  struct drm_crtc_state *state);
+ 	void (*bgclr_in_on)(struct device *dev);
+ 	void (*bgclr_in_off)(struct device *dev);
++	bool (*relay)(struct device *dev, bool on);
+ 	void (*ctm_set)(struct device *dev,
+ 			struct drm_crtc_state *state);
+ 	struct device * (*dma_dev_get)(struct device *dev);
+@@ -261,6 +262,14 @@ static inline void mtk_ddp_comp_bgclr_in_off(struct mtk_ddp_comp *comp)
+ 		comp->funcs->bgclr_in_off(comp->dev);
+ }
+ 
++/* Puts a colour block in relay mode or takes it out; returns whether it was. */
++static inline bool mtk_ddp_comp_relay(struct mtk_ddp_comp *comp, bool on)
++{
++	if (comp->funcs && comp->funcs->relay)
++		return comp->funcs->relay(comp->dev, on);
++	return false;
++}
++
+ static inline void mtk_ddp_ctm_set(struct mtk_ddp_comp *comp,
+ 				   struct drm_crtc_state *state)
+ {
+@@ -366,6 +375,7 @@ void mtk_ddp_write(struct cmdq_pkt *cmdq_pkt, unsigned int value,
+ void mtk_ddp_write_relaxed(struct cmdq_pkt *cmdq_pkt, unsigned int value,
+ 			   struct cmdq_client_reg *cmdq_reg, void __iomem *regs,
+ 			   unsigned int offset);
++bool mtk_ddp_relay(void __iomem *regs, bool on);
+ void mtk_ddp_write_mask(struct cmdq_pkt *cmdq_pkt, unsigned int value,
+ 			struct cmdq_client_reg *cmdq_reg, void __iomem *regs,
+ 			unsigned int offset, unsigned int mask);
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_aal.c b/drivers/gpu/drm/mediatek/mtk_disp_aal.c
+index fbbfee39..70ddc7c6 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_aal.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_aal.c
+@@ -149,6 +149,13 @@ void mtk_aal_stop(struct device *dev)
+ 	writel_relaxed(0x0, aal->regs + DISP_AAL_EN);
+ }
+ 
++bool mtk_aal_relay(struct device *dev, bool on)
++{
++	struct mtk_disp_aal *aal = dev_get_drvdata(dev);
++
++	return mtk_ddp_relay(aal->regs, on);
++}
++
+ static int mtk_disp_aal_bind(struct device *dev, struct device *master,
+ 			       void *data)
+ {
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ccorr.c b/drivers/gpu/drm/mediatek/mtk_disp_ccorr.c
+index 9a9f6491..229424dd 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ccorr.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ccorr.c
+@@ -81,6 +81,13 @@ void mtk_ccorr_stop(struct device *dev)
+ 	writel_relaxed(0x0, ccorr->regs + DISP_CCORR_EN);
+ }
+ 
++bool mtk_ccorr_relay(struct device *dev, bool on)
++{
++	struct mtk_disp_ccorr *ccorr = dev_get_drvdata(dev);
++
++	return mtk_ddp_relay(ccorr->regs, on);
++}
++
+ void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
+ {
+ 	struct mtk_disp_ccorr *ccorr = dev_get_drvdata(dev);
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_drv.h b/drivers/gpu/drm/mediatek/mtk_disp_drv.h
+index eecfcf09..3112f94a 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_disp_drv.h
+@@ -20,6 +20,7 @@ void mtk_aal_config(struct device *dev, unsigned int w,
+ unsigned int mtk_aal_gamma_get_lut_size(struct device *dev);
+ void mtk_aal_gamma_set(struct device *dev, struct drm_crtc_state *state);
+ void mtk_aal_start(struct device *dev);
++bool mtk_aal_relay(struct device *dev, bool on);
+ void mtk_aal_stop(struct device *dev);
+ 
+ void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state);
+@@ -29,6 +30,7 @@ void mtk_ccorr_config(struct device *dev, unsigned int w,
+ 		      unsigned int h, unsigned int vrefresh,
+ 		      unsigned int bpc, struct cmdq_pkt *cmdq_pkt);
+ void mtk_ccorr_start(struct device *dev);
++bool mtk_ccorr_relay(struct device *dev, bool on);
+ void mtk_ccorr_stop(struct device *dev);
+ 
+ void mtk_color_bypass_shadow(struct device *dev);
+@@ -59,6 +61,7 @@ void mtk_gamma_config(struct device *dev, unsigned int w,
+ unsigned int mtk_gamma_get_lut_size(struct device *dev);
+ void mtk_gamma_set(struct device *dev, struct drm_crtc_state *state);
+ void mtk_gamma_start(struct device *dev);
++bool mtk_gamma_relay(struct device *dev, bool on);
+ void mtk_gamma_stop(struct device *dev);
+ 
+ int mtk_merge_clk_enable(struct device *dev);
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_gamma.c b/drivers/gpu/drm/mediatek/mtk_disp_gamma.c
+index c7b9fa6f..bc129068 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_gamma.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_gamma.c
+@@ -242,6 +242,13 @@ void mtk_gamma_stop(struct device *dev)
+ 	writel_relaxed(0x0, gamma->regs + DISP_GAMMA_EN);
+ }
+ 
++bool mtk_gamma_relay(struct device *dev, bool on)
++{
++	struct mtk_disp_gamma *gamma = dev_get_drvdata(dev);
++
++	return mtk_ddp_relay(gamma->regs, on);
++}
++
+ static int mtk_disp_gamma_bind(struct device *dev, struct device *master,
+ 			       void *data)
+ {
+-- 
+2.55.0
+

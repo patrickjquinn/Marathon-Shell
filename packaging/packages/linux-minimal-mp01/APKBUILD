@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=11
+pkgrel=12
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -168,6 +168,10 @@ _board="
 	mp01-0041-dt-bindings-pinctrl-awinic-aw9523-Describe-LEDs-on-t.patch
 	mp01-0042-pinctrl-aw9523-Drive-LEDs-on-the-outputs.patch
 	mp01-0043-arm64-dts-mediatek-mp01-Light-the-keyboard.patch
+	mp01-0044-drm-mediatek-Add-a-direct-drive-mode-for-e-paper-pan.patch
+	mp01-0045-dt-bindings-display-panel-minimal-z10-eink-Add-rail-.patch
+	mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
+	mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 "
 _release=7.0.0-mp01
@@ -361,6 +365,10 @@ ee4d33d99598764c4b44e65e927a2d2bc795b71a65d4946dbd93993e3e8ea665b66f23219d259dc3
 c0404b159325d5b8769ce96afe0c54453fbee97eea933a9e618785483d50f9947727ad3aad69b9b0f574d0aeb6553ed1e3d90d7123f52d31164acd8fa229a0a5  mp01-0041-dt-bindings-pinctrl-awinic-aw9523-Describe-LEDs-on-t.patch
 7fb1d9906f041b562c84c6a678c828965888eba9f6065d869a6b547890e4dc105c67dc582aa9a571f62e51d7074deca4e07cfe15f414809a7076dedf4a2798e8  mp01-0042-pinctrl-aw9523-Drive-LEDs-on-the-outputs.patch
 82f8ee6f6dd8ec1a00677bc2658ca104374212b0e40b503efddf3d103baf5603f4cb868817a38402ef7d3cbb048769c4e48e467248a64ff8107af049b2307928  mp01-0043-arm64-dts-mediatek-mp01-Light-the-keyboard.patch
+0e2ccd2812de6054e8501bf5f13d709dfcf5324803127ad8e5255eb358c17af0f2c04d9f28eb063a89f657a3c2c2445560e6cfc09398b930bda7c0e7209557fb  mp01-0044-drm-mediatek-Add-a-direct-drive-mode-for-e-paper-pan.patch
+c95ece2d8bf87fb75e9ec8f376b243413b187360bf2ee6c4f0ad081f641bbacb0fbd1cb9aac0c9727e8e6d25568783da557b831273a596cc6b524f9be37cf715  mp01-0045-dt-bindings-display-panel-minimal-z10-eink-Add-rail-.patch
+124142506983d06831bb102ca1d84526c661cd6c8c57c0e76c49fefd4c1b71b75f8c16a410a95a2d7059420220c9907e4b4002e8ddce4774efdc15fad1908b2b  mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
+1e1af00022a3e8293d1f868143494916641312b16a9423de852f1699f76c7c9ee3942ea0adec103d505f47622a5784723ca5a55b31ba8532c2fb926d80b6e0ec  mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 20b0842c3b9b55cd35a0530aedbffa396373ea1b2947f33d6e2f97a75343c6ca1e89bfe01f406a175a385bfbd9ab420881c7b835f092cb56c42054e463a8e044  mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch

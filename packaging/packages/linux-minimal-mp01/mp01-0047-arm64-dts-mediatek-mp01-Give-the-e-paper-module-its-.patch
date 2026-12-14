@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 21:18:17 +0000
+Subject: [PATCH 47/47] arm64: dts: mediatek: mp01: Give the e-paper module its
+ rail GPIOs
+
+Let the panel driver cut the module's three supplies on a panic or a
+reboot, in the reverse of the order they are turned on.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+index 48062846..ca4a271e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+@@ -999,6 +999,10 @@ display@4b {
+ 		vdd18-supply = <&epd_1v8>;
+ 		vdd33-supply = <&epd_3v3>;
+ 		reset-gpios = <&pio 85 GPIO_ACTIVE_LOW>;
++		/* epd_1v8, epd_3v3 and epd_1v2: cut on a panic or a reboot */
++		rail-gpios = <&pio 43 GPIO_ACTIVE_HIGH>,
++			     <&pio 159 GPIO_ACTIVE_HIGH>,
++			     <&pio 158 GPIO_ACTIVE_HIGH>;
+ 		backlight = <&frontlight>;
+ 		rotation = <270>;
+ 
+-- 
+2.55.0
+
