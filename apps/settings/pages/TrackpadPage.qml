@@ -61,7 +61,7 @@ Page {
                 automaticCheck: false
                 checked: Settings.trackpadNaturalScroll
                 text: qsTr("Natural scrolling")
-                description: checked ? qsTr("The page moves with your finger") : qsTr("Swipe down to go down, as on a BlackBerry")
+                description: checked ? qsTr("The page moves with your finger, as on the screen.") : qsTr("The page moves the other way, as on a BlackBerry: swipe down to go down.")
                 onClicked: Settings.trackpadNaturalScroll = !Settings.trackpadNaturalScroll
             }
             TextSwitch {
