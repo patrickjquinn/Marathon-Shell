@@ -395,7 +395,7 @@ impl Tasks {
         if front.is_empty() {
             return false;
         }
-        if Self::is_marathon_app(&front) || self.is_keel_host(&front) {
+        if Self::is_marathon_app(&front) {
             dbus::runner(&front, "Menu", ());
             return true;
         }
@@ -408,7 +408,7 @@ impl Tasks {
 
     pub(super) fn handle_trackpad_step(self: Pin<&mut Self>, dx: i32, dy: i32) -> bool {
         let front = self.lifecycle.foreground.clone();
-        if front.is_empty() || !(Self::is_marathon_app(&front) || self.is_keel_host(&front)) {
+        if front.is_empty() || !Self::is_marathon_app(&front) {
             return false;
         }
         dbus::runner(&front, "Step", (dx, dy));
