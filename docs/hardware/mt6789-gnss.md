@@ -98,10 +98,11 @@ The DSP decodes the code itself with the key from the boot parameters; the
 host sends the image as stored and never needs to decode it. The extractor
 (`q25-gnss-firmware`) writes these 71 840 bytes, verbatim, to
 `/var/lib/q25-gnss/gnss-l1-dsp.bin` (sha256 `2b01f748…cc3400c`), which the
-kernel loads as `mediatek/mt6789/gnss-l1-dsp.bin`. It finds `vendor_a` in
-super's LP metadata, reads `libmnl.so` with `debugfs` at that offset (nothing
-mapped or mounted, read-only) and cuts the image at the offset recorded for
-that library build; other builds need their own entry.
+kernel loads as `mediatek/mt6789/gnss-l1-dsp.bin`. It reads `libmnl.so`
+from the copy `q25-stock-copy` keeps on the carrier
+(`stock-firmware/gnss/libmnl.so`, see `mt6789-ims.md`) and cuts the image at
+the offset recorded for that library build; other builds need their own
+entry.
 
 ## Framing
 

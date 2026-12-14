@@ -30,6 +30,7 @@ QtObject {
     property bool dataRoamingAllowed: false
     property var supportedModes: [14, 6, 2]
     property int allowedModes: 14
+    property var firmwareMissing: []
 
     function reset() {
         apn = "";
@@ -50,6 +51,7 @@ QtObject {
         dataRoamingAllowed = false;
         supportedModes = [14, 6, 2];
         allowedModes = 14;
+        firmwareMissing = [];
     }
     function enableData() {
         dataEnabled = true;

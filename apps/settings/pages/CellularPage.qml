@@ -11,6 +11,7 @@ Page {
 
     readonly property bool ready: Modem.available && Modem.simPresent
     readonly property bool connected: Modem.dataConnected
+    readonly property bool modemMissing: Modem.firmwareMissing.indexOf("modem") >= 0
 
     function editNumber() {
         const dialog = pageStack.push(Qt.resolvedUrl("OwnNumberDialog.qml"), {
@@ -47,6 +48,16 @@ Page {
 
             PageHeader {
                 title: qsTr("Mobile network")
+            }
+            Label {
+                objectName: "imsMissing"
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                bottomPadding: Theme.paddingLarge
+                visible: page.ready && Modem.firmwareMissing.indexOf("ims") >= 0
+                text: qsTr("Texts and VoLTE calls are unavailable: this phone's modem software is missing.")
+                wrapMode: Text.Wrap
+                color: Theme.highlightColor
             }
             TextSwitch {
                 objectName: "dataSwitch"
@@ -211,8 +222,8 @@ Page {
         ViewPlaceholder {
             objectName: "placeholder"
             enabled: !page.ready
-            text: !Modem.available ? qsTr("No modem found") : qsTr("No SIM card")
-            hintText: !Modem.available ? qsTr("This device has no mobile modem, or it is switched off") : qsTr("Insert a SIM card to use the mobile network")
+            text: page.modemMissing ? qsTr("No mobile network") : !Modem.available ? qsTr("No modem found") : qsTr("No SIM card")
+            hintText: page.modemMissing ? qsTr("This phone's modem software is missing") : !Modem.available ? qsTr("This device has no mobile modem, or it is switched off") : qsTr("Insert a SIM card to use the mobile network")
         }
 
         VerticalScrollDecorator {}

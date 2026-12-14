@@ -643,6 +643,24 @@ TestCase {
         verify(!child(s.page, "signalItem").visible);
     }
 
+    // The phone's own modem software could not be kept: say what doesn't work.
+    function test_cellularSaysWhenModemSoftwareIsMissing() {
+        const s = open("cellular");
+        const notice = child(s.page, "imsMissing");
+        verify(!notice.visible);
+        Modem.firmwareMissing = ["ims", "gnss"];
+        verify(notice.visible);
+        compare(notice.text, "Texts and VoLTE calls are unavailable: this phone's modem software is missing.");
+        verify(!child(s.page, "placeholder").enabled);
+        Modem.firmwareMissing = ["modem", "ims", "gnss"];
+        Modem.available = false;
+        const placeholder = child(s.page, "placeholder");
+        verify(placeholder.enabled);
+        compare(placeholder.text, "No mobile network");
+        compare(placeholder.hintText, "This phone's modem software is missing");
+        verify(!notice.visible);
+    }
+
     function test_cellularShowsMyNumber() {
         OwnNumber.number = "+35315550100";
         OwnNumber.text = "+353 1 555 0100";

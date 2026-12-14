@@ -1,8 +1,8 @@
 [Unit]
 Description=Q25 MD1: load the modem image and hand off to the CCCI stack
 ConditionPathExists=/proc/device-tree/soc/mddriver
-Requires=q25-md1-firmware.service
-After=local-fs.target systemd-udev-settle.service q25-md1-firmware.service
+Wants=q25-stock-copy.service
+After=local-fs.target systemd-udev-settle.service q25-stock-copy.service
 PartOf=q25-modem.target
 
 [Service]

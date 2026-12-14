@@ -202,6 +202,22 @@ two slots can carry different versions). So the installer reads `lk_a` from
 the phone, replaces only its first part with U-Boot, byte for byte as
 `gimme-uboot.py` does, and writes the result to both slots.
 
+### The phone's own modem software
+
+The modem image (`md1img`), the IMS daemons that texts and VoLTE calls need
+(on `vendor`, with libraries from `system`) and the GNSS image (in
+`vendor`'s `libmnl.so`) are MediaTek's, so Marathon takes them from the
+phone's Android partitions, which it leaves alone. An Android update, or
+another system installed into Android's other slot, can overwrite them, so on
+its first start Marathon copies them once, from one slot whose modem image,
+`vendor` and `system` are the same build, to its own storage, and never reads
+Android's partitions again ([mt6789-ims.md](../hardware/mt6789-ims.md)).
+
+Before it writes anything, the installer checks that one slot holds them. If
+neither does, it says what is wrong with each slot and asks before it goes
+on: without them the phone has no texts or VoLTE calls, or no mobile network
+at all, and Settings > Mobile network says so.
+
 ### Download mode and mtkclient
 
 The installer loads mtkclient's MediaTek download agent (`MTK_DA_V6.bin`)
