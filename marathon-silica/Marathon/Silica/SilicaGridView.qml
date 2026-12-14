@@ -2,6 +2,7 @@ import QtQuick
 import Sailfish.Silica as S
 import "Fling.js" as Fling
 import "ViewKeys.js" as ViewKeys
+import "TrackpadLists.js" as TrackpadLists
 
 S.SilicaGridView {
     id: root
@@ -40,6 +41,47 @@ S.SilicaGridView {
         value: true
     }
 
+    // As SilicaListView: the trackpad steps through the cells, a cell a swipe.
+    property bool trackpadSelects: true
+    property Item _trackpadPage
+    // Judged by a cell, as SilicaListView judges its rows.
+    property bool _cellsSelect
+    function _checkCells() {
+        const cell = currentItem !== null ? currentItem : count > 0 ? TrackpadLists.madeDelegate(root) : null;
+        _cellsSelect = count > 0 && cell !== null && cell.activeFocusOnTab === true;
+    }
+    onCountChanged: Qt.callLater(_checkCells)
+    Connections {
+        target: root.contentItem
+        function onChildrenChanged() {
+            if (!root._cellsSelect)
+                Qt.callLater(root._checkCells);
+        }
+    }
+    readonly property bool _trackpadList: trackpadSelects && visible && _cellsSelect && flow === GridView.FlowLeftToRight && _trackpadPage !== null && _trackpadPage.status === S.PageStatus.Active
+
+    on_TrackpadListChanged: TrackpadLists.want(root, _trackpadList, typeof MarathonTrackpad !== "undefined" ? MarathonTrackpad : null)
+    Component.onCompleted: {
+        _trackpadPage = TrackpadLists.pageOf(root);
+        Qt.callLater(_checkCells);
+    }
+    Component.onDestruction: TrackpadLists.want(root, false, typeof MarathonTrackpad !== "undefined" ? MarathonTrackpad : null)
+
+    // The first swipe shows the selection on the top-left cell in view.
+    function _trackpadReveal() {
+        if (!currentItem || currentItem.y + currentItem.height <= contentY || currentItem.y >= contentY + height) {
+            const top = indexAt(contentX + cellWidth / 2, contentY + 1);
+            if (top >= 0)
+                currentIndex = top;
+        }
+        forceActiveFocus();
+        if (currentItem)
+            currentItem.forceActiveFocus();
+    }
+
+    onMovementStarted: if (activeFocus && _trackpadPage)
+        _trackpadPage.forceActiveFocus()
+
     Accessible.role: Accessible.List
     // As SilicaListView: keep focus in a header search field while it filters.
     property Item _headerFocus
@@ -68,6 +110,7 @@ S.SilicaGridView {
     onActiveFocusChanged: if (activeFocus && currentItem && !_inHeaderOrFooter(Window.activeFocusItem))
         currentItem.forceActiveFocus()
     onCurrentItemChanged: {
+        Qt.callLater(_checkCells);
         if (_headerFocus && _headerFocus.visible && Window.activeFocusItem === currentItem)
             _headerFocus.forceActiveFocus();
         else if (activeFocus && currentItem && !_inHeaderOrFooter(Window.activeFocusItem))

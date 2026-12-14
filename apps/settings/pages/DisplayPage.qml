@@ -42,6 +42,7 @@ Page {
 
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
+        trackpadSelects: true
 
         Column {
             id: column
@@ -330,7 +331,7 @@ Page {
                 objectName: "navigationBarSwitch"
                 visible: Power.hasNavigationKeys
                 text: qsTr("Navigation bar")
-                description: checked ? qsTr("The bar at the bottom of the screen: swipe for back, home and the switcher, and the search and keyboard buttons.") : qsTr("Hidden: the back, menu and end keys go back, home and to the switcher, and apps use the whole screen.")
+                description: checked ? qsTr("The bar at the bottom of the screen: swipe for back, home and the switcher, and the search and keyboard buttons.") : qsTr("Hidden: the back key goes back, the menu key opens the app's menu (hold it for home), the end key opens the switcher, and apps use the whole screen.")
                 automaticCheck: false
                 checked: Settings.showNavigationBar
                 onClicked: Settings.showNavigationBar = !checked

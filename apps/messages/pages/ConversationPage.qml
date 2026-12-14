@@ -180,6 +180,7 @@ Page {
     SilicaListView {
         id: view
         objectName: "messageList"
+        trackpadSelects: false
         anchors {
             top: parent.top
             left: parent.left

@@ -17,6 +17,8 @@ QtObject {
     property bool nfcEnabled: true
     property string trackpadMode: "gesture"
     property bool trackpadNaturalScroll: true
+    property int trackpadSpeed: 3
+    property bool trackpadAndroidArrows: false
     property bool showNavigationBar: true
     property var hiddenApps: []
     property int appGridColumns: 0

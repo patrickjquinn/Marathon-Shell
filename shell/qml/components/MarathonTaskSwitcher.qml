@@ -134,6 +134,43 @@ Item {
         target: Tasks
     }
 
+    // The trackpad's selection: a card, -1 for none.
+    property int selected: -1
+
+    // One step of the trackpad, two cards a row. The first only shows the
+    // selection, on the near side of the first row; past the left or right
+    // side it returns -1 or 1 for the page view to move on, else 0.
+    function trackpadStep(dx, dy, fromRight) {
+        const count = taskGrid.count;
+        if (count === 0)
+            return dx;
+        if (selected < 0 || selected >= count) {
+            selected = fromRight ? Math.min(1, count - 1) : 0;
+            taskGrid.showPage(0);
+            return 0;
+        }
+        const col = selected % 2;
+        if ((dx < 0 && col === 0) || (dx > 0 && (col === 1 || selected + 1 >= count)))
+            return dx;
+        const next = Math.max(0, Math.min(count - 1, selected + dx + 2 * dy));
+        if (next !== selected) {
+            selected = next;
+            taskGrid.showPage(Math.floor(Math.floor(next / 2) / taskGrid.pageRows));
+            HapticManager.tick();
+        }
+        return 0;
+    }
+
+    function trackpadActivate() {
+        const card = taskGrid.itemAtIndex(selected) as TaskCard;
+        selected = -1;
+        if (card)
+            card.open();
+    }
+
+    onPageActiveChanged: if (!pageActive)
+        selected = -1
+
     GridView {
         id: taskGrid
 
@@ -231,6 +268,7 @@ Item {
             taskSwitcherVisible: taskSwitcher.visible && taskSwitcher.pageActive
             gridMoving: taskGrid.moving
             gridDragging: taskGrid.dragging
+            selected: index === taskSwitcher.selected
             onClosed: taskSwitcher.closed()
         }
 

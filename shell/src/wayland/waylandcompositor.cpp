@@ -149,6 +149,15 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
         socketNameEnv.isEmpty() ? QByteArrayLiteral("marathon-wayland-0") : socketNameEnv;
     setSocketName(socketNameBytes);
     m_symControl.historyRequested = [this] { emit systemShortcut(QStringLiteral("clipboard")); };
+    m_symControl.tapped           = [this] { emit systemShortcut(QStringLiteral("emoji")); };
+    m_menuHoldTimer.setSingleShot(true);
+    m_menuHoldTimer.setInterval(450);
+    connect(&m_menuHoldTimer, &QTimer::timeout, this, [this] {
+        if (!m_menuDown)
+            return;
+        m_menuHeld = true;
+        emit systemHomeTriggered();
+    });
 
     QList<QWaylandCompositor::ShmFormat> shmFormats;
     shmFormats << QWaylandCompositor::ShmFormat_ARGB8888;
@@ -1555,6 +1564,34 @@ void WaylandCompositor::handleTextInputSurfaceEnabled(QWaylandSurface *surface) 
         emit nativeTextInputPanelRequested(true);
 }
 
+// The client surface with keyboard focus, if one is on screen: the seat's
+// focus, or the surface item that has focus in the shell's window.
+QWaylandSurface *WaylandCompositor::focusedClientSurface() const {
+    QWaylandSurface *focus = defaultSeat() ? defaultSeat()->keyboardFocus() : nullptr;
+    if (!focus && m_window) {
+        if (auto *item = qobject_cast<QWaylandQuickItem *>(m_window->activeFocusItem()))
+            focus = item->surface();
+    }
+    if (!focus)
+        return nullptr;
+    const QList<QWaylandView *> views = focus->views();
+    const bool shown = std::any_of(views.cbegin(), views.cend(), [](const QWaylandView *view) {
+        const auto *item = qobject_cast<const QQuickItem *>(view->renderObject());
+        return item && WindowTextureItem::isShown(item);
+    });
+    return shown ? focus : nullptr;
+}
+
+int WaylandCompositor::trackpadFocus() const {
+    QWaylandSurface *surface = focusedClientSurface();
+    if (!surface)
+        return TrackpadShell;
+    const QWaylandXdgSurface *xdg = m_xdgSurfaceMap.value(surface->property("surfaceId").toInt());
+    if (xdg && xdg->toplevel() && AndroidAppId::isAndroid(xdg->toplevel()->appId()))
+        return TrackpadAndroid;
+    return TrackpadApp;
+}
+
 bool WaylandCompositor::focusedTextInputEnabled() const {
     QWaylandSurface *focus = defaultSeat() ? defaultSeat()->keyboardFocus() : nullptr;
     return focus && m_textInputSurfaces.contains(focus);
@@ -2882,6 +2919,20 @@ void WaylandCompositor::sendNativeForward(int surfaceId, bool keelHosted) {
         sendKeyTo(surface, Qt::Key_Forward, Qt::NoModifier);
 }
 
+void WaylandCompositor::sendNativeMenu(int surfaceId) {
+    QWaylandSurface *surface = m_surfaceMap.value(surfaceId);
+    if (!surface || !surface->client()) {
+        emit nativeMenuUnhandled(surfaceId);
+        return;
+    }
+    QPointer<QWaylandSurface> target(surface);
+    sendKeyTo(surface, Qt::Key_Menu, Qt::NoModifier, [this, target, surfaceId]() {
+        if (target)
+            watchNativeBack(target, surfaceId, {},
+                            [this, surfaceId]() { emit nativeMenuUnhandled(surfaceId); });
+    });
+}
+
 // Ctrl+Home: the top in GTK's scrolled windows and web pages; Android's
 // ScrollView takes it as MOVE_HOME.
 void WaylandCompositor::sendNativeScrollToTop(int surfaceId) {
@@ -2893,7 +2944,8 @@ void WaylandCompositor::sendNativeScrollToTop(int surfaceId) {
 // Wayland has no reply to a key: back counts as handled once the app shows a
 // change, and as unhandled if the watch window passes without one.
 void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
-                                        const std::function<void()> &fallback) {
+                                        const std::function<void()> &fallback,
+                                        const std::function<void()> &unhandled) {
     static const int watchMs = [] {
         bool      ok = false;
         const int ms = qEnvironmentVariableIntValue("MARATHON_NATIVE_BACK_MS", &ok);
@@ -2945,10 +2997,12 @@ void WaylandCompositor::watchNativeBack(QWaylandSurface *surface, int surfaceId,
                 if (created->client() == client)
                     changed();
             });
-    const auto verdict = [this, watch, settled, surfaceId, fallback]() {
+    const auto verdict = [this, watch, settled, surfaceId, fallback, unhandled]() {
         if (!*settled) {
             if (fallback)
                 fallback();
+            else if (unhandled)
+                unhandled();
             else
                 emit nativeBackUnhandled(surfaceId);
         }
@@ -3281,6 +3335,25 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                 }
                 return true;
             }
+        }
+        // The BlackBerry key, as on a BlackBerry: pressed, the menu of the
+        // app in front (systemMenuTriggered; Tasks sends it on); held, home.
+        if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) &&
+            static_cast<QKeyEvent *>(event)->nativeScanCode() == KeyRouting::MenuScanCode) {
+            const auto *keyEvent = static_cast<QKeyEvent *>(event);
+            if (keyEvent->isAutoRepeat())
+                return true;
+            if (type == QEvent::KeyPress && !m_menuDown) {
+                m_menuDown = true;
+                m_menuHeld = false;
+                m_menuHoldTimer.start();
+            } else if (type == QEvent::KeyRelease && m_menuDown) {
+                m_menuDown = false;
+                m_menuHoldTimer.stop();
+                if (!m_menuHeld)
+                    emit systemMenuTriggered();
+            }
+            return true;
         }
         if (type == QEvent::KeyPress || type == QEvent::KeyRelease) {
             const auto              *keyEvent = static_cast<QKeyEvent *>(event);

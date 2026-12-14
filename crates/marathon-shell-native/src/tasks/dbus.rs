@@ -547,6 +547,20 @@ pub(super) fn runner_back(qt: Qt, app_id: String) {
     });
 }
 
+/// The runner opens the page's menu, or says it has none.
+pub(super) fn runner_menu(qt: Qt, app_id: String) {
+    io::spawn(async move {
+        let opened = call_runner(&app_id, "Menu", &())
+            .await
+            .ok()
+            .and_then(|m| m.body().deserialize::<bool>().ok())
+            .unwrap_or(false);
+        if !opened {
+            qt.queue(move |obj| obj.runner_menu_unhandled(&app_id)).ok();
+        }
+    });
+}
+
 /// A Keel host's cover action strip: its height when the cover has actions.
 pub(super) fn cover_action_strip(qt: Qt, app_id: String) {
     io::spawn(async move {

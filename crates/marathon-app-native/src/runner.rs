@@ -70,6 +70,10 @@ pub mod ffi {
         /// Back and Forward go to the app's root through main.cpp, which
         /// answers with `answer`.
         #[qobject]
+        /// Set by Silica while a view on the active page takes the
+        /// trackpad's steps (`MarathonTrackpad.selecting`): the steps move
+        /// its selection and the trackpad's scrolling is dropped.
+        #[qproperty(bool, selecting, READ, WRITE, NOTIFY)]
         type RunnerLifecycle = super::RunnerLifecycleRust;
 
         #[qsignal]
@@ -81,6 +85,14 @@ pub mod ffi {
         #[qsignal]
         #[cxx_name = "scrollToTopRequested"]
         fn scroll_to_top_requested(self: Pin<&mut Self>);
+        /// The BlackBerry key: the current page's menu.
+        #[qsignal]
+        #[cxx_name = "menuRequested"]
+        fn menu_requested(self: Pin<&mut Self>);
+        /// One deliberate trackpad step: -1, 0 or 1 on each axis.
+        #[qsignal]
+        #[cxx_name = "stepRequested"]
+        fn step_requested(self: Pin<&mut Self>, dx: i32, dy: i32);
         /// Frozen, the app holds no bus name: a call for it then
         /// bus-activates and the shell thaws it.
         #[qsignal]
@@ -391,6 +403,7 @@ fn touch_resident_pages() {
 
 #[derive(Default)]
 pub struct RunnerLifecycleRust {
+    selecting: bool,
     handled: bool,
     minimized: bool,
 }
@@ -475,6 +488,22 @@ impl Lifecycle1 {
     async fn scroll_to_top(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         caller_is_shell(&h).await?;
         self.gui(RunnerLifecycle::scroll_to_top_requested).await
+    }
+
+    /// The menu key: false if the page has no menu to open.
+    async fn menu(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
+        caller_is_shell(&h).await?;
+        self.gui(|mut obj| {
+            obj.as_mut().rust_mut().handled = false;
+            obj.as_mut().menu_requested();
+            obj.handled
+        })
+        .await
+    }
+
+    async fn step(&self, dx: i32, dy: i32, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        caller_is_shell(&h).await?;
+        self.gui(move |obj| obj.step_requested(dx, dy)).await
     }
 
     /// 1 while the app's cover is on screen in the task switcher.

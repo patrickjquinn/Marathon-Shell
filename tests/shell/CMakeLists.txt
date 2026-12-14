@@ -326,6 +326,26 @@ add_test(NAME Shell_InputItemGeometry COMMAND test_shell_inputitemgeometry)
 set_tests_properties(Shell_InputItemGeometry PROPERTIES ENVIRONMENT
     "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
+# A trackpad swipe read whole: its axis, the thumb's lift, the flick after
+add_executable(test_shell_trackpadgesture
+    test_trackpadgesture.cpp
+    ../../shell/src/services/trackpadgesture.cpp
+)
+target_link_libraries(test_shell_trackpadgesture Qt6::Test)
+target_include_directories(test_shell_trackpadgesture PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+add_test(NAME Shell_TrackpadGesture COMMAND test_shell_trackpadgesture)
+
+# The trackpad inside an app: steps as arrow keys, scrolling dropped while selecting
+find_package(Qt6 COMPONENTS Quick GuiPrivate)
+if(TARGET Qt6::Quick)
+    add_executable(test_shell_runnertrackpad test_runnertrackpad.cpp)
+    target_link_libraries(test_shell_runnertrackpad Qt6::Test Qt6::Quick Qt6::GuiPrivate)
+    target_include_directories(test_shell_runnertrackpad PRIVATE
+        ${CMAKE_SOURCE_DIR}/tools/marathon-app-runner)
+    add_test(NAME Shell_RunnerTrackpad COMMAND test_shell_runnertrackpad)
+    set_tests_properties(Shell_RunnerTrackpad PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()
+
 # Focus alone never shows the keyboard over an Android app's editor
 add_executable(test_shell_focuskeyboard
     test_focuskeyboard.cpp

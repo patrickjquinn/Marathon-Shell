@@ -189,6 +189,21 @@ fn camera_nodes() -> Vec<String> {
     nodes
 }
 
+/// The keyboard has a trackpad (the Q25's "BBQX0 trackpad"), as
+/// `TrackpadInput` finds it: an app's runner then knows its wheel scrolling
+/// comes from it.
+fn keyboard_trackpad() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| {
+        fs::read_dir("/sys/class/input").is_ok_and(|entries| {
+            entries.flatten().any(|e| {
+                fs::read_to_string(e.path().join("device/name"))
+                    .is_ok_and(|name| name.to_lowercase().contains("trackpad"))
+            })
+        })
+    })
+}
+
 fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
     let mut vars = vec![
         ("QT_NO_XDG_DESKTOP_PORTAL", "1".to_owned()),
@@ -228,6 +243,9 @@ fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
     }
     if let Some(driver) = var("MARATHON_APP_MESA_DRIVER") {
         vars.push(("MESA_LOADER_DRIVER_OVERRIDE", driver));
+    }
+    if keyboard_trackpad() {
+        vars.push(("MARATHON_TRACKPAD", "1".to_owned()));
     }
     let Some(app) = app(runner) else { return vars };
     // A spare learns the scale when it is adopted.
