@@ -3,6 +3,8 @@ import QtQml
 
 QtObject {
     property bool modemAvailable: true
+    property bool modemEnabled: false
+    property bool simPresent: true
     property string callState: "idle"
     property var activeBroadcasts: []
     property string operatorName: ""

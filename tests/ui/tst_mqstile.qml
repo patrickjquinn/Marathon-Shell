@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtTest
+import MarathonOS.Shell
 import "../../shell/qml/ui"
 
 TestCase {
@@ -35,6 +36,27 @@ TestCase {
         toggledSpy.clear();
         tile.on = false;
         tile.busy = false;
+        tile.available = true;
+    }
+
+    // As Silica's switches: a lit disc is on, a ring is off.
+    function test_onIsLitOffIsARing() {
+        const ring = findChild(tile, "ring");
+        compare(ring.color.a, 0, "off: no fill");
+        verify(ring.border.width > 0, "off: a ring");
+        tile.on = true;
+        compare(ring.color, MColors.accentFill);
+        compare(ring.border.width, 0);
+    }
+
+    function test_unavailableFadesAndIgnoresTaps() {
+        tile.available = false;
+        verify(findChild(tile, "ring").opacity < 1);
+        mouseClick(tile);
+        compare(toggledSpy.count, 0);
+        mousePress(tile, tile.width / 2, tile.height / 2);
+        tryCompare(heldSpy, "count", 1, 2000);
+        mouseRelease(tile, tile.width / 2, tile.height / 2);
     }
 
     function test_busyPulsesTheRing() {

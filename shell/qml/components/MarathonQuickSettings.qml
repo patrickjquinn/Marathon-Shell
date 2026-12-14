@@ -233,7 +233,8 @@ Item {
                 label: SystemStatusStore.carrier || qsTr("Mobile"),
                 //: Quick settings mobile tile status: network type and signal, e.g. "LTE · good"
                 status: dataOn ? (SystemStatusStore.dataType ? qsTr("%1 · %2").arg(SystemStatusStore.dataType).arg(signalWord(SystemStatusStore.cellularStrength)) : signalWord(SystemStatusStore.cellularStrength)) : Modem.dataFailed ? qsTr("Can't connect") : Modem.modemEnabled && !Modem.simPresent ? qsTr("No SIM") : Modem.modemEnabled && !Modem.registered ? qsTr("No service") : qsTr("Data off"),
-                on: dataOn
+                on: dataOn,
+                available: dataOn || !Modem.modemEnabled || Modem.simPresent
             });
         }
         const btOn = SystemControlStore.shown("bluetooth", SystemControlStore.isBluetoothOn);
@@ -637,6 +638,7 @@ Item {
                             status: t.status !== undefined ? t.status : t.id === "hotspot" && t.on ? SystemControlStore.hotspotSsid : quickSettings.onOff(t.on)
                             hasPage: t.route !== undefined
                             on: t.on === true
+                            available: t.available !== false
                             busy: SystemControlStore.pendingSwitches.indexOf(modelData) >= 0
                             onToggled: quickSettings.toggle(modelData)
                             onHeld: quickSettings.hold(modelData)

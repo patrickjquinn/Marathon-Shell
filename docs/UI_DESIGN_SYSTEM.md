@@ -176,9 +176,10 @@ stay crisp, and type stays light.
 3. One shape family per view.
 4. A resting control is filled with `MColors.controlFill` (white at 8%, as
    Keel's `Button`), an on or suggested one with `MColors.accentFill`.
-5. Toggles are BB10 rows: a disc with the glyph left, lit when on; what it
-   is over how it stands right. A tap switches it; holding it opens its
-   settings page.
+5. Toggles are BB10 rows: a disc with the glyph left; what it is over how
+   it stands right. As Silica's `Switch`, the disc is lit when on, a ring
+   when off and faded when unavailable. A tap switches it; holding it opens
+   its settings page.
 
 Built this way: Quick Settings (three across in sideways pages of nine on a
 square screen; two across, all on one page, with larger discs on a tall one;

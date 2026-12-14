@@ -587,6 +587,16 @@ TestCase {
     }
 
     // Tasks launches an app by its "id" key.
+    // Without a SIM there is no data to switch on: the tile fades.
+    function test_mobileTileUnavailableWithoutSim() {
+        Modem.modemEnabled = true;
+        Modem.simPresent = false;
+        compare(qs.tileById("cellular").available, false);
+        Modem.simPresent = true;
+        compare(qs.tileById("cellular").available, true);
+        Modem.modemEnabled = false;
+    }
+
     function test_settingsButtonLaunchesSettings() {
         launchSpy.clear();
         mouseClick(findChild(qs, "settingsButton"));
