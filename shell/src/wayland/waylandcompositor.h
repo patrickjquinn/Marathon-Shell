@@ -421,9 +421,9 @@ class WaylandCompositor : public QWaylandCompositor {
     SymControl         m_symControl;
     // The menu (BlackBerry) key: pressed, the app's menu; held, home.
     QTimer                  m_menuHoldTimer;
-    bool                    m_menuDown = false;
+    bool                    m_menuDown      = false;
     bool                    m_voiceKeyTyped = false;
-    bool                    m_menuHeld = false;
+    bool                    m_menuHeld      = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
     QTimer                  m_hiddenFrameTimer;
