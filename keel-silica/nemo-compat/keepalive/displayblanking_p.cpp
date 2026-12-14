@@ -29,6 +29,9 @@
 **
 ****************************************************************************************/
 
+// Modified for Keel (Qt6), 2026 Shipwright: also holds the screen through
+// the Wayland idle inhibit protocol. See keel/nemo-compat/PROVENANCE.md.
+
 #include <QTimer>
 #include "displayblanking_p.h"
 
@@ -114,6 +117,9 @@ void DisplayBlankingSingleton::stopKeepalive()
 
 void DisplayBlankingSingleton::evaluateKeepalive()
 {
+#ifdef KEEL_HAVE_IDLE_INHIBIT
+    m_idleInhibit.setHeld(!m_preventingObjects.empty());
+#endif
     bool have = keepaliveTimer()->isActive();
     bool want = m_preventAllowed && !m_preventingObjects.empty();
 
