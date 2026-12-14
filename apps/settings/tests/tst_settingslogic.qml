@@ -34,6 +34,15 @@ TestCase {
         compare(Logic.privacySwitchSummary("silent"), "Silent switch");
     }
 
+    function test_assistKeyWithoutPilot() {
+        compare(Logic.assistKeyChoices(true).map(a => a.id), ["camera", "pilot", "pilot-voice", "none"]);
+        compare(Logic.assistKeyChoices(false).map(a => a.id), ["camera", "none"]);
+        compare(Logic.assistKeyAction("pilot-voice", true), "pilot-voice");
+        compare(Logic.assistKeyAction("pilot-voice", false), "none");
+        compare(Logic.assistKeyAction("pilot", false), "none");
+        compare(Logic.assistKeyAction("camera", false), "camera");
+    }
+
     function test_pageFile() {
         compare(Logic.pageFile("wifi"), "WiFiPage.qml");
         compare(Logic.pageFile("/about"), "AboutPage.qml");
@@ -101,6 +110,9 @@ TestCase {
         compare(Logic.search("accounts").map(e => e.page), ["accounts", "security", "permissions"]);
         compare(Logic.search("time zone").map(e => e.page), ["datetime"]);
         compare(Logic.search("terminal")[0].app, "terminal");
+        compare(Logic.search("pilot")[0].page, "pilot");
+        compare(Logic.search("ai").map(e => e.page), ["pilot"]);
+        verify(Logic.search("assistant").some(e => e.page === "pilot"));
         compare(Logic.search("zzz"), []);
     }
 

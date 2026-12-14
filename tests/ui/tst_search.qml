@@ -87,6 +87,12 @@ TestCase {
         verify(!find("pilotSection").visible);
     }
 
+    function test_placeholderOffersPilotOnlyWhileAvailable() {
+        compare(find("searchPlaceholder").text, "Search apps, or ask Pilot");
+        PilotClient.available = false;
+        compare(find("searchPlaceholder").text, "Search apps");
+    }
+
     function test_enterAsksPilotThenShowsTheAnswer() {
         const question = "how do I share my connection";
         search.appendToSearch(question);

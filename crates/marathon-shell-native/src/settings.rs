@@ -103,6 +103,7 @@ pub mod qobject {
         #[qproperty(QString, app_sort_order, cxx_name = "appSortOrder", READ, WRITE = set_app_sort_order, NOTIFY)]
         #[qproperty(QString, assist_key_press, cxx_name = "assistKeyPress", READ, WRITE = set_assist_key_press, NOTIFY)]
         #[qproperty(QString, assist_key_hold, cxx_name = "assistKeyHold", READ, WRITE = set_assist_key_hold, NOTIFY)]
+        #[qproperty(bool, pilot_enabled, cxx_name = "pilotEnabled", READ, WRITE = set_pilot_enabled, NOTIFY)]
         #[qproperty(QString, privacy_switch, cxx_name = "privacySwitch", READ, WRITE = set_privacy_switch, NOTIFY)]
         #[qproperty(QString, trackpad_mode, cxx_name = "trackpadMode", READ, WRITE = set_trackpad_mode, NOTIFY)]
         #[qproperty(bool, trackpad_natural_scroll, cxx_name = "trackpadNaturalScroll", READ, WRITE = set_trackpad_natural_scroll, NOTIFY)]
@@ -217,6 +218,8 @@ pub mod qobject {
         fn set_assist_key_press(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setAssistKeyHold"]
         fn set_assist_key_hold(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setPilotEnabled"]
+        fn set_pilot_enabled(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setPrivacySwitch"]
         fn set_privacy_switch(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setTrackpadMode"]
@@ -563,6 +566,8 @@ properties! {
     // The key between the volume keys: "camera", "pilot", "pilot-voice" or "none".
     assist_key_press: QString = QString::from("camera"), "keys/assistPress", "assistKeyPress", assist_key_press_changed, on_assist_key_press_changed, set_assist_key_press(&QString);
     assist_key_hold: QString = QString::from("pilot-voice"), "keys/assistHold", "assistKeyHold", assist_key_hold_changed, on_assist_key_hold_changed, set_assist_key_hold(&QString);
+    // Pilot, the assistant: off, it and the models it runs on stay stopped.
+    pilot_enabled: bool = true, "pilot/enabled", "pilotEnabled", pilot_enabled_changed, on_pilot_enabled_changed, set_pilot_enabled(bool);
     // The privacy switch: "silent", else what it cuts, of "microphone,camera,location".
     privacy_switch: QString = QString::from("microphone,camera,location"), "keys/privacySwitch", "privacySwitch", privacy_switch_changed, on_privacy_switch_changed, set_privacy_switch(&QString);
     // The keyboard's trackpad: "gesture" (scroll, caret, Enter) or "mouse" (pointer).

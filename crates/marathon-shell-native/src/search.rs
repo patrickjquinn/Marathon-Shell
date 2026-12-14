@@ -86,7 +86,11 @@ fn items() -> Vec<Item> {
     let native = NATIVE.load(Ordering::Relaxed);
     let mut out = Vec::new();
     for app in crate::apps::all() {
-        if app.id.is_empty() || app.name.is_empty() || (app.kind == "native" && !native) {
+        if app.id.is_empty()
+            || app.name.is_empty()
+            || (app.kind == "native" && !native)
+            || (app.id == "shoal-pilot" && !crate::pilot::enabled())
+        {
             continue;
         }
         let name = app.name.to_lowercase();
