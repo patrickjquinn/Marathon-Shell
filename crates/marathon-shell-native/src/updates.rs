@@ -11,10 +11,14 @@
 //! The state machine is `Machine`; one actor on the I/O thread drives it,
 //! sysupdated and the notifications, and hands Qt a view of it.
 
+mod fetch;
+
 use crate::i18n::fl;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_channel::{Receiver, Sender};
@@ -711,6 +715,8 @@ struct Actor {
     notifier: Notifier,
     target: Option<OwnedObjectPath>,
     job: Option<OwnedObjectPath>,
+    /// Stops the download in flight.
+    cancel: Arc<AtomicBool>,
     shown: serde_json::Value,
     window: i64,
     withdraw: bool,
@@ -745,6 +751,7 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         notifier,
         target: None,
         job: None,
+        cancel: Arc::default(),
         shown: serde_json::Value::Null,
         window: 0,
         withdraw: false,
@@ -833,11 +840,14 @@ impl Actor {
                 }),
                 Effect::Install => {
                     let actor = self.tx.clone();
+                    self.cancel = Arc::default();
+                    let cancel = Arc::clone(&self.cancel);
                     spawn(&self.tx, async move {
-                        Ok(Msg::Installed(install(&actor, &target).await))
+                        Ok(Msg::Installed(install(&actor, &target, cancel).await))
                     });
                 }
                 Effect::Cancel => {
+                    self.cancel.store(true, Ordering::Relaxed);
                     if let Some(path) = self.job.take() {
                         io::spawn(async move {
                             if let Err(e) = cancel(path).await {
@@ -1032,15 +1042,75 @@ async fn probe() -> Result<Msg, String> {
     Ok(Msg::Probed(Some(path), installed))
 }
 
-/// Acquire downloads the newest version into the free slots; Install then
-/// makes it the one booted next.
-async fn install(tx: &Sender<Msg>, target: &OwnedObjectPath) -> Result<String, String> {
-    job(tx, target, false).await?;
-    tx.send(Msg::Installing).await.ok();
-    job(tx, target, true).await
+/// The shell downloads the update into its cache, then Acquire copies the
+/// newest version from there into the free slots and Install makes it the
+/// one booted next. A feed the shell cannot fetch from, sysupdate downloads
+/// itself.
+async fn install(
+    tx: &Sender<Msg>,
+    target: &OwnedObjectPath,
+    cancel: Arc<AtomicBool>,
+) -> Result<String, String> {
+    let local = prefetch(tx, cancel).await?;
+    let installed = async {
+        job(tx, target, false, if local.is_some() { 90 } else { 0 }).await?;
+        tx.send(Msg::Installing).await.ok();
+        job(tx, target, true, 0).await
+    }
+    .await;
+    if let Some(dir) = local {
+        if crate::security::run_helper(CHANNEL_HELPER, "apply", "").await != Some(0) {
+            log::warn("updates", "the update feed was not restored");
+        }
+        if installed.is_ok() {
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+    installed
 }
 
-async fn job(tx: &Sender<Msg>, target: &OwnedObjectPath, install: bool) -> Result<String, String> {
+/// Downloads the update into the cache and points sysupdate at it; None
+/// when sysupdate is to download it itself.
+async fn prefetch(tx: &Sender<Msg>, cancel: Arc<AtomicBool>) -> Result<Option<PathBuf>, String> {
+    // A feed left pointing at the cache by an interrupted install.
+    if crate::security::run_helper(CHANNEL_HELPER, "apply", "").await != Some(0) {
+        log::warn(
+            "updates",
+            "the update feed could not be set up; sysupdate downloads",
+        );
+        return Ok(None);
+    }
+    let os_release = ["/etc/os-release", "/usr/lib/os-release"]
+        .iter()
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let dirs = fetch::TRANSFER_DIRS.map(Path::new);
+    let Some(feed) = fetch::feed(&dirs, &os_release) else {
+        return Ok(None);
+    };
+    let dir = marathon_rt::dirs::cache().join("marathon-updates");
+    let (progress, cache) = (tx.clone(), dir.clone());
+    blocking::unblock(move || {
+        fetch::fetch(&feed, &cache, &cancel, &|percent| {
+            progress.send_blocking(Msg::Progress(percent * 9 / 10)).ok();
+        })
+    })
+    .await?;
+    let path = dir.to_str().unwrap_or_default();
+    if crate::security::run_helper(CHANNEL_HELPER, "local", path).await != Some(0) {
+        return Err("The update service could not be pointed at the download".to_owned());
+    }
+    Ok(Some(dir))
+}
+
+/// Runs an Acquire or Install job; its progress is reported from `base`
+/// to 100.
+async fn job(
+    tx: &Sender<Msg>,
+    target: &OwnedObjectPath,
+    install: bool,
+    base: i32,
+) -> Result<String, String> {
     let bus = io::system_bus().await.map_err(text)?;
     let mut removed = ManagerProxy::new(&bus)
         .await
@@ -1070,7 +1140,8 @@ async fn job(tx: &Sender<Msg>, target: &OwnedObjectPath, install: bool) -> Resul
         match next {
             Err(Some(changed)) => {
                 if let Ok(percent) = changed.get().await {
-                    tx.send(Msg::Progress(i32::try_from(percent).unwrap_or(100)))
+                    let percent = i32::try_from(percent).unwrap_or(100);
+                    tx.send(Msg::Progress(base + percent * (100 - base) / 100))
                         .await
                         .ok();
                 }
