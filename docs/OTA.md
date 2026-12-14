@@ -148,7 +148,7 @@ The Settings page shows:
 | `unsupported` | no sysupdate host target (single-root image) or no `IMAGE_VERSION` |
 | `idle` / `checking` / `upToDate` | checked every 6 h (first check 30 s after start) and from the pull-down menu |
 | `available` | version, download size and notes from the AppStream catalog; "Download and install" |
-| `downloading` | `Job.Progress`, with Cancel |
+| `downloading` | the shell's download, then `Job.Progress` of the install from it, with Cancel |
 | `readyToReboot` | installed; "Restart now" goes through logind |
 | `rolledBack` | an image the shell installed in an earlier boot is on disk but not running, so it failed its health check |
 | `error` | the sysupdated error, e.g. a signature failure |
@@ -236,7 +236,18 @@ so `MARATHON_OTA_URL` ends in `/releases/download/<channel>` and the
 transfers' `@MARATHON_OTA_URL@/%M_%W_%w/` lands in the release for the
 phone's own image id, unchanged from a plain web server. GitHub answers each
 download with a 302 to its object store; systemd-pull, and the shell's
-AppStream fetch (ureq), follow it. Pages cannot serve these: it refuses files
+AppStream fetch (ureq), follow it. The store's URLs are signed with a key
+that lasts an hour, and it ends any download still open when the key
+rotates. systemd-pull cannot resume, so the shell downloads the payloads
+itself (`updates/fetch.rs`): into `~/.cache/marathon-updates` with
+`SHA256SUMS` and its signature, resuming with a `Range` request from the
+feed URL (a fresh redirect, a fresh key) after every cut, and checking each
+payload's checksum. `marathon-update-channel local` then points the
+transfers' `[Source] Path=` at that directory (`file://`, in
+`/run/sysupdate.d`), sysupdated installs from it, verifying the signature
+as before, and `marathon-update-channel apply` puts the feed back (#483).
+Transfers whose sources are not one http(s) directory are left to
+systemd-pull. Pages cannot serve these: it refuses files
 over 100 MB, and sysupdate fetches `SHA256SUMS` and the payloads from one
 base URL.
 
