@@ -1,7 +1,9 @@
 //! `PilotClient`: Shipwright Pilot's session service, `org.shipwright.Pilot`
-//! (pilotd).
+//! (pilotd), while the Pilot setting is on; off, Pilot and what it runs on
+//! stay stopped.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -13,6 +15,7 @@ use zbus::names::BusName;
 
 use cxx_qt_lib::QString;
 
+use crate::systemd::SystemdManagerProxy;
 use crate::{io, log};
 
 #[cxx_qt::bridge(namespace = "marathon")]
@@ -25,7 +28,8 @@ pub mod qobject {
 
     extern "RustQt" {
         #[qobject]
-        /// Pilot can be asked: its service is activatable or on the bus.
+        /// Pilot can be asked: it is on, and its service is activatable or
+        /// on the bus.
         #[qproperty(bool, available, READ, NOTIFY)]
         /// Re-check availability every 30 s while true (unlocked).
         #[qproperty(bool, watching, READ, WRITE = set_watching, NOTIFY)]
@@ -67,6 +71,30 @@ use qobject::PilotClient;
 
 const NAME: &str = "org.shipwright.Pilot";
 
+/// The sockets of the on-device models and web search only Pilot uses,
+/// stopped before their services so none starts one again on the way down.
+/// Pilot's own service comes back by D-Bus activation.
+const SOCKETS: [&str; 3] = [
+    "marathon-llm-chat.socket",
+    "marathon-llm-embed.socket",
+    "marathon-websearch.socket",
+];
+const SERVICES: [&str; 6] = [
+    "shoal-pilotd.service",
+    "marathon-llm-chat-proxy.service",
+    "marathon-llm-embed-proxy.service",
+    "marathon-llm-chat.service",
+    "marathon-llm-embed.service",
+    "marathon-websearch.service",
+];
+
+/// The Pilot setting, off until the settings are read.
+static ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
 #[zbus::proxy(
     interface = "org.shipwright.Pilot1",
     default_service = "org.shipwright.Pilot",
@@ -85,6 +113,8 @@ trait Pilot {
 pub struct PilotClientRust {
     available: bool,
     watching: bool,
+    /// Activatable or on the bus, whatever the setting.
+    found: bool,
     actor: Option<Sender<bool>>,
 }
 
@@ -132,6 +162,24 @@ impl cxx_qt::Initialize for PilotClient {
             }
         });
         self.as_mut().rust_mut().actor = Some(tx);
+        let qt = self.qt_thread();
+        crate::settings::with(move |mut s| {
+            let on = *s.pilot_enabled();
+            ENABLED.store(on, Ordering::Relaxed);
+            if !on {
+                io::spawn(stop_at_start());
+            }
+            let follow = qt.clone();
+            s.as_mut()
+                .on_pilot_enabled_changed(move |s| {
+                    let on = *s.pilot_enabled();
+                    ENABLED.store(on, Ordering::Relaxed);
+                    io::spawn(switch(on));
+                    follow.queue(|obj| obj.show_available()).ok();
+                })
+                .release();
+            qt.queue(|obj| obj.show_available()).ok();
+        });
     }
 }
 
@@ -150,12 +198,88 @@ async fn available(dbus: &DBusProxy<'_>) -> bool {
     }
 }
 
-fn publish(qt: &CxxQtThread<PilotClient>, available: bool) {
-    qt.queue(move |mut obj| set!(obj, available, available_changed, available))
-        .ok();
+fn publish(qt: &CxxQtThread<PilotClient>, found: bool) {
+    qt.queue(move |mut obj| {
+        obj.as_mut().rust_mut().found = found;
+        obj.show_available();
+    })
+    .ok();
+}
+
+/// Starts the sockets again, or stops everything Pilot runs.
+async fn switch(on: bool) {
+    let switched = async {
+        let manager = SystemdManagerProxy::new(&io::session_bus().await?).await?;
+        if on {
+            switch_units(&manager, &SOCKETS, true).await;
+        } else {
+            stop(&manager).await;
+        }
+        Ok::<(), zbus::Error>(())
+    };
+    if let Err(e) = switched.await {
+        log::warn("pilot", e);
+    }
+}
+
+/// Off as the shell starts: stopped now, and again once the graphical
+/// session is up, which starts web search's socket after the first frame.
+async fn stop_at_start() {
+    let stopped = async {
+        let manager = SystemdManagerProxy::new(&io::session_bus().await?).await?;
+        manager.subscribe().await?;
+        let mut removed = manager.receive_job_removed().await?;
+        stop(&manager).await;
+        let session = async {
+            while let Some(job) = removed.next().await {
+                if job
+                    .args()
+                    .is_ok_and(|args| args.unit == "graphical-session.target")
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        let late = async {
+            Timer::after(Duration::from_secs(120)).await;
+            false
+        };
+        if future::or(session, late).await && !enabled() {
+            stop(&manager).await;
+        }
+        Ok::<(), zbus::Error>(())
+    };
+    if let Err(e) = stopped.await {
+        log::warn("pilot", e);
+    }
+}
+
+async fn stop(manager: &SystemdManagerProxy<'_>) {
+    switch_units(manager, &SOCKETS, false).await;
+    switch_units(manager, &SERVICES, false).await;
+}
+
+/// Starts or stops each unit, going on past any that fails.
+async fn switch_units(manager: &SystemdManagerProxy<'_>, units: &[&str], on: bool) {
+    for unit in units {
+        let switched = if on {
+            manager.start_unit(unit, "replace").await
+        } else {
+            manager.stop_unit(unit, "replace").await
+        };
+        if let Err(e) = switched {
+            log::warn("pilot", format_args!("{unit}: {e}"));
+        }
+    }
 }
 
 impl PilotClient {
+    fn show_available(mut self: Pin<&mut Self>) {
+        let available = self.found && enabled();
+        set!(self, available, available_changed, available);
+    }
+
     fn set_watching(mut self: Pin<&mut Self>, watching: bool) {
         if watching != self.watching {
             if let Some(actor) = &self.actor {
@@ -167,6 +291,9 @@ impl PilotClient {
 
     #[allow(clippy::unused_self, reason = "an invokable")]
     fn show_sheet_for(&self, pid: u32) {
+        if !enabled() {
+            return;
+        }
         io::spawn(async move {
             let shown = async {
                 let pilot = PilotProxy::new(&io::session_bus().await?).await?;
@@ -187,6 +314,9 @@ impl PilotClient {
 
     #[allow(clippy::unused_self, reason = "an invokable")]
     fn listen_for(&self, pid: u32) {
+        if !enabled() {
+            return;
+        }
         io::spawn(async move {
             let shown = async {
                 let pilot = PilotProxy::new(&io::session_bus().await?).await?;
@@ -207,6 +337,9 @@ impl PilotClient {
 
     #[allow(clippy::unused_self, reason = "an invokable")]
     fn warm(&self) {
+        if !enabled() {
+            return;
+        }
         io::spawn(async {
             let warmed = async {
                 let pilot = PilotProxy::new(&io::session_bus().await?).await?;
@@ -220,6 +353,9 @@ impl PilotClient {
 
     #[allow(clippy::unused_self, reason = "an invokable")]
     fn clear_on_screen(&self) {
+        if !enabled() {
+            return;
+        }
         io::spawn(async {
             let cleared = async {
                 let pilot = PilotProxy::new(&io::session_bus().await?).await?;
@@ -232,6 +368,9 @@ impl PilotClient {
     }
 
     fn ask(&self, question: &QString) {
+        if !enabled() {
+            return;
+        }
         let question = question.to_string();
         let qt = self.qt_thread();
         io::spawn(async move {

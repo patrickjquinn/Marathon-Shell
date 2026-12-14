@@ -24,6 +24,11 @@ Item {
 
     signal dataChanged
 
+    // Pilot off, its app goes too, without touching what the person hid.
+    function hidden(id) {
+        return hiddenApps.indexOf(id) >= 0 || (id === "shoal-pilot" && !SettingsManagerCpp.pilotEnabled);
+    }
+
     function requestRebuild() {
         if (debounceTimer.running)
             debounceTimer.restart();
@@ -51,7 +56,7 @@ Item {
                 var id = pinnedAppIds[j];
                 pinnedIdSet[id] = true;
                 var hit = indexById[id];
-                if (hit && hiddenApps.indexOf(id) < 0)
+                if (hit && !hidden(id))
                     apps.push(hit);
             }
             var extras = [];
@@ -61,7 +66,7 @@ Item {
                     continue;
                 if (pinnedIdSet[ex.id])
                     continue;
-                if (hiddenApps.indexOf(ex.id) >= 0)
+                if (hidden(ex.id))
                     continue;
                 extras.push(ex);
             }
@@ -80,7 +85,7 @@ Item {
             if (!app)
                 continue;
 
-            if (hiddenApps.indexOf(app.id) >= 0)
+            if (hidden(app.id))
                 continue;
 
             apps.push(app);
@@ -149,6 +154,10 @@ Item {
         }
 
         function onDefaultAppsChanged() {
+            filteredModel.requestRebuild();
+        }
+
+        function onPilotEnabledChanged() {
             filteredModel.requestRebuild();
         }
 

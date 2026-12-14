@@ -37,6 +37,7 @@ const pages = {
     hiddenapps: "HiddenAppsPage.qml",
     appsort: "AppLayoutPage.qml",
     themedapps: "ThemedAppsPage.qml",
+    pilot: "PilotPage.qml",
     store: "StorePage.qml",
     erase: "ErasePage.qml",
     developer: "DeveloperPage.qml",
@@ -121,7 +122,8 @@ const sections = [
             { page: "hiddenapps", title: qsTr("Hidden apps"), icon: "image://theme/icon-m-hidden", keywords: "hide drawer" },
             { page: "appsort", title: qsTr("App grid"), icon: "image://theme/icon-m-app-grid", keywords: "grid columns icons layout filter desktop native search badges" },
             { page: "themedapps", title: qsTr("Themed apps"), icon: "image://theme/icon-m-ambience", keywords: "ambience theme colour color accent gtk gnome libadwaita kde qt android material flatpak" },
-            { page: "store", title: qsTr("App Store"), icon: "image://theme/icon-m-package", keywords: "store flathub f-droid fdroid sources phone mobile desktop automatic updates metered anti-features" }
+            { page: "store", title: qsTr("App Store"), icon: "image://theme/icon-m-package", keywords: "store flathub f-droid fdroid sources phone mobile desktop automatic updates metered anti-features" },
+            { page: "pilot", title: qsTr("Pilot"), icon: "image://theme/icon-m-chat", keywords: "assistant ai ask questions help talk voice" }
         ]
     },
     {
@@ -342,6 +344,19 @@ function trackpadModeTitle(id) {
 function assistKeyActionTitle(id) {
     const action = assistKeyActions.find(a => a.id === id);
     return action ? action.title : "";
+}
+
+// While Pilot is off its actions are neither offered nor done.
+function assistKeyChoices(pilotEnabled) {
+    return assistKeyActions.filter(a => pilotEnabled || !isPilotAction(a.id));
+}
+
+function assistKeyAction(id, pilotEnabled) {
+    return !pilotEnabled && isPilotAction(id) ? "none" : id;
+}
+
+function isPilotAction(id) {
+    return id === "pilot" || id === "pilot-voice";
 }
 
 const screenTimeouts = [

@@ -213,8 +213,9 @@ Item {
                 }
 
                 Text {
+                    objectName: "searchPlaceholder"
                     anchors.fill: parent
-                    text: qsTr("Search apps, or ask Pilot")
+                    text: PilotClient.available ? qsTr("Search apps, or ask Pilot") : qsTr("Search apps")
                     color: Silica.Theme.secondaryColor
                     font: parent.font
                     elide: Text.ElideRight

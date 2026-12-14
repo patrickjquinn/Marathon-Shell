@@ -12,6 +12,7 @@ QtObject {
             "s": "settings"
         })
     property string assistKeyHold: "pilot-voice"
+    property bool pilotEnabled: true
     property string privacySwitch: "microphone,camera,location"
     property bool nfcEnabled: true
     property string trackpadMode: "gesture"
@@ -59,6 +60,7 @@ QtObject {
 
     function reset() {
         showNavigationBar = true;
+        pilotEnabled = true;
         timeZone = "Europe/London";
         wallpaperPath = "file:///wallpapers/slate-aurora.svg";
         timeFormat = "24h";

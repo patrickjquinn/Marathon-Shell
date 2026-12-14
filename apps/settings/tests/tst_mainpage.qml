@@ -53,7 +53,7 @@ TestCase {
 
     function test_listsEveryCategory() {
         const app = makeApp();
-        ["wifi", "bluetooth", "cellular", "display", "ambience", "sound", "notifications", "datetime", "battery", "storage", "keyboard", "security", "accounts", "appmanager", "hiddenapps", "appsort", "quicksettings", "updates", "about", "terminal"].forEach(name => entry(app, name));
+        ["wifi", "bluetooth", "cellular", "display", "ambience", "sound", "notifications", "datetime", "battery", "storage", "keyboard", "security", "accounts", "appmanager", "hiddenapps", "appsort", "pilot", "quicksettings", "updates", "about", "terminal"].forEach(name => entry(app, name));
     }
 
     function test_summariesFollowServices() {
@@ -88,6 +88,9 @@ TestCase {
         compare(valueOf(entry(app, "cellular")), "Mobile network, Vodafone");
         Modem.simPresent = false;
         compare(valueOf(entry(app, "cellular")), "Mobile network, No SIM card");
+        compare(valueOf(entry(app, "pilot")), "Pilot, On");
+        Settings.pilotEnabled = false;
+        compare(valueOf(entry(app, "pilot")), "Pilot, Off");
     }
 
     function test_noWifiAdapterNoWifiState() {
