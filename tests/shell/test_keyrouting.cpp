@@ -21,10 +21,11 @@ class TestKeyRouting : public QObject {
         QCOMPARE(KeyRouting::systemAction(Qt::Key_Meta, QString()), KeyRouting::Home);
     }
     void phoneKeysOldAndNewCodes() {
-        // bbqx0kbd: KEY_PICKUP_PHONE, KEY_HANGUP_PHONE, KEY_MENU (no xkb keysyms).
+        // bbqx0kbd: KEY_PICKUP_PHONE, KEY_HANGUP_PHONE (no xkb keysyms). Its
+        // KEY_MENU is the compositor's, not a system action.
         QCOMPARE(KeyRouting::systemAction(0, QString(), 445 + 8), KeyRouting::Call);
         QCOMPARE(KeyRouting::systemAction(0, QString(), 446 + 8), KeyRouting::Hangup);
-        QCOMPARE(KeyRouting::systemAction(Qt::Key_Menu, QString(), 139 + 8), KeyRouting::Home);
+        QCOMPARE(KeyRouting::systemAction(Qt::Key_Menu, QString(), 139 + 8), KeyRouting::None);
         // The older driver: KEY_HOMEPAGE for the menu key.
         QCOMPARE(KeyRouting::systemAction(Qt::Key_HomePage, QString(), 172 + 8), KeyRouting::Home);
         // Any other keyboard's hang-up key.

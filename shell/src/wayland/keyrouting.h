@@ -68,8 +68,10 @@ namespace KeyRouting {
             return focusedToolkit.isEmpty() ? Back : None;
         if (key == Qt::Key_Back)
             return Back;
-        // The Q25's keys, as its bbqx0kbd driver sends them (pickup, hangup,
-        // menu) and as its older driver did (homepage for the menu key).
+        // The Q25's keys, as its bbqx0kbd driver sends them (pickup, hangup)
+        // and as its older driver did (homepage for the menu key). The
+        // compositor takes the menu key (KEY_MENU) before it gets here: a
+        // press is the app's menu, a hold is home.
         if (key == Qt::Key_Call || key == Qt::Key_Send || scanCode == PickupScanCode)
             return Call;
         if (scanCode == HangupScanCode)
@@ -77,7 +79,7 @@ namespace KeyRouting {
         // Recents, as the MP01's keys under the screen send it.
         if (scanCode == AppSelectScanCode)
             return Switcher;
-        if (key == Qt::Key_HomePage || scanCode == MenuScanCode)
+        if (key == Qt::Key_HomePage)
             return Home;
         if (key == Qt::Key_Hangup)
             return End;
