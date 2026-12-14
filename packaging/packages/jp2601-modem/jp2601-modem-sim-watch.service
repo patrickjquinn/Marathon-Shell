@@ -1,0 +1,11 @@
+[Unit]
+Description=JP2601 MD1: bring the modem up again for a newly inserted SIM
+After=jp2601-modem-init.service
+PartOf=jp2601-modem.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/libexec/jp2601-modem/q25-modem-sim-watch jp2601-modem-init.service
+# mmcli exits while ModemManager is off the bus.
+Restart=always
+RestartSec=5

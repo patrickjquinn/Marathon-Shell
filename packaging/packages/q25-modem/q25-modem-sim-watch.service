@@ -1,0 +1,11 @@
+[Unit]
+Description=Q25 MD1: bring the modem up again for a newly inserted SIM
+After=q25-modem-init.service
+PartOf=q25-modem.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/libexec/q25-modem/q25-modem-sim-watch q25-modem-init.service
+# mmcli exits while ModemManager is off the bus.
+Restart=always
+RestartSec=5

@@ -1,0 +1,33 @@
+#!/bin/sh
+# q25-modem-sim-watch UNIT: start the modem bring-up UNIT again when a SIM
+# other than the last one shows up. ModemManager reprobes the modem when a
+# card goes in or out, but the LTE attach APN that q25-modem-init takes
+# from the SIM's carrier is read only at radio power-on, so a different SIM
+# needs the bring-up again. The same SIM put back keeps its APN.
+unit=$1
+last='unset'
+
+iccid() {
+	sim=$(mmcli -m "$1" -K | sed -n 's/^modem\.generic\.sim *: //p')
+	case $sim in /*) mmcli -i "$sim" -K | sed -n 's/^sim\.properties\.iccid *: //p' ;; esac
+}
+
+# One line per modem: listed ones first, then "(+) <path> ..." for each one
+# added. Exits when ModemManager is not on the bus; the unit restarts it.
+mmcli -M | while read -r line; do
+	case $line in "(-) "*) continue ;; esac
+	path=${line#"(+) "}
+	path=${path%% *}
+	case $path in /org/freedesktop/ModemManager1/Modem/*) ;; *) continue ;; esac
+	now=$(iccid "$path")
+	if [ "$last" = unset ]; then
+		last=${now:-none}
+		continue
+	fi
+	[ -n "$now" ] && [ "$now" != "$last" ] || continue
+	last=$now
+	echo "new SIM in $path: starting $unit again"
+	# Never cut a running bring-up short; it reads the new SIM itself.
+	[ "$(systemctl is-active "$unit")" = activating ] ||
+		systemctl --no-block restart "$unit"
+done

@@ -50,7 +50,8 @@ GROUPS = {
     ], AP + [LIB + f"build-{b}-apk.sh" for b in (
         "marathon-base-config", "marathon-plymouth-theme", "postmarketos-ui-marathon",
         "device-marathon")] + ["tools/devices", "devices",
-                               "packaging/packages/q25-modem/q25-modem-init"], [], False),
+                               "packaging/packages/q25-modem/q25-modem-init",
+                               "packaging/packages/q25-modem/q25-modem-sim-watch"], [], False),
     "marathon-shell": (["marathon-shell"], None, ["keel-silica", "libcamera", "qt6-qtbase"], False),
     "shipwright-reef": (["shipwright-reef"], PILOT_SRC, ["keel-silica"], False),
     "pacific": (["pacific"], [LIB + "build-pacific-apk.sh", "crates", "apps/pacific",
