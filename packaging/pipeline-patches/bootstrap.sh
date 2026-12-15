@@ -15,7 +15,7 @@
 
 set -euo pipefail
 
-UPSTREAM="https://gitlab.postmarketos.org/postmarketOS/duranium.git"
+UPSTREAM="https://gitlab.nura.eco/postmarketOS/duranium.git"
 # Last commit on upstream main where Marathon's patch series cleanly
 # applies. Bump after a successful rebase.
 PINNED_COMMIT="394290c68276e07cc1de326e60d467ee603a920c"

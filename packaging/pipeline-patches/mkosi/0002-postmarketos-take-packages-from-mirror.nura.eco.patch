@@ -1,0 +1,27 @@
+From 9631a919754cdee7ffb8cf68ab6eac7a660a9ee4 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 05:57:25 +0000
+Subject: [PATCH] postmarketos: take packages from mirror.nura.eco
+
+mirror.postmarketos.org now redirects there, to plain http for
+postmarketos/master.
+---
+ mkosi/distribution/postmarketos.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/mkosi/distribution/postmarketos.py b/mkosi/distribution/postmarketos.py
+index 0a486d53..40e97387 100644
+--- a/mkosi/distribution/postmarketos.py
++++ b/mkosi/distribution/postmarketos.py
+@@ -93,7 +93,7 @@ class Installer(DistributionInstaller, distribution=Distribution.postmarketos):
+             )
+ 
+         # postmarketOS repos
+-        mirror = context.config.mirror or "https://mirror.postmarketos.org/postmarketos"
++        mirror = context.config.mirror or "https://mirror.nura.eco/postmarketos"
+         subdir = "main" if context.config.release == "edge" else f"v{context.config.release}"
+ 
+         yield ApkRepository(url=f"{mirror}/extra-repos/systemd/{subdir}")
+-- 
+2.55.0
+

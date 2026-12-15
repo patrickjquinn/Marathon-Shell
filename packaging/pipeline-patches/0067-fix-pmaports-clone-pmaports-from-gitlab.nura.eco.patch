@@ -1,0 +1,26 @@
+From 5df0e4c379fb58835509c8c205a9ed06b1bfedbb Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 05:57:25 +0000
+Subject: [PATCH] fix(pmaports): clone pmaports from gitlab.nura.eco
+
+gitlab.postmarketos.org redirects there.
+---
+ scripts/pmaports.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/scripts/pmaports.py b/scripts/pmaports.py
+index e027f1e..6bfb7fa 100755
+--- a/scripts/pmaports.py
++++ b/scripts/pmaports.py
+@@ -18,7 +18,7 @@ import time
+ import tomllib
+ from typing import Optional
+ 
+-PMAPORTS_CLONE_URL = "https://gitlab.postmarketos.org/postmarketOS/pmaports.git"
++PMAPORTS_CLONE_URL = "https://gitlab.nura.eco/postmarketOS/pmaports.git"
+ CACHE_PERIOD = 1800  # seconds
+ 
+ # map pmaports/Alpine arch names to mkosi Architecture= values
+-- 
+2.55.0
+
