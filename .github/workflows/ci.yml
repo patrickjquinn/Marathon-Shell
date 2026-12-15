@@ -111,6 +111,7 @@ jobs:
       - name: Build and test in alpine:edge
         run: |
           mkdir -p "$RUNNER_TEMP/ci-cache" "$RUNNER_TEMP/keel"
+          CONTAINER_ENGINE=docker bash scripts/ci/alpine-compat.sh "$RUNNER_TEMP"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
             docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/ci-cache"

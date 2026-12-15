@@ -96,6 +96,7 @@ runs:
           pkgs=/mb/duranium/mkosi.packages
           mkdir -p $pkgs /mb/out
           cp /apks/*.apk $pkgs/ 2>/dev/null || true
+          bash scripts/ci/alpine-compat.sh $pkgs
           ls $pkgs > /mb/before
           bash scripts/build-image.sh '"$BUILD_DEVICE"' --packages-only
           cd $pkgs
