@@ -1,0 +1,25 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wmt: Wi-Fi on a CONNSYS SoC needs no host slot
+
+opfunc_wlan_probe() powers the SDIO slot the Wi-Fi function sits on
+for the UART and SDIO combo-chip interfaces and logs "not implemented
+yet hifType: 0x2, unspecified wifi_hif" as an error for anything else.
+0x2 is WMT_HIF_BTIF, the interface every CONNSYS SoC uses: its Wi-Fi
+core is on the AXI bus, and the stock kernel logs the same line on
+each Wi-Fi power-up. There is nothing to power, and the function-on
+that follows is the whole bring-up.
+
+Give BTIF its own empty case so the error is kept for interfaces that
+really are unknown.
+---
+--- a/wmt_drv/common_main/core/wmt_core.c
++++ b/wmt_drv/common_main/core/wmt_core.c
+@@ -3460,6 +3460,8 @@ static INT32 opfunc_wlan_probe(P_WMT_OP pWmtOp)
+ 			wmt_lib_wlan_lock_release();
+ 			goto done;
+ 		}
++	} else if (gMtkWmtCtx.wmtHifConf.hifType == WMT_HIF_BTIF) {
++		/* A CONNSYS SoC's Wi-Fi is on AXI: no slot to power. */
+ 	} else {
+ 		WMT_ERR_FUNC("not implemented yet hifType: 0x%x, unspecified wifi_hif\n",
+ 				gMtkWmtCtx.wmtHifConf.hifType);
