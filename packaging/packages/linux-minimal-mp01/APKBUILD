@@ -182,6 +182,7 @@ _board="
 	mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
 	mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
+	mp01-0049-arm64-dts-mediatek-mp01-Describe-the-CPU-supplies.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -379,6 +380,7 @@ c95ece2d8bf87fb75e9ec8f376b243413b187360bf2ee6c4f0ad081f641bbacb0fbd1cb9aac0c972
 124142506983d06831bb102ca1d84526c661cd6c8c57c0e76c49fefd4c1b71b75f8c16a410a95a2d7059420220c9907e4b4002e8ddce4774efdc15fad1908b2b  mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
 1e1af00022a3e8293d1f868143494916641312b16a9423de852f1699f76c7c9ee3942ea0adec103d505f47622a5784723ca5a55b31ba8532c2fb926d80b6e0ec  mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 20b0842c3b9b55cd35a0530aedbffa396373ea1b2947f33d6e2f97a75343c6ca1e89bfe01f406a175a385bfbd9ab420881c7b835f092cb56c42054e463a8e044  mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
+91f5b9f840fd182521bd11561a05b832079f5c456ec43f012a546e36c6a8deaed8ef552e9be771d1d6beb84bc9abc7274636db083d4f2ce34fdaa28ae6f5f9d6  mp01-0049-arm64-dts-mediatek-mp01-Describe-the-CPU-supplies.patch
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
 9f0586dc6ec86a5893e8fcf64e91255a9f64375d33e96d57bc199b15807b38610b2c1b5fd03ade40f8bc787a0a33bc717d0e9d97f167526d471cf000166c85d5  0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch
