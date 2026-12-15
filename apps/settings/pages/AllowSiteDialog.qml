@@ -22,7 +22,7 @@ Dialog {
             objectName: "siteField"
             width: parent.width
             label: qsTr("Site")
-            placeholderText: "example.com"
+            placeholderText: "example.com" // i18n: literal
             description: qsTr("Never blocked, nor anything under it. A link works too.")
             inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
             focus: true
