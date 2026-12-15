@@ -136,6 +136,11 @@
       "description": "Hold a letter on the home screen to open an app",
       "keywords": ["speed keys", "shortcuts", "hold letter", "keyboard shortcuts", "launch apps"]
     },
+    "keyremap": {
+      "title": "Key remapping",
+      "description": "Give a key another key's job, an app or an action",
+      "keywords": ["key remapping", "remap keys", "key mapping", "keyboard shortcuts", "flashlight key"]
+    },
     "assistkey": {
       "title": "Assistant key",
       "description": "What the key between the volume keys does",
