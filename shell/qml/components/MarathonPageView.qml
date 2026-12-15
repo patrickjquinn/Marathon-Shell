@@ -52,6 +52,11 @@ Item {
     // it goes to Frames and on to the Hub, as BlackBerry 10 did.
     function trackpadStep(dx, dy) {
         selectionTimeout.restart();
+        // The rest of the swipe that turned the page is spent there.
+        if (crossHold.running && (dx !== 0 || dy !== 0)) {
+            crossHold.restart();
+            return;
+        }
         if (pageView.currentIndex === 0) {
             const hub = _hub();
             if ((hub ? hub.trackpadStep(dx, dy) : dx) > 0) {
@@ -61,6 +66,7 @@ Item {
                 const frames = _frames();
                 if (frames)
                     frames.trackpadStep(0, 0, false);
+                holdTrackpad();
                 HapticManager.light();
             }
             return;
@@ -75,12 +81,14 @@ Item {
                 const hub = _hub();
                 if (hub)
                     hub.trackpadStep(0, 0);
+                holdTrackpad();
                 HapticManager.light();
             } else if (past > 0) {
                 if (frames)
                     frames.selected = -1;
                 pageView.currentIndex = 2;
                 selected = 0;
+                holdTrackpad();
                 HapticManager.light();
             }
             return;
@@ -132,6 +140,7 @@ Item {
             const frames = _frames();
             if (frames)
                 frames.trackpadStep(0, 0, true);
+            holdTrackpad();
             HapticManager.light();
             return;
         }
@@ -144,6 +153,7 @@ Item {
             return;
         pageView.currentIndex = target;
         selected = Math.min(row * cols + (direction > 0 ? 0 : cols - 1), count - 1);
+        holdTrackpad();
         HapticManager.light();
     }
 
@@ -174,6 +184,18 @@ Item {
         const index = selected;
         selected = -1;
         grid.launchAt(index);
+    }
+
+    // After the trackpad turns a page, its steps stop there until it has
+    // been still a moment: a new swipe goes on.
+    function holdTrackpad() {
+        crossHold.restart();
+    }
+
+    Timer {
+        id: crossHold
+
+        interval: 300
     }
 
     // The selection fades when the trackpad has been left alone a while.

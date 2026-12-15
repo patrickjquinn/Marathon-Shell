@@ -1278,6 +1278,7 @@ Item {
             } else if (result < 0 && dx < 0 && UIStore.appWindowOpen && !SessionStore.isLocked) {
                 shell.handleHomeKey();
                 pageView.trackpadStep(0, 0);
+                pageView.holdTrackpad();
                 HapticManager.light();
             }
         }
