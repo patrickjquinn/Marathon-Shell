@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:09:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858: Give the VCP its
+ configuration registers
+
+The VCP driver halts the firmware through the configuration block's
+interrupt set register before it powers the VCP off.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1346,8 +1346,9 @@
+ 
+ 		vcp: remoteproc@1ea00000 {
+ 			compatible = "mediatek,mt6858-vcp";
+-			reg = <0 0x1ea00000 0 0x40000>, <0 0x1ec30000 0 0x1000>;
+-			reg-names = "sram", "cfg-core0";
++			reg = <0 0x1ea00000 0 0x40000>, <0 0x1ec30000 0 0x1000>,
++			      <0 0x1ec24000 0 0x1000>;
++			reg-names = "sram", "cfg-core0", "cfg";
+ 			interrupts = <GIC_SPI 200 IRQ_TYPE_LEVEL_HIGH 0>;
+ 			interrupt-names = "wdt";
+ 			mboxes = <&vcp_mbox0>, <&vcp_mbox1>, <&vcp_mbox2>,
+-- 
+2.55.0
+

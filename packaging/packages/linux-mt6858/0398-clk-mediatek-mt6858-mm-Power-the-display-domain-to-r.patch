@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:33:00 +0000
+Subject: [PATCH] clk: mediatek: mt6858-mm: Power the display domain to reach
+ the gates
+
+The mmsys gates live in mmsys, in the DIS0 power domain, which now
+powers off with the screen. A gate read or written with DIS0 off stalls
+the bus. Let the clock framework resume the clock device, and with it
+its parent mmsys and the domain, around preparing a gate and reading
+its state.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/clk/mediatek/clk-mt6858-mm.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/clk/mediatek/clk-mt6858-mm.c b/drivers/clk/mediatek/clk-mt6858-mm.c
+--- a/drivers/clk/mediatek/clk-mt6858-mm.c
++++ b/drivers/clk/mediatek/clk-mt6858-mm.c
+@@ -93,6 +93,8 @@ static const struct mtk_gate mm_clks[] =
+ static const struct mtk_clk_desc mm_desc = {
+ 	.clks = mm_clks,
+ 	.num_clks = ARRAY_SIZE(mm_clks),
++	/* The gates sit in mmsys, in the display power domain */
++	.need_runtime_pm = true,
+ };
+ 
+ static const struct platform_device_id clk_mt6858_mm_id_table[] = {
+-- 
+2.55.0
+

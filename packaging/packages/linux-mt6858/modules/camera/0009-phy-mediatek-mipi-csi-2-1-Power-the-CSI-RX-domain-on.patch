@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 21:00:00 +0000
+Subject: [PATCH] phy: mediatek: mipi-csi-2-1: Power the CSI RX domain only
+ while a PHY runs
+
+The PHYs are in the CSI_RX power domain but never enabled runtime PM,
+so genpd counted them as in use and kept CSI_RX on from the overlay's
+apply on. On MT6858, CSI_RX is one of the domains the SPM's hardware
+clock-gate check counts against dropping the 26 MHz clock at idle.
+
+Enable runtime PM before creating the PHY: the PHY core then resumes
+the device from power on to power off, and the domain goes off between
+streams.
+---
+ phy/phy-mtk-mipi-csi-2-1.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/phy/phy-mtk-mipi-csi-2-1.c b/phy/phy-mtk-mipi-csi-2-1.c
+--- a/phy/phy-mtk-mipi-csi-2-1.c
++++ b/phy/phy-mtk-mipi-csi-2-1.c
+@@ -13,6 +13,7 @@
+ #include <linux/mutex.h>
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/slab.h>
+ 
+ #include "phy-mtk-io.h"
+@@ -885,6 +886,11 @@ static int mtk_mipi_cdphy_probe(struct p
+ 		dev_info(dev, "DTS CDPHY is not specified, defaulting to CDPHY\n");
+ 	}
+ 
++	/* The PHY core powers the CSI_RX domain from power on to power off */
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		return ret;
++
+ 	phy = devm_phy_create(dev, NULL, &mtk_cdphy_ops);
+ 	if (IS_ERR(phy)) {
+ 		dev_err(dev, "Failed to create PHY: %ld\n", PTR_ERR(phy));
+-- 
+2.55.0
+

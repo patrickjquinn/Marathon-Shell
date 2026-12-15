@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:12:00 +0000
+Subject: [PATCH] remoteproc: mtk_vcp: Count the VCP's users
+
+The VCP runs from boot for good, which keeps its power domain, and the
+MM IOMMU linked to it, on with the screen off. To let it go off when
+nothing needs it, the driver has to know when its services are in use.
+
+Add mtk_vcp_use() and mtk_vcp_unuse(), which a client calls around the
+time it has state in the firmware. They only count for now.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/remoteproc/mtk_vcp.c       | 33 +++++++++++++++++++++++++++++++++
+ include/linux/remoteproc/mtk_vcp.h |  3 +++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
+--- a/drivers/remoteproc/mtk_vcp.c
++++ b/drivers/remoteproc/mtk_vcp.c
+@@ -126,6 +126,9 @@ struct mtk_vcp {
+ 
+ 	struct mutex mmdvfs_lock;	/* the MMDVFS sync words */
+ 	struct drm_panel_follower follower;
++
++	struct mutex pm_lock;		/* users */
++	unsigned int users;
+ 	bool attached;
+ };
+ 
+@@ -555,6 +558,35 @@ static void vcp_mmdvfs_init(struct mtk_v
+ }
+ 
+ /**
++ * mtk_vcp_use() - keep the VCP's firmware running
++ * @vcp: the VCP
++ *
++ * A client holds the VCP for as long as it has state in the firmware, a
++ * codec instance for example, and ends that with mtk_vcp_unuse().
++ *
++ * Return: 0, or a negative error code if the firmware could not be started.
++ */
++int mtk_vcp_use(struct mtk_vcp *vcp)
++{
++	guard(mutex)(&vcp->pm_lock);
++	vcp->users++;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_use);
++
++/**
++ * mtk_vcp_unuse() - end a mtk_vcp_use()
++ * @vcp: the VCP
++ */
++void mtk_vcp_unuse(struct mtk_vcp *vcp)
++{
++	guard(mutex)(&vcp->pm_lock);
++	if (!WARN_ON(!vcp->users))
++		vcp->users--;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_unuse);
++
++/**
+  * mtk_vcp_mmdvfs_vote() - vote for a multimedia DVFS level
+  * @vcp: the VCP
+  * @user: the firmware's MMDVFS user, MTK_VCP_MMDVFS_USER_*
+@@ -829,6 +861,7 @@ static int mtk_vcp_probe(struct platform
+ 	vcp->dev = dev;
+ 	mutex_init(&vcp->pin_lock);
+ 	mutex_init(&vcp->mmdvfs_lock);
++	mutex_init(&vcp->pm_lock);
+ 	init_completion(&vcp->ready);
+ 	INIT_DELAYED_WORK(&vcp->log_work, vcp_log_work);
+ 	platform_set_drvdata(pdev, vcp);
+diff --git a/include/linux/remoteproc/mtk_vcp.h b/include/linux/remoteproc/mtk_vcp.h
+--- a/include/linux/remoteproc/mtk_vcp.h
++++ b/include/linux/remoteproc/mtk_vcp.h
+@@ -48,6 +48,9 @@ struct mtk_vcp *mtk_vcp_get(struct devic
+ void mtk_vcp_put(struct mtk_vcp *vcp);
+ struct device *mtk_vcp_dev(struct mtk_vcp *vcp);
+ 
++int mtk_vcp_use(struct mtk_vcp *vcp);
++void mtk_vcp_unuse(struct mtk_vcp *vcp);
++
+ int mtk_vcp_ipi_register(struct mtk_vcp *vcp, unsigned int id,
+ 			 mtk_vcp_ipi_handler_t handler, void *priv);
+ void mtk_vcp_ipi_unregister(struct mtk_vcp *vcp, unsigned int id);
+-- 
+2.55.0
+

@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:06:00 +0000
+Subject: [PATCH] dt-bindings: remoteproc: mediatek,mt6858-vcp: Add the
+ configuration registers
+
+The VCP's firmware is halted through an interrupt the AP raises in the
+VCP's configuration block, which the binding did not describe. The
+operating system halts it, and powers the VCP off, while nothing uses it.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
+--- a/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6858-vcp.yaml
+@@ -13,7 +13,9 @@ description:
+   The VCP is a RISC-V core that runs the video decoder and encoder firmware.
+   The boot loader loads its signed firmware and the secure monitor releases
+   it; the operating system attaches to it and talks to its services through
+-  the VCP mailboxes.
++  the VCP mailboxes. While no service is in use the operating system halts
++  the core and powers it off; the secure monitor reloads the firmware when
++  the core is released again.
+ 
+ properties:
+   compatible:
+@@ -23,11 +25,13 @@ properties:
+     items:
+       - description: SRAM
+       - description: core 0 configuration registers
++      - description: configuration registers
+ 
+   reg-names:
+     items:
+       - const: sram
+       - const: cfg-core0
++      - const: cfg
+ 
+   interrupts:
+     maxItems: 1
+@@ -99,8 +103,9 @@ examples:
+ 
+         remoteproc@1ea00000 {
+             compatible = "mediatek,mt6858-vcp";
+-            reg = <0 0x1ea00000 0 0x40000>, <0 0x1ec30000 0 0x1000>;
+-            reg-names = "sram", "cfg-core0";
++            reg = <0 0x1ea00000 0 0x40000>, <0 0x1ec30000 0 0x1000>,
++                  <0 0x1ec24000 0 0x1000>;
++            reg-names = "sram", "cfg-core0", "cfg";
+             interrupts = <GIC_SPI 200 IRQ_TYPE_LEVEL_HIGH 0>;
+             interrupt-names = "wdt";
+             mboxes = <&vcp_mbox0>, <&vcp_mbox1>, <&vcp_mbox2>,
+-- 
+2.55.0
+
