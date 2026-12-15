@@ -1,0 +1,13 @@
+[Unit]
+Description=MP01: mark the booted boot-counted entry good
+Requires=boot-complete.target
+After=boot-complete.target
+ConditionPathIsMountPoint=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/mp01-boot-bless
+
+[Install]
+WantedBy=graphical.target

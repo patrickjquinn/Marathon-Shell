@@ -14,7 +14,8 @@ depends="device-minimal-mp01 mp01-kernel-modules q25-connsys-firmware marathon-b
  mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100 alsa-ucm-conf alsa-utils"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
- 50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env"
+ 50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
+ mp01-boot-check.service mp01-boot-bless.service mp01-boot-bless"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
@@ -29,6 +30,15 @@ package() {
     install -Dm644 "$srcdir/mp01-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/mp01-mt6366/mp01-mt6366.conf"
     install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Minimal/MP01/HiFi.conf"
     install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/mp01-audio.conf"
+    # The firmware has no EFI runtime variables, so systemd-bless-boot never
+    # finds the booted entry: once mp01-boot-check passes, mp01-boot-bless
+    # renames the counted entry, as on the Q25.
+    install -Dm755 "$srcdir/mp01-boot-bless" "$pkgdir/usr/libexec/marathon/mp01-boot-bless"
+    install -Dm644 "$srcdir/mp01-boot-check.service" "$pkgdir/usr/lib/systemd/system/mp01-boot-check.service"
+    install -Dm644 "$srcdir/mp01-boot-bless.service" "$pkgdir/usr/lib/systemd/system/mp01-boot-bless.service"
+    install -d "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires" "$pkgdir/usr/lib/systemd/system/graphical.target.wants"
+    ln -s ../mp01-boot-check.service "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires/mp01-boot-check.service"
+    ln -s ../mp01-boot-bless.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/mp01-boot-bless.service"
     local t
     for t in reboot poweroff halt; do
         install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
@@ -49,4 +59,7 @@ a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b
 6c02885180c51f5e735aa48b67fe5e79b519a00f490ed57ca3a3ef10ec8440d82a90277e27f58c0804fd038d056257bce13d2cbc2b08df81dd341360ea50061d  mp01-audio.modprobe.conf
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
+813c92dbd1c66f854f31cad60d2f99434fafd22faefac221a817f56a2f992b8d660bddd0e7724e1909655f1d4ae64e1f491efc842b7b0aab9f0a88949d7b36e4  mp01-boot-check.service
+61f78ea27e1f937eb82660cff489358527f67b41673e663a8859673d1cecf0058ed1ef2c712eb971ff6c063f48b7399898733982094e45748b71fb2b67fed286  mp01-boot-bless.service
+c2b90cae55ebbf90ef95b32f06a2f491de72abf6c9b93ae3b02dde7d26ff8db504d991174039b791cc5fb29f56763464fb77968e0a0f3c6cde899f872905cd57  mp01-boot-bless
 "
