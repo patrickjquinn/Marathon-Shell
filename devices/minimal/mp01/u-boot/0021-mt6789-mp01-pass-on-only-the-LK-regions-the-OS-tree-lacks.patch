@@ -1,0 +1,83 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: mp01: pass on only the LK regions the OS's tree
+ lacks
+
+The MP01's DT reserves windows over what LK places at boot (the TEE,
+SCP and ATF log, the modem's four regions, the debug dump and the
+logo framebuffer), so it does not depend on U-Boot for them. U-Boot
+copied LK's mblock-* regions in as well, and skipped only one with a
+node of the same name and address. Linux then reported six overlaps,
+and LK's framebuffer, which LK does not mark no-map, was reserved
+mapped before lk-top: "failed to reserve memory for node 'lk-top'",
+and simpledrm could not claim the mapped buffer ("could not acquire
+memory region").
+
+Skip an LK region that a /reserved-memory node of the OS's tree
+already holds, no-map when LK's is. A region the DT misses is still
+passed on.
+---
+diff --git a/arch/arm/mach-mediatek/mt6789/chainload.c b/arch/arm/mach-mediatek/mt6789/chainload.c
+index 9e2a1c7..2160b7a 100644
+--- a/arch/arm/mach-mediatek/mt6789/chainload.c
++++ b/arch/arm/mach-mediatek/mt6789/chainload.c
+@@ -292,9 +292,32 @@ int board_late_init(void)
+ 	return 0;
+ }
+ 
++/* A /reserved-memory node of the OS's tree holds [start, end], no-map if asked */
++static bool ft_reserved_covers(const void *blob, phys_addr_t start, phys_addr_t end,
++			       bool no_map)
++{
++	struct fdt_resource res;
++	int node, sub, i;
++
++	node = fdt_path_offset(blob, "/reserved-memory");
++	if (node < 0)
++		return false;
++	fdt_for_each_subnode(sub, blob, node) {
++		if (no_map && !fdt_getprop(blob, sub, "no-map", NULL))
++			continue;
++		for (i = 0; !fdt_get_resource(blob, sub, "reg", i, &res); i++)
++			if (res.start <= start && end <= res.end)
++				return true;
++	}
++	return false;
++}
++
+ /*
+  * LK's carve-outs: firmware, TEE, modem and the panel's buffer, most of them
+- * no-map and fenced by the EMI MPU. Reusable pools are left to the OS.
++ * no-map and fenced by the EMI MPU. Reusable pools are left to the OS, and so
++ * is a region a node of its own already holds: Linux would report the two as
++ * overlapping, and a mapped copy inside a no-map node stops that node being
++ * reserved.
+  */
+ static int ft_lk_reserved(void *blob)
+ {
+@@ -302,6 +325,7 @@ static int ft_lk_reserved(void *blob)
+ 	struct fdt_memory mem;
+ 	char name[32];
+ 	u64 addr, size;
++	bool no_map;
+ 	int i, node, sub, ret;
+ 
+ 	for (i = 0; i < fdt_num_mem_rsv(lk_fdt); i++) {
+@@ -321,12 +345,14 @@ static int ft_lk_reserved(void *blob)
+ 			continue;
+ 		strlcpy(name, fdt_get_name(lk_fdt, sub, NULL), sizeof(name));
+ 		name[strcspn(name, "@")] = '\0';
++		no_map = fdt_getprop(lk_fdt, sub, "no-map", NULL);
+ 		for (i = 0; !fdt_get_resource(lk_fdt, sub, "reg", i, &res); i++) {
++			if (ft_reserved_covers(blob, res.start, res.end, no_map))
++				continue;
+ 			mem.start = res.start;
+ 			mem.end = res.end;
+ 			ret = fdtdec_add_reserved_memory(blob, name, &mem, NULL, 0, NULL,
+-							 fdt_getprop(lk_fdt, sub, "no-map", NULL) ?
+-							 FDTDEC_RESERVED_MEMORY_NO_MAP : 0);
++							 no_map ? FDTDEC_RESERVED_MEMORY_NO_MAP : 0);
+ 			/* The OS's tree has its own node of that name and address */
+ 			if (ret && ret != -FDT_ERR_EXISTS)
+ 				return ret;
+-- 
+2.55.0
