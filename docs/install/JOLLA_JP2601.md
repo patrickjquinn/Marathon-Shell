@@ -1,10 +1,9 @@
 # Installing Marathon on the Jolla Phone (2026)
 
-> **Not ready for a stock phone yet.** An install needs a release that
-> carries `boot-uboot-jp2601.img`, Marathon's U-Boot for `boot_b`. Releases
-> up to 26121502 carry only the `userdata` image. Until a release with both
-> is out, stop after [step 3](#3-unlock-the-bootloader). Steps marked
-> **TODO: confirm** or **Confirm on device** are not checked yet.
+> **Not yet tested on a stock phone.** 26121503 is the first release that
+> carries `boot-uboot-jp2601.img`, Marathon's U-Boot for `boot_b`; earlier
+> releases carry only the `userdata` image. Steps marked **TODO: confirm** or
+> **Confirm on device** are not checked yet.
 
 This replaces Sailfish OS on the Jolla Phone (2026), model JP2601. **Everything
 in the phone's internal storage is erased**: your apps, accounts, photos and
@@ -128,12 +127,11 @@ tagged `jolla-jp2601-<version>`. Take the newest that has these three files:
 | `boot-uboot-jp2601.img` | Marathon's U-Boot as a boot image for `boot_b`: exactly 64 MiB, U-Boot as the kernel, zeroes after it. |
 | `jp2601-duranium-<date>-<rev>.SHA256SUMS` | Checksums of the files above, and of the root on its own (`.ext4`, `.ext4.zst`), which the release does not carry. |
 
-> **TODO: confirm** the first release that carries `boot-uboot-jp2601.img`,
-> and put its tag and file names here.
+The first release with all three files is `jolla-jp2601-26121503`:
 
 ```sh
-R=https://github.com/patrickjquinn/Marathon-Shell/releases/download/jolla-jp2601-<version>
-N=jp2601-duranium-<date>-<rev>
+R=https://github.com/patrickjquinn/Marathon-Shell/releases/download/jolla-jp2601-26121503
+N=jp2601-duranium-20261215-89becc1
 curl -fLO "$R/$N.userdata.img.zst"
 curl -fLO "$R/boot-uboot-jp2601.img"
 curl -fLO "$R/$N.SHA256SUMS"
