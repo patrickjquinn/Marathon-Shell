@@ -60,7 +60,10 @@ what we need).
   ticks (`HapticManager.light()`, the keyboard's tick), as every step of
   the shell's own selection does. A left step nothing took leaves the app
   for Frames, as the home grid's first column does; from Frames left goes
-  to the Hub, whose rows take up and down, and right comes back.
+  to the Hub, whose rows take up and down, and right comes back. Keel
+  apps, Pacific and Android windows with "Arrow keys in Android apps" off
+  have no selection: the trackpad scrolls them, and a left swipe leaves
+  them for Frames.
 - **The BlackBerry key**, pressed and let go, is `systemMenuTriggered`; the
   shell asks `Tasks.handleSystemMenu`, which calls the runner's
   `Lifecycle1.Menu` (the page's pulley opens; it answers false when the
