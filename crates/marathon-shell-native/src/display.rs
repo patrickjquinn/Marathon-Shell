@@ -1606,8 +1606,21 @@ async fn follow_accelerometer(
 ) -> zbus::Result<Followed> {
     let proxy = SensorProxyProxy::new(bus).await?;
     let mut owners = proxy.inner().receive_owner_changed().await?;
-    if !proxy.has_accelerometer().await? {
-        return Ok(Followed::Done);
+    match proxy.has_accelerometer().await {
+        Ok(true) => {}
+        Ok(false) => return Ok(Followed::Done),
+        // Not running, and nothing starts it: wait for one to start.
+        Err(e)
+            if matches!(
+                zbus::DBusError::name(&e).as_str(),
+                "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            ) =>
+        {
+            owners.next().await;
+            return Ok(Followed::Lost);
+        }
+        Err(e) => return Err(e),
     }
     report(Turn::Available);
     let mut turns = proxy.receive_accelerometer_orientation_changed().await;
@@ -2191,6 +2204,40 @@ mod tests {
                     assert_eq!(next().await, Turn::Available);
                     assert_eq!(next().await, Turn::Orientation("portrait-inverted"));
                     assert_eq!(second_claims.load(Ordering::SeqCst), 1);
+                    drop(want);
+                };
+                futures_lite::future::zip(follow_rotation(&shell, &wanted, &report), test).await;
+            });
+        }
+
+        #[test]
+        fn a_sensor_proxy_that_starts_later_is_followed() {
+            if !found("dbus-daemon") {
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let (_daemon, address) = bus(dir.path());
+            async_io::block_on(async {
+                let shell = zbus::connection::Builder::address(address.as_str())
+                    .build()
+                    .await
+                    .unwrap();
+                let (want, wanted) = async_channel::unbounded();
+                let (tx, turns) = async_channel::unbounded();
+                let report = move |turn| {
+                    tx.try_send(turn).unwrap();
+                };
+                let test = async {
+                    // A retry timer would by now be seconds from firing.
+                    async_io::Timer::after(Duration::from_secs(10)).await;
+                    assert!(turns.is_empty());
+                    let claims = Arc::new(AtomicUsize::new(0));
+                    let _proxy = sensor_proxy(&address, "normal", &claims).await;
+                    let turn = super::super::io::timeout(Duration::from_secs(2), turns.recv())
+                        .await
+                        .expect("a turn within 2 s of the proxy starting")
+                        .unwrap();
+                    assert_eq!(turn, Turn::Available);
                     drop(want);
                 };
                 futures_lite::future::zip(follow_rotation(&shell, &wanted, &report), test).await;
