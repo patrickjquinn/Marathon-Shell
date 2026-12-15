@@ -148,10 +148,11 @@ any item.
     refresh key (`KEY_REFRESH`, between the MP01's volume keys) and D-Bus
     `Display1.FullRefresh`; requests within 500 ms are one clear;
   - automatically, on a budget: each frame drawn in `fast` adds one unit of
-    ghosting and each whole-screen change (an app switch, unlock, Home, the
-    shell's state) adds 30. At 60 units, once the screen has been still for
-    1.5 s, the shell clears; at most one automatic clear every 20 s. Off
-    with Settings' Clear ghosting.
+    ghosting. At 600 units (about half a minute of scrolling), once the
+    screen has been still for 3 s, the shell clears; at most one automatic
+    clear every 2 minutes. An app switch, unlock, Home, the keyboard, a
+    notification or the clock never clear: the stock waveforms settle most
+    ghosting on the way back to rest. Off with Settings' Clear ghosting.
 - **Screen off:** nothing is written, and pending clears are dropped.
 
 What the ladder does not do yet: lock to `fast` while a video or the
@@ -163,7 +164,11 @@ CPLD's temperature register), and clear before Doze turns the display off.
 
 While the panel is in `fast`, a frame waits until the previous one is 50 ms
 old (`MARATHON_EINK_PACE_MS`, 0 turns it off), in the scene graph's
-`beforeFrameBegin` on the render thread. The DSI link stays at 60 Hz, which
+`beforeFrameBegin` on the render thread. `MARATHON_EINK_MIN_FRAME_VBLANKS`
+(off by default) instead holds every frame, in every waveform, for that
+many vblanks: the stock CPLD latches a frame only once scanout has held it
+for 13, so a scene changing every vblank reaches the ink only when it
+stops. Animations then step by the clock. The DSI link stays at 60 Hz, which
 the CPLD needs; only content changes are paced. The first frame after a
 pause goes at once, so touch-down latency is unchanged. Clients see their
 frame callbacks at the same pace and draw no more than the panel shows.
@@ -308,8 +313,9 @@ Functional, in order:
    drag and `[quality]` ~350 ms after release. Typing in a text field:
    `[text]`, back to `[quality]` 1.5 s after the last key.
 4. Refresh tile, Settings' Refresh screen and the refresh key each flash
-   once, after the screen is still. Scroll a long list for 3 s and stop:
-   one automatic flash ~1.5 s later, none on a short scroll.
+   once, after the screen is still. Scroll a long list for 30 s and stop:
+   one automatic flash ~3 s later, none on a short scroll, an app switch or
+   unlock.
 5. The palette: paper everywhere in the shell; Settings in paper; nothing
    on screen updates while idle (no caret blink, no spinner).
 6. Kill switches if something misbehaves: `MARATHON_EINK_PACE_MS=0` (no

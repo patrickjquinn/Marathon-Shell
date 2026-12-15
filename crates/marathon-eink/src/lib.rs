@@ -66,8 +66,6 @@ pub enum Input {
     Frame,
     /// The user asked for a clear: the refresh key, tile or button.
     Clear,
-    /// Most of the screen changed at once: an app switch, unlock or Home.
-    Replaced,
     /// The screen is going off on a still face (the sleep screen): rest and
     /// clear it now, whatever was moving or typed.
     Sleep,
@@ -97,10 +95,10 @@ pub struct Tuning {
     /// (video, an app animating, keyboard scrolling).
     pub motion_frames: usize,
     pub motion_window: Duration,
-    /// Frames drawn in `fast` before the still screen is cleared.
+    /// Frames drawn in `fast` before the still screen is cleared. The
+    /// stock waveforms settle most ghosting on the way back to rest, so
+    /// this is long: about half a minute of paced scrolling.
     pub clear_budget: u32,
-    /// What a whole-screen change adds to that count.
-    pub replaced_cost: u32,
     /// How long the screen stays still before an automatic clear.
     pub clear_still: Duration,
     /// The least time between automatic clears.
@@ -118,10 +116,9 @@ impl Default for Tuning {
             typing: Duration::from_millis(1500),
             motion_frames: 4,
             motion_window: Duration::from_millis(300),
-            clear_budget: 60,
-            replaced_cost: 30,
-            clear_still: Duration::from_millis(1500),
-            clear_spacing: Duration::from_secs(20),
+            clear_budget: 600,
+            clear_still: Duration::from_secs(3),
+            clear_spacing: Duration::from_secs(120),
             clear_coalesce: Duration::from_millis(500),
         }
     }
@@ -280,9 +277,6 @@ impl Policy {
                 }
             }
             Input::Clear => self.clear_asked = self.screen_on,
-            Input::Replaced => {
-                self.debt = self.debt.saturating_add(self.tuning.replaced_cost);
-            }
             Input::Sleep => {
                 self.touch = Touch::Up;
                 self.moved_at = None;
@@ -395,6 +389,16 @@ impl Policy {
 /// first frame after a pause goes at once.
 pub fn pace(since_last_frame: Duration, period: Duration) -> Duration {
     period.saturating_sub(since_last_frame)
+}
+
+/// `vblanks` frames of the link at `refresh_hz`; zero for either zero.
+/// The stock CPLD latches a frame only once scanout has held it for 13
+/// vblanks, so a hold of at least that lets a moving scene reach the ink.
+pub fn frame_period(vblanks: u32, refresh_hz: f64) -> Duration {
+    if vblanks == 0 || refresh_hz <= 0.0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(f64::from(vblanks) / refresh_hz)
 }
 
 #[cfg(test)]
@@ -618,20 +622,20 @@ mod tests {
     fn idle_clear_after_enough_fast_frames_and_a_still_screen() {
         let mut c = Clock::new();
         assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
-        // Three seconds of paced scrolling: 60 frames at 20 Hz.
+        // Thirty seconds of paced scrolling: 600 frames at 20 Hz.
         let mut ms = 1000;
-        for _ in 0..60 {
+        for _ in 0..600 {
             ms += 50;
             c.policy.handle(Input::Scroll, c.at(ms));
             c.policy.handle(Input::Frame, c.at(ms));
             assert_eq!(c.policy.poll(c.at(ms)), NONE);
         }
-        // Rests at +350, clears once the screen has been still 1.5 s.
+        // Rests at +350, clears once the screen has been still 3 s.
         assert_eq!(
-            c.run_until(10_000),
-            vec![(4350, QUALITY), (5500, Action::Clear)]
+            c.run_until(60_000),
+            vec![(31_350, QUALITY), (34_000, Action::Clear)]
         );
-        assert_eq!(c.policy.deadline(c.at(10_000)), None);
+        assert_eq!(c.policy.deadline(c.at(60_000)), None);
     }
 
     #[test]
@@ -645,24 +649,61 @@ mod tests {
     }
 
     #[test]
+    fn everyday_use_does_not_clear() {
+        let mut c = Clock::new();
+        let mut ms = 0;
+        // A minute of swipes, taps and short scrolls, a few seconds apart.
+        for _ in 0..12 {
+            ms += 3000;
+            assert_eq!(c.input(ms, Input::Scroll), vec![FAST]);
+            for _ in 0..40 {
+                ms += 50;
+                c.policy.handle(Input::Scroll, c.at(ms));
+                c.policy.handle(Input::Frame, c.at(ms));
+            }
+            assert_eq!(c.run_until(ms + 2000), vec![(ms + 350, QUALITY)]);
+            ms += 2000;
+        }
+        assert_eq!(c.run_until(ms + 120_000), vec![]);
+    }
+
+    #[test]
+    fn a_ticking_clock_never_clears() {
+        let mut c = Clock::new();
+        c.policy.debt = 599;
+        for minute in 1..=60u64 {
+            assert_eq!(c.input(minute * 60_000, Input::Frame), NONE);
+        }
+        assert_eq!(c.run_until(4_000_000), vec![]);
+    }
+
+    #[test]
+    fn typing_never_clears() {
+        let mut c = Clock::new();
+        c.policy.debt = 1000;
+        assert_eq!(c.input(1000, Input::Key), vec![TEXT]);
+        let mut ms = 1000;
+        for _ in 0..40 {
+            ms += 400;
+            assert_eq!(c.input(ms, Input::Key), NONE);
+        }
+        // The clear waits until typing has stopped and the screen is still.
+        assert_eq!(
+            c.run_until(ms + 5000),
+            vec![(ms + 1500, QUALITY), (ms + 3000, Action::Clear)]
+        );
+    }
+
+    #[test]
     fn idle_clears_are_spaced() {
         let mut c = Clock::new();
         c.policy.debt = 1000;
         assert_eq!(c.input(10, Input::Frame), NONE);
-        assert_eq!(c.run_until(1600), vec![(1510, Action::Clear)]);
+        assert_eq!(c.run_until(3100), vec![(3010, Action::Clear)]);
         c.policy.debt = 1000;
-        assert_eq!(c.input(2000, Input::Frame), NONE);
-        // Still since 2 s, but the last clear was at 1.51 s.
-        assert_eq!(c.run_until(30_000), vec![(21_510, Action::Clear)]);
-    }
-
-    #[test]
-    fn whole_screen_changes_spend_the_budget() {
-        let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Replaced), NONE);
-        assert_eq!(c.run_until(5000), vec![]);
-        assert_eq!(c.input(6000, Input::Replaced), NONE);
-        assert_eq!(c.run_until(9000), vec![(7500, Action::Clear)]);
+        assert_eq!(c.input(4000, Input::Frame), NONE);
+        // Still since 4 s, but the last clear was at 3.01 s.
+        assert_eq!(c.run_until(200_000), vec![(123_010, Action::Clear)]);
     }
 
     #[test]
@@ -753,5 +794,41 @@ mod tests {
         assert_eq!(pace(16 * MS, period), 34 * MS);
         assert_eq!(pace(50 * MS, period), Duration::ZERO);
         assert_eq!(pace(Duration::from_secs(3), period), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_frame_holds_for_its_vblanks() {
+        let period = frame_period(16, 60.0);
+        assert_eq!(period.as_micros(), 266_666);
+        assert!(period > frame_period(12, 60.0));
+        assert_eq!(
+            pace(frame_period(1, 60.0), period).as_micros(),
+            frame_period(15, 60.0).as_micros()
+        );
+        assert_eq!(frame_period(0, 60.0), Duration::ZERO);
+        assert_eq!(frame_period(16, 0.0), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_burst_of_frames_reaches_the_panel_at_the_hold() {
+        // A swipe draws every vblank; held, each frame stays 16.
+        let period = frame_period(16, 60.0);
+        let vblank = frame_period(1, 60.0);
+        let mut now = Duration::ZERO;
+        let mut began = Vec::new();
+        let mut last: Option<Duration> = None;
+        while now < Duration::from_secs(2) {
+            if let Some(prev) = last {
+                now += pace(now.saturating_sub(prev), period);
+            }
+            began.push(now);
+            last = Some(now);
+            now += vblank;
+        }
+        assert!(began
+            .windows(2)
+            .all(|w| w[1].saturating_sub(w[0]) >= period));
+        // The first at once, then one every 16 vblanks.
+        assert_eq!(began.len(), 9);
     }
 }
