@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 23:00:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mp01: Describe the sensors
+
+The MP01's IMU, light/proximity sensor and magnetometer sit on the
+buses the stock firmware gives the SCP: SCP SPI1 on GPIO38-41, SCP I2C0
+on GPIO132/133 and SCP I2C2 on GPIO148/149. Those pads also carry the
+AP's SPI2, I2C1 and I2C9, so mux them to the AP and describe the chips
+there, as on the Zinwa Q25 (same SoC and pin plan). The magnetometer,
+a Voltafield AF6133E, has no mainline driver; its bus is enabled.
+
+---
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+--- a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+@@ -853,6 +853,37 @@
+ 			bias-pull-up;
+ 		};
+ 	};
++
++	/* The SCP's sensor buses, handed to the AP's controllers. */
++	sensor_i2c1_pins: sensor-i2c1-default-state {
++		pins-bus {
++			pinmux = <PINMUX_GPIO132__FUNC_SCL1>,
++				 <PINMUX_GPIO133__FUNC_SDA1>;
++			bias-pull-up;
++		};
++	};
++
++	sensor_i2c9_pins: sensor-i2c9-default-state {
++		pins-bus {
++			pinmux = <PINMUX_GPIO148__FUNC_SCL9>,
++				 <PINMUX_GPIO149__FUNC_SDA9>;
++			bias-pull-up;
++		};
++	};
++
++	sensor_spi2_pins: sensor-spi2-default-state {
++		pins-spi {
++			pinmux = <PINMUX_GPIO38__FUNC_SPI2_CLK>,
++				 <PINMUX_GPIO39__FUNC_SPI2_CSB>,
++				 <PINMUX_GPIO40__FUNC_SPI2_MO>;
++			bias-disable;
++		};
++
++		pins-spi-mi {
++			pinmux = <PINMUX_GPIO41__FUNC_SPI2_MI>;
++			bias-pull-down;
++		};
++	};
+ };
+ 
+ /*
+@@ -1014,6 +1045,41 @@
+ 	};
+ };
+ 
++/* Magnetometer: Voltafield AF6133E (stock SCP I2C0). */
++&i2c1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&sensor_i2c1_pins>;
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++/* Ambient light and proximity: TYHX HX32062S (stock SCP I2C2). */
++&i2c9 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&sensor_i2c9_pins>;
++	clock-frequency = <100000>;
++	status = "okay";
++
++	light-sensor@2b {
++		compatible = "tyhx,hx32062se";
++		reg = <0x2b>;
++		proximity-near-level = <3800>;
++	};
++};
++
++/* IMU: TDK ICM-4N607 (stock SCP SPI1), an ICM-42607-P; polled. */
++&spi2 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&sensor_spi2_pins>;
++	status = "okay";
++
++	imu@0 {
++		compatible = "invensense,icm42607p";
++		reg = <0>;
++		spi-max-frequency = <10000000>;
++	};
++};
++
+ /* Volume down and the refresh key between the volume keys. */
+ &keypad {
+ 	pinctrl-names = "default";
+-- 
+2.55.0
