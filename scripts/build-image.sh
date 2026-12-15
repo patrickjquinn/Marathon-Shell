@@ -230,24 +230,21 @@ build_if_missing "marathon-shipwright-apps"  'marathon-shipwright-apps-*.apk' "$
 # local Marathon-Deckard instead.
 DECKARD_SRC="${DECKARD_SRC-}" \
 build_if_missing "deckard"                   'deckard-[0-9]*.apk'             "$LIB/build-deckard-apk.sh"                   "$APORTS_DIR/deckard/APKBUILD"
-# What the device's overlay depends on of the baseline (marathon-phone,
-# every phone) and the userdata carrier's runtime (marathon-carrier).
-# shellcheck source=/dev/null disable=SC2154,SC2086 # depends comes from the APKBUILD, a list
-OVERLAY_DEPENDS=" $(set +u; . "$APORTS_DIR/device-$DEVICE-marathon/APKBUILD" 2>/dev/null; echo $depends) "
-case $OVERLAY_DEPENDS in *" marathon-phone "*)
-    APORT=marathon-phone NO_DEPS=1 build_if_missing "marathon-phone" 'marathon-phone-[0-9]*.apk' \
-        "$LIB/build-aport-apk.sh" "$APORTS_DIR/marathon-phone/APKBUILD" ;;
-esac
-case $OVERLAY_DEPENDS in *" marathon-carrier "*)
-    APORT=marathon-carrier NO_DEPS=1 build_if_missing "marathon-carrier" 'marathon-carrier-[0-9]*.apk' \
-        "$LIB/build-aport-apk.sh" "$APORTS_DIR/marathon-carrier/APKBUILD" ;;
-esac
-# Android's images, for the HackberryPi overlay on the Pi 5 and for every
-# phone (marathon-phone depends on them).
-case "$DEVICE:$OVERLAY_DEPENDS" in raspberry-pi5:* | *" marathon-phone "*)
-APORT=deckard-images NO_DEPS=1 \
-build_if_missing "deckard-images"            'deckard-images-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/deckard-images/APKBUILD"
-esac
+# The device's class and capabilities (its manifest, devices.py caps) pick
+# the layers it takes (docs/PORTING.md): marathon-phone for a phone,
+# marathon-android and Android's images for Deckard, marathon-carrier for
+# the encrypted /home. An enclosure's capabilities count for its board's
+# target (the HackberryPi's for the Pi 5's).
+CAPS="$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" caps "$DEVICE" 2>/dev/null || true)"
+cap() { printf '%s\n' "$CAPS" | grep -qx "CAP_$1"; }
+LAYERS=""
+cap CLASS=phone && LAYERS="$LAYERS marathon-phone"
+cap DECKARD=1 && LAYERS="$LAYERS marathon-android deckard-images"
+cap LUKS=1 && LAYERS="$LAYERS marathon-carrier"
+for layer in $LAYERS; do
+    APORT=$layer NO_DEPS=1 build_if_missing "$layer" "$layer-[0-9]*.apk" \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/$layer/APKBUILD"
+done
 # Zinwa Q25: its device package and every q25-*, *-q25 and mt6789-* aport,
 # the kernel (linux-zinwa-q25) among them, which depend on each other; the
 # modem's ModemManager depends only on Alpine packages, which abuild needs
@@ -393,12 +390,8 @@ FACTORY_RESET_UNITS="usr/lib/systemd/system/marathon-factory-reset.socket usr/li
 PI_AB_EXTRA="usr/share/marathon/ab usr/share/mkinitfs usr/lib/systemd/system.conf.d usr/lib/systemd/system/systemd-repart.service.d usr/libexec/marathon-factory-reset usr/libexec/marathon-wipe-data $FACTORY_RESET_UNITS"
 rm -rf "$OTA_TRANSFERS" "$OTA_KEYRING"
 for d in $PI_AB_EXTRA; do rm -rf "${DURANIUM_DIR:?}/mkosi.extra/$d"; done
-OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/sysupdate.d"
-case "$MARATHON_TARGET_DEVICE" in
-    raspberry-pi*) OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/pi/sysupdate.d" ;;
-    zinwa-q25) OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/q25/sysupdate.d" ;;
-    *) [ -z "$CARRIER" ] || OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/carrier/sysupdate.d" ;;
-esac
+# The device's manifest names its update templates (devices.py ota).
+OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" ota "$MARATHON_TARGET_DEVICE")"
 if [ "$OTA" = 1 ]; then
     OTA_URL="${MARATHON_OTA_URL:-https://github.com/patrickjquinn/marathon-updates/releases/download/${MARATHON_OTA_CHANNEL:-stable}}"
     OTA_PUBKEY="${MARATHON_OTA_PUBKEY:-$MARATHON_IMAGE_SRC/ota/marathon-ota.asc}"

@@ -8,7 +8,28 @@ name = "Minimal Phone MP01"
 manufacturer = "Minimal Company"
 soc = "mt6789"
 status = "bring-up"
+class = "phone"
 package = "device-minimal-mp01-marathon"
+
+[capabilities]
+carrier = true
+luks = true
+boot_counting = true
+ota = "carrier"
+splash = "static-eink"
+eink = true
+deckard = true
+# Not yet: q25-md1-owner hardcodes the Q25's memory map (README.md).
+modem = false
+# Not yet: its libmnl.so is another build whose L1 image offset is not found.
+gnss = false
+# Not yet: no mainline driver for either sensor.
+camera = false
+# Not yet: its enable shares GPIO12 with the panel; neard stays off until that is checked.
+nfc = false
+keyboard = true
+# None fitted; stock's arrows are the fingerprint sensor's.
+trackpad = false
 
 # mkosi builds the root alone; the wrapper puts it on the userdata carrier
 # beside an ESP made from the root's /boot, as for the Q25.

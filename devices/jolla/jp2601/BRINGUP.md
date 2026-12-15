@@ -127,7 +127,7 @@ profile, splash, USB networking, Deckard's settings).
 | Slot kept (LK's A/B tries) | yes | `jp2601-mark-boot-successful`, the MP01's, marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
 | U-Boot update from the root | yes, unverified | `devices/jolla/jp2601/u-boot` built by `scripts/jolla/build-jp2601-uboot.sh` into the root; `jp2601-uboot-update` rewrites `boot_b`'s boot image (kernel only; the rescue FIT and alive marker stay) once a boot is blessed, keeping the old head in `/var/lib/marathon/boot_b-head.prev` |
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
-| Firewall, hardening sysctl, logind policy | no | Q25-only files in `device-zinwa-q25-marathon`; they belong in the shared `marathon-phone-base` (WP1) |
+| Firewall, hardening sysctl, logind policy | yes, unverified | `marathon-base-config`, every device's base (docs/PORTING.md) |
 
 The screen blanks after the usual idle timeout into Doze (CRTC off, DPMS
 Off); the power key and touch wake it.

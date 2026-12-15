@@ -1,16 +1,16 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=91
+pkgrel=92
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
-depends="device-zinwa-q25 marathon-phone q25-gpu-render mt6789-platform
- q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware
- upower-q25 q25-modem q25-gnss-firmware marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer
- cryptsetup e2fsprogs pipewire-filter-graph pipewire-filter-graph-builtin neard neard-systemd"
+depends="device-zinwa-q25 marathon-android marathon-phone q25-gpu-render mt6789-platform
+ q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware upower-q25 q25-modem q25-gnss-firmware
+ marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer cryptsetup pipewire-filter-graph
+ pipewire-filter-graph-builtin neard neard-systemd"
 install="$pkgname.post-install"
 # The private generic-G99 trial overlay also owned this same generated profile.
 replaces="device-mediatek-g99-marathon"
@@ -160,7 +160,7 @@ bc62f4aaf005f6aa71e6e3924d57af0fbeda769d1d0fefb45d410d70df85dc4aa696ed3788bf067c
 b30ec5e99ef3a17ee10ffcfe784d4eed8f36bd9cb5968fdb8e1eef103e5fd68db8c06b6cb4817fe9f1ebc9be829d9a5576e8ee8784b59fa01a55830dc4df6ee0  VoiceCall.conf
 aac6a7165a0ad6f48386998f5d5a346e307fd37caf890ebedceeb4c587266cbdfa8b1c5c8ff66ed243420d81ddcc3e174ff9da87248041524c33c094d48ce661  q25-mic-gain.conf
 1721b80e84a1bb34dfb1c3467e6395a9f5a3030a37e88228103c2d66be6041850f5931794f69720fa6a44be370c673728914e1982c0f98b46c75654d72404ee8  61-q25-sensor-local.rules
-771ee210e8985a0c99650e0dea0a2bb1f9da06a99ede583a8cfc82dc4db390620ddb01f02ead1543a27c2816422a19e4cc0fdb195c84a9a849d028ce0b32b026  q25.preset
+f4e4daf08d98e11c9395d3cc89f48cf1b393f3e12d400fadb6e4010a2cf75304e8d6c55642c9915f4afa47194920f6670e2e1e44b3e2001b50915b5c4dd66944  q25.preset
 dd74eaa4f25b674fc6ed47c7cd1b4ab0dbde1d9cbfe661a69a2c16a5a49a0ba58f05cba5bd834695cd2bd2f2ca06153f38617fb605279038f52db61746df6f57  q25-root-dio.service
 63df205323a38c534decdc6a030e872f4c5997778aabed08a619151361d7c1531c90275938511c61a6c1bdb1c75d0739b7d00567bde2ea33c6ba11c952352fa0  q25-root-grow
 42a5d63e17226632be80493adca33f25bd5dcd5645d96d8d2819051355f53da6823eb04c57aac5fff774c4b963efd92a10bea623943b268612c417cd3cf09b89  q25-root-grow.service

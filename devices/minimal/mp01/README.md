@@ -44,13 +44,15 @@ declares it but stock loads no driver for it.
 
 ## The system
 
-The MP01 carries what every Marathon phone does (`marathon-phone`):
+The MP01 carries what every Marathon device does (`marathon-base-config`):
 Plymouth's splash and its hand-over to the shell, the default-deny
-firewall and kernel hardening, logind's key policy, USB networking and
-Android (Deckard). `marathon-carrier` gives it the encrypted `/home` (the
+firewall and kernel hardening, logind's key policy. As a phone it adds
+USB networking (`marathon-phone`), and it takes Android
+(`marathon-android`) and `marathon-carrier`: the encrypted `/home` (the
 PIN is asked on Plymouth's prompt, with the keyboard's Alt digits), root
-growth and the over-the-air root install with its boot counting.
-`scripts/ci/check-phone-baseline.py` fails CI when a phone drifts from that.
+growth and the over-the-air root install with its boot counting
+(docs/PORTING.md). `tools/devices/devices.py layers` fails CI when a
+device drifts from its class and capabilities.
 
 What is the MP01's own:
 

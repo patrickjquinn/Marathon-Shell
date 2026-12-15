@@ -4,7 +4,7 @@
 pkgname=device-pine64-pinephone-marathon
 pkgdesc="PINE64 PinePhone device package for Marathon OS"
 pkgver=1.0.0
-pkgrel=5
+pkgrel=6
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="Apache-2.0"
 arch="aarch64"
@@ -17,19 +17,15 @@ options="!check !archcheck"
 # WirePlumber's: the "Voice Call" UCM verb during a ModemManager call.
 depends="
 	device-pine64-pinephone
+	marathon-phone
 	device-pine64-pinephone-audio
 	linux-postmarketos-allwinner-marathon
 	u-boot-pinephone-marathon
-	marathon-shell
-	marathon-base-config
-	marathon-plymouth-theme
-	plymouth
 	u-boot-tools
 "
 install="$pkgname.post-install"
 source="
 	greetd-marathon.toml
-	logind.conf
 	device-profile.conf
 	marathon-boot.cmd
 	"
@@ -41,10 +37,6 @@ package() {
 	install -Dm644 "$srcdir/greetd-marathon.toml" \
 		"$pkgdir/etc/greetd/marathon-config.toml"
 
-	# The shell handles the power key (lock / power menu). Left to
-	# logind's default, a press powers the phone off.
-	install -Dm644 "$srcdir/logind.conf" \
-		"$pkgdir/etc/systemd/logind.conf.d/50-marathon.conf"
 
 	# Generated from devices/pine64/pinephone/device.toml.
 	install -Dm644 "$srcdir/device-profile.conf" \
@@ -58,7 +50,6 @@ package() {
 
 sha512sums="
 cb4ae7fb9259b803c1adb79e378397649ca2cd35c0b1e6c33d0f30fa20ae45a018e5209840eed57dfc6d3fb21a07a503b5a5776c358ee5347b80bf9a3e36677a  greetd-marathon.toml
-334899f6aca24687cb8e1d41ae41821c22cd5626f2674c3c2bc661687b039dba4dbd0f126063f81bee64927ffc9c6c4d1ce3682a5c27861effbfe3d15b78a8b5  logind.conf
 f86220c61323460d4fc507fe2d1b3bef3f3bdc2a804c693bc5122e2e9fbcaa090151771d06e4aba21c3c4a0c7f7f046635d7609c4b13a7e7db64d88328eb077b  device-profile.conf
-e52c281fb3e043502fa0d6ced696dd78b95a74ccce1947d8d90d9bf6ad93d34f17113bb7dfabca8549b3b4504b10ec81cc0bb38b03fc3d4800ee8f9431839935  marathon-boot.cmd
+9fd15fcea71f14d93788bb79199d3bc3fc313831d17163fadf88963fecad3e4a22127a36181ff4c07cbdad5d5782d7107f82b117cb5ba50819ddfda975dd9007  marathon-boot.cmd
 "

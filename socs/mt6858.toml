@@ -30,3 +30,8 @@ gpu_stack = "mesa-panfrost"
 live_blur = true
 # PanVK drives the G610 (Valhall CSF), so apps' Vulkan stays on the GPU.
 vulkan_driver = "panfrost"
+
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false

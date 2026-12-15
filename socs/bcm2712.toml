@@ -28,3 +28,12 @@ live_blur = false
 gpu_msaa = 4
 # Flatpak runtimes ship seven Mesa Vulkan drivers, lavapipe with LLVM.
 vulkan_driver = "broadcom"
+
+# No radios beyond Wi-Fi and Bluetooth on the SoC's boards.
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false
+modem = false
+gnss = false
+nfc = false

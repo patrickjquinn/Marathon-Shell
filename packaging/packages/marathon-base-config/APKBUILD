@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=80
+pkgrel=81
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -43,7 +43,13 @@ depends="
 	ttf-dejavu
         greetd
 	gpg
+	plymouth
+	marathon-plymouth-theme
+	nftables
 "
+# These moved here from marathon-phone and the device overlays.
+replaces="marathon-phone device-oneplus-enchilada-marathon device-pine64-pinephone-marathon
+ device-purism-librem5-marathon device-raspberry-pi5-marathon"
 # font-noto-cjk, font-noto-devanagari: Chinese, Japanese, Korean and Hindi
 # text, which otherwise renders as boxes. Noto Sans/Serif CJK are Android's
 # CJK fonts; font-noto-cjk is Regular and Bold only (93 MB installed;
@@ -86,6 +92,19 @@ source="
 	20-marathon-connectivity.conf
 	marathon-pstore-keep
 	apns-conf.xml
+	marathon-base.preset
+	marathon-base-logind.conf
+	marathon-base-hardening.sysctl
+	marathon-base-firewall.nft
+	marathon-base-firewall.service
+	marathon-splash-handover
+	marathon-splash-handover.service
+	marathon-splash-greetd.conf
+	marathon-splash-plymouth-start.conf
+	marathon-splash-plymouth-quit.conf
+	marathon-splash-plymouth-quit-wait.conf
+	marathon-plymouth.files
+	marathon-plymouth-newroot.hook
 "
 package() {
 	install -Dm644 "$srcdir/apns-conf.xml" "$pkgdir/usr/share/marathon/apns-conf.xml"
@@ -383,6 +402,8 @@ EOF
 	# kernel's default each wakeup runs its cluster at fmax.
 	cat > "$pkgdir/usr/lib/sysctl.d/50-marathon-power.conf" <<'EOF'
 -kernel.sched_util_clamp_min_rt_default = 0
+# Fewer idle wakeups: the per-CPU VM statistics every 10 s, not every 1 s.
+vm.stat_interval = 10
 EOF
 	install -Dm755 "$srcdir/marathon-pstore-keep" \
 		"$pkgdir/usr/libexec/marathon/pstore-keep"
@@ -440,6 +461,30 @@ EOF
 	# Enable graphical target by default
 	ln -sf /usr/lib/systemd/system/graphical.target \
 		"$pkgdir/etc/systemd/system/default.target"
+
+	local sd="$pkgdir/usr/lib/systemd/system"
+	install -Dm644 "$srcdir/marathon-base.preset" "$pkgdir/usr/lib/systemd/system-preset/06-marathon-base.preset"
+	# The shell handles the keys; greetd owns tty1 and nothing else is a console.
+	install -Dm644 "$srcdir/marathon-base-logind.conf" "$pkgdir/usr/lib/systemd/logind.conf.d/40-marathon-base.conf"
+	install -Dm644 "$srcdir/marathon-base-hardening.sysctl" "$pkgdir/usr/lib/sysctl.d/60-marathon-hardening.conf"
+	# Default-deny inbound.
+	install -Dm644 "$srcdir/marathon-base-firewall.nft" "$pkgdir/usr/share/marathon/firewall.nft"
+	install -Dm644 "$srcdir/marathon-base-firewall.service" "$sd/marathon-base-firewall.service"
+	ln -sf ../marathon-base-firewall.service "$sd/sysinit.target.wants/marathon-base-firewall.service"
+
+	# One Plymouth from the initramfs to the shell, which takes its frame
+	# over. It outlives switch_root, so its font and plugins come from the
+	# real root.
+	install -Dm644 "$srcdir/marathon-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-marathon-plymouth.files"
+	install -Dm755 "$srcdir/marathon-plymouth-newroot.hook" "$pkgdir/usr/share/mkinitfs/hooks-cleanup/90-marathon-plymouth-newroot.sh"
+	install -d "$pkgdir/usr/share/fonts"
+	ln -s marathon/Sora-Regular.ttf "$pkgdir/usr/share/fonts/Plymouth.ttf"
+	install -Dm644 "$srcdir/marathon-splash-plymouth-start.conf" "$sd/plymouth-start.service.d/60-marathon-initramfs.conf"
+	install -Dm644 "$srcdir/marathon-splash-greetd.conf" "$sd/greetd.service.d/60-marathon-splash.conf"
+	install -Dm644 "$srcdir/marathon-splash-plymouth-quit.conf" "$sd/plymouth-quit.service.d/60-marathon-splash.conf"
+	install -Dm644 "$srcdir/marathon-splash-plymouth-quit-wait.conf" "$sd/plymouth-quit-wait.service.d/60-marathon-splash.conf"
+	install -Dm644 "$srcdir/marathon-splash-handover.service" "$sd/marathon-splash-handover.service"
+	install -Dm755 "$srcdir/marathon-splash-handover" "$pkgdir/usr/libexec/marathon/marathon-splash-handover"
 }
 sha512sums="
 ddede24b5c65f4bef7321411de88b2e571e7fd6cbca5576a44e9984252e582eb754631addb5e4fe097353e5781991d7d77bad04d1384156e22a489a2b68ba79b  99-marathon.conf
@@ -467,4 +512,17 @@ d10016488f9eb217cae82aa0274f2b388f54bb9aefc47e340b3ddff7cb341912638b626800293013
 8bc62ab94330af78f4d7ed3e3a791cb9bbfed7839e053a793cd4c68e12d8643d01cc1b625e2fba911c97535b407e6df41db7e4f84ddc1c1e979c1c310b73d8af  20-marathon-connectivity.conf
 7e2fbb2ed0275f8f7c8f25e401b198b7fe0490b225d9ffea3373b39c69908570a78c33b5c0ea37eaa0114e1305456452c2403bdbdef5947d78e56b34a8276a4d  marathon-pstore-keep
 d51fdc2245aec58ceb32710ba0c0934926d338798a90c6c5e1f26c964c350ef33259501eece5563e6d73b074e55b1e117097633ed4e04b5bc4583fa5dea99bc9  apns-conf.xml
+6865eac41e7dc4f5dd0f4bcf51d98ea6b78c87b258fefdd354c3405ce2b69b8c65d9656a2d70bcb83052371d29a76a1081166b562775ef6f63959d5319fe0282  marathon-base.preset
+52da4450bd540b49a63978b3a6273149d32fa796d2ac31f22fad8e1b341c86d42d03d97c63fd7973504f987c5c5eb472d66da153f724b29372dd2d6941caba3b  marathon-base-logind.conf
+b4050a65776b94ad632fa843bdfcb053963b071590c45f6ec9c288062a9be7bf8833f326be50ca41bf5ee02f2308343a80264dff191fc7f736ae3c657277f53a  marathon-base-hardening.sysctl
+fdc10a7dbffd2fded1bda6268bbe18664b00c9d052c8f9734fa849d666a06738716d82d22df59e89c68d282b697d11f971a153c6ef407f5b697c0da4b28726cc  marathon-base-firewall.nft
+2c65951606387f953039dc7304362b75eb6a002f10ca842d6a4290b4647b6d0dde3a07e4c1921743cefd22b13a0f3812d02f0fa9a63d5476e538e3610aadf778  marathon-base-firewall.service
+d22db7423b5b697f612346ac442dd81ea74e5197bc130faeed193f99081c8ccfddf517c7fc6e9619d8fc2ceccab0e5195524ca5798383a140750b45b4970c817  marathon-splash-handover
+825c5e69f59215133daae73ef8b9e2c35fd573e524250e6a1b2f1f1eceee24a86759f13373bbf215ad7521a06471c06cd0149390e12c96ba6e69d258a0a53fa1  marathon-splash-handover.service
+566e7b05d61133b0b6906e3aef0809e2f281b64443d827419357cf9611f23e128f7a81fc15b8bb6e73526a1455eb13cc58b1a2aa101e8bdb5e88670631c154b7  marathon-splash-greetd.conf
+67c79f7cb55b382310c1215dc6390384f3c46fb3ac604bec8753f1bdd7fab91a257804099e4d005dd5d90496d3b335b904af45f33718698442d3e1c74e4eb98b  marathon-splash-plymouth-start.conf
+f3a4f40d7c8a9ae2b3c501d90ecffee176800ab95054a258495810b50b460555bb639fb1d890d6f9bcab28e95021e4f9bf2fd8512df0bf50df36afe648d65ad3  marathon-splash-plymouth-quit.conf
+c92a9422c1a2307be62d18c41d91b5e884c26e44c589387f834d64dc0d1c9fb7bc878e8deb616cbdc4bb3b0f19a94a6cb8ff06e4c2d2855be2f38ba39ca5f3a3  marathon-splash-plymouth-quit-wait.conf
+44b5f5563b44f0e32aa6b01ff64a1fa5deeac76e4bc691aede0dd1358bcaaa35ca06e8f40f63632ff7b98a338255d43d9c192bcb59035816b5f5b10dac5c5eb4  marathon-plymouth.files
+6c907f0a9b1f9f7f7f12be4465737ed92d6be0ba360c390f5420d0e7636a87538930206beabd0057846977d634df526c3b97965ca364ab3453dd5ddb141dfe91  marathon-plymouth-newroot.hook
 "
