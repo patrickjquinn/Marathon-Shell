@@ -35,6 +35,7 @@ mod desktop;
 pub mod device;
 pub mod display;
 mod eink;
+mod epd;
 pub mod file_model;
 pub mod flashlight;
 mod foreign_focus;

@@ -2,7 +2,7 @@
 # mt6789-platform's, and the kernel, firmware and image layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -12,7 +12,7 @@ options="!check"
 # buffer into mediatek-drm.
 depends="device-minimal-mp01 mp01-kernel-modules q25-connsys-firmware marathon-base-config marathon-shell greetd mt6789-platform
  mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100 alsa-ucm-conf alsa-utils"
-source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json
+source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env"
 package() {
@@ -21,6 +21,7 @@ package() {
     install -Dm644 "$srcdir/greetd-mp01.toml" "$pkgdir/etc/greetd/mp01-config.toml"
     install -Dm644 "$srcdir/50-mp01-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-mp01-session.conf"
     install -Dm644 "$srcdir/eglfs-kms.json" "$pkgdir/etc/mp01/eglfs-kms.json"
+    install -Dm644 "$srcdir/eglfs-kms-direct.json" "$pkgdir/etc/mp01/eglfs-kms-direct.json"
     install -Dm644 "$srcdir/60-mp01-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-display.rules"
     install -Dm644 "$srcdir/60-mp01-keyboard.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-keyboard.rules"
     install -Dm644 "$srcdir/mp01.xkb-symbols" "$pkgdir/usr/share/mp01-keyboard/xkb/symbols/mp01"
@@ -35,11 +36,12 @@ package() {
 }
 sha512sums="
 f0cf8a2edb79a5acf2b354a7756d53244ca17db033c0ecc01c35c5c4bc088db7ab838a8e802bbee774100d4a5ac7fffbc5ca0e031f9f2e9df3e92804092344db  device-profile.conf
-2b2ce40fb8ef1b8d46dda4810da5cb038600bdda8ecb7f1547d25500f0eb88796581f98662d4bfa17cc147915919f3557da4dd8738322e96958fc050a58aec3b  mp01-shell-session
+98dfb131c89ffb178931cee737b4086888917ce468f518f07bc3fb10a5f132de275026a46a981fe91826886000bd698086513d14ce42753f05c305444d1dbd5e  mp01-shell-session
 506c8a4ea8cccb9c73279f6ccaa54896afb9400ab9fb4d7e1fc2be52f0abcd18641fc2cc51de64e25de6c21bc1e909f7a22e3b9e8b35f668fde853df942d83a0  greetd-mp01.toml
 a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7ef20a85f7521bcb66fd5f9a08dbee5fe181d25fdc20c58ec1  50-mp01-session.conf
 36e6d1dfae22c38181fdb837e6bd86ccf445564273f27574494f64addc1e83685a43771035083b22bf7da4d6ce5a05c72cf7b69e89f115dd50d3127bbcf15577  eglfs-kms.json
-eb4d52b9098085d471d0627cb9b67c567be1d081868d1eabb6fe2349a6c653e3d0e8b490ddb5f8700159f64cddd10f81263b1a1819bf9c90db385ec1e60868f9  60-mp01-display.rules
+06379fd6a55869ce4c558a55482f7265b916a13abb0adb39a4df145a4ff7faccd681d2be699a7b764ee4e9add402fdb825fcb65dbfc14d1060579e154df782fd  eglfs-kms-direct.json
+6c770e20831f314abbbfb9ba47e8a06f7850fc914ca3d1664163e3d0021be8c22daa913c5841a38ca98f5154599b04a2ffbf171dbaed2b4db59c5fb784c0b98b  60-mp01-display.rules
 e48926d8dd273c24bf97204afc1ded644867fe682e9932f1d52955c58b20c12250bff4a7fbc6740fdb67efa543543d71e74a2e7a8733348c763c6b8a28ceb120  60-mp01-keyboard.rules
 7831076bdfc527172d1ab5695e489dd3729f5229b9baac80e570388450d388dc1e163fddcb0ebf3fe77824378d4a0d598f244caffcb3e06df3da7fefe64aa597  mp01-mt6366.conf
 2094ed471ac8b08016adb8f45685aab88cfde6e6514895377bae8dbf5bd48a891bb2f9d4817638b07ad22ed20d0bf76a863ea796cb162d9d94d10a6b4a70c12e  HiFi.conf

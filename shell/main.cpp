@@ -65,6 +65,7 @@
 #include "marathon-shell-native/src/usb.cxxqt.h"
 #include "marathon-shell-native/src/device.cxxqt.h"
 #include "marathon-shell-native/src/display.cxxqt.h"
+#include "marathon-shell-native/src/epd.cxxqt.h"
 #include "src/services/wakeonkeyfilter.h"
 #include "marathon-shell-native/src/pilot.cxxqt.h"
 #include "marathon-shell-native/src/weather.cxxqt.h"
@@ -303,7 +304,11 @@ static void startTouchInput(const QString &specification) {
     const auto parsed = QEvdevUtil::parseSpecification(spec);
 
     const auto devices = new TouchDevices(
-        [handlerSpec = parsed.spec](const QString &node) {
+        [handlerSpec = parsed.spec](const QString &node) -> std::unique_ptr<QObject> {
+            // A node gone before its "add" is handled: evdevtouch's handler for it crashes
+            // when it is torn down.
+            if (::access(QFile::encodeName(node).constData(), R_OK) != 0)
+                return nullptr;
             return std::unique_ptr<QObject>(new QEvdevTouchScreenHandlerThread(node, handlerSpec));
         },
         qApp);
@@ -1726,6 +1731,40 @@ int main(int argc, char *argv[]) {
                     Qt::DirectConnection);
                 QObject::connect(
                     win, &QQuickWindow::frameSwapped, win, [] { marathon::eink::frame(); },
+                    Qt::DirectConnection);
+                break;
+            }
+        }
+    }
+
+    // E-paper direct drive (epd.rs): eglfs renders offscreen, and each frame
+    // goes to the drive engine, read back before the swap. Pixels arrive
+    // bottom row first.
+    if (marathon::epd::enabled()) {
+        for (QObject *root : roots) {
+            if (auto *win = qobject_cast<QQuickWindow *>(root)) {
+                QObject::connect(
+                    win, &QQuickWindow::afterRendering, win,
+                    [win] {
+                        QOpenGLContext *ctx = QOpenGLContext::currentContext();
+                        if (!ctx)
+                            return;
+                        const QSize size = win->size() * win->effectiveDevicePixelRatio();
+                        // Render thread only.
+                        static QByteArray pixels;
+                        pixels.resize(qsizetype(size.width()) * size.height() * 4);
+                        win->beginExternalCommands();
+                        QOpenGLFunctions *gl = ctx->functions();
+                        gl->glBindFramebuffer(GL_FRAMEBUFFER, ctx->defaultFramebufferObject());
+                        gl->glReadPixels(0, 0, size.width(), size.height(), GL_RGBA,
+                                         GL_UNSIGNED_BYTE, pixels.data());
+                        win->endExternalCommands();
+                        marathon::epd::scene(
+                            rust::Slice<const std::uint8_t>(
+                                reinterpret_cast<const std::uint8_t *>(pixels.constData()),
+                                std::size_t(pixels.size())),
+                            std::uint32_t(size.width()), std::uint32_t(size.height()));
+                    },
                     Qt::DirectConnection);
                 break;
             }

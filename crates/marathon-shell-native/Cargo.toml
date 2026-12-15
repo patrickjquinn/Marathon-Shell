@@ -35,6 +35,7 @@ mime_guess = "2.0.5"
 libc = "0.2.191"
 marathon-apps = { path = "../marathon-apps" }
 marathon-eink = { path = "../marathon-eink" }
+marathon-epd = { path = "../marathon-epd" }
 marathon-i18n = { version = "0.1.0", path = "../marathon-i18n" }
 marathon-keyboard = { path = "../marathon-keyboard" }
 marathon-permissions = { path = "../marathon-permissions" }
