@@ -48,6 +48,8 @@
 #include <QScreen>
 #include <QGuiApplication>
 #include <qpa/qplatformnativeinterface.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
 #include <drm_fourcc.h>
@@ -2738,18 +2740,7 @@ void WaylandCompositor::setOutputOrientation(const QString &orientation) {
     applySceneRotation();
 }
 
-int WaylandCompositor::panelRotation() const {
-    // eglfs_kms has them; the software framebuffer fallback has none.
-    QPlatformNativeInterface *ni = QGuiApplication::platformNativeInterface();
-    void                     *fd = ni ? ni->nativeResourceForIntegration("dri_fd") : nullptr;
-    void                     *connector =
-        ni ? ni->nativeResourceForScreen("dri_connectorid", m_window->screen()) : nullptr;
-    if (!fd || !connector) {
-        qWarning() << "[WaylandCompositor] panel orientation: no DRM connector from the QPA";
-        return 0;
-    }
-    const int      driFd       = static_cast<int>(reinterpret_cast<qintptr>(fd));
-    const uint32_t connectorId = static_cast<uint32_t>(reinterpret_cast<qintptr>(connector));
+static int connectorRotation(int driFd, uint32_t connectorId) {
     drmModeObjectProperties *props =
         drmModeObjectGetProperties(driFd, connectorId, DRM_MODE_OBJECT_CONNECTOR);
     if (!props)
@@ -2773,6 +2764,48 @@ int WaylandCompositor::panelRotation() const {
     }
     drmModeFreeObjectProperties(props);
     return rotation;
+}
+
+// Headless eglfs (MP01 e-paper direct drive) has no connector: read it from the card the
+// drive loop scans out on, so the offscreen scene turns as the normal scanout does.
+static int directDriveRotation() {
+    if (qgetenv("MARATHON_EPD_DIRECT") != "1")
+        return 0;
+    QByteArray card = qgetenv("MARATHON_EPD_CARD");
+    if (card.isEmpty())
+        card = "/dev/dri/mp01-display";
+    const int fd = ::open(card.constData(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    int         rotation = 0;
+    drmModeRes *res      = drmModeGetResources(fd);
+    for (int i = 0; res && i < res->count_connectors; ++i) {
+        drmModeConnector *c = drmModeGetConnector(fd, res->connectors[i]);
+        if (c && c->connection == DRM_MODE_CONNECTED)
+            rotation = connectorRotation(fd, c->connector_id);
+        drmModeFreeConnector(c);
+        if (rotation)
+            break;
+    }
+    drmModeFreeResources(res);
+    ::close(fd);
+    return rotation;
+}
+
+int WaylandCompositor::panelRotation() const {
+    // eglfs_kms has them; the software framebuffer fallback has none.
+    QPlatformNativeInterface *ni = QGuiApplication::platformNativeInterface();
+    void                     *fd = ni ? ni->nativeResourceForIntegration("dri_fd") : nullptr;
+    void                     *connector =
+        ni ? ni->nativeResourceForScreen("dri_connectorid", m_window->screen()) : nullptr;
+    if (!fd || !connector) {
+        if (const int r = directDriveRotation())
+            return r;
+        qWarning() << "[WaylandCompositor] panel orientation: no DRM connector from the QPA";
+        return 0;
+    }
+    return connectorRotation(static_cast<int>(reinterpret_cast<qintptr>(fd)),
+                             static_cast<uint32_t>(reinterpret_cast<qintptr>(connector)));
 }
 
 void WaylandCompositor::applySceneRotation() {
