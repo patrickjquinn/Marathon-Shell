@@ -239,13 +239,19 @@ Item {
     KeelPage {
         name: "keyboard"
         title: qsTr("Keyboard")
-        description: "Languages, auto-correct, auto-capitalize, word predictions, vibrate on key press and speed keys."
+        description: "Languages, auto-correct, auto-capitalize, word predictions, vibrate on key press, speed keys and key remapping."
         onShow: root.open(name)
     }
     KeelPage {
         name: "speedkeys"
         title: qsTr("Speed keys")
         description: "The app each letter opens when held on the home screen."
+        onShow: root.open(name)
+    }
+    KeelPage {
+        name: "keyremap"
+        title: qsTr("Key remapping")
+        description: "Keys given another key's job, an app or an action such as the flashlight."
         onShow: root.open(name)
     }
     KeelPage {

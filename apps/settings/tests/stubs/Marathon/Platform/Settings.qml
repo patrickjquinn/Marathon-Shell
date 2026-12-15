@@ -11,6 +11,8 @@ QtObject {
             "c": "camera",
             "s": "settings"
         })
+    property var keyRemaps: ({})
+    property bool keyCapture: false
     property string assistKeyHold: "pilot-voice"
     property bool pilotEnabled: true
     property string privacySwitch: "microphone,camera,location"
@@ -55,6 +57,7 @@ QtObject {
     property var unthemedApps: []
 
     signal dateTimeChangeFailed(string reason)
+    signal keyCaptured(int code)
 
     function setSystemTime(ms) {
         systemTimes = systemTimes.concat([ms]);

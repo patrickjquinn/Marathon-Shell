@@ -280,6 +280,50 @@ Item {
         UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");
     }
 
+    // Settings > Keyboard > Key remapping: a key's app or action.
+    function runKeyRemap(target) {
+        if (target.startsWith("app:")) {
+            const id = target.slice(4);
+            const entry = AppModel.findById(id);
+            HapticManager.medium();
+            UIStore.openApp(id, entry && entry.name ? entry.name : id, entry && entry.icon ? entry.icon : "");
+            return;
+        }
+        switch (target.slice(7)) {
+        case "back":
+            handleBackKey();
+            break;
+        case "home":
+            handleHomeKeyPress();
+            break;
+        case "switcher":
+            handleSwitcherKey();
+            break;
+        case "search":
+        case "quicksettings":
+        case "lock":
+            handleShortcut(target.slice(7));
+            break;
+        case "screenshot":
+            handleScreenshotKey();
+            break;
+        case "flashlight":
+            SystemControlStore.toggleFlashlight();
+            HapticManager.light();
+            break;
+        case "silent":
+            SystemControlStore.toggleSilent();
+            HapticManager.light();
+            break;
+        case "brightness-up":
+            SystemControlStore.setBrightnessFromUser(SystemControlStore.brightness + 10);
+            break;
+        case "brightness-down":
+            SystemControlStore.setBrightnessFromUser(SystemControlStore.brightness - 10);
+            break;
+        }
+    }
+
     function handleShortcut(name) {
         if (SessionStore.isLocked)
             return;
@@ -457,6 +501,8 @@ Item {
             compositor.systemScreenshotTriggered.connect(handleScreenshotKey);
             compositor.systemShortcut.connect(handleShortcut);
             compositor.speedKeyRequested.connect(openSpeedKey);
+            compositor.keyRemapTriggered.connect(runKeyRemap);
+            compositor.keyCaptured.connect(SettingsManagerCpp.keyCaptured);
             // Also reset the idle-screen-off timer when the compositor
             // sees ANY input — without this the timer only resets on
             // events that bubble up to the shell's own cursorTracker
@@ -4056,6 +4102,24 @@ Item {
         when: shell.compositor !== null
         property: "speedKeyModifier"
         value: DeviceProfile.speedKey || "super"
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyRemaps"
+        value: SettingsManagerCpp.keyRemaps || {}
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyRemapsActive"
+        value: !SessionStore.isLocked
+    }
+    Binding {
+        target: shell.compositor
+        when: shell.compositor !== null
+        property: "keyCapture"
+        value: SettingsManagerCpp.keyCapture && !SessionStore.isLocked
     }
 
     // Settings > Trackpad: "gesture" (scroll and caret) or "mouse" (pointer).

@@ -27,9 +27,11 @@
 #include <functional>
 
 #include "src/wayland/hiddenframethrottle.h"
+#include "src/wayland/keyremap.h"
 #include "src/wayland/symcontrol.h"
 
 class KeyboardModifiers;
+class QKeyEvent;
 class SecurityContextManagerV1;
 class FifoManagerV1;
 class CommitTimingManagerV1;
@@ -70,6 +72,11 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(QString speedKeyLetters MEMBER m_speedKeyLetters NOTIFY speedKeysChanged)
     Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
     Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
+    // Settings > Keyboard > Key remapping (keyremap.h), off while locked.
+    Q_PROPERTY(QVariantMap keyRemaps READ keyRemaps WRITE setKeyRemaps)
+    Q_PROPERTY(bool keyRemapsActive MEMBER m_keyRemapsActive)
+    // The next key pressed is keyCaptured's, not the app's or a mapping's.
+    Q_PROPERTY(bool keyCapture MEMBER m_keyCapture)
     // Whether the last press of the mic key (KEY_VOICECOMMAND) typed a
     // character, as with the MP01's Alt, rather than being the assistant key.
     Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped)
@@ -89,6 +96,13 @@ class WaylandCompositor : public QWaylandCompositor {
     }
 
     explicit WaylandCompositor(QQuickWindow *window);
+    QVariantMap keyRemaps() const {
+        return m_keyRemapMap;
+    }
+    void setKeyRemaps(const QVariantMap &map) {
+        m_keyRemapMap = map;
+        m_keyRemaps   = KeyRemap::table(map);
+    }
     ~WaylandCompositor() override;
 
     void setApps(Apps *apps) {
@@ -227,6 +241,9 @@ class WaylandCompositor : public QWaylandCompositor {
     // A letter pressed with the speed key modifier: its app, if it has one.
     void speedKeyRequested(const QString &letter);
     void speedKeysChanged();
+    // A key mapped to an app or shell action: its "app:" or "action:" target.
+    void keyRemapTriggered(const QString &target);
+    void keyCaptured(int code);
     void systemHangupTriggered();
     void systemScreenshotTriggered();
     void userActivity();
@@ -416,9 +433,18 @@ class WaylandCompositor : public QWaylandCompositor {
     QString                m_speedKeyModifier  = QStringLiteral("super");
     bool                   m_speedModifierHeld = false;
     // The letter a speed key took the press of: its release is taken too.
-    char               m_speedLetterDown   = 0;
-    KeyboardModifiers *m_keyboardModifiers = nullptr;
-    SymControl         m_symControl;
+    char                             m_speedLetterDown = 0;
+    QVariantMap                      m_keyRemapMap;
+    QHash<quint32, KeyRemap::Target> m_keyRemaps;
+    // The mapping a key went down with, so its release follows it.
+    QHash<quint32, KeyRemap::Target> m_remapDown;
+    bool                             m_keyRemapsActive = false;
+    bool                             m_keyCapture      = false;
+    quint32                          m_capturedDown    = 0;
+    bool                             m_remapping       = false;
+    bool                             remapKey(QObject *watched, QKeyEvent *event);
+    KeyboardModifiers               *m_keyboardModifiers = nullptr;
+    SymControl                       m_symControl;
     // The menu (BlackBerry) key: pressed, the app's menu; held, home.
     QTimer                  m_menuHoldTimer;
     bool                    m_menuDown      = false;
