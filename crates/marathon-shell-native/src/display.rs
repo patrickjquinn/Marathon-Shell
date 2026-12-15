@@ -1597,6 +1597,23 @@ async fn follow_rotation(bus: &zbus::Connection, wanted: &Receiver<bool>, report
     }
 }
 
+/// The call failed because no iio-sensor-proxy is running.
+fn service_missing(e: &zbus::Error) -> bool {
+    use zbus::DBusError;
+    let missing = |name: &str| {
+        matches!(
+            name,
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        )
+    };
+    match e {
+        zbus::Error::MethodError(name, _, _) => missing(name.as_str()),
+        zbus::Error::FDO(e) => missing(e.name().as_str()),
+        _ => false,
+    }
+}
+
 /// One iio-sensor-proxy's accelerometer, claimed while `want` is true.
 async fn follow_accelerometer(
     bus: &zbus::Connection,
@@ -1610,13 +1627,7 @@ async fn follow_accelerometer(
         Ok(true) => {}
         Ok(false) => return Ok(Followed::Done),
         // Not running, and nothing starts it: wait for one to start.
-        Err(e)
-            if matches!(
-                zbus::DBusError::name(&e).as_str(),
-                "org.freedesktop.DBus.Error.ServiceUnknown"
-                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
-            ) =>
-        {
+        Err(e) if service_missing(&e) => {
             owners.next().await;
             return Ok(Followed::Lost);
         }
