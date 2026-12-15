@@ -30,5 +30,5 @@ cp "$apk" "$dir/"
 cp "$apk" "$work/compat.apk"
 printf '%s\n' 'FROM docker.io/library/alpine:edge' 'COPY compat.apk /tmp/compat.apk' \
     'RUN apk add --no-cache --allow-untrusted /tmp/compat.apk && rm /tmp/compat.apk' > "$work/Containerfile"
-"$engine" build -q --network host -t docker.io/library/alpine:edge "$work"
+"$engine" build -q --network host -f "$work/Containerfile" -t docker.io/library/alpine:edge "$work"
 echo "alpine-compat: $(basename "$apk") in $dir and in the local alpine:edge"
