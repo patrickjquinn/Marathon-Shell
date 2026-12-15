@@ -1,0 +1,164 @@
+// The Marathon boot splash for e-paper (marathon.script's layout): black on
+// white and still. Every change is a panel refresh, so there is no progress
+// bar, glow or fade; only the PIN prompt, a message and the charging screen
+// change it.
+
+Window.SetBackgroundTopColor(1.0, 1.0, 1.0);
+Window.SetBackgroundBottomColor(1.0, 1.0, 1.0);
+
+screen_width = Window.GetWidth();
+screen_height = Window.GetHeight();
+
+logo.image = Image("epaper-logo.png");
+logo_h = logo.image.GetHeight();
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(screen_width / 2 - logo.image.GetWidth() / 2);
+logo.sprite.SetY(screen_height / 2 - logo_h / 2 - 24);
+logo.sprite.SetZ(10);
+
+wordmark.image = Image.Text("M A R A T H O N", 0.0, 0.0, 0.0, 1.0, "Sans 14");
+wordmark.sprite = Sprite(wordmark.image);
+wordmark.sprite.SetX(screen_width / 2 - wordmark.image.GetWidth() / 2);
+wordmark.sprite.SetY(screen_height / 2 + logo_h / 2 - 24);
+wordmark.sprite.SetZ(10);
+
+message.sprite = Sprite();
+message.sprite.SetZ(10);
+
+fun display_message_callback(text) {
+    message.image = Image.Text(text, 0.0, 0.0, 0.0, 1.0, "Sans 12");
+    message.sprite.SetImage(message.image);
+    message.sprite.SetX(screen_width / 2 - message.image.GetWidth() / 2);
+    message.sprite.SetY(screen_height - 110 - message.image.GetHeight());
+    message.sprite.SetOpacity(1);
+}
+Plymouth.SetDisplayMessageFunction(display_message_callback);
+
+fun hide_message_callback(text) {
+    message.sprite.SetOpacity(0);
+}
+Plymouth.SetHideMessageFunction(hide_message_callback);
+
+// The charging screen (marathon-charger): a battery outline filled black
+// to the charge, in whole tens so it changes rarely.
+BATTERY_W = 96;
+BATTERY_H = 168;
+LINE = 4;
+black = Image("epaper-black.png");
+outline[0] = Sprite(black.Scale(BATTERY_W, LINE));
+outline[1] = Sprite(black.Scale(BATTERY_W, LINE));
+outline[2] = Sprite(black.Scale(LINE, BATTERY_H));
+outline[3] = Sprite(black.Scale(LINE, BATTERY_H));
+outline[4] = Sprite(black.Scale(40, 10));
+i = 0;
+while (i < 5) {
+    outline[i].SetOpacity(0);
+    i = i + 1;
+}
+charge.sprite = Sprite();
+charge.sprite.SetZ(10);
+charge_text.sprite = Sprite();
+charge_text.sprite.SetZ(10);
+shown_tens = -1;
+
+fun show_charge(percent, full) {
+    tens = Math.Int(percent / 10);
+    if (tens == shown_tens)
+        return;
+    shown_tens = tens;
+    logo.sprite.SetOpacity(0);
+    wordmark.sprite.SetOpacity(0);
+    message.sprite.SetOpacity(0);
+    left = screen_width / 2 - BATTERY_W / 2;
+    top = screen_height / 2 - BATTERY_H / 2 - 32;
+    outline[0].SetPosition(left, top, 10);
+    outline[1].SetPosition(left, top + BATTERY_H - LINE, 10);
+    outline[2].SetPosition(left, top, 10);
+    outline[3].SetPosition(left + BATTERY_W - LINE, top, 10);
+    outline[4].SetPosition(screen_width / 2 - 20, top - 14, 10);
+    i = 0;
+    while (i < 5) {
+        outline[i].SetOpacity(1);
+        i = i + 1;
+    }
+    fill_h = Math.Int((BATTERY_H - 4 * LINE) * tens / 10);
+    if (fill_h > 0) {
+        charge.sprite.SetImage(black.Scale(BATTERY_W - 4 * LINE, fill_h));
+        charge.sprite.SetPosition(left + 2 * LINE, top + BATTERY_H - 2 * LINE - fill_h, 10);
+        charge.sprite.SetOpacity(1);
+    } else {
+        charge.sprite.SetOpacity(0);
+    }
+    label = (tens * 10) + "%";
+    if (full)
+        label = "Charged";
+    charge_text.image = Image.Text(label, 0.0, 0.0, 0.0, 1.0, "Sans 14");
+    charge_text.sprite.SetImage(charge_text.image);
+    charge_text.sprite.SetPosition(screen_width / 2 - charge_text.image.GetWidth() / 2, top + BATTERY_H + 24, 10);
+}
+
+fun update_status_callback(status) {
+    percent = 0;
+    while (percent <= 100) {
+        if (status == "marathon-charge-" + percent + "-charging") {
+            show_charge(percent, 0);
+            percent = 100;
+        } else if (status == "marathon-charge-" + percent + "-full") {
+            show_charge(percent, 1);
+            percent = 100;
+        }
+        percent = percent + 1;
+    }
+}
+Plymouth.SetUpdateStatusFunction(update_status_callback);
+
+// The PIN prompt for the encrypted /home: it replaces the wordmark; one dot
+// per digit typed.
+MAX_DOTS = 24;
+dot_image = Image("epaper-pin-dot.png");
+DOT_PITCH = dot_image.GetWidth() * 2;
+prompt.sprite = Sprite();
+prompt.sprite.SetZ(10);
+prompt.sprite.SetOpacity(0);
+i = 0;
+while (i < MAX_DOTS) {
+    dots[i] = Sprite(dot_image);
+    dots[i].SetZ(10);
+    dots[i].SetOpacity(0);
+    i = i + 1;
+}
+
+fun display_password_callback(text, bullets) {
+    wordmark.sprite.SetOpacity(0);
+    message.sprite.SetOpacity(0);
+    prompt.image = Image.Text(text, 0.0, 0.0, 0.0, 1.0, "Sans 14");
+    prompt.sprite.SetImage(prompt.image);
+    prompt.sprite.SetX(screen_width / 2 - prompt.image.GetWidth() / 2);
+    prompt.sprite.SetY(screen_height / 2 + logo_h / 2 - 24);
+    prompt.sprite.SetOpacity(1);
+    shown = Math.Min(bullets, MAX_DOTS);
+    row_x = Math.Int(screen_width / 2 - (shown * DOT_PITCH - dot_image.GetWidth()) / 2);
+    row_y = screen_height / 2 + logo_h / 2 - 24 + prompt.image.GetHeight() + 24;
+    i = 0;
+    while (i < MAX_DOTS) {
+        dots[i].SetX(row_x + i * DOT_PITCH);
+        dots[i].SetY(row_y);
+        if (i < shown)
+            dots[i].SetOpacity(1);
+        else
+            dots[i].SetOpacity(0);
+        i = i + 1;
+    }
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+    prompt.sprite.SetOpacity(0);
+    i = 0;
+    while (i < MAX_DOTS) {
+        dots[i].SetOpacity(0);
+        i = i + 1;
+    }
+    wordmark.sprite.SetOpacity(1);
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);

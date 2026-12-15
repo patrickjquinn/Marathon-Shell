@@ -6,7 +6,8 @@
 #   • black "M" path centred inside the disc, sized to 58 % of disc
 # All per docs/redesign/marathonos/project/design-system/ds-foundations.jsx.
 #
-# Run from this directory: ./build-marathon-logo.py
+# Run from this directory: ./build-marathon-logo.py (--epaper for the
+# e-paper theme's logo and PIN dot)
 # Output: marathon-logo.png
 
 import cairo
@@ -151,5 +152,38 @@ def render():
     print(f"wrote {out} ({SIZE}x{SIZE}) with ordered dither")
 
 
+def render_epaper():
+    """The e-paper theme's logo and PIN dot: flat black on white, no halo
+    or dither, which an e-paper panel shows as grey speckle."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, SIZE, SIZE)
+    ctx = cairo.Context(surface)
+    ctx.arc(CX, CY, DISC_R, 0, 2 * math.pi)
+    ctx.set_source_rgb(0, 0, 0)
+    ctx.fill()
+    m_target = DISC_R * 2 * M_HEIGHT_FRAC
+    scale = m_target / M_PATH_VIEWBOX
+    ctx.translate(CX - (M_PATH_VIEWBOX * scale) / 2, CY - (M_PATH_VIEWBOX * scale) / 2)
+    ctx.scale(scale, scale)
+    draw_path(ctx, M_PATH)
+    ctx.set_source_rgb(1, 1, 1)
+    ctx.fill()
+    surface.write_to_png(os.path.join(here, "epaper-logo.png"))
+
+    dot = cairo.ImageSurface(cairo.FORMAT_ARGB32, 12, 12)
+    ctx = cairo.Context(dot)
+    ctx.arc(6, 6, 6, 0, 2 * math.pi)
+    ctx.set_source_rgb(0, 0, 0)
+    ctx.fill()
+    dot.write_to_png(os.path.join(here, "epaper-pin-dot.png"))
+    black = cairo.ImageSurface(cairo.FORMAT_RGB24, 4, 4)
+    black.write_to_png(os.path.join(here, "epaper-black.png"))
+    print("wrote epaper-logo.png, epaper-pin-dot.png and epaper-black.png")
+
+
 if __name__ == "__main__":
-    render()
+    import sys
+    if sys.argv[1:] == ["--epaper"]:
+        render_epaper()
+    else:
+        render()

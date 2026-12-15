@@ -55,6 +55,8 @@ jobs:
           persist-credentials: false
       - name: Power regressions
         run: python3 scripts/ci/check-power-regressions.py
+      - name: Phone baseline
+        run: python3 scripts/ci/check-phone-baseline.py
       - name: Package store
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,18 +184,17 @@ jobs:
             jolla-jp2601)
               out="$RUNNER_TEMP/mb/jp2601"
               aports="linux-mt6858 device-jolla-jp2601-marathon device-jolla-jp2601 libfprint
-                jp2601-connsys-firmware mt6858-platform jp2601-modem marathon-carrier" ;;
+                jp2601-connsys-firmware mt6858-platform jp2601-modem marathon-carrier marathon-phone" ;;
             zinwa-q25)
               out="$RUNNER_TEMP/mb/q25"
               aports="linux-zinwa-q25 device-zinwa-q25-marathon device-zinwa-q25 q25-modem
-                q25-connsys-firmware mt6789-platform q25-gpu-render" ;;
+                q25-connsys-firmware mt6789-platform q25-gpu-render marathon-phone" ;;
             minimal-mp01)
               out="$RUNNER_TEMP/mb/mp01"
               aports="linux-minimal-mp01 device-minimal-mp01-marathon device-minimal-mp01
-                q25-connsys-firmware mt6789-platform" ;;
+                q25-connsys-firmware mt6789-platform marathon-carrier marathon-phone" ;;
           esac
-          # The MP01 has no Android yet.
-          [ "$DEVICE" = minimal-mp01 ] || aports="$aports deckard"
+          aports="$aports deckard"
           sums=$(ls "$out"/*.SHA256SUMS)
           name=$(basename "$sums" .SHA256SUMS)
           version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")

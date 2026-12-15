@@ -3,32 +3,23 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=43
+pkgrel=44
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
 makedepends="dconf"
-depends="device-jolla-jp2601>=1-r7 marathon-base-config marathon-shell marathon-carrier greetd
- plymouth marathon-plymouth-theme deckard deckard-images mesa-vulkan-panfrost linux-firmware-arm
- jp2601-modem mt6858-platform jp2601-connsys-firmware alsa-ucm-conf neard neard-systemd
+depends="device-jolla-jp2601>=1-r7 marathon-phone marathon-carrier mesa-vulkan-panfrost linux-firmware-arm
+ jp2601-modem mt6858-platform jp2601-connsys-firmware neard neard-systemd
  mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer marathon-tohd"
-source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf
- jp2601-plymouth.files jp2601-plymouth-newroot.hook
- jp2601-splash-handover jp2601-splash-handover.service jp2601-splash-greetd.conf
- jp2601-splash-plymouth-quit.conf jp2601-splash-plymouth-quit-wait.conf jp2601-splash-plymouth-start.conf
- jp2601.preset unudhcpd-usb0.conf jp2601-usb.nm.conf jp2601-usb-gadget jp2601-usb-gadget.service
- deckard.cfg marathon-deckard.tmpfiles 50-marathon-deckard.rules jp2601-deckard.modules-load.conf
- eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl jp2601-power.tmpfiles
- jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-logind.conf jp2601-upower.conf jp2601-user-sessions.service
- jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules
- neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf
- jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules
- jp2601-camera.dconf dconf-profile-user
- jp2601-usb.modules-load.conf jp2601-fprint.modules-load.conf
- fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf jp2601-fprint-home jp2601-fprint-home.service fingerprint.tmpfiles
- jp2601-uboot-update jp2601-uboot-update.service"
+source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf jp2601.preset deckard.cfg
+ eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl
+ jp2601-power.tmpfiles jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-upower.conf jp2601-user-sessions.service
+ jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules neard-hardening.conf org.neard.service neard-main.conf
+ marathon-neard.conf jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules jp2601-camera.dconf dconf-profile-user
+ jp2601-usb.modules-load.conf jp2601-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf
+ jp2601-fprint-home jp2601-fprint-home.service fingerprint.tmpfiles jp2601-uboot-update jp2601-uboot-update.service"
 
 package() {
 	# U-Boot from the root into boot_b, once a boot of it is blessed.
@@ -54,7 +45,6 @@ package() {
 	install -Dm644 "$srcdir/99-jp2601-partitions.rules" "$pkgdir/usr/lib/udev/rules.d/99-zz-jp2601-partitions.rules"
 	install -Dm644 "$srcdir/jp2601-gpu.files" "$pkgdir/usr/share/mkinitfs/files/50-jp2601-gpu.files"
 
-	install -Dm644 "$srcdir/jp2601-logind.conf" "$pkgdir/usr/lib/systemd/logind.conf.d/50-jp2601.conf"
 	install -Dm644 "$srcdir/jp2601-upower.conf" "$pkgdir/etc/UPower/UPower.conf.d/90-jp2601.conf"
 
 	# The microphones' ALSA use case (capture only until the amplifiers work).
@@ -69,40 +59,14 @@ package() {
 	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
 	ln -s ../jp2601-modules-match.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/jp2601-modules-match.service"
 
-	# Fewer idle wakeups, as on the Q25.
+	# The run-up to a hang in pstore, RT tasks off fmax, and TEO.
 	install -Dm644 "$srcdir/jp2601-power.sysctl" "$pkgdir/usr/lib/sysctl.d/60-jp2601-power.conf"
 	install -Dm644 "$srcdir/jp2601-power.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/jp2601-power.conf"
 
-	# One Plymouth from the initramfs to the shell. It outlives switch_root,
-	# so its font and plugins come from the real root.
-	install -Dm644 "$srcdir/jp2601-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-jp2601-plymouth.files"
-	install -Dm755 "$srcdir/jp2601-plymouth-newroot.hook" "$pkgdir/usr/share/mkinitfs/hooks-cleanup/90-jp2601-plymouth-newroot.sh"
-	install -d "$pkgdir/usr/share/fonts"
-	ln -s marathon/Sora-Regular.ttf "$pkgdir/usr/share/fonts/Plymouth.ttf"
-	install -Dm644 "$srcdir/jp2601-splash-plymouth-start.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/60-jp2601-initramfs.conf"
-	install -Dm644 "$srcdir/jp2601-splash-greetd.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/60-jp2601-splash.conf"
-	install -Dm644 "$srcdir/jp2601-splash-plymouth-quit.conf" "$pkgdir/usr/lib/systemd/system/plymouth-quit.service.d/60-jp2601-splash.conf"
-	install -Dm644 "$srcdir/jp2601-splash-plymouth-quit-wait.conf" "$pkgdir/usr/lib/systemd/system/plymouth-quit-wait.service.d/60-jp2601-splash.conf"
-	install -Dm644 "$srcdir/jp2601-splash-handover.service" "$pkgdir/usr/lib/systemd/system/jp2601-splash-handover.service"
-	install -Dm755 "$srcdir/jp2601-splash-handover" "$pkgdir/usr/libexec/marathon/jp2601-splash-handover"
 
-	# USB networking starts when the gadget's usb0 appears and stops when it
-	# goes; the preset keeps it out of multi-user.target, which would
-	# otherwise wait for the device at boot. unudhcpd serves usb0, so
-	# NetworkManager leaves it alone.
 	install -Dm644 "$srcdir/jp2601.preset" "$pkgdir/usr/lib/systemd/system-preset/05-jp2601.preset"
-	install -Dm644 "$srcdir/unudhcpd-usb0.conf" "$pkgdir/usr/lib/systemd/system/unudhcpd@usb0.service.d/50-jp2601-usb0.conf"
-	install -d "$pkgdir/usr/lib/systemd/system/sys-subsystem-net-devices-usb0.device.wants"
-	ln -s ../unudhcpd@.service "$pkgdir/usr/lib/systemd/system/sys-subsystem-net-devices-usb0.device.wants/unudhcpd@usb0.service"
-	install -Dm644 "$srcdir/jp2601-usb.nm.conf" "$pkgdir/usr/lib/NetworkManager/conf.d/90-jp2601-usb.conf"
 	install -Dm644 "$srcdir/jp2601-usb.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-usb.conf"
 	install -Dm644 "$srcdir/jp2601-fprint.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-fprint.conf"
-	# The initramfs makes the USB network gadget only if a UDC exists when it
-	# looks; make it here if it did not.
-	install -Dm755 "$srcdir/jp2601-usb-gadget" "$pkgdir/usr/libexec/marathon/jp2601-usb-gadget"
-	install -Dm644 "$srcdir/jp2601-usb-gadget.service" "$pkgdir/usr/lib/systemd/system/jp2601-usb-gadget.service"
-	install -d "$pkgdir/usr/lib/systemd/system/usb-gadget.target.wants"
-	ln -s ../jp2601-usb-gadget.service "$pkgdir/usr/lib/systemd/system/usb-gadget.target.wants/jp2601-usb-gadget.service"
 
 	# Fingerprint: fprintd may open the sensor's GPIO lines.
 	install -Dm644 "$srcdir/fprintd-gpio.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-jp2601-gpio.conf"
@@ -122,12 +86,8 @@ package() {
 	install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
 	install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
 
-	# Deckard: Android's display geometry, its data directory, the user may
-	# start it, and the legacy iptables modules its netd cannot load.
+	# Deckard: Android's display geometry.
 	install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
-	install -Dm644 "$srcdir/marathon-deckard.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-deckard.conf"
-	install -Dm644 "$srcdir/50-marathon-deckard.rules" "$pkgdir/usr/share/polkit-1/rules.d/50-marathon-deckard.rules"
-	install -Dm644 "$srcdir/jp2601-deckard.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-deckard.conf"
 
 	# Cameras: their overlay at boot, and the heap libcamera's software ISP uses.
 	install -Dm644 "$srcdir/jp2601-camera.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/jp2601-camera.conf"
@@ -146,38 +106,22 @@ sha512sums="
 4ca97e07d92e23acb04e89dea51e7267b5a14b315d723efcc6d2c0402a2d1e966dc1416317da626d05103dd3efc2919e77f69a5bf875c4776d0856b17ca07581  jp2601-shell-session
 01eae87fbcffb4114817bd08cfa0a28c0c0e07000ae2214436db2652f05dd09aa0c6b2250c9bcda2f0437926f0234779592bdcb9cdaba463935e7ddd6d01b17d  greetd-jp2601.toml
 230e022144e6ff3928840afaf03499977ad232394702a7412160a8ac8df88cdf7d71451ed41f929ba682b1c9c062b88f0db23cdc79316dde63424bb75f1b00eb  50-jp2601-session.conf
-44b5f5563b44f0e32aa6b01ff64a1fa5deeac76e4bc691aede0dd1358bcaaa35ca06e8f40f63632ff7b98a338255d43d9c192bcb59035816b5f5b10dac5c5eb4  jp2601-plymouth.files
-6c907f0a9b1f9f7f7f12be4465737ed92d6be0ba360c390f5420d0e7636a87538930206beabd0057846977d634df526c3b97965ca364ab3453dd5ddb141dfe91  jp2601-plymouth-newroot.hook
-d22db7423b5b697f612346ac442dd81ea74e5197bc130faeed193f99081c8ccfddf517c7fc6e9619d8fc2ceccab0e5195524ca5798383a140750b45b4970c817  jp2601-splash-handover
-0458256b28b4d716c3d7c1a4147f72421da0d94e622f247c92f1d57ce034078f42beb9b3eaf2ae8db317de9efafe31035ffaacbd194d59a3e3faf82e84019d92  jp2601-splash-handover.service
-62bb249a0a4cc058e95329432e1fa2f0b0e6f78be9dde3c94ef744c6eff57e0663bbe62ec9dc74f08aa55428277e410c24bdf49eef7e93e4c50a7edf036d2b52  jp2601-splash-greetd.conf
-4f4d7a546035c4b12591e39cbfaea61a4c7f562c8aee61544c24fa33dd25adcfb3d384362e5dbc3c7202a6c8e5189d6496f71d32400a83427e6b7be76dc4783d  jp2601-splash-plymouth-quit.conf
-c92a9422c1a2307be62d18c41d91b5e884c26e44c589387f834d64dc0d1c9fb7bc878e8deb616cbdc4bb3b0f19a94a6cb8ff06e4c2d2855be2f38ba39ca5f3a3  jp2601-splash-plymouth-quit-wait.conf
-67c79f7cb55b382310c1215dc6390384f3c46fb3ac604bec8753f1bdd7fab91a257804099e4d005dd5d90496d3b335b904af45f33718698442d3e1c74e4eb98b  jp2601-splash-plymouth-start.conf
-38862d8c98c41e74a5d90fe6569e618feff8de208e3fe864a88f4bda5d2387969c55847bf6edb2b42d1bba59eed49f05f2aa28853b7718de40ce0cf8258e927a  jp2601.preset
-9e77ff4f12873407255fcbde236299678e238315b27f57401fcdd50b04c5427f2aacb5836bd5ce7c0aa177106e32085ac2e3505ec486d33f1f583dc7cd0f8d01  unudhcpd-usb0.conf
-98357776e02b8aff3b585280bf9d4a3082ae8ad694ac880616ca66fec423ee2a645bf65840194e51d0345c6a60fa4c426f183a955ac0233e77c1fa476fb90499  jp2601-usb.nm.conf
-1d4783312f07722daf37144074d6637a56e3b09664d3687ae1fc143df0412236c56febf7455c6d59b5ecda8482dea62e1f86d57af4eca78290ff0fb9a8c09443  jp2601-usb-gadget
-6af52b161c6eacf386ba80d814735c2861221e0fb308a507e8bd3a863a34922b760285ee15f2d77e2be186cdd102cae96aa4df4ef68d87d0fecebccd80e2a043  jp2601-usb-gadget.service
+ffc666536d7b29aac4a2d11cf864687d8c3a03f5374138de3ebc783a4d414d86ddca8149d11f6ea98ddb7e544272566dc687c4b3b6d4cdcc6770501e69730528  jp2601.preset
 c4f6cdec1826fea31d8ce14cfcb7ff91e7f9ec2fa82c869e4d9c9a27aad7dba8f1282bfa3acc497f5a9b78549fe2749699e6136878e2417f2dcec2a366ad5fb7  deckard.cfg
-f56b5f79e54d0fc78ac9c2b86f5da075117d1f15117ac5881f64d6ed6572681889b5354a45a22f4f3ff7d8c3e6a816b001bca4e2f5d71fd8aea1255e75d7daaa  marathon-deckard.tmpfiles
-e4d9c1dc757e14591323b8e4606bb6a5975a34a2dbf548d928ba84f80240882077abeeb19f867f5928c93e42d4e9d216648c445af265db2a8620bf355d034ce1  50-marathon-deckard.rules
-e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99e63c486882373de76f6433906e7a00c4c0774235b798981c  jp2601-deckard.modules-load.conf
 78d4df2860723e8d28ad09241ea93dbb63bdfb4643cebedd80a887b724819a5451f73cd6e759fa9906df3ee3478030be593a4bf3e4c956a084e88b18d893426c  eglfs-kms.json
 89c9f9c50f486405f3f729a305c0433bf223a0f20d2bdba2a2896842b9927c7cab2dc16fce7b69a32c4d492ff70752e356c699ad287f7f3cc883f6465b18c1d5  60-jp2601-display.rules
 9f1ed41f8233a9c5f50feda1b6925a93f48dff2f51362832342e478a9c1d57c6fe557adbfd0f9371fdf60b6be7b37d6ca5b0205d81843c831a13d43e13097151  61-jp2601-gpu.rules
 b678b4ff2b7d73bf9267b075bd0ed5279406553309fc87604574e7adf8a796e5106da079ff2cc2f7b13ae7b79c666219bd8e65f695835dff4a635b4a45ee16a3  61-jp2601-sensors.rules
 8d1809de50ed5ec279cabdefa131057c846e77d33b545a73c9c4edc92ea1982c8a3b8490752e10c06ba7921485c51813d40071a7fe4b97191bbab01a38ed513d  jp2601-gpu.files
-8a4625a8fd1ef1ceff703b882da645d070fedb710459880f506f0b2c1e00010dd99542b36bfea3cdf18971f43f9b18de3fc2d2c056f67cc83193ab315aebcdb5  jp2601-power.sysctl
+cf181567c68d7c72c2f85dceb5986b1d1a878d9578dd61073c22bcfb88f5f5a75bba53ad87684527a8ab4d6f6c99cd9f1544aa9a170f19c85e9242fb13f55b57  jp2601-power.sysctl
 bae7133a920b911ce476628d07d97e161e99ac1a34b3436d5a9565119517209cdc21e66c4ecf2e1ea4830e4f6355a65fa4bdd88cb6d68bba07fe887fd9b47689  jp2601-power.tmpfiles
 b7afbdcb79d26c7f5a7d07287629b57c449c2232539254d035a35a8a7e56f3517d890b204de1836958fbcb4dfa5ed19f645838221e61020b537a68383e595989  jp2601-mt6369.conf
 d65f3cce98c0522e2174f108f282f3d2dcded438ebfe7bf6d154b55ff9efb95d2ba4c630afbcdf0cf9a670f04db238021e74614a7a71bb1393a134cdff12657c  HiFi.conf
 322450ae113f3dfe39405a24792ff996e76cdaa20286814c0d782fa6e6a86282506ac057565af36be9c98c46a6d4270ec5e59bd1a39d5dae7efaec5e3e850784  VoiceCall.conf
-411e02105c6d079ff47cabb091fde65037d6916c8eab687e268065e063bc33eb4abc2cd7a8c41f66b958e99d4cd762cd66937c6f5ab591d3650f416eefa148b0  jp2601-logind.conf
 03c47767af679ce30238d5eeb70be9f7b68d48aeede5df96c89ccb4ddc83e9e0a40633cbf643821d626596351481bff4bada6f5016ebecdc2d8594035af53806  jp2601-upower.conf
+9d5b420c0011dd7509d8547d86beeafe385baf69a66cdde397998535a059fa4fbd5941dcd6c2555bb9e64d2b83d6f6933d626b7cf029ff3499736f4067c91592  jp2601-user-sessions.service
 673768845394376e381079b7bff0f410343f4ef5f8938dc11b9a529d1074d262a9593a5c73be196d3426fc2ed07b1cadcaf170f3d281fe0a788906d285516866  jp2601-modules-match
 6642324e9bf3b36a956a5eeaed6712e1197398547a2df6f348b95876e486d2324616f7ccea13e8a68747598b608f41c35f8bf87ed8b4d23610d7bce526139b0f  jp2601-modules-match.service
-9d5b420c0011dd7509d8547d86beeafe385baf69a66cdde397998535a059fa4fbd5941dcd6c2555bb9e64d2b83d6f6933d626b7cf029ff3499736f4067c91592  jp2601-user-sessions.service
 b71706101fbb0d16d1cea9dfbfc94229811e7b06425e3573b2e06b222b4f48d58c773314faee9525dcc2f5e693acdcafe691654ec40bc3ab9850d803e301b366  99-jp2601-partitions.rules
 d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
 e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c957e43dcaf951390dc9347f798b71f938fc3692465511aa9a  org.neard.service
