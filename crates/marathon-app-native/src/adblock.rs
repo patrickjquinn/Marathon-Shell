@@ -31,7 +31,8 @@ pub mod qobject {
         #[qproperty(bool, updating, READ, NOTIFY = changed)]
         /// Why the last download failed: "offline", "failed", or "".
         #[qproperty(QString, problem, READ, NOTIFY = changed)]
-        #[qproperty(QStringList, allowed, READ, NOTIFY = changed)]
+        /// Sites never blocked, with what is under them.
+        #[qproperty(QStringList, sites_allowed, cxx_name = "allowed", READ, NOTIFY = changed)]
         /// Names blocked lately, newest first.
         #[qproperty(QStringList, recent, READ, NOTIFY = changed)]
         type AdBlocking = super::AdBlockingRust;
@@ -76,7 +77,7 @@ pub struct AdBlockingRust {
     updated: i64,
     updating: bool,
     problem: QString,
-    allowed: QStringList,
+    sites_allowed: QStringList,
     recent: QStringList,
 }
 
@@ -89,7 +90,7 @@ impl Default for AdBlockingRust {
             updated: 0,
             updating: false,
             problem: QString::default(),
-            allowed: QStringList::default(),
+            sites_allowed: QStringList::default(),
             recent: QStringList::default(),
         }
     }
@@ -129,9 +130,9 @@ fn prop<T: TryFrom<OwnedVariant>>(props: &Props, name: &str) -> Option<T> {
         .and_then(|v| T::try_from(v).ok())
 }
 
-fn strings(list: Vec<String>) -> QStringList {
+fn strings(list: &[String]) -> QStringList {
     let mut out = QStringList::default();
-    for s in &list {
+    for s in list {
         out.append(QString::from(s));
     }
     out
@@ -190,8 +191,9 @@ impl AdBlocking {
                         a.updating = prop(&p, "Updating").unwrap_or(false);
                         a.problem =
                             QString::from(&prop::<String>(&p, "Problem").unwrap_or_default());
-                        a.allowed = strings(prop(&p, "Allowed").unwrap_or_default());
-                        a.recent = strings(prop(&p, "Recent").unwrap_or_default());
+                        a.sites_allowed =
+                            strings(&prop::<Vec<String>>(&p, "Allowed").unwrap_or_default());
+                        a.recent = strings(&prop::<Vec<String>>(&p, "Recent").unwrap_or_default());
                     }
                     Err(_) => a.available = false,
                 }
@@ -203,7 +205,7 @@ impl AdBlocking {
 
     fn run<B>(&self, method: &'static str, body: B)
     where
-        B: serde::Serialize + zbus::DynamicType + Send + 'static,
+        B: serde::Serialize + zbus::DynamicType + Send + Sync + 'static,
     {
         let qt = self.qt_thread();
         io::spawn(async move {
