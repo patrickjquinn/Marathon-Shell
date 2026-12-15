@@ -2241,7 +2241,7 @@ mod tests {
                 let test = async {
                     // A retry timer would by now be seconds from firing.
                     async_io::Timer::after(Duration::from_secs(10)).await;
-                    assert!(turns.is_empty());
+                    assert_eq!(turns.len(), 0);
                     let claims = Arc::new(AtomicUsize::new(0));
                     let _proxy = sensor_proxy(&address, "normal", &claims).await;
                     let turn = super::super::io::timeout(Duration::from_secs(2), turns.recv())
