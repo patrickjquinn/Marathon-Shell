@@ -8,7 +8,9 @@ the [README](../README.md#building-an-image).
 
 | Device | What to use |
 |---|---|
-| Zinwa Q25 | Flashable images: [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases). Take the newest "Marathon OS for the Zinwa Q25 (flashable image)". Install with [install/ZINWA_Q25.md](install/ZINWA_Q25.md). |
+| Zinwa Q25 | The installer downloads the newest `zinwa-q25/*` release from [marathon-updates](https://github.com/patrickjquinn/marathon-updates/releases) itself. Install with [install/ZINWA_Q25.md](install/ZINWA_Q25.md). |
+| Jolla Phone (2026) | Developer builds on [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases), tagged `jolla-jp2601-<version>`. Install with [install/JOLLA_JP2601.md](install/JOLLA_JP2601.md). |
+| Minimal Phone MP01 | Bring-up: build it (`scripts/build-minimal-mp01-image.sh`), then follow [devices/minimal/mp01/FLASHING.md](../devices/minimal/mp01/FLASHING.md). |
 | HackberryPi CM5 | Build it (`scripts/build-hackberry-cm5-image.sh`), then follow [install/HACKBERRYPI_CM5.md](install/HACKBERRYPI_CM5.md). |
 | Librem 5, PinePhone, Raspberry Pi 5 | Build it; see [Devices](../README.md#devices). |
 | No phone | The QEMU simulator: `./scripts/build-qemu-image.sh --boot`. |
@@ -16,7 +18,7 @@ the [README](../README.md#building-an-image).
 Check a download before you flash it:
 
 ```sh
-sha256sum -c --ignore-missing q25-duranium-*.SHA256SUMS
+sha256sum -c --ignore-missing *.SHA256SUMS
 ```
 
 Installing replaces the phone's own OS and erases its internal storage.

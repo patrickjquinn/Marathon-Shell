@@ -8,7 +8,7 @@ history.
 | Path | What |
 |---|---|
 | `packages/` | Alpine aports (below) |
-| `pipeline-patches/` | 35-patch series against upstream postmarketOS duranium, plus `bootstrap.sh` to stage a patched tree. Index: [`pipeline-patches/README.md`](pipeline-patches/README.md) |
+| `pipeline-patches/` | The numbered patch series against upstream postmarketOS duranium, plus `bootstrap.sh` to stage a patched tree. Index: [`pipeline-patches/README.md`](pipeline-patches/README.md) |
 | `ota/` | OTA update feed config for A/B images: sysupdate transfer templates and the update signing key's public half (see [`docs/OTA.md`](../docs/OTA.md)) |
 | `duranium-overlay-extras/` | Non-patch files the duranium tree needs (the snapshot repo public key, a repack helper) |
 | `devices/` | Kernel-config fragments read by `packages/linux-marathon/APKBUILD` (OnePlus 6 / SDM845, generic) |
@@ -19,12 +19,13 @@ history.
 
 | Group | Packages |
 |---|---|
-| Shell and system | `marathon-shell`, `postmarketos-ui-marathon`, `marathon-base-config`, `marathon-plymouth-theme`, `marathon-boot-logo` |
+| Shell and system | `marathon-shell`, `postmarketos-ui-marathon`, `marathon-base-config`, `marathon-mobile-config`, `marathon-plymouth-theme`, `marathon-boot-logo`, `marathon-keyboard-words`, `marathon-llm`, `marathon-llm-runtime`, `umtp-responder` |
+| Layers (picked by each device's manifest; [`docs/PORTING.md`](../docs/PORTING.md)) | `marathon-phone`, `marathon-android`, `marathon-carrier` |
 | UI framework | `keel-silica` (Sailfish Silica components for Qt 6), `keel-mcp` (MCP server for apps' Keel Actions) |
-| Apps and services | `pacific` (browser), `wpewebkit`, `shoal-pilotd` (Pilot's daemon; the app is `marathon-shell`'s `shoal-pilot` subpackage), `shipwright-reef` (Reef, the store), `marathon-mail-oauth`, `qmf` |
-| Device overlays | `device-purism-librem5-marathon`, `device-pine64-pinephone-marathon`, `device-raspberry-pi5-marathon`, `device-hackberrypi-cm5-marathon` (layers on the Pi 5 overlay), `device-oneplus-enchilada-marathon` (dormant) |
-| Kernels and boot | `linux-purism-librem5-marathon`, `linux-postmarketos-allwinner-marathon`, `u-boot-pinephone-marathon`, `linux-marathon` (SDM845) |
-| Device support | `librem5-vivante-blobs`, `callaudiod`, `pinephone-callaudiod-marathon` |
+| Apps and services | `pacific` (browser), `wpewebkit`, `shoal-pilotd` (Pilot's daemon; the app is `marathon-shell`'s `shoal-pilot` subpackage), `shipwright-reef` (Reef, the store), `marathon-shipwright-apps`, `marathon-gnssd`, `marathon-tohd`, `deckard`, `deckard-images` |
+| Device overlays | `device-zinwa-q25-marathon`, `device-jolla-jp2601-marathon`, `device-minimal-mp01-marathon`, `device-purism-librem5-marathon`, `device-pine64-pinephone-marathon`, `device-raspberry-pi5-marathon`, `device-hackberrypi-cm5-marathon` (layers on the Pi 5 overlay), `device-oneplus-enchilada-marathon` (dormant) |
+| Kernels and boot | `linux-zinwa-q25`, `linux-minimal-mp01`, `linux-mt6858`, `linux-rpi-marathon`, `linux-purism-librem5-marathon`, `linux-postmarketos-allwinner-marathon`, `u-boot-pinephone-marathon`, `linux-marathon` (SDM845) |
+| Device support | `device-zinwa-q25`, `device-jolla-jp2601`, `device-minimal-mp01`, `mt6789-platform`, `mt6858-platform`, `q25-connsys-firmware`, `q25-gnss-firmware`, `q25-gpu-render`, `q25-modem`, `upower-q25`, `jp2601-connsys-firmware`, `jp2601-modem`, `librem5-vivante-blobs`, `callaudiod`, `pinephone-callaudiod-marathon` |
 
 `shoal-pilotd`, `shipwright-reef` and `keel-mcp` build from this tree
 (`scripts/qemu/lib/build-pilot-apk.sh`), and so does `pacific`

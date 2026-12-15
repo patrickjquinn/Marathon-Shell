@@ -129,6 +129,12 @@ profile, splash, USB networking, Deckard's settings).
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
 | Firewall, hardening sysctl, logind policy | yes, unverified | `marathon-base-config`, every device's base (docs/PORTING.md) |
 
+This table is the first image. Later releases (26121101, 26121502) added
+the modem (calls, mobile data, SIM swap), Wi-Fi, speakers and earpiece, the
+cameras with the hardware ISP and encoder, fingerprint unlock and hardware
+H.264/HEVC decode; Bluetooth, GNSS and NFC are not confirmed. The current
+list is in [docs/install/JOLLA_JP2601.md](../../../docs/install/JOLLA_JP2601.md#what-works).
+
 The screen blanks after the usual idle timeout into Doze (CRTC off, DPMS
 Off); the power key and touch wake it.
 

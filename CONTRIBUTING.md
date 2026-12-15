@@ -307,7 +307,8 @@ Update documentation when you:
 - `README.md` - Overview and quick start
 - `docs/ARCHITECTURE.md` - System architecture
 - `docs/APP_DEVELOPMENT.md` - App development guide
-- `docs/DEVELOPER_GUIDE.md` - Developer tools
+- `docs/DEV_CLI.md` - Developer tools
+- `docs/PORTING.md` - Adding a device
 
 - Other docs in `docs/` for specific topics
 
