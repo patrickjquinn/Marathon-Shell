@@ -107,12 +107,14 @@ TestCase {
         compare(Logic.search("volume")[0].section, "Device");
         compare(Logic.search("tiles")[0].section, "Device");
         compare(Logic.search("accounts")[0].section, "Security and accounts");
-        compare(Logic.search("accounts").map(e => e.page), ["accounts", "security", "permissions"]);
+        compare(Logic.search("accounts").map(e => e.page), ["accounts", "security", "permissions", "adblock"]);
         compare(Logic.search("time zone").map(e => e.page), ["datetime"]);
         compare(Logic.search("terminal")[0].app, "terminal");
         compare(Logic.search("pilot")[0].page, "pilot");
         compare(Logic.search("ai").map(e => e.page), ["pilot"]);
         verify(Logic.search("assistant").some(e => e.page === "pilot"));
+        compare(Logic.search("ad blocker")[0].page, "adblock");
+        compare(Logic.search("trackers").map(e => e.page), ["adblock"]);
         compare(Logic.search("zzz"), []);
     }
 

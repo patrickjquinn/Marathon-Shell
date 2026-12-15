@@ -285,6 +285,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "adblock"
+        title: qsTr("Ad blocking")
+        description: "Blocking ads, trackers and scam sites for every app: off, standard or strict, sites allowed, and what was blocked lately."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "accounts"
         title: qsTr("Accounts")
         description: "CardDAV and CalDAV accounts that sync contacts and calendars: adding, syncing and removing."
