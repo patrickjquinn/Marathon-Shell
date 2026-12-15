@@ -8,7 +8,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /usr/share/marathon/phone-firewall.nft
+ExecStart=/usr/sbin/nft -f /usr/share/marathon/firewall.nft
 ExecStop=/usr/sbin/nft delete table inet marathon
 
 [Install]

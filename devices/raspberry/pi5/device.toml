@@ -9,7 +9,20 @@ name = "Raspberry Pi 5 / Compute Module 5"
 manufacturer = "Raspberry Pi"
 soc = "bcm2712"
 status = "bring-up"
+class = "sbc"
 package = "device-raspberry-pi5-marathon"
+
+[capabilities]
+carrier = false
+# Not yet: the Pi firmware boots a root with no carrier and no PIN prompt.
+luks = false
+boot_counting = true
+ota = "pi"
+# The HackberryPi overlay, which layers on this one, brings it.
+deckard = false
+camera = false
+keyboard = false
+trackpad = false
 
 # No wrapper of its own: scripts/build-image.sh raspberry-pi5. The
 # HackberryPi flash script writes this target's image.

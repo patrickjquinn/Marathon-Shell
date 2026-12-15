@@ -23,3 +23,8 @@ surface_alpha = false
 gpu_msaa = 0
 gpu_rgba16f = false
 render_node = "/dev/dri/renderD128"
+
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false

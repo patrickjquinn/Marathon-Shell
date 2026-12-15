@@ -45,6 +45,7 @@ GROUPS = {
     "small": ([
         "marathon-base-config", "marathon-plymouth-theme", "marathon-keyboard-words",
         "marathon-llm", "marathon-shipwright-apps", "device-jolla-jp2601", "marathon-carrier", "marathon-phone",
+        "marathon-android",
         "mt6858-platform", "jp2601-connsys-firmware", "jp2601-modem", "umtp-responder",
         "postmarketos-ui-marathon", "device-jolla-jp2601-marathon",
     ], AP + [LIB + f"build-{b}-apk.sh" for b in (

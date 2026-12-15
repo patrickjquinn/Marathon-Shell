@@ -3,6 +3,9 @@
 How Marathon supports many devices from one shell binary and one image
 pipeline, and the exact checklist for adding a new one.
 
+The layers every device takes from the base, its class and its
+capabilities are in [PORTING.md](PORTING.md).
+
 ## The principle
 
 **Device-specific hardware knowledge lives in per-device manifests and

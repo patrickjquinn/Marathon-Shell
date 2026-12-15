@@ -6,10 +6,23 @@ name = "HackberryPi CM5"
 manufacturer = "ZitaoTech"
 soc = "bcm2712"
 status = "primary"
+class = "handheld"
 package = "device-hackberrypi-cm5-marathon"
 # Takes over the Pi 5 base's device-profile.conf; its kernel and pins are
 # raspberry/pi5's.
 layers_on = "raspberry/pi5"
+
+[capabilities]
+carrier = false
+# Not yet: the Pi firmware boots a root with no carrier and no PIN prompt.
+luks = false
+boot_counting = true
+ota = "pi"
+deckard = true
+camera = false
+keyboard = true
+# Not yet: not checked on Marathon.
+trackpad = false
 
 [build]
 target = "raspberry-pi5"

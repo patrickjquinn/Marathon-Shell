@@ -1,73 +1,33 @@
-# What every Marathon phone carries that is not its hardware: the boot splash
-# and its hand-over to the shell, the firewall and hardening, logind's key
-# policy, USB networking, Android (Deckard), and the packages behind them.
-# A phone's device-*-marathon depends on this and adds only its board's
-# session, drivers and policy (scripts/ci/check-phone-baseline.py).
+# The phone layer, over marathon-base-config's base every device carries:
+# USB networking from the phone's own USB port. A phone's
+# device-*-marathon depends on this; Android (marathon-android) and the
+# userdata carrier (marathon-carrier) are capabilities a phone declares in
+# its devices/*/*/device.toml (scripts/ci/check-device-layers.py).
 pkgname=marathon-phone
 pkgver=1.0.0
-pkgrel=0
-pkgdesc="Marathon phone baseline: splash, firewall, hardening, USB networking and Android"
+pkgrel=1
+pkgdesc="Marathon phone layer: USB networking"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
 license="Apache-2.0"
 options="!check"
-depends="marathon-base-config marathon-shell greetd plymouth marathon-plymouth-theme nftables
- alsa-ucm-conf alsa-utils pipewire-tools deckard deckard-images"
-# These files moved here from the phones' own packages.
+depends="marathon-base-config"
 replaces="device-zinwa-q25-marathon device-jolla-jp2601-marathon device-minimal-mp01-marathon"
 source="
 	marathon-phone.preset
-	marathon-phone-logind.conf
-	marathon-phone-hardening.sysctl
-	marathon-phone-power.sysctl
-	marathon-phone-firewall.nft
-	marathon-phone-firewall.service
-	marathon-splash-handover
-	marathon-splash-handover.service
-	marathon-splash-greetd.conf
-	marathon-splash-plymouth-start.conf
-	marathon-splash-plymouth-quit.conf
-	marathon-splash-plymouth-quit-wait.conf
-	marathon-plymouth.files
-	marathon-plymouth-newroot.hook
 	marathon-usb-gadget
 	marathon-usb-gadget.service
 	unudhcpd-usb0.conf
 	marathon-usb.nm.conf
-	marathon-deckard.tmpfiles
-	50-marathon-deckard.rules
-	marathon-deckard.modules-load.conf
 "
 
 package() {
 	local sd="$pkgdir/usr/lib/systemd/system"
-	install -Dm644 "$srcdir/marathon-phone.preset" "$pkgdir/usr/lib/systemd/system-preset/06-marathon-phone.preset"
-	install -Dm644 "$srcdir/marathon-phone-logind.conf" "$pkgdir/usr/lib/systemd/logind.conf.d/40-marathon-phone.conf"
-	install -Dm644 "$srcdir/marathon-phone-hardening.sysctl" "$pkgdir/usr/lib/sysctl.d/60-marathon-phone-hardening.conf"
-	install -Dm644 "$srcdir/marathon-phone-power.sysctl" "$pkgdir/usr/lib/sysctl.d/60-marathon-phone-power.conf"
-
-	install -Dm644 "$srcdir/marathon-phone-firewall.nft" "$pkgdir/usr/share/marathon/phone-firewall.nft"
-	install -Dm644 "$srcdir/marathon-phone-firewall.service" "$sd/marathon-phone-firewall.service"
-	install -d "$sd/sysinit.target.wants"
-	ln -s ../marathon-phone-firewall.service "$sd/sysinit.target.wants/marathon-phone-firewall.service"
-
-	# One Plymouth from the initramfs to the shell. It outlives switch_root,
-	# so its font and plugins come from the real root.
-	install -Dm644 "$srcdir/marathon-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-marathon-plymouth.files"
-	install -Dm755 "$srcdir/marathon-plymouth-newroot.hook" "$pkgdir/usr/share/mkinitfs/hooks-cleanup/90-marathon-plymouth-newroot.sh"
-	install -d "$pkgdir/usr/share/fonts"
-	ln -s marathon/Sora-Regular.ttf "$pkgdir/usr/share/fonts/Plymouth.ttf"
-	install -Dm644 "$srcdir/marathon-splash-plymouth-start.conf" "$sd/plymouth-start.service.d/60-marathon-initramfs.conf"
-	install -Dm644 "$srcdir/marathon-splash-greetd.conf" "$sd/greetd.service.d/60-marathon-splash.conf"
-	install -Dm644 "$srcdir/marathon-splash-plymouth-quit.conf" "$sd/plymouth-quit.service.d/60-marathon-splash.conf"
-	install -Dm644 "$srcdir/marathon-splash-plymouth-quit-wait.conf" "$sd/plymouth-quit-wait.service.d/60-marathon-splash.conf"
-	install -Dm644 "$srcdir/marathon-splash-handover.service" "$sd/marathon-splash-handover.service"
-	install -Dm755 "$srcdir/marathon-splash-handover" "$pkgdir/usr/libexec/marathon/marathon-splash-handover"
-
 	# USB networking starts when the gadget's usb0 appears and stops when it
 	# goes; the preset keeps it out of multi-user.target, which would
 	# otherwise wait for the device at boot. unudhcpd serves usb0, so
 	# NetworkManager leaves it alone.
+	install -Dm644 "$srcdir/marathon-phone.preset" "$pkgdir/usr/lib/systemd/system-preset/06-marathon-phone.preset"
 	install -Dm644 "$srcdir/unudhcpd-usb0.conf" "$sd/unudhcpd@usb0.service.d/50-marathon-usb0.conf"
 	install -d "$sd/sys-subsystem-net-devices-usb0.device.wants"
 	ln -s ../unudhcpd@.service "$sd/sys-subsystem-net-devices-usb0.device.wants/unudhcpd@usb0.service"
@@ -78,34 +38,11 @@ package() {
 	install -Dm644 "$srcdir/marathon-usb-gadget.service" "$sd/marathon-usb-gadget.service"
 	install -d "$sd/usb-gadget.target.wants"
 	ln -s ../marathon-usb-gadget.service "$sd/usb-gadget.target.wants/marathon-usb-gadget.service"
-
-	# Deckard: its data directory, the user may start it, and the legacy
-	# iptables modules its netd cannot load. The board's deckard.cfg seeds
-	# Android's display.
-	install -Dm644 "$srcdir/marathon-deckard.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-deckard.conf"
-	install -Dm644 "$srcdir/50-marathon-deckard.rules" "$pkgdir/usr/share/polkit-1/rules.d/50-marathon-deckard.rules"
-	install -Dm644 "$srcdir/marathon-deckard.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/marathon-deckard.conf"
 }
 sha512sums="
-00410b81288c7b23cad02a86b744994375067748b4bd15d3c7307ca2d3810abdb6b9112e29119adabfc355f88646c5b4878e30cef5d3d35cf838f284cc21fd75  marathon-phone.preset
-777d7f1719d1c17c7cdd3cb97c912a93e0614280129b073f78552f088d85bb2c9987cde44f6acb22f613246b79363fc5dc5c82b9c967a5c1d652432f4bc0b1ac  marathon-phone-logind.conf
-b4050a65776b94ad632fa843bdfcb053963b071590c45f6ec9c288062a9be7bf8833f326be50ca41bf5ee02f2308343a80264dff191fc7f736ae3c657277f53a  marathon-phone-hardening.sysctl
-3121f0278c66b8a4f998c3842d7607ad0752f3513947a11b7eb2672e857aa315468db8cf1eb5cd965c9228ce0e3b4fec7f91b048aa8b341f112a2094c89c3f1d  marathon-phone-power.sysctl
-fdc10a7dbffd2fded1bda6268bbe18664b00c9d052c8f9734fa849d666a06738716d82d22df59e89c68d282b697d11f971a153c6ef407f5b697c0da4b28726cc  marathon-phone-firewall.nft
-33844bd6233b258d1fefcd67190a0827a1f6e699d45cada4f5f9763c100c20337cbf9510d85676cb94f758743055c214ca3636ce6af0f1c4dd0eb31e1021bfe1  marathon-phone-firewall.service
-d22db7423b5b697f612346ac442dd81ea74e5197bc130faeed193f99081c8ccfddf517c7fc6e9619d8fc2ceccab0e5195524ca5798383a140750b45b4970c817  marathon-splash-handover
-825c5e69f59215133daae73ef8b9e2c35fd573e524250e6a1b2f1f1eceee24a86759f13373bbf215ad7521a06471c06cd0149390e12c96ba6e69d258a0a53fa1  marathon-splash-handover.service
-566e7b05d61133b0b6906e3aef0809e2f281b64443d827419357cf9611f23e128f7a81fc15b8bb6e73526a1455eb13cc58b1a2aa101e8bdb5e88670631c154b7  marathon-splash-greetd.conf
-67c79f7cb55b382310c1215dc6390384f3c46fb3ac604bec8753f1bdd7fab91a257804099e4d005dd5d90496d3b335b904af45f33718698442d3e1c74e4eb98b  marathon-splash-plymouth-start.conf
-f3a4f40d7c8a9ae2b3c501d90ecffee176800ab95054a258495810b50b460555bb639fb1d890d6f9bcab28e95021e4f9bf2fd8512df0bf50df36afe648d65ad3  marathon-splash-plymouth-quit.conf
-c92a9422c1a2307be62d18c41d91b5e884c26e44c589387f834d64dc0d1c9fb7bc878e8deb616cbdc4bb3b0f19a94a6cb8ff06e4c2d2855be2f38ba39ca5f3a3  marathon-splash-plymouth-quit-wait.conf
-44b5f5563b44f0e32aa6b01ff64a1fa5deeac76e4bc691aede0dd1358bcaaa35ca06e8f40f63632ff7b98a338255d43d9c192bcb59035816b5f5b10dac5c5eb4  marathon-plymouth.files
-6c907f0a9b1f9f7f7f12be4465737ed92d6be0ba360c390f5420d0e7636a87538930206beabd0057846977d634df526c3b97965ca364ab3453dd5ddb141dfe91  marathon-plymouth-newroot.hook
+a3c34ccf8e4e8105ccbbefef0ccc90534d7b03c94bb0a8133b5b7ecf0031a586479924495cb3d9297cf76b2a75d2c724d16c94c34af4acd7900775d8451a9b40  marathon-phone.preset
 1d4783312f07722daf37144074d6637a56e3b09664d3687ae1fc143df0412236c56febf7455c6d59b5ecda8482dea62e1f86d57af4eca78290ff0fb9a8c09443  marathon-usb-gadget
 0678f6caa800b44bde1f535b701950a3114acc60fe0af9059cb6f6cfdfeee2ccee0fe06ba7354c968b6196a1d720351ce615e46720c14fc3e96a29ab55ac4e5e  marathon-usb-gadget.service
 9e77ff4f12873407255fcbde236299678e238315b27f57401fcdd50b04c5427f2aacb5836bd5ce7c0aa177106e32085ac2e3505ec486d33f1f583dc7cd0f8d01  unudhcpd-usb0.conf
 98357776e02b8aff3b585280bf9d4a3082ae8ad694ac880616ca66fec423ee2a645bf65840194e51d0345c6a60fa4c426f183a955ac0233e77c1fa476fb90499  marathon-usb.nm.conf
-f56b5f79e54d0fc78ac9c2b86f5da075117d1f15117ac5881f64d6ed6572681889b5354a45a22f4f3ff7d8c3e6a816b001bca4e2f5d71fd8aea1255e75d7daaa  marathon-deckard.tmpfiles
-e4d9c1dc757e14591323b8e4606bb6a5975a34a2dbf548d928ba84f80240882077abeeb19f867f5928c93e42d4e9d216648c445af265db2a8620bf355d034ce1  50-marathon-deckard.rules
-e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99e63c486882373de76f6433906e7a00c4c0774235b798981c  marathon-deckard.modules-load.conf
 "

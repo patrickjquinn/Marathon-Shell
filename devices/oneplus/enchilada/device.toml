@@ -8,7 +8,29 @@ name = "OnePlus 6"
 manufacturer = "OnePlus"
 soc = "sdm845"
 status = "dormant"
+class = "phone"
 package = "device-oneplus-enchilada-marathon"
+
+[capabilities]
+# Not yet: the root is not a file on a userdata carrier.
+carrier = false
+# Not yet: nothing asks for a PIN at boot without the carrier.
+luks = false
+# Not yet: not set up for this boot path.
+boot_counting = false
+ota = "generic"
+# Not yet: Deckard has not run on its kernel.
+deckard = false
+# Not yet: not checked on Marathon.
+modem = false
+# Not yet: not checked on Marathon.
+gnss = false
+# Not yet: not checked on Marathon.
+camera = false
+# Not yet: no neard on this port.
+nfc = false
+keyboard = false
+trackpad = false
 
 [build]
 target = "oneplus-enchilada"

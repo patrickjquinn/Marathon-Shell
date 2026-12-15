@@ -21,3 +21,15 @@ msaa = false
 driver = "llvmpipe"
 gles_max = "2.0"
 msaa = false
+
+# A virtual machine: no radios, cameras or carrier.
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false
+modem = false
+gnss = false
+camera = false
+nfc = false
+keyboard = false
+trackpad = false

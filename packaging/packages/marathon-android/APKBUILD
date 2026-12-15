@@ -1,0 +1,31 @@
+# Android apps (Deckard), for every device whose devices/*/*/device.toml
+# declares the deckard capability: Deckard and Android's images, Deckard's
+# data directory, the polkit rule that lets the user start it, and the
+# legacy iptables modules its netd cannot load. The board's deckard.cfg
+# seeds Android's display.
+pkgname=marathon-android
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="Marathon Android apps (Deckard)"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="Apache-2.0"
+options="!check"
+depends="deckard deckard-images"
+replaces="marathon-phone device-zinwa-q25-marathon device-jolla-jp2601-marathon device-hackberrypi-cm5-marathon"
+source="
+	marathon-deckard.tmpfiles
+	50-marathon-deckard.rules
+	marathon-deckard.modules-load.conf
+"
+
+package() {
+	install -Dm644 "$srcdir/marathon-deckard.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-deckard.conf"
+	install -Dm644 "$srcdir/50-marathon-deckard.rules" "$pkgdir/usr/share/polkit-1/rules.d/50-marathon-deckard.rules"
+	install -Dm644 "$srcdir/marathon-deckard.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/marathon-deckard.conf"
+}
+sha512sums="
+f56b5f79e54d0fc78ac9c2b86f5da075117d1f15117ac5881f64d6ed6572681889b5354a45a22f4f3ff7d8c3e6a816b001bca4e2f5d71fd8aea1255e75d7daaa  marathon-deckard.tmpfiles
+e4d9c1dc757e14591323b8e4606bb6a5975a34a2dbf548d928ba84f80240882077abeeb19f867f5928c93e42d4e9d216648c445af265db2a8620bf355d034ce1  50-marathon-deckard.rules
+e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99e63c486882373de76f6433906e7a00c4c0774235b798981c  marathon-deckard.modules-load.conf
+"

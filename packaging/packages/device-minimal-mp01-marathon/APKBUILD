@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -13,8 +13,8 @@ license="Apache-2.0"
 options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
 # buffer into mediatek-drm.
-depends="device-minimal-mp01 marathon-phone marathon-carrier mp01-kernel-modules q25-connsys-firmware mt6789-platform
- mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
+depends="device-minimal-mp01 marathon-android marathon-phone marathon-carrier mp01-kernel-modules
+ q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
@@ -66,7 +66,7 @@ a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
 1dcf79301ac0575b661ccad7094e656b338d63c3fef7e9e5eb8441c9ddab439cb8899def304991454facb1083ad5cfb7789ed28c7b83dab6ca100fa84b22529d  mp01-boot-check.conf
-ffc666536d7b29aac4a2d11cf864687d8c3a03f5374138de3ebc783a4d414d86ddca8149d11f6ea98ddb7e544272566dc687c4b3b6d4cdcc6770501e69730528  mp01.preset
+00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  mp01.preset
 7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
 b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf
 260a527cd5a41de589bff6eb99a77ff03849486ea981bc0e273161d4109481fb77e31588c206855d6224ac4e2e30c31fdabd9a23fec3310c51c2207a3673b2f9  mp01-plymouth.files
