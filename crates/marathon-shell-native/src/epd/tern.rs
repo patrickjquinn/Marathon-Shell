@@ -130,11 +130,21 @@ impl Tern {
     }
 }
 
-/// Luma to sides: ordered dither, so a grey is a fixed mix of black and white pixels.
-fn sides(luma: &[u8], width: usize, out: &mut [bool]) {
-    for (i, (&y, o)) in luma.iter().zip(out.iter_mut()).enumerate() {
+/// Luma to sides: ordered dither (the matrix is fixed to the panel, so a still grey is a still
+/// mix), with hysteresis: a pixel changes side only once its luma is `margin` past its threshold,
+/// so anti-aliased and animated edges do not toggle from frame to frame.
+fn sides(luma: &[u8], width: usize, margin: u8, prev: &[bool], out: &mut [bool]) {
+    let m = i32::from(margin);
+    for (i, ((&y, &was), o)) in luma.iter().zip(prev).zip(out.iter_mut()).enumerate() {
         let (x, r) = (i % width, i / width);
-        *o = u32::from(y) >= u32::from(BAYER[r % 4][x % 4]) * 16 + 8;
+        let t = i32::from(BAYER[r % 4][x % 4]) * 16 + 8;
+        let y = i32::from(y);
+        // Clamped so the rails always win: 0 is black and 255 white from either side.
+        *o = if was {
+            y >= (t - m).max(1)
+        } else {
+            y >= (t + m).min(255)
+        };
     }
 }
 
@@ -157,6 +167,8 @@ struct E {
     /// N 0: how long the CPLD takes to finish the last change before the link may go off.
     settle: Duration,
     direct: bool,
+    /// Luma a pixel must move past its dither threshold before it changes side.
+    hyst: u8,
 }
 
 static E_: OnceLock<Arc<E>> = OnceLock::new();
@@ -204,6 +216,7 @@ fn run(card: &Path) -> std::io::Result<()> {
         step,
         settle: Duration::from_millis(u64::from(env_u32("MARATHON_EPD_E_SETTLE_MS", 600, 3000))),
         direct: n == 0,
+        hyst: u8::try_from(env_u32("MARATHON_EPD_E_HYST", 24, 120)).unwrap_or(24),
     });
     E_.set(Arc::clone(&e)).ok();
     log::warn(
@@ -304,9 +317,9 @@ pub(crate) fn scene(rgba: &[u8], width: u32, height: u32) {
     }
     let mut luma = Vec::with_capacity(w * h);
     scene_luma(rgba, w, h, &mut luma);
-    let mut white = vec![false; w * h];
-    sides(&luma, w, &mut white);
     let mut st = e.st.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut white = vec![false; w * h];
+    sides(&luma, w, e.hyst, &st.white, &mut white);
     if st.live {
         if st.white != white {
             st.white = white;
@@ -454,9 +467,25 @@ mod tests {
     #[test]
     fn rails_dither_to_rails() {
         let mut o = [false; 16];
-        sides(&[255; 16], 4, &mut o);
+        sides(&[255; 16], 4, 24, &[false; 16], &mut o);
         assert!(o.iter().all(|&b| b));
-        sides(&[0; 16], 4, &mut o);
+        sides(&[0; 16], 4, 24, &[true; 16], &mut o);
         assert!(o.iter().all(|&b| !b));
+    }
+
+    #[test]
+    fn an_edge_near_its_threshold_keeps_its_side() {
+        // Pixel 0 of the matrix has threshold 8.
+        let mut o = [false; 1];
+        sides(&[20], 1, 24, &[false], &mut o);
+        assert!(!o[0], "black stays black until 8 + 24");
+        sides(&[0], 1, 24, &[true], &mut o);
+        assert!(!o[0], "black luma always goes black");
+        sides(&[5], 1, 24, &[true], &mut o);
+        assert!(o[0], "white stays white near the threshold");
+        sides(&[40], 1, 24, &[false], &mut o);
+        assert!(o[0]);
+        sides(&[200], 1, 24, &[true], &mut o);
+        assert!(o[0]);
     }
 }

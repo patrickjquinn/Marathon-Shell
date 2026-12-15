@@ -1766,6 +1766,15 @@ int main(int argc, char *argv[]) {
                             std::uint32_t(size.width()), std::uint32_t(size.height()));
                     },
                     Qt::DirectConnection);
+                // Three-state drive (epd/tern.rs) only sees frames the scene renders. The CPLD
+                // takes the first frame after a window's link-up as it is, so a scene that does
+                // not change by itself (an unlock landing on a still home screen) would never be
+                // sent: render once a second regardless.
+                if (qgetenv("MARATHON_EPD_E") == "1") {
+                    auto *tick = new QTimer(win);
+                    QObject::connect(tick, &QTimer::timeout, win, [win] { win->update(); });
+                    tick->start(1000);
+                }
                 break;
             }
         }
