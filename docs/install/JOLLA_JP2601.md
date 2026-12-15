@@ -3,8 +3,8 @@
 > **Not ready for a stock phone yet.** An install needs a release that
 > carries `boot-uboot-jp2601.img`, Marathon's U-Boot for `boot_b`. Releases
 > up to 26121502 carry only the `userdata` image. Until a release with both
-> is out, stop after [step 3](#3-unlock-the-bootloader). The steps marked
-> **TODO: confirm** are still open.
+> is out, stop after [step 3](#3-unlock-the-bootloader). Steps marked
+> **TODO: confirm** or **Confirm on device** are not checked yet.
 
 This replaces Sailfish OS on the Jolla Phone (2026), model JP2601. **Everything
 in the phone's internal storage is erased**: your apps, accounts, photos and
@@ -37,8 +37,8 @@ starts systemd-boot, and the initramfs boots the root file
 - A USB-C cable that carries data.
 - The phone charged to at least half.
 
-> **TODO: confirm** that `fastboot` on Windows and macOS works with the
-> phone's LK, or say Linux only.
+> **Confirm on device:** whether `fastboot` from Windows and macOS works
+> with the phone. This guide is written for Linux.
 
 ## 1. Back up
 
@@ -59,28 +59,32 @@ Installing Marathon erases the phone.
 
 > **TODO: confirm** the `ssh`/`devel-su` line (the user name, and whether
 > `devel-su` asks for its password there; the maintainer's backup ran
-> `dd if=/dev/block/by-name/<partition>` as root over SSH). Confirm also
-> whether unlocking erases user data on this phone, and whether Sailfish OS
-> itself lives in `userdata` (so that writing it also removes Sailfish, not
-> only your data).
+> `dd if=/dev/block/by-name/<partition>` as root over SSH), and whether
+> Sailfish OS itself lives in `userdata` (so that writing it also removes
+> Sailfish, not only your data).
 
 ## 2. Allow bootloader unlocking in Sailfish OS
 
 On the phone, in Sailfish OS:
 
-1. Turn on developer mode: Settings > Developer tools.
-2. In the developer settings, turn on the switch that allows bootloader
-   unlocking.
+1. Open Settings > Developer tools and turn on developer mode.
+2. On the same page, turn on the switch that allows bootloader unlocking.
+   It needs Sailfish OS 5.2 or later.
 
-> **TODO: confirm** the exact menu path and switch name, and whether Jolla
-> needs an unlock code or account step first.
+> **Confirm on device:** the switch's exact label, and that no unlock code
+> or account step is needed.
 
 ## 3. Unlock the bootloader
 
-Put the phone into fastboot (LK's fastboot mode) and connect it to the PC.
+Put the phone into fastboot (LK's fastboot mode) and connect it to the PC:
 
-> **TODO: confirm** how to get into fastboot from Sailfish OS: the key
-> combination at power-on, or a command such as `devel-su reboot bootloader`.
+1. Switch the phone off, then on.
+2. When the Jolla logo appears, hold Volume Up. A menu shows Recovery Mode,
+   Fastboot Mode and Normal Mode.
+3. Move to Fastboot Mode with Volume Up and choose it with Volume Down.
+
+> **Confirm on device:** these key presses. They come from a user's account
+> of reaching Recovery Mode the same way.
 
 Check that the PC sees the right phone:
 
@@ -99,9 +103,9 @@ fastboot flashing unlock
 
 The phone answers `(bootloader) Start unlock flow`.
 
-> **TODO: confirm** that `fastboot flashing unlock` is the command (it is
-> the MediaTek LK's usual one, and the Minimal Phone's), and what the phone
-> shows to confirm it.
+> **Confirm on device:** that `fastboot flashing unlock` is the command (it
+> is MediaTek LK's usual one), what the phone shows to confirm it, and
+> whether it erases `userdata`. Assume it does.
 
 Then check:
 
@@ -109,8 +113,8 @@ Then check:
 fastboot getvar unlocked      # unlocked: yes
 ```
 
-> **TODO: confirm** what an unlocked phone shows at each start (a warning
-> screen and how long it stays), so people know it is expected.
+> **Confirm on device:** what an unlocked phone shows at each start (a
+> warning screen, and how long it stays).
 
 ## 4. Download and check the release
 
@@ -270,15 +274,15 @@ in `/var/lib/marathon/boot_b-head.prev`.
 
 ## Going back to Sailfish OS
 
-> **TODO: confirm.** Marathon does not touch slot A, so Sailfish's own boot
-> image is still in `boot_a`, but `userdata` is Marathon's now. Steps to
-> confirm:
+Jolla has said that it will provide flashable Sailfish OS images and fastboot
+instructions for this phone, but none are published yet. Until they are,
+going back to Sailfish depends on what you saved in step 1.
+
+> **Confirm on device:**
 >
 > - Whether `fastboot flash boot_b boot_b.img` (the backup from step 1) and
->   `fastboot --set-active=a` give a working Sailfish OS, or whether Sailfish
->   needs its `userdata` restored (that is, a full reflash).
-> - Where Jolla publishes the JP2601's Sailfish OS image and flashing tool,
->   and its instructions.
+>   `fastboot --set-active=a` start Sailfish OS again, or whether Sailfish
+>   also needs its `userdata` back (a full reflash with Jolla's images).
 > - Whether to relock the bootloader (`fastboot flashing lock`, which erases
 >   the phone again) only after Sailfish is back.
 
