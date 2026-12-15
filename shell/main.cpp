@@ -304,7 +304,11 @@ static void startTouchInput(const QString &specification) {
     const auto parsed = QEvdevUtil::parseSpecification(spec);
 
     const auto devices = new TouchDevices(
-        [handlerSpec = parsed.spec](const QString &node) {
+        [handlerSpec = parsed.spec](const QString &node) -> std::unique_ptr<QObject> {
+            // A node gone before its "add" is handled: evdevtouch's handler for it crashes
+            // when it is torn down.
+            if (::access(QFile::encodeName(node).constData(), R_OK) != 0)
+                return nullptr;
             return std::unique_ptr<QObject>(new QEvdevTouchScreenHandlerThread(node, handlerSpec));
         },
         qApp);
