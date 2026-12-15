@@ -416,6 +416,9 @@ impl Kms {
         self.codes[self.slot].write(&words, w);
         let mut req = AtomicModeReq::new();
         self.place(&mut req, self.overlay, Some(self.codes[self.slot].id))?;
+        // Idle, the loop sleeps without waiting for its last flip: a commit before it lands is
+        // refused (EBUSY), and its late event would be taken for this one's.
+        self.drain()?;
         self.card.atomic_commit(
             AtomicCommitFlags::NONBLOCK | AtomicCommitFlags::PAGE_FLIP_EVENT,
             req,
