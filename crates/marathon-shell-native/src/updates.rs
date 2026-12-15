@@ -1747,7 +1747,7 @@ mod tests {
         m.conditions.offline = true;
         m.auto_check();
         assert_eq!(m.state, State::Idle);
-        assert!(m.effects.is_empty());
+        assert_eq!(m.effects, Vec::<Effect>::new());
         m.conditions.offline = false;
         m.auto_check();
         assert_eq!(m.state, State::Checking);
