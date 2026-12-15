@@ -164,7 +164,11 @@ CPLD's temperature register), and clear before Doze turns the display off.
 
 While the panel is in `fast`, a frame waits until the previous one is 50 ms
 old (`MARATHON_EINK_PACE_MS`, 0 turns it off), in the scene graph's
-`beforeFrameBegin` on the render thread. The DSI link stays at 60 Hz, which
+`beforeFrameBegin` on the render thread. `MARATHON_EINK_MIN_FRAME_VBLANKS`
+(off by default) instead holds every frame, in every waveform, for that
+many vblanks: the stock CPLD latches a frame only once scanout has held it
+for 13, so a scene changing every vblank reaches the ink only when it
+stops. Animations then step by the clock. The DSI link stays at 60 Hz, which
 the CPLD needs; only content changes are paced. The first frame after a
 pause goes at once, so touch-down latency is unchanged. Clients see their
 frame callbacks at the same pace and draw no more than the panel shows.

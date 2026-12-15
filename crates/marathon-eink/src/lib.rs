@@ -391,6 +391,16 @@ pub fn pace(since_last_frame: Duration, period: Duration) -> Duration {
     period.saturating_sub(since_last_frame)
 }
 
+/// `vblanks` frames of the link at `refresh_hz`; zero for either zero.
+/// The stock CPLD latches a frame only once scanout has held it for 13
+/// vblanks, so a hold of at least that lets a moving scene reach the ink.
+pub fn frame_period(vblanks: u32, refresh_hz: f64) -> Duration {
+    if vblanks == 0 || refresh_hz <= 0.0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(f64::from(vblanks) / refresh_hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,5 +794,41 @@ mod tests {
         assert_eq!(pace(16 * MS, period), 34 * MS);
         assert_eq!(pace(50 * MS, period), Duration::ZERO);
         assert_eq!(pace(Duration::from_secs(3), period), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_frame_holds_for_its_vblanks() {
+        let period = frame_period(16, 60.0);
+        assert_eq!(period.as_micros(), 266_666);
+        assert!(period > frame_period(12, 60.0));
+        assert_eq!(
+            pace(frame_period(1, 60.0), period).as_micros(),
+            frame_period(15, 60.0).as_micros()
+        );
+        assert_eq!(frame_period(0, 60.0), Duration::ZERO);
+        assert_eq!(frame_period(16, 0.0), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_burst_of_frames_reaches_the_panel_at_the_hold() {
+        // A swipe draws every vblank; held, each frame stays 16.
+        let period = frame_period(16, 60.0);
+        let vblank = frame_period(1, 60.0);
+        let mut now = Duration::ZERO;
+        let mut began = Vec::new();
+        let mut last: Option<Duration> = None;
+        while now < Duration::from_secs(2) {
+            if let Some(prev) = last {
+                now += pace(now.saturating_sub(prev), period);
+            }
+            began.push(now);
+            last = Some(now);
+            now += vblank;
+        }
+        assert!(began
+            .windows(2)
+            .all(|w| w[1].saturating_sub(w[0]) >= period));
+        // The first at once, then one every 16 vblanks.
+        assert_eq!(began.len(), 9);
     }
 }
