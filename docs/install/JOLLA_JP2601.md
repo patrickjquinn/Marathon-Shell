@@ -1,9 +1,9 @@
 # Installing Marathon on the Jolla Phone (2026)
 
-> **Not ready for a stock phone yet.** Every release so far is only the
-> `userdata` image. It boots only on a phone whose `boot_b` already holds
-> Marathon's U-Boot, and that U-Boot boot image is not published yet. Until
-> it is, stop after [step 3](#3-unlock-the-bootloader). The steps marked
+> **Not ready for a stock phone yet.** An install needs a release that
+> carries `boot-uboot-jp2601.img`, Marathon's U-Boot for `boot_b`. Releases
+> up to 26121502 carry only the `userdata` image. Until a release with both
+> is out, stop after [step 3](#3-unlock-the-bootloader). The steps marked
 > **TODO: confirm** are still open.
 
 This replaces Sailfish OS on the Jolla Phone (2026), model JP2601. **Everything
@@ -18,9 +18,10 @@ two partitions over USB with `fastboot`:
 | `boot_b` | Marathon's U-Boot, packed as an Android boot image. LK starts it from slot B. |
 | `userdata` | A disk image with its own GPT (4 KiB sectors): an ESP (systemd-boot, kernel, initramfs, device tree) and the carrier, an ext4 file system that holds the Marathon root as a file in `/var/lib/marathon/images/`. |
 
-Nothing else is written: not `lk_a`/`lk_b`, `preloader`, `vbmeta`, `boot_a`,
-`misc`, `nvram`, `nvdata`, `md1img` or `seccfg`. Slot A keeps Sailfish's
-boot image.
+The install writes nothing else: not `lk_a`/`lk_b`, `preloader`, `vbmeta`,
+`boot_a`, `nvram`, `nvdata`, `md1img` or `seccfg`. Slot A keeps Sailfish's
+boot image. Once running, Marathon marks slot B as started successfully in
+`misc`.
 
 LK starts U-Boot from `boot_b`. U-Boot finds the ESP inside `userdata` and
 starts systemd-boot, and the initramfs boots the root file
@@ -41,19 +42,27 @@ starts systemd-boot, and the initramfs boots the root file
 
 ## 1. Back up
 
-Unlocking the bootloader and installing Marathon both erase the phone.
+Installing Marathon erases the phone.
 
 - Copy your photos, files and anything else you want off the phone: to a PC,
   to a microSD card, or to a cloud account.
 - Note your accounts and passwords: nothing from Sailfish OS carries over.
+- Save the phone's own `boot_b`, so you can put it back later. Turn on
+  developer mode and SSH in Sailfish (Settings > Developer tools), then,
+  from the PC, as root on the phone, read it out:
 
-> **TODO: confirm** whether unlocking already erases user data on this phone,
-> and whether Sailfish OS itself lives in `userdata` (so that writing it also
-> removes Sailfish, not only your data).
->
-> **TODO: confirm** how to save the phone's own `boot_b` and `misc` before
-> the install (for example `dd` from a root shell on Sailfish, and the
-> partition paths there), so there is a copy to go back to.
+  ```sh
+  ssh defaultuser@<phone's address> 'devel-su dd if=/dev/block/by-name/boot_b bs=4M' > boot_b.img
+  ```
+
+  `boot_b` is 64 MiB. Do the same for `misc` if you want it too.
+
+> **TODO: confirm** the `ssh`/`devel-su` line (the user name, and whether
+> `devel-su` asks for its password there; the maintainer's backup ran
+> `dd if=/dev/block/by-name/<partition>` as root over SSH). Confirm also
+> whether unlocking erases user data on this phone, and whether Sailfish OS
+> itself lives in `userdata` (so that writing it also removes Sailfish, not
+> only your data).
 
 ## 2. Allow bootloader unlocking in Sailfish OS
 
@@ -73,15 +82,14 @@ Put the phone into fastboot (LK's fastboot mode) and connect it to the PC.
 > **TODO: confirm** how to get into fastboot from Sailfish OS: the key
 > combination at power-on, or a command such as `devel-su reboot bootloader`.
 
-Check that the PC sees it:
+Check that the PC sees the right phone:
 
 ```sh
 fastboot devices
-fastboot getvar product
+fastboot getvar product      # product: k6858v1_64
 ```
 
-> **TODO: confirm** what `getvar product` prints on a JP2601, so the guide
-> can tell you to stop if it is anything else.
+Stop if `product` is anything other than `k6858v1_64`.
 
 Unlock it and confirm on the phone:
 
@@ -89,15 +97,16 @@ Unlock it and confirm on the phone:
 fastboot flashing unlock
 ```
 
-> **TODO: confirm** the unlock command for the JP2601's LK
-> (`fastboot flashing unlock` is the MediaTek LK's usual one and the Minimal
-> Phone's; some phones use `fastboot oem unlock`), and what the phone shows
-> to confirm it.
+The phone answers `(bootloader) Start unlock flow`.
+
+> **TODO: confirm** that `fastboot flashing unlock` is the command (it is
+> the MediaTek LK's usual one, and the Minimal Phone's), and what the phone
+> shows to confirm it.
 
 Then check:
 
 ```sh
-fastboot getvar unlocked      # yes
+fastboot getvar unlocked      # unlocked: yes
 ```
 
 > **TODO: confirm** what an unlocked phone shows at each start (a warning
@@ -107,20 +116,22 @@ fastboot getvar unlocked      # yes
 
 Releases are on
 [Marathon-Shell Releases](https://github.com/patrickjquinn/Marathon-Shell/releases),
-tagged `jolla-jp2601-<version>`. The current one is
-[`jolla-jp2601-26121502`](https://github.com/patrickjquinn/Marathon-Shell/releases/tag/jolla-jp2601-26121502).
-Download both files:
+tagged `jolla-jp2601-<version>`. Take the newest that has these three files:
 
 | File | What it is |
 |---|---|
-| `jp2601-duranium-20261215-503cf37.userdata.img.zst` | The whole `userdata` partition, compressed: the ESP and the Marathon root. Decompressed, it is an Android sparse image for `fastboot flash userdata`. |
-| `jp2601-duranium-20261215-503cf37.SHA256SUMS` | Checksums of the files above, and of the root on its own (`.ext4`, `.ext4.zst`), which the release does not carry. |
-| `boot_b` image | **TODO: confirm.** Marathon's U-Boot as a boot image for `boot_b`. Not published yet. |
+| `jp2601-duranium-<date>-<rev>.userdata.img.zst` | The whole `userdata` partition, compressed: the ESP and the Marathon root. Decompressed, it is an Android sparse image for `fastboot flash userdata`. |
+| `boot-uboot-jp2601.img` | Marathon's U-Boot as a boot image for `boot_b`: exactly 64 MiB, U-Boot as the kernel, zeroes after it. |
+| `jp2601-duranium-<date>-<rev>.SHA256SUMS` | Checksums of the files above, and of the root on its own (`.ext4`, `.ext4.zst`), which the release does not carry. |
+
+> **TODO: confirm** the first release that carries `boot-uboot-jp2601.img`,
+> and put its tag and file names here.
 
 ```sh
-R=https://github.com/patrickjquinn/Marathon-Shell/releases/download/jolla-jp2601-26121502
-N=jp2601-duranium-20261215-503cf37
+R=https://github.com/patrickjquinn/Marathon-Shell/releases/download/jolla-jp2601-<version>
+N=jp2601-duranium-<date>-<rev>
 curl -fLO "$R/$N.userdata.img.zst"
+curl -fLO "$R/boot-uboot-jp2601.img"
 curl -fLO "$R/$N.SHA256SUMS"
 sha256sum -c --ignore-missing "$N.SHA256SUMS"
 ```
@@ -135,12 +146,13 @@ sha256sum -c --ignore-missing "$N.SHA256SUMS"
 
 ### The signature
 
-The install release has no signature of its own yet. The over-the-air feed
+The install release has no signature of its own. The over-the-air feed
 does: its `SHA256SUMS` is signed (`SHA256SUMS.gpg`) with the Marathon update
 key, `packaging/ota/marathon-ota.asc` in this repository, fingerprint
-`433D 273D C2C2 7285 A967 1D42 77C1 77A0 4B29 56BD`. The feed's root for this
+`433D 273D C2C2 7285 A967 1D42 77C1 77A0 4B29 56BD`. The feed's root for a
 version is the same file as the release's `.ext4.zst`, so you can check that
-the root is the one Marathon signed:
+the root is the one Marathon signed (`<v>` is the release's version, such as
+26121502):
 
 ```sh
 curl -fLO https://raw.githubusercontent.com/patrickjquinn/Marathon-Shell/main/packaging/ota/marathon-ota.asc
@@ -148,18 +160,19 @@ F=https://github.com/patrickjquinn/marathon-updates/releases/download/test/jolla
 mkdir feed && curl -fL -o feed/SHA256SUMS "$F/SHA256SUMS" -o feed/SHA256SUMS.gpg "$F/SHA256SUMS.gpg"
 gpg --import marathon-ota.asc
 gpg --verify feed/SHA256SUMS.gpg feed/SHA256SUMS
-grep jolla-jp2601_marathon_edge_26121502.ext4.zst feed/SHA256SUMS
+grep "jolla-jp2601_marathon_edge_<v>.ext4.zst" feed/SHA256SUMS
 grep "$N.ext4.zst" "$N.SHA256SUMS"
 ```
 
 `gpg` must say `Good signature from "Marathon OS updates"` with that
 fingerprint, and the two `grep` lines must show the same checksum. This works
-only while 26121502 is the developer feed's newest version, and it covers the
-root only: the kernel and initramfs in the image's ESP are not covered.
+only while that version is the developer feed's newest, and it covers the
+root only: not the kernel and initramfs in the image's ESP, and not
+`boot-uboot-jp2601.img`.
 
-> **TODO: confirm**: publish a signed `SHA256SUMS.gpg` with each install
-> release, covering the `userdata` image and the `boot_b` image, and change
-> this section to check that instead.
+> **TODO: confirm** whether install releases should carry a signed
+> `SHA256SUMS.gpg` covering the `userdata` and `boot_b` images (the Q25's
+> don't either), and if so change this section to check that instead.
 
 ## 5. Install
 
@@ -167,7 +180,7 @@ With the phone in fastboot and unlocked:
 
 ```sh
 fastboot flash userdata "$N.userdata.img"     # the decompressed sparse image
-fastboot flash boot_b <boot_b image>          # TODO: confirm the file name
+fastboot flash boot_b boot-uboot-jp2601.img
 fastboot --set-active=b
 fastboot reboot
 ```
@@ -175,25 +188,21 @@ fastboot reboot
 Writing `userdata` takes several minutes. Do not unplug the phone until
 `fastboot reboot` returns.
 
-> **TODO: confirm** the `boot_b` image and how to write it. What the repo
-> says about it:
->
-> - It is an Android boot image, header version 4 with a 4 KiB header, whose
->   kernel is U-Boot in an LZ4 legacy frame (`u-boot-jp2601.lz4`, built by
->   `scripts/jolla/build-jp2601-uboot.sh`). On the phones that run Marathon
->   now it also carries a rescue FIT at 4 MiB.
-> - U-Boot writes a proof-of-life block into `boot_b` at 63 MiB, but only
->   over zeroes or an earlier marker, and only if `boot_b` is exactly 64 MiB.
->   If it cannot, it does not start the OS ("FAILED - reset in 30 s"). So
->   the image must be written so that `boot_b` holds zeroes from the end of
->   U-Boot to 64 MiB.
-> - `jp2601-uboot-update` on the phone updates U-Boot with each root update,
->   but only in a `boot_b` that already holds that marker.
->
-> Also confirm: the order (`userdata` first, as on the Minimal Phone, so an
-> interrupted install never boots Marathon's U-Boot on Sailfish's data, or
-> `boot_b` first); whether `--set-active=b` is needed or LK already boots
-> slot B; and whether `vbmeta` must be flashed with verification disabled.
+- `boot-uboot-jp2601.img` is a plain (not sparse) 64 MiB image, written
+  whole: the phone takes downloads of up to 128 MiB
+  (`max-download-size: 0x8000000`). Its zeroes overwrite what Sailfish's
+  boot image left in `boot_b`. U-Boot needs zeroes at 63 MiB for the
+  marker it writes there at every start, and does not start the OS without
+  it.
+- A stock phone starts from slot A (`current-slot: a`), so
+  `--set-active=b` is needed for LK to start U-Boot.
+- The phone keeps starting Sailfish's slot A until `--set-active=b`, so an
+  interrupted install can be run again from the start.
+
+> **TODO: confirm** on a stock phone: that these four commands, in this
+> order, start Marathon, and that `vbmeta` needs no change (the stock
+> `boot_b` has no AVB footer either, and the phone reports `secure: no` once
+> unlocked).
 
 ## 6. First start
 
@@ -265,9 +274,9 @@ in `/var/lib/marathon/boot_b-head.prev`.
 > image is still in `boot_a`, but `userdata` is Marathon's now. Steps to
 > confirm:
 >
-> - Whether `fastboot --set-active=a` with the saved `boot_b` written back
->   gives a working Sailfish OS, or whether Sailfish needs its `userdata`
->   restored (that is, a full reflash).
+> - Whether `fastboot flash boot_b boot_b.img` (the backup from step 1) and
+>   `fastboot --set-active=a` give a working Sailfish OS, or whether Sailfish
+>   needs its `userdata` restored (that is, a full reflash).
 > - Where Jolla publishes the JP2601's Sailfish OS image and flashing tool,
 >   and its instructions.
 > - Whether to relock the bootloader (`fastboot flashing lock`, which erases
@@ -279,8 +288,9 @@ Put the phone in fastboot and run [step 5](#5-install) again with a newer
 release. That erases `/home`.
 
 When U-Boot finds no OS to start, it puts the phone in fastboot by itself
-after 20 seconds. If U-Boot itself fails, it restarts the phone, and after
-seven failed starts LK falls back to slot A.
+after 20 seconds. `boot-uboot-jp2601.img` has no rescue system at 4 MiB, so
+that is where a failed start ends. If U-Boot itself fails, it restarts the
+phone, and after seven failed starts LK falls back to slot A.
 
 ## Building the image yourself
 
@@ -288,9 +298,11 @@ seven failed starts LK falls back to slot A.
 ./scripts/build-jolla-jp2601-image.sh
 ```
 
-It writes the root, the `userdata` image and a `.SHA256SUMS` to
-`$JP2601_IMAGE_OUT` (default `$MARATHON_BUILD_DIR/jp2601`), and builds
-U-Boot (`scripts/jolla/build-jp2601-uboot.sh`) into the root as
+It writes the root, the `userdata` image, `boot-uboot-jp2601.img` and a
+`.SHA256SUMS` to `$JP2601_IMAGE_OUT` (default `$MARATHON_BUILD_DIR/jp2601`).
+U-Boot and its boot image come from `scripts/jolla/build-jp2601-uboot.sh`,
+which checks the boot image's layout with
+`scripts/jolla/check-jp2601-boot-image.py`; U-Boot also goes in the root as
 `/usr/lib/jp2601/u-boot-jp2601.lz4`. The kernel builds from source
 (`packaging/packages/linux-mt6858`). CI builds the same image
 (`.github/workflows/image.yml`, `device=jolla-jp2601`).
