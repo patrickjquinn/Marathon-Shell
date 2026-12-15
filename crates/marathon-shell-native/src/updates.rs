@@ -34,6 +34,7 @@ use zbus::names::InterfaceName;
 use zbus::{OwnedObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
 use crate::ipc::{self, value};
+use crate::network::NmProxy;
 use crate::notifications::NotificationsProxy;
 use crate::{clock, io, log, stored, variant};
 
@@ -118,6 +119,8 @@ const PROBE_WITHIN: Duration = Duration::from_secs(60);
 /// How long `NetworkManager` and `UPower` have to answer a property read.
 const PROPERTY_WITHIN: Duration = Duration::from_secs(5);
 const RESTART_HOURS: std::ops::Range<i32> = 2..5;
+/// `NetworkManager`'s `NM_STATE_CONNECTED_GLOBAL`.
+const NM_CONNECTED_GLOBAL: u32 = 70;
 /// Written by the carrier phones' `arm` when an installed root could not be
 /// made the next boot: `version=` and `reason=`.
 const ARM_FAILED: &str = "/run/marathon-update-arm-failed";
@@ -173,6 +176,8 @@ struct Conditions {
     /// `UPower`'s display device: percent and state, when it has a battery.
     battery: Option<(f64, u32)>,
     idle: bool,
+    /// `NetworkManager` says there is no internet.
+    offline: bool,
 }
 
 impl Conditions {
@@ -283,6 +288,8 @@ struct Machine {
     startup_pin: bool,
     /// Updates come from the test feed (marathon-update-channel).
     developer: bool,
+    /// An automatic check found the phone offline; it runs once online.
+    missed_check: bool,
     cancelled: String,
     effects: Vec<Effect>,
 }
@@ -437,6 +444,13 @@ impl Machine {
         } else {
             Effect::Probe
         });
+    }
+
+    fn auto_check(&mut self) {
+        self.missed_check = self.conditions.offline;
+        if !self.missed_check {
+            self.check_now();
+        }
     }
 
     /// The newer version on the server, or "".
@@ -612,6 +626,7 @@ enum Msg {
     Installing,
     Installed(Result<String, String>),
     AutoCheck,
+    Online,
     Window,
     Action(u32, String),
 }
@@ -735,6 +750,7 @@ async fn run(qt: Qt, tx: Sender<Msg>, rx: Receiver<Msg>) {
         shown: None,
     };
     start_probe(&tx);
+    io::spawn(watch_online(tx.clone()));
     let checks = tx.clone();
     io::spawn(async move {
         loop {
@@ -770,7 +786,13 @@ impl Actor {
     fn handle(&mut self, msg: Msg) {
         let m = &mut self.m;
         match msg {
-            Msg::CheckNow | Msg::AutoCheck => m.check_now(),
+            Msg::CheckNow => m.check_now(),
+            Msg::AutoCheck => m.auto_check(),
+            Msg::Online => {
+                if m.missed_check {
+                    m.auto_check();
+                }
+            }
             Msg::Install => m.install(),
             Msg::Cancel => m.cancel(),
             Msg::Reboot => m.reboot(),
@@ -921,6 +943,22 @@ impl Actor {
             self.qt
                 .queue(move |obj| obj.restart_window_changed(next))
                 .ok();
+        }
+    }
+}
+
+/// `Msg::Online` each time `NetworkManager` reaches the internet.
+async fn watch_online(tx: Sender<Msg>) {
+    let Ok(bus) = io::system_bus().await else {
+        return;
+    };
+    let Ok(nm) = NmProxy::new(&bus).await else {
+        return;
+    };
+    let mut states = nm.receive_state_changed().await;
+    while let Some(change) = states.next().await {
+        if change.get().await == Ok(NM_CONNECTED_GLOBAL) && tx.send(Msg::Online).await.is_err() {
+            break;
         }
     }
 }
@@ -1329,6 +1367,10 @@ async fn conditions(idle: bool) -> Conditions {
         .await
         .and_then(|v| u32::try_from(v).ok())
         .unwrap_or(0);
+    let offline = property(&bus, nm, "/org/freedesktop/NetworkManager", nm, "State")
+        .await
+        .and_then(|v| u32::try_from(v).ok())
+        .is_some_and(|state| state < NM_CONNECTED_GLOBAL);
     let (upower, device, iface) = (
         "org.freedesktop.UPower",
         "/org/freedesktop/UPower/devices/DisplayDevice",
@@ -1355,6 +1397,7 @@ async fn conditions(idle: bool) -> Conditions {
         metered,
         battery,
         idle,
+        offline,
     }
 }
 
@@ -1696,6 +1739,20 @@ mod tests {
         m.conditions.metered = 0;
         m.auto_install();
         assert_eq!(m.state, State::Downloading);
+    }
+
+    #[test]
+    fn an_automatic_check_waits_for_the_network() {
+        let mut m = idle();
+        m.conditions.offline = true;
+        m.auto_check();
+        assert_eq!(m.state, State::Idle);
+        assert_eq!(m.effects, Vec::<Effect>::new());
+        m.conditions.offline = false;
+        m.auto_check();
+        assert_eq!(m.state, State::Checking);
+        assert_eq!(m.effects, vec![Effect::Check]);
+        assert!(!m.missed_check);
     }
 
     #[test]
