@@ -121,10 +121,19 @@ runs:
         ASSET: ${{ steps.store.outputs.asset }}
       run: |
         sudo mv "$RUNNER_TEMP/mb/out/group.tar" "$RUNNER_TEMP/$ASSET"
-        # Another device's run may build the same group and upload it first;
-        # the same name is the same inputs.
+        # Another device's run may build the same group and upload it at the
+        # same time (the same name is the same inputs): GitHub then answers
+        # 404 or "already exists" while that upload is still finishing. Wait
+        # for its copy before calling the upload failed.
         if ! gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber; then
-          gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
-            grep -qxF "$ASSET"
-          echo "::notice::$ASSET: another run put it in the store"
+          for wait in 10 20 30 40 50 60; do
+            sleep "$wait"
+            if gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
+                grep -qxF "$ASSET"; then
+              echo "::notice::$ASSET: another run put it in the store"
+              exit 0
+            fi
+          done
+          echo "::error::$ASSET: the upload failed and no other run's copy appeared"
+          exit 1
         fi
