@@ -406,12 +406,19 @@ impl Tasks {
         true
     }
 
-    pub(super) fn handle_trackpad_step(self: Pin<&mut Self>, dx: i32, dy: i32) -> bool {
+    /// A Marathon app's runner answers; a Keel app, Pacific or an Android
+    /// window without arrow keys selects nothing, so every step is past
+    /// its edge and a left leaves it.
+    pub(super) fn handle_trackpad_step(mut self: Pin<&mut Self>, dx: i32, dy: i32) -> bool {
         let front = self.lifecycle.foreground.clone();
-        if front.is_empty() || !Self::is_marathon_app(&front) {
+        if front.is_empty() {
             return false;
         }
-        dbus::runner_step(self.qt_thread(), front, dx, dy);
+        if Self::is_marathon_app(&front) {
+            dbus::runner_step(self.qt_thread(), front, dx, dy);
+        } else {
+            self.as_mut().trackpad_step_answered(dx, dy, -1);
+        }
         true
     }
 
