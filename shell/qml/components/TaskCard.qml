@@ -629,7 +629,9 @@ Item {
                                     id: surfaceTree
 
                                     readonly property Item surfaceItem: taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : null
-                                    readonly property bool drawsInSubsurfaces: surfaceItem !== null && surfaceItem.children.some(child => child.surface !== undefined && child.surface !== null) // qmllint disable missing-property
+                                    // Only a subsurface in the window counts: Pacific moves its
+                                    // web view's far off it and draws the page in its own.
+                                    readonly property bool drawsInSubsurfaces: surfaceItem !== null && !!surfaceItem.surface && surfaceItem.children.some(child => child.surface !== undefined && child.surface !== null && child.y < surfaceItem.surface.destinationSize.height) // qmllint disable missing-property
                                     // The subsurfaces keep the client's coordinates, not the card-sized item's.
                                     readonly property size clientSize: drawsInSubsurfaces && surfaceItem.surface ? surfaceItem.surface.destinationSize : Qt.size(0, 0) // qmllint disable missing-property
                                     // Android can take a stopped app's window away (TikTok
