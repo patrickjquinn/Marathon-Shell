@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Marathon e-paper
+Description=Marathon OS boot splash for e-paper: still, black on white.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/marathon-epaper
+ScriptFile=/usr/share/plymouth/themes/marathon-epaper/marathon-epaper.script

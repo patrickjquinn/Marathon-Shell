@@ -3974,7 +3974,7 @@ Item {
         }
     }
 
-    // The boot splash, carried on from Plymouth's last frame (q25-splash-
+    // The boot splash, carried on from Plymouth's last frame (marathon-splash-
     // greetd.conf stops its bar at half): the same images at the theme's
     // positions and Plymouth's scale, so the hand-over is invisible. The bar
     // fills once what it covers is ready, then the splash fades out.

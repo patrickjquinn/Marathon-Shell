@@ -57,6 +57,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/ci/check-power-regressions.py
+      # Every phone carries marathon-phone and its splash's kernel arguments.
+      - run: python3 scripts/ci/check-phone-baseline.py
 
   # The Jolla's U-Boot and its boot_b image, built as the image builds them,
   # when the series, the scripts or the updater change; the image is checked

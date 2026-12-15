@@ -1,0 +1,12 @@
+# Plymouth starts in the initramfs and asks for the /home PIN after
+# switch_root with the keymap it loaded there: give it the MP01 layout.
+/etc/vconsole.conf
+/usr/share/mp01-keyboard/xkb/symbols/mp01:/usr/share/X11/xkb/symbols/mp01
+/usr/share/X11/xkb/symbols/level3
+/usr/share/X11/xkb/symbols/level5
+# The e-paper splash, from the first frame.
+/usr/share/plymouth/themes/marathon-epaper/marathon-epaper.plymouth
+/usr/share/plymouth/themes/marathon-epaper/marathon-epaper.script
+/usr/share/plymouth/themes/marathon-epaper/epaper-logo.png
+/usr/share/plymouth/themes/marathon-epaper/epaper-pin-dot.png
+/usr/share/plymouth/themes/marathon-epaper/epaper-black.png

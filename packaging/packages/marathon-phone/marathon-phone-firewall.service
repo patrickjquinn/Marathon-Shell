@@ -1,5 +1,5 @@
 [Unit]
-Description=Q25: default-deny inbound firewall
+Description=Default-deny inbound firewall
 DefaultDependencies=no
 Wants=network-pre.target
 Before=network-pre.target shutdown.target
@@ -8,7 +8,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f /usr/share/marathon/q25-firewall.nft
+ExecStart=/usr/sbin/nft -f /usr/share/marathon/phone-firewall.nft
 ExecStop=/usr/sbin/nft delete table inet marathon
 
 [Install]

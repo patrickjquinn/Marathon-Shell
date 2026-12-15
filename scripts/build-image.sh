@@ -230,12 +230,24 @@ build_if_missing "marathon-shipwright-apps"  'marathon-shipwright-apps-*.apk' "$
 # local Marathon-Deckard instead.
 DECKARD_SRC="${DECKARD_SRC-}" \
 build_if_missing "deckard"                   'deckard-[0-9]*.apk'             "$LIB/build-deckard-apk.sh"                   "$APORTS_DIR/deckard/APKBUILD"
-# Android's images, for the HackberryPi overlay on the Pi 5 and for the Q25
-# (mkosi-configure.py), and for the Jolla Phone (its overlay's depends).
-if [ "$DEVICE" = raspberry-pi5 ] || [ "$DEVICE" = zinwa-q25 ] || [ "$DEVICE" = jolla-jp2601 ]; then
+# What the device's overlay depends on of the baseline (marathon-phone,
+# every phone) and the userdata carrier's runtime (marathon-carrier).
+# shellcheck source=/dev/null disable=SC2154,SC2086 # depends comes from the APKBUILD, a list
+OVERLAY_DEPENDS=" $(set +u; . "$APORTS_DIR/device-$DEVICE-marathon/APKBUILD" 2>/dev/null; echo $depends) "
+case $OVERLAY_DEPENDS in *" marathon-phone "*)
+    APORT=marathon-phone NO_DEPS=1 build_if_missing "marathon-phone" 'marathon-phone-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/marathon-phone/APKBUILD" ;;
+esac
+case $OVERLAY_DEPENDS in *" marathon-carrier "*)
+    APORT=marathon-carrier NO_DEPS=1 build_if_missing "marathon-carrier" 'marathon-carrier-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/marathon-carrier/APKBUILD" ;;
+esac
+# Android's images, for the HackberryPi overlay on the Pi 5 and for every
+# phone (marathon-phone depends on them).
+case "$DEVICE:$OVERLAY_DEPENDS" in raspberry-pi5:* | *" marathon-phone "*)
 APORT=deckard-images NO_DEPS=1 \
 build_if_missing "deckard-images"            'deckard-images-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/deckard-images/APKBUILD"
-fi
+esac
 # Zinwa Q25: its device package and every q25-*, *-q25 and mt6789-* aport,
 # the kernel (linux-zinwa-q25) among them, which depend on each other; the
 # modem's ModemManager depends only on Alpine packages, which abuild needs
@@ -275,13 +287,13 @@ if [ "$DEVICE" = minimal-mp01 ]; then
     APORT=mesa build_if_missing "mesa" 'mesa-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/mesa/APKBUILD"
 fi
-# Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, the
-# carrier runtime its overlay depends on, and the radios: CONNSYS services
-# and firmware, the modem stack and its ModemManager.
+# Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, and
+# the radios: CONNSYS services and firmware, the modem stack and its
+# ModemManager.
 if [ "$DEVICE" = jolla-jp2601 ]; then
     # shellcheck source=/dev/null disable=SC2154 # _kernel comes from the APKBUILD
     kernel=$(set +u; . "$APORTS_DIR/device-jolla-jp2601/APKBUILD"; echo "$_kernel")
-    for aport in "$APORTS_DIR/$kernel" "$APORTS_DIR"/device-jolla-jp2601 "$APORTS_DIR"/marathon-carrier \
+    for aport in "$APORTS_DIR/$kernel" "$APORTS_DIR"/device-jolla-jp2601 \
         "$APORTS_DIR"/mt6858-platform "$APORTS_DIR"/jp2601-connsys-firmware "$APORTS_DIR"/jp2601-modem; do
         name="$(basename "$aport")"
         APORT="$name" NO_DEPS=1 build_if_missing "$name" "$name-[0-9]*.apk" \

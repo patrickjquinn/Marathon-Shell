@@ -42,6 +42,26 @@ declares it but stock loads no driver for it.
 | Fingerprint | FocalTech FP on SPI (IRQ GPIO8, reset GPIO10) | not described | Stock `focaltech_fp` is a GPIO/IRQ shim: the SPI traffic and matching run in the tkcore TEE, so there is no Linux driver to port. See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 
+## The system
+
+The MP01 carries what every Marathon phone does (`marathon-phone`):
+Plymouth's splash and its hand-over to the shell, the default-deny
+firewall and kernel hardening, logind's key policy, USB networking and
+Android (Deckard). `marathon-carrier` gives it the encrypted `/home` (the
+PIN is asked on Plymouth's prompt, with the keyboard's Alt digits), root
+growth and the over-the-air root install with its boot counting.
+`scripts/ci/check-phone-baseline.py` fails CI when a phone drifts from that.
+
+What is the MP01's own:
+
+- **Splash:** `marathon-epaper` (`plymouth.splash=` on the command line):
+  still, black on white, no progress bar, since every change is a panel
+  refresh. The shell does not carry it on as the other phones do.
+- **U-Boot:** `boot-uboot-mp01.img` is installed by hand; updating it
+  from the root as the Q25 and the Jolla do waits on the boot loop in #540.
+- **NFC:** neard stays off until the NFC enable, which shares GPIO12 with
+  the panel, is known not to blank it.
+
 ## Audio
 
 Checked on the phone without playing anything (r7, mixer, DAPM debugfs,

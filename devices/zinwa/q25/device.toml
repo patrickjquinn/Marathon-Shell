@@ -64,8 +64,6 @@ force_dpi = 240
 # The true pitch, 720 px over the stock panel driver's 62 mm, for the
 # wl_output size: the DT gives the panel no size.
 panel_dpi = 295
-# ondemand ramps only past 95% load; schedutil follows the foreground uclamp.
-cpu_governor = "schedutil"
 # Level 1 of 20 (4.1 V bias), the stock minimum, stays clean.
 brightness_floor = 0.05
 # The bias floor (4.0 V) is still bright: the slider's bottom fifth dims the frame to 35%.
