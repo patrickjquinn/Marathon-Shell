@@ -8,6 +8,9 @@
 #                                     beside an ESP made from its /boot
 #                                     (scripts/carrier/carrier-userdata-image.sh),
 #                                     an Android sparse image for fastboot
+#   boot-uboot-jp2601.img             U-Boot's boot image for boot_b, for
+#                                     a first install
+#                                     (scripts/jolla/build-jp2601-uboot.sh)
 #   jp2601-duranium-<date>-<rev>.SHA256SUMS
 #   jolla-jp2601_marathon_edge/jolla-jp2601_marathon_edge_<IMAGE_VERSION>.ext4,
 #                                     the root again (a hard link) as the
@@ -74,11 +77,12 @@ EOF
 debugfs -R "cat $UB" "$DEST/$NAME.ext4" 2> /dev/null | cmp - "$DEST/u-boot/u-boot-jp2601.lz4"
 e2fsck -fn "$DEST/$NAME.ext4"
 zstd -T0 -10 -f "$DEST/$NAME.ext4" -o "$DEST/$NAME.ext4.zst"
+cp "$DEST/u-boot/boot-uboot-jp2601.img" "$DEST/"
 FEED=jolla-jp2601_marathon_edge/jolla-jp2601_marathon_edge_$VERSION.ext4
 mkdir -p "$DEST/$(dirname "$FEED")"
 ln -f "$DEST/$NAME.ext4" "$DEST/$FEED"
 if [ -n "${JP2601_NO_USERDATA:-}" ]; then
-    (cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" > "$NAME.SHA256SUMS")
+    (cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" boot-uboot-jp2601.img > "$NAME.SHA256SUMS")
     echo "==> for the update feed: $DEST/$FEED (no userdata image: JP2601_NO_USERDATA)"
     cat "$DEST/$NAME.SHA256SUMS"
     exit 0
@@ -87,7 +91,8 @@ fi
 # installed and does not offer the same version as an update.
 bash "$SCRIPT_DIR/carrier/carrier-userdata-image.sh" "$DEST/$FEED" "$DEST/$NAME.userdata.img"
 zstd -T0 -10 -f "$DEST/$NAME.userdata.img" -o "$DEST/$NAME.userdata.img.zst"
-(cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" "$NAME.userdata.img" "$NAME.userdata.img.zst" > "$NAME.SHA256SUMS")
+(cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" "$NAME.userdata.img" "$NAME.userdata.img.zst" \
+    boot-uboot-jp2601.img > "$NAME.SHA256SUMS")
 echo "==> $DEST/$NAME.userdata.img"
 echo "==> for the update feed: $DEST/$FEED"
 cat "$DEST/$NAME.SHA256SUMS"

@@ -4,9 +4,14 @@
 # Fedora 42 with its gcc 15.2.1 cross toolchain, at a fixed clock.
 #
 #   build-jp2601-uboot.sh OUT_DIR  ->  OUT_DIR/u-boot-jp2601.lz4
+#                                     OUT_DIR/boot-uboot-jp2601.img
 #
-# The output is U-Boot in the LZ4 legacy frame (`lz4 -l`) the stock kernel
-# in boot_a uses; jp2601-uboot-update puts it in boot_b's boot image.
+# u-boot-jp2601.lz4 is U-Boot in the LZ4 legacy frame (`lz4 -l`) the stock
+# kernel in boot_a uses; jp2601-uboot-update puts it in boot_b's boot image.
+# boot-uboot-jp2601.img is that boot image for a first install: a v4 boot
+# image with the stock one's header fields, U-Boot as its kernel, zero to
+# 64 MiB, so U-Boot's alive marker at 63 MiB has zeroes to go over and
+# there is no rescue FIT at 4 MiB (check-jp2601-boot-image.py).
 #
 # Env: PODMAN (default podman)
 set -euo pipefail
@@ -48,7 +53,8 @@ done
 "$PODMAN" run --rm --network=host --security-opt label=disable -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
     -v "$OUT:/out" "$IMAGE" sh -euc '
 dnf -y -q install /out/toolchain/*.rpm make bison flex bc python3 openssl-devel \
-    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 dtc >/dev/null
+    gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 dtc \
+    android-tools >/dev/null
 git config --global --add safe.directory /out/src
 cd /out/src
 make mrproper >/dev/null
@@ -62,7 +68,15 @@ make CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" u-boot.bin >/out/u-boot-build
 cp u-boot.bin /out/u-boot-jp2601.bin
 lz4 -q -f -l -12 u-boot.bin /out/u-boot-jp2601.lz4
 lz4 -q -d -c /out/u-boot-jp2601.lz4 | cmp - u-boot.bin
+# Android 16, January 2026 patch level and no command line, as the stock
+# boot_a; boot_b is 64 MiB.
+rm -f /out/boot-uboot-jp2601.img
+mkbootimg --header_version 4 --kernel /out/u-boot-jp2601.lz4 --os_version 16.0.0 \
+    --os_patch_level 2026-01 -o /out/boot-uboot-jp2601.img
+truncate -s 64M /out/boot-uboot-jp2601.img
 '
 grep -q jp2601 "$OUT/u-boot-jp2601.bin" ||
     { echo "error: $OUT/u-boot-jp2601.bin is not the Jolla's U-Boot" >&2; exit 1; }
+python3 "$SCRIPT_DIR/check-jp2601-boot-image.py" "$OUT/boot-uboot-jp2601.img" "$OUT/u-boot-jp2601.lz4"
 echo "==> $OUT/u-boot-jp2601.lz4"
+echo "==> $OUT/boot-uboot-jp2601.img"
