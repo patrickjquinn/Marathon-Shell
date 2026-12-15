@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=org.marathonos.AdBlock
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/marathon-adblockd
+User=root
+SystemdService=marathon-adblockd.service
