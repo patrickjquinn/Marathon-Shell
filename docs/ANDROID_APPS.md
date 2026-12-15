@@ -21,7 +21,7 @@ page covers what the shell does with it.
 ## In the shell
 
 - **App ids.** An Android app is `deckard.<package>`
-  (`PermissionAuth::isAndroidAppId`, `shell/src/ipc/permissionauth.h`).
+  (`is_android_app`, `crates/marathon-shell-native/src/permissions.rs`).
   Its desktop entry runs `/usr/libexec/deckard-launch`, which starts
   Android if needed and waits for it.
 - **Windows.** The hwcomposer makes one Wayland toplevel per Android task,

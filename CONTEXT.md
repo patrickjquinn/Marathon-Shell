@@ -78,10 +78,10 @@ overlay in `packaging/packages/device-*-marathon` ships the
   `shell/src/wayland/linuxdmabufv1.{h,cpp}`; see `docs/WAYLAND_PROTOCOLS.md`.
 - App lifecycle: warm runner pool, cgroup v2 freezer for backgrounded apps,
   oom_score_adj ladder. See `docs/NATIVE_APP_LIFECYCLE.md`.
-- Mail: QMF 4.0.4 + `MailService` + the `marathonoauth`/`marathonclassic`
-  credential plugins + the `marathon-mail-oauth` Rust helper.
+- Mail: `marathon-maild` (Rust, `crates/marathon-maild`), OAuth included.
 - Rust services live in `crates/` (`marathon-audiod`, `marathon-weatherd`,
-  `marathon-store-handler`, `marathon-apps`).
+  `marathon-store-handler`, `marathon-apps`, `marathon-maild`,
+  `marathon-telephonyd`, `marathon-davd`, ...).
 
 ---
 
@@ -117,10 +117,10 @@ a device image — the wrappers stage the apks and overlays it needs.
   (override the root with `MARATHON_BUILD_DIR`). It is **generated**: change
   it with a numbered patch in `packaging/pipeline-patches/`, never by editing
   it. Images land in `mkosi.output/<target>_marathon_edge/`.
-- `packaging/pipeline-patches/` — 33 patches (0001–0034; there is no 0011)
-  against duranium `394290c6`. Index in `packaging/pipeline-patches/README.md`.
+- `packaging/pipeline-patches/` — the numbered patch series against duranium
+  `394290c6` (`PINNED_COMMIT` in `bootstrap.sh`). Index in `packaging/pipeline-patches/README.md`.
 - `packaging/packages/` — the Alpine aports (shell, base config, device
-  overlays, kernel and U-Boot forks, QMF, Plymouth theme, Keel, Pacific,
+  overlays, kernel and U-Boot forks, Plymouth theme, Keel, Pacific,
   Pilot, ...). Bump `pkgrel` for every change you want in an image.
 - `scripts/qemu/lib/build-*-apk.sh` — the per-aport builders the
   orchestrator calls.
@@ -275,7 +275,7 @@ module; when in doubt, ship the apk.
 | `marathon-silica/` | `Marathon.Silica`: Keel's Silica plus accessibility, keyboard operation and missing components. |
 | `marathon-services/` | Shared libraries and services. |
 | `crates/` | Rust workspace (`marathon-audiod`, `marathon-background`, `marathon-apps`, `marathon-health`, `marathon-store-handler`, `marathon-weatherd`). |
-| `tools/` | `marathon-app-runner`, `marathon-webview-runner`, `marathon-mail-oauth`, ... |
+| `tools/` | `marathon-app-runner`, `marathon-update-channel`, `marathon-bug-report`, `devices/devices.py`, ... |
 | `scripts/` | Build wrappers, `marathon` CLI, `device-snap.sh`, `hot-deploy.sh`, `flash/`, `qemu/`. |
 | `packaging/` | aports, pipeline patches, configs. See `packaging/README.md`. |
 | `docs/redesign/` | JSX design references. |
