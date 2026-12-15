@@ -5,13 +5,15 @@
 # edge packages still linked to libxml2.so.2 resolve. Remove, with the
 # aport, once nothing in edge depends on so:libxml2.so.2.
 #
-#   alpine-compat.sh DIR     (in scripts/ci/in-fedora.sh)
+#   alpine-compat.sh DIR     (in scripts/ci/in-fedora.sh; CONTAINER_ENGINE=docker
+#                            for the CI job that runs its build in docker)
 set -euo pipefail
 dir=${1:?usage: $0 DIR}
+engine=${CONTAINER_ENGINE:-podman}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-podman pull -q docker.io/library/alpine:edge >/dev/null
-podman run --rm -e TMPDIR=/root -v "$PWD/packaging/packages/libxml2-compat2:/aport:ro,z" -v "$work:/out:z" \
+"$engine" pull -q docker.io/library/alpine:edge >/dev/null
+"$engine" run --rm -e TMPDIR=/root -v "$PWD/packaging/packages/libxml2-compat2:/aport:ro,z" -v "$work:/out:z" \
     docker.io/library/alpine:edge sh -euc '
         apk add --no-cache --quiet abuild build-base
         mkdir -p /root/.abuild
@@ -28,5 +30,5 @@ cp "$apk" "$dir/"
 cp "$apk" "$work/compat.apk"
 printf '%s\n' 'FROM docker.io/library/alpine:edge' 'COPY compat.apk /tmp/compat.apk' \
     'RUN apk add --no-cache --allow-untrusted /tmp/compat.apk && rm /tmp/compat.apk' > "$work/Containerfile"
-podman build -q --network host -t docker.io/library/alpine:edge "$work"
+"$engine" build -q --network host -t docker.io/library/alpine:edge "$work"
 echo "alpine-compat: $(basename "$apk") in $dir and in the local alpine:edge"
