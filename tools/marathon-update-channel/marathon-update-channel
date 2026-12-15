@@ -9,6 +9,9 @@
 #   marathon-update-channel local         download from the directory named on
 #                                         stdin, where the shell fetched the
 #                                         update; apply undoes it
+#   marathon-update-channel vacuum        drop a download or install that
+#                                         stopped part way, so the next
+#                                         one starts clean
 #
 # Exit status: 0 done, 2 usage, 1 any other failure.
 set -eu
@@ -64,8 +67,9 @@ stable | test)
 	;;
 apply) apply ;;
 local) local_feed ;;
+vacuum) exec /usr/lib/systemd/systemd-sysupdate vacuum ;;
 *)
-	echo "usage: marathon-update-channel stable|test|apply|local" >&2
+	echo "usage: marathon-update-channel stable|test|apply|local|vacuum" >&2
 	exit 2
 	;;
 esac
