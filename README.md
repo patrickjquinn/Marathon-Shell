@@ -44,9 +44,9 @@ Screenshots are from the Zinwa Q25 (720x720).
 | UI framework | `marathon-silica/`, `packaging/packages/keel-silica` | Keel, Shipwright's Sailfish Silica for Qt 6, used unmodified, plus `Marathon.Silica`: accessibility, keyboard operation and the components Silica lacks. The shell and every bundled app use it. |
 | App runner | `tools/marathon-app-runner/` | `marathon-app-runner` and `marathon-keel-host` run each app in its own process and bubblewrap sandbox, with `Marathon.Platform` exposing the shell's services. |
 | App platform | `crates/marathon-apps/` (and its `marathon-dev`) | `.marathon` packages: packaging, minisign signing, verification, install, discovery. |
-| Data services | `marathon-services/` | Telephony, SMS/MMS, contacts, call history, CalDAV/CardDAV sync, media library, mail (QMF). |
+| Data services | `crates/` | `marathon-telephonyd` (calls, SMS/MMS, call history), `marathon-davd` (contacts, CalDAV/CardDAV sync), `marathon-medialibd` (media library), `marathon-maild` (mail, with OAuth). |
 | Android apps | [Marathon-Deckard](https://github.com/patrickjquinn/Marathon-Deckard), `packaging/packages/deckard` | Deckard: an Android runtime written in Rust that replaces Waydroid's Python tools and its C++ bridge. `deckard-containerd` runs the LXC container, `deckard-runtime` the session, and `deckard-bridge` joins Android to the shell (windows, keyboard, notifications, media, permissions, sharing). It runs LineageOS 20 (Android 13) today; its own LineageOS 23.2 image is being built. The aport pins a Marathon-Deckard commit. |
-| Rust services | `crates/`, `tools/marathon-mail-oauth/` | `marathon-audiod`, `marathon-weatherd`, `marathon-store-handler`, `marathon-apps`, `marathon-mail-oauth`. |
+| Rust services | `crates/` | `marathon-audiod`, `marathon-weatherd`, `marathon-store-handler`, `marathon-apps`, `marathon-gnssd`, `marathon-power-profiles` and the data services above. |
 | Image pipeline | `packaging/`, `scripts/build-image.sh` | Alpine/postmarketOS aports and the duranium/mkosi pipeline that builds device images. |
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for more.
@@ -68,6 +68,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for more.
   shell, Keel apps and native apps.
 - Built-in keyboard (not Qt VirtualKeyboard) with Hunspell prediction,
   autocorrect and layouts per input type. Marathon.Silica adds keyboard operation for hardware keyboards.
+- Hardware keyboards: speed keys open an app from a letter (Settings ›
+  Keyboard › Speed keys), and Settings › Keyboard › Key remapping gives any
+  key another key's job, an app or an action, everywhere including Android
+  apps. On the Q25 the trackpad steps through Marathon apps and leaves any
+  app for Active Frames and the Hub.
 - Touch and frame timing after Android's Project Butter: the compositor
   latches each frame 8 ms after the vblank and calls clients back at it,
   the shell and apps resample touch at frame time, input raises a CPU
@@ -140,9 +145,9 @@ Flatpaks from Flathub through `marathon-store-handler`.
 **System services**
 - Network (NetworkManager), power and battery (UPower), Bluetooth (BlueZ),
   modem, calls and SMS (ModemManager, mmsd-tng), audio (PipeWire), sensors
-  (iio-sensor-proxy), mail (QMF with OAuth).
+  (iio-sensor-proxy), mail (`marathon-maild`, with OAuth).
 - Location: the shell is GeoClue's agent
-  (`shell/src/managers/geoclueagent.*`). The shell, the weather service and
+  (`crates/marathon-shell-native/src/location.rs`). The shell, the weather service and
   the portal locate freely; any other app needs the location permission.
 - Audio: `marathon-audiod` (Rust) serves `org.marathonos.Audio` on the
   session bus, a PipeWire client for volume, mute, default devices and
@@ -167,6 +172,8 @@ Flatpaks from Flathub through `marathon-store-handler`.
 | Device | Build | Status |
 |---|---|---|
 | Zinwa Q25 | `scripts/build-zinwa-q25-image.sh` | Released: flashable images on [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases), over-the-air updates from [marathon-updates](https://github.com/patrickjquinn/marathon-updates/releases). MediaTek Helio G99 (MT6789), 720x720 panel, QWERTY keyboard. Install with [docs/install/ZINWA_Q25.md](docs/install/ZINWA_Q25.md). |
+| Jolla Phone (2026) | `scripts/build-jolla-jp2601-image.sh` | Developer builds on [Releases](https://github.com/patrickjquinn/Marathon-Shell/releases) and the developer update channel. MediaTek MT6858, Mali-G610 (Panthor). Install with [docs/install/JOLLA_JP2601.md](docs/install/JOLLA_JP2601.md). |
+| Minimal Phone MP01 | `scripts/build-minimal-mp01-image.sh` | Bring-up. MediaTek Helio G99 (MT6789) like the Q25, with an e-paper panel and a keyboard. See [devices/minimal/mp01/README.md](devices/minimal/mp01/README.md) and [FLASHING.md](devices/minimal/mp01/FLASHING.md). |
 | Purism Librem 5 | `scripts/build-librem5-image.sh` | Primary phone. U-Boot boot script path; flash with `scripts/flash/flash-librem5.sh`. |
 | PINE64 PinePhone | `scripts/build-image.sh pine64-pinephone` | Boots through U-Boot on the Librem 5's path, with an MBR image and U-Boot at 8 KiB; write the `.raw` to an SD card. |
 | HackberryPi CM5 | `scripts/build-hackberry-cm5-image.sh` | Raspberry Pi CM5 with a 720x720 panel and a physical keyboard. The test device for Android apps and the scrolling work. Layers `device-hackberrypi-cm5-marathon` on the Pi 5 base. Flash with `scripts/flash/flash-hackberry-cm5.sh`. |
@@ -174,7 +181,9 @@ Flatpaks from Flathub through `marathon-store-handler`.
 | QEMU aarch64 | `scripts/build-qemu-image.sh` | Developer simulator with GL (virgl). |
 | OnePlus 6 (enchilada) | `scripts/build-oneplus6-image.sh` | Dormant: the overlay is kept but not maintained or tested. |
 
-Device overlays live in `packaging/packages/device-*-marathon`. See
+Each device is described by `devices/<vendor>/<codename>/device.toml`, which
+picks its layers from the shared base; its `packaging/packages/device-*-marathon`
+package holds only hardware. See [docs/PORTING.md](docs/PORTING.md) and
 [docs/DEVICE_SUPPORT.md](docs/DEVICE_SUPPORT.md).
 
 ## Building an image
@@ -195,14 +204,17 @@ In order, `build-image.sh`:
 1. Checks host tools (podman, qemu, EFI firmware) and prints install hints.
 2. Clones `postmarketos-duranium` and a pinned mkosi into
    `~/.cache/marathon-build/`, and applies the patch series in
-   `packaging/pipeline-patches/` (33 patches) through its `bootstrap.sh`.
+   `packaging/pipeline-patches/` through its `bootstrap.sh`.
    The duranium tree there is generated; change it with a new patch.
 3. Builds the local apks in rootless podman, skipping any whose cached
-   version matches its APKBUILD: qmf, marathon-base-config,
-   marathon-mail-oauth, marathon-plymouth-theme, keel-silica, wpewebkit,
-   keel-mcp, shoal-pilotd, shoal-pilot, shipwright-reef, pacific, marathon-shell,
-   postmarketos-ui-marathon, then the device overlay and any kernel or
-   U-Boot fork it depends on. Pilot, Reef and keel-mcp build from this tree;
+   version matches its APKBUILD: marathon-base-config,
+   marathon-plymouth-theme, keel-silica, wpewebkit, keel-mcp, shoal-pilotd,
+   shipwright-reef, marathon-keyboard-words, marathon-llm, pacific,
+   marathon-shipwright-apps, deckard, marathon-shell, marathon-mobile-config,
+   postmarketos-ui-marathon, then the device's layers and overlay (chosen by
+   its `devices/<vendor>/<codename>/device.toml`, see
+   [docs/PORTING.md](docs/PORTING.md)) and any kernel or U-Boot fork it
+   depends on. Pilot, Reef and keel-mcp build from this tree;
    Pacific from the Shipwright commit its APKBUILD pins, or from
    `~/Developer/Shipwright` when present.
 4. Bakes the image with duranium's `scripts/build-image.py`. Output lands
@@ -238,8 +250,7 @@ The shell also runs nested on a Linux desktop for development.
 - Keel: the `keel-silica` package, or a Shipwright build named by
   `KEEL_QML` (for example `KEEL_QML=$HOME/Developer/Shipwright/build/keel/qml`).
 - linux-pam, hunspell, PipeWire (and libclang for its Rust bindings),
-  wayland, libdrm, libinput, eudev, D-Bus; QMF (`qmf-dev`) for Mail,
-  optional.
+  wayland, libdrm, libinput, eudev, D-Bus.
 
 The canonical list is the `makedepends` of
 [packaging/packages/marathon-shell/APKBUILD](packaging/packages/marathon-shell/APKBUILD).
