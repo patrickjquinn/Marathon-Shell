@@ -1,0 +1,197 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 14 Dec 2026 21:16:02 +0000
+Subject: [PATCH 46/47] drm/panel: minimal-z10-eink: Cut the power on a panic
+ and report the temperature
+
+Software driving the panel through its controller needs two things from
+this driver.
+
+The controller holds the last frame it received and may keep scanning
+it with no host. On a panic or a reboot, after the display controller
+has sent frames of no drive, hold it in reset and turn its supplies'
+enables off with non-sleeping GPIO writes: the regulator framework
+takes locks a panic cannot. The enables belong to the regulators, so
+they are taken shared and never put. The panel keeps its picture with
+no power, so nothing that can be seen changes.
+
+Ink moves more slowly in the cold. Report the module's thermistor
+(register 0x8f, already readable) in a temperature attribute so the
+drive software can pick its frame counts.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../sysfs-driver-panel-minimal-z10-eink       |  10 ++
+ .../gpu/drm/panel/panel-minimal-z10-eink.c    | 106 ++++++++++++++++++
+ 2 files changed, 116 insertions(+)
+
+diff --git a/Documentation/ABI/testing/sysfs-driver-panel-minimal-z10-eink b/Documentation/ABI/testing/sysfs-driver-panel-minimal-z10-eink
+index 23a3b6ab..e99c4675 100644
+--- a/Documentation/ABI/testing/sysfs-driver-panel-minimal-z10-eink
++++ b/Documentation/ABI/testing/sysfs-driver-panel-minimal-z10-eink
+@@ -26,3 +26,13 @@ Description:
+ 		(WO) Writing 1 clears the panel with a full flashing refresh
+ 		that removes ghosting, then restores refresh_mode. Fails with
+ 		-EAGAIN while the display is off.
++
++What:		/sys/bus/i2c/devices/<bus>-<addr>/temperature
++Date:		December 2026
++KernelVersion:	7.0
++Contact:	Patrick Quinn <patrick.jm.quinn@gmail.com>
++Description:
++		(RO) The panel's temperature in degrees Celsius, from the
++		module's thermistor. Ink moves more slowly in the cold, so
++		software that drives the panel picks its frame counts by it.
++		Fails with -EAGAIN while the display is off.
+diff --git a/drivers/gpu/drm/panel/panel-minimal-z10-eink.c b/drivers/gpu/drm/panel/panel-minimal-z10-eink.c
+index 783deef9..d3ffba8b 100644
+--- a/drivers/gpu/drm/panel/panel-minimal-z10-eink.c
++++ b/drivers/gpu/drm/panel/panel-minimal-z10-eink.c
+@@ -22,7 +22,9 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/of_graph.h>
++#include <linux/panic_notifier.h>
+ #include <linux/pm_runtime.h>
++#include <linux/reboot.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/sysfs.h>
+@@ -87,6 +89,11 @@ struct z10_eink {
+ 
+ 	/* The bootloader left the module running and we hold its reference. */
+ 	bool boot_on;
++
++	/* The supplies' enables, shared with their regulators */
++	struct gpio_desc *rail_gpios[ARRAY_SIZE(z10_supply_names)];
++	struct notifier_block panic_nb;
++	struct notifier_block reboot_nb;
+ };
+ 
+ static inline struct z10_eink *to_z10_eink(struct drm_panel *panel)
+@@ -360,9 +367,26 @@ static ssize_t full_refresh_store(struct device *dev,
+ }
+ static DEVICE_ATTR_WO(full_refresh);
+ 
++/* The CPLD's panel thermistor, in degrees Celsius. */
++static ssize_t temperature_show(struct device *dev,
++				struct device_attribute *attr, char *buf)
++{
++	struct z10_eink *ctx = dev_get_drvdata(dev);
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(ctx->regmap, Z10_REG_NTC, &val);
++	if (ret)
++		return ret;
++
++	return sysfs_emit(buf, "%d\n", (s8)val);
++}
++static DEVICE_ATTR_RO(temperature);
++
+ static struct attribute *z10_attrs[] = {
+ 	&dev_attr_refresh_mode.attr,
+ 	&dev_attr_full_refresh.attr,
++	&dev_attr_temperature.attr,
+ 	NULL
+ };
+ ATTRIBUTE_GROUPS(z10);
+@@ -382,6 +406,84 @@ static int z10_runtime_resume(struct device *dev)
+ static DEFINE_RUNTIME_DEV_PM_OPS(z10_pm_ops, z10_runtime_suspend,
+ 				 z10_runtime_resume, NULL);
+ 
++/*
++ * A CPLD left scanning on its own, with no host, may drive the panel with
++ * whatever it last received. On a panic or a reboot, after the display
++ * controller has sent frames of no drive, hold it in reset and take its
++ * power away. The panel keeps its picture without power, so this changes
++ * nothing that can be seen. Only non-sleeping GPIO writes: no locks.
++ */
++static void z10_cut(struct z10_eink *ctx)
++{
++	int i;
++
++	if (!pm_runtime_active(ctx->dev))
++		return;
++
++	gpiod_set_value(ctx->reset_gpio, 1);
++	for (i = 0; i < ARRAY_SIZE(ctx->rail_gpios) && ctx->rail_gpios[i]; i++)
++		gpiod_set_value(ctx->rail_gpios[i], 0);
++}
++
++static int z10_panic(struct notifier_block *nb, unsigned long action,
++		     void *data)
++{
++	z10_cut(container_of(nb, struct z10_eink, panic_nb));
++
++	return NOTIFY_DONE;
++}
++
++static int z10_reboot(struct notifier_block *nb, unsigned long action,
++		      void *data)
++{
++	z10_cut(container_of(nb, struct z10_eink, reboot_nb));
++
++	return NOTIFY_DONE;
++}
++
++static void z10_unregister_cut(void *data)
++{
++	struct z10_eink *ctx = data;
++
++	unregister_reboot_notifier(&ctx->reboot_nb);
++	atomic_notifier_chain_unregister(&panic_notifier_list, &ctx->panic_nb);
++}
++
++static int z10_register_cut(struct z10_eink *ctx)
++{
++	struct device *dev = ctx->dev;
++	struct gpio_desc *desc;
++	int i;
++
++	/*
++	 * The regulators own these lines; shared, they are never put, as
++	 * putting one would free it under its regulator.
++	 */
++	for (i = 0; i < ARRAY_SIZE(ctx->rail_gpios); i++) {
++		desc = gpiod_get_index_optional(dev, "rail", i, GPIOD_ASIS |
++						GPIOD_FLAGS_BIT_NONEXCLUSIVE);
++		if (IS_ERR(desc))
++			return dev_err_probe(dev, PTR_ERR(desc),
++					     "Failed to get rail-gpios\n");
++		if (!desc)
++			break;
++		if (gpiod_cansleep(desc))
++			return dev_err_probe(dev, -EINVAL,
++					     "rail-gpios must not sleep\n");
++		ctx->rail_gpios[i] = desc;
++	}
++	if (gpiod_cansleep(ctx->reset_gpio))
++		return dev_err_probe(dev, -EINVAL,
++				     "reset-gpios must not sleep\n");
++
++	ctx->panic_nb.notifier_call = z10_panic;
++	atomic_notifier_chain_register(&panic_notifier_list, &ctx->panic_nb);
++	ctx->reboot_nb.notifier_call = z10_reboot;
++	register_reboot_notifier(&ctx->reboot_nb);
++
++	return devm_add_action_or_reset(dev, z10_unregister_cut, ctx);
++}
++
+ static int z10_register_dsi(struct z10_eink *ctx)
+ {
+ 	const struct mipi_dsi_device_info info = {
+@@ -484,6 +586,10 @@ static int z10_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
++	ret = z10_register_cut(ctx);
++	if (ret)
++		return ret;
++
+ 	if (ctx->boot_on) {
+ 		ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies),
+ 					    ctx->supplies);
+-- 
+2.55.0
+
