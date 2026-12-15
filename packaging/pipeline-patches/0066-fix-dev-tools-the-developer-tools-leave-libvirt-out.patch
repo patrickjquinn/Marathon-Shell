@@ -1,0 +1,55 @@
+From 9ec51582fd0aeefd89a455543c37177c0cfd4b36 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 05:26:40 +0000
+Subject: [PATCH] fix(dev-tools): the developer tools leave libvirt out
+
+postmarketos-duranium-sysext-dev-tools depends on libvirt, and Alpine
+edge's libvirt-common-drivers needs libnetcf.so.1, which edge no longer
+ships: no image could install the dev-tools tree. List its other depends
+instead; a phone runs no libvirt.
+---
+ mkosi.images/dev-tools/mkosi.conf | 30 +++++++++++++++++++++++++++++-
+ 1 file changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/mkosi.images/dev-tools/mkosi.conf b/mkosi.images/dev-tools/mkosi.conf
+index fce5174..1a9e27e 100644
+--- a/mkosi.images/dev-tools/mkosi.conf
++++ b/mkosi.images/dev-tools/mkosi.conf
+@@ -2,5 +2,33 @@
+ Include=../extension-common.conf
+ 
+ [Content]
++# postmarketos-duranium-sysext-dev-tools' depends without libvirt: Alpine
++# edge's libvirt-common-drivers needs libnetcf.so.1, which edge no longer
++# has (Marathon-Shell #517), and a phone runs no libvirt.
+ Packages=
+-    postmarketos-duranium-sysext-dev-tools
++    android-tools
++    android-udev-rules
++    distrobox
++    podman
++    devpod
++    apk-tools
++    mkosi
++    systemd-container
++    qemu
++    qemu-aarch64
++    qemu-arm
++    qemu-i386
++    qemu-img
++    qemu-loongarch64
++    qemu-modules
++    qemu-ppc64le
++    qemu-riscv64
++    qemu-system-aarch64
++    qemu-system-arm
++    qemu-system-i386
++    qemu-system-loongarch64
++    qemu-system-ppc64
++    qemu-system-riscv64
++    qemu-system-x86_64
++    qemu-x86_64
++    aavmf
+-- 
+2.55.0
+
