@@ -157,6 +157,20 @@ TestCase {
         tryCompare(pageView(), "currentIndex", 1);
         across(-1);
         tryCompare(pageView(), "currentIndex", 0);
-        verify(!pages.trackpadNavigates);
+        // From the Hub, right goes back to Frames.
+        verify(pages.trackpadNavigates);
+        pages.trackpadStep(1, 0);
+        tryCompare(pageView(), "currentIndex", 1);
+    }
+
+    // From the home grid's first cell, left steps reach Frames, then the Hub.
+    function test_trackpadLeftFromGridToHub() {
+        pages.jumpToIndex(2);
+        tryCompare(pageView(), "currentIndex", 2);
+        pages.selected = 0;
+        for (let i = 0; i < 6 && pageView().currentIndex !== 0; ++i)
+            pages.trackpadStep(-1, 0);
+        tryCompare(pageView(), "currentIndex", 0);
+        compare(pages.selected, -1);
     }
 }

@@ -411,8 +411,20 @@ impl Tasks {
         if front.is_empty() || !Self::is_marathon_app(&front) {
             return false;
         }
-        dbus::runner(&front, "Step", (dx, dy));
+        dbus::runner_step(self.qt_thread(), front, dx, dy);
         true
+    }
+
+    pub(super) fn runner_step_answered(
+        mut self: Pin<&mut Self>,
+        app_id: &str,
+        dx: i32,
+        dy: i32,
+        result: i32,
+    ) {
+        if self.lifecycle.foreground == app_id {
+            self.as_mut().trackpad_step_answered(dx, dy, result);
+        }
     }
 
     pub(super) fn native_back_unhandled(mut self: Pin<&mut Self>, surface_id: i32) {

@@ -1269,6 +1269,18 @@ Item {
             if (!SessionStore.isLocked)
                 shell.handleHomeKey();
         }
+
+        // A step that moved the app's selection ticks; one left past its
+        // edge goes on to Frames, as on the home grid.
+        function onTrackpadStepAnswered(dx, dy, result) {
+            if (result > 0) {
+                HapticManager.light();
+            } else if (result < 0 && dx < 0 && UIStore.appWindowOpen && !SessionStore.isLocked) {
+                shell.handleHomeKey();
+                pageView.trackpadStep(0, 0);
+                HapticManager.light();
+            }
+        }
         target: Tasks
     }
 

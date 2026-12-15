@@ -55,6 +55,12 @@ what we need).
   keyboard has a trackpad (the shell sets `MARATHON_TRACKPAD` for the
   runner), wheel events are dropped; while not, steps are dropped and the
   scrolling moves the content (tools/marathon-app-runner/trackpadsteps.h).
+- **Edges and haptics.** The runner answers each step: 1 moved the
+  selection, 0 nothing selects, -1 nothing took it. A step that moved
+  ticks (`HapticManager.light()`, the keyboard's tick), as every step of
+  the shell's own selection does. A left step nothing took leaves the app
+  for Frames, as the home grid's first column does; from Frames left goes
+  to the Hub, whose rows take up and down, and right comes back.
 - **The BlackBerry key**, pressed and let go, is `systemMenuTriggered`; the
   shell asks `Tasks.handleSystemMenu`, which calls the runner's
   `Lifecycle1.Menu` (the page's pulley opens; it answers false when the
