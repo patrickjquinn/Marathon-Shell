@@ -168,6 +168,7 @@ jobs:
             [ -z "'"$AFTER"'" ] || echo "'"$AFTER"'" > /mb/duranium/mkosi.version
             mkdir -p /mb/duranium/mkosi.packages
             cp /apks/*.apk /mb/duranium/mkosi.packages/
+            bash scripts/ci/alpine-compat.sh /mb/duranium/mkosi.packages
             Q25_NO_SPACE_CHECK=1 bash scripts/build-'"$DEVICE"'-image.sh --bump 2>&1 | tee /mb/build.log' ||
             exit 1
           if grep -E '^==> .*: (building|cache STALE)' "$RUNNER_TEMP/mb/build.log"; then
