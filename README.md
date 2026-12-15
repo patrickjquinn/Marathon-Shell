@@ -371,11 +371,13 @@ directly. Snaps may need
 Marathon-Shell/
 ├── shell/              compositor + shell (C++ in src/, QML in qml/)
 ├── marathon-silica/    Marathon.Silica, on top of Keel's Sailfish.Silica
-├── marathon-services/  telephony, SMS/MMS, contacts, DAV, media, mail
-├── crates/             Rust: apps (packages, install, marathon-dev), audiod, weatherd, store handler
+├── crates/             Rust: shell core, data services (telephony, DAV, media,
+│                       mail), apps (packages, install, marathon-dev), audiod, ...
+├── keel-silica/        Keel: Sailfish Silica for Qt 6
 ├── apps/               bundled apps (+ template/)
-├── tools/              app runner + Keel host, sandbox, marathon-dev,
-│                       mail-oauth, sailfish-qml, sailfish-install
+├── tools/              app runner, update channel, bug report, devices.py,
+│                       sailfish-qml, sailfish-install
+├── devices/, socs/     device and SoC manifests
 ├── marathon-icon-theme/, marathon-fonts/
 ├── packaging/          aports, pipeline patches, device overlays
 ├── platforms/          per-platform session files and drivers

@@ -273,11 +273,11 @@ module; when in doubt, ship the apk.
 | `shell/` | Shell C++ (`shell/src/`) and QML (`shell/qml/`). `shell/main.cpp` is the entry. |
 | `apps/` | Bundled QML apps. |
 | `marathon-silica/` | `Marathon.Silica`: Keel's Silica plus accessibility, keyboard operation and missing components. |
-| `marathon-services/` | Shared libraries and services. |
-| `crates/` | Rust workspace (`marathon-audiod`, `marathon-background`, `marathon-apps`, `marathon-health`, `marathon-store-handler`, `marathon-weatherd`). |
+| `crates/` | Rust workspace: `marathon-shell-native` (the shell's core), the data services (`marathon-telephonyd`, `marathon-davd`, `marathon-medialibd`, `marathon-maild`), `marathon-audiod`, `marathon-apps`, `marathon-store-handler`, `marathon-weatherd`, ... |
+| `devices/`, `socs/` | Device and SoC manifests (`devices.py`; `docs/PORTING.md`). |
 | `tools/` | `marathon-app-runner`, `marathon-update-channel`, `marathon-bug-report`, `devices/devices.py`, ... |
 | `scripts/` | Build wrappers, `marathon` CLI, `device-snap.sh`, `hot-deploy.sh`, `flash/`, `qemu/`. |
-| `packaging/` | aports, pipeline patches, configs. See `packaging/README.md`. |
+| `packaging/` | aports, pipeline patches, OTA templates. See `packaging/README.md`. |
 | `docs/redesign/` | JSX design references. |
 
 ### Build cache
