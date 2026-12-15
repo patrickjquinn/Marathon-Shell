@@ -233,6 +233,13 @@ jobs:
           path: |
             ${{ env.OUT }}/u-boot-q25.bin
             ${{ env.OUT }}/gimme-uboot.py
+      # The Jolla's U-Boot as a boot image for boot_b, for a first install
+      # (docs/install/JOLLA_JP2601.md).
+      - if: env.DEVICE == 'jolla-jp2601'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}${{ env.DEV }}.boot-uboot-jp2601.img
+          path: ${{ env.OUT }}/boot-uboot-jp2601.img
       # The MP01's userdata as fastboot flashes it (Android sparse), and
       # U-Boot's boot image for boot_b (scripts/flash/flash-minimal-mp01.sh).
       - if: env.DEVICE == 'minimal-mp01'
