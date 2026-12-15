@@ -12,6 +12,8 @@ FocusScope {
     id: row
 
     property bool unread: false
+    // The trackpad's selection is on this row.
+    property bool selected: false
     property string avatarText: ""
     property string avatarIcon: ""
     // The notification's own picture or glyph, shown in place of the monogram.
@@ -131,7 +133,7 @@ FocusScope {
             anchors.fill: parent
             anchors.leftMargin: Silica.Theme.paddingSmall
             anchors.rightMargin: Silica.Theme.paddingSmall
-            down: row.down
+            down: row.down || row.selected
         }
 
         // From the text to the margin, so the icons stay one column.

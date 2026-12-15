@@ -149,6 +149,40 @@ Rectangle {
 
     signal closed
 
+    // The trackpad's selection: a row, -1 for none.
+    property int selected: -1
+
+    // One step of the trackpad down the rows. The first only shows the
+    // selection; a step right returns 1 for the page view to move on, else 0.
+    function trackpadStep(dx, dy) {
+        if (dx > 0)
+            return dx;
+        if (list.count === 0)
+            return 0;
+        if (selected < 0 || selected >= list.count) {
+            selected = Math.max(0, list.indexAt(list.width / 2, list.contentY + list.height / 4));
+            list.positionViewAtIndex(selected, ListView.Contain);
+            return 0;
+        }
+        const next = Math.max(0, Math.min(list.count - 1, selected + dy));
+        if (next !== selected) {
+            selected = next;
+            list.positionViewAtIndex(next, ListView.Contain);
+            HapticManager.light();
+        }
+        return 0;
+    }
+
+    function trackpadActivate() {
+        const row = list.itemAtIndex(selected) as MHubRow;
+        if (row === null) {
+            trackpadStep(0, 0);
+            return;
+        }
+        selected = -1;
+        row.activated();
+    }
+
     // The screen it peeks over, frosted live, or the ambience.
     color: "transparent"
 
@@ -199,6 +233,8 @@ Rectangle {
         // row and would push the date out of view.
         property bool atTop: true
         onMovementEnded: atTop = atYBeginning
+        // A touch scroll puts the trackpad's selection away.
+        onMovementStarted: hub.selected = -1
         onOriginYChanged: if (atTop)
             Qt.callLater(() => list.contentY = list.originY)
 
@@ -396,6 +432,7 @@ Rectangle {
             // By the id as given: Flatpak ids have capitals (org.gnome.Fractal).
             readonly property string appIcon: fromPerson || AppModel.count === 0 ? "" : (AppModel.findById(String(appId || "")).icon || "")
 
+            selected: index === hub.selected
             unread: !isRead
             separator: ListView.section === ListView.nextSection
             avatarText: appIcon ? "" : hub.monogramFor(title, appKey)

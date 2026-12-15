@@ -535,4 +535,25 @@ TestCase {
         tryCompare(list, "count", 3);
         tryVerify(() => visibleSeparators(list.contentItem) === 1, 2000, "one line, between today's two rows");
     }
+
+    // The trackpad steps down the rows, opens the selected one, and hands a
+    // step right on to the page view.
+    function test_trackpadSelectsRows() {
+        hub.selected = -1;
+        addNotification(1, "mail");
+        addNotification(2, "mail");
+        const list = findChild(hub, "hubList");
+        tryCompare(list, "count", 2);
+        compare(hub.trackpadStep(0, 0), 0);
+        compare(hub.selected, 0);
+        compare(hub.trackpadStep(0, 1), 0);
+        compare(hub.selected, 1);
+        compare(hub.trackpadStep(0, 1), 0);
+        compare(hub.selected, 1);
+        compare(hub.trackpadStep(-1, 0), 0);
+        compare(hub.trackpadStep(1, 0), 1);
+        hub.trackpadActivate();
+        compare(NotificationService.clicked.length, 1);
+        compare(hub.selected, -1);
+    }
 }

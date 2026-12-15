@@ -501,9 +501,20 @@ impl Lifecycle1 {
         .await
     }
 
-    async fn step(&self, dx: i32, dy: i32, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+    /// 1 if the step moved the selection, 0 with none on screen (the
+    /// trackpad scrolls), -1 if nothing took it: the selection is at its edge.
+    async fn step(&self, dx: i32, dy: i32, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
         caller_is_shell(&h).await?;
-        self.gui(move |obj| obj.step_requested(dx, dy)).await
+        self.gui(move |mut obj| {
+            obj.as_mut().rust_mut().handled = false;
+            obj.as_mut().step_requested(dx, dy);
+            match (obj.selecting, obj.handled) {
+                (false, _) => 0,
+                (true, true) => 1,
+                (true, false) => -1,
+            }
+        })
+        .await
     }
 
     /// 1 while the app's cover is on screen in the task switcher.
