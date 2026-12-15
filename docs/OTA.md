@@ -246,6 +246,12 @@ payload's checksum. `marathon-update-channel local` then points the
 transfers' `[Source] Path=` at that directory (`file://`, in
 `/run/sysupdate.d`), sysupdated installs from it, verifying the signature
 as before, and `marathon-update-channel apply` puts the feed back (#483).
+An install that stops part way leaves sysupdate's `.sysupdate.partial.*`
+file, and sysupdate then skips that version without finishing it, so the
+shell runs `marathon-update-channel vacuum` before each install and after a
+failed one; the next check starts clean (#541). `systemd-sysupdate update`
+run by hand still downloads through systemd-pull, which fails at the key
+rotation on a slow link; install from Settings or the Hub instead.
 Transfers whose sources are not one http(s) directory are left to
 systemd-pull. Pages cannot serve these: it refuses files
 over 100 MB, and sysupdate fetches `SHA256SUMS` and the payloads from one

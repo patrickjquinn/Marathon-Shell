@@ -1090,12 +1090,17 @@ async fn install(
     cancel: Arc<AtomicBool>,
 ) -> Result<String, String> {
     let local = prefetch(tx, cancel).await?;
+    // sysupdate skips a version it holds part of, and won't finish it (#541).
+    vacuum().await;
     let installed = async {
         job(tx, target, false, if local.is_some() { 90 } else { 0 }).await?;
         tx.send(Msg::Installing).await.ok();
         job(tx, target, true, 0).await
     }
     .await;
+    if installed.is_err() {
+        vacuum().await;
+    }
     if let Some(dir) = local {
         if crate::security::run_helper(CHANNEL_HELPER, "apply", "").await != Some(0) {
             log::warn("updates", "the update feed was not restored");
@@ -1105,6 +1110,12 @@ async fn install(
         }
     }
     installed
+}
+
+async fn vacuum() {
+    if crate::security::run_helper(CHANNEL_HELPER, "vacuum", "").await != Some(0) {
+        log::warn("updates", "a part-installed update was not cleared");
+    }
 }
 
 /// Downloads the update into the cache and points sysupdate at it; None
