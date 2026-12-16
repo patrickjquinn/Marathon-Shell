@@ -1716,27 +1716,25 @@ fn plain_text(markup: &str) -> String {
         let named = tag
             .trim_start_matches('/')
             .starts_with(|c: char| c.is_ascii_alphabetic());
-        match tag.find('>').filter(|_| named) {
-            Some(close) => {
-                text.push_str(&rest[..open]);
-                if tag[..close]
-                    .trim_end_matches('/')
-                    .trim()
-                    .eq_ignore_ascii_case("br")
-                {
-                    text.push('\n');
-                }
-                rest = &tag[close + 1..];
+        if let Some(close) = tag.find('>').filter(|_| named) {
+            text.push_str(&rest[..open]);
+            if tag[..close]
+                .trim_end_matches('/')
+                .trim()
+                .eq_ignore_ascii_case("br")
+            {
+                text.push('\n');
             }
-            None => {
-                text.push_str(&rest[..=open]);
-                rest = tag;
-            }
+            rest = &tag[close + 1..];
+        } else {
+            text.push_str(&rest[..=open]);
+            rest = tag;
         }
     }
     text.push_str(rest);
-    let entity =
-        |e: &str| quick_xml::escape::resolve_xml_entity(e).or((e == "nbsp").then_some("\u{a0}"));
+    let entity = |e: &str| {
+        quick_xml::escape::resolve_xml_entity(e).or_else(|| (e == "nbsp").then_some("\u{a0}"))
+    };
     match quick_xml::escape::unescape_with(&text, entity) {
         Ok(std::borrow::Cow::Owned(resolved)) => resolved,
         _ => text,
