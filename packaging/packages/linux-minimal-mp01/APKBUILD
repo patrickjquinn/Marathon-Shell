@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=16
+pkgrel=17
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -190,6 +190,7 @@ _board="
 	mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
 	mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 	mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
+	mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -508,4 +509,5 @@ d6a5e35b729e5a86eaef06fe7e385b5b43bb6540e90134ef05b36a0dcf8efe2393ba487d84405cb6
 84b04c96cbc31c8d004091ec921e702ba1e6e5f069a18fb0fb23b58c81bc8c839b03295f343916e47d1e21db5ccb12661c54689f183a75b98a98c98afd18ab7a  mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
 e58b096a993ece90e7e49e5a1d66674d8f1b6c2fb29387962b7709432145cf00fb1e292e3ce903a0395e3734660ad89acc8cc5b27bdc414d7f1bf0811130d837  mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 88f1c5f6cf61b4bd2cec31e2683b885cff4ad58297d1edd1b2e02107b97ac0d7690d57438308e325dc2a46e2e240f3443682cfd4951f6bfeff66934497a6f51d  mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
+9712429560dce359b813641412ffefbac401fa084b71776c57ce0f4be5091201963bb0d37ed751c01d7bc2cec1770043879d4f9e991104f3b609a2f1f6defd70  mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
 "

@@ -1,0 +1,391 @@
+From a3394af689475ae0ae38a4985093defe0a42bf97 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 16 Dec 2026 12:31:31 +0000
+Subject: [PATCH] iio: magnetometer: af8133j: Correct the AF6133E's gains and
+ temperature
+
+The AF6133E's vendor driver corrects its output with three calibrations,
+which this ports:
+
+- Self-test: at probe, each axis's coil is driven both ways. The
+  responses give per-axis gains and the cross-axis terms, accepted only
+  within the vendor's limits. Otherwise the output stays uncorrected.
+- Z offset: the mean of a reading in each second-stage averaging mode.
+- Temperature: sensitivity follows the die temperature relative to
+  probe time, updated in 2 degree steps, with the vendor's per-axis
+  coefficients.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/iio/magnetometer/af8133j.c | 303 ++++++++++++++++++++++++++++-
+ 1 file changed, 299 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/iio/magnetometer/af8133j.c b/drivers/iio/magnetometer/af8133j.c
+index 42370f8..15e5296 100644
+--- a/drivers/iio/magnetometer/af8133j.c
++++ b/drivers/iio/magnetometer/af8133j.c
+@@ -9,6 +9,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/regmap.h>
+@@ -33,7 +34,39 @@
+ #define AF8133J_REG_SWR_PERFORM	0x81
+ 
+ #define AF6133E_REG_PCODE_VAL	0x68
+-#define AF6133E_REG_MAX		0x34
++#define AF6133E_REG_AVG_2ND	0x15
++#define AF6133E_REG_TEMP	0x21
++#define AF6133E_REG_CHOPPER	0x35
++#define AF6133E_REG_TEST2	0x37
++#define AF6133E_REG_MAX		AF6133E_REG_TEST2
++
++#define AF6133E_CHOPPER_TEST	0xf1
++#define AF6133E_CHOPPER_NORMAL	0xc1
++#define AF6133E_AVG_2ND_ALT	0x10
++#define AF6133E_AVG_2ND_NORMAL	0x50
++/* Self-test coil drive per axis, positive and negative, in TEST2. */
++#define AF6133E_TEST_X_POS	0x04
++#define AF6133E_TEST_X_NEG	0x0c
++#define AF6133E_TEST_Y_POS	0x02
++#define AF6133E_TEST_Y_NEG	0x0a
++#define AF6133E_TEST_Z_POS	0x01
++#define AF6133E_TEST_Z_NEG	0x09
++#define AF6133E_TEST_SAMPLES	5
++#define AF6133E_TEST_TRIES	10
++
++/* Corrections in 1/10000 units */
++#define AF6133E_UNITY		10000
++/* Self-test response per axis, in thousandths, and the nominal gain. */
++static const int af6133e_test_coeff[3] = { 794, 817, 785 };
++#define AF6133E_TEST_NOMINAL	666666
++/* Sensitivity change per degree C, in 1/100000 */
++static const int af6133e_temp_coeff[3] = { 369, 403, 434 };
++/* 0.0908 degree C per LSB */
++#define AF6133E_TEMP_MDEG_NUM	908
++#define AF6133E_TEMP_MDEG_DEN	10
++#define AF6133E_TEMP_STEP_MDEG	2000
++
++struct af8133j_data;
+ 
+ struct af8133j_chip_info {
+ 	const char *name;
+@@ -44,6 +77,16 @@ struct af8133j_chip_info {
+ 	unsigned int num_scales;
+ 	unsigned int reset_us;
+ 	unsigned int measure_us;
++	int (*calibrate)(struct af8133j_data *data);
++	int (*correct)(struct af8133j_data *data, s16 val[3]);
++};
++
++struct af6133e_cal {
++	int z_offset;
++	int gain[3];
++	int cross[4];
++	int t0_mdeg;
++	int dt_mdeg;
+ };
+ 
+ static const char * const af8133j_supply_names[] = {
+@@ -66,6 +109,7 @@ struct af8133j_data {
+ 	struct regulator_bulk_data supplies[ARRAY_SIZE(af8133j_supply_names)];
+ 
+ 	u8 range;
++	struct af6133e_cal cal;
+ };
+ 
+ enum af8133j_axis {
+@@ -226,6 +270,240 @@ static int af8133j_take_measurement(struct af8133j_data *data)
+ 	return 0;
+ }
+ 
++static int af8133j_measure(struct af8133j_data *data, s16 val[3])
++{
++	__le16 buf[3];
++	int ret, i;
++
++	ret = af8133j_take_measurement(data);
++	if (ret)
++		return ret;
++
++	ret = regmap_bulk_read(data->regmap, AF8133J_REG_OUT, buf, sizeof(buf));
++	if (ret)
++		return ret;
++
++	for (i = 0; i < 3; i++)
++		val[i] = le16_to_cpu(buf[i]);
++
++	return 0;
++}
++
++static int af6133e_read_temp(struct af8133j_data *data, int *mdeg)
++{
++	__le16 buf;
++	int ret;
++
++	ret = regmap_bulk_read(data->regmap, AF6133E_REG_TEMP, &buf, sizeof(buf));
++	if (ret)
++		return ret;
++
++	*mdeg = (s16)le16_to_cpu(buf) * AF6133E_TEMP_MDEG_NUM /
++		AF6133E_TEMP_MDEG_DEN;
++	return 0;
++}
++
++/* Average the field with one self-test coil driven, as the vendor does. */
++static int af6133e_test_average(struct af8133j_data *data, unsigned int drive,
++				int avg[3])
++{
++	int sum[3] = { }, n = 0, tries, ret, i;
++	s16 val[3];
++
++	ret = regmap_write(data->regmap, AF6133E_REG_TEST2, drive);
++	if (ret)
++		return ret;
++
++	fsleep(1000);
++
++	for (tries = 0; tries < AF6133E_TEST_TRIES && n < AF6133E_TEST_SAMPLES;
++	     tries++) {
++		ret = af8133j_measure(data, val);
++		if (ret)
++			return ret;
++
++		/* Skip saturated samples */
++		if (abs(val[0]) >= 16383 || abs(val[1]) >= 16383 ||
++		    abs(val[2]) >= 16383)
++			continue;
++
++		for (i = 0; i < 3; i++)
++			sum[i] += val[i];
++		n++;
++	}
++
++	if (n < AF6133E_TEST_SAMPLES)
++		return -EIO;
++
++	for (i = 0; i < 3; i++)
++		avg[i] = sum[i] / n;
++
++	return 0;
++}
++
++static int af6133e_self_test(struct af8133j_data *data, int resp[3][3])
++{
++	static const u8 drive[3][2] = {
++		{ AF6133E_TEST_X_POS, AF6133E_TEST_X_NEG },
++		{ AF6133E_TEST_Y_POS, AF6133E_TEST_Y_NEG },
++		{ AF6133E_TEST_Z_POS, AF6133E_TEST_Z_NEG },
++	};
++	int pos[3], neg[3], axis, i, ret, ret2;
++
++	ret = regmap_write(data->regmap, AF6133E_REG_CHOPPER,
++			   AF6133E_CHOPPER_TEST);
++	if (ret)
++		return ret;
++
++	for (axis = 0; axis < 3; axis++) {
++		ret = af6133e_test_average(data, drive[axis][0], pos);
++		if (ret)
++			break;
++
++		ret = af6133e_test_average(data, drive[axis][1], neg);
++		if (ret)
++			break;
++
++		for (i = 0; i < 3; i++)
++			resp[axis][i] = neg[i] - pos[i];
++	}
++
++	ret2 = regmap_write(data->regmap, AF6133E_REG_CHOPPER,
++			    AF6133E_CHOPPER_NORMAL);
++	if (!ret2)
++		ret2 = regmap_write(data->regmap, AF6133E_REG_TEST2, 0);
++
++	return ret ?: ret2;
++}
++
++/*
++ * Derive the per-axis gains and cross-axis terms from the self-test coil
++ * responses, with the vendor's coefficients and acceptance limits.
++ */
++static bool af6133e_set_gains(struct af6133e_cal *cal, int resp[3][3])
++{
++	const int *k = af6133e_test_coeff;
++	s64 zx, zy, zz;
++	u64 zsens;
++	int i;
++
++	if (resp[0][0] <= 0 || resp[1][1] <= 0 || resp[2][2] <= 0)
++		return false;
++
++	for (i = 0; i < 3; i++)
++		cal->gain[i] = div_s64((s64)AF6133E_TEST_NOMINAL * AF6133E_UNITY,
++				       (s64)k[i] * resp[i][i]);
++
++	zx = (s64)resp[0][2] * k[0];
++	zy = (s64)resp[1][2] * k[1];
++	zz = (s64)resp[2][2] * k[2];
++	zsens = int_sqrt64(zx * zx + zy * zy + zz * zz);
++	if (!zsens)
++		return false;
++
++	cal->cross[0] = -div_s64((s64)resp[1][0] * k[1] * AF6133E_UNITY,
++				 (s64)resp[0][0] * k[0]);
++	cal->cross[1] = -div_s64((s64)resp[0][1] * k[0] * AF6133E_UNITY,
++				 (s64)resp[1][1] * k[1]);
++	cal->cross[2] = -div_s64(zx * AF6133E_UNITY, zsens);
++	cal->cross[3] = -div_s64(zy * AF6133E_UNITY, zsens);
++
++	for (i = 0; i < 3; i++)
++		if (cal->gain[i] < 6 * AF6133E_UNITY / 10 ||
++		    cal->gain[i] > 6 * AF6133E_UNITY)
++			return false;
++
++	return abs(cal->cross[0] + cal->cross[1]) <= 869 &&
++	       abs(cal->cross[2]) <= 7070 && abs(cal->cross[3]) <= 7070;
++}
++
++static int af6133e_calibrate(struct af8133j_data *data)
++{
++	struct device *dev = &data->client->dev;
++	struct af6133e_cal *cal = &data->cal;
++	int resp[3][3], z_alt, i, ret;
++	s16 val[3];
++
++	for (i = 0; i < 3; i++)
++		cal->gain[i] = AF6133E_UNITY;
++	memset(cal->cross, 0, sizeof(cal->cross));
++
++	ret = af6133e_self_test(data, resp);
++	if (ret || !af6133e_set_gains(cal, resp)) {
++		dev_warn(dev, "Self-test failed (%d), gains not corrected\n", ret);
++		for (i = 0; i < 3; i++)
++			cal->gain[i] = AF6133E_UNITY;
++		memset(cal->cross, 0, sizeof(cal->cross));
++	}
++
++	/* Z offset: the mean of the two second-stage averaging modes */
++	ret = regmap_write(data->regmap, AF6133E_REG_AVG_2ND,
++			   AF6133E_AVG_2ND_ALT);
++	if (ret)
++		return ret;
++
++	ret = af8133j_measure(data, val);
++	if (ret)
++		return ret;
++	z_alt = val[2];
++
++	ret = regmap_write(data->regmap, AF6133E_REG_AVG_2ND,
++			   AF6133E_AVG_2ND_NORMAL);
++	if (ret)
++		return ret;
++
++	ret = af8133j_measure(data, val);
++	if (ret)
++		return ret;
++	cal->z_offset = (z_alt + val[2]) / 2;
++
++	ret = af6133e_read_temp(data, &cal->t0_mdeg);
++	if (ret)
++		return ret;
++	cal->dt_mdeg = 0;
++
++	dev_dbg(dev, "gain %d %d %d cross %d %d %d %d z offset %d\n",
++		cal->gain[0], cal->gain[1], cal->gain[2], cal->cross[0],
++		cal->cross[1], cal->cross[2], cal->cross[3], cal->z_offset);
++
++	return 0;
++}
++
++static int af6133e_correct(struct af8133j_data *data, s16 val[3])
++{
++	struct af6133e_cal *cal = &data->cal;
++	s64 v[3], out[3];
++	int mdeg, ret, i;
++
++	ret = af6133e_read_temp(data, &mdeg);
++	if (ret)
++		return ret;
++
++	/* Follow temperature in steps, as the vendor does */
++	if (abs(mdeg - cal->t0_mdeg - cal->dt_mdeg) > AF6133E_TEMP_STEP_MDEG)
++		cal->dt_mdeg = mdeg - cal->t0_mdeg;
++
++	v[0] = val[0];
++	v[1] = val[1];
++	v[2] = val[2] - cal->z_offset;
++
++	for (i = 0; i < 3; i++) {
++		v[i] += div_s64(v[i] * cal->dt_mdeg * af6133e_temp_coeff[i],
++				100000LL * 1000);
++		v[i] = div_s64(v[i] * cal->gain[i], AF6133E_UNITY);
++	}
++
++	out[0] = v[0] + div_s64(v[1] * cal->cross[0], AF6133E_UNITY);
++	out[1] = v[1] + div_s64(v[0] * cal->cross[1], AF6133E_UNITY);
++	out[2] = v[2] + div_s64(v[0] * cal->cross[2] + v[1] * cal->cross[3],
++				AF6133E_UNITY);
++
++	for (i = 0; i < 3; i++)
++		val[i] = clamp_t(s64, out[i], S16_MIN, S16_MAX);
++
++	return 0;
++}
++
+ static int af8133j_read_measurement(struct af8133j_data *data, __le16 buf[3])
+ {
+ 	struct device *dev = &data->client->dev;
+@@ -244,12 +522,21 @@ static int af8133j_read_measurement(struct af8133j_data *data, __le16 buf[3])
+ 	}
+ 
+ 	scoped_guard(mutex, &data->mutex) {
+-		ret = af8133j_take_measurement(data);
++		s16 val[3];
++		int i;
++
++		ret = af8133j_measure(data, val);
+ 		if (ret)
+ 			goto out_rpm_put;
+ 
+-		ret = regmap_bulk_read(data->regmap, AF8133J_REG_OUT,
+-				       buf, sizeof(__le16) * 3);
++		if (data->info->correct) {
++			ret = data->info->correct(data, val);
++			if (ret)
++				goto out_rpm_put;
++		}
++
++		for (i = 0; i < 3; i++)
++			buf[i] = cpu_to_le16(val[i]);
+ 	}
+ 
+ out_rpm_put:
+@@ -439,6 +726,8 @@ static const struct af8133j_chip_info af6133e_chip_info = {
+ 	.reset_us = 6000,
+ 	/* A measurement takes about 4.5 ms in this configuration. */
+ 	.measure_us = 10000,
++	.calibrate = af6133e_calibrate,
++	.correct = af6133e_correct,
+ };
+ 
+ static void af8133j_power_down_action(void *ptr)
+@@ -506,6 +795,12 @@ static int af8133j_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
++	if (data->info->calibrate) {
++		ret = data->info->calibrate(data);
++		if (ret)
++			return dev_err_probe(dev, ret, "Failed to calibrate\n");
++	}
++
+ 	pm_runtime_get_noresume(dev);
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_set_autosuspend_delay(dev, 500);
+-- 
+2.55.0
+
