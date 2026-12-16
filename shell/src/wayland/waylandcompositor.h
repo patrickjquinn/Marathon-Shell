@@ -157,8 +157,10 @@ class WaylandCompositor : public QWaylandCompositor {
     // The window's xdg surface, as a task's card and app window show it.
     Q_INVOKABLE QObject *shellSurfaceById(int surfaceId);
     // The app's mapped top-level windows, by surface id.
-    QList<int>       toplevelsOf(const QString &appId) const;
-    Q_INVOKABLE void setCompositorActive(bool active);
+    QList<int> toplevelsOf(const QString &appId) const;
+    // With keepPicture, e-paper scans the picture it holds for a while
+    // before the scene draws over it.
+    Q_INVOKABLE void setCompositorActive(bool active, bool keepPicture = false);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
     // What the trackpad's swipes are for: the shell's own screen, an
@@ -327,6 +329,8 @@ class WaylandCompositor : public QWaylandCompositor {
     // Bumped by every setCompositorActive: a stale deferred suspend sees a
     // newer value and does nothing.
     quint64 m_activeSeq = 0;
+    // Powered on, the scene not yet shown over the kept picture.
+    bool m_keepingPicture = false;
 
     // Cached DRM handles for the ACTIVE-property display-off path.
     int                                     m_driFd               = -1;

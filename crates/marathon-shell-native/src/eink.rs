@@ -43,6 +43,9 @@ enum Msg {
     Input(Input),
     Resting(Waveform),
     AutoClear(bool),
+    /// The display is up for the sleep screen, which the policy, with the
+    /// screen off, leaves alone.
+    ClearAsleep,
 }
 
 struct Engine {
@@ -57,6 +60,8 @@ static ENGINE: OnceLock<Engine> = OnceLock::new();
 static FAST: AtomicBool = AtomicBool::new(false);
 /// When the last frame began, while pacing.
 static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
+/// When the last frame was presented.
+static PRESENTED: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn env_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
     std::env::var(name).ok().and_then(|v| v.parse().ok())
@@ -141,6 +146,7 @@ fn run(panel: &Panel, rx: &Receiver<Msg>, mut policy: Policy) {
                     policy.set_resting(w);
                 }
                 Msg::AutoClear(on) => policy.set_auto_clear(on),
+                Msg::ClearAsleep => panel.apply(Action::Clear),
             }
         }
     }
@@ -223,6 +229,11 @@ pub(crate) fn sleep() {
     input(Input::Sleep);
 }
 
+/// Clears the sleep screen's ghosts while the display is up to update it.
+pub(crate) fn clear_asleep() {
+    send(Msg::ClearAsleep);
+}
+
 fn press(x: f32, y: f32) {
     input(Input::Press { x, y });
     crate::epd::input();
@@ -246,7 +257,12 @@ fn key() {
 }
 
 fn frame() {
+    *PRESENTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     input(Input::Frame);
+}
+
+pub(crate) fn presented() -> Option<Instant> {
+    *PRESENTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn pace() {

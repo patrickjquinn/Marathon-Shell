@@ -155,11 +155,19 @@ any item.
     notification or the clock never clear: the stock waveforms settle most
     ghosting on the way back to rest. Off with Settings' Clear ghosting.
 - **Screen off:** nothing is written, and pending clears are dropped.
+- **Sleep screen:** the screen goes off on Nightshade's face, ink on paper,
+  cleared once. When what it shows changes (the minute, battery, charging,
+  weather, unread count), the display comes up with the front light at 0:
+  the plane scans the picture the panel holds for 250 ms, since the CPLD
+  comes out of reset diffing against the first frames it sees; then the new
+  face is drawn in the resting waveform and held 1.4 s after its last frame
+  (13 vblanks to latch, GC16 to full black) before the display goes down
+  again. One update an hour clears the ghosts the others leave.
 
 What the ladder does not do yet: lock to `fast` while a video or the
 viewfinder is fullscreen (the frame-rate rule covers it, with a re-settle
 on pause), lengthen the settle and raise the clear rate in the cold (the
-CPLD's temperature register), and clear before Doze turns the display off.
+CPLD's temperature register).
 
 ### How the stock controller draws
 

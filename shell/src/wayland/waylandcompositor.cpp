@@ -2229,10 +2229,16 @@ void WaylandCompositor::handleProcessError(QProcess::ProcessError error) {
     }
 }
 
-void WaylandCompositor::setCompositorActive(bool active) {
+void WaylandCompositor::setCompositorActive(bool active, bool keepPicture) {
     if (!m_window)
         return;
     const quint64 seq = ++m_activeSeq;
+    if (!active && m_keepingPicture) {
+        m_keepingPicture = false;
+        setDisplayPowerState(false);
+        return;
+    }
+    m_keepingPicture = false;
 
     // The panel wakes showing the last frame scanned out before it slept,
     // which is still the app under the lock screen: draw one frame first
@@ -2289,6 +2295,20 @@ void WaylandCompositor::setCompositorActive(bool active) {
     // eglfs_kms with EINVAL).
     setDisplayPowerState(true);
     if (!m_window->isVisible()) {
+        // The e-paper CPLD comes out of reset diffing against the frames it
+        // first scans: they must be the picture the panel holds, for the 13
+        // vblanks it takes to latch one.
+        if (keepPicture &&
+            marathon::device::profile().display_technology == QLatin1String("epaper")) {
+            m_keepingPicture = true;
+            QTimer::singleShot(250, this, [this, seq] {
+                if (seq != m_activeSeq)
+                    return;
+                m_keepingPicture = false;
+                m_window->setVisible(true);
+            });
+            return;
+        }
         qDebug() << "[WaylandCompositor] Resuming compositor window";
         m_window->setVisible(true);
     }
@@ -2608,7 +2628,9 @@ void WaylandCompositor::setDisplayPowerState(bool on) {
     if (!initAtomicDisplay())
         return;
 
-    if (!on)
+    // E-paper keeps its picture, and its controller wakes diffing against
+    // the first frame it scans: that must be the picture, not black.
+    if (!on && marathon::device::profile().display_technology != QLatin1String("epaper"))
         showBlackFrame();
 
     drmModeAtomicReq *req = drmModeAtomicAlloc();
