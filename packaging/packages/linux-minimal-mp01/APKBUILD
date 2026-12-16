@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=13
+pkgrel=18
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -40,6 +40,16 @@ _mt6789="
 	0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
 	0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch
 	0009-mfd-mt6358-Fix-AUD-and-MISC-top-interrupt-status-bit.patch
+	0012-dt-bindings-iio-imu-icm42600-Add-mount-matrix.patch
+	0013-dt-bindings-iio-imu-icm42600-Add-icm42607.patch
+	0014-iio-imu-inv_icm42607-Add-inv_icm42607-Core-Driver.patch
+	0015-iio-imu-inv_icm42607-Add-SPI-For-icm42607.patch
+	0016-iio-imu-inv_icm42607-Add-PM-support-for-icm42607.patch
+	0017-iio-imu-inv_icm42607-Add-Accelerometer-for-icm42607.patch
+	0018-iio-imu-inv_icm42607-Add-Gyroscope-to-icm42607.patch
+	0019-iio-imu-inv_icm42607-Add-Temp-Support-in-icm42607.patch
+	0020-iio-imu-inv_icm42607-propagate-runtime-suspend-error.patch
+	0021-iio-imu-inv_icm42607-restore-runtime-PM-on-system-re.patch
 	0026-pinctrl-mediatek-mt6789-Drop-the-unused-EH-driving-t.patch
 	0027-dt-bindings-gnss-add-MediaTek-MT6789-CONNSYS-GNSS.patch
 	0032-clk-mediatek-mt6789-Parent-the-I2C-wrapper-gates-to-.patch
@@ -53,6 +63,8 @@ _mt6789="
 	0046-drm-mediatek-mtk_dsi-Stop-the-engine-the-bootloader-.patch
 	0047-drm-mediatek-dsi-Register-DSI-host-after-preparing-e.patch
 	0048-drm-mediatek-mtk_dsi-Run-the-link-at-the-peripheral-.patch
+	0054-dt-bindings-iio-light-Add-TYHX-HX32062SE.patch
+	0055-iio-light-Add-TYHX-HX32062SE-ambient-light-and-proxi.patch
 	0060-ASoC-dt-bindings-awinic-aw87390-Add-Orient-Chip-OCA7.patch
 	0061-ASoC-codecs-aw87390-Add-OCA72390-support-for-the-Zin.patch
 	0063-power-supply-core-Fix-supplied_from-for-nodes-with-s.patch
@@ -184,6 +196,12 @@ _board="
 	mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 	mp01-0049-arm64-dts-mediatek-mp01-Describe-the-CPU-supplies.patch
+	mp01-0050-arm64-dts-mediatek-mp01-Describe-the-sensors.patch
+	mp01-0051-dt-bindings-iio-magnetometer-af8133j-Add-AF6133E.patch
+	mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
+	mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
+	mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
+	mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -332,7 +350,7 @@ sha512sums="
 36633b752a148bf5c6b4b7f255f6d0ef134d2a17029e1e74827a3387c3ce0ae58b363cf00e275ffad4506e43caf4ee6978b536659bdbb9ebab1728c65cd274f8  android_kernel_ikko_mindone-9cd73c15f312cfd1e40a22d871de65a2fb2c5791.tar.gz
 9b17c10f1183073a818d5bb211751c2535f582865f4d9150ed0c417e84b9494c7a944c57dc67bf77da176898c653bc36d709f138cdd5ae36c64a1867f16f17d3  android_kernel_gigaset_mt6789-extras-6a574a88769691ee4d1da23c80226cf5e237f607.tar.gz
 92d44ccffe40773acdafd2eb4375e7de240d7fa69506535cf6a308068d1c0c3d4f1b12d3042b5c94e46a9b72c072186dc3f32d18990386adb436362af56d5e51  config-zinwa-q25.aarch64
-c9f2ba720159ea3a55c22d121412a6bec8cc6cbe09ad94126a29ef4c1557d95bc5206ea130d14da98efb302d8fc298c5e0189632c420747a38e8d4f01dcb5186  config-minimal-mp01.fragment
+0d8b5e1b9eb744a0cb02b7ee5af031b373d58730ac8c6d47b6c023afb5afaff5cb9cdb805223e75767be950661d087ef2aec193751e0a26228f8708b0c667e86  config-minimal-mp01.fragment
 465f72031dc240ac3a344b8de3a768feb7c83626843e247695232d1db3cdbc306f85af300e61d7a5c5a67ad8ce8db21ce25997ccfcd4d64cada02b915e453ddc  mp01-connsys.dtso
 166d33cfc860799af8f85ac8ec38c0caddd51ec2d8dc5eb348d8a0f92e3d35e53c5f5bacd8510367b33af5f36aa0396e1b496b700b2e43923d6edb5dbc90232d  mp01-audio.dtso
 45618cff8b7d921e557d1079567d530586661a35a5e82d181ba5855b3d3f90c29ab91849be8ba1bf5b7659abfdc4465d0aff212f0ad0dc2a6e863c0ab02b087d  mp01-modem.dtso
@@ -499,4 +517,22 @@ c3fb1d607374dd688886a4f65721f30dc0f094a89e0c53368cc997d9e7dac7a9ae24029c00e447f8
 5e216cb71372137c2362d71f20c62826d5d650876005501ddc4acdb836a2cc674124584bd6773a78918e24405fcbbb1060847c13788a12e97e76d0d244c0e940  mt6789-misc-control.c
 d9bad2600e2476271cc81c6760218213493071c80a9c75900b99017a5bea0d4458b39f1555742d47868e76a0f4826907664039bc53fc9c457f3b1482932563cf  mt6789-mt6366.c
 870a4627bfc6ecdae2bd34c124d97561f3010ccc9867a4c2fef896dffdd5f2d9c4041e6f0b088e9191b15bea14e823593a0d83983003cdf523b76a727cde057f  mt6789-reg.h
+ed8d9f9744ae1df91a8f50d9d3a30dc7813223ccbd4fb90562e6032a924c1bbc01fd3d18d154fde737824824624f7daa56f1c7863a472f088686fceda58bcaaa  0012-dt-bindings-iio-imu-icm42600-Add-mount-matrix.patch
+7c41343ab41cf2cd00632f28e9ca323900318f38d064dbd33870b84b8d28405a2734ffe4f03287607aa411e0525cfb0195b95850d0e4000c376e1aaa9072a211  0013-dt-bindings-iio-imu-icm42600-Add-icm42607.patch
+eab74735bb8f8300ddfd1bfd19283f881d41c2c3c41cd346af013b652d29131b140ae5fdc22bc377055e40d17591cd448b8429807a08c3c148ee260a471b24a2  0014-iio-imu-inv_icm42607-Add-inv_icm42607-Core-Driver.patch
+28282f859bd9fb81288934826b0d56ffcb669877b6a090996c90b91e9b9bda8b9b8fe19979625b78866b35b27e735ab250ee6810bc3cfd105a0aa1961c0ad567  0015-iio-imu-inv_icm42607-Add-SPI-For-icm42607.patch
+68fe186af802e35c9098a35df1fdba02a5c0e5b58889709cff5d4a1e0a1e706166d37c8abced4b02f58a351c0953018a8d27cf256e7128f96dc7a1956b91d02b  0016-iio-imu-inv_icm42607-Add-PM-support-for-icm42607.patch
+39dbf52ee624fbcadfa4e43f531a66942b963fc8037af45dd017bbbba1b955860d56be3a3e22cd66908bb06c251dd3f9d824a487e79fe971e90501f9ff25d976  0017-iio-imu-inv_icm42607-Add-Accelerometer-for-icm42607.patch
+47472dedbf44ffa171d18137e8b1eaf3dea9d92d29ddeb3284611090b53f51b89efe97c8673c1355d2caf4c13da941320e5214fd8677227d5bcd41e3478f2090  0018-iio-imu-inv_icm42607-Add-Gyroscope-to-icm42607.patch
+5d35c52429c3e98fd0d7b0b8447cd164ce3e7a27b374c9be0df329e467918e2049fe7d84491dd5395a572d00fcef13168df0834ec93de74c40302f1817244bd5  0019-iio-imu-inv_icm42607-Add-Temp-Support-in-icm42607.patch
+a701099e3386327fdabc1968d93424747c757efef45e2fd25181f1965246831b5e7b4effe41a9a682f9d665b0a8119aa698398802e2dc45ca93cf47caaecea19  0020-iio-imu-inv_icm42607-propagate-runtime-suspend-error.patch
+9ab7574722e4f62243ced8ec5660a3ecf459003bf68b3c8708d7b65d413e0791835b8822291e10d23801545fd7c977d92322231e2c9957ba3afd577c401d6713  0021-iio-imu-inv_icm42607-restore-runtime-PM-on-system-re.patch
+74806e42189c8f28c8ca67e816bc80779776c1518aaa7a0d5c0fe94775f709eeddbd9651c21e3d84765b4a232d9d941f87b2e9711518e895197a5ef183d0f6fa  0054-dt-bindings-iio-light-Add-TYHX-HX32062SE.patch
+237f2e1a17c333d911420edc2e3c294be6d50033de38c8f8f16e03bb71118db3db9d04b1708087f29ba649b5ad856a784f3f741bd3db2a2d4878ea432b7336a4  0055-iio-light-Add-TYHX-HX32062SE-ambient-light-and-proxi.patch
+b0397067fece6f489a60e48ae56d648005c884ee8ea6791634e493d574d0c13c7f547da65f54becd5b88f2254c87880b896d97c0623d5bdea7ed838c528c54df  mp01-0050-arm64-dts-mediatek-mp01-Describe-the-sensors.patch
+d6a5e35b729e5a86eaef06fe7e385b5b43bb6540e90134ef05b36a0dcf8efe2393ba487d84405cb62408d86e3b384bdd074cc43a887346428c24ce504feaa859  mp01-0051-dt-bindings-iio-magnetometer-af8133j-Add-AF6133E.patch
+f605f3ee3583f63f63a2693887e22013dc7bcba3e49333b12671d574546677dbe4e4f180e612bc1aa497f2b3dc82043e4d05e0a17b5c141f384eacad5cabad2d  mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
+2d64e14385754f79a0efe5edd8190870445f998ae7005b7727b34e1f5d7cae8d1f237a21f2f65a12148477bbf3950c627d3f228f14b0ec6dcf1a1df9f2009a1f  mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
+88f1c5f6cf61b4bd2cec31e2683b885cff4ad58297d1edd1b2e02107b97ac0d7690d57438308e325dc2a46e2e240f3443682cfd4951f6bfeff66934497a6f51d  mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
+814e58d8a8d1b7364fd6ece5873507537b8bbef879d513566832fbac433f6743af9583ba0dceaa6db92061cfcf78fdbbcea1c770331d2a14fc46beab62d39838  mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
 "

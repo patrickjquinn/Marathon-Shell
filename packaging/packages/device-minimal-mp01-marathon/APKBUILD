@@ -16,7 +16,7 @@ options="!check"
 depends="device-minimal-mp01 marathon-android marathon-phone marathon-carrier mp01-kernel-modules
  q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
- 60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
+ 60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
  mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
  deckard.cfg mp01-deckard-keyboard.conf"
@@ -29,6 +29,7 @@ package() {
     install -Dm644 "$srcdir/eglfs-kms-direct.json" "$pkgdir/etc/mp01/eglfs-kms-direct.json"
     install -Dm644 "$srcdir/60-mp01-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-display.rules"
     install -Dm644 "$srcdir/60-mp01-keyboard.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-keyboard.rules"
+    install -Dm644 "$srcdir/61-mp01-sensors.rules" "$pkgdir/usr/lib/udev/rules.d/61-mp01-sensors.rules"
     install -Dm644 "$srcdir/mp01.xkb-symbols" "$pkgdir/usr/share/mp01-keyboard/xkb/symbols/mp01"
     install -Dm644 "$srcdir/mp01-keyboard-layout.env" "$pkgdir/etc/mp01/keyboard-layout.env"
     # The same layout for Plymouth's PIN prompt, and for the initramfs's
@@ -59,6 +60,7 @@ a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7e
 06379fd6a55869ce4c558a55482f7265b916a13abb0adb39a4df145a4ff7faccd681d2be699a7b764ee4e9add402fdb825fcb65dbfc14d1060579e154df782fd  eglfs-kms-direct.json
 6c770e20831f314abbbfb9ba47e8a06f7850fc914ca3d1664163e3d0021be8c22daa913c5841a38ca98f5154599b04a2ffbf171dbaed2b4db59c5fb784c0b98b  60-mp01-display.rules
 e48926d8dd273c24bf97204afc1ded644867fe682e9932f1d52955c58b20c12250bff4a7fbc6740fdb67efa543543d71e74a2e7a8733348c763c6b8a28ceb120  60-mp01-keyboard.rules
+181bdb9e24fd9c6deaf652ebb8183155792f620b5db0612a77a32fdd14c379e2b03a2a896ce7e33b052b30683f1e05cd2507ed46bf1661937ac08c87769120cd  61-mp01-sensors.rules
 7831076bdfc527172d1ab5695e489dd3729f5229b9baac80e570388450d388dc1e163fddcb0ebf3fe77824378d4a0d598f244caffcb3e06df3da7fefe64aa597  mp01-mt6366.conf
 b596fa7b11a133de3d1d55849f9c032b5bd17619b533e0bb4786a7501e5bc7806937ffec3f5bf7fa602c791f18e89c201ed705d8b843e3a6d45af1b579b8900a  HiFi.conf
 a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b91c8b7d16c75f0b4cae82be5767542e5e4cc581f6829b116  50-mp01-shutdown.conf

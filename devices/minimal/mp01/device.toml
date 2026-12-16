@@ -85,10 +85,10 @@ bluetooth = "CONNSYS"
 battery = "MT6366 coulomb counter; MT6375 charger and USB-C TCPC"
 nfc = "NXP PN8x (nxp,nxpnfc) on i2c3 0x28; its enable shares GPIO12 with the panel"
 cameras = "unknown: S5K3P3SP main, BF2553L front and a third sensor in the stock DT"
-sensors = []
+sensors = ["TDK ICM-4N607 accelerometer/gyroscope on SPI2, as an ICM-42607-P", "Voltafield AF6133E magnetometer on i2c1 0x0c (af8133j)", "TYHX HX32062S ambient light on i2c9 0x2b (hx32062se); its proximity LED does not light"]
 quirks = [
   "CPS4021 wireless charging receiver on i2c5 0x30",
-  "accelerometer, light and proximity sensors sit behind the SCP, not on the AP",
+  "stock runs the sensors from the SCP; their pads also reach the AP's SPI2, I2C1 and I2C9, which drive them instead",
 ]
 
 # The Q25's: same SoC and MT6631 A-die, and the MP01's stock vendor
