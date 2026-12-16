@@ -1,0 +1,30 @@
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] mt6789: q25: give the OS the factory serial number
+
+The phone's nvdata holds a placeholder Bluetooth address, so Marathon
+derived one from the install's machine-id, and a reinstall changed it
+and lost every pairing. proinfo starts with the factory serial number,
+a NUL-terminated string.
+
+In preboot, read proinfo's first block and import that string as
+serial#. fdt_root() then sets /serial-number in the device tree the OS
+gets, through the EFI DT fix-up protocol systemd-boot calls. Only
+serial# is imported; an empty or missing string sets nothing.
+---
+diff --git a/board/mediatek/mtk-phone.env b/board/mediatek/mtk-phone.env
+--- a/board/mediatek/mtk-phone.env
++++ b/board/mediatek/mtk-phone.env
+@@ -14,7 +14,12 @@ fastboot=fastboot usb 0
+ # Set up a block map pointing to our subpartition
+ setup_rootdev=scsi device 2; setenv rootdev scsi 2
+ setup_blkmap=part start ${rootdev} userdata userdata_start; part size ${rootdev} userdata userdata_size; blkmap create root; blkmap map root 0 0x${userdata_size} linear ${rootdev} 0x${userdata_start}
+-preboot=scsi reset; scsi scan; run setup_rootdev; run setup_blkmap
++preboot=scsi reset; scsi scan; run setup_rootdev; run setup_blkmap; run setup_serial
++
++# The factory serial number, the string at the start of proinfo, as serial#:
++# fdt_root() gives it to the OS as /serial-number. "serial#=" goes before it
++# so env import takes it as text; import nothing else.
++setup_serial=if part start scsi 2 proinfo proinfo_lba && scsi read 0x40000000 ${proinfo_lba} 1; then mw.l 0x40002000 0x69726573; mw.l 0x40002004 0x3d236c61; cp.b 0x40000000 0x40002008 0x40; mw.b 0x40002048 0 1; env import -t 0x40002000 0x49 serial#; fi
+ 
+ # Shortcut to enable USB serial gadget and disable bootretry
+ serial_gadget=setenv stdin serial,button-kbd,usbacm; setenv stdout serial,vidconsole,usbacm; setenv stderr serial,vidconsole,usbacm; setenv bootretry -1; echo Enabled U-Boot console serial gadget
