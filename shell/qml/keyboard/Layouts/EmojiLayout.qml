@@ -141,7 +141,7 @@ Item {
                     id: searchIcon
 
                     name: "search"
-                    size: 16
+                    size: Silica.Theme.iconSizeExtraSmall
                     color: Silica.Theme.primaryColor
                     anchors.left: parent.left
                     anchors.leftMargin: 12
@@ -158,7 +158,7 @@ Item {
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     color: Silica.Theme.primaryColor
-                    font.pixelSize: 16
+                    font.pixelSize: Silica.Theme.fontSizeMedium
                     text: layout.searchText
                     onTextChanged: layout.searchText = text
                     onActiveFocusChanged: {
@@ -168,6 +168,7 @@ Item {
                     Text {
                         text: qsTr("Search emojis...")
                         color: Silica.Theme.secondaryColor
+                        font: searchInput.font
                         visible: parent.text.length === 0
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
@@ -176,7 +177,7 @@ Item {
 
                 GlyphIcon {
                     name: "x"
-                    size: 16
+                    size: Silica.Theme.iconSizeExtraSmall
                     color: Silica.Theme.primaryColor
                     anchors.right: parent.right
                     anchors.rightMargin: 12
@@ -216,7 +217,7 @@ Item {
                     anchors.centerIn: parent
                     text: emojiCell.modelData
                     font.family: "Noto Color Emoji"
-                    font.pixelSize: 28
+                    font.pixelSize: Math.round(emojiGrid.cellWidth * 0.6)
                     renderType: Text.NativeRendering
                 }
 
