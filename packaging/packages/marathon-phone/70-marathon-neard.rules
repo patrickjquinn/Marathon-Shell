@@ -1,0 +1,2 @@
+# neard runs where the kernel has an NFC adapter, and nowhere else.
+SUBSYSTEM=="nfc", TAG+="systemd", ENV{SYSTEMD_WANTS}+="neard.service"

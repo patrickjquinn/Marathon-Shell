@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=92
+pkgrel=93
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -21,8 +21,7 @@ source="device-profile.conf q25-shell-session q25-shell-session.software greetd-
  q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update
  q25-lk-update.service q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-deckard-display.conf q25-vconsole.conf
  q25-plymouth-keyboard.conf q25-plymouth.files 90-q25-recovery-console.rules q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf
- 61-q25-charge-voltage.rules q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg q25-geoclue.conf
- neard-hardening.conf org.neard.service neard-main.conf marathon-neard.conf"
+ 61-q25-charge-voltage.rules q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg q25-geoclue.conf"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/q25-shell-session" "$pkgdir/usr/libexec/marathon/q25-shell-session"
@@ -78,12 +77,6 @@ package() {
     install -Dm644 "$srcdir/q25-haptic.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-haptic.conf"
     install -Dm644 "$srcdir/q25-camera.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-camera.conf"
     install -Dm644 "$srcdir/q25-camera.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/q25-camera.conf"
-    # NFC: neard, started on D-Bus by the shell, which powers the adapter.
-    install -Dm644 "$srcdir/neard-hardening.conf" "$pkgdir/usr/lib/systemd/system/neard.service.d/50-marathon-hardening.conf"
-    install -Dm644 "$srcdir/org.neard.service" "$pkgdir/usr/share/dbus-1/system-services/org.neard.service"
-    install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
-    install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
-
     install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
 
     install -Dm644 "$srcdir/q25.preset" "$pkgdir/usr/lib/systemd/system-preset/05-q25.preset"
@@ -195,8 +188,4 @@ bcfbad49040b637276b21d58fa21d5301f1d60627d072141c064660a216fdd55800cf0a4ae0903d0
 8a603e6613e633f5cf737303e5b51531b5d1ef72511be73361b8ab5125c3ee794f97a09436d12128ec89423e06756cf951b8c70aff8e3703b1091091eedc8976  q25-camera.modprobe.conf
 5f28a9aa90171e3d8eb1627a916b8ddef9f1e432f5f9362b2d4b7d7aa4ff0f22203dfa291c963c6ebb0ff0247269e0772fee672a0a03334b722f76dadd736dd5  deckard.cfg
 c42909c84eee94459abf5e0a6a78ec9e55e5d0912a9692a1b291b6973fb1b1c8b6f3c9a4831842001a378dd20e8338a2fef4753c06aafe3adca27e8a64324ee2  q25-geoclue.conf
-d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
-e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c957e43dcaf951390dc9347f798b71f938fc3692465511aa9a  org.neard.service
-75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
-5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
 "
