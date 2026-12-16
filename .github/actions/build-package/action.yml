@@ -105,30 +105,35 @@ runs:
         done
         ls -la "$RUNNER_TEMP/apks"
 
-    # GitHub's archive of a large tree at a commit (torvalds/linux) often
-    # answers 429, which abuild's wget does not retry: fetch those with
-    # retries into the distfiles abuild looks in (MARATHON_APK_WORK_DIR).
-    - name: Fetch GitHub's archives
+    # GitHub answers 429 often (commit archives of large trees, raw files),
+    # and abuild's wget does not retry: fetch the sources with retries into
+    # the distfiles abuild looks in (MARATHON_APK_WORK_DIR).
+    - name: Fetch the sources
       id: fetch
       if: steps.store.outputs.hit != 'true'
       shell: bash
       env:
         LABELS: ${{ inputs.labels }}
+        DEVICE: ${{ inputs.device }}
       run: |
         dist="$RUNNER_TEMP/mb/apkwork/distfiles"
+        aports=$(bash scripts/build-image.sh "$DEVICE" --plan | awk '$3 ~ /build-aport-apk.sh$/ { print $2 }')
         for l in $LABELS; do
           f=packaging/packages/$l/APKBUILD
-          [ -f "$f" ] || continue
-          # shellcheck disable=SC1090,SC2154 # source comes from the APKBUILD
+          grep -qxF "$l" <<< "$aports" || continue
+          # shellcheck disable=SC1090,SC2034,SC2086,SC2154 # $source is the APKBUILD's list
           for src in $( (set +u; srcdir=/; . "$f" >/dev/null 2>&1; printf '%s\n' $source) |
-              grep -E '(^|::)https://github\.com/[^/]+/[^/]+/archive/[0-9a-f]{40}\.tar\.gz$'); do
+              grep -E '(^|::)https?://'); do
             url=${src#*::}
             name=${src%%::*}
             [ "$name" != "$src" ] || name=${url##*/}
             mkdir -p "$dist"
-            curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url"
-            echo "fetched $name"
-            echo "dir=/mb/apkwork" >> "$GITHUB_OUTPUT"
+            if curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url"; then
+              echo "dir=/mb/apkwork" >> "$GITHUB_OUTPUT"
+            else
+              rm -f "$dist/$name"
+              echo "::warning::$l: could not fetch $url"
+            fi
           done
         done
 
