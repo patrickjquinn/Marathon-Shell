@@ -187,9 +187,12 @@ jobs:
             # Jobs first: a job that ended before the store was read stored its build.
             if ! jobs=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | "\(.name) \(.status) \(.conclusion)"') ||
                 ! stored=$(gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name'); then
+              fails=$((${fails:-0} + 1))
+              [ "$fails" -lt 10 ] || { echo "::error::cannot read the run's jobs or the store"; exit 1; }
               sleep 30
               continue
             fi
+            fails=0
             : > "$RUNNER_TEMP/left"
             while read -r g a; do
               if grep -qxF "$a" <<< "$stored"; then
