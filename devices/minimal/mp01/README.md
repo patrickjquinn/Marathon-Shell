@@ -39,7 +39,7 @@ declares it but stock loads no driver for it.
 | NFC | NXP PN8x on i2c3 0x28 | untested | Shares GPIO12 with the panel enable and the gate IC |
 | Cameras | S5K3P3SP main (i2c2, 4 lanes), BF2553L front (i2c4, 2 lanes) | not described | No mainline driver for either sensor; Minimal's `mp01-kernel` has both as MTK imgsensor drivers. Rails are GPIO-switched LDOs, not the Q25's WL2868C. The DT has a third sensor (`main_two`, i2c8) that `ProjectConfig.mk` doesn't list, so it is probably not fitted. Plan in "Cameras" below |
 | Flash | LM3643 (i2c6 0x63), OCP81375 (i2c8 0x64) | untested | |
-| Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | built (r17), untested | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light is in lux by the vendor firmware's conversion, gain switching and dark floor, with stock's `als_cali.json` gain. Proximity is not registered: its IR LED does not light |
+| Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | work (r17): all probe, compass self-test passes, light reads the firmware's lux | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light follows the vendor firmware: gain switching, dark floor and stock's `als_cali.json` gain. Proximity: no working emitter found, so it is not registered (see "Proximity" below) |
 | Fingerprint | FocalTech FP on SPI (IRQ GPIO8, reset GPIO10) | not described | Stock `focaltech_fp` is a GPIO/IRQ shim: the SPI traffic and matching run in the tkcore TEE, so there is no Linux driver to port. See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 
@@ -219,3 +219,21 @@ None of the Q25's battery values apply.
 - **Keyboard symbols.** Stock's driver emits Sun keycodes (`KEY_STOP` to
   `KEY_CUT`, F9–F12) for a symbol layer. The printed legends are needed
   for an XKB layout.
+
+## Proximity
+
+The HX32062S's proximity engine converts (about 123500 counts), but no IR
+emitter has been seen to light, so the driver registers only the light
+channel and the shell never trusts a dead sensor in calls. The evidence:
+
+- Stock Android's sensor service reported `hx32062s_ps` at a constant 5.0
+  (far) in the bug report taken on the phone.
+- The stock device tree has no `alsps` node and no LED supply; the camera
+  LDOs on RT5133 have no consumers and GPIO157 is already high.
+- A sweep of every bit in 0x50, 0x52, 0x55, 0x58, 0x5a, 0x1c, 0x1f and
+  0xe0 moved the count only by fixed offsets or stopped conversions; nothing
+  responded to a covering finger or a table.
+- Stock's own enable order (`hx32062s_ps_enable`: ALS1 off, 0x57 bit 0,
+  restart through 0x1a bit 2, ALS1 on, 0x1c = 0x40), replayed on r17: the
+  count stayed at 123480-123850 before and after (0x57 bit 0 was already
+  set by the init sequence).

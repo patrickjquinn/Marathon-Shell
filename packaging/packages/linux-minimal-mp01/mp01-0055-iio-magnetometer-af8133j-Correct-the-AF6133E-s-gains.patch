@@ -1,4 +1,4 @@
-From a3394af689475ae0ae38a4985093defe0a42bf97 Mon Sep 17 00:00:00 2001
+From ccd6e49d09e30a8b261720e9dbff7f1a7872ea08 Mon Sep 17 00:00:00 2001
 From: Patrick Quinn <patrick.jm.quinn@gmail.com>
 Date: Wed, 16 Dec 2026 12:31:31 +0000
 Subject: [PATCH] iio: magnetometer: af8133j: Correct the AF6133E's gains and
@@ -15,13 +15,17 @@ which this ports:
   probe time, updated in 2 degree steps, with the vendor's per-axis
   coefficients.
 
+The first measurement after a reset reads X as 0 (5 of 30 resumes on the
+MP01), which would also skew the self-test. Take one and discard it on
+every power-up.
+
 Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
 ---
- drivers/iio/magnetometer/af8133j.c | 303 ++++++++++++++++++++++++++++-
- 1 file changed, 299 insertions(+), 4 deletions(-)
+ drivers/iio/magnetometer/af8133j.c | 310 ++++++++++++++++++++++++++++-
+ 1 file changed, 306 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/iio/magnetometer/af8133j.c b/drivers/iio/magnetometer/af8133j.c
-index 42370f8..15e5296 100644
+index 42370f8..7041f5d 100644
 --- a/drivers/iio/magnetometer/af8133j.c
 +++ b/drivers/iio/magnetometer/af8133j.c
 @@ -9,6 +9,7 @@
@@ -73,12 +77,14 @@ index 42370f8..15e5296 100644
  
  struct af8133j_chip_info {
  	const char *name;
-@@ -44,6 +77,16 @@ struct af8133j_chip_info {
+@@ -44,6 +77,18 @@ struct af8133j_chip_info {
  	unsigned int num_scales;
  	unsigned int reset_us;
  	unsigned int measure_us;
 +	int (*calibrate)(struct af8133j_data *data);
 +	int (*correct)(struct af8133j_data *data, s16 val[3]);
++	/* The first measurement after a reset reads X as 0. */
++	bool discard_first;
 +};
 +
 +struct af6133e_cal {
@@ -90,7 +96,7 @@ index 42370f8..15e5296 100644
  };
  
  static const char * const af8133j_supply_names[] = {
-@@ -66,6 +109,7 @@ struct af8133j_data {
+@@ -66,6 +111,7 @@ struct af8133j_data {
  	struct regulator_bulk_data supplies[ARRAY_SIZE(af8133j_supply_names)];
  
  	u8 range;
@@ -98,7 +104,25 @@ index 42370f8..15e5296 100644
  };
  
  enum af8133j_axis {
-@@ -226,6 +270,240 @@ static int af8133j_take_measurement(struct af8133j_data *data)
+@@ -177,6 +223,8 @@ static void af8133j_power_down(struct af8133j_data *data)
+ 	regulator_bulk_disable(ARRAY_SIZE(data->supplies), data->supplies);
+ }
+ 
++static int af8133j_take_measurement(struct af8133j_data *data);
++
+ static int af8133j_power_up(struct af8133j_data *data)
+ {
+ 	struct device *dev = &data->client->dev;
+@@ -194,6 +242,8 @@ static int af8133j_power_up(struct af8133j_data *data)
+ 	usleep_range(15000, 16000);
+ 
+ 	ret = af8133j_reset(data);
++	if (!ret && data->info->discard_first)
++		ret = af8133j_take_measurement(data);
+ 	if (ret) {
+ 		af8133j_power_down(data);
+ 		return ret;
+@@ -226,6 +276,240 @@ static int af8133j_take_measurement(struct af8133j_data *data)
  	return 0;
  }
  
@@ -339,7 +363,7 @@ index 42370f8..15e5296 100644
  static int af8133j_read_measurement(struct af8133j_data *data, __le16 buf[3])
  {
  	struct device *dev = &data->client->dev;
-@@ -244,12 +522,21 @@ static int af8133j_read_measurement(struct af8133j_data *data, __le16 buf[3])
+@@ -244,12 +528,21 @@ static int af8133j_read_measurement(struct af8133j_data *data, __le16 buf[3])
  	}
  
  	scoped_guard(mutex, &data->mutex) {
@@ -364,16 +388,17 @@ index 42370f8..15e5296 100644
  	}
  
  out_rpm_put:
-@@ -439,6 +726,8 @@ static const struct af8133j_chip_info af6133e_chip_info = {
+@@ -439,6 +732,9 @@ static const struct af8133j_chip_info af6133e_chip_info = {
  	.reset_us = 6000,
  	/* A measurement takes about 4.5 ms in this configuration. */
  	.measure_us = 10000,
 +	.calibrate = af6133e_calibrate,
 +	.correct = af6133e_correct,
++	.discard_first = true,
  };
  
  static void af8133j_power_down_action(void *ptr)
-@@ -506,6 +795,12 @@ static int af8133j_probe(struct i2c_client *client)
+@@ -506,6 +802,12 @@ static int af8133j_probe(struct i2c_client *client)
  	if (ret)
  		return ret;
  
