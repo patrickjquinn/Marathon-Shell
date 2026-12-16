@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
@@ -40,8 +40,7 @@ const NAME: &str = "org.unifiedpush.Distributor.marathon";
 const PATH: &str = "/org/unifiedpush/Distributor";
 const BACKOFF_MAX: Duration = Duration::from_mins(1);
 const SILENCE: Duration = Duration::from_mins(2);
-/// The id of the last message delivered, where the next socket resumes.
-const SINCE: &str = "unifiedpush-since.json";
+const RESUME: &str = "unifiedpush-resume.json";
 
 static FALLBACK: AtomicBool = AtomicBool::new(false);
 
@@ -335,7 +334,7 @@ async fn socket(conn: Connection, changes: Receiver<()>) {
     let (tls, host) = host(&server);
     let (network_tx, networks) = async_channel::bounded(1);
     io::spawn(watch_network(network_tx));
-    let mut since: Option<String> = stored::load(SINCE);
+    let mut resume: Resume = stored::load(RESUME).unwrap_or_default();
     let mut retry = Duration::from_secs(1);
     loop {
         let topics = current_topics(&conn).await;
@@ -348,23 +347,21 @@ async fn socket(conn: Connection, changes: Receiver<()>) {
                 if tls { "wss" } else { "ws" },
                 names.join(",")
             );
-            if let Some(since) = &since {
-                url.push_str(&format!("&since={since}"));
+            if resume.time > 0 {
+                url.push_str(&format!("&since={}", resume.time));
             }
-            let opened = SystemTime::now();
             let end = session(
-                &conn, &url, &topics, &changes, &networks, &mut since, &mut retry,
+                &conn,
+                &url,
+                &topics,
+                &changes,
+                &networks,
+                &mut resume,
+                &mut retry,
             )
             .await;
             if let End::Lost(e) = &end {
                 log::warn("push", format_args!("{server}: {e}"));
-            }
-            // With no message yet, the next socket starts where this one did.
-            if since.is_none() {
-                since = opened
-                    .duration_since(UNIX_EPOCH)
-                    .ok()
-                    .map(|t| t.as_secs().to_string());
             }
             end
         };
@@ -434,7 +431,7 @@ async fn session(
     topics: &BTreeMap<String, String>,
     changes: &Receiver<()>,
     networks: &Receiver<()>,
-    since: &mut Option<String>,
+    resume: &mut Resume,
     retry: &mut Duration,
 ) -> End {
     let connected = future::or(
@@ -463,7 +460,7 @@ async fn session(
             Wake::Frame(None) => return End::Lost("closed by the server".into()),
             Wake::Frame(Some(Err(e))) => return End::Lost(e.to_string()),
             Wake::Frame(Some(Ok(Message::Text(json)))) => {
-                deliver_message(conn, topics, json.as_str(), since).await;
+                deliver_message(conn, topics, json.as_str(), resume).await;
             }
             Wake::Frame(Some(Ok(_))) => {}
             // Apps register again each start, mostly with the same topic.
@@ -550,25 +547,66 @@ async fn deliver_endpoint(conn: &Connection, token: &str, topic: &str, endpoint:
     );
 }
 
-/// ntfy's "message" events; "open", "keepalive" and `poll_request` only
-/// keep the socket warm.
+/// Where the next socket resumes: ntfy's time of the last event it sent,
+/// and the messages already delivered from that second. ntfy reads a
+/// `since` message id per topic, so on a socket of several topics it would
+/// send the others' whole backlog again.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Resume {
+    time: u64,
+    seen: Vec<String>,
+}
+
+impl Resume {
+    /// Notes an event; false for a message already delivered.
+    fn note(&mut self, time: u64, message: Option<&str>) -> bool {
+        if time > self.time {
+            self.time = time;
+            self.seen.clear();
+        }
+        let Some(id) = message else {
+            return true;
+        };
+        if self.seen.iter().any(|seen| seen == id) {
+            return false;
+        }
+        if time == self.time {
+            self.seen.push(id.to_owned());
+        }
+        true
+    }
+}
+
+/// ntfy's "message" events. A keepalive moves the resume point on; "open"
+/// does only on a first socket, as the backlog it asked for comes after it.
 async fn deliver_message(
     conn: &Connection,
     topics: &BTreeMap<String, String>,
     json: &str,
-    since: &mut Option<String>,
+    resume: &mut Resume,
 ) {
     let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
         return;
     };
-    if event["event"] != "message" {
+    let time = event["time"].as_u64().unwrap_or_default();
+    match event["event"].as_str() {
+        Some("message") => {}
+        Some("keepalive") => {
+            resume.note(time, None);
+            return;
+        }
+        Some("open") if resume.time == 0 => {
+            resume.note(time, None);
+            return;
+        }
+        _ => return,
+    }
+    if !resume.note(time, Some(event["id"].as_str().unwrap_or_default())) {
         return;
     }
-    if let Some(id) = event["id"].as_str() {
-        *since = Some(id.to_owned());
-        if let Err(e) = stored::save(SINCE, &id) {
-            log::warn("push", format_args!("saving the last message: {e}"));
-        }
+    if let Err(e) = stored::save(RESUME, &*resume) {
+        log::warn("push", format_args!("saving where pushes resume: {e}"));
     }
     let Some(token) = event["topic"].as_str().and_then(|t| topics.get(t)) else {
         return;
@@ -704,6 +742,27 @@ mod tests {
         assert_eq!(
             payload(&event(r#"{"message":"!","encoding":"base64"}"#)),
             None
+        );
+    }
+
+    #[test]
+    fn a_resumed_socket_delivers_each_message_once() {
+        let mut resume = Resume::default();
+        assert!(resume.note(100, None));
+        assert!(resume.note(100, Some("a")));
+        assert!(resume.note(101, Some("b")));
+        assert!(resume.note(101, Some("c")));
+        // since=101 sends b and c again.
+        assert!(!resume.note(101, Some("b")));
+        assert!(!resume.note(101, Some("c")));
+        assert!(resume.note(101, Some("d")));
+        assert!(resume.note(130, None));
+        assert_eq!(
+            resume,
+            Resume {
+                time: 130,
+                seen: Vec::new()
+            }
         );
     }
 
