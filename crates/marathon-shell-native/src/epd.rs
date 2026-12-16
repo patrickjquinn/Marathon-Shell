@@ -63,6 +63,11 @@ pub(crate) fn enabled() -> bool {
     std::env::var("MARATHON_EPD_DIRECT").is_ok_and(|v| v == "1")
 }
 
+/// Through the CPLD's three-state image (epd/tern.rs).
+pub(crate) fn three_state() -> bool {
+    tern::enabled()
+}
+
 /// The card the drive loop holds, for `device::wait_for_drm_master`.
 pub(crate) fn card() -> PathBuf {
     std::env::var_os("MARATHON_EPD_CARD")

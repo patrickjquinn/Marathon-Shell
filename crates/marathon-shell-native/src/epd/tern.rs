@@ -3,9 +3,9 @@
 //! change in it: ink (0x000000) towards black, paper (0xffffff) towards white. Frames go out on
 //! the primary plane, scanned continuously like any picture, never once and then dropped.
 //!
-//! The CPLD runs that image only inside a supervised window: the slot is marked non-stock
-//! (`/var/lib/mp01-eco/nonstock`) at the turn-on that loads it, and stock comes back at the next
-//! turn-off. Outside one, the panel is on its stock waveforms and gets the scene in grey.
+//! The engine drives while the CPLD's slot holds that image (`/run/mp01-cpld-slot`, from
+//! mp01-cpld-slot) or a supervised test window has it (`/var/lib/mp01-eco/nonstock`), as seen
+//! at each turn-on. Otherwise the panel is on its stock waveforms and gets the scene in grey.
 //!
 //! By default (`N` 0) the frame is the scene's black/white sides: the CPLD drives a pixel when
 //! its value changes, for as long as its waveform mode says, and takes a change only once it has
@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 use super::{scene_luma, Kms, BAYER};
 use crate::log;
 
-const LIVE: &str = "/var/lib/mp01-eco/nonstock";
+const SLOT: &str = "/run/mp01-cpld-slot";
+const WINDOW: &str = "/var/lib/mp01-eco/nonstock";
 const INK: u32 = 0;
 const PAPER: u32 = 0x00FF_FFFF;
 /// About one full screen of changed pixels (Glider's MED threshold scaled to 800x600).
@@ -32,6 +33,12 @@ const CLEAR_EVERY: Duration = Duration::from_secs(300);
 
 pub(crate) fn enabled() -> bool {
     super::enabled() && std::env::var("MARATHON_EPD_E").is_ok_and(|v| v == "1")
+}
+
+/// The slot holds the three-state image. It loads at the panel's next power-up, and the
+/// engine's black/white frames show as such under stock until then.
+fn live() -> bool {
+    std::fs::read_to_string(SLOT).is_ok_and(|s| s.trim() == "e2") || Path::new(WINDOW).exists()
 }
 
 fn env_u32(name: &str, default: u32, max: u32) -> u32 {
@@ -356,7 +363,7 @@ pub(crate) fn screen(on: bool) {
     if on {
         // The first frame after the link comes up is the one the CPLD takes: in a window, hold
         // (or at N 0 the scene's sides).
-        st.live = Path::new(LIVE).exists();
+        st.live = live();
         st.fresh = st.live;
         let live = st.live;
         let luma = st.luma.clone();

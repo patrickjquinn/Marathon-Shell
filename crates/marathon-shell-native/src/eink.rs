@@ -153,6 +153,12 @@ pub(crate) fn start(root: &Path) -> bool {
         log::warn("eink", "no refresh controls: rendering policy only");
         return false;
     };
+    if crate::epd::three_state() {
+        // The three-state image drives from its own tables; the waveform only sets how long
+        // the CPLD scans after a change, and fast is among the shortest (about 0.45 s).
+        panel.apply(Action::Waveform(Waveform::Fast));
+        return false;
+    }
     // The two numbers a camera on the panel has to settle.
     let tuning = Tuning {
         settle: env_ms("MARATHON_EINK_SETTLE_MS", 350),
