@@ -29,7 +29,7 @@ f610a2b8ce2072369ddeb8d9475f8b27ac294ec1a13b0ca8b4fb4a6587552503 cross-binutils/
 "
 # "U-Boot 2025.10-rc5-g11b7b36cf6c2-dirty (Dec 08 2026 - 00:00:00 +0000)"
 SOURCE_DATE_EPOCH=1796688000
-UBOOT_SHA256=6a3e03643e49631008efcf9da5476c6503ab4c9d09300b84a6743ee595ee30df
+UBOOT_SHA256=89f295a9a33b49be47c7ebbeeed37f3cb82502c3d44110ae1f780c2ddb4c9a33
 
 # The build is pinned to that binary: one already there is it.
 if [ -f "$OUT/src/gimme-uboot.py" ] &&
