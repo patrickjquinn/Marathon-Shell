@@ -1,0 +1,26 @@
+#!/bin/sh
+# Sets the Wi-Fi regulatory country to the time zone's (zone.tab): when a
+# wiphy appears (61-marathon-wifi-country.rules) and when the zone changes
+# (marathon-wifi-country.path). A zone without a country (UTC) gives the
+# world rules. Only where the device profile sets
+# WIFI_COUNTRY_FROM_TIMEZONE=1: a vendor driver can hang the kernel on a
+# country change.
+profile=${MARATHON_DEVICE_PROFILE:-/etc/marathon/device-profile.conf}
+localtime=${MARATHON_LOCALTIME:-/etc/localtime}
+zonetab=${MARATHON_ZONETAB:-/usr/share/zoneinfo/zone.tab}
+
+grep -qx 'WIFI_COUNTRY_FROM_TIMEZONE=1' "$profile" 2> /dev/null || exit 0
+[ -e "$localtime" ] || exit 0
+
+country() {
+	awk -v z="${1#*zoneinfo/}" '!/^#/ && $3 == z { print $1; exit }' "$zonetab"
+}
+# A link's own name first, then the zone it points to (Eire, Europe/Dublin).
+cc=$(country "$(readlink "$localtime")")
+[ -n "$cc" ] || cc=$(country "$(readlink -f "$localtime")")
+[ -n "$cc" ] || cc=00
+
+now=$(iw reg get | awk '$1 == "global" { g = 1; next } g && $1 == "country" { print substr($2, 1, 2); exit }')
+[ "$cc" != "$now" ] || exit 0
+echo "event=marathon_wifi_country country=$cc"
+exec iw reg set "$cc"

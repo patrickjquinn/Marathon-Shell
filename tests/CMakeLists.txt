@@ -27,6 +27,8 @@ add_test(NAME Lint_DevInit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lint/check-dev-i
 
 # The modem's suspend hook (marathon-base-config) against stub mmcli/systemctl
 add_test(NAME Script_ModemSleep COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-modem-sleep.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-modem-sleep)
+# The Wi-Fi country from the time zone (marathon-base-config) against a stub iw
+add_test(NAME Script_WifiCountry COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-wifi-country.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-wifi-country)
 
 # The splash's "Finishing update…" after an OS update (marathon-plymouth-theme)
 add_test(NAME Script_UpdateSplash COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-update-splash.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-plymouth-theme/marathon-update-splash)

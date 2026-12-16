@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=81
+pkgrel=82
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -87,6 +87,10 @@ source="
 	marathon-sleep-log
 	marathon-modem-sleep
 	marathon-modem-sleep.service
+	marathon-wifi-country
+	marathon-wifi-country.service
+	marathon-wifi-country.path
+	61-marathon-wifi-country.rules
 	marathon-flatpak-gc.service
 	marathon-flatpak-gc.timer
 	20-marathon-connectivity.conf
@@ -120,6 +124,17 @@ package() {
 		"$pkgdir/usr/libexec/marathon-modem-sleep"
 	install -Dm644 "$srcdir/marathon-modem-sleep.service" \
 		"$pkgdir/usr/lib/systemd/system/marathon-modem-sleep.service"
+	install -Dm755 "$srcdir/marathon-wifi-country" \
+		"$pkgdir/usr/libexec/marathon-wifi-country"
+	install -Dm644 "$srcdir/marathon-wifi-country.service" \
+		"$pkgdir/usr/lib/systemd/system/marathon-wifi-country.service"
+	install -Dm644 "$srcdir/marathon-wifi-country.path" \
+		"$pkgdir/usr/lib/systemd/system/marathon-wifi-country.path"
+	install -d "$pkgdir/usr/lib/systemd/system/paths.target.wants"
+	ln -sf ../marathon-wifi-country.path \
+		"$pkgdir/usr/lib/systemd/system/paths.target.wants/marathon-wifi-country.path"
+	install -Dm644 "$srcdir/61-marathon-wifi-country.rules" \
+		"$pkgdir/usr/lib/udev/rules.d/61-marathon-wifi-country.rules"
 	install -Dm644 "$srcdir/99-marathon.conf" \
 		"$pkgdir/etc/sysctl.d/99-marathon.conf"
 	install -Dm644 "$srcdir/50-marathon-zram.conf" \
@@ -507,6 +522,10 @@ db146f0f6ec6a0d78ce2436e2f390edd7d0c9c43b8857eb04b6d63d100da2a4e76dcfb95a58f91fe
 7179719bb41b61f57043bbaa1591d3a087a434f71374d80a1950aedce01c53df15bcda89a05d3abe45b03a3f967a1792067534e6548f706b9063daf098f6c73a  marathon-sleep-log
 59389161ed320b918a42ea453f384546bfc6e648fafa35681f7b08299e8a3e64589a88bb1b111ec441b6cc1384c6792d180f79972ac7707ada76f4e8fcb8a41c  marathon-modem-sleep
 d10016488f9eb217cae82aa0274f2b388f54bb9aefc47e340b3ddff7cb341912638b626800293013c86ef95f90442e802732809f798ec07fff7bc8c093377bd3  marathon-modem-sleep.service
+f1e8f628df022f1e8244b33ff29c78f52e27b85b3accd3a7124f2d3f8fcfdfcf3f8088780807937d526889ef0b49d529263352ef8fdecb4efb93904f368f60b8  marathon-wifi-country
+389bc08d6f09ea9f4c2d52e3d4e0d5907bd34ed4259b1c5ad0d909bc1d15becae032e3c047f44e3ec4e3990eb866cb8f841c1104be37fb61e58e12f08551aeaf  marathon-wifi-country.service
+50549450b74e4b48a03d64286cdedcd9bc208abaacff510a7689608d73c19e0678c1219edeb5c41de7b72f8538fd9e5a254bd7fcfcecba77071d4d11476e34a0  marathon-wifi-country.path
+7983b675c574ed96390d54dc3b57fbaf3e159f3460862f177e8768e796312d8509907f5b097d03d7b5eacbf85eb4c31224f405a7f402551e5f3c304fd00a876b  61-marathon-wifi-country.rules
 28704136f277805371f0c0b68e610994a5e7d58c2aba9e9c567836216fa5fe90c96061e0d470a076604f04563288a916720d5c524ba421056b60a66e54b16712  marathon-flatpak-gc.service
 593a9a00f4291e3d502934f1ebb74546602a50f16e4ad681cda0565f9515d76d3ff4545040d0afbfdd84f3b857fe3970b0bc7048759ed3cbee9a2c9e4ae413ff  marathon-flatpak-gc.timer
 8bc62ab94330af78f4d7ed3e3a791cb9bbfed7839e053a793cd4c68e12d8643d01cc1b625e2fba911c97535b407e6df41db7e4f84ddc1c1e979c1c310b73d8af  20-marathon-connectivity.conf
