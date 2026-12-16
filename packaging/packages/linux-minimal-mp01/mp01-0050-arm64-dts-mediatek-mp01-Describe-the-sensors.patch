@@ -52,7 +52,7 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
  };
  
  /*
-@@ -1014,6 +1045,48 @@
+@@ -1014,6 +1045,53 @@
  	};
  };
  
@@ -68,6 +68,9 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +		reg = <0x0c>;
 +		avdd-supply = <&mt6366_vio28_reg>;
 +		dvdd-supply = <&mt6366_vio18_reg>;
++		mount-matrix = "0", "-1", "0",
++			       "1", "0", "0",
++			       "0", "0", "-1";
 +	};
 +};
 +
@@ -79,9 +82,8 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +	status = "okay";
 +
 +	light-sensor@2b {
-+		compatible = "tyhx,hx32062se";
++		compatible = "tyhx,hx32062s";
 +		reg = <0x2b>;
-+		proximity-near-level = <3800>;
 +	};
 +};
 +
@@ -95,6 +97,9 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +		compatible = "invensense,icm42607p";
 +		reg = <0>;
 +		spi-max-frequency = <10000000>;
++		mount-matrix = "0", "1", "0",
++			       "-1", "0", "0",
++			       "0", "0", "1";
 +	};
 +};
 +

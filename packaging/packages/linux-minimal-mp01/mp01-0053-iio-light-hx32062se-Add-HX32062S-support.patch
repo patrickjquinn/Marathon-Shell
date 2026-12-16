@@ -1,0 +1,366 @@
+From f434f14185c89847b553aac5277a50a637efbb87 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 16 Dec 2026 10:10:37 +0000
+Subject: [PATCH 2/2] iio: light: hx32062se: Add HX32062S support
+
+The HX32062S (chip ID 0x32) shares the HX32062SE's ALS data register,
+data latch and restart bit, but not its initialisation, enables or
+proximity registers. The sequence here is the one the MP01's vendor
+sensor-hub firmware runs: a 33-register initialisation, the follow-up
+writes of its algorithm setup, ALS gain setting 0, and an ALS enable in
+0x24 and 0x34. The fuse block is only ever read, as for the HX32062SE.
+
+Describe each part with a chip structure selected from the match data.
+
+The HX32062S's proximity engine converts, but no reflection from a
+covering finger or a table reached it with the vendor sequence, so its
+IR LED is evidently not lit and only the ambient light channel is
+registered. Its dark offset was measured face down; its lux scale is an
+approximate 1/1024 lux per count, as the vendor's conversion adapts to
+the light source through its infrared channels and was not reproduced.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/iio/light/Kconfig     |   6 +-
+ drivers/iio/light/hx32062se.c | 177 +++++++++++++++++++++++++++++-----
+ 2 files changed, 156 insertions(+), 27 deletions(-)
+
+diff --git a/drivers/iio/light/Kconfig b/drivers/iio/light/Kconfig
+index 90e07ae..7eaa87e 100644
+--- a/drivers/iio/light/Kconfig
++++ b/drivers/iio/light/Kconfig
+@@ -2,12 +2,12 @@
+ 	  module will be called gp2ap020a00f.
+ 
+ config HX32062SE
+-	tristate "TYHX HX32062SE ambient light and proximity sensor"
++	tristate "TYHX HX32062S/HX32062SE ambient light and proximity sensors"
+ 	depends on I2C
+ 	select REGMAP_I2C
+ 	help
+-	  Say Y here to build support for the TYHX HX32062SE ambient light
+-	  and proximity sensor.
++	  Say Y here to build support for the TYHX HX32062S and HX32062SE
++	  ambient light and proximity sensors.
+ 
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called hx32062se.
+diff --git a/drivers/iio/light/hx32062se.c b/drivers/iio/light/hx32062se.c
+index 8c58000..d2cb565 100644
+--- a/drivers/iio/light/hx32062se.c
++++ b/drivers/iio/light/hx32062se.c
+@@ -1,9 +1,10 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * TYHX HX32062SE ambient light and proximity sensor
++ * TYHX HX32062S and HX32062SE ambient light and proximity sensors
+  *
+  * No datasheet is public. The register sequences below are those of the
+- * vendor sensor-hub firmware shipped on the Zinwa Q25.
++ * vendor sensor-hub firmware shipped on the Zinwa Q25 (HX32062SE) and the
++ * Minimal Phone MP01 (HX32062S).
+  */
+ 
+ #include <linux/array_size.h>
+@@ -46,9 +47,16 @@
+ #define HX32062SE_EFUSE_NO_PS_GAIN	BIT(6)
+ #define HX32062SE_REG_EFUSE_CTRL	0x9a
+ 
++#define HX32062S_ID			0x32
++#define HX32062S_REG_ALS_EN		0x24
++#define HX32062S_REG_ALS2_EN		0x34
++#define HX32062S_ALS_EN			BIT(0)
++
+ /* The proximity engine produces no data before its fifth 50 ms frame. */
+ #define HX32062SE_PS_START_US		(250 * USEC_PER_MSEC)
+ #define HX32062SE_AUTOSUSPEND_MS	5000
++/* Allow for the HX32062S's first ALS frame after a restart. */
++#define HX32062S_ALS_START_US		(250 * USEC_PER_MSEC)
+ 
+ /* Dark offset of the ALS channel at the default gain, in counts. */
+ #define HX32062SE_ALS_OFFSET_BASE	245800
+@@ -57,7 +65,31 @@
+ /* 20000 / (29 * 25600) lux per count at the default gain. */
+ #define HX32062SE_LUX_SCALE_MICRO	26940
+ 
++/*
++ * Dark offset of the HX32062S ALS channel at gain setting 0, as measured
++ * face down, and an approximate 1/1024 lux per count: the vendor's
++ * conversion is adaptive and was not reproduced.
++ */
++#define HX32062S_ALS_OFFSET		260000
++#define HX32062S_LUX_SCALE_MICRO	977
++
++struct hx32062se_data;
++
++struct hx32062se_chip {
++	const char *name;
++	unsigned int id;
++	const struct reg_sequence *init_seq;
++	unsigned int init_len;
++	int (*calibrate)(struct hx32062se_data *data);
++	int (*power_on)(struct hx32062se_data *data);
++	int (*power_off)(struct hx32062se_data *data);
++	int (*read_ps)(struct hx32062se_data *data, int *val);
++	unsigned int num_channels;
++	int lux_scale_micro;
++};
++
+ struct hx32062se_data {
++	const struct hx32062se_chip *chip;
+ 	struct regmap *regmap;
+ 	struct device *dev;
+ 	/* Serialises the data latch against concurrent reads. */
+@@ -89,6 +121,21 @@ static const struct reg_sequence hx32062se_init_seq[] = {
+ 	{ 0x8c, 0xd0 }, { 0xe7, 0x00 }, { 0xef, 0xbf },
+ };
+ 
++static const struct reg_sequence hx32062s_init_seq[] = {
++	{ 0x13, 0x00 }, { 0x80, 0x17 }, { 0x83, 0x00 }, { 0xef, 0xff },
++	{ 0xf0, 0xff }, { 0x1f, 0x80 }, { 0x60, 0xff }, { 0x61, 0xff },
++	{ 0x6f, 0x00 }, { 0x70, 0x80 }, { 0xe1, 0x0e }, { 0xe3, 0x08 },
++	{ 0x53, 0xf4 }, { 0x52, 0x50 }, { 0x55, 0xa5 }, { 0xeb, 0xf0 },
++	{ 0xea, 0x64 }, { 0x14, 0x02 }, { 0x50, 0x1c }, { 0xe9, 0x29 },
++	{ 0x5c, 0x20 }, { 0x19, 0x88 }, { 0x20, 0x30 }, { 0x21, 0x10 },
++	{ 0x30, 0x20 }, { 0x31, 0x10 }, { 0x2d, 0x01 }, { 0x2c, 0xfc },
++	{ 0x2b, 0x00 }, { 0x3d, 0x01 }, { 0x3c, 0xfc }, { 0x3b, 0x00 },
++	{ 0x62, 0x00 }, { 0x58, 0x12 }, { 0xe0, 0xc0 }, { 0xed, 0x00 },
++	{ 0x5a, 0x01 }, { 0x5b, 0x01 }, { 0x1c, 0x40 },
++	/* ALS gain setting 0. */
++	{ 0x29, 0x02 }, { 0x39, 0x02 }, { 0x4a, 0x02 }, { 0x4b, 0x02 },
++};
++
+ static int hx32062se_read_latched(struct hx32062se_data *data,
+ 				  unsigned int reg, u8 *buf, size_t len)
+ {
+@@ -108,6 +155,19 @@ static int hx32062se_read_latched(struct hx32062se_data *data,
+ 	return ret ?: ret2;
+ }
+ 
++static int hx32062se_read_ps(struct hx32062se_data *data, int *val)
++{
++	u8 buf[2];
++	int ret;
++
++	ret = hx32062se_read_latched(data, HX32062SE_REG_PS_DATA, buf, 2);
++	if (ret)
++		return ret;
++
++	*val = get_unaligned_le16(buf);
++	return 0;
++}
++
+ static int hx32062se_read_channel(struct hx32062se_data *data,
+ 				  const struct iio_chan_spec *chan, int *val)
+ {
+@@ -123,12 +183,7 @@ static int hx32062se_read_channel(struct hx32062se_data *data,
+ 		*val = max_t(int, get_unaligned_le24(buf) - data->als_offset, 0);
+ 		return 0;
+ 	case IIO_PROXIMITY:
+-		ret = hx32062se_read_latched(data, HX32062SE_REG_PS_DATA,
+-					     buf, 2);
+-		if (ret)
+-			return ret;
+-		*val = get_unaligned_le16(buf);
+-		return 0;
++		return data->chip->read_ps(data, val);
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -155,7 +210,7 @@ static int hx32062se_read_raw(struct iio_dev *indio_dev,
+ 		return IIO_VAL_INT;
+ 	case IIO_CHAN_INFO_SCALE:
+ 		*val = 0;
+-		*val2 = HX32062SE_LUX_SCALE_MICRO;
++		*val2 = data->chip->lux_scale_micro;
+ 		return IIO_VAL_INT_PLUS_MICRO;
+ 	default:
+ 		return -EINVAL;
+@@ -240,9 +295,47 @@ static int hx32062se_power_off(struct hx32062se_data *data)
+ 				 HX32062SE_CTRL_ALS_EN | HX32062SE_CTRL_PS_EN);
+ }
+ 
+-static void hx32062se_disable(void *data)
++static int hx32062s_power_on(struct hx32062se_data *data)
+ {
+-	hx32062se_power_off(data);
++	int ret;
++
++	ret = regmap_set_bits(data->regmap, HX32062S_REG_ALS_EN,
++			      HX32062S_ALS_EN);
++	if (ret)
++		return ret;
++
++	ret = regmap_set_bits(data->regmap, HX32062S_REG_ALS2_EN,
++			      HX32062S_ALS_EN);
++	if (ret)
++		return ret;
++
++	ret = hx32062se_restart(data);
++	if (ret)
++		return ret;
++
++	fsleep(HX32062S_ALS_START_US);
++
++	return 0;
++}
++
++static int hx32062s_power_off(struct hx32062se_data *data)
++{
++	int ret;
++
++	ret = regmap_clear_bits(data->regmap, HX32062S_REG_ALS2_EN,
++				HX32062S_ALS_EN);
++	if (ret)
++		return ret;
++
++	return regmap_clear_bits(data->regmap, HX32062S_REG_ALS_EN,
++				 HX32062S_ALS_EN);
++}
++
++static void hx32062se_disable(void *ptr)
++{
++	struct hx32062se_data *data = ptr;
++
++	data->chip->power_off(data);
+ }
+ 
+ static int hx32062se_calibrate(struct hx32062se_data *data)
+@@ -275,6 +368,39 @@ static int hx32062se_calibrate(struct hx32062se_data *data)
+ 			    (FIELD_GET(HX32062SE_EFUSE_PS_GAIN, ps_gain) + 5));
+ }
+ 
++static int hx32062s_calibrate(struct hx32062se_data *data)
++{
++	data->als_offset = HX32062S_ALS_OFFSET;
++
++	return 0;
++}
++
++static const struct hx32062se_chip hx32062s_chip = {
++	.name = "hx32062s",
++	.id = HX32062S_ID,
++	.init_seq = hx32062s_init_seq,
++	.init_len = ARRAY_SIZE(hx32062s_init_seq),
++	.calibrate = hx32062s_calibrate,
++	.power_on = hx32062s_power_on,
++	.power_off = hx32062s_power_off,
++	/* Its proximity LED was not seen to light: ambient light only. */
++	.num_channels = 1,
++	.lux_scale_micro = HX32062S_LUX_SCALE_MICRO,
++};
++
++static const struct hx32062se_chip hx32062se_chip = {
++	.name = "hx32062se",
++	.id = HX32062SE_ID_1S2_MC,
++	.init_seq = hx32062se_init_seq,
++	.init_len = ARRAY_SIZE(hx32062se_init_seq),
++	.calibrate = hx32062se_calibrate,
++	.power_on = hx32062se_power_on,
++	.power_off = hx32062se_power_off,
++	.read_ps = hx32062se_read_ps,
++	.num_channels = ARRAY_SIZE(hx32062se_channels),
++	.lux_scale_micro = HX32062SE_LUX_SCALE_MICRO,
++};
++
+ static bool hx32062se_writeable_reg(struct device *dev, unsigned int reg)
+ {
+ 	/* The fuse shadow registers and their load control are left alone. */
+@@ -303,6 +429,7 @@ static int hx32062se_probe(struct i2c_client *client)
+ 		return -ENOMEM;
+ 
+ 	data = iio_priv(indio_dev);
++	data->chip = i2c_get_match_data(client);
+ 	data->dev = dev;
+ 	i2c_set_clientdata(client, indio_dev);
+ 
+@@ -323,26 +450,26 @@ static int hx32062se_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to read chip ID\n");
+ 
+-	if (id != HX32062SE_ID_1S2_MC)
++	if (id != data->chip->id)
+ 		dev_info(dev, "Unknown chip ID 0x%02x\n", id);
+ 
+-	ret = hx32062se_power_off(data);
++	ret = data->chip->power_off(data);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = regmap_multi_reg_write(data->regmap, hx32062se_init_seq,
+-				     ARRAY_SIZE(hx32062se_init_seq));
++	ret = regmap_multi_reg_write(data->regmap, data->chip->init_seq,
++				     data->chip->init_len);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to initialise\n");
+ 
+-	ret = hx32062se_calibrate(data);
++	ret = data->chip->calibrate(data);
+ 	if (ret)
+ 		return ret;
+ 
+ 	device_property_read_u32(dev, "proximity-near-level",
+ 				 &data->near_level);
+ 
+-	ret = hx32062se_power_on(data);
++	ret = data->chip->power_on(data);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -357,10 +484,10 @@ static int hx32062se_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
+-	indio_dev->name = "hx32062se";
++	indio_dev->name = data->chip->name;
+ 	indio_dev->info = &hx32062se_info;
+ 	indio_dev->channels = hx32062se_channels;
+-	indio_dev->num_channels = ARRAY_SIZE(hx32062se_channels);
++	indio_dev->num_channels = data->chip->num_channels;
+ 	indio_dev->modes = INDIO_DIRECT_MODE;
+ 
+ 	ret = devm_iio_device_register(dev, indio_dev);
+@@ -376,27 +503,29 @@ static int hx32062se_runtime_suspend(struct device *dev)
+ {
+ 	struct hx32062se_data *data = iio_priv(dev_get_drvdata(dev));
+ 
+-	return hx32062se_power_off(data);
++	return data->chip->power_off(data);
+ }
+ 
+ static int hx32062se_runtime_resume(struct device *dev)
+ {
+ 	struct hx32062se_data *data = iio_priv(dev_get_drvdata(dev));
+ 
+-	return hx32062se_power_on(data);
++	return data->chip->power_on(data);
+ }
+ 
+ static DEFINE_RUNTIME_DEV_PM_OPS(hx32062se_pm_ops, hx32062se_runtime_suspend,
+ 				 hx32062se_runtime_resume, NULL);
+ 
+ static const struct of_device_id hx32062se_of_match[] = {
+-	{ .compatible = "tyhx,hx32062se" },
++	{ .compatible = "tyhx,hx32062s", .data = &hx32062s_chip },
++	{ .compatible = "tyhx,hx32062se", .data = &hx32062se_chip },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, hx32062se_of_match);
+ 
+ static const struct i2c_device_id hx32062se_id[] = {
+-	{ "hx32062se" },
++	{ "hx32062s", (kernel_ulong_t)&hx32062s_chip },
++	{ "hx32062se", (kernel_ulong_t)&hx32062se_chip },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(i2c, hx32062se_id);
+@@ -413,5 +542,5 @@ static struct i2c_driver hx32062se_driver = {
+ module_i2c_driver(hx32062se_driver);
+ 
+ MODULE_AUTHOR("Patrick Quinn <patrick.jm.quinn@gmail.com>");
+-MODULE_DESCRIPTION("TYHX HX32062SE ambient light and proximity sensor driver");
++MODULE_DESCRIPTION("TYHX HX32062S/SE ambient light and proximity sensor driver");
+ MODULE_LICENSE("GPL");
+-- 
+2.55.0
+

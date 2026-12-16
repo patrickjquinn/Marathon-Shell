@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=14
+pkgrel=15
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -187,6 +187,8 @@ _board="
 	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
 	mp01-0050-arm64-dts-mediatek-mp01-Describe-the-sensors.patch
 	mp01-0051-dt-bindings-iio-magnetometer-af8133j-Add-AF6133E.patch
+	mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
+	mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -500,6 +502,8 @@ a701099e3386327fdabc1968d93424747c757efef45e2fd25181f1965246831b5e7b4effe41a9a68
 9ab7574722e4f62243ced8ec5660a3ecf459003bf68b3c8708d7b65d413e0791835b8822291e10d23801545fd7c977d92322231e2c9957ba3afd577c401d6713  0021-iio-imu-inv_icm42607-restore-runtime-PM-on-system-re.patch
 74806e42189c8f28c8ca67e816bc80779776c1518aaa7a0d5c0fe94775f709eeddbd9651c21e3d84765b4a232d9d941f87b2e9711518e895197a5ef183d0f6fa  0054-dt-bindings-iio-light-Add-TYHX-HX32062SE.patch
 237f2e1a17c333d911420edc2e3c294be6d50033de38c8f8f16e03bb71118db3db9d04b1708087f29ba649b5ad856a784f3f741bd3db2a2d4878ea432b7336a4  0055-iio-light-Add-TYHX-HX32062SE-ambient-light-and-proxi.patch
-2510f26ffbf117d5973e6f1f68ac3bacfdc0d9ae669f19540f18721ae016869bf8d691bbaf50ff4c528c739d68d16d1e5a2fef39fa603fc8d32f9c07d210db1c  mp01-0050-arm64-dts-mediatek-mp01-Describe-the-sensors.patch
+ffc5ae1644887e4dd93985818ef037ec60b5f0b2650c043169368d15946b07e610ae673e446a3fc47d9579f01446a8af3b977524b044039b19b48b0b15927f87  mp01-0050-arm64-dts-mediatek-mp01-Describe-the-sensors.patch
 4d33d0c49c0712fd99296bdca7df838a14f228c71772f35a4a43e34717266dc79e3df60c133dce311c49aa937c742f572fa718ba30b24b5eb65b1b07fdfdf9a7  mp01-0051-dt-bindings-iio-magnetometer-af8133j-Add-AF6133E.patch
+84b04c96cbc31c8d004091ec921e702ba1e6e5f069a18fb0fb23b58c81bc8c839b03295f343916e47d1e21db5ccb12661c54689f183a75b98a98c98afd18ab7a  mp01-0052-dt-bindings-iio-light-hx32062se-Add-HX32062S.patch
+e58b096a993ece90e7e49e5a1d66674d8f1b6c2fb29387962b7709432145cf00fb1e292e3ce903a0395e3734660ad89acc8cc5b27bdc414d7f1bf0811130d837  mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 "
