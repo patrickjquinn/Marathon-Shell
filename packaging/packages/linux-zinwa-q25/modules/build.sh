@@ -58,7 +58,9 @@ for f in mtk-afe-fe-dai.c mtk-afe-fe-dai.h mtk-afe-platform-driver.c mtk-afe-pla
 done
 cp "$mt6789"/*.c "$mt6789"/*.h "$a/mediatek/mt6789/"
 rm "$a/mediatek/mt6789/mt6789-mt6366.c"
-(cd "$a/mediatek/mt6789" && patch -p5 -s < "$a/patches/0001-mt6789-afe-q25-fixups.patch")
+for p in "$a"/patches/0001-*.patch "$a"/patches/000[78]-*.patch; do
+	(cd "$a/mediatek/mt6789" && patch -p5 -s < "$p")
+done
 for p in "$a"/patches/000[2-6]-*.patch; do
 	(cd "$a/codecs" && patch -p4 -s < "$p")
 done
