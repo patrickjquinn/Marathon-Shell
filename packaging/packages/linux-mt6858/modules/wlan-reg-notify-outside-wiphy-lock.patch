@@ -1,0 +1,106 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: apply the regulatory domain outside the wiphy lock
+
+Setting a country (iw reg set) deadlocks: cfg80211 calls the
+reg_notifier from update_all_wiphy_regulatory() with the wiphy mutex
+held, and mtk_reg_notify() applies the local-database domain through
+rlmDomainCountryCodeUpdate() -> kalApplyCustomRegulatory() ->
+wiphy_apply_custom_regulatory(), which takes the wiphy mutex itself.
+
+Record the country and DFS region in the notifier and apply the rest
+(the domain, the channel list, the firmware command) from a work item
+through rlmDomainSetCountry(), which takes whatever locks it needs.
+Teardown cancels the work before the wiphy goes.
+---
+diff --git a/wlan/gen4m/os/linux/gl_cfg80211.c b/wlan/gen4m/os/linux/gl_cfg80211.c
+index 9aee169..07d9af5 100644
+--- a/wlan/gen4m/os/linux/gl_cfg80211.c
++++ b/wlan/gen4m/os/linux/gl_cfg80211.c
+@@ -5225,13 +5225,35 @@ bool is_world_regdom(const char *alpha2)
+ }
+ #endif
+ 
++/*
++ * cfg80211 calls reg_notifier with the wiphy mutex held, which
++ * wiphy_apply_custom_regulatory() takes itself: apply from a work item.
++ */
++static struct wiphy *mtk_reg_wiphy;
++
++static void mtk_reg_work_fn(struct work_struct *work)
++{
++	struct GLUE_INFO *prGlueInfo = NULL;
++
++	WIPHY_PRIV(mtk_reg_wiphy, prGlueInfo);
++	if (!prGlueInfo || prGlueInfo->u4HaltFlag || !prGlueInfo->prAdapter)
++		return;
++	rlmDomainSetCountry(prGlueInfo->prAdapter, TRUE);
++}
++
++static DECLARE_WORK(mtk_reg_work, mtk_reg_work_fn);
++
++void mtk_reg_notify_cancel(void)
++{
++	cancel_work_sync(&mtk_reg_work);
++}
++
+ void
+ mtk_reg_notify(struct wiphy *pWiphy,
+ 	       struct regulatory_request *pRequest)
+ {
+ 	struct GLUE_INFO *prGlueInfo = NULL;
+ 	struct ADAPTER *prAdapter = NULL;
+-	uint32_t u4CountryCode = 0;
+ 
+ 	if (!pWiphy) {
+ 		DBGLOG(RLM, ERROR, "pWiphy = NULL\n");
+@@ -5267,11 +5289,10 @@ mtk_reg_notify(struct wiphy *pWiphy,
+ 
+ 	rlmDomainSetCountryCode(prAdapter, pRequest->alpha2, 2);
+ 
+-	u4CountryCode = rlmDomainAlpha2ToU32(pRequest->alpha2, 2);
+-
+-	rlmDomainCountryCodeUpdate(prAdapter, u4CountryCode, 0);
+-
+ 	rlmDomainSetDfsRegion(prAdapter, (u8)pRequest->dfs_region);
++
++	mtk_reg_wiphy = pWiphy;
++	schedule_work(&mtk_reg_work);
+ }
+ 
+ void
+@@ -5347,6 +5368,10 @@ void
+ cfg80211_regd_set_wiphy(struct wiphy *prWiphy)
+ {
+ }
++
++void mtk_reg_notify_cancel(void)
++{
++}
+ #endif
+ 
+ int testmode_disable_tdls_ps(struct wiphy *wiphy,
+diff --git a/wlan/gen4m/os/linux/gl_init.c b/wlan/gen4m/os/linux/gl_init.c
+index e38a7d3..652e286 100644
+--- a/wlan/gen4m/os/linux/gl_init.c
++++ b/wlan/gen4m/os/linux/gl_init.c
+@@ -5843,6 +5843,8 @@ static void wlanDestroyAllWdev(struct GLUE_INFO *prGlueInfo)
+ #endif
+ 	int i = 0;
+ 
++	mtk_reg_notify_cancel();
++
+ 	if (!prGlueInfo)
+ 		return;
+ 
+diff --git a/wlan/gen4m/os/linux/include/gl_cfg80211.h b/wlan/gen4m/os/linux/include/gl_cfg80211.h
+index 3d9a8ed..d166772 100644
+--- a/wlan/gen4m/os/linux/include/gl_cfg80211.h
++++ b/wlan/gen4m/os/linux/include/gl_cfg80211.h
+@@ -411,6 +411,7 @@ int32_t mtk_cfg80211_process_str_cmd_reply(
+ 
+ void mtk_reg_notify(struct wiphy *pWiphy,
+ 		    struct regulatory_request *pRequest);
++void mtk_reg_notify_cancel(void);
+ void cfg80211_regd_set_wiphy(struct wiphy *pWiphy);
+ 
+ int mtk_cfg80211_suspend(struct wiphy *wiphy,
