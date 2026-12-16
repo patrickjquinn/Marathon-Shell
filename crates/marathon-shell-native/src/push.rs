@@ -59,7 +59,7 @@ fn serve() {
 
 async fn start(conn: Connection) -> zbus::Result<()> {
     let registrations = load();
-    let (changed, changes) = async_channel::bounded(1);
+    let (changed, topic_changes) = async_channel::bounded(1);
     // Endpoints from before topics were UnifiedPush topics take binary
     // payloads as attachments; those apps get a new one.
     let pending = registrations
@@ -88,7 +88,7 @@ async fn start(conn: Connection) -> zbus::Result<()> {
         return Ok(());
     }
     // The socket resumes without waiting for apps to register again.
-    io::spawn(socket(conn, changes));
+    io::spawn(socket(conn, topic_changes));
     Ok(())
 }
 
@@ -333,8 +333,8 @@ enum End {
 async fn socket(conn: Connection, changes: Receiver<()>) {
     let server = server();
     let (tls, host) = host(&server);
-    let (network, networks) = async_channel::bounded(1);
-    io::spawn(watch_network(network));
+    let (network_tx, networks) = async_channel::bounded(1);
+    io::spawn(watch_network(network_tx));
     let mut since: Option<String> = stored::load(SINCE);
     let mut retry = Duration::from_secs(1);
     loop {
@@ -353,12 +353,7 @@ async fn socket(conn: Connection, changes: Receiver<()>) {
             }
             let opened = SystemTime::now();
             let end = session(
-                &conn,
-                &url,
-                &topics,
-                (&changes, &networks),
-                &mut since,
-                &mut retry,
+                &conn, &url, &topics, &changes, &networks, &mut since, &mut retry,
             )
             .await;
             if let End::Lost(e) = &end {
@@ -437,7 +432,8 @@ async fn session(
     conn: &Connection,
     url: &str,
     topics: &BTreeMap<String, String>,
-    (changes, networks): (&Receiver<()>, &Receiver<()>),
+    changes: &Receiver<()>,
+    networks: &Receiver<()>,
     since: &mut Option<String>,
     retry: &mut Duration,
 ) -> End {
