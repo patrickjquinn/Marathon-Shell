@@ -146,10 +146,11 @@ jobs:
           device: ${{ matrix.device }}
           rebuild: ${{ inputs.rebuild }}
 
-  # A device's image needs only its own groups: one whose group failed
-  # fails at its fetch, and the others go on.
+  # A device's image waits for its own groups alone: it starts once the
+  # shared ones are built and fetches each of the others when its job has
+  # stored it, so a kernel holds up only its own device.
   image:
-    needs: [store, packages-deps, packages-rest, packages-2]
+    needs: [store, packages-2]
     if: ${{ !cancelled() && needs.store.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
@@ -180,12 +181,34 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/dl"
           for g in $(python3 scripts/ci/packages.py groups "$DEVICE"); do
-            echo "$g-$(python3 scripts/ci/packages.py key "$g").tar"
-          done > "$RUNNER_TEMP/assets"
-          # shellcheck disable=SC2016 # expanded by the inner sh
-          xargs -P 8 -I{} sh -c 'for d in 10 30 0; do gh release download ci-packages -p "$1" -D "$2" --clobber && exit;
-            [ "$d" = 0 ] || sleep "$d"; done; exit 1' sh {} "$RUNNER_TEMP/dl" < "$RUNNER_TEMP/assets"
-          while read -r a; do tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"; done < "$RUNNER_TEMP/assets"
+            echo "$g $g-$(python3 scripts/ci/packages.py key "$g").tar"
+          done > "$RUNNER_TEMP/want"
+          while [ -s "$RUNNER_TEMP/want" ]; do
+            # Jobs first: a job that ended before the store was read stored its build.
+            if ! jobs=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | "\(.name) \(.status) \(.conclusion)"') ||
+                ! stored=$(gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name'); then
+              sleep 30
+              continue
+            fi
+            : > "$RUNNER_TEMP/left"
+            while read -r g a; do
+              if grep -qxF "$a" <<< "$stored"; then
+                for d in 10 30 0; do
+                  gh release download ci-packages -p "$a" -D "$RUNNER_TEMP/dl" --clobber && break
+                  [ "$d" != 0 ] || exit 1
+                  sleep "$d"
+                done
+                tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"
+                rm "$RUNNER_TEMP/dl/$a"
+              elif grep -qxE "$g completed (failure|cancelled|skipped|success)" <<< "$jobs"; then
+                echo "::error::$g: its job ended without $a in the store"; exit 1
+              else
+                echo "$g $a" >> "$RUNNER_TEMP/left"
+              fi
+            done < "$RUNNER_TEMP/want"
+            mv "$RUNNER_TEMP/left" "$RUNNER_TEMP/want"
+            [ ! -s "$RUNNER_TEMP/want" ] || { echo "waiting for $(cut -d' ' -f1 "$RUNNER_TEMP/want" | xargs)"; sleep 30; }
+          done
           rm -rf "$RUNNER_TEMP/dl"
           ls -la "$RUNNER_TEMP/apks"
 
