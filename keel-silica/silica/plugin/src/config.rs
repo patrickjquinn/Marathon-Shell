@@ -51,6 +51,7 @@ pub enum Prop {
     FontSizeCategory,
     FontSizeMultiplier,
     PagedScrolling,
+    ReduceMotion,
 }
 
 fn normalise(key: &str) -> String {
@@ -96,6 +97,8 @@ pub fn property_for_key(key: &str) -> Option<Prop> {
         // A panel that cannot follow a finger (e-paper): lists move a page
         // a swipe instead.
         "pagedscrolling" => Prop::PagedScrolling,
+        // Reduce motion, and always on e-paper: animations are cuts.
+        "reducemotion" => Prop::ReduceMotion,
         _ => return None,
     })
 }
@@ -139,10 +142,19 @@ pub struct Layer {
     pub font_size_category: Option<String>,
     pub font_size_multiplier: Option<f64>,
     pub paged_scrolling: Option<bool>,
+    pub reduce_motion: Option<bool>,
 }
 
 fn unquote(v: &str) -> String {
     v.trim().trim_matches(|c| c == '\'' || c == '"').to_string()
+}
+
+fn parse_bool(v: &str) -> Option<bool> {
+    match unquote(v).as_str() {
+        "true" | "1" => Some(true),
+        "false" | "0" => Some(false),
+        _ => None,
+    }
 }
 
 fn parse_number(v: &str) -> Option<f64> {
@@ -183,13 +195,8 @@ impl Layer {
             Prop::FontSizeMultiplier => {
                 self.font_size_multiplier = parse_number(value).filter(|v| *v > 0.0);
             }
-            Prop::PagedScrolling => {
-                self.paged_scrolling = match unquote(value).as_str() {
-                    "true" | "1" => Some(true),
-                    "false" | "0" => Some(false),
-                    _ => None,
-                };
-            }
+            Prop::PagedScrolling => self.paged_scrolling = parse_bool(value),
+            Prop::ReduceMotion => self.reduce_motion = parse_bool(value),
         }
         true
     }
@@ -263,6 +270,7 @@ impl Layer {
             font_size_category: pick!(font_size_category),
             font_size_multiplier: pick!(font_size_multiplier),
             paged_scrolling: pick!(paged_scrolling),
+            reduce_motion: pick!(reduce_motion),
         }
     }
 }
@@ -291,6 +299,8 @@ pub struct Resolved {
     pub font_size_multiplier: f64,
     /// Lists move a page a swipe instead of following the finger.
     pub paged_scrolling: bool,
+    /// Transitions and animations are cuts; spinners stand still.
+    pub reduce_motion: bool,
 }
 
 /// Settings > Display > Text size, in the order Settings lists them.
@@ -399,6 +409,7 @@ impl Layer {
                 .unwrap_or(0),
             font_size_multiplier: self.font_size_multiplier.unwrap_or(0.0),
             paged_scrolling: self.paged_scrolling.unwrap_or(false),
+            reduce_motion: self.reduce_motion.unwrap_or(false),
         }
     }
 }
@@ -473,6 +484,23 @@ mod tests {
         assert_eq!(
             env_name_for_forwarded_key("/desktop/sailfish/silica/paged_scrolling").as_deref(),
             Some("KEEL_SILICA_PAGED_SCROLLING")
+        );
+    }
+
+    #[test]
+    fn reduce_motion_comes_from_the_ambience() {
+        assert_eq!(
+            property_for_key("/desktop/sailfish/silica/reduce_motion"),
+            Some(Prop::ReduceMotion)
+        );
+        assert!(!Layer::default().resolve().reduce_motion);
+        let on = Layer::from_lines("/desktop/sailfish/silica/reduce_motion=true\n");
+        assert!(on.resolve().reduce_motion);
+        let off = on.overlay(&Layer::from_lines("reduceMotion='false'\n"));
+        assert!(!off.resolve().reduce_motion);
+        assert_eq!(
+            env_name_for_forwarded_key("/desktop/sailfish/silica/reduce_motion").as_deref(),
+            Some("KEEL_SILICA_REDUCE_MOTION")
         );
     }
 

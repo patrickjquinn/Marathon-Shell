@@ -75,7 +75,7 @@ Private.AutoScrollController {
         target: attached.flickable
         property: "contentX"
         easing.type: Easing.InOutQuad
-        duration: 160
+        duration: Theme.reduceMotion ? 0 : 160 // Modified by Marathon: Theme.reduceMotion
         onStopped: attached.flickable.returnToBounds()
         running: false
     }
@@ -86,7 +86,7 @@ Private.AutoScrollController {
         target: attached.flickable
         property: "contentY"
         easing.type: Easing.InOutQuad
-        duration: 160
+        duration: Theme.reduceMotion ? 0 : 160 // Modified by Marathon: Theme.reduceMotion
         onStopped: attached.flickable.returnToBounds()
         running: false
     }

@@ -35,10 +35,21 @@
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) AddAnimation.qml
 
 import QtQuick 2.0
+import Sailfish.Silica // Modified by Marathon: Theme.reduceMotion
 
 NumberAnimation {
+    id: root
+
     properties: "opacity"
     from: 0; to: 1
     duration: 150
     easing.type: Easing.InOutQuad
+
+    // Modified by Marathon: a cut under Theme.reduceMotion, whatever duration was set.
+    property Binding _keelReduceMotion: Binding {
+        target: root
+        property: "duration"
+        value: 0
+        when: Theme.reduceMotion
+    }
 }

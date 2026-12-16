@@ -222,7 +222,7 @@ Column {
 
         target: root._flickable // Modified by Shipwright for Qt 6: qualified
         property: "contentY"
-        duration: root.animationDuration
+        duration: Theme.reduceMotion ? 0 : root.animationDuration // Modified by Marathon: Theme.reduceMotion
     }
 
     Connections {

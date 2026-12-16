@@ -301,7 +301,7 @@ SilicaMouseArea {
 
     on_AtFinalPositionChanged: _setMenuItemsInverted(!_atFinalPosition)
 
-    on_PageActiveChanged: if (_pageActive) highlightItem.state = "enterView"
+    on_PageActiveChanged: if (_pageActive && !Theme.reduceMotion) highlightItem.state = "enterView" // Modified by Marathon: no entrance flash under Theme.reduceMotion
 
     Binding {
         when: pulleyBase.active && pulleyBase._atFinalPosition && !pulleyBase.flickable.dragging && !pulleyBase._quickSelected // Modified by Shipwright for Qt 6: qualified
@@ -431,7 +431,12 @@ SilicaMouseArea {
 
     function hide(): void { // Modified by Shipwright for Qt 6: typed
         if (active && _bounceBackEnabled) {
-            delayedBounceTimer.restart()
+            // Modified by Marathon: closes in the same frame under Theme.reduceMotion.
+            if (Theme.reduceMotion) {
+                bounceBackAnimation.restart()
+            } else {
+                delayedBounceTimer.restart()
+            }
         }
     }
 
@@ -503,7 +508,7 @@ SilicaMouseArea {
         Timer {
             id: busyTimer
 
-            running: pulleyBase.busy && !pulleyBase.active && Qt.application.active // Modified by Shipwright for Qt 6: qualified
+            running: pulleyBase.busy && !pulleyBase.active && Qt.application.active && !Theme.reduceMotion // Modified by Shipwright for Qt 6: qualified; by Marathon: still under Theme.reduceMotion
             interval: 500
             repeat: true
             onRunningChanged: highlightItem._inactiveOpacity = 1.0
@@ -666,7 +671,7 @@ SilicaMouseArea {
             var opening = _isPullDownMenu ? flickable.verticalVelocity < 0
                                           : flickable.verticalVelocity > 0
             flickAnimation.to = opening ? _finalPosition : _inactivePosition
-            flickAnimation.duration = 300
+            flickAnimation.duration = Theme.reduceMotion ? 0 : 300 // Modified by Marathon: Theme.reduceMotion
             flickAnimation.restart()
             menuItem = null
             highlightItem.clearHighlight()
@@ -677,16 +682,26 @@ SilicaMouseArea {
     function _bounceBack(): void { // Modified by Shipwright for Qt 6: typed
         if (!flickAnimation.running) {
             if (menuItem) {
-                _doClick = true
+                _click()
             } else if (_atFinalPosition) {
                 var quickSelectItem = _quickSelectItem(_contentColumn)
                 if (quickSelectItem) {
                     menuItem = quickSelectItem
-                    _doClick = true
+                    _click()
                 }
             } else {
                 hide()
             }
+        }
+    }
+    // Modified by Marathon: under Theme.reduceMotion the item acts at once,
+    // without the highlight's flashes.
+    function _click(): void {
+        if (Theme.reduceMotion) {
+            menuItem.earlyClick()
+            _handleClicked()
+        } else {
+            _doClick = true
         }
     }
     function _reposition(): void { // Modified by Shipwright for Qt 6: typed
@@ -733,7 +748,7 @@ SilicaMouseArea {
         // void animateFlick(qreal duration, qreal position)
         // Modified by Shipwright for Qt 6: signal parameter declared
         onAnimateFlick: function(duration, position) {
-            flickAnimation.duration = duration * 1000
+            flickAnimation.duration = Theme.reduceMotion ? 0 : duration * 1000 // Modified by Marathon: Theme.reduceMotion
             flickAnimation.to = position
             flickAnimation.restart()
         }
@@ -747,7 +762,7 @@ SilicaMouseArea {
             if (pulleyBase.active) { // Modified by Shipwright for Qt 6: qualified
                 if (logic.outOfBounds()) {
                     flickAnimation.to = pulleyBase._finalPosition // Modified by Shipwright for Qt 6: qualified
-                    flickAnimation.duration = Math.min(Math.abs(pulleyBase.flickable.contentY - pulleyBase._finalPosition) * 2, 400) // Modified by Shipwright for Qt 6: qualified
+                    flickAnimation.duration = Theme.reduceMotion ? 0 : Math.min(Math.abs(pulleyBase.flickable.contentY - pulleyBase._finalPosition) * 2, 400) // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
                     flickAnimation.restart()
                     pulleyBase.menuItem = null // Modified by Shipwright for Qt 6: qualified
                     highlightItem.clearHighlight()
@@ -807,7 +822,7 @@ SilicaMouseArea {
     SmoothedAnimation {
         id: bounceBackAnimation
 
-        duration: 400
+        duration: Theme.reduceMotion ? 0 : 400 // Modified by Marathon: Theme.reduceMotion
         velocity: -1
         target: pulleyBase.flickable // Modified by Shipwright for Qt 6: qualified
         property: "contentY"
@@ -816,7 +831,7 @@ SilicaMouseArea {
     SmoothedAnimation {
         id: snapAnimation
 
-        duration: 200
+        duration: Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
         target: pulleyBase.flickable // Modified by Shipwright for Qt 6: qualified
         property: "contentY"
         to: pulleyBase._inactivePosition // Modified by Shipwright for Qt 6: qualified

@@ -500,7 +500,7 @@ SilicaPrivate.PagedViewBase {
         target: view
         property: "_offset"
         to: 0
-        duration: view.moveDuration
+        duration: Theme.reduceMotion ? 0 : view.moveDuration // Modified by Marathon: Theme.reduceMotion
         easing.type: Easing.InOutQuad
         onRunningChanged: {
             if (!running)

@@ -513,7 +513,7 @@ SilicaMouseArea {
     Behavior on _displayHeight {
         NumberAnimation {
             id: displayHeightAnimation
-            duration: contextMenu._openAnimationDuration
+            duration: Theme.reduceMotion ? 0 : contextMenu._openAnimationDuration // Modified by Marathon: Theme.reduceMotion
             easing.type: Easing.InOutQuad
 
             onRunningChanged: {

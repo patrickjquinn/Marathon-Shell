@@ -24,6 +24,14 @@ QtObject {
         target: root.service
     }
 
+    property Connections _motion: Connections {
+        function onReduceMotionChanged() {
+            root.apply();
+        }
+
+        target: MMotion
+    }
+
     // Keel's pickers and time formats read Sailfish's 24-hour key from dconf.
     property ConfigurationValue _timeFormat24: ConfigurationValue {
         key: "/sailfish/i18n/lc_timeformat24h"
@@ -73,6 +81,8 @@ QtObject {
         };
         if (service.pixelRatio > 0)
             map["/desktop/sailfish/silica/theme_pixel_ratio"] = service.pixelRatio;
+        // Keel's transitions are cuts in every app, as the shell's are.
+        map["/desktop/sailfish/silica/reduce_motion"] = MMotion.reduceMotion;
         return map;
     }
 

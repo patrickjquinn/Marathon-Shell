@@ -325,7 +325,8 @@ PageStackBase {
             console.log('Warning: invalid operationType: ' + input + ' ' + typeof(input))
         }
         // Modified by Shipwright for Qt 6: headless (offscreen) runs complete transitions at once (Private.Config)
-        if (input === PageStackAction.Animated && Private.Config._keelImmediatePageTransitions) {
+        // Modified by Marathon: so does Theme.reduceMotion.
+        if (input === PageStackAction.Animated && (Private.Config._keelImmediatePageTransitions || Theme.reduceMotion)) {
             input = PageStackAction.Immediate
         }
         return input
@@ -333,7 +334,7 @@ PageStackBase {
 
     function _calculateDuration(destination: var, location: var, transitionLength: var): var { // Modified by Shipwright for Qt 6: typed
         var distance = (destination - location)
-        if (distance == 0) {
+        if (distance == 0 || Theme.reduceMotion) { // Modified by Marathon: a released drag snaps under Theme.reduceMotion
             return 1
         }
         var duration = _transitionDuration
@@ -1470,7 +1471,7 @@ PageStackBase {
                                 && container.transitionPartner.page.orientation === item.orientation
                         var multiplier = Math.max(0.0, Math.min(1.0, creationTime / root._transitionDuration))
 
-                        pageFadeIn.duration = multiplier * (differentOrientation ? 250 : 400)
+                        pageFadeIn.duration = Theme.reduceMotion ? 0 : multiplier * (differentOrientation ? 250 : 400) // Modified by Marathon: Theme.reduceMotion
                     }
 
                     loadedAnimation.restart()

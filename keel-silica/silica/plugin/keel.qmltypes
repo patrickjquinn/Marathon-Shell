@@ -34,6 +34,7 @@ Module {
         Property { name: "source"; type: "QString"; isReadonly: true }
         Property { name: "fontSizeCategory"; type: "int"; isReadonly: true }
         Property { name: "pagedScrolling"; type: "bool"; isReadonly: true }
+        Property { name: "reduceMotion"; type: "bool"; isReadonly: true }
         Property { name: "fontSizeMultiplier"; type: "double"; isReadonly: true }
         Signal { name: "ambienceChanged" }
         Method { name: "reload" }

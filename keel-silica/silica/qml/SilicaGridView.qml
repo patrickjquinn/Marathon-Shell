@@ -73,7 +73,7 @@ GridView {
 
         target: gridView
         property: "__silica_remorse_height"
-        duration: 200
+        duration: Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
         to: 0.0
         easing.type: Easing.InOutQuad
     }

@@ -83,6 +83,10 @@ void KeelTheme::update()
             m_pagedScrolling = paged;
             emit pagedScrollingChanged();
         }
+        if (const bool reduce = a->property("reduceMotion").toBool(); reduce != m_reduceMotion) {
+            m_reduceMotion = reduce;
+            emit reduceMotionChanged();
+        }
     }
 
     set(m_screenWidth, static_cast<qreal>(screenWidth(m_screen)));

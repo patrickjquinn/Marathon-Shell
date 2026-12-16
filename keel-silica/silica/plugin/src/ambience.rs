@@ -38,6 +38,7 @@ pub mod qobject {
         #[qproperty(i32, font_size_category, cxx_name = "fontSizeCategory", READ, NOTIFY = ambience_changed)]
         /// A text size multiplier set in dconf instead; 0 when unset.
         #[qproperty(bool, paged_scrolling, cxx_name = "pagedScrolling", READ, NOTIFY = ambience_changed)]
+        #[qproperty(bool, reduce_motion, cxx_name = "reduceMotion", READ, NOTIFY = ambience_changed)]
         #[qproperty(f64, font_size_multiplier, cxx_name = "fontSizeMultiplier", READ, NOTIFY = ambience_changed)]
         type Ambience = super::AmbienceRust;
 
@@ -107,6 +108,7 @@ pub struct AmbienceRust {
     font_size_category: i32,
     font_size_multiplier: f64,
     paged_scrolling: bool,
+    reduce_motion: bool,
     /// The values last stored, so `refresh()` only notifies on a change.
     resolved: Option<Resolved>,
 
@@ -156,6 +158,7 @@ impl AmbienceRust {
         self.font_size_category = category;
         self.font_size_multiplier = r.font_size_multiplier;
         self.paged_scrolling = r.paged_scrolling;
+        self.reduce_motion = r.reduce_motion;
         true
     }
 
@@ -190,6 +193,7 @@ impl Default for AmbienceRust {
             font_size_category: 0,
             font_size_multiplier: 0.0,
             paged_scrolling: false,
+            reduce_motion: false,
             resolved: None,
             forwarded,
             runtime: Layer::default(),

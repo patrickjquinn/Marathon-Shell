@@ -62,7 +62,7 @@ Item {
     property real rightMargin: _group ? _group.leftMargin : Theme.paddingMedium
 
     property Item _group
-    readonly property int _animationDuration: _group ? _group.animationDuration : 200
+    readonly property int _animationDuration: Theme.reduceMotion ? 0 : _group ? _group.animationDuration : 200 // Modified by Marathon: Theme.reduceMotion
     property int __silica_expandingsection
 
     width: parent ? parent.width : 0

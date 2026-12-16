@@ -91,7 +91,7 @@ SilicaMouseArea {
             falloffRadius: root.checked ? defaultFalloffRadius // Modified by Shipwright for Qt 6: qualified
                                    : (root.palette.colorScheme === Theme.LightOnDark ? 0.04 : 0.018)
             Behavior on falloffRadius {
-                NumberAnimation { duration: root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
+                NumberAnimation { duration: Theme.reduceMotion ? 0 : root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
             }
             // KLUDGE: Behavior and State don't play well together
             // http://qt-project.org/doc/qt-5/qtquick-statesanimations-behaviors.html
@@ -99,7 +99,7 @@ SilicaMouseArea {
             // On a light ambience the stippled falloff reads as grit, not light: fainter there.
             brightness: { return root.checked ? 1.0 : (root.palette.colorScheme === Theme.DarkOnLight ? 0.22 : 0.35) }
             Behavior on brightness {
-                NumberAnimation { duration: root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified
+                NumberAnimation { duration: Theme.reduceMotion ? 0 : root.busy ? 450 : 50; easing.type: Easing.InOutQuad } // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
             }
             color: highlighted ? root.palette.highlightColor
                                : !root.checked ? root.palette.primaryColor
@@ -124,7 +124,7 @@ SilicaMouseArea {
             property real brightness: Theme.opacityLow
             property real falloffRadius: 0.075
 
-            running: root.busy && Qt.application.active // Modified by Shipwright for Qt 6: qualified
+            running: root.busy && Qt.application.active && !Theme.reduceMotion // Modified by Shipwright for Qt 6: qualified; by Marathon: still under Theme.reduceMotion
             interval: 500
             repeat: true
             onRunningChanged: {

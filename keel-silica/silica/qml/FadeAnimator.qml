@@ -35,8 +35,20 @@
 // Upstream: sailfishsilica-qt5-1.2.156 (Sailfish OS 5.2.0.15) FadeAnimator.qml
 
 import QtQuick 2.2
+import Sailfish.Silica // Modified by Marathon: Theme.reduceMotion
 
 OpacityAnimator {
+    id: root
+
     duration: 200
     easing.type: Easing.InOutQuad
+
+    // Modified by Marathon: a cut under Theme.reduceMotion, whatever duration was set
+    // (1 ms: an animator of 0 ms writes back its previous value).
+    property Binding _keelReduceMotion: Binding {
+        target: root
+        property: "duration"
+        value: 1
+        when: Theme.reduceMotion
+    }
 }

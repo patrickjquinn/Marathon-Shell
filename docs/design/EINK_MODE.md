@@ -238,17 +238,26 @@ What apps get today, with no change to them:
 
 - the ink-on-paper ambience (Silica apps follow it; it is published with
   the rest of the ambience);
+- no motion: the ambience carries `/desktop/sailfish/silica/reduce_motion`
+  (`MMotion.reduceMotion`, so Settings' Reduce motion on other panels),
+  which Keel reads as `Theme.reduceMotion`. Page pushes and pops,
+  dialogs, docked panels, pulley and context menus, list additions and
+  removals, fades and Keel's own animation types (`FadeAnimation`,
+  `FadeAnimator`, `AddAnimation`, `RemoveAnimation`) are cuts, and busy
+  indicators, pulley busy pulses and switch busy pulses stand still. A
+  navigation is one frame. An animator cannot run for 0 ms (it writes
+  back its previous value), so a `FadeAnimator` lands on the next frame,
+  and the press highlight's animator is switched off instead;
 - the shell's pacing and waveform policy, which see app frames like any
   other content: an app that animates goes `fast` and re-settles.
 
 Follow-ups, in order of value:
 
-1. **The runner tells Keel it is on e-paper.** The runner reads the
-   device profile and sets Silica's immediate page transitions (as Reduce
-   motion does), the caret flash to 0, and a Keel e-ink style flag. Keel
-   then drops the glow on switches, sliders and indicators (visible as
-   dithered halos in the Settings mockup) and the page background's
-   gradient.
+1. **The rest of the e-paper style in Keel.** The caret flash to 0 and
+   a Keel e-ink style flag: Keel then drops the glow on switches, sliders
+   and indicators (visible as dithered halos in the Settings mockup) and
+   the page background's gradient. Apps' own animations outside Keel's
+   types still run.
 2. **A manifest hint.** `"eink": {"resting": "quality" | "text", "video":
    true}`: a reader asks for `quality`, a chat app for `text`, a video
    player locks `fast` while focused. The shell applies it while the app
@@ -322,6 +331,7 @@ assumed permanent.
 | Pacing and frame hooks | `shell/main.cpp` (`beforeFrameBegin`, `frameSwapped`) |
 | Palette | `shell/qml/theme/MColors.qml`, `shell/qml/core/AmbienceController.qml` |
 | Motion | `shell/qml/theme/MMotion.qml`, durations through `MMotion.ms` |
+| App motion | `AmbienceController.qml` publishes `reduce_motion`; Keel's `Theme.reduceMotion` |
 | Output quantization | `shell/shaders/eink.frag`, `MarathonShell.qml` |
 | Refresh tile, Settings section | `MarathonQuickSettings.qml`, `apps/settings/pages/DisplayPage.qml`, `crates/marathon-app-native/src/display.rs` |
 | Access | `udev/70-marathon-shell.rules` |

@@ -59,7 +59,7 @@ Item {
         scrollingToTop = true
         if (overMinimumDistance(scrollToTopTarget())) {
             fadeOut.to = flickable.contentY - fadeDistance
-            _duration = defaultDuration
+            _duration = Theme.reduceMotion ? 0 : defaultDuration // Modified by Marathon: Theme.reduceMotion
             leaveAnimation.start()
         } else {
             shortScrollContentYAnimation.to = scrollToTopTarget()
@@ -70,7 +70,7 @@ Item {
         scrollingToTop = false
         if (overMinimumDistance(scrollToBottomTarget())) {
             fadeOut.to = flickable.contentY + fadeDistance
-            _duration = defaultDuration
+            _duration = Theme.reduceMotion ? 0 : defaultDuration // Modified by Marathon: Theme.reduceMotion
             leaveAnimation.start()
         } else {
             shortScrollContentYAnimation.to = scrollToBottomTarget()
@@ -127,6 +127,7 @@ Item {
                 target: flickable
                 property: "contentY"
                 velocity: 4000
+                duration: Theme.reduceMotion ? 0 : -1 // Modified by Marathon: Theme.reduceMotion
                 maximumEasingTime: 100
                 easing.type: Easing.InOutExpo
             }
@@ -134,6 +135,7 @@ Item {
                 target: flickable
                 property: "opacity"
                 velocity: 4000
+                duration: Theme.reduceMotion ? 0 : -1 // Modified by Marathon: Theme.reduceMotion
                 to: 1.0
                 maximumEasingTime: 100
                 easing.type: Easing.InOutExpo
@@ -173,7 +175,7 @@ Item {
                 }
             }
         }
-        PauseAnimation { duration: 100 }
+        PauseAnimation { duration: Theme.reduceMotion ? 0 : 100 } // Modified by Marathon: Theme.reduceMotion
         ScriptAction {
             script: {
                 if (fastScrollAnimation.scrollingToTop) { // Modified by Shipwright for Qt 6: qualified
