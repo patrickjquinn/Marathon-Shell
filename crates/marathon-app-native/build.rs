@@ -2,6 +2,7 @@ use cxx_qt_build::CxxQtBuilder;
 
 fn main() {
     CxxQtBuilder::new()
+        .file("src/adblock.rs")
         .file("src/alarms.rs")
         .file("src/android.rs")
         .file("src/apps.rs")

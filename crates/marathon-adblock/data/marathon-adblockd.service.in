@@ -1,0 +1,19 @@
+[Unit]
+Description=Marathon ad blocking
+After=systemd-resolved.service
+
+[Service]
+Type=dbus
+BusName=org.marathonos.AdBlock
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/marathon-adblockd
+StateDirectory=marathon-adblock
+RuntimeDirectory=systemd/resolve.hook
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

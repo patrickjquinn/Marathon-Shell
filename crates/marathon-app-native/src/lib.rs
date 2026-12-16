@@ -14,6 +14,7 @@
 #[macro_use]
 extern crate marathon_rt;
 
+pub mod adblock;
 pub mod alarms;
 pub mod android;
 pub mod apps;
