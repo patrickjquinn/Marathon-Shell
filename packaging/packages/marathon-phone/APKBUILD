@@ -1,0 +1,63 @@
+# The phone layer, over marathon-base-config's base every device carries:
+# USB networking from the phone's own USB port, and neard's configuration
+# for a phone with an NFC adapter. A phone's
+# device-*-marathon depends on this; Android (marathon-android) and the
+# userdata carrier (marathon-carrier) are capabilities a phone declares in
+# its devices/*/*/device.toml (scripts/ci/check-device-layers.py).
+pkgname=marathon-phone
+pkgver=1.0.0
+pkgrel=2
+pkgdesc="Marathon phone layer: USB networking and NFC configuration"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="Apache-2.0"
+options="!check"
+depends="marathon-base-config"
+replaces="device-zinwa-q25-marathon device-jolla-jp2601-marathon device-minimal-mp01-marathon"
+source="
+	marathon-phone.preset
+	marathon-usb-gadget
+	marathon-usb-gadget.service
+	unudhcpd-usb0.conf
+	marathon-usb.nm.conf
+	70-marathon-neard.rules
+	neard-hardening.conf
+	neard-main.conf
+	marathon-neard.conf
+"
+
+package() {
+	local sd="$pkgdir/usr/lib/systemd/system"
+	# USB networking starts when the gadget's usb0 appears and stops when it
+	# goes; the preset keeps it out of multi-user.target, which would
+	# otherwise wait for the device at boot. unudhcpd serves usb0, so
+	# NetworkManager leaves it alone.
+	install -Dm644 "$srcdir/marathon-phone.preset" "$pkgdir/usr/lib/systemd/system-preset/06-marathon-phone.preset"
+	install -Dm644 "$srcdir/unudhcpd-usb0.conf" "$sd/unudhcpd@usb0.service.d/50-marathon-usb0.conf"
+	install -d "$sd/sys-subsystem-net-devices-usb0.device.wants"
+	ln -s ../unudhcpd@.service "$sd/sys-subsystem-net-devices-usb0.device.wants/unudhcpd@usb0.service"
+	install -Dm644 "$srcdir/marathon-usb.nm.conf" "$pkgdir/usr/lib/NetworkManager/conf.d/90-marathon-usb.conf"
+	# The initramfs makes the USB network gadget only if a UDC exists when it
+	# looks; make it here if it did not.
+	install -Dm755 "$srcdir/marathon-usb-gadget" "$pkgdir/usr/libexec/marathon/marathon-usb-gadget"
+	install -Dm644 "$srcdir/marathon-usb-gadget.service" "$sd/marathon-usb-gadget.service"
+	install -d "$sd/usb-gadget.target.wants"
+	ln -s ../marathon-usb-gadget.service "$sd/usb-gadget.target.wants/marathon-usb-gadget.service"
+	# NFC: an adapter starts neard (the capability's package), and the
+	# shell powers it with the NFC setting.
+	install -Dm644 "$srcdir/70-marathon-neard.rules" "$pkgdir/usr/lib/udev/rules.d/70-marathon-neard.rules"
+	install -Dm644 "$srcdir/neard-hardening.conf" "$sd/neard.service.d/50-marathon-hardening.conf"
+	install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
+	install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
+}
+sha512sums="
+a3c34ccf8e4e8105ccbbefef0ccc90534d7b03c94bb0a8133b5b7ecf0031a586479924495cb3d9297cf76b2a75d2c724d16c94c34af4acd7900775d8451a9b40  marathon-phone.preset
+1d4783312f07722daf37144074d6637a56e3b09664d3687ae1fc143df0412236c56febf7455c6d59b5ecda8482dea62e1f86d57af4eca78290ff0fb9a8c09443  marathon-usb-gadget
+0678f6caa800b44bde1f535b701950a3114acc60fe0af9059cb6f6cfdfeee2ccee0fe06ba7354c968b6196a1d720351ce615e46720c14fc3e96a29ab55ac4e5e  marathon-usb-gadget.service
+9e77ff4f12873407255fcbde236299678e238315b27f57401fcdd50b04c5427f2aacb5836bd5ce7c0aa177106e32085ac2e3505ec486d33f1f583dc7cd0f8d01  unudhcpd-usb0.conf
+98357776e02b8aff3b585280bf9d4a3082ae8ad694ac880616ca66fec423ee2a645bf65840194e51d0345c6a60fa4c426f183a955ac0233e77c1fa476fb90499  marathon-usb.nm.conf
+f5f2618cf19c94da460bde6026bfda45ef6b65b8897c2744301061285ee3b672552fca9a2a774920ec931519631e929df4b7667d1fa71c9ff5b1e8cc304a9db5  70-marathon-neard.rules
+d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
+75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
+5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
+"

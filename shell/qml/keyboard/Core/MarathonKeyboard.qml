@@ -423,6 +423,7 @@ Rectangle {
     Timer {
         id: autoShiftTimer
 
+        objectName: "autoShiftTimer"
         interval: 80
         onTriggered: {
             if (!keyboard.capsLock && keyboard.currentWord === "" && keyboard.lastTyped === "")

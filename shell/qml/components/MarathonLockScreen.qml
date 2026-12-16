@@ -4,7 +4,6 @@ import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
-import "../core/Clock.js" as Clock
 
 Item {
     id: lockScreen
@@ -93,8 +92,7 @@ Item {
         idleTimer.rearm();
     }
 
-    // Relative-time formatter for notifications.
-    // Returns 'now' / 'Nm' / 'Nh' / clock-time for older today.
+    // Relative-time formatter for notifications, as in the Hub.
     function relativeTime(ts) {
         if (!ts)
             return "";
@@ -108,7 +106,10 @@ Item {
         if (diff < 24 * 60 * 60 * 1000)
             //: Age of a notification in hours, e.g. 3h
             return qsTr("%1h").arg(Math.floor(diff / 3600000));
-        return Clock.format(new Date(ts), SettingsManagerCpp.timeFormat);
+        if (diff < 7 * 24 * 60 * 60 * 1000)
+            //: Age of a notification in days, e.g. 2d
+            return qsTr("%1d").arg(Math.floor(diff / 86400000));
+        return new Date(ts).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
     function openStack(appId) {

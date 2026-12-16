@@ -1,6 +1,6 @@
 //! The e-paper waveform policy. A bistable panel holds its picture at no
 //! cost, so the ladder is waveforms, not refresh rates: `fast` the moment a
-//! finger lands or content moves, `text` while typing, the resting waveform
+//! finger drags or content moves, `text` while typing, the resting waveform
 //! once the screen is still, and a flashing clear only when asked for or
 //! when the screen has stayed still after enough drawing in `fast`.
 //! `clean` is never chosen: entering it flashes.
@@ -66,8 +66,6 @@ pub enum Input {
     Frame,
     /// The user asked for a clear: the refresh key, tile or button.
     Clear,
-    /// Most of the screen changed at once: an app switch, unlock or Home.
-    Replaced,
     /// The screen is going off on a still face (the sleep screen): rest and
     /// clear it now, whatever was moving or typed.
     Sleep,
@@ -91,16 +89,19 @@ pub struct Tuning {
     pub min_switch: Duration,
     /// How long `fast` outlasts the last movement.
     pub settle: Duration,
+    /// Frames this soon after a tap draw its answer (a page, an app
+    /// starting), not motion.
+    pub answer: Duration,
     /// How long `text` outlasts the last key.
     pub typing: Duration,
     /// This many frames inside `motion_window` without input is motion
     /// (video, an app animating, keyboard scrolling).
     pub motion_frames: usize,
     pub motion_window: Duration,
-    /// Frames drawn in `fast` before the still screen is cleared.
+    /// Frames drawn in `fast` before the still screen is cleared. The
+    /// stock waveforms settle most ghosting on the way back to rest, so
+    /// this is long: about half a minute of paced scrolling.
     pub clear_budget: u32,
-    /// What a whole-screen change adds to that count.
-    pub replaced_cost: u32,
     /// How long the screen stays still before an automatic clear.
     pub clear_still: Duration,
     /// The least time between automatic clears.
@@ -115,13 +116,13 @@ impl Default for Tuning {
             slop: 12.0,
             min_switch: Duration::from_millis(200),
             settle: Duration::from_millis(350),
+            answer: Duration::from_millis(1500),
             typing: Duration::from_millis(1500),
             motion_frames: 4,
             motion_window: Duration::from_millis(300),
-            clear_budget: 60,
-            replaced_cost: 30,
-            clear_still: Duration::from_millis(1500),
-            clear_spacing: Duration::from_secs(20),
+            clear_budget: 600,
+            clear_still: Duration::from_secs(3),
+            clear_spacing: Duration::from_secs(120),
             clear_coalesce: Duration::from_millis(500),
         }
     }
@@ -145,6 +146,8 @@ pub struct Policy {
     switched_at: Option<Instant>,
     touch: Touch,
     moved_at: Option<Instant>,
+    /// The last tap: what it draws is its answer, not motion.
+    tapped_at: Option<Instant>,
     typed_at: Option<Instant>,
     frames: VecDeque<Instant>,
     /// The last of a run of frames that is motion.
@@ -179,6 +182,7 @@ impl Policy {
             switched_at: None,
             touch: Touch::Up,
             moved_at: None,
+            tapped_at: None,
             typed_at: None,
             frames: VecDeque::new(),
             animated_at: None,
@@ -238,11 +242,14 @@ impl Policy {
                     self.moved_at = Some(now);
                 }
             }
+            // A tap stays in the waveform it found: switching to fast
+            // redraws every grey, and the controller would draw that
+            // before the tap's answer.
             Input::Release => {
-                // A tap on the keyboard while typing stays in text.
-                let tap = matches!(self.touch, Touch::Down(..));
-                if self.touch == Touch::Dragging || (tap && !self.typing(now)) {
-                    self.moved_at = Some(now);
+                match self.touch {
+                    Touch::Dragging => self.moved_at = Some(now),
+                    Touch::Down(..) => self.tapped_at = Some(now),
+                    Touch::Up => {}
                 }
                 self.touch = Touch::Up;
             }
@@ -262,7 +269,10 @@ impl Policy {
                 // Frames while a finger is down or a gesture settles draw
                 // what it did, which its own settle covers; only frames
                 // after it are content changing by itself.
-                if self.touch != Touch::Up || within(self.moved_at, self.tuning.settle, now) {
+                if self.touch != Touch::Up
+                    || within(self.moved_at, self.tuning.settle, now)
+                    || within(self.tapped_at, self.tuning.answer, now)
+                {
                     self.frames.clear();
                     return;
                 }
@@ -280,12 +290,10 @@ impl Policy {
                 }
             }
             Input::Clear => self.clear_asked = self.screen_on,
-            Input::Replaced => {
-                self.debt = self.debt.saturating_add(self.tuning.replaced_cost);
-            }
             Input::Sleep => {
                 self.touch = Touch::Up;
                 self.moved_at = None;
+                self.tapped_at = None;
                 self.typed_at = None;
                 self.frames.clear();
                 self.animated_at = None;
@@ -297,6 +305,7 @@ impl Policy {
                 if !on {
                     self.touch = Touch::Up;
                     self.moved_at = None;
+                    self.tapped_at = None;
                     self.typed_at = None;
                     self.frames.clear();
                     self.animated_at = None;
@@ -313,8 +322,7 @@ impl Policy {
         let typing = self.typing(now);
         let moving = self.touch == Touch::Dragging
             || within(self.moved_at, self.tuning.settle, now)
-            || (!typing && within(self.animated_at, self.tuning.settle, now))
-            || (self.touch != Touch::Up && !typing);
+            || (!typing && within(self.animated_at, self.tuning.settle, now));
         if moving {
             Waveform::Fast
         } else if typing {
@@ -397,6 +405,16 @@ pub fn pace(since_last_frame: Duration, period: Duration) -> Duration {
     period.saturating_sub(since_last_frame)
 }
 
+/// `vblanks` frames of the link at `refresh_hz`; zero for either zero.
+/// The stock CPLD latches a frame only once scanout has held it for 13
+/// vblanks, so a hold of at least that lets a moving scene reach the ink.
+pub fn frame_period(vblanks: u32, refresh_hz: f64) -> Duration {
+    if vblanks == 0 || refresh_hz <= 0.0 {
+        return Duration::ZERO;
+    }
+    Duration::from_secs_f64(f64::from(vblanks) / refresh_hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,17 +478,40 @@ mod tests {
     const QUALITY: Action = Action::Waveform(Waveform::Quality);
     const NONE: [Action; 0] = [];
 
+    // The panel draws one picture at a time: a switch at touch-down would
+    // redraw every grey, and the tap's answer would wait for it.
     #[test]
-    fn touch_down_goes_fast_at_once() {
+    fn a_tap_never_switches() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), vec![FAST]);
+        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1004, Input::Move { x: 14.0, y: 12.0 }), NONE);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        // Its answer (an app starting, its page fading in) is not motion.
+        for ms in (1090..2560).step_by(16) {
+            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+        }
+        assert_eq!(c.run_until(5000), vec![]);
     }
 
     #[test]
-    fn a_drag_goes_fast_and_rests_on_quality_after_settling() {
+    fn frames_long_after_a_tap_are_motion() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        for step in 1..=10u8 {
+        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        // A video it started.
+        for ms in [2600, 2616, 2633] {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.input(2650, Input::Frame), vec![FAST]);
+    }
+
+    #[test]
+    fn a_drag_goes_fast_at_the_slop_and_rests_on_quality_after_settling() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1016, Input::Move { x: 0.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1032, Input::Move { x: 0.0, y: 20.0 }), vec![FAST]);
+        for step in 3..=10u8 {
             let ms = 1000 + 16 * u64::from(step);
             let y = f32::from(step) * 10.0;
             assert_eq!(c.input(ms, Input::Move { x: 0.0, y }), NONE);
@@ -501,16 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn the_first_keyboard_tap_switches_from_fast_to_text_when_allowed() {
+    fn the_first_keyboard_tap_switches_to_text() {
         let mut c = Clock::new();
-        assert_eq!(
-            c.input(1000, Input::Press { x: 50.0, y: 700.0 }),
-            vec![FAST]
-        );
-        // The key lands inside the rate limit: text waits for it.
-        assert_eq!(c.input(1005, Input::Key), NONE);
+        assert_eq!(c.input(1000, Input::Press { x: 50.0, y: 700.0 }), NONE);
+        assert_eq!(c.input(1005, Input::Key), vec![TEXT]);
         assert_eq!(c.input(1060, Input::Release), NONE);
-        assert_eq!(c.run_until(1300), vec![(1200, TEXT)]);
+        assert_eq!(c.run_until(5000), vec![(2505, QUALITY)]);
     }
 
     #[test]
@@ -527,8 +564,8 @@ mod tests {
         assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
         // Settles at 1350; the switch back is allowed then.
         assert_eq!(c.run_until(1400), vec![(1350, QUALITY)]);
-        // A touch 50 ms later waits out the 200 ms limit.
-        assert_eq!(c.input(1400, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        // A scroll 50 ms later waits out the 200 ms limit.
+        assert_eq!(c.input(1400, Input::Scroll), NONE);
         assert_eq!(c.run_until(1600), vec![(1550, FAST)]);
     }
 
@@ -594,11 +631,12 @@ mod tests {
     #[test]
     fn frames_a_gesture_draws_settle_with_it() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        for (ms, x) in [(1050, 40.0), (1100, 100.0)] {
-            c.policy.handle(Input::Move { x, y: 0.0 }, c.at(ms));
-            c.policy.handle(Input::Frame, c.at(ms));
-        }
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1050, Input::Move { x: 40.0, y: 0.0 }), vec![FAST]);
+        c.policy.handle(Input::Frame, c.at(1050));
+        c.policy
+            .handle(Input::Move { x: 100.0, y: 0.0 }, c.at(1100));
+        c.policy.handle(Input::Frame, c.at(1100));
         assert_eq!(c.input(1200, Input::Release), NONE);
         for ms in [1210, 1240, 1270, 1300, 1330] {
             assert_eq!(c.input(ms, Input::Frame), NONE);
@@ -618,20 +656,20 @@ mod tests {
     fn idle_clear_after_enough_fast_frames_and_a_still_screen() {
         let mut c = Clock::new();
         assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
-        // Three seconds of paced scrolling: 60 frames at 20 Hz.
+        // Thirty seconds of paced scrolling: 600 frames at 20 Hz.
         let mut ms = 1000;
-        for _ in 0..60 {
+        for _ in 0..600 {
             ms += 50;
             c.policy.handle(Input::Scroll, c.at(ms));
             c.policy.handle(Input::Frame, c.at(ms));
             assert_eq!(c.policy.poll(c.at(ms)), NONE);
         }
-        // Rests at +350, clears once the screen has been still 1.5 s.
+        // Rests at +350, clears once the screen has been still 3 s.
         assert_eq!(
-            c.run_until(10_000),
-            vec![(4350, QUALITY), (5500, Action::Clear)]
+            c.run_until(60_000),
+            vec![(31_350, QUALITY), (34_000, Action::Clear)]
         );
-        assert_eq!(c.policy.deadline(c.at(10_000)), None);
+        assert_eq!(c.policy.deadline(c.at(60_000)), None);
     }
 
     #[test]
@@ -645,24 +683,61 @@ mod tests {
     }
 
     #[test]
+    fn everyday_use_does_not_clear() {
+        let mut c = Clock::new();
+        let mut ms = 0;
+        // A minute of swipes, taps and short scrolls, a few seconds apart.
+        for _ in 0..12 {
+            ms += 3000;
+            assert_eq!(c.input(ms, Input::Scroll), vec![FAST]);
+            for _ in 0..40 {
+                ms += 50;
+                c.policy.handle(Input::Scroll, c.at(ms));
+                c.policy.handle(Input::Frame, c.at(ms));
+            }
+            assert_eq!(c.run_until(ms + 2000), vec![(ms + 350, QUALITY)]);
+            ms += 2000;
+        }
+        assert_eq!(c.run_until(ms + 120_000), vec![]);
+    }
+
+    #[test]
+    fn a_ticking_clock_never_clears() {
+        let mut c = Clock::new();
+        c.policy.debt = 599;
+        for minute in 1..=60u64 {
+            assert_eq!(c.input(minute * 60_000, Input::Frame), NONE);
+        }
+        assert_eq!(c.run_until(4_000_000), vec![]);
+    }
+
+    #[test]
+    fn typing_never_clears() {
+        let mut c = Clock::new();
+        c.policy.debt = 1000;
+        assert_eq!(c.input(1000, Input::Key), vec![TEXT]);
+        let mut ms = 1000;
+        for _ in 0..40 {
+            ms += 400;
+            assert_eq!(c.input(ms, Input::Key), NONE);
+        }
+        // The clear waits until typing has stopped and the screen is still.
+        assert_eq!(
+            c.run_until(ms + 5000),
+            vec![(ms + 1500, QUALITY), (ms + 3000, Action::Clear)]
+        );
+    }
+
+    #[test]
     fn idle_clears_are_spaced() {
         let mut c = Clock::new();
         c.policy.debt = 1000;
         assert_eq!(c.input(10, Input::Frame), NONE);
-        assert_eq!(c.run_until(1600), vec![(1510, Action::Clear)]);
+        assert_eq!(c.run_until(3100), vec![(3010, Action::Clear)]);
         c.policy.debt = 1000;
-        assert_eq!(c.input(2000, Input::Frame), NONE);
-        // Still since 2 s, but the last clear was at 1.51 s.
-        assert_eq!(c.run_until(30_000), vec![(21_510, Action::Clear)]);
-    }
-
-    #[test]
-    fn whole_screen_changes_spend_the_budget() {
-        let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Replaced), NONE);
-        assert_eq!(c.run_until(5000), vec![]);
-        assert_eq!(c.input(6000, Input::Replaced), NONE);
-        assert_eq!(c.run_until(9000), vec![(7500, Action::Clear)]);
+        assert_eq!(c.input(4000, Input::Frame), NONE);
+        // Still since 4 s, but the last clear was at 3.01 s.
+        assert_eq!(c.run_until(200_000), vec![(123_010, Action::Clear)]);
     }
 
     #[test]
@@ -677,14 +752,10 @@ mod tests {
     #[test]
     fn an_asked_clear_waits_for_rest() {
         let mut c = Clock::new();
-        // The refresh tile is a tap: fast first, the clear once rested.
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        assert_eq!(c.input(1080, Input::Release), NONE);
-        assert_eq!(c.input(1081, Input::Clear), NONE);
-        assert_eq!(
-            c.run_until(3000),
-            vec![(1430, QUALITY), (1430, Action::Clear)]
-        );
+        // The refresh tile is a tap: the clear waits for the finger.
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1040, Input::Clear), NONE);
+        assert_eq!(c.input(1080, Input::Release), vec![Action::Clear]);
     }
 
     #[test]
@@ -722,8 +793,7 @@ mod tests {
     #[test]
     fn the_sleep_screen_rests_and_clears_at_once() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        assert_eq!(c.input(1050, Input::Release), NONE);
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
         assert_eq!(c.input(1060, Input::Key), NONE);
         assert_eq!(c.input(1100, Input::Clear), NONE);
         assert_eq!(c.input(1300, Input::Sleep), vec![QUALITY, Action::Clear]);
@@ -753,5 +823,41 @@ mod tests {
         assert_eq!(pace(16 * MS, period), 34 * MS);
         assert_eq!(pace(50 * MS, period), Duration::ZERO);
         assert_eq!(pace(Duration::from_secs(3), period), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_frame_holds_for_its_vblanks() {
+        let period = frame_period(16, 60.0);
+        assert_eq!(period.as_micros(), 266_666);
+        assert!(period > frame_period(12, 60.0));
+        assert_eq!(
+            pace(frame_period(1, 60.0), period).as_micros(),
+            frame_period(15, 60.0).as_micros()
+        );
+        assert_eq!(frame_period(0, 60.0), Duration::ZERO);
+        assert_eq!(frame_period(16, 0.0), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_burst_of_frames_reaches_the_panel_at_the_hold() {
+        // A swipe draws every vblank; held, each frame stays 16.
+        let period = frame_period(16, 60.0);
+        let vblank = frame_period(1, 60.0);
+        let mut now = Duration::ZERO;
+        let mut began = Vec::new();
+        let mut last: Option<Duration> = None;
+        while now < Duration::from_secs(2) {
+            if let Some(prev) = last {
+                now += pace(now.saturating_sub(prev), period);
+            }
+            began.push(now);
+            last = Some(now);
+            now += vblank;
+        }
+        assert!(began
+            .windows(2)
+            .all(|w| w[1].saturating_sub(w[0]) >= period));
+        // The first at once, then one every 16 vblanks.
+        assert_eq!(began.len(), 9);
     }
 }

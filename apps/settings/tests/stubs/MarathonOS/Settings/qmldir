@@ -1,4 +1,5 @@
 module MarathonOS.Settings
+singleton AdBlocking 1.0 AdBlocking.qml
 singleton AndroidApps 1.0 AndroidApps.qml
 singleton KeyboardSettingsStore 1.0 KeyboardSettingsStore.qml
 singleton MmsSettings 1.0 MmsSettings.qml

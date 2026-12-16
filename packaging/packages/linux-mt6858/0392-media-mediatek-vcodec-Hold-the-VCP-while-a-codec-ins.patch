@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:15:00 +0000
+Subject: [PATCH] media: mediatek: vcodec: Hold the VCP while a codec
+ instance is open
+
+The VCP's codec services keep an instance's state in the firmware. Hold
+the VCP from an instance's init to its deinit, and around the decoder's
+capability queries at probe, so that the VCP can be halted between
+sessions without losing a session's state.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c | 13 ++++++++++++-
+ drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c |  7 +++++++
+ 2 files changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+@@ -318,6 +318,11 @@ static int vdec_vcp_init(struct mtk_vcod
+ 	inst = kzalloc(sizeof(*inst), GFP_KERNEL);
+ 	if (!inst)
+ 		return -ENOMEM;
++	ret = mtk_vcp_use(vd->vcp);
++	if (ret) {
++		kfree(inst);
++		return ret;
++	}
+ 	inst->ctx = ctx;
+ 	init_completion(&inst->done);
+ 	INIT_LIST_HEAD(&inst->bufs);
+@@ -339,6 +344,7 @@ static int vdec_vcp_init(struct mtk_vcod
+ 		list_del(&inst->list);
+ 		mutex_unlock(&vd->lock);
+ 		kfree(inst);
++		mtk_vcp_unuse(vd->vcp);
+ 		return ret;
+ 	}
+ 	inst->vsi->dec.fb_num_planes = ctx->q_data[MTK_Q_DATA_DST].fmt->num_planes;
+@@ -360,6 +366,7 @@ static void vdec_vcp_deinit(void *h_vdec
+ 	list_for_each_entry_safe(buf, tmp, &inst->bufs, list)
+ 		vdec_vcp_buf_free(buf);
+ 	kfree(inst);
++	mtk_vcp_unuse(vd->vcp);
+ }
+ 
+ static int vdec_vcp_decode(void *h_vdec, struct mtk_vcodec_mem *bs,
+@@ -574,7 +581,11 @@ int vdec_vcp_probe(struct mtk_vcodec_dec
+ 		destroy_workqueue(vd->wq);
+ 		return ret;
+ 	}
+-	ret = vdec_vcp_add_formats(vd);
++	ret = mtk_vcp_use(vd->vcp);
++	if (!ret) {
++		ret = vdec_vcp_add_formats(vd);
++		mtk_vcp_unuse(vd->vcp);
++	}
+ 	if (ret) {
+ 		mtk_vcp_ipi_unregister(vd->vcp, MTK_VCP_IPI_IN_VDEC);
+ 		destroy_workqueue(vd->wq);
+diff --git a/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
+--- a/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/encoder/venc_vcp_if.c
+@@ -341,6 +341,11 @@ static int venc_vcp_init(struct mtk_vcod
+ 	inst = kzalloc(sizeof(*inst), GFP_KERNEL);
+ 	if (!inst)
+ 		return -ENOMEM;
++	ret = mtk_vcp_use(vd->vcp);
++	if (ret) {
++		kfree(inst);
++		return ret;
++	}
+ 	inst->ctx = ctx;
+ 	init_completion(&inst->done);
+ 	init_completion(&inst->put);
+@@ -364,6 +369,7 @@ static int venc_vcp_init(struct mtk_vcod
+ 		list_del(&inst->list);
+ 		mutex_unlock(&vd->lock);
+ 		kfree(inst);
++		mtk_vcp_unuse(vd->vcp);
+ 		return ret;
+ 	}
+ 	ctx->drv_handle = inst;
+@@ -571,6 +577,7 @@ static int venc_vcp_deinit(void *handle)
+ 	list_for_each_entry_safe(buf, tmp, &inst->bufs, list)
+ 		venc_vcp_buf_free(buf);
+ 	kfree(inst);
++	mtk_vcp_unuse(vd->vcp);
+ 	return ret;
+ }
+ 
+-- 
+2.55.0
+

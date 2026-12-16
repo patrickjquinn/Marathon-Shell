@@ -561,6 +561,19 @@ pub(super) fn runner_menu(qt: Qt, app_id: String) {
     });
 }
 
+/// A trackpad step: an app that cannot answer has moved nothing.
+pub(super) fn runner_step(qt: Qt, app_id: String, dx: i32, dy: i32) {
+    io::spawn(async move {
+        let result = call_runner(&app_id, "Step", &(dx, dy))
+            .await
+            .ok()
+            .and_then(|m| m.body().deserialize::<i32>().ok())
+            .unwrap_or(0);
+        qt.queue(move |obj| obj.runner_step_answered(&app_id, dx, dy, result))
+            .ok();
+    });
+}
+
 /// A Keel host's cover action strip: its height when the cover has actions.
 pub(super) fn cover_action_strip(qt: Qt, app_id: String) {
     io::spawn(async move {

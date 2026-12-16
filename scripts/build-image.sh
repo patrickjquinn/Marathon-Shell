@@ -230,12 +230,21 @@ build_if_missing "marathon-shipwright-apps"  'marathon-shipwright-apps-*.apk' "$
 # local Marathon-Deckard instead.
 DECKARD_SRC="${DECKARD_SRC-}" \
 build_if_missing "deckard"                   'deckard-[0-9]*.apk'             "$LIB/build-deckard-apk.sh"                   "$APORTS_DIR/deckard/APKBUILD"
-# Android's images, for the HackberryPi overlay on the Pi 5 and for the Q25
-# (mkosi-configure.py), and for the Jolla Phone (its overlay's depends).
-if [ "$DEVICE" = raspberry-pi5 ] || [ "$DEVICE" = zinwa-q25 ] || [ "$DEVICE" = jolla-jp2601 ]; then
-APORT=deckard-images NO_DEPS=1 \
-build_if_missing "deckard-images"            'deckard-images-*.apk'           "$LIB/build-aport-apk.sh"                     "$APORTS_DIR/deckard-images/APKBUILD"
-fi
+# The device's class and capabilities (its manifest, devices.py caps) pick
+# the layers it takes (docs/PORTING.md): marathon-phone for a phone,
+# marathon-android and Android's images for Deckard, marathon-carrier for
+# the encrypted /home. An enclosure's capabilities count for its board's
+# target (the HackberryPi's for the Pi 5's).
+CAPS="$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" caps "$DEVICE" 2>/dev/null || true)"
+cap() { printf '%s\n' "$CAPS" | grep -qx "CAP_$1"; }
+LAYERS=""
+cap CLASS=phone && LAYERS="$LAYERS marathon-phone"
+cap DECKARD=1 && LAYERS="$LAYERS marathon-android deckard-images"
+cap LUKS=1 && LAYERS="$LAYERS marathon-carrier"
+for layer in $LAYERS; do
+    APORT=$layer NO_DEPS=1 build_if_missing "$layer" "$layer-[0-9]*.apk" \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/$layer/APKBUILD"
+done
 # Zinwa Q25: its device package and every q25-*, *-q25 and mt6789-* aport,
 # the kernel (linux-zinwa-q25) among them, which depend on each other; the
 # modem's ModemManager depends only on Alpine packages, which abuild needs
@@ -275,13 +284,13 @@ if [ "$DEVICE" = minimal-mp01 ]; then
     APORT=mesa build_if_missing "mesa" 'mesa-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/mesa/APKBUILD"
 fi
-# Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, the
-# carrier runtime its overlay depends on, and the radios: CONNSYS services
-# and firmware, the modem stack and its ModemManager.
+# Jolla Phone: the SoC kernel device-jolla-jp2601 names, that package, and
+# the radios: CONNSYS services and firmware, the modem stack and its
+# ModemManager.
 if [ "$DEVICE" = jolla-jp2601 ]; then
     # shellcheck source=/dev/null disable=SC2154 # _kernel comes from the APKBUILD
     kernel=$(set +u; . "$APORTS_DIR/device-jolla-jp2601/APKBUILD"; echo "$_kernel")
-    for aport in "$APORTS_DIR/$kernel" "$APORTS_DIR"/device-jolla-jp2601 "$APORTS_DIR"/marathon-carrier \
+    for aport in "$APORTS_DIR/$kernel" "$APORTS_DIR"/device-jolla-jp2601 \
         "$APORTS_DIR"/mt6858-platform "$APORTS_DIR"/jp2601-connsys-firmware "$APORTS_DIR"/jp2601-modem; do
         name="$(basename "$aport")"
         APORT="$name" NO_DEPS=1 build_if_missing "$name" "$name-[0-9]*.apk" \
@@ -381,12 +390,8 @@ FACTORY_RESET_UNITS="usr/lib/systemd/system/marathon-factory-reset.socket usr/li
 PI_AB_EXTRA="usr/share/marathon/ab usr/share/mkinitfs usr/lib/systemd/system.conf.d usr/lib/systemd/system/systemd-repart.service.d usr/libexec/marathon-factory-reset usr/libexec/marathon-wipe-data $FACTORY_RESET_UNITS"
 rm -rf "$OTA_TRANSFERS" "$OTA_KEYRING"
 for d in $PI_AB_EXTRA; do rm -rf "${DURANIUM_DIR:?}/mkosi.extra/$d"; done
-OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/sysupdate.d"
-case "$MARATHON_TARGET_DEVICE" in
-    raspberry-pi*) OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/pi/sysupdate.d" ;;
-    zinwa-q25) OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/q25/sysupdate.d" ;;
-    *) [ -z "$CARRIER" ] || OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/carrier/sysupdate.d" ;;
-esac
+# The device's manifest names its update templates (devices.py ota).
+OTA_TEMPLATES="$MARATHON_IMAGE_SRC/ota/$(python3 "$MARATHON_SHELL_SRC/tools/devices/devices.py" ota "$MARATHON_TARGET_DEVICE")"
 if [ "$OTA" = 1 ]; then
     OTA_URL="${MARATHON_OTA_URL:-https://github.com/patrickjquinn/marathon-updates/releases/download/${MARATHON_OTA_CHANNEL:-stable}}"
     OTA_PUBKEY="${MARATHON_OTA_PUBKEY:-$MARATHON_IMAGE_SRC/ota/marathon-ota.asc}"

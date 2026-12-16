@@ -1,269 +1,118 @@
-# Building a Marathon OS image from a cold clone
+# Building a Marathon OS image
 
-This document walks a new contributor through producing the same r180
-HackberryPi CM5 image that's currently on the test devices, starting
-from nothing. **Tested against the state at commit `<this commit>`
-on 2026-06-20.**
+Every image is built by one orchestrator, `scripts/build-image.sh <target>`.
+The `scripts/build-<device>-image.sh` wrappers call it with the right target
+and do the device's own packing (U-Boot, the `userdata` carrier, boot
+images). Never run mkosi or duranium's `build-image.py` by hand: the
+orchestrator does partition and boot work they don't.
 
-If you only want to build the marathon-shell APK against an existing
-image, jump to *Iterating on marathon-shell* at the bottom.
+Host setup: [FEDORA_SETUP.md](FEDORA_SETUP.md). How the pipeline fits
+together: [IMAGE_BUILD_ARCHITECTURE.md](IMAGE_BUILD_ARCHITECTURE.md).
 
----
-
-## 0. Prerequisites
-
-- Linux host with `sudo`, `podman` (rootless), `git`, `python3`, `gcc`, `dtc`.
-- Fedora 41+ / Arch / Debian trixie recommended.
-- ~30 GB free in `$HOME` for build artefacts.
-- A microSD card + USB reader for the HackberryPi CM5 flash.
-
-The build uses `podman` for transient Alpine containers (one per APK).
-It does NOT need Docker, KVM, or root containers.
-
-## 1. Repository layout
-
-Marathon's image build pulls from TWO git trees:
-
-```
-$HOME/Developer/Marathon-Shell/        # github.com/patrickjquinn/Marathon-Shell (ux-overhaul)  ← this repo
-  └── packaging/                       #   aports + duranium patch series (was Marathon-Image)
-$HOME/.cache/marathon-build/duranium/  # postmarketos/duranium fork with Marathon patches
-$HOME/.cache/marathon-build/mkosi-src/ # systemd/mkosi at a known-good tip
-```
-
-The first is a normal git clone; packaging/ is in-tree since the
-Marathon-Image merge (see [MONOREPO_MIGRATION.md](MONOREPO_MIGRATION.md)).
-The second is the awkward one: upstream `postmarketos/duranium` is not
-Marathon-owned, and Marathon's divergence (Pi 5 boot pipeline, layer-2
-device overlay injection, the device-APK builder script) is not in the
-upstream. We carry it as a patch series in
-[`packaging/pipeline-patches/`](../packaging/pipeline-patches/) and apply
-it via the bootstrap script.
-
-## 2. Bootstrap duranium with Marathon's patches
+## Quick start
 
 ```sh
-cd $HOME/Developer/Marathon-Shell
-./packaging/pipeline-patches/bootstrap.sh
+git clone https://github.com/patrickjquinn/Marathon-Shell.git
+cd Marathon-Shell
+./scripts/build-qemu-image.sh --boot
 ```
 
-This clones `postmarketos/duranium` at the pinned merge-base commit
-into `$HOME/.cache/marathon-build/duranium/` and applies the 10-patch series
-in order. Re-run `bootstrap.sh /some/other/path` to stage a second
-copy.
+| Device | Command | Output |
+|---|---|---|
+| QEMU simulator | `scripts/build-qemu-image.sh [--boot\|--verify]` | `~/.cache/marathon-build/duranium/mkosi.output/qemu-aarch64_marathon_edge/` |
+| Zinwa Q25 | `scripts/build-zinwa-q25-image.sh` | root, `userdata` image, U-Boot, `SHA256SUMS` |
+| Jolla Phone (2026) | `scripts/build-jolla-jp2601-image.sh` | root, `userdata` image, `boot-uboot-jp2601.img`, `SHA256SUMS` (`$JP2601_IMAGE_OUT`) |
+| Minimal Phone MP01 | `scripts/build-minimal-mp01-image.sh` | root, `userdata` image, `boot-uboot-mp01.img`, `SHA256SUMS` |
+| HackberryPi CM5 | `scripts/build-hackberry-cm5-image.sh` | `.raw` for the SD card or eMMC |
+| Librem 5 | `scripts/build-librem5-image.sh` | `.raw` |
+| PinePhone | `scripts/build-pinephone-image.sh` | `.raw` for the SD card |
+| OnePlus 6 (dormant) | `scripts/build-oneplus6-image.sh` | |
 
-If upstream has drifted past the pinned commit (the script's
-`PINNED_COMMIT` doesn't apply cleanly), you'll need to rebase the
-patches against the new tip — see *Refreshing the patch series*
-below.
+Each device's manifest (`devices/<vendor>/<codename>/device.toml`) names its
+build target and wrapper, and picks the layers its image carries
+([PORTING.md](PORTING.md)). Flashing scripts are in `scripts/flash/`; the
+phones have install guides in [install/](install/) and
+`devices/minimal/mp01/FLASHING.md`.
 
-## 3. mkosi
+## What build-image.sh does
 
-`bootstrap.sh` (step 2) clones mkosi into `$HOME/.cache/marathon-build/mkosi-src`
-at the pinned commit and stops there — mkosi runs straight from the
-checkout, no install step needed. The build scripts prepend
-`$HOME/.cache/marathon-build/mkosi-src/bin` to `PATH`.
+1. Runs `scripts/ci/check-power-regressions.py` and stops if the tree lost
+   a power fix.
+2. Checks the host tools (`scripts/qemu/lib/check-host.sh`).
+3. Runs `packaging/pipeline-patches/bootstrap.sh`: it clones
+   `postmarketos/duranium` at `PINNED_COMMIT` and mkosi at its pinned
+   commit into `~/.cache/marathon-build/`, and applies the numbered patch
+   series. The duranium tree there is generated; change it with a new patch.
+4. Builds the local apks in rootless podman, skipping any whose cached
+   version matches its APKBUILD, then the device's layers, overlay and any
+   kernel, firmware or U-Boot fork it depends on.
+5. Bakes the image with mkosi into
+   `~/.cache/marathon-build/duranium/mkosi.output/<target>_marathon_edge/`.
+6. For QEMU, `--boot` and `--verify` boot it.
 
-The pinned mkosi commit is recorded in `bootstrap.sh`'s `MKOSI_COMMIT`
-variable. Bump after a successful build against a newer mkosi tip.
+Options (`scripts/build-image.sh --help` has them all):
 
-## 4. Set up secrets
+| | |
+|---|---|
+| `FORCE_REBUILD=1` | drop the cached apks |
+| `--packages-only`, `MARATHON_ONLY_PACKAGES="<label>..."` | build the apks (or only those) and stop before the bake |
+| `--bump` | give the image a new `IMAGE_VERSION`; an update must be newer than what devices run |
+| `MARATHON_DEV_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)"` | a developer image that key can log in to as root and user. Without it the image has no remote login, as one for other people must; `scripts/ota/marathon-ota publish` refuses one with a key |
+| `MARATHON_IMAGE_LAYOUT=ab` | A/B slots with signed updates and rollback on QEMU and the Pi ([OTA.md](OTA.md)) |
+| `MARATHON_OTA_CHANNEL=stable\|test` | which update feed the image follows |
+| `MARATHON_BUILD_DIR` | the build cache root (default `~/.cache/marathon-build`) |
 
-Two files contain secrets and **must never be committed**:
+## CI images
 
-- A NetworkManager keyfile so the device WiFi-autoconnects on first boot.
-- An `~/.ssh/id_ed25519.pub` so you can SSH into the device.
-
-The keyfile lives at `$HOME/.marathon-secrets/SKYZMTGV.nmconnection.raw`
-(WiFi SSID is the filename stem; rename if your network is different).
-A minimal example:
-
-```ini
-[connection]
-id=SKYZMTGV
-type=wifi
-interface-name=wlan0
-permissions=
-
-[wifi]
-mode=infrastructure
-ssid=SKYZMTGV
-
-[wifi-security]
-auth-alg=open
-key-mgmt=wpa-psk
-psk=YOUR_PASSWORD_HERE
-
-[ipv4]
-method=auto
-
-[ipv6]
-addr-gen-mode=default
-method=auto
-```
-
-`chmod 600 $HOME/.marathon-secrets/SKYZMTGV.nmconnection.raw`. The
-build pipeline strips any leading `[sudo]` prompts from this file
-before copying it into `~/.cache/marathon-build/duranium/mkosi.extra/etc/NetworkManager/system-connections/`.
-
-For SSH into your own phone, build a developer image with your key:
-`MARATHON_DEV_SSH_KEY="$(cat ~/.ssh/id_ed25519.pub)"`. That key logs in
-as root and as the user, and sshd runs from the first boot. Without it the
-image has no remote login, which is what an image for other people must
-be: `scripts/ota/marathon-ota publish` refuses an image with the key. If
-you don't have an ed25519 key:
+`.github/workflows/image.yml` builds the Jolla, Q25 and MP01 images on
+GitHub's runners, from the branch it is dispatched on:
 
 ```sh
-ssh-keygen -t ed25519 -f $HOME/.ssh/id_ed25519
+gh workflow run image.yml --ref main -f device=zinwa-q25
+gh workflow run image.yml --ref my-branch -f device=minimal-mp01 \
+    -f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
-## 5. Sudo helper
+Packages build in groups and are cached in a package store; `rebuild`
+ignores it. A run with `dev_ssh_key` makes a developer image that is never
+released. Publishing is in [RELEASING.md](RELEASING.md).
 
-Several pipeline steps need `sudo` (loop-mount, sfdisk, dd). The build
-expects a passwordless wrapper via `SUDO_ASKPASS`. Create:
+## Wi-Fi on first boot (development only)
 
-```sh
-cat > /tmp/askpass.sh <<'EOF'
-#!/bin/sh
-echo YOUR_SUDO_PASSWORD_HERE
-EOF
-chmod 700 /tmp/askpass.sh
-```
-
-Then run all `sudo` calls with `SUDO_ASKPASS=/tmp/askpass.sh sudo -A …`.
-The build scripts honour this pattern.
-
-## 6. Build the four Marathon APKs
-
-In dependency order:
-
-```sh
-cd $HOME/.cache/marathon-build/duranium
-PATH=$HOME/.cache/marathon-build/mkosi-src/bin:$PATH
-
-# 1/4 marathon-base-config — sysctl, oom, slice, systemd presets.
-./marathon-extras/build-marathon-base-config-apk.sh
-
-# 2/4 marathon-shell — the shell binary + app set. Pulls source from
-# $MARATHON_SHELL_SRC instead of cloning github when set.
-MARATHON_SHELL_SRC=$HOME/Developer/Marathon-Shell \
-  ./marathon-extras/build-marathon-shell-apk.sh
-
-# 3/4 device-raspberry-pi5-marathon — generic Pi 5 / CM5 base.
-./marathon-extras/build-device-apk.sh device-raspberry-pi5-marathon
-
-# 4/4 device-hackberrypi-cm5-marathon — HackberryPi enclosure layer.
-./marathon-extras/build-device-apk.sh device-hackberrypi-cm5-marathon
-```
-
-Each script bootstraps abuild in a transient Alpine container, builds
-the .apk with a throwaway signing key, and drops it into
-`mkosi.packages/`.
-
-## 7. Build the image
-
-```sh
-cd $HOME/.cache/marathon-build/duranium
-PATH=$HOME/.cache/marathon-build/mkosi-src/bin:$PATH \
-  MARATHON_SHELL_SRC=$HOME/Developer/Marathon-Shell \
-  ./scripts/build-image.py device-raspberry-pi5-marathon ui-marathon --release=edge
-```
-
-Output lands at:
-
-```
-$HOME/.cache/marathon-build/duranium/mkosi.output/raspberry-pi5-marathon_marathon_edge/raspberry-pi5-marathon_marathon_edge_*.raw
-```
-
-~5 minutes on a warm host. mkosi.workspace + mkosi.cache grow ~10 GB
-between builds; clean them if disk is tight:
-
-```sh
-rm -rf $HOME/.cache/marathon-build/duranium/mkosi.workspace
-sudo -A rm -rf $HOME/.cache/marathon-build/duranium/mkosi.output/raspberry-pi5-marathon_marathon_edge
-```
-
-## 8. Flash to SD card
-
-```sh
-# /dev/sda is the typical USB SD-reader path. Verify via lsblk first.
-sudo -A dd \
-  if=$HOME/.cache/marathon-build/duranium/mkosi.output/raspberry-pi5-marathon_marathon_edge/raspberry-pi5-marathon_marathon_edge_*.raw \
-  of=/dev/sda \
-  bs=16M oflag=direct conv=fsync
-sudo -A sync
-```
-
-~5m24s at 20 MB/s for a 6.4 GB image. Then pop the card into the
-HackberryPi CM5 and power on.
-
-## 9. Verify the device boots
-
-After ~10 s the Marathon Plymouth splash should appear, followed by
-the lock-screen and (on first boot) the OOBE. The device WiFi-
-autoconnects via the keyfile from step 4. Find its IP via:
-
-```sh
-ssh-keyscan -t ed25519 marathon.local >> ~/.ssh/known_hosts
-ssh user@marathon.local 'hostname; uptime'
-```
-
-mDNS resolution can take 30–60 s after first boot.
-
----
-
-## Iterating on marathon-shell only
-
-If you already have a working image and just need to rebuild the shell
-APK with local edits:
-
-```sh
-cd $HOME/.cache/marathon-build/duranium
-PATH=$HOME/.cache/marathon-build/mkosi-src/bin:$PATH \
-MARATHON_SHELL_SRC=$HOME/Developer/Marathon-Shell \
-  ./marathon-extras/build-marathon-shell-apk.sh
-```
-
-The APK lands in `mkosi.packages/marathon-shell-1.0.0-r<N>.apk`. To
-ship it without rebuilding the full image, `scp` it to the device and
-`apk add --allow-untrusted <file>`. The shell needs to be restarted
-(easiest: `sudo reboot`).
+Copy `scripts/qemu/wifi-preset.conf.example` to
+`scripts/qemu/wifi-preset.conf` (gitignored) with your SSID and passphrase,
+and the next build bakes a NetworkManager profile for it, so a test device
+joins Wi-Fi without going through setup. Never build an image for other
+people with it present.
 
 ## Refreshing the patch series
 
-If the bootstrap fails because the pinned commit is too old to clean-
-apply, follow this sequence:
+When `bootstrap.sh` fails because upstream duranium has moved past
+`PINNED_COMMIT`:
 
 ```sh
-cd $HOME/.cache/marathon-build/duranium
-# Fetch the new upstream tip.
+cd ~/.cache/marathon-build/duranium
 git fetch origin
-git rebase origin/main
-# Resolve any conflicts in the standard git rebase loop.
-
-# Regenerate the patch series and refresh the pinned commit.
-cd $HOME/Developer/Marathon-Shell
+git rebase origin/main          # resolve conflicts as usual
+cd ~/Developer/Marathon-Shell
 rm packaging/pipeline-patches/00*.patch
-cd $HOME/.cache/marathon-build/duranium
-git format-patch -o $HOME/Developer/Marathon-Shell/packaging/pipeline-patches origin/main..HEAD
-# Update PINNED_COMMIT in packaging/pipeline-patches/bootstrap.sh to the
-# new `git merge-base origin/main HEAD`.
-
-cd $HOME/Developer/Marathon-Shell
-git add packaging/pipeline-patches/
-git commit -m "chore(pipeline-patches): refresh against duranium <new-sha>"
+git -C ~/.cache/marathon-build/duranium format-patch \
+    -o "$PWD/packaging/pipeline-patches" origin/main..HEAD
+# then set PINNED_COMMIT in packaging/pipeline-patches/bootstrap.sh to
+# `git merge-base origin/main HEAD` in the duranium tree
 ```
+
+Bump mkosi the same way: its pinned commit is `MKOSI_COMMIT` in
+`bootstrap.sh`.
 
 ## Notes for porters
 
-- **The HackberryPi-specific `usercfg-hackberrypi.txt`** controls
-  panel + battery + USB OTG host mode. To port to a different Pi 5
-  enclosure, write a sibling aport (e.g. `device-MYBOARD-cm5-marathon`)
-  with its own `usercfg-<board>.txt` and DT overlay; `device-raspberry-
-  pi5-marathon`'s usercfg.txt's tail `include usercfg-hackberrypi.txt`
-  line is the load point. Pi firmware silently skips missing includes.
-- **The cgroup_enable=memory kernel cmdline override** is mandatory for
-  PSI memory pressure and Phase B freezer policy to work. It's set in
-  the patch series (patch 0009). Don't drop it.
-- **The store is Reef** (`apps/reef`, package `shipwright-reef`); the old
-  QML Store app and its `marathon-extras/StoreApp.qml` override are gone.
+- A new device starts with `tools/devices/devices.py new-port
+  <vendor>/<codename>`; see [PORTING.md](PORTING.md).
+- **Pi enclosures:** the HackberryPi's `usercfg-hackberrypi.txt` sets its
+  panel, battery and USB OTG host mode. Another Pi 5 enclosure gets a
+  sibling aport with its own `usercfg-<board>.txt` and DT overlay;
+  `device-raspberry-pi5-marathon`'s `usercfg.txt` includes it, and Pi
+  firmware skips missing includes.
+- **`cgroup_enable=memory`** on the kernel command line is needed for PSI
+  memory pressure and the app freezer; it is set in the patch series.

@@ -57,9 +57,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/ci/check-power-regressions.py
+      # Every device carries the base, its class's layer and its capabilities.
+      - run: python3 tools/devices/devices.py layers
 
-  # The Jolla's U-Boot, built as the image builds it, when its series or
-  # script changes.
+  # The Jolla's U-Boot and its boot_b image, built as the image builds them,
+  # when the series, the scripts or the updater change; the image is checked
+  # against U-Boot's and jp2601-uboot-update's layout and run through the
+  # updater.
   jolla-uboot:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -72,8 +76,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          git diff --name-only "$BASE" "$HEAD" | grep -qE '^(devices/jolla/jp2601/u-boot/|scripts/jolla/build-jp2601-uboot\.sh)' || exit 0
+          git diff --name-only "$BASE" "$HEAD" |
+            grep -qE '^(devices/jolla/jp2601/u-boot/|scripts/jolla/|packaging/packages/device-jolla-jp2601-marathon/jp2601-uboot-update$)' || exit 0
           bash scripts/jolla/build-jp2601-uboot.sh "$RUNNER_TEMP/u-boot"
+          sudo sh scripts/jolla/test-jp2601-boot-image.sh "$RUNNER_TEMP/u-boot/boot-uboot-jp2601.img" "$RUNNER_TEMP/u-boot/u-boot-jp2601.lz4"
 
   build-and-test:
     needs: changes

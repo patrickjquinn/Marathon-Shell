@@ -61,6 +61,8 @@
 #include <private/qwaylandpresentationtime_p.h>
 #endif
 #include <QtWaylandCompositor/private/qwaylandxdgshell_p.h>
+#include <QtWaylandCompositor/private/qwaylandkeyboard_p.h>
+#include <QtGui/private/qxkbcommon_p.h>
 #include <QtWaylandCompositor/private/qwaylandoutput_p.h>
 #include <wayland-server-protocol.h>
 
@@ -3311,6 +3313,9 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
         }
         if (type == QEvent::KeyPress)
             emit keyPressed();
+        if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && !m_remapping &&
+            remapKey(watched, static_cast<QKeyEvent *>(event)))
+            return true;
 
         if (type == QEvent::KeyPress &&
             static_cast<QKeyEvent *>(event)->nativeScanCode() == KeyRouting::VoiceCommandScanCode &&
@@ -3415,6 +3420,59 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
     }
 
     return QObject::eventFilter(watched, event);
+}
+
+bool WaylandCompositor::remapKey(QObject *watched, QKeyEvent *event) {
+    const quint32 code  = event->nativeScanCode() > 8 ? event->nativeScanCode() - 8 : 0;
+    const bool    press = event->type() == QEvent::KeyPress;
+    const bool    held  = event->isAutoRepeat();
+    if (!code)
+        return false;
+    if (code == m_capturedDown) {
+        if (!press && !held)
+            m_capturedDown = 0;
+        return true;
+    }
+    if (m_keyCapture && press && !held && KeyRemap::remappable(code)) {
+        m_keyCapture   = false;
+        m_capturedDown = code;
+        emit keyCaptured(int(code));
+        return true;
+    }
+    KeyRemap::Target target;
+    if (const auto down = m_remapDown.constFind(code); down != m_remapDown.constEnd()) {
+        target = *down;
+        if (!press && !held)
+            m_remapDown.remove(code);
+    } else if (press && !held && m_keyRemapsActive && m_keyRemaps.contains(code)) {
+        target = m_keyRemaps.value(code);
+        m_remapDown.insert(code, target);
+    } else {
+        return false;
+    }
+    if (!target.key) {
+        if (press && (!held || KeyRemap::repeats(target.action)))
+            emit keyRemapTriggered(target.action);
+        return true;
+    }
+    // The target key as the seat's keymap types it now: Shift and Alt apply.
+    const quint32     keycode = target.key + 8;
+    xkb_keysym_t      sym     = XKB_KEY_NoSymbol;
+    int               key     = 0;
+    QString           text;
+    QWaylandKeyboard *keyboard = defaultSeat() ? defaultSeat()->keyboard() : nullptr;
+    if (xkb_state *state =
+            keyboard ? QWaylandKeyboardPrivate::get(keyboard)->xkbState() : nullptr) {
+        sym  = xkb_state_key_get_one_sym(state, keycode);
+        key  = QXkbCommon::keysymToQtKey(sym, event->modifiers(), state, keycode);
+        text = QXkbCommon::lookupString(state, keycode);
+    }
+    QKeyEvent mapped(event->type(), key, event->modifiers(), keycode, sym, event->nativeModifiers(),
+                     text, held, event->count(), event->device());
+    m_remapping = true;
+    QCoreApplication::sendEvent(watched, &mapped);
+    m_remapping = false;
+    return true;
 }
 
 void WaylandCompositor::retainedSelectionReceived(QMimeData *data) {

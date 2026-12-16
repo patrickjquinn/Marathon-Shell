@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:36:00 +0000
+Subject: [PATCH] memory: mtk-smi: Set up a larb that no IOMMU binds
+
+A larb learns its id and port setup when an IOMMU binds it. A larb whose
+masters read memory untranslated, such as MT6858's display larbs, is
+never bound: its id stayed 0 and its first resume dereferenced the NULL
+port mask.
+
+Take the id from mediatek,larb-id, which the binding already requires,
+and skip the port translation setup when no IOMMU bound the larb: none
+of its ports translates.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/memory/mtk-smi.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/memory/mtk-smi.c b/drivers/memory/mtk-smi.c
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -260,6 +260,10 @@ static int mtk_smi_larb_config_port_gen2
+ 	for (i = 0; i < SMI_LARB_PORT_NR_MAX && larbostd && !!larbostd[i]; i++)
+ 		writel_relaxed(larbostd[i], larb->base + SMI_LARB_OSTDL_PORTx(i));
+ 
++	/* No IOMMU binds this larb: none of its ports translates */
++	if (!larb->mmu)
++		return 0;
++
+ 	/*
+ 	 * When mmu_en bits are in security world, the bank_sel still is in the
+ 	 * LARB_NONSEC_CON below. And the mmu_en bits of LARB_NONSEC_CON have no
+@@ -682,12 +686,17 @@ static int mtk_smi_larb_probe(struct pla
+ {
+ 	struct mtk_smi_larb *larb;
+ 	struct device *dev = &pdev->dev;
++	u32 larbid;
+ 	int ret;
+ 
+ 	larb = devm_kzalloc_obj(dev, *larb);
+ 	if (!larb)
+ 		return -ENOMEM;
+ 
++	/* An IOMMU that binds the larb sets its id too */
++	if (!of_property_read_u32(dev->of_node, "mediatek,larb-id", &larbid))
++		larb->larbid = larbid;
++
+ 	larb->larb_gen = of_device_get_match_data(dev);
+ 	larb->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(larb->base))
+-- 
+2.55.0
+

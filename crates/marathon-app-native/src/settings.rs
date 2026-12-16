@@ -89,6 +89,8 @@ pub mod qobject {
         #[qproperty(bool, show_notification_badges, cxx_name = "showNotificationBadges", READ, WRITE = set_show_notification_badges, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, app_notification_settings, cxx_name = "appNotificationSettings", READ, WRITE = set_app_notification_settings, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, speed_keys, cxx_name = "speedKeys", READ, WRITE = set_speed_keys, NOTIFY)]
+        #[qproperty(QMap_QString_QVariant, key_remaps, cxx_name = "keyRemaps", READ, WRITE = set_key_remaps, NOTIFY)]
+        #[qproperty(bool, key_capture, cxx_name = "keyCapture", READ, WRITE = set_key_capture, NOTIFY)]
         #[qproperty(bool, show_frequent_apps, cxx_name = "showFrequentApps", READ, WRITE = set_show_frequent_apps, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, default_apps, cxx_name = "defaultApps", READ, WRITE = set_default_apps, NOTIFY)]
         #[qproperty(bool, first_run_complete, cxx_name = "firstRunComplete", READ, WRITE = set_first_run_complete, NOTIFY)]
@@ -110,6 +112,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "dateTimeChangeFailed"]
         fn date_time_change_failed(self: Pin<&mut Self>, reason: &QString);
+
+        /// The key pressed while `keyCapture` was on, by evdev code.
+        #[qsignal]
+        #[cxx_name = "keyCaptured"]
+        fn key_captured(self: Pin<&mut Self>, code: i32);
 
         #[cxx_name = "setUserScaleFactor"]
         fn set_user_scale_factor(self: Pin<&mut Settings>, value: f64);
@@ -213,6 +220,10 @@ pub mod qobject {
         fn set_app_notification_settings(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
         #[cxx_name = "setSpeedKeys"]
         fn set_speed_keys(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
+        #[cxx_name = "setKeyRemaps"]
+        fn set_key_remaps(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
+        #[cxx_name = "setKeyCapture"]
+        fn set_key_capture(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setShowFrequentApps"]
         fn set_show_frequent_apps(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setDefaultApps"]
@@ -378,6 +389,8 @@ properties! {
     show_notification_badges: bool = true, "showNotificationBadges", show_notification_badges_changed, set_show_notification_badges(bool);
     app_notification_settings: QMap<QMapPair_QString_QVariant>, "appNotificationSettings", app_notification_settings_changed, set_app_notification_settings(&QMap<QMapPair_QString_QVariant>);
     speed_keys: QMap<QMapPair_QString_QVariant>, "speedKeys", speed_keys_changed, set_speed_keys(&QMap<QMapPair_QString_QVariant>);
+    key_remaps: QMap<QMapPair_QString_QVariant>, "keyRemaps", key_remaps_changed, set_key_remaps(&QMap<QMapPair_QString_QVariant>);
+    key_capture: bool, "keyCapture", key_capture_changed, set_key_capture(bool);
     show_frequent_apps: bool, "showFrequentApps", show_frequent_apps_changed, set_show_frequent_apps(bool);
     default_apps: QMap<QMapPair_QString_QVariant>, "defaultApps", default_apps_changed, set_default_apps(&QMap<QMapPair_QString_QVariant>);
     first_run_complete: bool, "firstRunComplete", first_run_complete_changed, set_first_run_complete(bool);
@@ -417,6 +430,14 @@ impl cxx_qt::Initialize for Settings {
             "DateTimeChangeFailed",
             |obj, (r,): (String,)| {
                 obj.date_time_change_failed(&QString::from(&r));
+            },
+        );
+        relay(
+            qt.clone(),
+            SETTINGS,
+            "KeyCaptured",
+            |obj, (code,): (i32,)| {
+                obj.key_captured(code);
             },
         );
         relay(

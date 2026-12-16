@@ -600,4 +600,66 @@ TestCase {
         compare(s.page.nameOf("deckard.org.example.aardvark"), "Aardvark");
         AndroidApps.reset();
     }
+
+    function test_keyRemapCapturedKeyToAction() {
+        Settings.keyRemaps = {};
+        const s = open("keyremap");
+        child(s.page, "addKeyRemap").clicked(null);
+        const capture = pushed(s.app, s.page);
+        compare(capture.objectName, "keyRemapCapture");
+        tryCompare(Settings, "keyCapture", true);
+        Settings.keyCaptured(100);
+        const targets = pushed(s.app, s.page);
+        compare(targets.objectName, "keyRemapTargets");
+        compare(targets.code, 100);
+        verify(!Settings.keyCapture);
+        child(targets, "keyRemapTarget-action:flashlight").clicked(null);
+        compare(Settings.keyRemaps["100"], "action:flashlight");
+        verify(child(s.page, "keyRemap-100") !== null);
+    }
+
+    function test_keyRemapPressAnotherKey() {
+        Settings.keyRemaps = {
+            "100": "action:flashlight"
+        };
+        const s = open("keyremap");
+        child(s.page, "keyRemap-100").clicked(null);
+        const targets = pushed(s.app, s.page);
+        child(targets, "keyRemapTargetList").positionViewAtEnd();
+        child(targets, "keyRemapTarget-press").clicked(null);
+        const capture = pushed(s.app, targets);
+        compare(capture.forCode, 100);
+        tryCompare(Settings, "keyCapture", true);
+        Settings.keyCaptured(100);
+        compare(Settings.keyRemaps["100"], "action:flashlight");
+        Settings.keyCaptured(1);
+        compare(Settings.keyRemaps["100"], "key:1");
+    }
+
+    function test_keyRemapToAppAndBack() {
+        AndroidApps.apps = [
+            {
+                id: "deckard.org.example.aardvark",
+                pkg: "org.example.aardvark",
+                name: "Aardvark"
+            }
+        ];
+        Settings.keyRemaps = {
+            "41": "key:1"
+        };
+        const s = open("keyremap");
+        child(s.page, "keyRemap-41").clicked(null);
+        const targets = pushed(s.app, s.page);
+        child(targets, "keyRemapTarget-app").clicked(null);
+        const apps = pushed(s.app, targets);
+        compare(apps.objectName, "keyRemapApps");
+        child(apps, "keyRemapApp-deckard.org.example.aardvark").clicked(null);
+        compare(Settings.keyRemaps["41"], "app:deckard.org.example.aardvark");
+        child(s.page, "keyRemap-41").clicked(null);
+        const again = pushed(s.app, s.page);
+        child(again, "keyRemapTarget-none").clicked(null);
+        compare(Object.keys(Settings.keyRemaps).length, 0);
+        Settings.keyRemaps = {};
+        AndroidApps.reset();
+    }
 }

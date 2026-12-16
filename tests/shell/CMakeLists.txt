@@ -13,6 +13,12 @@ target_link_libraries(test_shell_keyrouting Qt6::Test Qt6::Core)
 target_include_directories(test_shell_keyrouting PRIVATE ${CMAKE_SOURCE_DIR}/shell/src/wayland)
 add_test(NAME Shell_KeyRouting COMMAND test_shell_keyrouting)
 
+# Settings > Keyboard > Key remapping: which keys may be mapped, and to what
+add_executable(test_shell_keyremap test_keyremap.cpp)
+target_link_libraries(test_shell_keyremap Qt6::Test Qt6::Core)
+target_include_directories(test_shell_keyremap PRIVATE ${CMAKE_SOURCE_DIR}/shell/src/wayland)
+add_test(NAME Shell_KeyRemap COMMAND test_shell_keyremap)
+
 # System back for native apps: the key per toolkit, and what counts as handled
 add_executable(test_shell_nativeback test_nativeback.cpp)
 target_link_libraries(test_shell_nativeback Qt6::Test Qt6::Core Qt6::Gui)

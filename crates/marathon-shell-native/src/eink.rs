@@ -48,6 +48,8 @@ enum Msg {
 struct Engine {
     tx: Sender<Msg>,
     pace: Duration,
+    /// Off unless set: every frame, in every waveform, stays this long.
+    hold: Duration,
 }
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -55,6 +57,10 @@ static ENGINE: OnceLock<Engine> = OnceLock::new();
 static FAST: AtomicBool = AtomicBool::new(false);
 /// When the last frame began, while pacing.
 static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn env_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
+    std::env::var(name).ok().and_then(|v| v.parse().ok())
+}
 
 fn env_ms(name: &str, default: u64) -> Duration {
     Duration::from_millis(
@@ -165,6 +171,10 @@ pub(crate) fn start(root: &Path) -> bool {
         .set(Engine {
             tx,
             pace: env_ms("MARATHON_EINK_PACE_MS", 50),
+            hold: marathon_eink::frame_period(
+                env_parse("MARATHON_EINK_MIN_FRAME_VBLANKS").unwrap_or(0),
+                env_parse("MARATHON_OUTPUT_HZ").unwrap_or(60.0),
+            ),
         })
         .is_ok()
 }
@@ -192,9 +202,9 @@ pub(crate) fn screen(on: bool) {
     crate::epd::screen(on);
 }
 
-/// Most of the screen changed at once: it counts toward the next clear.
+/// Most of the screen changed at once. The stock panel does not clear for
+/// it; the direct-drive engine does.
 pub(crate) fn replaced() {
-    input(Input::Replaced);
     crate::epd::replaced();
 }
 
@@ -235,14 +245,18 @@ fn frame() {
 
 fn pace() {
     let Some(engine) = ENGINE.get() else { return };
-    if engine.pace.is_zero() {
-        return;
-    }
-    let mut last = LAST_FRAME.lock().unwrap_or_else(PoisonError::into_inner);
-    if FAST.load(Ordering::Relaxed) {
-        if let Some(prev) = *last {
-            std::thread::sleep(marathon_eink::pace(prev.elapsed(), engine.pace));
+    let period = if engine.hold.is_zero() {
+        if FAST.load(Ordering::Relaxed) {
+            engine.pace
+        } else {
+            Duration::ZERO
         }
+    } else {
+        engine.hold
+    };
+    let mut last = LAST_FRAME.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(prev) = *last {
+        std::thread::sleep(marathon_eink::pace(prev.elapsed(), period));
     }
     *last = Some(Instant::now());
 }

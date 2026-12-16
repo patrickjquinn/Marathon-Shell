@@ -108,6 +108,7 @@ static void applyMainPriorityForActive(bool active) {
 }
 #endif
 
+#include "marathon-app-native/src/adblock.cxxqt.h"
 #include "marathon-app-native/src/alarms.cxxqt.h"
 #include "marathon-app-native/src/android.cxxqt.h"
 #include "marathon-app-native/src/audio.cxxqt.h"
@@ -772,6 +773,10 @@ int main(int argc, char *argv[]) {
         [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::PortalPermissions();
         });
+    qmlRegisterSingletonType<marathon::platform::AdBlocking>(
+        "MarathonOS.Settings", 1, 0, "AdBlocking", [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new marathon::platform::AdBlocking();
+        });
     qmlRegisterSingletonType<marathon::platform::OwnNumber>(
         "MarathonOS.Settings", 1, 0, "OwnNumber",
         [](QQmlEngine *, QJSEngine *) -> QObject * { return new marathon::platform::OwnNumber(); });
@@ -959,7 +964,8 @@ int main(int argc, char *argv[]) {
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::stepRequested, &lifecycle,
                      [&view, &lifecycle](int dx, int dy) {
                          if (lifecycle.getSelecting())
-                             marathon::runner::sendKey(&view, marathon::runner::stepKey(dx, dy));
+                             lifecycle.answer(marathon::runner::sendKey(
+                                 &view, marathon::runner::stepKey(dx, dy)));
                      });
     marathon::runner::TrackpadScrollFilter trackpadScroll(
         [&lifecycle]() { return lifecycle.getSelecting(); });

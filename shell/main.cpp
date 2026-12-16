@@ -661,8 +661,10 @@ int main(int argc, char *argv[]) {
     qunsetenv("QT_IM_MODULES");
     // Qt Quick steps animations by a frame of the screen's rate each frame.
     // Where that rate is made up and the panel's is given, step by the clock.
-    if (const qreal panelHz = qEnvironmentVariable("MARATHON_OUTPUT_HZ").toDouble(); panelHz > 0 &&
-        qAbs(panelHz - QGuiApplication::primaryScreen()->refreshRate()) > 0.5 &&
+    // So do e-paper frames held for vblanks (eink.rs).
+    if (const qreal panelHz = qEnvironmentVariable("MARATHON_OUTPUT_HZ").toDouble();
+        (qEnvironmentVariableIntValue("MARATHON_EINK_MIN_FRAME_VBLANKS") > 0 ||
+         (panelHz > 0 && qAbs(panelHz - QGuiApplication::primaryScreen()->refreshRate()) > 0.5)) &&
         !qEnvironmentVariableIsSet("QSG_USE_SIMPLE_ANIMATION_DRIVER"))
         qputenv("QSG_USE_SIMPLE_ANIMATION_DRIVER", "1");
     if (evdevTouch) {
@@ -1461,15 +1463,17 @@ int main(int argc, char *argv[]) {
 
     createObject<CursorManager>(ctx, "CursorManager", &app);
     // Started at boot: Plymouth's last frame is still on screen, and the
-    // shell's first frame carries the splash on (MarathonShell.qml).
+    // shell's first frame carries the splash on (MarathonShell.qml). Not on
+    // e-paper, whose splash is still and white: the shell's frame follows it.
     {
         QFile      uptime(QStringLiteral("/proc/uptime"));
         const bool atBoot = uptime.open(QIODevice::ReadOnly) &&
             uptime.readAll().split(' ').value(0).toDouble() < 300;
-        ctx->setContextProperty("MarathonBootHandover",
-                                atBoot &&
-                                    QFile::exists(QStringLiteral(
-                                        "/usr/share/plymouth/themes/marathon/marathon-logo.png")));
+        ctx->setContextProperty(
+            "MarathonBootHandover",
+            atBoot && marathon::device::profile().display_technology != QLatin1String("epaper") &&
+                QFile::exists(
+                    QStringLiteral("/usr/share/plymouth/themes/marathon/marathon-logo.png")));
         ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
     }
 #if MARATHON_HAVE_QT_GUI_PRIVATE

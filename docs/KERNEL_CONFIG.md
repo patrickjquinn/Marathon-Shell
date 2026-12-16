@@ -2,6 +2,13 @@
 
 This document explains the kernel configuration choices for Marathon OS, targeting Linux 6.17+ on the OnePlus 6 (SDM845).
 
+> This describes `linux-marathon`, the OnePlus 6 (SDM845) kernel, which is
+> dormant. Each other device has its own kernel package with its own config:
+> `linux-zinwa-q25` (the MP01's `linux-minimal-mp01` merges a fragment onto
+> it), `linux-mt6858`, `linux-purism-librem5-marathon`,
+> `linux-postmarketos-allwinner-marathon` and `linux-rpi-marathon`, all in
+> `packaging/packages/`. None of them uses PREEMPT_RT.
+
 ## Overview
 
 The Marathon kernel is based on mainline Linux 6.17+ with carefully selected configuration options to achieve:

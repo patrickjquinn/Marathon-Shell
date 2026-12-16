@@ -3516,6 +3516,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3e2e65a1a2e43cfcb47a895c4c8b10d1f4a61097f9f254f183aee60cad9c651d"
 
 [[package]]
+name = "marathon-adblock"
+version = "0.1.0"
+dependencies = [
+ "async-channel 2.5.0",
+ "async-io",
+ "blocking",
+ "marathon-rt",
+ "serde_json",
+ "tempfile",
+ "ureq",
+ "zbus 6.1.0",
+]
+
+[[package]]
 name = "marathon-app-native"
 version = "0.1.0"
 dependencies = [

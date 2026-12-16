@@ -1,8 +1,11 @@
-# MP01 session, UI profile and board policy; the SoC's shared services are
-# mt6789-platform's, and the kernel, firmware and image layout are separate.
+# MP01 session, UI profile and board policy. What every phone carries is
+# marathon-phone's, the carrier runtime (encrypted /home, root growth, the
+# over-the-air root install and its boot counting) marathon-carrier's, the
+# SoC's shared services mt6789-platform's; the kernel, firmware and image
+# layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=9
+pkgrel=12
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -10,11 +13,13 @@ license="Apache-2.0"
 options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
 # buffer into mediatek-drm.
-depends="device-minimal-mp01 mp01-kernel-modules q25-connsys-firmware marathon-base-config marathon-shell greetd mt6789-platform
- mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100 alsa-ucm-conf alsa-utils"
+depends="device-minimal-mp01 marathon-android marathon-phone marathon-carrier mp01-kernel-modules
+ q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules mp01-mt6366.conf HiFi.conf
- 50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env"
+ 50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
+ mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
+ deckard.cfg mp01-deckard-keyboard.conf"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
@@ -26,16 +31,27 @@ package() {
     install -Dm644 "$srcdir/60-mp01-keyboard.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-keyboard.rules"
     install -Dm644 "$srcdir/mp01.xkb-symbols" "$pkgdir/usr/share/mp01-keyboard/xkb/symbols/mp01"
     install -Dm644 "$srcdir/mp01-keyboard-layout.env" "$pkgdir/etc/mp01/keyboard-layout.env"
+    # The same layout for Plymouth's PIN prompt, and for the initramfs's
+    # Plymouth, which stays up to ask for the PIN; its e-paper theme too.
+    install -Dm644 "$srcdir/mp01-vconsole.conf" "$pkgdir/etc/vconsole.conf"
+    install -Dm644 "$srcdir/mp01-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-mp01-keyboard.conf"
+    install -Dm644 "$srcdir/mp01-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-mp01-plymouth.files"
+    install -Dm644 "$srcdir/mp01.preset" "$pkgdir/usr/lib/systemd/system-preset/05-mp01.preset"
     install -Dm644 "$srcdir/mp01-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/mp01-mt6366/mp01-mt6366.conf"
     install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Minimal/MP01/HiFi.conf"
     install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/mp01-audio.conf"
+    # Android's density, and its hardware keyboard in the shell's layout.
+    install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
+    install -Dm644 "$srcdir/mp01-deckard-keyboard.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-mp01-keyboard.conf"
+    # A boot whose panel never finished a page flip is not good.
+    install -Dm644 "$srcdir/mp01-boot-check.conf" "$pkgdir/usr/lib/systemd/system/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     local t
     for t in reboot poweroff halt; do
         install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
     done
 }
 sha512sums="
-f0cf8a2edb79a5acf2b354a7756d53244ca17db033c0ecc01c35c5c4bc088db7ab838a8e802bbee774100d4a5ac7fffbc5ca0e031f9f2e9df3e92804092344db  device-profile.conf
+98956a9519c5a8b0971404f5d31ec8e085e8bd5e9a2ee083a71bfcd913c855a381b3334591db1e312abecdbc398fcdded9244aea6100d75a6a9ce5041382fe90  device-profile.conf
 98dfb131c89ffb178931cee737b4086888917ce468f518f07bc3fb10a5f132de275026a46a981fe91826886000bd698086513d14ce42753f05c305444d1dbd5e  mp01-shell-session
 506c8a4ea8cccb9c73279f6ccaa54896afb9400ab9fb4d7e1fc2be52f0abcd18641fc2cc51de64e25de6c21bc1e909f7a22e3b9e8b35f668fde853df942d83a0  greetd-mp01.toml
 a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7ef20a85f7521bcb66fd5f9a08dbee5fe181d25fdc20c58ec1  50-mp01-session.conf
@@ -44,9 +60,16 @@ a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7e
 6c770e20831f314abbbfb9ba47e8a06f7850fc914ca3d1664163e3d0021be8c22daa913c5841a38ca98f5154599b04a2ffbf171dbaed2b4db59c5fb784c0b98b  60-mp01-display.rules
 e48926d8dd273c24bf97204afc1ded644867fe682e9932f1d52955c58b20c12250bff4a7fbc6740fdb67efa543543d71e74a2e7a8733348c763c6b8a28ceb120  60-mp01-keyboard.rules
 7831076bdfc527172d1ab5695e489dd3729f5229b9baac80e570388450d388dc1e163fddcb0ebf3fe77824378d4a0d598f244caffcb3e06df3da7fefe64aa597  mp01-mt6366.conf
-2094ed471ac8b08016adb8f45685aab88cfde6e6514895377bae8dbf5bd48a891bb2f9d4817638b07ad22ed20d0bf76a863ea796cb162d9d94d10a6b4a70c12e  HiFi.conf
+b596fa7b11a133de3d1d55849f9c032b5bd17619b533e0bb4786a7501e5bc7806937ffec3f5bf7fa602c791f18e89c201ed705d8b843e3a6d45af1b579b8900a  HiFi.conf
 a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b91c8b7d16c75f0b4cae82be5767542e5e4cc581f6829b116  50-mp01-shutdown.conf
 6c02885180c51f5e735aa48b67fe5e79b519a00f490ed57ca3a3ef10ec8440d82a90277e27f58c0804fd038d056257bce13d2cbc2b08df81dd341360ea50061d  mp01-audio.modprobe.conf
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
+1dcf79301ac0575b661ccad7094e656b338d63c3fef7e9e5eb8441c9ddab439cb8899def304991454facb1083ad5cfb7789ed28c7b83dab6ca100fa84b22529d  mp01-boot-check.conf
+00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  mp01.preset
+7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
+b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf
+260a527cd5a41de589bff6eb99a77ff03849486ea981bc0e273161d4109481fb77e31588c206855d6224ac4e2e30c31fdabd9a23fec3310c51c2207a3673b2f9  mp01-plymouth.files
+22b135c74daf5f99ecb4574676d16945a468aed902b49272b6ca9147af903ed40ed4b8c74db7b80cad6de4eb4cd5b05e5435327674b6483bc389eb7ba48794a3  deckard.cfg
+9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 "

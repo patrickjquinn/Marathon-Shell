@@ -1,5 +1,3 @@
-# Fewer idle wakeups: the per-CPU VM statistics every 10 s, not every 1 s.
-vm.stat_interval = 10
 # All but debug messages reach pstore's console record, so a hang that never
 # panics leaves its run-up (loglevel=3 let only critical ones through).
 kernel.printk = 7 4 1 7

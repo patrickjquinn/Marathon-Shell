@@ -124,10 +124,16 @@ profile, splash, USB networking, Deckard's settings).
 | Root growth, direct I/O, read-only ESP | yes | `marathon-carrier` |
 | Deckard (Android) | yes, unverified | `deckard` and `deckard-images`, Rust binder (mainline's), legacy iptables; Android renders without the GPU |
 | Vulkan | yes, unverified in the image | PanVK (`mesa-vulkan-panfrost`); an offscreen render test passes on the phone from the bring-up initramfs |
-| Slot kept (LK's A/B tries) | yes | `jp2601-mark-boot-successful`, the MP01's, marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
+| Slot kept (LK's A/B tries) | yes | `marathon-carrier-slot-success` (marathon-carrier) marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
 | U-Boot update from the root | yes, unverified | `devices/jolla/jp2601/u-boot` built by `scripts/jolla/build-jp2601-uboot.sh` into the root; `jp2601-uboot-update` rewrites `boot_b`'s boot image (kernel only; the rescue FIT and alive marker stay) once a boot is blessed, keeping the old head in `/var/lib/marathon/boot_b-head.prev` |
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
-| Firewall, hardening sysctl, logind policy | no | Q25-only files in `device-zinwa-q25-marathon`; they belong in the shared `marathon-phone-base` (WP1) |
+| Firewall, hardening sysctl, logind policy | yes, unverified | `marathon-base-config`, every device's base (docs/PORTING.md) |
+
+This table is the first image. Later releases (26121101, 26121502) added
+the modem (calls, mobile data, SIM swap), Wi-Fi, speakers and earpiece, the
+cameras with the hardware ISP and encoder, fingerprint unlock and hardware
+H.264/HEVC decode; Bluetooth, GNSS and NFC are not confirmed. The current
+list is in [docs/install/JOLLA_JP2601.md](../../../docs/install/JOLLA_JP2601.md#what-works).
 
 The screen blanks after the usual idle timeout into Doze (CRTC off, DPMS
 Off); the power key and touch wake it.
@@ -843,6 +849,29 @@ differently:
   It needs an SMI common and larb driver that restores that state, as the
   Q25 did. Measured at screen-off idle it saved nothing (77.9 against 74.7
   mA), so it is parked.
+- **Series: `linux-mt6858` r62, 0388-0403 (26 MHz and VCORE off at
+  screen-off). Compile-tested only; not run on the phone.** The SPM's
+  hardware clock-gate check holds 26M/VCORE while CSI_RX, MM_PROC, MM_INFRA
+  or TVDPLL is on (`~/q25-build/jolla-power/SLEEP-REPORT.md`); each alone
+  measures ~0, so all go together:
+  - CSI_RX: 0388 takes a bootloader-left default-off domain over so genpd
+    can switch it off; camera/0009 enables runtime PM on the CSI PHYs,
+    which held it from the overlay's apply on.
+  - MM_PROC and MM_INFRA: 0391-0393 halt the VCP a second after its last
+    user (codec instances, the display and camera MMDVFS votes), as the
+    stock `vcp.ko` does: GIPC bit 13 at cfg (0x1ec24000) + 0x98, harts
+    report 0x34 at core0 +0x54/+0x58, core0 status 7, SMC 0x52c op 2,
+    devapc off, runtime PM put. TF-A's op 3 refuses while core0 +0x04
+    bit 0 (its own hold, set by op 2) is set, so the domain must power
+    off between halt and the next release; the driver says so if not.
+  - DIS0 and TVDPLL: runtime PM in mmsys and the mutex (r40), the mutex
+    holding the display APB bus, SMI common and 26M gates, larb0/1 with
+    the bootloader's setup (read on the phone with DIS0 never cycled: all
+    ports untranslated, OSTDL 0x7f7f) linked to the DRM device. DIS0's
+    `top_disp0_sel` is its domain clock, so it drops with the domain.
+  - New risks: MM_INFRA power-cycles for the first time (MM IOMMU under
+    the GenieZone hyp-MMU; the display SMI common's mainline init); a VCP
+    halted before genpd's sync_state cannot restart until it.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first

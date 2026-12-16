@@ -3,6 +3,9 @@
 How Marathon supports many devices from one shell binary and one image
 pipeline, and the exact checklist for adding a new one.
 
+The layers every device takes from the base, its class and its
+capabilities are in [PORTING.md](PORTING.md).
+
 ## The principle
 
 **Device-specific hardware knowledge lives in per-device manifests and
@@ -39,8 +42,7 @@ tools/devices/devices.py              checker and generator
 pipeline keys on and `DEVICE_ID` in its profile. The overlay is
 `device-<id>-marathon`. A manifest records the device's status (`primary`,
 `working`, `bring-up`, `dormant`), build target, wrapper and flash scripts,
-mkosi bootloader, boot method and loader offset, kernel (and any binary apks
-pinned by SHA-512), display (resolution, DPI, panel depth, quirks), input,
+mkosi bootloader, boot method and loader offset, kernel, display (resolution, DPI, panel depth, quirks), input,
 modem/GPS/sensors, firmware packages, and the `[profile]`
 keys its `device-profile.conf` ships. Comments in the TOML carry the reasons.
 
@@ -52,15 +54,13 @@ are left out of the conf and keep the shell's built-in default.
 ```
 python3 tools/devices/devices.py check                         # validate (Devices_Check ctest)
 python3 tools/devices/devices.py profile device-<id>-marathon  # print the generated conf
-python3 tools/devices/devices.py pins <target>                 # binary pins for a build target
 ```
 
 `scripts/qemu/lib/build-device-marathon-apk.sh` writes the generated
 `device-profile.conf` into the aport before `abuild` runs. The APKBUILD lists
 it in `source=` and keeps its sha512; the checker fails when that sum is stale,
 which is the reminder to bump the overlay's `pkgrel` (`build-image.sh` reuses a
-cached apk whose pkgver-pkgrel matches). `scripts/build-image.sh` downloads the
-target's `kernel.pins` and refuses any that fail their SHA-512.
+cached apk whose pkgver-pkgrel matches).
 
 Besides the schemas, `devices.py check` enforces:
 

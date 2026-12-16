@@ -428,6 +428,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "systemMenuUnhandled"]
         fn system_menu_unhandled(self: Pin<&mut Tasks>);
+        /// The app in front answered a trackpad step: 1 moved its
+        /// selection, 0 it has none, -1 the selection is at its edge.
+        #[qsignal]
+        #[cxx_name = "trackpadStepAnswered"]
+        fn trackpad_step_answered(self: Pin<&mut Tasks>, dx: i32, dy: i32, result: i32);
         #[qsignal]
         #[cxx_name = "allAppsStopped"]
         fn all_apps_stopped(self: Pin<&mut Tasks>);

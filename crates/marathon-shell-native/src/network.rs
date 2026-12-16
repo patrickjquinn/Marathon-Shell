@@ -882,6 +882,8 @@ pub(crate) trait Nm {
     #[zbus(property)]
     fn connectivity(&self) -> zbus::Result<u32>;
     #[zbus(property)]
+    fn state(&self) -> zbus::Result<u32>;
+    #[zbus(property)]
     fn connectivity_check_uri(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn wireless_enabled(&self) -> zbus::Result<bool>;
@@ -893,6 +895,8 @@ pub(crate) trait Nm {
     fn set_wwan_enabled(&self, enabled: bool) -> zbus::Result<()>;
     #[zbus(property)]
     fn active_connections(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
+    #[zbus(property)]
+    fn primary_connection(&self) -> zbus::Result<OwnedObjectPath>;
     #[zbus(property)]
     fn devices(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
 }

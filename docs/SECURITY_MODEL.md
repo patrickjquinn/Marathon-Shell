@@ -10,7 +10,7 @@ the file that implements it. Where a layer has a gap, the gap is listed.
 | Marathon QML apps (bundled and `.marathon` packages) | `bwrap` + `marathon-app-runner`, launched by `Tasks` (`crates/marathon-shell-native/src/tasks/launch.rs`) | bwrap, seccomp and Landlock in the runner, security-context Wayland socket, shell D-Bus permission gate |
 | Marathon WebKit apps (Pacific, Mail, Maps) | as above | as above, without the namespace rules and Landlock's file rules, plus WebKit's own bubblewrap sandbox inside |
 | Flatpak apps | `flatpak run`, launched by the compositor | Flatpak's sandbox and portals; Flatpak's security-context socket |
-| Sailfish apps that declare Sailjail permissions | `marathon-keel-host --sailjail` | bwrap built from the Sailjail permissions (`tools/marathon-app-runner/sailjail.cpp`) |
+| Sailfish apps that declare Sailjail permissions | `marathon-keel-host --sailjail` | bwrap built from the Sailjail permissions (`crates/marathon-keel/src/sailjail.rs`) |
 | Other Sailfish apps | `marathon-keel-host` | none, like native apps |
 | Native apps (distro packages, `.desktop` files) | plain process, launched by the compositor | none |
 

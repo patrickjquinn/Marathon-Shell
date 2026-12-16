@@ -115,6 +115,8 @@ pub mod qobject {
         #[qproperty(bool, show_notification_badges, cxx_name = "showNotificationBadges", READ, WRITE = set_show_notification_badges, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, app_notification_settings, cxx_name = "appNotificationSettings", READ, WRITE = set_app_notification_settings, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, speed_keys, cxx_name = "speedKeys", READ, WRITE = set_speed_keys, NOTIFY)]
+        #[qproperty(QMap_QString_QVariant, key_remaps, cxx_name = "keyRemaps", READ, WRITE = set_key_remaps, NOTIFY)]
+        #[qproperty(bool, key_capture, cxx_name = "keyCapture", READ, WRITE = set_key_capture, NOTIFY)]
         #[qproperty(bool, show_frequent_apps, cxx_name = "showFrequentApps", READ, WRITE = set_show_frequent_apps, NOTIFY)]
         #[qproperty(QMap_QString_QVariant, default_apps, cxx_name = "defaultApps", READ, WRITE = set_default_apps, NOTIFY)]
         #[qproperty(bool, first_run_complete, cxx_name = "firstRunComplete", READ, WRITE = set_first_run_complete, NOTIFY)]
@@ -244,6 +246,14 @@ pub mod qobject {
         fn set_app_notification_settings(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
         #[cxx_name = "setSpeedKeys"]
         fn set_speed_keys(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
+        #[cxx_name = "setKeyRemaps"]
+        fn set_key_remaps(self: Pin<&mut Settings>, value: &QMap_QString_QVariant);
+        #[cxx_name = "setKeyCapture"]
+        fn set_key_capture(self: Pin<&mut Settings>, value: bool);
+        /// The key the compositor took while `keyCapture` was on, by evdev code.
+        #[qinvokable]
+        #[cxx_name = "keyCaptured"]
+        fn key_captured(self: Pin<&mut Settings>, code: i32);
         #[cxx_name = "setShowFrequentApps"]
         fn set_show_frequent_apps(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setDefaultApps"]
@@ -591,6 +601,10 @@ properties! {
     app_notification_settings: Map = Map::default(), "notifications/appSettings", "appNotificationSettings", app_notification_settings_changed, on_app_notification_settings_changed, set_app_notification_settings(&Map);
     // Hold a letter on the home screen to open its app: letter to app id.
     speed_keys: Map = speed_key_defaults(), "keys/speed", "speedKeys", speed_keys_changed, on_speed_keys_changed, set_speed_keys(&Map);
+    // Settings > Keyboard > Key remapping: evdev code to "key:<code>", "app:<id>" or "action:<name>".
+    key_remaps: Map = Map::default(), "keys/remap", "keyRemaps", key_remaps_changed, on_key_remaps_changed, set_key_remaps(&Map);
+    // The next key pressed is the Settings app's to map (KeyCaptured), not typed.
+    key_capture: bool = false, "", "keyCapture", key_capture_changed, on_key_capture_changed, set_key_capture(bool);
     show_frequent_apps: bool = false, "apps/showFrequentApps", "showFrequentApps", show_frequent_apps_changed, on_show_frequent_apps_changed, set_show_frequent_apps(bool);
     default_apps: Map = Map::default(), "", "defaultApps", default_apps_changed, on_default_apps_changed, set_default_apps(&Map);
     first_run_complete: bool = false, "system/firstRunComplete", "firstRunComplete", first_run_complete_changed, on_first_run_complete_changed, set_first_run_complete(bool);
@@ -612,6 +626,11 @@ properties! {
 }
 
 impl Settings {
+    fn key_captured(self: Pin<&mut Self>, code: i32) {
+        self.set_key_capture(false);
+        ipc::signal("Settings", "KeyCaptured", (code,));
+    }
+
     #[allow(clippy::unused_self, reason = "the property getter takes the object")]
     fn available_languages(&self) -> QList<QVariant> {
         qvariant::languages()

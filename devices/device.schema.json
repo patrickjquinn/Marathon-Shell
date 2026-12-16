@@ -4,7 +4,7 @@
   "title": "Marathon device manifest (devices/<vendor>/<codename>/device.toml)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "vendor", "codename", "id", "name", "soc", "status", "build", "boot", "display", "input", "hardware"],
+  "required": ["schema", "vendor", "codename", "id", "name", "soc", "status", "class", "capabilities", "build", "boot", "display", "input", "hardware"],
   "properties": {
     "schema": {"const": 1},
     "vendor": {"$ref": "#/$defs/slug"},
@@ -17,6 +17,14 @@
     "manufacturer": {"type": "string", "minLength": 1},
     "soc": {"description": "Stem of a socs/<soc>.toml.", "$ref": "#/$defs/slug"},
     "status": {"enum": ["primary", "working", "bring-up", "dormant"]},
+    "class": {
+      "description": "What the device is, which picks its layers: every device carries marathon-base-config's base, and a phone adds marathon-phone (docs/PORTING.md).",
+      "enum": ["phone", "handheld", "sbc", "sim"]
+    },
+    "capabilities": {
+      "description": "What the device has and takes. The SoC's socs/<soc>.toml [capabilities] are defaults; these win. Every key ends up set, true or false (false with a comment saying why not yet). Its layers, its overlay's depends and its image steps follow from them (devices.py layers, docs/PORTING.md).",
+      "$ref": "#/$defs/capabilities"
+    },
     "package": {
       "description": "The device overlay aport, packaging/packages/device-<id>-marathon. Absent: the image needs none.",
       "type": "string",
@@ -151,6 +159,26 @@
     "profile": {"$ref": "#/$defs/profile"}
   },
   "$defs": {
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "carrier": {"description": "The root is a file on a userdata carrier: [boot.carrier].", "type": "boolean"},
+        "luks": {"description": "Encrypted /home, its PIN asked at boot: marathon-carrier, or the Q25's own <carrier>-home-crypt. Needs carrier.", "type": "boolean"},
+        "boot_counting": {"description": "A new root boots counted and falls back if it fails (a carrier device's marathon-carrier, the Pi's tryboot).", "type": "boolean"},
+        "ota": {"description": "Update transfer templates: packaging/ota/sysupdate.d (generic) or packaging/ota/<ota>/sysupdate.d.", "enum": ["generic", "carrier", "q25", "pi"]},
+        "plymouth": {"description": "Plymouth draws the boot splash; with a kernel-cmdline.conf it boots with the splash's arguments.", "type": "boolean"},
+        "splash": {"description": "The splash: Marathon's animated one, or marathon-epaper's still one (plymouth.splash=marathon-epaper).", "enum": ["animated", "static-eink"]},
+        "eink": {"description": "An e-paper panel: profile.display_technology = \"epaper\".", "type": "boolean"},
+        "deckard": {"description": "Android apps: marathon-android.", "type": "boolean"},
+        "modem": {"description": "Calls and mobile data work.", "type": "boolean"},
+        "gnss": {"description": "Satellite positioning works.", "type": "boolean"},
+        "camera": {"description": "The cameras work through libcamera.", "type": "boolean"},
+        "nfc": {"description": "NFC through neard, which the overlay depends on.", "type": "boolean"},
+        "keyboard": {"description": "A built-in hardware keyboard.", "type": "boolean"},
+        "trackpad": {"description": "A built-in trackpad or trackpoint.", "type": "boolean"}
+      }
+    },
     "slug": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
     "repo_path": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"},
     "strings": {"type": "array", "items": {"type": "string", "minLength": 1}},

@@ -21,7 +21,7 @@ page covers what the shell does with it.
 ## In the shell
 
 - **App ids.** An Android app is `deckard.<package>`
-  (`PermissionAuth::isAndroidAppId`, `shell/src/ipc/permissionauth.h`).
+  (`is_android_app`, `crates/marathon-shell-native/src/permissions.rs`).
   Its desktop entry runs `/usr/libexec/deckard-launch`, which starts
   Android if needed and waits for it.
 - **Windows.** The hwcomposer makes one Wayland toplevel per Android task,
@@ -39,7 +39,9 @@ page covers what the shell does with it.
   answer Android; Back cancels and changes nothing.
 - **Notifications.** `deckard-bridge` posts Android's notifications to the Hub
   through `org.freedesktop.Notifications`, with inline reply, and its media
-  sessions as MPRIS players.
+  sessions as MPRIS players. What Android shows again (after a restart, or
+  an app's sync) is not announced again, and a burst from one app, such as
+  a night's mail, is announced once and listed in the app's stack.
 - **Keel Actions.** Android apps' shortcuts are listed as Keel Actions
   (`deckard.<package>__app.show`, `__shortcut.*`), so they appear in
   search and can be driven over MCP.

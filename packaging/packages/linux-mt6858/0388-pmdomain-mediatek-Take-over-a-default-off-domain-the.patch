@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 12 Dec 2026 20:03:00 +0000
+Subject: [PATCH] pmdomain: mediatek: Take over a default off domain the
+ bootloader left on
+
+A domain with MTK_SCPD_KEEP_DEFAULT_OFF is registered with genpd as off
+whatever its state. One the bootloader left on then stays on for good:
+genpd never powers off a domain it believes is off, and only a warning
+says so.
+
+On MT6858 the bootloader leaves CSI_RX on. That alone keeps the SPM's
+hardware clock-gate check from ever letting the SoC drop its 26 MHz clock
+or VCORE at idle.
+
+Take such a domain over like any other domain found on: power it on,
+which takes its clocks and supplies, and register it as on, so that genpd
+switches it off when nothing uses it.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 22 +++++++++-------------
+ 1 file changed, 9 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -853,6 +853,7 @@ generic_pm_domain *scpsys_add_one_domain
+ 	int i, ret, num_clks;
+ 	struct clk *clk;
+ 	int clk_ind = 0;
++	bool is_off = false;
+ 	u32 id;
+ 
+ 	ret = of_property_read_u32(node, "reg", &id);
+@@ -988,20 +989,18 @@ generic_pm_domain *scpsys_add_one_domain
+ 	 * Initially turn on all domains to make the domains usable
+ 	 * with !CONFIG_PM and to get the hardware in sync with the
+ 	 * software.  The unused domains will be switched off during
+-	 * late_init time.
++	 * late_init time. A default off domain is left as it is found:
++	 * one the bootloader left on is taken over like the others, so
++	 * that it is switched off when unused.
+ 	 */
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_KEEP_DEFAULT_OFF)) {
+-		bool domain_is_on;
+-
+ 		if (scpsys->soc_data->type == SCPSYS_MTCMOS_TYPE_HW_VOTER)
+-			domain_is_on = scpsys_hwv_domain_is_enable_done(pd);
++			is_off = !scpsys_hwv_domain_is_enable_done(pd);
+ 		else
+-			domain_is_on = scpsys_domain_is_on(pd);
++			is_off = !scpsys_domain_is_on(pd);
++	}
+ 
+-		if (domain_is_on)
+-			dev_warn(scpsys->dev,
+-				 "%pOF: A default off power domain has been ON\n", node);
+-	} else {
++	if (!is_off) {
+ 		ret = pd->genpd.power_on(&pd->genpd);
+ 		if (ret < 0) {
+ 			dev_err(scpsys->dev, "%pOF: failed to power on domain: %d\n", node, ret);
+@@ -1015,10 +1014,7 @@ generic_pm_domain *scpsys_add_one_domain
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_ACTIVE_WAKEUP))
+ 		pd->genpd.flags |= GENPD_FLAG_ACTIVE_WAKEUP;
+ 
+-	if (MTK_SCPD_CAPS(pd, MTK_SCPD_KEEP_DEFAULT_OFF))
+-		pm_genpd_init(&pd->genpd, NULL, true);
+-	else
+-		pm_genpd_init(&pd->genpd, NULL, false);
++	pm_genpd_init(&pd->genpd, NULL, is_off);
+ 
+ 	domains_idx[(*num_domains)++] = (u8) id;
+ 	scpsys->domains[id] = &pd->genpd;
+-- 
+2.55.0
+

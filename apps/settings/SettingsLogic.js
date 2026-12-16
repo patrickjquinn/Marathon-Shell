@@ -27,6 +27,7 @@ const pages = {
     updates: "UpdatesPage.qml",
     keyboard: "KeyboardPage.qml",
     speedkeys: "SpeedKeysPage.qml",
+    keyremap: "KeyRemapPage.qml",
     assistkey: "AssistKeyPage.qml",
     privacyswitch: "PrivacySwitchPage.qml",
     trackpad: "TrackpadPage.qml",
@@ -45,7 +46,8 @@ const pages = {
     androidapps: "AndroidAppsPage.qml",
     androidaccess: "AndroidAccessListPage.qml",
     mms: "MmsPage.qml",
-    permissions: "PermissionsPage.qml"
+    permissions: "PermissionsPage.qml",
+    adblock: "AdBlockPage.qml"
 };
 
 // Routes that land on one row of their page, which the page scrolls to.
@@ -100,7 +102,7 @@ const sections = [
             { page: "datetime", title: qsTr("Date and time"), icon: "image://theme/icon-m-clock", keywords: "time zone timezone clock 24-hour 12-hour format city" },
             { page: "battery", title: qsTr("Battery"), icon: "image://theme/icon-m-battery", keywords: "power saver profile charging" },
             { page: "storage", title: qsTr("Storage"), icon: "image://theme/icon-m-storage", keywords: "disk space memory usage free" },
-            { page: "keyboard", title: qsTr("Keyboard"), icon: "image://theme/icon-m-keyboard", keywords: "language autocorrect predictions typing capitalize speed keys shortcuts launch apps" },
+            { page: "keyboard", title: qsTr("Keyboard"), icon: "image://theme/icon-m-keyboard", keywords: "language autocorrect predictions typing capitalize speed keys shortcuts launch apps remap remapping key mapping" },
             { page: "assistkey", title: qsTr("Assistant key"), icon: "image://theme/icon-m-keys", keywords: "button side key shortcut camera pilot voice talk convenience" },
             { page: "privacyswitch", title: qsTr("Privacy switch"), icon: "image://theme/icon-m-privacy", keywords: "slider side switch microphone camera location mute silent kill" },
             { page: "trackpad", title: qsTr("Trackpad"), icon: "image://theme/icon-m-gesture", keywords: "trackpad touchpad pointer mouse cursor scroll caret optical natural scrolling direction reverse invert" }
@@ -111,6 +113,7 @@ const sections = [
         entries: [
             { page: "security", title: qsTr("Security"), icon: "image://theme/icon-m-device-lock", keywords: "pin password lock fingerprint biometric encryption" },
             { page: "permissions", title: qsTr("App permissions"), icon: "image://theme/icon-m-privacy", keywords: "privacy camera microphone location contacts calendar files notifications android apps allow deny revoke" },
+            { page: "adblock", title: qsTr("Ad blocking"), icon: "image://theme/icon-m-adblock", keywords: "ad blocker adblock adblocker ads adverts advertising trackers tracking adaway pi-hole dns hosts allow site privacy scam malware" },
             { page: "accounts", title: qsTr("Accounts"), icon: "image://theme/icon-m-people", keywords: "carddav caldav sync nextcloud contacts calendar" }
         ]
     },
@@ -335,6 +338,30 @@ const trackpadModes = [
     { id: "gesture", title: qsTr("Scroll and navigate"), description: qsTr("Swipe to scroll, or to move the cursor in text. Press to select.") },
     { id: "mouse", title: qsTr("Pointer"), description: qsTr("Move a pointer around the screen. Press to click.") }
 ];
+
+// Settings > Ad blocking's choices (marathon-adblockd's modes).
+const adBlockModes = [
+    { id: "off", title: qsTr("Off"), description: qsTr("Nothing is blocked.") },
+    { id: "standard", title: qsTr("Standard"), description: qsTr("Ads, trackers, scams and malware. Sites and apps work as usual.") },
+    { id: "strict", title: qsTr("Strict"), description: qsTr("Blocks more trackers too. Now and then a site or app needs allowing.") }
+];
+
+function adBlockSummary(mode, domains, updating) {
+    const choice = adBlockModes.find(m => m.id === mode);
+    if (!choice || mode === "off")
+        return qsTr("Off");
+    if (domains === 0)
+        return updating ? qsTr("Downloading list") : qsTr("%1 · no list yet").arg(choice.title);
+    return choice.title;
+}
+
+// Why the list didn't download; with no list yet nothing is blocked.
+function adBlockProblem(problem, domains) {
+    if (problem === "")
+        return "";
+    const why = problem === "offline" ? qsTr("No internet connection.") : qsTr("The list couldn't be downloaded.");
+    return why + " " + (domains > 0 ? qsTr("The last list is still in use.") : qsTr("Nothing is blocked until it downloads."));
+}
 
 function trackpadModeTitle(id) {
     const mode = trackpadModes.find(m => m.id === id);

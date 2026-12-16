@@ -60,6 +60,7 @@ LAST=enroll-failed run enroll left-thumb
 # Closing stdin stops the enrolment.
 mkfifo "$W/in"
 rc=0
+: > "$W/out"
 HANG=1 sh "$helper" enroll right-thumb < "$W/in" > "$W/out" 2> "$W/err" &
 pid=$!
 exec 4> "$W/in"
