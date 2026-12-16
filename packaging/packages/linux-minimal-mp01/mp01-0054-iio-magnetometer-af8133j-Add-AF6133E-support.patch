@@ -1,0 +1,265 @@
+From 59440d301f4e17116724afc31da0a933cab52990 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 16 Dec 2026 12:19:15 +0000
+Subject: [PATCH 2/2] iio: magnetometer: af8133j: Add AF6133E support
+
+The AF6133E is found on the Minimal Phone MP01. It shares the AF8133J's
+product code, status, data, state and software reset registers, so it
+fits this driver with per-chip data:
+
+- After every reset it needs the averaging, set/reset and oversampling
+  setup that its vendor applies. Without the set/reset mode the
+  element's magnetisation is left to chance: readings drift and their
+  polarity can flip.
+- A measurement takes about 4.5 ms in that configuration, beyond the
+  AF8133J's 1.5 ms.
+- It has a single range at 0.15 uT per LSB, so its scale is fixed.
+
+The setup sequence, the 6 ms wait after a software reset and the scale
+follow the vendor's sensor-hub firmware and Linux driver.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/iio/magnetometer/Kconfig   |  6 +-
+ drivers/iio/magnetometer/af8133j.c | 94 +++++++++++++++++++++++++-----
+ 2 files changed, 81 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/iio/magnetometer/Kconfig b/drivers/iio/magnetometer/Kconfig
+index d5d4a6f..bdc3ec1 100644
+--- a/drivers/iio/magnetometer/Kconfig
++++ b/drivers/iio/magnetometer/Kconfig
+@@ -7,15 +7,15 @@
+ menu "Magnetometer sensors"
+ 
+ config AF8133J
+-	tristate "Voltafield AF8133J 3-Axis Magnetometer"
++	tristate "Voltafield AF8133J and AF6133E 3-Axis Magnetometers"
+ 	depends on I2C
+ 	depends on OF
+ 	select REGMAP_I2C
+ 	select IIO_BUFFER
+ 	select IIO_TRIGGERED_BUFFER
+ 	help
+-	  Say yes here to build support for Voltafield AF8133J I2C-based
+-	  3-axis magnetometer chip.
++	  Say yes here to build support for Voltafield AF8133J and AF6133E
++	  I2C-based 3-axis magnetometer chips.
+ 
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called af8133j.
+diff --git a/drivers/iio/magnetometer/af8133j.c b/drivers/iio/magnetometer/af8133j.c
+index b1768c3..42370f8 100644
+--- a/drivers/iio/magnetometer/af8133j.c
++++ b/drivers/iio/magnetometer/af8133j.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * af8133j.c - Voltafield AF8133J magnetometer driver
++ * af8133j.c - Voltafield AF8133J and AF6133E magnetometer driver
+  *
+  * Copyright 2021 Icenowy Zheng <icenowy@aosc.io>
+  * Copyright 2024 Ondřej Jirman <megi@xff.cz>
+@@ -32,12 +32,27 @@
+ #define AF8133J_REG_SWR		0x11
+ #define AF8133J_REG_SWR_PERFORM	0x81
+ 
++#define AF6133E_REG_PCODE_VAL	0x68
++#define AF6133E_REG_MAX		0x34
++
++struct af8133j_chip_info {
++	const char *name;
++	unsigned int pcode;
++	const struct reg_sequence *init_seq;
++	unsigned int init_len;
++	const int (*scales)[2];
++	unsigned int num_scales;
++	unsigned int reset_us;
++	unsigned int measure_us;
++};
++
+ static const char * const af8133j_supply_names[] = {
+ 	"avdd",
+ 	"dvdd",
+ };
+ 
+ struct af8133j_data {
++	const struct af8133j_chip_info *info;
+ 	struct i2c_client *client;
+ 	struct regmap *regmap;
+ 	/*
+@@ -110,7 +125,7 @@ static int af8133j_product_check(struct af8133j_data *data)
+ 		return ret;
+ 	}
+ 
+-	if (val != AF8133J_REG_PCODE_VAL) {
++	if (val != data->info->pcode) {
+ 		dev_warn(dev, "Invalid product code (0x%02x)\n", val);
+ 		return 0; /* Allow unknown ID so fallback compatibles work */
+ 	}
+@@ -139,7 +154,12 @@ static int af8133j_reset(struct af8133j_data *data)
+ 	}
+ 
+ 	/* Wait for reset to finish */
+-	usleep_range(1000, 1100);
++	fsleep(data->info->reset_us);
++
++	ret = regmap_multi_reg_write(data->regmap, data->info->init_seq,
++				     data->info->init_len);
++	if (ret)
++		return ret;
+ 
+ 	/* Restore range setting */
+ 	if (data->range == AF8133J_REG_RANGE_22G) {
+@@ -192,10 +212,9 @@ static int af8133j_take_measurement(struct af8133j_data *data)
+ 	if (ret)
+ 		return ret;
+ 
+-	/* The datasheet says "Mesaure Time <1.5ms" */
+ 	ret = regmap_read_poll_timeout(data->regmap, AF8133J_REG_STATUS, val,
+ 				       val & AF8133J_REG_STATUS_ACQ,
+-				       500, 1500);
++				       500, data->info->measure_us);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -245,6 +264,10 @@ static const int af8133j_scales[][2] = {
+ 	[1] = { 0, 671386 }, /* 22 gauss */
+ };
+ 
++static const int af6133e_scales[][2] = {
++	{ 0, 1500000 },
++};
++
+ static int af8133j_read_raw(struct iio_dev *indio_dev,
+ 			    struct iio_chan_spec const *chan, int *val,
+ 			    int *val2, long mask)
+@@ -266,9 +289,9 @@ static int af8133j_read_raw(struct iio_dev *indio_dev,
+ 		*val = 0;
+ 
+ 		if (data->range == AF8133J_REG_RANGE_12G)
+-			*val2 = af8133j_scales[0][1];
++			*val2 = data->info->scales[0][1];
+ 		else
+-			*val2 = af8133j_scales[1][1];
++			*val2 = data->info->scales[1][1];
+ 
+ 		return IIO_VAL_INT_PLUS_NANO;
+ 	default:
+@@ -281,10 +304,12 @@ static int af8133j_read_avail(struct iio_dev *indio_dev,
+ 			      const int **vals, int *type, int *length,
+ 			      long mask)
+ {
++	struct af8133j_data *data = iio_priv(indio_dev);
++
+ 	switch (mask) {
+ 	case IIO_CHAN_INFO_SCALE:
+-		*vals = (const int *)af8133j_scales;
+-		*length = ARRAY_SIZE(af8133j_scales) * 2;
++		*vals = (const int *)data->info->scales;
++		*length = data->info->num_scales * 2;
+ 		*type = IIO_VAL_INT_PLUS_NANO;
+ 		return IIO_AVAIL_LIST;
+ 	default:
+@@ -296,12 +321,16 @@ static int af8133j_set_scale(struct af8133j_data *data,
+ 			     unsigned int val, unsigned int val2)
+ {
+ 	struct device *dev = &data->client->dev;
++	const int (*scales)[2] = data->info->scales;
+ 	u8 range;
+ 	int ret = 0;
+ 
+-	if (af8133j_scales[0][0] == val && af8133j_scales[0][1] == val2)
++	if (data->info->num_scales != ARRAY_SIZE(af8133j_scales))
++		return -EINVAL;
++
++	if (scales[0][0] == val && scales[0][1] == val2)
+ 		range = AF8133J_REG_RANGE_12G;
+-	else if (af8133j_scales[1][0] == val && af8133j_scales[1][1] == val2)
++	else if (scales[1][0] == val && scales[1][1] == val2)
+ 		range = AF8133J_REG_RANGE_22G;
+ 	else
+ 		return -EINVAL;
+@@ -381,7 +410,35 @@ static const struct regmap_config af8133j_regmap_config = {
+ 	.name = "af8133j_regmap",
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+-	.max_register = AF8133J_REG_SWR,
++	.max_register = AF6133E_REG_MAX,
++};
++
++static const struct af8133j_chip_info af8133j_chip_info = {
++	.name = "af8133j",
++	.pcode = AF8133J_REG_PCODE_VAL,
++	.scales = af8133j_scales,
++	.num_scales = ARRAY_SIZE(af8133j_scales),
++	.reset_us = 1000,
++	/* The datasheet says "Mesaure Time <1.5ms" */
++	.measure_us = 1500,
++};
++
++/* Averaging, set/reset and oversampling, as the vendor configures them. */
++static const struct reg_sequence af6133e_init_seq[] = {
++	{ 0x13, 0x47 }, { 0x14, 0x0d }, { 0x15, 0x50 }, { 0x16, 0x3d },
++	{ 0x19, 0x3f }, { 0x34, 0x40 }, { 0x32, 0x07 },
++};
++
++static const struct af8133j_chip_info af6133e_chip_info = {
++	.name = "af6133e",
++	.pcode = AF6133E_REG_PCODE_VAL,
++	.init_seq = af6133e_init_seq,
++	.init_len = ARRAY_SIZE(af6133e_init_seq),
++	.scales = af6133e_scales,
++	.num_scales = ARRAY_SIZE(af6133e_scales),
++	.reset_us = 6000,
++	/* A measurement takes about 4.5 ms in this configuration. */
++	.measure_us = 10000,
+ };
+ 
+ static void af8133j_power_down_action(void *ptr)
+@@ -410,6 +467,9 @@ static int af8133j_probe(struct i2c_client *client)
+ 				     "regmap initialization failed\n");
+ 
+ 	data = iio_priv(indio_dev);
++	data->info = i2c_get_match_data(client);
++	if (!data->info)
++		return -ENODEV;
+ 	i2c_set_clientdata(client, indio_dev);
+ 	data->client = client;
+ 	data->regmap = regmap;
+@@ -456,7 +516,7 @@ static int af8133j_probe(struct i2c_client *client)
+ 	pm_runtime_put_autosuspend(dev);
+ 
+ 	indio_dev->info = &af8133j_info;
+-	indio_dev->name = "af8133j";
++	indio_dev->name = data->info->name;
+ 	indio_dev->channels = af8133j_channels;
+ 	indio_dev->num_channels = ARRAY_SIZE(af8133j_channels);
+ 	indio_dev->modes = INDIO_DIRECT_MODE;
+@@ -498,13 +558,15 @@ static const struct dev_pm_ops af8133j_pm_ops = {
+ };
+ 
+ static const struct of_device_id af8133j_of_match[] = {
+-	{ .compatible = "voltafield,af8133j", },
++	{ .compatible = "voltafield,af6133e", .data = &af6133e_chip_info },
++	{ .compatible = "voltafield,af8133j", .data = &af8133j_chip_info },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, af8133j_of_match);
+ 
+ static const struct i2c_device_id af8133j_id[] = {
+-	{ "af8133j" },
++	{ "af6133e", (kernel_ulong_t)&af6133e_chip_info },
++	{ "af8133j", (kernel_ulong_t)&af8133j_chip_info },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(i2c, af8133j_id);
+@@ -523,5 +585,5 @@ module_i2c_driver(af8133j_driver);
+ 
+ MODULE_AUTHOR("Icenowy Zheng <icenowy@aosc.io>");
+ MODULE_AUTHOR("Ondřej Jirman <megi@xff.cz>");
+-MODULE_DESCRIPTION("Voltafield AF8133J magnetic sensor driver");
++MODULE_DESCRIPTION("Voltafield AF8133J/AF6133E magnetic sensor driver");
+ MODULE_LICENSE("GPL");
+-- 
+2.55.0
+

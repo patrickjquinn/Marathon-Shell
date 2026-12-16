@@ -64,13 +64,13 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +	status = "okay";
 +
 +	magnetometer@c {
-+		compatible = "voltafield,af6133e", "voltafield,af8133j";
++		compatible = "voltafield,af6133e";
 +		reg = <0x0c>;
 +		avdd-supply = <&mt6366_vio28_reg>;
 +		dvdd-supply = <&mt6366_vio18_reg>;
-+		mount-matrix = "0", "-1", "0",
-+			       "1", "0", "0",
-+			       "0", "0", "-1";
++		mount-matrix = "0", "1", "0",
++			       "-1", "0", "0",
++			       "0", "0", "1";
 +	};
 +};
 +
