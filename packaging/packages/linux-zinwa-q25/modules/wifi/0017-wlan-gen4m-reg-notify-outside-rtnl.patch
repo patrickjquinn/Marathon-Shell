@@ -1,0 +1,103 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: apply the regulatory domain outside the RTNL
+
+Setting a country (iw reg set IE) hung the phone: cfg80211 calls the
+reg_notifier from update_all_wiphy_regulatory() with the RTNL held,
+and mtk_reg_notify() applied its local-database domain with
+wiphy_apply_custom_regulatory(), which takes the RTNL itself. The
+worker blocked on its own mutex, every netlink user queued behind it,
+and the hung-task check panicked the kernel.
+
+When a request is passed, by cfg80211 or by the driver's own hint,
+keep the state machine in the notifier and run the rest (applying the
+domain, reparsing the channels, telling the firmware) from a work
+item, which reads only the global regulatory state. The driver's
+start-up call, with no request and no locks held, still applies it
+directly. Teardown cancels the work before the wiphy goes.
+---
+--- a/wlan_drv_gen4m_6789/os/linux/gl_cfg80211.c
++++ b/wlan_drv_gen4m_6789/os/linux/gl_cfg80211.c
+@@ -5350,12 +5350,32 @@ mtk_apply_custom_regulatory(IN struct wiphy *pWiphy,
+ 	wiphy_apply_custom_regulatory(pWiphy, pRegdom);
+ }
+ 
++static void mtk_reg_apply(struct wiphy *pWiphy);
++
++/*
++ * cfg80211 calls reg_notifier under the RTNL, which
++ * wiphy_apply_custom_regulatory() takes itself: apply from a work item.
++ */
++static void mtk_reg_work_fn(struct work_struct *work)
++{
++	struct wiphy *pWiphy = wlanGetWiphy();
++
++	if (g_u4HaltFlag || !pWiphy)
++		return;
++	mtk_reg_apply(pWiphy);
++}
++
++static DECLARE_WORK(mtk_reg_work, mtk_reg_work_fn);
++
++void mtk_reg_notify_cancel(void)
++{
++	cancel_work_sync(&mtk_reg_work);
++}
++
+ void
+ mtk_reg_notify(IN struct wiphy *pWiphy,
+ 	       IN struct regulatory_request *pRequest)
+ {
+-	struct GLUE_INFO *prGlueInfo;
+-	struct ADAPTER *prAdapter;
+ 	enum regd_state old_state;
+ 	struct wiphy *pBaseWiphy = wlanGetWiphy();
+ 
+@@ -5484,6 +5504,17 @@ DOMAIN_SEND_CMD:
+ 	DBGLOG(RLM, INFO, "g_mtk_regd_control.alpha2 = 0x%x\n",
+ 	       rlmDomainGetCountryCode());
+ 
++	if (pRequest)
++		schedule_work(&mtk_reg_work);
++	else
++		mtk_reg_apply(pWiphy);
++}
++
++static void mtk_reg_apply(struct wiphy *pWiphy)
++{
++	struct GLUE_INFO *prGlueInfo;
++	struct ADAPTER *prAdapter;
++
+ 	/*
+ 	 * Check if using customized regulatory rule
+ 	 */
+@@ -5587,6 +5618,10 @@ void
+ cfg80211_regd_set_wiphy(IN struct wiphy *prWiphy)
+ {
+ }
++
++void mtk_reg_notify_cancel(void)
++{
++}
+ #endif
+ 
+ int mtk_cfg80211_suspend(struct wiphy *wiphy,
+--- a/wlan_drv_gen4m_6789/os/linux/gl_init.c
++++ b/wlan_drv_gen4m_6789/os/linux/gl_init.c
+@@ -2943,6 +2943,7 @@ static void wlanDestroyAllWdev(void)
+ 	int i = 0;
+ #endif
+ 
++	mtk_reg_notify_cancel();
+ 	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
+ 	kalMemFree(prGlueInfo, VIR_MEM_TYPE, sizeof(struct GLUE_INFO));
+ 
+--- a/wlan_drv_gen4m_6789/os/linux/include/gl_cfg80211.h
++++ b/wlan_drv_gen4m_6789/os/linux/include/gl_cfg80211.h
+@@ -397,6 +397,7 @@ int32_t mtk_cfg80211_process_str_cmd_reply(
+ void mtk_reg_notify(IN struct wiphy *pWiphy,
+ 		    IN struct regulatory_request *pRequest);
+ void cfg80211_regd_set_wiphy(IN struct wiphy *pWiphy);
++void mtk_reg_notify_cancel(void);
+ 
+ int mtk_cfg80211_suspend(struct wiphy *wiphy,
+ 			 struct cfg80211_wowlan *wow);
