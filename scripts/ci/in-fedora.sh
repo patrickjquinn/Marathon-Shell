@@ -16,7 +16,8 @@ set -euo pipefail
 mkdir -p "$RUNNER_TEMP/mb" "$RUNNER_TEMP/vartmp"
 args=()
 [ -z "${CI_APKS_DIR:-}" ] || args+=(-v "$CI_APKS_DIR:/apks")
-for v in MARATHON_ONLY_PACKAGES MARATHON_CCACHE_DIR MARATHON_DEFAULT_GOOGLE_CLIENT_ID MARATHON_DEFAULT_MICROSOFT_CLIENT_ID; do
+for v in MARATHON_ONLY_PACKAGES MARATHON_CCACHE_DIR MARATHON_APK_WORK_DIR MARATHON_DEFAULT_GOOGLE_CLIENT_ID \
+    MARATHON_DEFAULT_MICROSOFT_CLIENT_ID; do
     [ -z "${!v:-}" ] || args+=(-e "$v=${!v}")
 done
 exec sudo podman run --rm --privileged --network host \

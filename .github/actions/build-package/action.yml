@@ -105,6 +105,33 @@ runs:
         done
         ls -la "$RUNNER_TEMP/apks"
 
+    # GitHub's archive of a large tree at a commit (torvalds/linux) often
+    # answers 429, which abuild's wget does not retry: fetch those with
+    # retries into the distfiles abuild looks in (MARATHON_APK_WORK_DIR).
+    - name: Fetch GitHub's archives
+      id: fetch
+      if: steps.store.outputs.hit != 'true'
+      shell: bash
+      env:
+        LABELS: ${{ inputs.labels }}
+      run: |
+        dist="$RUNNER_TEMP/mb/apkwork/distfiles"
+        for l in $LABELS; do
+          f=packaging/packages/$l/APKBUILD
+          [ -f "$f" ] || continue
+          # shellcheck disable=SC1090,SC2154 # source comes from the APKBUILD
+          for src in $( (set +u; srcdir=/; . "$f" >/dev/null 2>&1; printf '%s\n' $source) |
+              grep -E '(^|::)https://github\.com/[^/]+/[^/]+/archive/[0-9a-f]{40}\.tar\.gz$'); do
+            url=${src#*::}
+            name=${src%%::*}
+            [ "$name" != "$src" ] || name=${url##*/}
+            mkdir -p "$dist"
+            curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url"
+            echo "fetched $name"
+            echo "dir=/mb/apkwork" >> "$GITHUB_OUTPUT"
+          done
+        done
+
     - name: Restore the compiler cache
       if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
       uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -120,6 +147,7 @@ runs:
         CI_APKS_DIR: ${{ runner.temp }}/apks
         MARATHON_ONLY_PACKAGES: ${{ inputs.labels }}
         MARATHON_CCACHE_DIR: ${{ steps.store.outputs.cache == 'true' && '/mb/ccache' || '' }}
+        MARATHON_APK_WORK_DIR: ${{ steps.fetch.outputs.dir }}
         BUILD_DEVICE: ${{ inputs.device }}
       run: |
         start=$(date +%s)
