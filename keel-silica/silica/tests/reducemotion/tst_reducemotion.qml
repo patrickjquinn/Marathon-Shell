@@ -60,6 +60,21 @@ Item {
         Behavior on opacity { FadeAnimator { duration: 300 } }
     }
 
+    TextField {
+        id: field
+        y: Theme.itemSizeLarge
+        width: parent.width
+    }
+
+    TapInteractionHint {
+        id: tapHint
+    }
+
+    TouchInteractionHint {
+        id: swipeHint
+        direction: TouchInteraction.Left
+    }
+
     DockedPanel {
         id: panel
         width: parent.width
@@ -127,6 +142,26 @@ Item {
             verify(!panel.moving)
             panel.open = false
             verify(!panel.moving)
+        }
+
+        function test_caretStaysOn() {
+            field.forceActiveFocus()
+            verify(field.activeFocus)
+            wait(100)
+            const frames = root.frames
+            wait(2000)
+            verify(root.frames - frames <= 1, "the caret drew " + (root.frames - frames) + " frames")
+            field.focus = false
+        }
+
+        function test_hintsStandStill() {
+            tapHint.start()
+            compare(tapHint.opacity, 1)
+            verify(!tapHint.running)
+            tapHint.stop()
+            compare(tapHint.opacity, 0)
+            swipeHint.start()
+            verify(!swipeHint.running)
         }
     }
 }
