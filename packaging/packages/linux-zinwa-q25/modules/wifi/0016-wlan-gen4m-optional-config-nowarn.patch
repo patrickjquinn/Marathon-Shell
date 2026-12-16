@@ -1,0 +1,24 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: request optional configuration without a warning
+
+kalRequestFirmware() reads the driver's optional files (wifi_sigma.cfg,
+wifi.cfg, txpowerctrl.cfg, the EEPROM image) and every caller treats a
+missing file as "use the defaults". It used request_firmware(), so each
+Wi-Fi power-up printed "Direct firmware load for ... failed with error
+-2" for files neither the Q25 nor the MP01 ships, nor their stock
+Android vendor partitions.
+
+Use firmware_request_nowarn(). The Wi-Fi firmware itself is loaded
+through _kalRequestFirmware(), which still warns.
+---
+--- a/wlan_drv_gen4m_6789/os/linux/gl_kal.c
++++ b/wlan_drv_gen4m_6789/os/linux/gl_kal.c
+@@ -6349,7 +6349,7 @@ int32_t kalRequestFirmware(const uint8_t *pucPath,
+ 	 * Android path: "/etc/firmware", "/vendor/firmware", "/firmware/image"
+ 	 * Linux path: "/lib/firmware", "/lib/firmware/update"
+ 	 */
+-	ret = _kalRequestFirmware(&fw, pucPath, dev);
++	ret = firmware_request_nowarn(&fw, pucPath, dev);
+ 
+ 	if (ret != 0) {
+ 		DBGLOG(INIT, TRACE, "kalRequestFirmware %s Fail, errno[%d]!!\n",

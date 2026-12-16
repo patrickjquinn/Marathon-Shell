@@ -1,11 +1,12 @@
 //! The `UnifiedPush` distributor (spec v2, unifiedpush.org/developers/spec/dbus)
 //! on the session bus, with ntfy as its push server: a registration is an ntfy
-//! topic, its endpoint `https://<server>/<topic>`, and one WebSocket per topic
-//! hands its messages to the app's `org.unifiedpush.Connector2`. The server is
-//! ntfy.sh unless `MARATHON_NTFY_SERVER` names another.
+//! topic, its endpoint `https://<server>/<topic>?up=1`, and one WebSocket for
+//! every topic hands their messages to the apps' `org.unifiedpush.Connector2`.
+//! The server is ntfy.sh unless `MARATHON_NTFY_SERVER` names another.
 
 use crate::i18n::fl;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,12 +15,14 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
 use async_tungstenite::tungstenite::Message;
+use base64::Engine as _;
 use futures_lite::{future, StreamExt};
 use serde::{Deserialize, Serialize};
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::Connection;
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
 
+use crate::network::NmProxy;
 use crate::notifications::NotificationsProxy;
 use crate::{io, log, stored};
 
@@ -38,6 +41,7 @@ const NAME: &str = "org.unifiedpush.Distributor.marathon";
 const PATH: &str = "/org/unifiedpush/Distributor";
 const BACKOFF_MAX: Duration = Duration::from_mins(1);
 const SILENCE: Duration = Duration::from_mins(2);
+const RESUME: &str = "unifiedpush-resume.json";
 
 static FALLBACK: AtomicBool = AtomicBool::new(false);
 
@@ -55,9 +59,18 @@ fn serve() {
 
 async fn start(conn: Connection) -> zbus::Result<()> {
     let registrations = load();
+    let (changed, topic_changes) = async_channel::bounded(1);
+    // Endpoints from before topics were UnifiedPush topics take binary
+    // payloads as attachments; those apps get a new one.
+    let pending = registrations
+        .iter()
+        .filter(|(_, r)| !is_up_topic(topic_of(&r.endpoint)))
+        .map(|(token, _)| (token.clone(), mint_topic()))
+        .collect();
     let distributor = Distributor {
-        registrations: registrations.clone(),
-        subscriptions: HashMap::new(),
+        registrations,
+        pending,
+        changed,
     };
     conn.object_server().at(PATH, distributor).await?;
     let reply = conn
@@ -74,15 +87,8 @@ async fn start(conn: Connection) -> zbus::Result<()> {
         conn.object_server().remove::<Distributor, _>(PATH).await?;
         return Ok(());
     }
-    // Subscriptions resume without waiting for apps to register again.
-    let iface = conn
-        .object_server()
-        .interface::<_, Distributor>(PATH)
-        .await?;
-    let mut distributor = iface.get_mut().await;
-    for (token, registration) in &registrations {
-        distributor.subscribe(&conn, token, &registration.endpoint);
-    }
+    // The socket resumes without waiting for apps to register again.
+    io::spawn(socket(conn, topic_changes));
     Ok(())
 }
 
@@ -98,8 +104,11 @@ struct Registration {
 
 struct Distributor {
     registrations: HashMap<String, Registration>,
-    // Dropping a token's sender closes its socket.
-    subscriptions: HashMap<String, Sender<()>>,
+    /// Topics minted for tokens whose endpoint goes out once the socket
+    /// carries them.
+    pending: HashMap<String, String>,
+    /// Tells the socket the topics may have changed.
+    changed: Sender<()>,
 }
 
 type Reply = HashMap<&'static str, Value<'static>>;
@@ -137,8 +146,11 @@ impl Distributor {
             ]);
         }
         self.registrations = registrations;
-        self.subscribe(conn, &token, &registration.endpoint);
-        if !registration.endpoint.is_empty() {
+        if registration.endpoint.is_empty() && !self.pending.contains_key(&token) {
+            self.pending.insert(token.clone(), mint_topic());
+        }
+        self.changed.try_send(()).ok();
+        if !registration.endpoint.is_empty() && !self.pending.contains_key(&token) {
             connector(
                 conn,
                 &registration.service,
@@ -168,7 +180,8 @@ impl Distributor {
                 ]);
             }
             self.registrations = registrations;
-            self.subscriptions.remove(&token);
+            self.pending.remove(&token);
+            self.changed.try_send(()).ok();
             connector(
                 conn,
                 &registration.service,
@@ -181,27 +194,19 @@ impl Distributor {
 }
 
 impl Distributor {
-    fn subscribe(&mut self, conn: &Connection, token: &str, endpoint: &str) {
-        if self.subscriptions.contains_key(token) {
-            return;
-        }
-        let topic = if endpoint.is_empty() {
-            mint_topic()
-        } else {
-            topic_of(endpoint).to_owned()
-        };
-        if topic.is_empty() {
-            return log::warn("push", format_args!("no topic for {token}"));
-        }
-        let (stop, stopped) = async_channel::bounded(1);
-        self.subscriptions.insert(token.to_owned(), stop);
-        io::spawn(listen(
-            conn.clone(),
-            token.to_owned(),
-            topic,
-            endpoint.is_empty(),
-            stopped,
-        ));
+    /// Each topic the socket carries, and its token.
+    fn topics(&self) -> BTreeMap<String, String> {
+        self.registrations
+            .iter()
+            .map(|(token, r)| {
+                let topic = self
+                    .pending
+                    .get(token)
+                    .map_or_else(|| topic_of(&r.endpoint), String::as_str);
+                (topic.to_owned(), token.clone())
+            })
+            .filter(|(topic, _)| !topic.is_empty())
+            .collect()
     }
 }
 
@@ -252,8 +257,10 @@ fn host(server: &str) -> (bool, &str) {
     (tls, rest.split('/').next().unwrap_or_default())
 }
 
+/// `up=1` makes ntfy pass a binary payload, such as an encrypted Web Push
+/// message, in base64 rather than as an attachment.
 fn endpoint_for(server: &str, topic: &str) -> String {
-    format!("https://{}/{topic}", host(server).1)
+    format!("https://{}/{topic}?up=1", host(server).1)
 }
 
 fn topic_of(endpoint: &str) -> &str {
@@ -262,6 +269,15 @@ fn topic_of(endpoint: &str) -> &str {
         .map_or(endpoint, |(_, rest)| rest)
         .split_once('/')
         .map_or("", |(_, path)| path)
+        .split('?')
+        .next()
+        .unwrap_or_default()
+}
+
+/// ntfy takes `up=1` publishes only on topics shaped like this, `up` and 12
+/// letters or digits.
+fn is_up_topic(topic: &str) -> bool {
+    topic.len() == 14 && topic.starts_with("up") && topic.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 fn random<const N: usize>() -> [u8; N] {
@@ -272,14 +288,15 @@ fn random<const N: usize>() -> [u8; N] {
     bytes
 }
 
-/// 16 lowercase letters and digits: ntfy's topics are global, and the
-/// topic is all it takes to read one.
+/// `up` and 12 letters and digits, about 71 bits: ntfy's topics are global,
+/// and the topic is all it takes to read one.
 fn mint_topic() -> String {
-    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
-    random::<16>()
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let letters: String = random::<12>()
         .iter()
         .map(|b| char::from(ALPHABET[usize::from(*b) % ALPHABET.len()]))
-        .collect()
+        .collect();
+    format!("up{letters}")
 }
 
 fn message_id() -> String {
@@ -294,84 +311,221 @@ fn message_id() -> String {
     )
 }
 
-/// The topic's socket, reopened with a backoff from 1 s to a minute, until
-/// the registration goes.
-async fn listen(
-    conn: Connection,
-    token: String,
-    topic: String,
-    mut fresh: bool,
-    stopped: Receiver<()>,
-) {
+enum Wake {
+    Frame(Option<Result<Message, async_tungstenite::tungstenite::Error>>),
+    Changed,
+    Network,
+    Silent,
+    Closed,
+}
+
+/// Why a socket ended.
+enum End {
+    Changed,
+    Network,
+    Lost(String),
+    Closed,
+}
+
+/// One socket for every topic, reopened when the topics or the network
+/// change, else with a backoff from 1 s to a minute, and resumed after the
+/// last message it delivered.
+async fn socket(conn: Connection, changes: Receiver<()>) {
     let server = server();
     let (tls, host) = host(&server);
-    let url = format!("{}://{host}/{topic}/ws", if tls { "wss" } else { "ws" });
+    let (network_tx, networks) = async_channel::bounded(1);
+    io::spawn(watch_network(network_tx));
+    let mut resume: Resume = stored::load(RESUME).unwrap_or_default();
     let mut retry = Duration::from_secs(1);
     loop {
-        let session = async {
-            let (mut socket, _) = async_tungstenite::smol::connect_async(url.as_str()).await?;
-            retry = Duration::from_secs(1);
-            if fresh {
-                deliver_endpoint(&conn, &token, endpoint_for(&server, &topic)).await;
-                fresh = false;
+        let topics = current_topics(&conn).await;
+        let end = if topics.is_empty() {
+            idle(&conn, &changes, &networks).await
+        } else {
+            let names: Vec<&str> = topics.keys().map(String::as_str).collect();
+            let mut url = format!(
+                "{}://{host}/{}/ws?up=1",
+                if tls { "wss" } else { "ws" },
+                names.join(",")
+            );
+            if resume.time > 0 {
+                write!(url, "&since={}", resume.time).ok();
             }
-            // ntfy sends a keepalive every 45 s; a socket silent for longer
-            // lost its connection without a close.
-            loop {
-                let frame = future::or(async { socket.next().await }, async {
-                    Timer::after(SILENCE).await;
-                    Some(Err(
-                        std::io::Error::from(std::io::ErrorKind::TimedOut).into()
-                    ))
-                });
-                let Some(frame) = frame.await else { break };
-                if let Message::Text(json) = frame? {
-                    deliver_message(&conn, &token, json.as_str()).await;
-                }
-            }
-            Ok::<_, async_tungstenite::tungstenite::Error>(())
-        };
-        match future::or(async { Some(Box::pin(session).await) }, async {
-            future::or(
-                async {
-                    stopped.recv().await.ok();
-                },
-                conn.closed(),
+            let end = session(
+                &conn,
+                &url,
+                &topics,
+                &changes,
+                &networks,
+                &mut resume,
+                &mut retry,
             )
             .await;
-            None
-        })
-        .await
-        {
-            None => return,
-            Some(Err(e)) => log::warn("push", format_args!("{url}: {e}")),
-            Some(Ok(())) => {}
+            if let End::Lost(e) = &end {
+                log::warn("push", format_args!("{server}: {e}"));
+            }
+            end
+        };
+        match end {
+            End::Closed => return,
+            End::Changed | End::Network => continue,
+            End::Lost(_) => {}
         }
-        let stop = future::or(
-            async {
-                Timer::after(retry).await;
-                false
-            },
-            async {
-                future::or(async { stopped.recv().await.is_err() }, async {
-                    conn.closed().await;
-                    true
-                })
-                .await
-            },
-        );
-        if stop.await {
-            return;
+        match wait(&conn, &changes, &networks, Timer::after(retry)).await {
+            Some(End::Closed) => return,
+            Some(_) => retry = Duration::from_secs(1),
+            None => retry = (retry * 2).min(BACKOFF_MAX),
         }
-        retry = (retry * 2).min(BACKOFF_MAX);
     }
 }
 
-async fn deliver_endpoint(conn: &Connection, token: &str, endpoint: String) {
+async fn current_topics(conn: &Connection) -> BTreeMap<String, String> {
+    match conn.object_server().interface::<_, Distributor>(PATH).await {
+        Ok(iface) => iface.get().await.topics(),
+        Err(_) => BTreeMap::new(),
+    }
+}
+
+async fn idle(conn: &Connection, changes: &Receiver<()>, networks: &Receiver<()>) -> End {
+    wait(conn, changes, networks, future::pending::<()>())
+        .await
+        .unwrap_or(End::Closed)
+}
+
+/// What came first: a change, the bus closing, or `until`, which is `None`.
+async fn wait(
+    conn: &Connection,
+    changes: &Receiver<()>,
+    networks: &Receiver<()>,
+    until: impl std::future::Future,
+) -> Option<End> {
+    future::or(
+        async {
+            Some(match changes.recv().await {
+                Ok(()) => End::Changed,
+                Err(_) => End::Closed,
+            })
+        },
+        future::or(
+            async {
+                networks.recv().await.ok();
+                Some(End::Network)
+            },
+            future::or(
+                async {
+                    conn.closed().await;
+                    Some(End::Closed)
+                },
+                async {
+                    until.await;
+                    None
+                },
+            ),
+        ),
+    )
+    .await
+}
+
+async fn session(
+    conn: &Connection,
+    url: &str,
+    topics: &BTreeMap<String, String>,
+    changes: &Receiver<()>,
+    networks: &Receiver<()>,
+    resume: &mut Resume,
+    retry: &mut Duration,
+) -> End {
+    let connected = future::or(
+        async { Ok(async_tungstenite::smol::connect_async(url).await) },
+        async { Err(wait(conn, changes, networks, Timer::after(SILENCE)).await) },
+    );
+    let mut socket = match connected.await {
+        Ok(Ok((socket, _))) => socket,
+        Ok(Err(e)) => return End::Lost(e.to_string()),
+        Err(end) => return end.unwrap_or_else(|| End::Lost("connect timed out".into())),
+    };
+    *retry = Duration::from_secs(1);
+    deliver_pending(conn, topics).await;
+    loop {
+        // ntfy sends a keepalive every 45 s; a socket silent for longer
+        // lost its connection without a close.
+        let wake = future::or(async { Wake::Frame(socket.next().await) }, async {
+            match wait(conn, changes, networks, Timer::after(SILENCE)).await {
+                Some(End::Changed) => Wake::Changed,
+                Some(End::Network) => Wake::Network,
+                Some(_) => Wake::Closed,
+                None => Wake::Silent,
+            }
+        });
+        match wake.await {
+            Wake::Frame(None) => return End::Lost("closed by the server".into()),
+            Wake::Frame(Some(Err(e))) => return End::Lost(e.to_string()),
+            Wake::Frame(Some(Ok(Message::Text(json)))) => {
+                deliver_message(conn, topics, json.as_str(), resume).await;
+            }
+            Wake::Frame(Some(Ok(_))) => {}
+            // Apps register again each start, mostly with the same topic.
+            Wake::Changed => {
+                if current_topics(conn).await != *topics {
+                    return End::Changed;
+                }
+            }
+            Wake::Network => return End::Network,
+            Wake::Silent => return End::Lost("silent for 2 minutes".into()),
+            Wake::Closed => return End::Closed,
+        }
+    }
+}
+
+/// Signals each change of `NetworkManager`'s primary connection: a socket
+/// opened on the one before may route nowhere.
+async fn watch_network(network: Sender<()>) {
+    let Ok(bus) = io::system_bus().await else {
+        return;
+    };
+    let Ok(nm) = NmProxy::new(&bus).await else {
+        return;
+    };
+    let mut changes = nm.receive_primary_connection_changed().await;
+    let mut primary = None;
+    while let Some(change) = changes.next().await {
+        let Ok(path) = change.get().await else {
+            continue;
+        };
+        if primary.replace(path.clone()).is_some_and(|was| was != path) {
+            network.try_send(()).ok();
+        }
+    }
+}
+
+/// Hands out the endpoints of the topics the socket now carries.
+async fn deliver_pending(conn: &Connection, topics: &BTreeMap<String, String>) {
+    let pending: Vec<(String, String)> =
+        match conn.object_server().interface::<_, Distributor>(PATH).await {
+            Ok(iface) => iface
+                .get()
+                .await
+                .pending
+                .iter()
+                .filter(|(_, topic)| topics.contains_key(*topic))
+                .map(|(token, topic)| (token.clone(), topic.clone()))
+                .collect(),
+            Err(_) => return,
+        };
+    let server = server();
+    for (token, topic) in pending {
+        deliver_endpoint(conn, &token, &topic, endpoint_for(&server, &topic)).await;
+    }
+}
+
+async fn deliver_endpoint(conn: &Connection, token: &str, topic: &str, endpoint: String) {
     let Ok(iface) = conn.object_server().interface::<_, Distributor>(PATH).await else {
         return;
     };
     let mut distributor = iface.get_mut().await;
+    if distributor.pending.get(token).is_none_or(|t| t != topic) {
+        return;
+    }
     let mut registrations = distributor.registrations.clone();
     let Some(registration) = registrations.get_mut(token) else {
         return;
@@ -382,6 +536,7 @@ async fn deliver_endpoint(conn: &Connection, token: &str, endpoint: String) {
         return log::warn("push", format_args!("saving endpoint: {error}"));
     }
     distributor.registrations = registrations;
+    distributor.pending.remove(token);
     connector(
         conn,
         &service,
@@ -393,20 +548,73 @@ async fn deliver_endpoint(conn: &Connection, token: &str, endpoint: String) {
     );
 }
 
-/// ntfy's "message" events; "open", "keepalive" and `poll_request` only
-/// keep the socket warm.
-async fn deliver_message(conn: &Connection, token: &str, json: &str) {
+/// Where the next socket resumes: ntfy's time of the last event it sent,
+/// and the messages already delivered from that second. ntfy reads a
+/// `since` message id per topic, so on a socket of several topics it would
+/// send the others' whole backlog again.
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Resume {
+    time: u64,
+    seen: Vec<String>,
+}
+
+impl Resume {
+    /// Notes an event; false for a message already delivered.
+    fn note(&mut self, time: u64, message: Option<&str>) -> bool {
+        if time > self.time {
+            self.time = time;
+            self.seen.clear();
+        }
+        let Some(id) = message else {
+            return true;
+        };
+        if self.seen.iter().any(|seen| seen == id) {
+            return false;
+        }
+        if time == self.time {
+            self.seen.push(id.to_owned());
+        }
+        true
+    }
+}
+
+/// ntfy's "message" events. A keepalive moves the resume point on; "open"
+/// does only on a first socket, as the backlog it asked for comes after it.
+async fn deliver_message(
+    conn: &Connection,
+    topics: &BTreeMap<String, String>,
+    json: &str,
+    resume: &mut Resume,
+) {
     let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
         return;
     };
-    if event["event"] != "message" {
+    let time = event["time"].as_u64().unwrap_or_default();
+    match event["event"].as_str() {
+        Some("message") => {}
+        Some("keepalive") => {
+            resume.note(time, None);
+            return;
+        }
+        Some("open") if resume.time == 0 => {
+            resume.note(time, None);
+            return;
+        }
+        _ => return,
+    }
+    if !resume.note(time, Some(event["id"].as_str().unwrap_or_default())) {
         return;
     }
-    let payload = event["message"]
-        .as_str()
-        .unwrap_or_default()
-        .as_bytes()
-        .to_vec();
+    if let Err(e) = stored::save(RESUME, &*resume) {
+        log::warn("push", format_args!("saving where pushes resume: {e}"));
+    }
+    let Some(token) = event["topic"].as_str().and_then(|t| topics.get(t)) else {
+        return;
+    };
+    let Some(payload) = payload(&event) else {
+        return log::warn("push", "a message with a payload that is not base64");
+    };
     let Ok(iface) = conn.object_server().interface::<_, Distributor>(PATH).await else {
         return;
     };
@@ -449,6 +657,17 @@ async fn deliver_message(conn: &Connection, token: &str, json: &str) {
         if let Err(e) = posted.await {
             log::warn("push", format_args!("fallback notification: {e}"));
         }
+    }
+}
+
+fn payload(event: &serde_json::Value) -> Option<Vec<u8>> {
+    let message = event["message"].as_str().unwrap_or_default();
+    if event["encoding"] == "base64" {
+        base64::engine::general_purpose::STANDARD
+            .decode(message)
+            .ok()
+    } else {
+        Some(message.as_bytes().to_vec())
     }
 }
 
@@ -496,22 +715,89 @@ mod tests {
     #[test]
     fn endpoints_and_topics_round_trip() {
         assert_eq!(
-            endpoint_for("https://ntfy.sh", "abc"),
-            "https://ntfy.sh/abc"
+            endpoint_for("https://ntfy.sh", "upabc"),
+            "https://ntfy.sh/upabc?up=1"
         );
         assert_eq!(
-            endpoint_for("http://push.local:8080/", "abc"),
-            "https://push.local:8080/abc"
+            endpoint_for("http://push.local:8080/", "upabc"),
+            "https://push.local:8080/upabc?up=1"
         );
         assert_eq!(host("http://push.local:8080"), (false, "push.local:8080"));
+        assert_eq!(topic_of("https://ntfy.sh/upabc?up=1"), "upabc");
         assert_eq!(topic_of("https://ntfy.sh/abc"), "abc");
         assert_eq!(topic_of("https://ntfy.sh"), "");
         let topic = mint_topic();
-        assert_eq!(topic.len(), 16);
-        assert!(topic
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+        assert!(is_up_topic(&topic), "{topic}");
+        assert!(!is_up_topic("abcdefghijklmnop"));
         assert_ne!(topic, mint_topic());
+    }
+
+    #[test]
+    fn binary_payloads_come_in_base64() {
+        let event = |json| serde_json::from_str::<serde_json::Value>(json).unwrap();
+        assert_eq!(
+            payload(&event(r#"{"message":"AAH/","encoding":"base64"}"#)),
+            Some(vec![0, 1, 255])
+        );
+        assert_eq!(payload(&event(r#"{"message":"hi"}"#)), Some(b"hi".to_vec()));
+        assert_eq!(
+            payload(&event(r#"{"message":"!","encoding":"base64"}"#)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_resumed_socket_delivers_each_message_once() {
+        let mut resume = Resume::default();
+        assert!(resume.note(100, None));
+        assert!(resume.note(100, Some("a")));
+        assert!(resume.note(101, Some("b")));
+        assert!(resume.note(101, Some("c")));
+        // since=101 sends b and c again.
+        assert!(!resume.note(101, Some("b")));
+        assert!(!resume.note(101, Some("c")));
+        assert!(resume.note(101, Some("d")));
+        assert!(resume.note(130, None));
+        assert_eq!(
+            resume,
+            Resume {
+                time: 130,
+                seen: Vec::new()
+            }
+        );
+    }
+
+    #[test]
+    fn the_socket_carries_every_topic_once_known() {
+        let registration = |endpoint: &str| Registration {
+            service: "org.example.App".into(),
+            description: String::new(),
+            endpoint: endpoint.into(),
+        };
+        let distributor = Distributor {
+            registrations: HashMap::from([
+                (
+                    "a".into(),
+                    registration("https://ntfy.sh/upaaaaaaaaaaaa?up=1"),
+                ),
+                ("b".into(), registration("")),
+                ("c".into(), registration("https://ntfy.sh/oldtopic")),
+                ("d".into(), registration("")),
+            ]),
+            pending: HashMap::from([
+                ("b".into(), "upbbbbbbbbbbbb".into()),
+                ("c".into(), "upcccccccccccc".into()),
+            ]),
+            changed: async_channel::bounded(1).0,
+        };
+        assert_eq!(
+            distributor.topics(),
+            BTreeMap::from([
+                ("upaaaaaaaaaaaa".into(), "a".into()),
+                ("upbbbbbbbbbbbb".into(), "b".into()),
+                ("upcccccccccccc".into(), "c".into()),
+            ])
+        );
     }
 
     #[test]

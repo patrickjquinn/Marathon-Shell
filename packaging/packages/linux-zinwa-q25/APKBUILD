@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=85
+pkgrel=86
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -42,12 +42,15 @@ options="!strip !check !tracedeps"
 makedepends="
 	bison
 	clang
+	elfutils-dev
 	findutils
 	flex
 	kmod
+	linux-headers
 	lld
 	llvm
 	openssl-dev
+	pahole
 	patch
 	perl
 	python3
@@ -249,6 +252,10 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0186-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-crash-logs-.patch
 	0187-power-supply-mt6358-gauge-Walk-the-counter-towards-th.patch
 	0188-drm-panfrost-Expose-timeline-syncobjs.patch
+	0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
+	0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
+	0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
+	0192-tools-include-Define-__s128-and-__u128.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -335,7 +342,7 @@ sha512sums="
 9183fc331fc7d6e19bde84f932a8be7d239b35cc6d7cca5d067e17d248bf6c2035be46e615d44401f21d59979c3d72d7a602ff1110dc4f0eaf8939f6ecde6480  mtk_g99-mainline-978b8b672d68e43b08c891132b974255489889aa.tar.gz
 36633b752a148bf5c6b4b7f255f6d0ef134d2a17029e1e74827a3387c3ce0ae58b363cf00e275ffad4506e43caf4ee6978b536659bdbb9ebab1728c65cd274f8  android_kernel_ikko_mindone-9cd73c15f312cfd1e40a22d871de65a2fb2c5791.tar.gz
 9b17c10f1183073a818d5bb211751c2535f582865f4d9150ed0c417e84b9494c7a944c57dc67bf77da176898c653bc36d709f138cdd5ae36c64a1867f16f17d3  android_kernel_gigaset_mt6789-extras-6a574a88769691ee4d1da23c80226cf5e237f607.tar.gz
-8068b4153f6479b8b64b72c9507fe82f1e8982c01754a8a3064731e3d8c1c6ffb36a731a938e81378162782c5f815362e0e930cc3859ae89b14c6b7089b80a65  config-zinwa-q25.aarch64
+92d44ccffe40773acdafd2eb4375e7de240d7fa69506535cf6a308068d1c0c3d4f1b12d3042b5c94e46a9b72c072186dc3f32d18990386adb436362af56d5e51  config-zinwa-q25.aarch64
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 fae7d50d65607e43f9dbafa5613f134ce4bb9b3954ac34b82f25a4d6c868578de9a5582eaccd7885284c50df644fd1f9d57cd5221dd210e9fe36976a351afb34  0002-power-supply-bq256xx-ensure-charging-is-enabled-at-p.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
@@ -524,6 +531,10 @@ b720a6b26f439636a9e09481c223671119076d0a62ff571cefc0b8238b071f7454e482a7a0b05c7e
 49e0f6372997ef2a19e5ba372ad6a86c565731e44346cb910468b956228be69b8f379af00749914dabccf27e4a8a18f838c2b3165dc8f911c01516235f467fd5  0186-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-crash-logs-.patch
 1a07fdb08500b5c8d5e2220cef0dc4ccdb77e95e397190a65034468db270365f8502d774d0cfa55159063968943f9a4fbb9c687d3ce59a133da641b0d2c50675  0187-power-supply-mt6358-gauge-Walk-the-counter-towards-th.patch
 c26de581c5434adad0b506b2cb1656880a055c07866b03856852224b9d4096bf912b88b437f0ef5d8a4f51e170246288ccb7a1cdd48338c39d7843073ad8ec2f  0188-drm-panfrost-Expose-timeline-syncobjs.patch
+9c7d118afd86bb53b0a1c8aac08810b99712b2a4538f6cd4918ab76c7d069022c7cfca5f3abf572ea6150e475419e92058d984d81894920000365de5f2567ffb  0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
+d367af203cfcbbf6a8f9e4abe7a41770f3d8f8d3c60f2a3b7f0d9477c2bae71f842b4a99db0735ed4f3329b3fcdea5997fb962c61c797001ed68f68026ffa22b  0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
+219caa92f30294f65dc81a4bfb15c8980a61a3f9ddaec2af66f609f1cab85a3424931359776dd1ceaae964ae673dd5dec93ac752a36a69d3d9243bc6f5cb2439  0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
+ec2e108ae9d71c3bf7539deabd7ba05e6a8053cf106a0e1ae12a99040eb24c02077c0bdd1b44f274238584ffe0c1c0081a752d45e160f327e2842b6a19c46615  0192-tools-include-Define-__s128-and-__u128.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

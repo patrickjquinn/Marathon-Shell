@@ -6,13 +6,13 @@
 # the Q25's q25-* units made generic; the Q25 still ships its own.
 pkgname=marathon-carrier
 pkgver=1.0.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Marathon userdata carrier: encrypted /home, root growth and over-the-air root install"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
 license="Apache-2.0"
 options="!check"
-depends="cryptsetup e2fsprogs e2fsprogs-extra findmnt losetup unl0kr"
+depends="cryptsetup e2fsprogs e2fsprogs-extra findmnt losetup python3 unl0kr"
 source="
 	marathon-carrier-home-crypt
 	marathon-carrier-home-crypt.service
@@ -30,17 +30,20 @@ source="
 	marathon-carrier-generator
 	marathon-carrier-home.target
 	marathon-carrier-home-tmpfiles.service
+	marathon-carrier-slot-success
+	marathon-carrier-slot-success.service
 "
 
 package() {
 	local f unit
-	for f in marathon-carrier-home-crypt marathon-carrier-root-grow marathon-carrier-root-install marathon-carrier-boot-bless; do
+	for f in marathon-carrier-home-crypt marathon-carrier-root-grow marathon-carrier-root-install marathon-carrier-boot-bless \
+		marathon-carrier-slot-success; do
 		install -Dm755 "$srcdir/$f" "$pkgdir/usr/libexec/marathon/$f"
 	done
 	# Run over ssh on a developer image; refuses on any other.
 	install -Dm755 "$srcdir/marathon-carrier-home-unlock" "$pkgdir/usr/bin/marathon-carrier-home-unlock"
 	install -Dm644 "$srcdir/marathon-carrier-unl0kr.conf" "$pkgdir/etc/unl0kr.conf.d/90-marathon-carrier.conf"
-	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles; do
+	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles slot-success; do
 		install -Dm644 "$srcdir/marathon-carrier-$unit.service" \
 			"$pkgdir/usr/lib/systemd/system/marathon-carrier-$unit.service"
 	done
@@ -64,6 +67,9 @@ package() {
 	ln -s ../marathon-carrier-root-arm.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	ln -s ../marathon-carrier-boot-check.service "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires/"
 	ln -s ../marathon-carrier-boot-bless.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
+	# LK falls back to the other slot once the booted one's tries run out,
+	# unless it is marked successful in misc.
+	ln -s ../marathon-carrier-slot-success.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
 	# The root is an ext4 file inside userdata, behind an ESP whose loader
 	# only the root install changes: nothing may repartition or touch the
 	# loader, and /etc is not a confext, not even when an update completes.
@@ -95,4 +101,6 @@ e550874e183ac67d5c9dd5220e393ca73bdcda7cae2899139f85455b5451953cfa2efabae7170ff1
 d938d1a75d80b77ffe659ce49201d2c4062cd66bea95f45c2346a41853b2bf6b5eba85d1748c4524c9ace616bbff97f35a9ff6a48e484fcd3ad76e9da86d0c2c  marathon-carrier-generator
 d4bf4fa831f1f185c7ac66549a761e564dce9744f46789754c01546510f6f2802d38ed6fec1728c843795b322db30c0d33412156cb8b0d3d1ab8b5b85052b357  marathon-carrier-home.target
 bfba7bad89a9ebe0862f339a78b6567cc959e5686f27153f0fb02a97716ba9add37e208d84e49e8960873ad16a913d93bffa1fc947c91858ebd5cfa000e59d1b  marathon-carrier-home-tmpfiles.service
+79f1d229a7b17ede8e13831d2ac27d588d85ac8a4e98e2130d765451a5f0fba9da1d3e24c72ec1b36a289a5135d74971219103ea9b20d9383fd16e7002cca06e  marathon-carrier-slot-success
+fa24e746cca22a9dcc5145751969a0eb8dac2d2d72dacdded443b5d0dec60b663be74f7011d830e3fe9362bff10d220fc0202c0895a6f5f00a15d904751253fb  marathon-carrier-slot-success.service
 "

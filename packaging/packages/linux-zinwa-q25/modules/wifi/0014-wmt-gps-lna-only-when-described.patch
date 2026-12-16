@@ -1,0 +1,31 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wmt: drive the GPS LNA only when the board describes one
+
+Every CONNSYS power-up logged "[WMT-PLAT][E] wmt_plat_soc_gps_lna_ctrl:
+Cannot find gps lna pin init state!". The legacy host-driven GPS LNA
+path looks for gps_lna_state_{init,oh,ol} pin states on the CONSYS node
+whenever the GPS function's pins are set up, and boards whose GPS LNA
+enable is driven by the GNSS DSP have none: the MT6789 boards mux the
+L1/L5 LNA pins to GPS_L*_ELNA_EN in the gnss node instead, as the stock
+DT does.
+
+Treat a missing init state as "no host-driven LNA" and return quietly,
+as wifi/0011 does for the FM LNA. A board that has the init state but
+lacks the oh or ol state still gets the error.
+---
+--- a/wmt_drv/common_main/platform/wmt_plat_alps.c
++++ b/wmt_drv/common_main/platform/wmt_plat_alps.c
+@@ -1380,11 +1380,10 @@ static INT32 wmt_plat_soc_gps_lna_ctrl(ENUM_PIN_STATE state)
+ 		return 0;
+ 	}
+ 
++	/* No init state: the board has no host-driven GPS LNA. */
+ 	gps_lna_init = pinctrl_lookup_state(consys_pinctrl, "gps_lna_state_init");
+-	if (IS_ERR(gps_lna_init)) {
+-		WMT_PLAT_PR_ERR("Cannot find gps lna pin init state!\n");
++	if (IS_ERR(gps_lna_init))
+ 		return 0;
+-	}
+ 
+ 	gps_lna_oh = pinctrl_lookup_state(consys_pinctrl, "gps_lna_state_oh");
+ 	if (IS_ERR(gps_lna_oh)) {

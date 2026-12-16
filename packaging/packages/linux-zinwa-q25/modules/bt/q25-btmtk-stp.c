@@ -25,6 +25,13 @@
 #define HCI_OP_MTK_SET_BD_ADDR	0xfc1a
 /* page 2 byte 0 bit 2: Synchronization Train, advertised but not implemented */
 #define Q25_LMP_SYNC_TRAIN	0x04
+/*
+ * Supported Commands octet 45 bits 2 and 3: Read Local Supported Codecs v2
+ * and Read Local Supported Codec Capabilities, advertised but rejected with
+ * Unsupported Feature (plus a stray Command Status). v1 works.
+ */
+#define Q25_CMDS_CODECS_OCTET	45
+#define Q25_CMDS_CODECS_V2_CAPS	(BIT(2) | BIT(3))
 
 struct q25_bt {
 	struct hci_dev *hdev;
@@ -57,6 +64,11 @@ static void q25_bt_fixup_event(struct sk_buff *skb)
 	    get_unaligned_le16(d + 3) == HCI_OP_READ_LOCAL_EXT_FEATURES &&
 	    d[5] == 0 && d[6] == 2)
 		d[8] &= ~Q25_LMP_SYNC_TRAIN;
+
+	/* evt 0x0e plen ncmd op_lo op_hi status commands[64] */
+	if (skb->len >= 6 + 64 && d[0] == HCI_EV_CMD_COMPLETE &&
+	    get_unaligned_le16(d + 3) == HCI_OP_READ_LOCAL_COMMANDS && d[5] == 0)
+		d[6 + Q25_CMDS_CODECS_OCTET] &= ~Q25_CMDS_CODECS_V2_CAPS;
 }
 
 static unsigned int q25_bt_header_len(u8 type)

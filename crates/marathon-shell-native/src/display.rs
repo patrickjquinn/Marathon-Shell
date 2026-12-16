@@ -113,6 +113,15 @@ pub mod qobject {
         /// An e-paper panel showing the sleep screen: drawn and cleared
         /// before the display powers down, as the panel keeps its picture.
         #[qproperty(bool, sleep_screen, cxx_name = "sleepScreen", READ, NOTIFY)]
+        /// The display is up for a moment with the screen off, putting the
+        /// sleep screen's new frame on the panel.
+        #[qproperty(
+            bool,
+            sleep_screen_update,
+            cxx_name = "sleepScreenUpdate",
+            READ,
+            NOTIFY
+        )]
         /// An e-paper panel whose waveform the shell picks (eink.rs).
         #[qproperty(bool, refresh_controls, cxx_name = "refreshControls", READ, CONSTANT)]
         /// The waveform the panel is in: quality, text or fast.
@@ -225,6 +234,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "contentReplaced"]
         fn content_replaced(self: &Display);
+        /// What the sleep screen shows changed: with the screen off, the
+        /// panel gets the new frame.
+        #[qinvokable]
+        #[cxx_name = "redrawSleepScreen"]
+        fn redraw_sleep_screen(self: Pin<&mut Display>);
         #[cxx_name = "setUserBrightness"]
         fn set_user_brightness(self: Pin<&mut Display>, value: f64);
     }
@@ -244,6 +258,15 @@ const KEYBOARD_LIGHT_TIMEOUT: Duration = Duration::from_secs(10);
 /// (the driver's clear and its 100 ms restore) finishing before power-down.
 const SLEEP_SCREEN_DRAWN: Duration = Duration::from_millis(400);
 const SLEEP_SCREEN_CLEARED: Duration = Duration::from_millis(1600);
+/// With the screen off, how long an update's last frame stays up: latched
+/// (13 vblanks), then driven by the resting waveform to full black (GC16,
+/// 450-750 ms; cut short, the ink stays grey).
+const SLEEP_SCREEN_LATCHED: Duration = Duration::from_millis(300);
+const SLEEP_SCREEN_DRIVEN: Duration = Duration::from_millis(1400);
+/// An update that draws nothing by then gives up.
+const SLEEP_SCREEN_NO_FRAME: Duration = Duration::from_secs(2);
+/// The updates' ghosts are cleared at most this often.
+const SLEEP_SCREEN_CLEAR_EVERY: Duration = Duration::from_hours(1);
 
 /// Whether the screen is on, from any thread.
 pub(crate) fn screen_on() -> bool {
@@ -293,6 +316,10 @@ pub struct DisplayRust {
     day_brightness: f64,
     refresh_controls: bool,
     sleep_screen: bool,
+    sleep_screen_update: bool,
+    /// When the face changed again during an update.
+    sleep_screen_stale: Option<Instant>,
+    sleep_screen_cleared: Option<Instant>,
     /// Counts sleep screens, so a wake drops the one on its way.
     sleeps: u64,
     refresh_mode: QString,
@@ -345,6 +372,9 @@ impl Default for DisplayRust {
             day_brightness: 0.5,
             refresh_controls: false,
             sleep_screen: false,
+            sleep_screen_update: false,
+            sleep_screen_stale: None,
+            sleep_screen_cleared: None,
             sleeps: 0,
             refresh_mode: QString::from("quality"),
             resting_refresh_mode: QString::from("quality"),
@@ -876,9 +906,10 @@ impl Display {
         let qt = self.qt_thread();
         io::spawn(async move {
             Timer::after(SLEEP_SCREEN_DRAWN).await;
-            let cleared = qt.queue(move |obj| {
+            let cleared = qt.queue(move |mut obj| {
                 if obj.sleeps == sleep && obj.sleep_screen {
                     eink::sleep();
+                    obj.as_mut().rust_mut().sleep_screen_cleared = Some(Instant::now());
                 }
             });
             if cleared.is_err() {
@@ -888,6 +919,82 @@ impl Display {
             qt.queue(move |obj| {
                 if obj.sleeps == sleep && obj.sleep_screen {
                     obj.set_screen(false);
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn redraw_sleep_screen(mut self: Pin<&mut Self>) {
+        if !self.sleep_screen || self.screen_on || crate::epd::enabled() {
+            return;
+        }
+        let now = Instant::now();
+        if self.sleep_screen_update {
+            self.as_mut().rust_mut().sleep_screen_stale = Some(now);
+            return;
+        }
+        // The panel's enable lights the front light at its level; the next
+        // wake writes the level back.
+        if let Some(panel) = &self.panel {
+            if let Err(e) = fs::write(panel.dir.join("brightness"), "0\n") {
+                log::warn(
+                    "display",
+                    format_args!("no sleep screen update, brightness: {e}"),
+                );
+                return;
+            }
+        }
+        set!(self, sleep_screen_update, sleep_screen_update_changed, true);
+        self.update_sleep_screen(now);
+    }
+
+    /// The display is up (the compositor follows `sleepScreenUpdate`) and
+    /// draws the face as it was at `changed`: once the panel has latched and
+    /// driven it, without a flash but for the hourly clear, the display goes
+    /// down again unless the face changed meanwhile.
+    fn update_sleep_screen(mut self: Pin<&mut Self>, changed: Instant) {
+        let sleep = self.sleeps;
+        let clear = self
+            .sleep_screen_cleared
+            .is_none_or(|at| at.elapsed() >= SLEEP_SCREEN_CLEAR_EVERY);
+        self.as_mut().rust_mut().sleep_screen_stale = None;
+        crate::power::hold_wakelock(
+            "sleep screen",
+            SLEEP_SCREEN_NO_FRAME + SLEEP_SCREEN_DRIVEN + SLEEP_SCREEN_CLEARED,
+        );
+        log::warn(
+            "display",
+            format_args!(
+                "sleep screen update{}",
+                if clear { ", cleared" } else { "" }
+            ),
+        );
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            if clear {
+                held(changed, SLEEP_SCREEN_LATCHED).await;
+                let cleared = qt.queue(move |mut obj| {
+                    if obj.sleeps == sleep && obj.sleep_screen_update {
+                        eink::clear_asleep();
+                        obj.as_mut().rust_mut().sleep_screen_cleared = Some(Instant::now());
+                    }
+                });
+                if cleared.is_err() {
+                    return;
+                }
+                Timer::after(SLEEP_SCREEN_CLEARED).await;
+            } else {
+                held(changed, SLEEP_SCREEN_DRIVEN).await;
+            }
+            qt.queue(move |mut obj| {
+                if obj.sleeps != sleep || !obj.sleep_screen_update {
+                    return;
+                }
+                if let Some(changed) = obj.sleep_screen_stale {
+                    obj.update_sleep_screen(changed);
+                } else {
+                    set!(obj, sleep_screen_update, sleep_screen_update_changed, false);
                 }
             })
             .ok();
@@ -926,6 +1033,15 @@ impl Display {
         }
         set!(self, screen_on, screen_on_changed, on);
         SCREEN_ON.store(on, Ordering::Relaxed);
+        // After screen_on: the update's end must not power the display down.
+        if on {
+            set!(
+                self,
+                sleep_screen_update,
+                sleep_screen_update_changed,
+                false
+            );
+        }
         eink::screen(on);
         crate::status_led::screen(on);
         crate::compass::screen(on);
@@ -1039,6 +1155,22 @@ impl Display {
 
 /// Every keyboard light full on, or out. Nothing sets their level, so on is
 /// the keyboard's own: its `max_brightness`.
+/// Until the last frame presented since `since` has been up for `hold`, or
+/// none came within `SLEEP_SCREEN_NO_FRAME`.
+async fn held(since: Instant, hold: Duration) {
+    loop {
+        let wait = match eink::presented() {
+            Some(at) if at >= since => hold.saturating_sub(at.elapsed()),
+            _ if since.elapsed() < SLEEP_SCREEN_NO_FRAME => Duration::from_millis(20),
+            _ => return,
+        };
+        if wait.is_zero() {
+            return;
+        }
+        Timer::after(wait).await;
+    }
+}
+
 fn light_keyboards(leds: &Path, on: bool) {
     let Ok(entries) = fs::read_dir(leds) else {
         return;
@@ -1597,6 +1729,23 @@ async fn follow_rotation(bus: &zbus::Connection, wanted: &Receiver<bool>, report
     }
 }
 
+/// The call failed because no iio-sensor-proxy is running.
+fn service_missing(e: &zbus::Error) -> bool {
+    use zbus::DBusError;
+    let missing = |name: &str| {
+        matches!(
+            name,
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        )
+    };
+    match e {
+        zbus::Error::MethodError(name, _, _) => missing(name.as_str()),
+        zbus::Error::FDO(e) => missing(e.name().as_str()),
+        _ => false,
+    }
+}
+
 /// One iio-sensor-proxy's accelerometer, claimed while `want` is true.
 async fn follow_accelerometer(
     bus: &zbus::Connection,
@@ -1606,8 +1755,15 @@ async fn follow_accelerometer(
 ) -> zbus::Result<Followed> {
     let proxy = SensorProxyProxy::new(bus).await?;
     let mut owners = proxy.inner().receive_owner_changed().await?;
-    if !proxy.has_accelerometer().await? {
-        return Ok(Followed::Done);
+    match proxy.has_accelerometer().await {
+        Ok(true) => {}
+        Ok(false) => return Ok(Followed::Done),
+        // Not running, and nothing starts it: wait for one to start.
+        Err(e) if service_missing(&e) => {
+            owners.next().await;
+            return Ok(Followed::Lost);
+        }
+        Err(e) => return Err(e),
     }
     report(Turn::Available);
     let mut turns = proxy.receive_accelerometer_orientation_changed().await;
@@ -2191,6 +2347,40 @@ mod tests {
                     assert_eq!(next().await, Turn::Available);
                     assert_eq!(next().await, Turn::Orientation("portrait-inverted"));
                     assert_eq!(second_claims.load(Ordering::SeqCst), 1);
+                    drop(want);
+                };
+                futures_lite::future::zip(follow_rotation(&shell, &wanted, &report), test).await;
+            });
+        }
+
+        #[test]
+        fn a_sensor_proxy_that_starts_later_is_followed() {
+            if !found("dbus-daemon") {
+                return;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let (_daemon, address) = bus(dir.path());
+            async_io::block_on(async {
+                let shell = zbus::connection::Builder::address(address.as_str())
+                    .build()
+                    .await
+                    .unwrap();
+                let (want, wanted) = async_channel::unbounded();
+                let (tx, turns) = async_channel::unbounded();
+                let report = move |turn| {
+                    tx.try_send(turn).unwrap();
+                };
+                let test = async {
+                    // A retry timer would by now be seconds from firing.
+                    async_io::Timer::after(Duration::from_secs(10)).await;
+                    assert_eq!(turns.len(), 0);
+                    let claims = Arc::new(AtomicUsize::new(0));
+                    let _proxy = sensor_proxy(&address, "normal", &claims).await;
+                    let turn = super::super::io::timeout(Duration::from_secs(2), turns.recv())
+                        .await
+                        .expect("a turn within 2 s of the proxy starting")
+                        .unwrap();
+                    assert_eq!(turn, Turn::Available);
                     drop(want);
                 };
                 futures_lite::future::zip(follow_rotation(&shell, &wanted, &report), test).await;
