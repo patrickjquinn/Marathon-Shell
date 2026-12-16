@@ -1,0 +1,31 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 19:30:00 +0000
+Subject: [PATCH] tools/include: Define __s128 and __u128
+
+The arm64 uapi asm/ptrace.h in newer kernel headers declares its vector
+and pointer-auth key registers as __u128. Host tools built against those
+headers (resolve_btfids' libbpf, through asm/bpf_perf_event.h) take
+linux/types.h from tools/include, which lacked the 128-bit types, and
+fail to compile. Define them as the uapi linux/types.h does; mainline's
+tools/include carries the same definitions.
+---
+ tools/include/linux/types.h | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/tools/include/linux/types.h b/tools/include/linux/types.h
+--- a/tools/include/linux/types.h
++++ b/tools/include/linux/types.h
+@@ -23,6 +23,11 @@
+ 	__GFP_HIGH
+ } gfp_t;
+ 
++#ifdef __SIZEOF_INT128__
++typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++#endif
++
+ /*
+  * We define u64 as uint64_t for every architecture
+  * so that we can print it with "%"PRIx64 without getting warnings.
+-- 
+2.55.0
