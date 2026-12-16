@@ -87,6 +87,7 @@ jobs:
       - name: Matrix
         id: matrix
         env:
+          GH_TOKEN: ${{ github.token }}
           DEVICE: ${{ inputs.device || 'all' }}
           SKIP: ${{ inputs.skip_unchanged && !inputs.rebuild && inputs.dev_ssh_key == '' }}
         run: |
