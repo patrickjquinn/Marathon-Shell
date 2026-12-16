@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 16 Dec 2026 01:15:00 +0000
+Subject: [PATCH] dt-bindings: iio: magnetometer: voltafield,af8133j: Add AF6133E
+
+The AF6133E (product code 0x68) has the AF8133J's registers: product
+code at 0x00, status at 0x02, data at 0x03-0x08, state at 0x0a, range
+at 0x0b and software reset at 0x11. Describe it with the AF8133J as
+its fallback.
+
+---
+diff --git a/Documentation/devicetree/bindings/iio/magnetometer/voltafield,af8133j.yaml b/Documentation/devicetree/bindings/iio/magnetometer/voltafield,af8133j.yaml
+--- a/Documentation/devicetree/bindings/iio/magnetometer/voltafield,af8133j.yaml
++++ b/Documentation/devicetree/bindings/iio/magnetometer/voltafield,af8133j.yaml
+@@ -11,7 +11,11 @@
+ 
+ properties:
+   compatible:
+-    const: voltafield,af8133j
++    oneOf:
++      - const: voltafield,af8133j
++      - items:
++          - const: voltafield,af6133e
++          - const: voltafield,af8133j
+ 
+   reg:
+     maxItems: 1
+-- 
+2.55.0

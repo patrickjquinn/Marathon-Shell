@@ -7,8 +7,8 @@ The MP01's IMU, light/proximity sensor and magnetometer sit on the
 buses the stock firmware gives the SCP: SCP SPI1 on GPIO38-41, SCP I2C0
 on GPIO132/133 and SCP I2C2 on GPIO148/149. Those pads also carry the
 AP's SPI2, I2C1 and I2C9, so mux them to the AP and describe the chips
-there, as on the Zinwa Q25 (same SoC and pin plan). The magnetometer,
-a Voltafield AF6133E, has no mainline driver; its bus is enabled.
+there, as on the Zinwa Q25 (same SoC and pin plan). The magnetometer is a
+Voltafield AF6133E, which the AF8133J driver runs.
 
 ---
 diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
@@ -52,7 +52,7 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
  };
  
  /*
-@@ -1014,6 +1045,41 @@
+@@ -1014,6 +1045,48 @@
  	};
  };
  
@@ -62,6 +62,13 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +	pinctrl-0 = <&sensor_i2c1_pins>;
 +	clock-frequency = <100000>;
 +	status = "okay";
++
++	magnetometer@c {
++		compatible = "voltafield,af6133e", "voltafield,af8133j";
++		reg = <0x0c>;
++		avdd-supply = <&mt6366_vio28_reg>;
++		dvdd-supply = <&mt6366_vio18_reg>;
++	};
 +};
 +
 +/* Ambient light and proximity: TYHX HX32062S (stock SCP I2C2). */
