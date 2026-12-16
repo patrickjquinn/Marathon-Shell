@@ -266,7 +266,7 @@ const SLEEP_SCREEN_DRIVEN: Duration = Duration::from_millis(1400);
 /// An update that draws nothing by then gives up.
 const SLEEP_SCREEN_NO_FRAME: Duration = Duration::from_secs(2);
 /// The updates' ghosts are cleared at most this often.
-const SLEEP_SCREEN_CLEAR_EVERY: Duration = Duration::from_secs(60 * 60);
+const SLEEP_SCREEN_CLEAR_EVERY: Duration = Duration::from_hours(1);
 
 /// Whether the screen is on, from any thread.
 pub(crate) fn screen_on() -> bool {
