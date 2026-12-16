@@ -23,6 +23,9 @@ inputs:
 runs:
   using: composite
   steps:
+    # A run that finds no build claims the group (an asset nobody else can
+    # upload under the same name) and builds it; one that finds another
+    # run's claim waits for that run's build instead of making its own.
     - name: Look up the store
       id: store
       shell: bash
@@ -30,17 +33,40 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GROUP: ${{ inputs.group }}
         HEAVY: ${{ inputs.heavy }}
+        REBUILD: ${{ inputs.rebuild }}
       run: |
         asset="$GROUP-$(python3 scripts/ci/packages.py key "$GROUP").tar"
         echo "asset=$asset" >> "$GITHUB_OUTPUT"
         if [ "$HEAVY" = true ] || [ "$GROUP" = marathon-shell ]; then
           echo "cache=true" >> "$GITHUB_OUTPUT"
         fi
-        if [ "${{ inputs.rebuild }}" != true ] &&
-            gh release view ci-packages --json assets --jq '.assets[].name' | grep -qxF "$asset"; then
-          echo "::notice::$GROUP: $asset is in the store, not building"
-          echo "hit=true" >> "$GITHUB_OUTPUT"
-        fi
+        stored() {
+          gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
+            grep -qxF "$1"
+        }
+        hit() { echo "::notice::$GROUP: $1"; echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; }
+        [ "$REBUILD" = true ] || ! stored "$asset" || hit "$asset is in the store, not building"
+        claim="$asset.claim"
+        echo "$GITHUB_RUN_ID" > "$RUNNER_TEMP/$claim"
+        # Up to 6 h, the longest a group's job may take.
+        for _ in $(seq 360); do
+          if gh release upload ci-packages "$RUNNER_TEMP/$claim" 2>/dev/null; then
+            echo "claim=$claim" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          owner=$(gh release download ci-packages -p "$claim" -O - 2>/dev/null) || owner=""
+          # Its own, from an attempt that died, or a finished run's.
+          if [ -n "$owner" ] && { [ "$owner" = "$GITHUB_RUN_ID" ] ||
+              [ "$(gh run view "$owner" --json status --jq .status 2>/dev/null)" = completed ]; }; then
+            echo "::notice::$GROUP: run $owner left its claim; taking it over"
+            gh release delete-asset ci-packages "$claim" -y || true
+            continue
+          fi
+          [ "$REBUILD" = true ] || ! stored "$asset" || hit "run $owner built $asset"
+          [ -z "$owner" ] || echo "$GROUP: run $owner is building $asset; waiting"
+          sleep 60
+        done
+        echo "::warning::$GROUP: run $owner still holds $claim; building anyway"
 
     - name: Free disk
       if: steps.store.outputs.hit != 'true' && inputs.heavy == 'true'
@@ -121,19 +147,12 @@ runs:
         ASSET: ${{ steps.store.outputs.asset }}
       run: |
         sudo mv "$RUNNER_TEMP/mb/out/group.tar" "$RUNNER_TEMP/$ASSET"
-        # Another device's run may build the same group and upload it at the
-        # same time (the same name is the same inputs): GitHub then answers
-        # 404 or "already exists" while that upload is still finishing. Wait
-        # for its copy before calling the upload failed.
-        if ! gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber; then
-          for wait in 10 20 30 40 50 60; do
-            sleep "$wait"
-            if gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
-                grep -qxF "$ASSET"; then
-              echo "::notice::$ASSET: another run put it in the store"
-              exit 0
-            fi
-          done
-          echo "::error::$ASSET: the upload failed and no other run's copy appeared"
-          exit 1
-        fi
+        gh release upload ci-packages "$RUNNER_TEMP/$ASSET" --clobber
+
+    - name: Release the claim
+      if: always() && steps.store.outputs.claim != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CLAIM: ${{ steps.store.outputs.claim }}
+      run: gh release delete-asset ci-packages "$CLAIM" -y

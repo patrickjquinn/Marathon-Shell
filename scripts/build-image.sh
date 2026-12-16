@@ -90,11 +90,15 @@ export MARATHON_TARGET_DEVICE="$DEVICE"
 #                   MARATHON_ONLY_PACKAGES="<label>..." builds only those
 #                   (the labels stage 3 prints), so CI can build packages
 #                   on separate runners.
+#   --plan          print how stage 3 would build each apk, one "plan
+#                   <label> <builder> <env>" line each, and build nothing;
+#                   CI keys its package store on it (scripts/ci/packages.py).
 BOOT=0
 BOOT_ONLY=0
 VERIFY=0
 BUMP=0
 PACKAGES_ONLY=0
+PLAN=0
 for a in "$@"; do
     case "$a" in
         --boot)       BOOT=1 ;;
@@ -102,6 +106,7 @@ for a in "$@"; do
         --boot-only)  BOOT_ONLY=1; BOOT=1 ;;
         --bump)       BUMP=1 ;;
         --packages-only) PACKAGES_ONLY=1 ;;
+        --plan)       PLAN=1; PACKAGES_ONLY=1 ;;
         -h|--help)
             sed -n '2,/^set -euo pipefail/p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -110,26 +115,30 @@ for a in "$@"; do
     esac
 done
 
-if [ "$BOOT_ONLY" = 0 ]; then
-    echo "==> stage 0: power regressions"
-    python3 "$SCRIPT_DIR/ci/check-power-regressions.py"
-fi
+if [ "$PLAN" = 1 ]; then
+    MARATHON_IMAGE_DIR="$MARATHON_SHELL_SRC/packaging"
+else
+    if [ "$BOOT_ONLY" = 0 ]; then
+        echo "==> stage 0: power regressions"
+        python3 "$SCRIPT_DIR/ci/check-power-regressions.py"
+    fi
 
-echo "==> stage 1: host prerequisites"
-bash "$LIB/check-host.sh"
-bash "$LIB/check-build-storage.sh" "${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}" \
-    "${XDG_CACHE_HOME:-$HOME/.cache}/mkosi" ${MARATHON_APK_WORK_DIR:+"$MARATHON_APK_WORK_DIR"}
+    echo "==> stage 1: host prerequisites"
+    bash "$LIB/check-host.sh"
+    bash "$LIB/check-build-storage.sh" "${MARATHON_BUILD_DIR:-$HOME/.cache/marathon-build}" \
+        "${XDG_CACHE_HOME:-$HOME/.cache}/mkosi" ${MARATHON_APK_WORK_DIR:+"$MARATHON_APK_WORK_DIR"}
 
-echo "==> stage 2: dependency trees"
-# shellcheck source=qemu/lib/setup-trees.sh
-. "$LIB/setup-trees.sh"
+    echo "==> stage 2: dependency trees"
+    # shellcheck source=qemu/lib/setup-trees.sh
+    . "$LIB/setup-trees.sh"
 
-# --boot-only short-circuits the build chain — straight to the
-# launcher. Useful after a regular build to pop the QEMU window
-# again without re-running mkosi.
-if [ "$BOOT_ONLY" -eq 1 ]; then
-    echo "==> --boot-only: skipping build, baking, and verify"
-    exec bash "$LIB/boot-image.sh"
+    # --boot-only short-circuits the build chain — straight to the
+    # launcher. Useful after a regular build to pop the QEMU window
+    # again without re-running mkosi.
+    if [ "$BOOT_ONLY" -eq 1 ]; then
+        echo "==> --boot-only: skipping build, baking, and verify"
+        exec bash "$LIB/boot-image.sh"
+    fi
 fi
 
 # Helper — only build an apk if no matching file already exists in
@@ -149,6 +158,11 @@ build_if_missing() {
     local label="$1" glob="$2" script="$3" aport_apkbuild="${4:-}"
     if [ -n "${MARATHON_ONLY_PACKAGES:-}" ]; then
         case " $MARATHON_ONLY_PACKAGES " in *" $label "*) ;; *) return 0 ;; esac
+    fi
+    if [ "$PLAN" = 1 ]; then
+        echo "plan $label ${script#"$MARATHON_SHELL_SRC/"} APORT=${APORT:-} NO_DEPS=${NO_DEPS:-}" \
+            "PILOT_PKGS=${PILOT_PKGS:-} DECKARD_SRC=${DECKARD_SRC:-}"
+        return 0
     fi
     if [ "${FORCE_REBUILD:-0}" = "1" ]; then
         rm -f "$MKOSI_PKG_DIR"/$glob 2>/dev/null || true
@@ -192,7 +206,7 @@ build_if_missing() {
 
 # The fork builders below trust postmarketOS's key from pmaports, which
 # build-image.py would otherwise clone only at stage 4.
-if [ ! -d "$DURANIUM_DIR/pmaports" ]; then
+if [ "$PLAN" = 0 ] && [ ! -d "$DURANIUM_DIR/pmaports" ]; then
     (cd "$DURANIUM_DIR/scripts" && python3 -c 'from pmaports import prepare_pmaports; prepare_pmaports("edge")')
 fi
 
