@@ -1,0 +1,24 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: follow the kernel's regulatory database
+
+With CFG_SUPPORT_SINGLE_SKU_LOCAL_DB the driver marks its wiphy
+REGULATORY_CUSTOM_REG and applies rules from its own table, which holds
+seven countries (US, CN, NL, CZ, JP, TR and a US variant). For any other
+country it logged "Cannot find the correct RegDomain" and fell back to
+its world-wide rules, so iw reg set IE left phy#0 on world rules.
+
+Build without the local table: the wiphy is an ordinary one, cfg80211
+applies wireless-regdb's rules for the country, and the reg_notifier
+still reparses the channels and tells the firmware the country.
+---
+--- a/wlan_drv_gen4m_6789/include/config.h
++++ b/wlan_drv_gen4m_6789/include/config.h
+@@ -1313,7 +1313,7 @@
+  */
+ #define CFG_SUPPORT_SINGLE_SKU	1
+ #ifndef CFG_SUPPORT_SINGLE_SKU_LOCAL_DB
+-#define CFG_SUPPORT_SINGLE_SKU_LOCAL_DB 1
++#define CFG_SUPPORT_SINGLE_SKU_LOCAL_DB 0
+ #endif
+ 
+ #ifndef CFG_SUPPORT_BW160
