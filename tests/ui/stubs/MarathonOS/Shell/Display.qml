@@ -22,6 +22,11 @@ QtObject {
     // E-paper: as display.rs, with what the shell asked of the panel.
     property bool refreshControls: false
     property bool sleepScreen: false
+    property bool sleepScreenUpdate: false
+    property int sleepScreenRedraws: 0
+    function redrawSleepScreen() {
+        sleepScreenRedraws++;
+    }
     property string refreshMode: "quality"
     property string restingRefreshMode: "quality"
     property bool autoClear: true

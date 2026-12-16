@@ -38,6 +38,7 @@ TestCase {
     function init() {
         Display.nightshade = false;
         Display.sleepScreen = false;
+        Display.sleepScreenRedraws = 0;
         Display.screenOn = true;
         Display.offReasons = [];
         Power.isPluggedIn = true;
@@ -197,6 +198,41 @@ TestCase {
         nightshade.step = 3;
         compare(f.x, Math.round((nightshade.width - f.width) / 2));
         compare(f.y, Math.round((nightshade.height - f.height) / 2));
+    }
+
+    // With the screen off, each change to what the sleep screen shows puts
+    // it on the panel; with it on, the panel draws it anyway.
+    function test_theSleepScreenRedrawsWhatChanged() {
+        Display.sleepScreen = true;
+        face();
+        SystemStatusStore.timeString = "07:01";
+        compare(Display.sleepScreenRedraws, 0);
+        Display.screenOn = false;
+        SystemStatusStore.timeString = "07:02";
+        compare(Display.sleepScreenRedraws, 1);
+        Power.batteryLevel = 81;
+        Power.isCharging = false;
+        NotificationService.unreadCount = 4;
+        WeatherClient.forecast = ({});
+        verify(Display.sleepScreenRedraws >= 5);
+        SystemStatusStore.timeString = "07:00";
+        Power.batteryLevel = 82;
+    }
+
+    // Larger on e-paper, where the panel is read at arm's length.
+    function test_theSleepScreenIsLarger() {
+        nightshade.idle("idle timer");
+        let f = face();
+        const clock = findChild(f, "nightshadeClock").font.pixelSize;
+        const battery = findChild(f, "nightshadeBattery").children[1].font.pixelSize;
+        Display.nightshade = false;
+        Display.sleepScreen = true;
+        f = face();
+        verify(findChild(f, "nightshadeClock").font.pixelSize > clock);
+        compare(findChild(f, "nightshadeBattery").children[1].font.pixelSize, nightshade.textSize);
+        verify(findChild(f, "nightshadeBattery").children[1].font.pixelSize > battery);
+        compare(findChild(f, "nightshadeDate").font.pixelSize, nightshade.textSize);
+        verify(nightshade.textSize > Silica.Theme.fontSizeExtraLarge);
     }
 
     function test_theBedsideClockHasNoDate() {
