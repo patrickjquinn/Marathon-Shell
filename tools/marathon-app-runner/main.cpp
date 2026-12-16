@@ -108,6 +108,7 @@ static void applyMainPriorityForActive(bool active) {
 }
 #endif
 
+#include "marathon-app-native/src/adblock.cxxqt.h"
 #include "marathon-app-native/src/alarms.cxxqt.h"
 #include "marathon-app-native/src/android.cxxqt.h"
 #include "marathon-app-native/src/audio.cxxqt.h"
@@ -771,6 +772,10 @@ int main(int argc, char *argv[]) {
         "MarathonOS.Settings", 1, 0, "PortalPermissions",
         [](QQmlEngine *, QJSEngine *) -> QObject * {
             return new marathon::platform::PortalPermissions();
+        });
+    qmlRegisterSingletonType<marathon::platform::AdBlocking>(
+        "MarathonOS.Settings", 1, 0, "AdBlocking", [](QQmlEngine *, QJSEngine *) -> QObject * {
+            return new marathon::platform::AdBlocking();
         });
     qmlRegisterSingletonType<marathon::platform::OwnNumber>(
         "MarathonOS.Settings", 1, 0, "OwnNumber",

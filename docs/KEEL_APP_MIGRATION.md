@@ -41,7 +41,7 @@ Nemo.Configuration, tests). Fuller reference: apps/notes.
 | MFilterChip | FilterChip (Marathon.Silica) |
 | MCard, MFloatingActionButton | redesign: ListItem rows; PullDownMenu actions |
 | Icon { name: "x" } | `Icon { source: "image://theme/icon-m-<name>" }`, Sailfish names. Every name used must be in marathon-icon-theme/icon-map.txt; add missing ones (Phosphor glyph names from shell/qml/ui/PhosphorGlyphs.js), then run marathon-icon-theme/generate.py and commit the SVGs. |
-| HapticService | `import Nemo.Ngf 1.0` → NonGraphicalFeedback { event: "feedback_press" } (events: shell/src/services/ngfevents.h) |
+| HapticService | `import Nemo.Ngf 1.0` → NonGraphicalFeedback { event: "feedback_press" } (events: crates/marathon-shell-native/src/haptics.rs) |
 | SettingsManagerCpp.get/set (app storage) | `import Nemo.Configuration 1.0` → ConfigurationValue { key: "/apps/<appId>/<name>" } |
 | NotificationService (posting) | `import Nemo.Notifications 1.0` → Notification { appName; summary; body; remoteActions } |
 | MarathonOS.Shell services (*Cpp / *Service context properties) | `import Marathon.Platform 1.0`: Permissions, Lifecycle, Navigation, Contacts, CallHistory, Telephony, Sms, MediaLibrary, Calendar, WorldClock, Sensors, Location, Alarms, Settings, Network, Bluetooth, Display, Power, Audio, Security, Updates, DavSync, AppStore, Apps, AppInstaller (tools/marathon-app-runner/platformtypes.cpp). Same objects, same API; only the names change. |

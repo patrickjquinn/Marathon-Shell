@@ -31,3 +31,11 @@ live_blur = false
 # PanVK rejects the Mali-G57, so the loader finds no Vulkan device and GTK 4
 # renders with GL instead of on the CPU through lavapipe.
 vulkan_driver = "panfrost"
+
+# Every Helio G99 board so far boots Plymouth's animated splash, and its
+# CONNSYS gives GNSS.
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false
+gnss = true

@@ -3,21 +3,21 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=44
+pkgrel=46
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
 makedepends="dconf"
-depends="device-jolla-jp2601>=1-r7 marathon-phone marathon-carrier mesa-vulkan-panfrost linux-firmware-arm
- jp2601-modem mt6858-platform jp2601-connsys-firmware neard neard-systemd
+depends="device-jolla-jp2601>=1-r7 marathon-android marathon-phone marathon-carrier mesa-vulkan-panfrost
+ linux-firmware-arm jp2601-modem mt6858-platform jp2601-connsys-firmware neard neard-systemd
  mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer marathon-tohd"
 source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf jp2601.preset deckard.cfg
  eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl
  jp2601-power.tmpfiles jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-upower.conf jp2601-user-sessions.service
- jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules neard-hardening.conf org.neard.service neard-main.conf
- marathon-neard.conf jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules jp2601-camera.dconf dconf-profile-user
+ jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules
+ jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules jp2601-camera.dconf dconf-profile-user
  jp2601-usb.modules-load.conf jp2601-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf
  jp2601-fprint-home jp2601-fprint-home.service fingerprint.tmpfiles jp2601-uboot-update jp2601-uboot-update.service"
 
@@ -80,12 +80,6 @@ package() {
 	ln -s ../fprintd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/fprintd.service"
 	install -Dm644 "$srcdir/fingerprint.tmpfiles" "$pkgdir/usr/lib/tmpfiles.d/marathon-fingerprint.conf"
 
-	# NFC: neard, started on D-Bus by the shell, which powers the adapter.
-	install -Dm644 "$srcdir/neard-hardening.conf" "$pkgdir/usr/lib/systemd/system/neard.service.d/50-marathon-hardening.conf"
-	install -Dm644 "$srcdir/org.neard.service" "$pkgdir/usr/share/dbus-1/system-services/org.neard.service"
-	install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
-	install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
-
 	# Deckard: Android's display geometry.
 	install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
 
@@ -106,7 +100,7 @@ sha512sums="
 4ca97e07d92e23acb04e89dea51e7267b5a14b315d723efcc6d2c0402a2d1e966dc1416317da626d05103dd3efc2919e77f69a5bf875c4776d0856b17ca07581  jp2601-shell-session
 01eae87fbcffb4114817bd08cfa0a28c0c0e07000ae2214436db2652f05dd09aa0c6b2250c9bcda2f0437926f0234779592bdcb9cdaba463935e7ddd6d01b17d  greetd-jp2601.toml
 230e022144e6ff3928840afaf03499977ad232394702a7412160a8ac8df88cdf7d71451ed41f929ba682b1c9c062b88f0db23cdc79316dde63424bb75f1b00eb  50-jp2601-session.conf
-ffc666536d7b29aac4a2d11cf864687d8c3a03f5374138de3ebc783a4d414d86ddca8149d11f6ea98ddb7e544272566dc687c4b3b6d4cdcc6770501e69730528  jp2601.preset
+00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  jp2601.preset
 c4f6cdec1826fea31d8ce14cfcb7ff91e7f9ec2fa82c869e4d9c9a27aad7dba8f1282bfa3acc497f5a9b78549fe2749699e6136878e2417f2dcec2a366ad5fb7  deckard.cfg
 78d4df2860723e8d28ad09241ea93dbb63bdfb4643cebedd80a887b724819a5451f73cd6e759fa9906df3ee3478030be593a4bf3e4c956a084e88b18d893426c  eglfs-kms.json
 89c9f9c50f486405f3f729a305c0433bf223a0f20d2bdba2a2896842b9927c7cab2dc16fce7b69a32c4d492ff70752e356c699ad287f7f3cc883f6465b18c1d5  60-jp2601-display.rules
@@ -123,10 +117,6 @@ d65f3cce98c0522e2174f108f282f3d2dcded438ebfe7bf6d154b55ff9efb95d2ba4c630afbcdf0c
 673768845394376e381079b7bff0f410343f4ef5f8938dc11b9a529d1074d262a9593a5c73be196d3426fc2ed07b1cadcaf170f3d281fe0a788906d285516866  jp2601-modules-match
 6642324e9bf3b36a956a5eeaed6712e1197398547a2df6f348b95876e486d2324616f7ccea13e8a68747598b608f41c35f8bf87ed8b4d23610d7bce526139b0f  jp2601-modules-match.service
 b71706101fbb0d16d1cea9dfbfc94229811e7b06425e3573b2e06b222b4f48d58c773314faee9525dcc2f5e693acdcafe691654ec40bc3ab9850d803e301b366  99-jp2601-partitions.rules
-d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
-e8924807bfe4eab172c603d54fab17a977ec397ebd9770e982d8923010e10c04ed89c225587311c957e43dcaf951390dc9347f798b71f938fc3692465511aa9a  org.neard.service
-75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
-5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
 4f3942c03b4c1ce4ca340c4c8e998249ce92ea7d641bd1c6ec72bc4f5f248dbd864b78153af2cf96dbba203b61ec735d20ae4da2341a5fa052c7c34b0208d818  jp2601-camera.modules-load.conf
 15909d3d1c27e4057a94d0560d853c913363c6190cdf3f8625865b8a9f173dc3016f4294ddc2444ae6642d492b561e3339a6fc0b5e700889dd598b40797f2b93  jp2601-camera.modprobe.conf
 583e9cd23503b38eb36df925c3c5373e9c8826c11bc6f006d3972fc324367da14ee58968f54612be9dd975860419a03bc41e8195f10528dd4473072a6a948975  60-jp2601-camera.rules

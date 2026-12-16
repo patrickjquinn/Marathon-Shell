@@ -245,6 +245,36 @@ install(CODE "set(_wants \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/systemd/sys
     file(CREATE_LINK ../marathon-power-profiles.service
          \"\${_wants}/marathon-power-profiles.service\" SYMBOLIC)")
 
+# Ad blocking: org.marathonos.AdBlock and systemd-resolved's lookup hook,
+# started at boot (off, it exits) and by Settings over the bus.
+set(MARATHON_ADBLOCKD_BIN
+    "${MARATHON_CARGO_TARGET_DIR}/${_cargo_profile_dir}/marathon-adblockd")
+add_custom_target(marathon_adblockd_cargo ALL
+    COMMAND ${_cargo_env} "${MARATHON_CARGO}" build -p marathon-adblock
+            ${_cargo_flags} ${_cargo_profile_flag}
+    BYPRODUCTS "${MARATHON_ADBLOCKD_BIN}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Building marathon-adblockd (Rust)"
+    USES_TERMINAL
+    VERBATIM)
+install(PROGRAMS "${MARATHON_ADBLOCKD_BIN}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+configure_file(marathon-adblock/data/marathon-adblockd.service.in
+    marathon-adblockd.service @ONLY)
+configure_file(marathon-adblock/data/org.marathonos.AdBlock.service.in
+    org.marathonos.AdBlock.service @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/marathon-adblockd.service"
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/systemd/system)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.marathonos.AdBlock.service"
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system-services)
+install(FILES marathon-adblock/data/org.marathonos.AdBlock.conf
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/system.d)
+install(FILES marathon-adblock/data/org.marathonos.adblock.policy
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/polkit-1/actions)
+install(CODE "set(_wants \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/systemd/system/multi-user.target.wants\")
+    file(MAKE_DIRECTORY \"\${_wants}\")
+    file(CREATE_LINK ../marathon-adblockd.service
+         \"\${_wants}/marathon-adblockd.service\" SYMBOLIC)")
+
 # The charging screen a charger-started phone boots into instead of the
 # session: a generator picks marathon-charging.target from the boot reason.
 set(MARATHON_CHARGER_BIN

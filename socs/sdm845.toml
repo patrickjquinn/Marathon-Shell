@@ -15,3 +15,8 @@ render_node = "/dev/dri/renderD128"
 driver = "msm (freedreno)"
 gles_max = "3.2"
 msaa = false
+
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false

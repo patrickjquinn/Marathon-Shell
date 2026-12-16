@@ -4,7 +4,7 @@
 pkgname=device-hackberrypi-cm5-marathon
 pkgdesc="HackberryPi CM5 enclosure layer for Marathon OS (panel + battery + BBQ kbd)"
 pkgver=1.0.0
-pkgrel=35
+pkgrel=36
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="Apache-2.0"
 arch="aarch64"
@@ -14,6 +14,7 @@ options="!check !archcheck"
 # only and the include line in /boot/usercfg.txt silently no-ops.
 depends="
 	device-raspberry-pi5-marathon
+	marathon-android
 "
 # Takes over /etc/marathon/device-profile.conf from the Pi 5 base.
 replaces="device-raspberry-pi5-marathon"
@@ -25,9 +26,6 @@ source="
 	90-marathon-irq-dwc2.rules
 	marathon-irq-dwc2
 	marathon-cm5-fuelgauge.conf
-	marathon-deckard.conf
-	marathon-deckard.tmpfiles
-	50-marathon-deckard.rules
 	deckard.cfg
 	DeckardHackberryPiRes.apk
 	hackberrypi.modules
@@ -86,17 +84,10 @@ package() {
 	# enumerates after the modules-load.d phase on cold boot).
 	install -Dm644 "$srcdir/marathon-cm5-fuelgauge.conf" \
 		"$pkgdir/usr/lib/modules-load.d/marathon-cm5-fuelgauge.conf"
-	install -Dm644 "$srcdir/marathon-deckard.conf" \
-		"$pkgdir/usr/lib/modules-load.d/marathon-deckard.conf"
 
-	# Deckard: seed config (its Init keeps the properties), and the phone
-	# user may start Android's container.
+	# Deckard's seed config (its Init keeps the properties).
 	install -Dm644 "$srcdir/deckard.cfg" \
 		"$pkgdir/usr/share/marathon/deckard.cfg"
-	install -Dm644 "$srcdir/marathon-deckard.tmpfiles" \
-		"$pkgdir/usr/lib/tmpfiles.d/marathon-deckard.conf"
-	install -Dm644 "$srcdir/50-marathon-deckard.rules" \
-		"$pkgdir/usr/share/polkit-1/rules.d/50-marathon-deckard.rules"
 	# Built from DeckardHackberryPiRes/ with Deckard's image/tools/build-apk.sh.
 	install -Dm644 "$srcdir/DeckardHackberryPiRes.apk" \
 		"$pkgdir/usr/share/deckard/overlay/system/product/overlay/DeckardHackberryPiRes/DeckardHackberryPiRes.apk"
@@ -112,9 +103,6 @@ a457f7f97758b002ffb81cfc33774d6843f18ab6e7c2ccbed85bfecde799a7e5d2144527f66ac576
 37db89a8cbd348cd32eb5bbce831edb1f7bc6bc56a17be4ec2a05a5bdef6e16c31871983606e51d1abfbdbd1353daad5c24db353fa04b33c3a03b918b74d7b1d  90-marathon-irq-dwc2.rules
 89c51433ed181fd0bc2bbd482ded56151371a297420b714ea373f2ae8b4f93eb74234c87c47d79831d672b316e8b96a6d24d42d50aef6e01ce6e19313d669623  marathon-irq-dwc2
 c01c58dc77b79d63ed7994bd8c78bea44bf7060c49da91b2faef0fa46bcae989ea9c0b5f06c4ddee701c46f955a5fc406564ec917b09b54b1670c856c57386b2  marathon-cm5-fuelgauge.conf
-e2e6780617ee979efb23dd971ccf96cb0fcbe778055680c6bef403af95c2ba4ab41e028f3f661d99e63c486882373de76f6433906e7a00c4c0774235b798981c  marathon-deckard.conf
-f56b5f79e54d0fc78ac9c2b86f5da075117d1f15117ac5881f64d6ed6572681889b5354a45a22f4f3ff7d8c3e6a816b001bca4e2f5d71fd8aea1255e75d7daaa  marathon-deckard.tmpfiles
-SKIP  50-marathon-deckard.rules
 460615e36e35eca1bd91948b817163ffb858c6a7b79b6c391af19fe599b79171fd3d78a54ef9fec1e38958876a4e20356b7a18e30d3a2046286940d3fc8ef742  deckard.cfg
 f3bc1e3559e72fb8f4eda465735f04541324bb5eb5b0f8431d360ec46a9873320dfb32c6ef16ef8f378fccbf4e241d08e589a56db4b0344f0fd903308086b1a4  DeckardHackberryPiRes.apk
 5d1df39b4c12e370e1d1c4069820a476d3a760a8186f36fcc409db086ae57e98a4623de646723ac1b4b689df7965597a5613f5dcf84058e213b67e858ae1791d  hackberrypi.modules

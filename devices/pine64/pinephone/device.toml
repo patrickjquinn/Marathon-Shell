@@ -6,7 +6,28 @@ name = "PINE64 PinePhone"
 manufacturer = "PINE64"
 soc = "sun50i-a64"
 status = "working"
+class = "phone"
 package = "device-pine64-pinephone-marathon"
+
+[capabilities]
+# Not yet: the root is not a file on a userdata carrier.
+carrier = false
+# Not yet: nothing asks for a PIN at boot without the carrier.
+luks = false
+# Not yet: not set up for the boot.scr path.
+boot_counting = false
+ota = "generic"
+# Not yet: Deckard has not run on its kernel.
+deckard = false
+# Not yet: not checked on Marathon.
+modem = false
+# Not yet: not checked on Marathon.
+gnss = false
+# Not yet: not checked on Marathon.
+camera = false
+nfc = false
+keyboard = false
+trackpad = false
 
 [build]
 target = "pine64-pinephone"

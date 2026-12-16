@@ -37,6 +37,10 @@
         }
       }
     },
+    "capabilities": {
+      "description": "Capability defaults for every device on this SoC; a device's own keys win.",
+      "$ref": "../devices/device.schema.json#/$defs/capabilities"
+    },
     "profile": {
       "description": "device-profile.conf defaults for every device on this SoC; a device's own profile keys win.",
       "$ref": "../devices/device.schema.json#/$defs/profile"

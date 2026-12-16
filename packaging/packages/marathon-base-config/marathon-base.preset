@@ -1,0 +1,5 @@
+# D-Bus activates it for the rare client; nothing needs it at boot.
+disable udisks2.service
+# Alpine's unit flushes every table, Deckard's NAT included; Marathon loads
+# its own (marathon-base-firewall.service).
+disable nftables.service

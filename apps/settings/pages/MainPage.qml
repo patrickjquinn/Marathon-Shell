@@ -64,6 +64,8 @@ Page {
             return Logic.assistKeyActionTitle(Logic.assistKeyAction(Settings.assistKeyPress, Settings.pilotEnabled)) + " · " + Logic.assistKeyActionTitle(Logic.assistKeyAction(Settings.assistKeyHold, Settings.pilotEnabled));
         case "privacyswitch":
             return Logic.privacySwitchSummary(Settings.privacySwitch);
+        case "adblock":
+            return AdBlocking.available ? Logic.adBlockSummary(AdBlocking.mode, AdBlocking.domains, AdBlocking.updating) : "";
         case "nfc":
             return Settings.nfcEnabled ? qsTr("On") : qsTr("Off");
         case "pilot":

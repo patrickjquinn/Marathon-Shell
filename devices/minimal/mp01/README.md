@@ -1,8 +1,8 @@
 # Minimal Phone MP01 (board Z10)
 
 MediaTek Helio G99 (MT6789), 4.3-inch e-paper, AW9523B physical keyboard.
-Bring-up: everything above the kernel is in the tree; no Marathon kernel
-has booted on the phone yet.
+Bring-up: Marathon boots and runs on the phone (`linux-minimal-mp01`), from
+the stock LK through U-Boot in `boot_b`; see [FLASHING.md](FLASHING.md).
 
 Sources: the factory device tree (base and Z10 overlay), the stock
 `getprop`, `lsmod` and input dump, the partition table, and
@@ -11,22 +11,23 @@ Sources: the factory device tree (base and Z10 overlay), the stock
 
 ## Hardware
 
-**Untested** means the part is there and the stock system drives it,
-but no Marathon kernel has run it. **Not fitted** means the factory DT
+**Works** means checked on the phone under Marathon. **Untested** means
+the part is there and the stock system drives it, but nobody has checked
+it under Marathon yet. **Not fitted** means the factory DT
 declares it but stock loads no driver for it.
 
 | Subsystem | Part | State | Notes |
 |---|---|---|---|
-| SoC, UFS, PMIC | MT6789, UFS at 11270000, MT6366 | untested | Same addresses, PSCI states and UFS clocks as the Q25 |
-| Display | Z10 e-paper on DSI0, Pango CPLD on i2c7 0x4b | untested | `panel-minimal-z10-eink` and the DSI `data-lanes` order (lanes 2/3 crossed) are in `linux-minimal-mp01`. The driver cannot address the CPLD's firmware-update registers |
-| Display orientation | panel mounted at 270° | untested | `MTK_LCM_PHYSICAL_ROTATION = 270`, so scanout is 800x600 while the UI is 600x800. The DT's `rotation = <270>` makes the connector's panel orientation "Left Side Up"; fbcon follows it, and so does the shell's compositor (`panel_orientation = "kms"`), which turns the scene and the `wl_output` |
+| SoC, UFS, PMIC | MT6789, UFS at 11270000, MT6366 | works | Same addresses, PSCI states and UFS clocks as the Q25 |
+| Display | Z10 e-paper on DSI0, Pango CPLD on i2c7 0x4b | works | `panel-minimal-z10-eink` and the DSI `data-lanes` order (lanes 2/3 crossed) are in `linux-minimal-mp01`. The driver cannot address the CPLD's firmware-update registers |
+| Display orientation | panel mounted at 270° | works | `MTK_LCM_PHYSICAL_ROTATION = 270`, so scanout is 800x600 while the UI is 600x800. The DT's `rotation = <270>` makes the connector's panel orientation "Left Side Up"; fbcon follows it, and so does the shell's compositor (`panel_orientation = "kms"`), which turns the scene and the `wl_output` |
 | Frontlight, warm light | white LEDs on `disp_pwm` (backlight `backlight`, capped at the stock 25% duty), warm LEDs on PWM_1 (LED `amber:frontlight`) | both light (user-confirmed); white needed `mp01-0028` before its PWM reached GPIO84; both come up lit at boot | The shell's brightness slider drives the white string; the night light crossfades it into the warm one by its warmth (profile `frontlight_warm`) |
-| Touch | FocalTech on i2c0 0x38 (IRQ GPIO9, reset GPIO152) | untested | The controller reads 0–600 x 0–800 upright; the DT (`touchscreen-inverted-x`, `touchscreen-swapped-x-y`) reports it in the 800x600 scanout frame, so it turns with the display and needs no `touch_params`. The three keys printed under the panel (back, home, recents) are touch-overlay segments in the DT (`mp01-0037`, `mp01-0038`): KEY_BACK, KEY_HOMEPAGE, KEY_APPSELECT |
-| Keyboard | AW9523B 6x6 matrix on i2c6 0x5b | untested | Keymap goes in the DT (`linux,keymap` on `gpio-matrix-keypad` over `pinctrl-aw9523`). `60-mp01-keyboard.rules` marks it as the built-in keyboard. Symbol layer: open question |
+| Touch | FocalTech on i2c0 0x38 (IRQ GPIO9, reset GPIO152) | works | The controller reads 0–600 x 0–800 upright; the DT (`touchscreen-inverted-x`, `touchscreen-swapped-x-y`) reports it in the 800x600 scanout frame, so it turns with the display and needs no `touch_params`. The three keys printed under the panel (back, home, recents) are touch-overlay segments in the DT (`mp01-0037`, `mp01-0038`): KEY_BACK, KEY_HOMEPAGE, KEY_APPSELECT |
+| Keyboard | AW9523B 6x6 matrix on i2c6 0x5b | works | Keymap goes in the DT (`linux,keymap` on `gpio-matrix-keypad` over `pinctrl-aw9523`). `60-mp01-keyboard.rules` marks it as the built-in keyboard. The Alt layer types the printed numbers and symbols |
 | Keyboard light | AW9523B P0_0, P0_1, P1_0, P1_1 in LED mode | built (r8), untested | One LED, `6-005b::kbd_backlight`, on the four outputs stock lights together (`mp01-0041`..`0043` add LED mode to `pinctrl-aw9523`); 0-255 is the constant current, up to 37 mA. The shell lights it on a keypress |
 | Trackpad | — | not fitted | Stock `ff_key` (arrows, enter) is the fingerprint sensor's navigation |
 | Keys | PMIC power and volume up, keypad volume down | untested | Same keypad pins as the Q25 |
-| Wi-Fi, Bluetooth, FM | CONNSYS, `wlan_drv_gen4m_6789`, `wmt_drv`, A-die MT6631 | untested | Same drivers, units and firmware as the Q25 (`mp01-kernel-modules`, `mt6789-platform`, `q25-connsys-firmware`) |
+| Wi-Fi, Bluetooth, FM | CONNSYS, `wlan_drv_gen4m_6789`, `wmt_drv`, A-die MT6631 | Wi-Fi works; Bluetooth powers up, pairing untested; FM untested | Same drivers, units and firmware as the Q25 (`mp01-kernel-modules`, `mt6789-platform`, `q25-connsys-firmware`) |
 | GNSS | CONNSYS GNSS, L1 and L5 LNAs | untested | `q25-gnss-firmware` only knows the Q25's `libmnl.so` (sha256 `c0eba0a2…`); the MP01's is another build (`784eb16e…`) whose MT6789 L1 image offset is not yet found |
 | Modem | MD1 over ECCCI, LTE | blocked | `q25-md1-owner` hardcodes the Q25's memory map. The MD1 image is on the phone's own `md1img_a` |
 | Audio | MT6366 codec and AFE, OCA72390 PA (i2c6 0x58) | binds; reported silent | Card `mp01-mt6366` from the Q25's machine driver (`mp01-audio.dtso`); the PA's Music/Off lists come from the phone's `ocs72xxx_cf.bin`. Stock also loads RT5512 and TFA98xx drivers, which bind nothing. The PA is the card's aux device; DAPM routes DL1 to it through LOL (see "Audio" below) |
@@ -44,13 +45,15 @@ declares it but stock loads no driver for it.
 
 ## The system
 
-The MP01 carries what every Marathon phone does (`marathon-phone`):
+The MP01 carries what every Marathon device does (`marathon-base-config`):
 Plymouth's splash and its hand-over to the shell, the default-deny
-firewall and kernel hardening, logind's key policy, USB networking and
-Android (Deckard). `marathon-carrier` gives it the encrypted `/home` (the
+firewall and kernel hardening, logind's key policy. As a phone it adds
+USB networking (`marathon-phone`), and it takes Android
+(`marathon-android`) and `marathon-carrier`: the encrypted `/home` (the
 PIN is asked on Plymouth's prompt, with the keyboard's Alt digits), root
-growth and the over-the-air root install with its boot counting.
-`scripts/ci/check-phone-baseline.py` fails CI when a phone drifts from that.
+growth and the over-the-air root install with its boot counting
+(docs/PORTING.md). `tools/devices/devices.py layers` fails CI when a
+device drifts from its class and capabilities.
 
 What is the MP01's own:
 

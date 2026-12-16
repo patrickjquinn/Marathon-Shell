@@ -8,6 +8,17 @@ id = "qemu-aarch64"
 name = "QEMU aarch64 (developer simulator)"
 soc = "qemu-virt"
 status = "working"
+class = "sim"
+
+[capabilities]
+carrier = false
+# Not yet: the simulator boots a plain root.
+luks = false
+# Not yet: not checked in the simulator.
+boot_counting = false
+ota = "generic"
+# Not yet: no Android images for virtio.
+deckard = false
 
 [build]
 target = "qemu-aarch64"

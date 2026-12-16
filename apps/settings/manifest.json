@@ -166,6 +166,11 @@
       "description": "What apps may use, and the in-use indicator",
       "keywords": ["permissions", "privacy", "camera", "microphone", "location", "contacts", "calendar", "files", "allow", "deny", "revoke", "in-use indicator"]
     },
+    "adblock": {
+      "title": "Ad blocking",
+      "description": "Block ads, trackers and scam sites in every app",
+      "keywords": ["ad blocker", "adblock", "ads", "adverts", "trackers", "tracking", "adaway", "dns", "hosts", "allow site", "scam", "malware"]
+    },
     "accounts": {
       "title": "Accounts",
       "description": "Accounts that sync contacts and calendars",

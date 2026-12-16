@@ -4,6 +4,7 @@
 # resolve here (tests/lint/check-icon-map.sh).
 about info
 accept check
+adblock shield
 add plus
 add-to-grid dots-nine
 airplane-mode airplane

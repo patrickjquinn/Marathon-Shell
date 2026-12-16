@@ -87,12 +87,13 @@ impl Policy<'_> {
     }
 
     /// Feedback (Silica's pulley menus and buttons play through the
-    /// shell's NGF) for every app, the battery's history for Settings,
-    /// `GeoClue` for an app with "location".
+    /// shell's NGF) for every app, the battery's history and ad blocking for
+    /// Settings, `GeoClue` for an app with "location".
     pub(crate) fn system(&self) -> Vec<String> {
         let mut names = vec![NGF];
         if self.has("system") {
             names.push("org.freedesktop.UPower");
+            names.push("org.marathonos.AdBlock");
         }
         if self.has("location") {
             names.push("org.freedesktop.GeoClue2");
@@ -390,6 +391,7 @@ mod tests {
         }
         .system();
         assert!(system.contains(&"--talk=org.freedesktop.UPower".to_owned()));
+        assert!(system.contains(&"--talk=org.marathonos.AdBlock".to_owned()));
         assert!(system.contains(&"--talk=org.freedesktop.GeoClue2".to_owned()));
     }
 
