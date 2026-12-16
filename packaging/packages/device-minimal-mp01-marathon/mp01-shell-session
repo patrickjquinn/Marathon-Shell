@@ -7,20 +7,22 @@ if udevadm wait --timeout=15 /dev/dri/mp01-display /dev/dri/renderD128 2>/dev/nu
     export QT_QPA_PLATFORM=eglfs
     export QT_QPA_EGLFS_INTEGRATION=eglfs_kms
     export QT_QPA_EGLFS_KMS_CONFIG=/etc/mp01/eglfs-kms.json
-    # E-paper direct drive, while /run/mp01-epd-direct exists (gone at the
-    # next boot): the scene renders offscreen on Panfrost and the shell
-    # drives the panel through mediatek-drm itself (epd.rs).
-    if [ -e /run/mp01-epd-direct ]; then
-        export MARATHON_EPD_DIRECT=1
+    # E-paper direct drive: the scene renders offscreen on Panfrost and the
+    # shell drives the panel through mediatek-drm itself (epd.rs). Through
+    # the CPLD's three-state image while its slot holds it (mp01-cpld-slot),
+    # or by hand while /run/mp01-epd-e exists (it may set MARATHON_EPD_E_*);
+    # the kernel's scan-once overlay while only /run/mp01-epd-direct does.
+    if [ "$(cat /run/mp01-cpld-slot 2>/dev/null)" = e2 ] || [ -e /run/mp01-epd-e ]; then
+        export MARATHON_EPD_DIRECT=1 MARATHON_EPD_E=1
         export QT_QPA_EGLFS_KMS_CONFIG=/etc/mp01/eglfs-kms-direct.json
-        # The CPLD's three-state image instead of the kernel's scan-once
-        # overlay, while /run/mp01-epd-e exists; it may set MARATHON_EPD_E_*.
         if [ -e /run/mp01-epd-e ]; then
-            export MARATHON_EPD_E=1
             set -a
             . /run/mp01-epd-e
             set +a
         fi
+    elif [ -e /run/mp01-epd-direct ]; then
+        export MARATHON_EPD_DIRECT=1
+        export QT_QPA_EGLFS_KMS_CONFIG=/etc/mp01/eglfs-kms-direct.json
     fi
     export QSG_RHI_BACKEND=opengl
     export GBM_BACKENDS_PATH=/usr/lib/gbm

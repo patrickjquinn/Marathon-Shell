@@ -1,0 +1,363 @@
+#!/usr/bin/python3 -I
+"""The MP01 CPLD's application slot: stock v37 or E2, the three-state image the shell's
+direct drive needs (crates/marathon-shell-native/src/epd/tern.rs).
+
+    mp01-cpld-slot [ensure]   make the slot what /etc/mp01/cpld-slot asks for (e2 if unset)
+    mp01-cpld-slot e2|stock   make it that now; the panel loads it at its next power-up
+    mp01-cpld-slot status     read only
+
+E2 is stock v37 with the bytes in PAGES changed: no vendor image ships here. Each page is
+stock, E2 or torn, and any mix can be driven to either target. The stock pages are kept in
+STATE, taken from the slot the first time it is read whole and clean, so a torn page can be
+rewritten. Nothing is written unless the running design is v37 (fw 0x37, wf 16) with an
+idle status word, and only these pages, only with data whose sha is pinned below.
+
+The result goes to /run/mp01-cpld-slot: what the slot holds (e2, stock, mixed, unknown),
+not what the panel has loaded.
+
+Bridge opcodes: WREN 51, WRDIS 52, RDSR A3, READ 30, PROGRAM 20; user registers 80/84.
+Never erase, lock or control-register opcodes."""
+import ctypes, fcntl, hashlib, os, sys, syslog, time
+
+BUS, ADDR = 7, 0x4B
+CPLD = "/sys/bus/i2c/devices/7-004b"
+WANT = "/etc/mp01/cpld-slot"
+RESULT = "/run/mp01-cpld-slot"
+STATE = "/var/lib/mp01-cpld-slot"
+LOCK = "/run/mp01-cpld-slot.lock"
+FW, WF, IDLE = 0x37, 16, bytes.fromhex("d0ef8904")
+PAGE, PAGES_PER_HEAP = 256, 320
+SLOT = range(572, 1143)
+CRC_PAGES = (573, 1140, 1141)
+BUSY_BIT, BUSY_TIMEOUT = 21, 0.5
+SLOT_STOCK = "45f328f60c3e5c69abd712dab15f0e6026ed2e2b2b5f3ca6ca09f0bfeeacf38d"
+# page: (stock sha256, E2 sha256, [(offset, stock byte, E2 byte)])
+PAGES = {
+    573: ("8f28be963acd34297d83b73740f07d40c125e04af4eb37b7b28be9fa03dfff79",
+          "4ff74da0836d3ddcb6b281afae548eeda1b285e372cc44130b0cad62a6a7da23",
+          [(59, 0x14, 0x00)]),
+    840: ("70d36e268e5e2a0606ce0cd6306f72389d3f1a874ede0523cb774aa2a5ce2dc7",
+          "afa3628f42d5d4be30a54c26b5611a6af09db1beb46de033ffb615273e5a14a3",
+          [(168, 0x50, 0x55), (169, 0x10, 0x55), (170, 0x00, 0x50)]),
+    841: ("45e2d3d7ec58f40d997065be0ed616ea9e8d148f82023342290436bbcb2918aa",
+          "197530b7d8aaf4ace6c0806e83afa5211cdeeebc4ad7ea79345e9ff2cf2041fc",
+          [(180, 0x50, 0x55), (181, 0x10, 0x55), (182, 0xfc, 0x5c)]),
+    859: ("47891dbcb524eab757d77cd69d635b00fa49da7bf36d377ee721dccc057aeb5e",
+          "eb7711d609bc3ac98c79080881a956894e55d20a9137a4a761eb175c2d5fa276",
+          [(135, 0x20, 0x00)]),
+    861: ("7c18e5ff13d981a886718b4e7acb662105727b7c948525ec75222e7d8c52124f",
+          "64b741d92147fa5836dad22732b5144b14968097776f2c1b8fe8de78ca8981a8",
+          [(159, 0x42, 0x56), (195, 0x00, 0x80), (197, 0x14, 0x08)]),
+    862: ("acceb5ce67ec89fee134a54aa03efcce35cf3941b1e43fce3b48aac633de883d",
+          "7063ad2a42f2302df0017896d80481c9b144453c1133898f0aad318db0a2fd48",
+          [(171, 0x04, 0x00), (207, 0x00, 0x20), (209, 0x01, 0x03)]),
+    868: ("854204bedde47d5814cc3c8a51e067dcaca622ed30e5d91f4f7c3c6a33231551",
+          "509b9f80bd1d61719b043ae86b8d4a5f3c91b27e25c6fb43755f7d9b683326e4",
+          [(11, 0x0f, 0x33), (12, 0xcc, 0x3f), (13, 0xcf, 0xff)]),
+    869: ("05580ce37b9d5f903062f0d3d3dc4895105b9697326f7ff2f930f3090308a018",
+          "0f4f29c24680534d1e1acd6624a700450db8be13d5e06014b1979f32553cb86b",
+          [(22, 0xf3, 0xff), (23, 0x0f, 0xff), (24, 0xcc, 0xff), (25, 0xcf, 0xff)]),
+    872: ("e137278cd421ecd4b67c526e7213fab2f40401433a0a9f1a233c35b6efc8a01b",
+          "705c9d3ca9ec9545d600a81b1135bfc98cdc18fcbb67e2b7adab4ccf56a5f005",
+          [(28, 0xf1, 0xf5), (29, 0x11, 0x55), (30, 0x1f, 0x5f)]),
+    873: ("45699f21ce5af2f36a37159cc41df0037f3db0af82293792a6dcaf426c560709",
+          "de45208c94b0984c0b2af4b767215f440f601b2f83c537257fc7115fece4727c",
+          [(40, 0xf1, 0xf5), (41, 0x11, 0x55), (42, 0x1f, 0x5f)]),
+    1140: ("552fca2932dc75700f78f807358de8807691ea943415e6502e679ff404268dce",
+           "e0d62250927c9c2af4668096e5c53cea47397cfdc1a038fa3943b45a2b5fd4af",
+           [(240, 0xa8, 0xa0), (243, 0x01, 0x00), (244, 0x6c, 0xa0), (245, 0x74, 0x00),
+            (246, 0x40, 0x00), (247, 0xa8, 0x00)]),
+    1141: ("dc119f4429583e78277ec0d6a18c1dc4c691eb5a74e1b38d089798b65410840c",
+           "d3fc2e8479e0aefc880ca9bab1a542251dbd9041cedb7762bd0aa6a992def19b",
+           [(24, 0xa8, 0xa0), (27, 0x01, 0x00), (28, 0x4c, 0xa0), (29, 0x0a, 0x00),
+            (30, 0x46, 0x00), (31, 0xbf, 0x00)]),
+}
+I2C_RDWR, I2C_M_RD = 0x0707, 0x0001
+
+
+class Stop(Exception):
+    pass
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def log(msg):
+    print(msg, flush=True)
+    syslog.syslog(msg)
+
+
+def page_addr(p):
+    heap, page = divmod(p, PAGES_PER_HEAP)
+    return heap << 17 | page << 8
+
+
+class Msg(ctypes.Structure):
+    _fields_ = [("addr", ctypes.c_uint16), ("flags", ctypes.c_uint16),
+                ("len", ctypes.c_uint16), ("buf", ctypes.POINTER(ctypes.c_uint8))]
+
+
+class Rdwr(ctypes.Structure):
+    _fields_ = [("msgs", ctypes.POINTER(Msg)), ("nmsgs", ctypes.c_uint32)]
+
+
+class I2C:
+    """I2C_RDWR only, so the panel driver keeps its claim on 0x4b."""
+
+    def __init__(self):
+        self.fd = os.open(f"/dev/i2c-{BUS}", os.O_RDWR)
+
+    def xfer(self, w, rlen):
+        wb = (ctypes.c_uint8 * len(w)).from_buffer_copy(w)
+        msgs = [Msg(ADDR, 0, len(w), wb)]
+        rb = (ctypes.c_uint8 * max(rlen, 1))()
+        if rlen:
+            msgs.append(Msg(ADDR, I2C_M_RD, rlen, rb))
+        fcntl.ioctl(self.fd, I2C_RDWR, Rdwr((Msg * len(msgs))(*msgs), len(msgs)))
+        return bytes(rb[:rlen])
+
+    def user(self, reg):
+        self.xfer(bytes([reg]), 0)
+        rb = (ctypes.c_uint8 * 1)()
+        m = (Msg * 1)(Msg(ADDR, I2C_M_RD, 1, rb))
+        fcntl.ioctl(self.fd, I2C_RDWR, Rdwr(m, 1))
+        return rb[0]
+
+
+class Power:
+    """The CPLD is powered while 7-004b is runtime-active; any suspend between two frames
+    aborts the run."""
+
+    def __init__(self, base=CPLD):
+        self.d = f"{base}/power"
+        for _ in range(60):
+            if os.path.exists(f"{base}/driver"):
+                break
+            time.sleep(0.5)
+        else:
+            raise Stop("no panel driver on the CPLD")
+        self.ctl = self._rd("control")
+        if self.ctl != "on":
+            self._wr("control", "on")
+        for _ in range(50):
+            if self._rd("runtime_status") == "active":
+                break
+            time.sleep(0.1)
+        else:
+            raise Stop("CPLD never powered up")
+        time.sleep(0.5)
+        self.t0 = self._rd("runtime_suspended_time")
+
+    def _rd(self, n):
+        with open(f"{self.d}/{n}") as f:
+            return f.read().strip()
+
+    def _wr(self, n, v):
+        with open(f"{self.d}/{n}", "w") as f:
+            f.write(v)
+
+    def check(self):
+        if self._rd("runtime_status") != "active" or self._rd("runtime_suspended_time") != self.t0:
+            raise Stop("CPLD power dropped mid-run")
+
+    def close(self):
+        if self.ctl != "on":
+            self._wr("control", self.ctl)
+
+
+class Bridge:
+    def __init__(self, bus, power):
+        self.bus, self.power = bus, power
+
+    def frame(self, w, rlen=0):
+        op = w[0]
+        assert op in (0x51, 0x52, 0xA3, 0x30, 0x20), op
+        if op in (0x30, 0x20):
+            ad = w[1] << 16 | w[2] << 8 | w[3]
+            p = (ad >> 17) * PAGES_PER_HEAP + (ad >> 8 & 0x1FF)
+            assert ad == page_addr(p) and p in SLOT, p
+            if op == 0x20:
+                assert p in PAGES and sha(bytes(w[4:])) in PAGES[p][:2] and len(w) == 4 + PAGE, p
+        self.power.check()
+        r = self.bus.xfer(bytes(w), rlen)
+        self.power.check()
+        return r
+
+    def rdsr(self):
+        return self.frame([0xA3, 0, 0, 0], 4)
+
+    def gate(self):
+        fw, wf, st = self.bus.user(0x80), self.bus.user(0x84), self.rdsr()
+        if (fw, wf, st) != (FW, WF, IDLE):
+            raise Stop(f"CPLD is fw {fw:#x} wf {wf} status {st.hex()}, not v37 idle: nothing written")
+
+    def read(self, p):
+        self.frame([0x51])
+        self.rdsr()
+        r = self.frame([0x30, *page_addr(p).to_bytes(3, "big"), 0], PAGE)
+        self.frame([0x52])
+        return r
+
+    def program(self, p, data):
+        self.frame([0x51])
+        self.frame([0x20, *page_addr(p).to_bytes(3, "big"), *data])
+        time.sleep(0.002)
+        t0 = time.monotonic()
+        while int.from_bytes(st := self.rdsr(), "little") >> BUSY_BIT & 1:
+            if time.monotonic() - t0 > BUSY_TIMEOUT:
+                raise Stop(f"page {p}: still busy after {BUSY_TIMEOUT} s")
+            time.sleep(0.001)
+        self.frame([0x52])
+        if st != IDLE:
+            raise Stop(f"page {p}: status {st.hex()} after PROGRAM")
+
+
+def kind(p, data):
+    s = sha(data)
+    return "stock" if s == PAGES[p][0] else "e2" if s == PAGES[p][1] else "torn"
+
+
+def convert(p, data, to):
+    """A clean page as the other image; the edits are byte-exact both ways."""
+    out = bytearray(data)
+    for off, stock, e2 in PAGES[p][2]:
+        out[off] = e2 if to == "e2" else stock
+    return bytes(out)
+
+
+class Slot:
+    def __init__(self, bridge, state=None):
+        self.b, self.state = bridge, state or STATE
+        self.pages = {p: bridge.read(p) for p in PAGES}
+
+    def kinds(self):
+        return {p: kind(p, d) for p, d in self.pages.items()}
+
+    def summary(self):
+        ks = set(self.kinds().values())
+        return "torn" if "torn" in ks else ks.pop() if len(ks) == 1 else "mixed"
+
+    def backup_path(self, p):
+        return os.path.join(self.state, f"{p}.stock")
+
+    def stock_page(self, p):
+        """From the slot when the page is clean, else from the backup; None if neither."""
+        k = kind(p, self.pages[p])
+        if k != "torn":
+            return self.pages[p] if k == "stock" else convert(p, self.pages[p], "stock")
+        try:
+            with open(self.backup_path(p), "rb") as f:
+                data = f.read()
+        except OSError:
+            return None
+        return data if kind(p, data) == "stock" else None
+
+    def keep_backup(self):
+        """The stock pages, once the whole slot read back as stock v37 (any mix of clean
+        stock/E2 pages counts: they are converted back first)."""
+        if all(os.path.exists(self.backup_path(p)) for p in PAGES):
+            return
+        if "torn" in self.kinds().values():
+            return
+        whole = bytearray()
+        for p in SLOT:
+            whole += self.stock_page(p) if p in PAGES else self.b.read(p)
+        if sha(bytes(whole)) != SLOT_STOCK:
+            raise Stop(f"slot is not stock v37 under the E2 pages (sha {sha(bytes(whole))[:16]}): nothing written")
+        os.makedirs(self.state, mode=0o700, exist_ok=True)
+        for p in PAGES:
+            path = self.backup_path(p)
+            with open(path + ".tmp", "wb") as f:
+                f.write(self.stock_page(p))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(path + ".tmp", path)
+        log(f"stock pages kept in {self.state}")
+
+    def drive(self, to):
+        """Every page to TO. Towards E2 the CRC pages go first, towards stock last, so an
+        interrupted run never leaves edited fabric under a live CRC check."""
+        targets = {}
+        for p in PAGES:
+            stock = self.stock_page(p)
+            if stock is None:
+                raise Stop(f"page {p} is torn and no stock copy is kept: nothing written")
+            targets[p] = stock if to == "stock" else convert(p, stock, "e2")
+        crc = [p for p in PAGES if p in CRC_PAGES]
+        rest = [p for p in PAGES if p not in CRC_PAGES]
+        for p in crc + rest if to == "e2" else rest + crc:
+            want = targets[p]
+            if self.pages[p] == want:
+                continue
+            before = sha(self.pages[p])
+            for _ in range(3):
+                self.b.program(p, want)
+                self.pages[p] = self.b.read(p)
+                if self.pages[p] == want:
+                    break
+            log(f"page {p}: {before[:16]} -> {sha(self.pages[p])[:16]} ({kind(p, self.pages[p])})")
+            if self.pages[p] != want:
+                raise Stop(f"page {p} did not read back as {to}")
+
+
+def result(state):
+    with open(RESULT + ".tmp", "w") as f:
+        f.write(state + "\n")
+    os.replace(RESULT + ".tmp", RESULT)
+
+
+def wanted():
+    try:
+        with open(WANT) as f:
+            w = f.read().strip()
+    except FileNotFoundError:
+        return "e2"
+    if w not in ("e2", "stock"):
+        raise Stop(f"{WANT}: {w!r} is neither e2 nor stock")
+    return w
+
+
+def run(cmd, bridge):
+    bridge.gate()
+    slot = Slot(bridge)
+    log(f"slot holds {slot.summary()}: " + " ".join(f"{p}:{k}" for p, k in slot.kinds().items()))
+    if cmd != "status":
+        to = wanted() if cmd == "ensure" else cmd
+        slot.keep_backup()
+        if slot.summary() != to:
+            try:
+                slot.drive(to)
+            except Stop:
+                if to == "e2":
+                    log("E2 write failed: stock pages back")
+                    slot.drive("stock")
+                raise
+            log(f"slot holds {slot.summary()}; the panel loads it at its next power-up")
+    return slot.summary()
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "ensure"
+    if cmd not in ("ensure", "e2", "stock", "status"):
+        sys.exit(__doc__)
+    syslog.openlog("mp01-cpld-slot")
+    lock = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    state, power = "unknown", None
+    try:
+        power = Power()
+        state = run(cmd, Bridge(I2C(), power))
+    except (Stop, OSError) as e:
+        log(f"{e}")
+        return 1
+    finally:
+        if power:
+            power.close()
+        if cmd != "status":
+            result(state if state in ("e2", "stock", "mixed") else "unknown")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

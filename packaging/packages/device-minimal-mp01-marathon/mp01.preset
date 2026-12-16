@@ -4,3 +4,5 @@ disable ModemManager.service
 # network it joins. Sorts before 10-marathon.preset, which enables it.
 disable avahi-daemon.service
 disable avahi-daemon.socket
+# The CPLD slot holds the three-state e-paper image the shell drives.
+enable mp01-cpld-slot.service
