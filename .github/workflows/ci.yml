@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run; main's runs finish, as
+# only they save the caches every pull request restores.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Configures with -DBUILD_TESTING=ON, builds, runs ctest under
 # QT_QPA_PLATFORM=offscreen (Rust_Crates runs `cargo test` for crates/), then
