@@ -108,7 +108,13 @@ _mt6789="
 	0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
 	0147-hwrng-mtk-Add-MT6789-support.patch
 	0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
+	0152-nfc-nci-Complete-NFCEE-discovery-after-its-last-noti.patch
 	0153-dt-bindings-mmc-mtk-sd-Add-MT6789.patch
+	0157-dt-bindings-usb-mediatek-musb-Add-MT6789-and-a-USB-C.patch
+	0158-usb-musb-mediatek-Hold-an-OTG-port-awake-while-it-ha.patch
+	0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
+	0167-dt-bindings-usb-mediatek-musb-Add-role-switch-defaul.patch
+	0168-usb-musb-mediatek-Take-the-default-role-on-VBUS-with.patch
 	0170-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
 	0172-dt-bindings-thermal-mediatek-Add-MT6789-LVTS.patch
 	0173-thermal-drivers-mediatek-lvts-Make-the-measurement-ti.patch
@@ -122,7 +128,10 @@ _mt6789="
 	0181-arm64-dts-mediatek-mt6789-Add-the-AUXADC.patch
 	0183-binder-look-up-freeze-targets-in-the-caller-s-pid-na.patch
 	0185-nfc-nci-Add-a-raw-device-for-userspace-NCI-stacks.patch
+	0187-power-supply-mt6358-gauge-Walk-the-counter-towards-th.patch
 	0188-drm-panfrost-Expose-timeline-syncobjs.patch
+	0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
+	0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 "
 _board="
 	mp01-0001-dt-bindings-vendor-prefixes-Add-The-Minimal-Company.patch
@@ -173,6 +182,7 @@ _board="
 	mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
 	mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 	mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
+	mp01-0049-arm64-dts-mediatek-mp01-Describe-the-CPU-supplies.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -370,6 +380,7 @@ c95ece2d8bf87fb75e9ec8f376b243413b187360bf2ee6c4f0ad081f641bbacb0fbd1cb9aac0c972
 124142506983d06831bb102ca1d84526c661cd6c8c57c0e76c49fefd4c1b71b75f8c16a410a95a2d7059420220c9907e4b4002e8ddce4774efdc15fad1908b2b  mp01-0046-drm-panel-minimal-z10-eink-Cut-the-power-on-a-panic-.patch
 1e1af00022a3e8293d1f868143494916641312b16a9423de852f1699f76c7c9ee3942ea0adec103d505f47622a5784723ca5a55b31ba8532c2fb926d80b6e0ec  mp01-0047-arm64-dts-mediatek-mp01-Give-the-e-paper-module-its-.patch
 20b0842c3b9b55cd35a0530aedbffa396373ea1b2947f33d6e2f97a75343c6ca1e89bfe01f406a175a385bfbd9ab420881c7b835f092cb56c42054e463a8e044  mp01-0048-Input-matrix_keypad-Scan-again-while-a-key-is-held.patch
+91f5b9f840fd182521bd11561a05b832079f5c456ec43f012a546e36c6a8deaed8ef552e9be771d1d6beb84bc9abc7274636db083d4f2ce34fdaa28ae6f5f9d6  mp01-0049-arm64-dts-mediatek-mp01-Describe-the-CPU-supplies.patch
 718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
 af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
 9f0586dc6ec86a5893e8fcf64e91255a9f64375d33e96d57bc199b15807b38610b2c1b5fd03ade40f8bc787a0a33bc717d0e9d97f167526d471cf000166c85d5  0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch
@@ -442,7 +453,13 @@ e135c9b202af8728506a53af79f0033c553027f99108f93edee09581c12994d7f1e16b6fdd379332
 2b4b6ca86dc5942ae6290bc153e4bee958915a54229456663800f0bccb2d183134f16377d95a00c758fd53dcc5c848b4295c4887aaad13929a023d6da11600f9  0146-dt-bindings-rng-mtk-rng-Add-MT6789.patch
 207c9514e3c46d3bbc492f0b01cb41e849e50c19d4e40b49cec2707dbc21f0d35bc87a7d2c930ecb70a233e5307dd58f8461c7b17c333a3d80e97ea0e4e480ac  0147-hwrng-mtk-Add-MT6789-support.patch
 bb58887ee3b6754507a8e50c623fac022fd366416976db7cea722218b7d8999c4ea1cf6a241b458e4faab7e329846c47c211e8965246ac88b5ebe36b80e17004  0148-arm64-dts-mediatek-mt6789-Add-the-RNG.patch
+5344a3c4bdd1c1521fab38d862827eabe43a8d508b7da27860d86aec087aa788eaa6373cfc574f9308740c5dbde9331e5321e12d7245e724211bd384c9f53df7  0152-nfc-nci-Complete-NFCEE-discovery-after-its-last-noti.patch
 406a681fdc787becdcf18fb9589051418afd9eda143d60d8c89dafd15f04395f969d72521236d6d99245d19b4587587a622f46e8a05c4614147e5341bdfa3220  0153-dt-bindings-mmc-mtk-sd-Add-MT6789.patch
+00a5a3f0995387d2ee8292de38778ff1b1f6e95f010c6fb08f80be2b8fbd1ecd199b451d3127ea2d21d5c2ecf581b706f0b413c2c9cf684915656b7e89ed678f  0157-dt-bindings-usb-mediatek-musb-Add-MT6789-and-a-USB-C.patch
+6a9cc1f90deaabfd76f4bb8ac70c2234cb7fb35352dfdec8ea6ac526eb52d8077b40599a0af23441851edb938878a0f80a03ec088e7663f0674948aa8d2e0508  0158-usb-musb-mediatek-Hold-an-OTG-port-awake-while-it-ha.patch
+2670b487ce4646594813e6d86e233129d8fc3fec2fc9c3ee56cc3a7af9aadbe8ec2cb770ca64eaa6f317383008d12cb8464597277026811be9d7a25bd31ab7b7  0162-i2c-mediatek-Take-only-the-controller-s-own-vbus-sup.patch
+fa07df1ee8141e53a4d2db96b17388ae14e93f30f22aec9c5a080351690c1f1cbd3b22f3240214bfdd21f82fe5fecde76c56b3653085c8f71a6e9d8307bedcb5  0167-dt-bindings-usb-mediatek-musb-Add-role-switch-defaul.patch
+44e1a349a0482b62eb0d5b6e80b38960392a0f4b26bf190918e6b2c29d655156f8421c0b07d60499a93c11cd06d4fcc1c646539b118317f5616abe4ad8a13194  0168-usb-musb-mediatek-Take-the-default-role-on-VBUS-with.patch
 97a4fd49c25f577be256de0a2428606f7a311b32f330ac3e46e1924f39910b09adb44f7785dd2ecb075dd23e657b9d36168085e67d5bdef14bf445d80c9cfd62  0170-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
 f9db3854b30561388a39b291ca07b9abb6e02eef9605b77ebe25c93a600c39156aa09c6eefbd4029ab3df00096d8d038ce6c3a24c27a9c830be5a004044d832d  0172-dt-bindings-thermal-mediatek-Add-MT6789-LVTS.patch
 f8d71b1afa32334beaa69118a64c46d68d721a52b052dd93fa02bfa19b52ddda1645b7fcf2c535ff731db38769e3d7cbd69c2cbbbe7ca827a1b0d327c942aa21  0173-thermal-drivers-mediatek-lvts-Make-the-measurement-ti.patch
@@ -456,7 +473,10 @@ b720a6b26f439636a9e09481c223671119076d0a62ff571cefc0b8238b071f7454e482a7a0b05c7e
 23c93cb8440cc9aba2079ea2c186432a1344ce5f11e06abfd86d07d4509859333161303e3811d88334ef56d46c4ecafa0ade9772b651d02aeeeeb7d544e57d3a  0181-arm64-dts-mediatek-mt6789-Add-the-AUXADC.patch
 5aa54a2cd47d0375183550759f7663fbb0668ae3dfc1b3c44c7e881f60752cfdf5664260c4c1e75dbba742c312eaeaee229294522d5ad0fccc2015f939bf0596  0183-binder-look-up-freeze-targets-in-the-caller-s-pid-na.patch
 6bb6e0f18d113655b15d2ac7a0233c6cb15838b3f2443cb9b9519ac4b849d6b830c382c1b55cbab63df682ffad5ba6b6520c7f1d06c17029e4a5ba1b9cee7b8b  0185-nfc-nci-Add-a-raw-device-for-userspace-NCI-stacks.patch
+1a07fdb08500b5c8d5e2220cef0dc4ccdb77e95e397190a65034468db270365f8502d774d0cfa55159063968943f9a4fbb9c687d3ce59a133da641b0d2c50675  0187-power-supply-mt6358-gauge-Walk-the-counter-towards-th.patch
 c26de581c5434adad0b506b2cb1656880a055c07866b03856852224b9d4096bf912b88b437f0ef5d8a4f51e170246288ccb7a1cdd48338c39d7843073ad8ec2f  0188-drm-panfrost-Expose-timeline-syncobjs.patch
+9c7d118afd86bb53b0a1c8aac08810b99712b2a4538f6cd4918ab76c7d069022c7cfca5f3abf572ea6150e475419e92058d984d81894920000365de5f2567ffb  0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
+d367af203cfcbbf6a8f9e4abe7a41770f3d8f8d3c60f2a3b7f0d9477c2bae71f842b4a99db0735ed4f3329b3fcdea5997fb962c61c797001ed68f68026ffa22b  0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

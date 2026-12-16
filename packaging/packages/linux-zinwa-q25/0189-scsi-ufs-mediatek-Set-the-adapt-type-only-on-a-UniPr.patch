@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 13:49:10 +0000
+Subject: [PATCH] scsi: ufs: mediatek: Set the adapt type only on a UniPro
+ 1.8 host
+
+PA_TxHsAdaptType came with UniPro 1.8 for HS-G4 adapt. A host whose
+PA_LocalVerInfo is older, such as the MT6789's, has no such attribute,
+and every power mode change logged
+
+  dme-set: attr-id 0x15d4 val 0x3 failed 0 retries
+
+The failed write also made the pre-change hook return an error, so the
+core dropped the parameters it had negotiated and used its own. Both
+give HS-G3, rate B, two lanes on the MT6789's UFS 2.2 parts.
+
+Write the attribute, in the FASTAUTO path and after it, only on a host
+the driver found to be UniPro 1.8 (hw_ver.major 3).
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/ufs/host/ufs-mediatek.c | 21 ++++++++++-----------
+ 1 file changed, 10 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/ufs/host/ufs-mediatek.c b/drivers/ufs/host/ufs-mediatek.c
+index 27096d2..d426e54 100644
+--- a/drivers/ufs/host/ufs-mediatek.c
++++ b/drivers/ufs/host/ufs-mediatek.c
+@@ -1407,8 +1407,9 @@ static int ufs_mtk_pre_pwr_change(struct ufs_hba *hba,
+ 		ufshcd_dme_set(hba, UIC_ARG_MIB(PA_HSSERIES),
+ 			       dev_req_params->hs_rate);
+ 
+-		ufshcd_dme_set(hba, UIC_ARG_MIB(PA_TXHSADAPTTYPE),
+-			       PA_NO_ADAPT);
++		if (host->hw_ver.major >= 3)
++			ufshcd_dme_set(hba, UIC_ARG_MIB(PA_TXHSADAPTTYPE),
++				       PA_NO_ADAPT);
+ 
+ 		if (!(hba->quirks & UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING)) {
+ 			ufshcd_dme_set(hba, UIC_ARG_MIB(PA_PWRMODEUSERDATA0),
+@@ -1452,17 +1453,15 @@ static int ufs_mtk_pre_pwr_change(struct ufs_hba *hba,
+ 		return ret;
+ 	}
+ 
++	/* PA_TXHSADAPTTYPE is a UniPro 1.8 attribute */
++	if (host->hw_ver.major < 3)
++		return ret;
++
+ 	if (dev_req_params->pwr_rx == FAST_MODE ||
+ 	    dev_req_params->pwr_rx == FASTAUTO_MODE) {
+-		if (host->hw_ver.major >= 3) {
+-			ret = ufshcd_dme_configure_adapt(hba,
+-						   dev_req_params->gear_tx,
+-						   PA_INITIAL_ADAPT);
+-		} else {
+-			ret = ufshcd_dme_configure_adapt(hba,
+-				   dev_req_params->gear_tx,
+-				   PA_NO_ADAPT);
+-		}
++		ret = ufshcd_dme_configure_adapt(hba,
++					   dev_req_params->gear_tx,
++					   PA_INITIAL_ADAPT);
+ 	} else {
+ 		ret = ufshcd_dme_configure_adapt(hba,
+ 			   dev_req_params->gear_tx,
+-- 
+2.55.0
+

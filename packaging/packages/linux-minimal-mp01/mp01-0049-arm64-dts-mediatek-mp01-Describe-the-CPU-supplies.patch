@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 15 Dec 2026 13:49:10 +0000
+Subject: [PATCH] arm64: dts: mediatek: mp01: Describe the CPU supplies
+
+mediatek-cpufreq-hw takes each CPU's supply before it probes. With none
+described every CPU got a dummy regulator and the boot logged "supply
+cpu not found" eight times.
+
+Name the MT6366's VPROC12 for the Cortex-A55 cluster and VPROC11 for the
+Cortex-A76 cluster, the pairing of MediaTek's MT6789 tables and of the
+MT8183 with the same PMIC. Both bucks are already always on; the MCUPM
+sets their voltage.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/mediatek/mt6789-minimal-mp01.dts | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+index ca4a271..a83e194 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+@@ -408,6 +408,38 @@
+ 	};
+ };
+ 
++&cpu0 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu1 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu2 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu3 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu4 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu5 {
++	cpu-supply = <&mt6366_vproc12_reg>;
++};
++
++&cpu6 {
++	cpu-supply = <&mt6366_vproc11_reg>;
++};
++
++&cpu7 {
++	cpu-supply = <&mt6366_vproc11_reg>;
++};
++
+ &pwrap {
+ 	status = "okay";
+ 
+-- 
+2.55.0
+
