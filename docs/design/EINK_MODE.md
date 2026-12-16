@@ -230,7 +230,7 @@ A still screen must not update. On e-paper:
   loops and never start (`MMotion.gate`);
 - the cell-broadcast banner's pulse is now gated too.
 
-Apps' own carets still blink: see Apps.
+Keel's carets in apps do not blink either: see Apps.
 
 ## Apps
 
@@ -244,8 +244,9 @@ What apps get today, with no change to them:
   dialogs, docked panels, pulley and context menus, list additions and
   removals, fades and Keel's own animation types (`FadeAnimation`,
   `FadeAnimator`, `AddAnimation`, `RemoveAnimation`) are cuts, and busy
-  indicators, pulley busy pulses and switch busy pulses stand still. A
-  navigation is one frame. An animator cannot run for 0 ms (it writes
+  indicators, pulley busy pulses and switch busy pulses stand still.
+  Text carets do not blink, a tap hint shows still, and a swipe hint's
+  moving finger and the swipe-away wiggle do not run. An animator cannot run for 0 ms (it writes
   back its previous value), so a `FadeAnimator` lands on the next frame,
   and the press highlight's animator is switched off instead;
 - the shell's pacing and waveform policy, which see app frames like any
@@ -253,8 +254,7 @@ What apps get today, with no change to them:
 
 Follow-ups, in order of value:
 
-1. **The rest of the e-paper style in Keel.** The caret flash to 0 and
-   a Keel e-ink style flag: Keel then drops the glow on switches, sliders
+1. **The rest of the e-paper style in Keel.** A Keel e-ink style flag: Keel then drops the glow on switches, sliders
    and indicators (visible as dithered halos in the Settings mockup) and
    the page background's gradient. Apps' own animations outside Keel's
    types still run.

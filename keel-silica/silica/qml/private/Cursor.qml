@@ -63,7 +63,7 @@ Private.SilicaRectangle {
         }
     }
 
-    visible: active && (toggled || !_blinkEnabled)
+    visible: active && (toggled || !_blinkEnabled || Theme.reduceMotion) // Modified by Marathon: no blink under Theme.reduceMotion
     color: palette.primaryColor
     width: Math.floor(Theme.dp(2))
 

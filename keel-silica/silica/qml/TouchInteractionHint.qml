@@ -105,6 +105,8 @@ Icon {
     }
 
     function start(): void { // Modified by Shipwright for Qt 6: typed
+        if (Theme.reduceMotion) // Modified by Marathon: no moving finger under Theme.reduceMotion
+            return
         _stopped = false
         _loopsRun = 0
         _startGroup() // Modified by Shipwright for Qt 6

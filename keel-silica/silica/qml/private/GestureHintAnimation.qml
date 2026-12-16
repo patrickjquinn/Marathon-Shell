@@ -10,7 +10,7 @@ import Sailfish.Silica 1.0
 
 SequentialAnimation {
     loops: Animation.Infinite
-    NumberAnimation { from: 0; to: Theme.paddingLarge; duration: 300; easing.type: Easing.OutQuad }
+    NumberAnimation { from: 0; to: Theme.reduceMotion ? 0 : Theme.paddingLarge; duration: 300; easing.type: Easing.OutQuad }
     NumberAnimation { to: 0; duration: 300; easing.type: Easing.InQuad }
     PauseAnimation { duration: 400 }
 }
