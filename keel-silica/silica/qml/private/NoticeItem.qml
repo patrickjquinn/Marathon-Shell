@@ -149,7 +149,7 @@ SilicaControl {
         font.pixelSize: Theme.fontSizeExtraSmall
 
         SequentialAnimation on x {
-            running: label.width > noticeItem.width
+            running: label.width > noticeItem.width && !Theme.reduceMotion // Modified by Marathon: Theme.reduceMotion
             loops: Animation.Infinite
 
             PauseAnimation {

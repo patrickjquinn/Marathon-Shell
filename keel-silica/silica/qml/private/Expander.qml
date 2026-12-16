@@ -23,7 +23,7 @@ Item {
     clip: expandable
     Behavior on height {
         enabled: root.expandable
-        NumberAnimation { duration: 200; easing.type: Easing.InOutQuad }
+        NumberAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad } // Modified by Marathon: Theme.reduceMotion
     }
 
     Item {

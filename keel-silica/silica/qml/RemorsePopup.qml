@@ -161,15 +161,15 @@ RemorseBase {
                     PropertyAnimation {
                         target: remorsePopup
                         property: "y"
-                        duration: 200
+                        duration: Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
                         easing.type: Easing.OutQuad
                     }
                     SequentialAnimation {
-                        PauseAnimation { duration: 150 }
+                        PauseAnimation { duration: Theme.reduceMotion ? 0 : 150 } // Modified by Marathon: Theme.reduceMotion
                         PropertyAnimation {
                             target: remorsePopup
                             property: "_contentOpacity"
-                            duration: 150
+                            duration: Theme.reduceMotion ? 0 : 150 // Modified by Marathon: Theme.reduceMotion
                         }
                     }
                     ScriptAction {
@@ -184,7 +184,7 @@ RemorseBase {
                 PropertyAnimation {
                     target: remorsePopup
                     property: "y"
-                    duration: 200
+                    duration: Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
                     easing.type: Easing.OutQuad
                 }
                 ScriptAction {

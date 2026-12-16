@@ -101,7 +101,7 @@ ViewItem {
             NumberAnimation {
                 properties: "contentHeight, opacity"
                 easing.type: Easing.InOutQuad
-                duration: 200
+                duration: Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
             }
         }
     }

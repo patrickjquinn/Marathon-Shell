@@ -52,7 +52,7 @@ SequentialAnimation {
     function dismiss(target: var, distance: var): void { // Modified by Shipwright for Qt 6: typed
         slideAnimation.target = target
         root.distance = distance
-        slideAnimation.duration = 200
+        slideAnimation.duration = Theme.reduceMotion ? 0 : 200 // Modified by Marathon: Theme.reduceMotion
         slideAnimation.to = -distance
         slideAnimation.easing.type = Easing.InOutQuad
         start()
@@ -68,7 +68,7 @@ SequentialAnimation {
         var progress = Math.abs(delta)
 
         if (progress > Theme.itemSizeMedium || force) {
-            slideAnimation.duration = 300 * (distance - progress) / distance
+            slideAnimation.duration = Theme.reduceMotion ? 0 : 300 * (distance - progress) / distance // Modified by Marathon: Theme.reduceMotion
             if (delta > 0) {
                 slideAnimation.to = distance
             } else {
@@ -78,7 +78,7 @@ SequentialAnimation {
             active = true
         } else {
             // play cancel animation
-            slideAnimation.duration = 100
+            slideAnimation.duration = Theme.reduceMotion ? 0 : 100 // Modified by Marathon: Theme.reduceMotion
             slideAnimation.to = startX
             slideAnimation.easing.type = Easing.InOutQuad
         }

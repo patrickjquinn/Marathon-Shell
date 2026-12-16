@@ -75,7 +75,7 @@ SilicaMouseArea {
     onPreventStealingChanged: if (preventStealing) item.DragFilter.end()
 
     // Modified by Marathon: the press is a rounded, inset highlight that
-    // fades out, not a full-bleed flash.
+    // fades out, not a full-bleed flash; a cut under Theme.reduceMotion.
     Rectangle {
         anchors {
             fill: parent
@@ -87,6 +87,7 @@ SilicaMouseArea {
         opacity: item._showPress ? 1 : 0
 
         Behavior on opacity {
+            enabled: !Theme.reduceMotion
             OpacityAnimator {
                 duration: item._showPress ? 0 : 160
                 easing.type: Easing.OutCubic

@@ -81,7 +81,7 @@ BackgroundItem {
             id: flow
 
             width: parent.width
-            move: Transition { NumberAnimation { properties: "x,y"; easing.type: Easing.InOutQuad; duration: root._duration } }
+            move: Transition { NumberAnimation { properties: "x,y"; easing.type: Easing.InOutQuad; duration: Theme.reduceMotion ? 0 : root._duration } } // Modified by Marathon: Theme.reduceMotion
 
             Label {
                 id: titleText

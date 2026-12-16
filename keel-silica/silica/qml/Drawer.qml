@@ -79,7 +79,7 @@ SilicaItem {
         enabled: !root._immediate // Modified by Shipwright for Qt 6: qualified
         NumberAnimation {
             id: menuProgressAnimation
-            duration: 300
+            duration: Theme.reduceMotion ? 0 : 300 // Modified by Marathon: Theme.reduceMotion
             easing.type: Easing.InOutQuad
         }
     }
@@ -146,7 +146,7 @@ SilicaItem {
             enabled: !root._immediate // Modified by Shipwright for Qt 6: qualified
             NumberAnimation {
                 id: backgroundOpacityAnimation
-                duration: 300
+                duration: Theme.reduceMotion ? 0 : 300 // Modified by Marathon: Theme.reduceMotion
                 easing.type: Easing.InOutCubic
             }
         }

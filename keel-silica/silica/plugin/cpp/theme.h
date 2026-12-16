@@ -87,6 +87,9 @@ class KeelTheme : public QObject
     // Marathon: lists move a page a swipe instead of following the finger,
     // on a panel that cannot (e-paper).
     Q_PROPERTY(bool pagedScrolling READ pagedScrolling NOTIFY pagedScrollingChanged FINAL)
+    // Marathon: Reduce motion, always on on e-paper. Transitions and
+    // animations are cuts and spinners stand still.
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY reduceMotionChanged FINAL)
     Q_PROPERTY(qreal _widthScale READ widthScale NOTIFY _widthScaleChanged FINAL)
     Q_PROPERTY(qreal horizontalPageMargin READ horizontalPageMargin NOTIFY horizontalPageMarginChanged FINAL)
     Q_PROPERTY(qreal itemSizeExtraSmall READ itemSizeExtraSmall NOTIFY itemSizeExtraSmallChanged FINAL)
@@ -180,6 +183,7 @@ public:
     qreal paddingLarge() const { return measured() ? 40 : jsRound(24 * m_pixelRatio); }
     bool phoneScreen() const { return m_phoneScreen; }
     bool pagedScrolling() const { return m_pagedScrolling; }
+    bool reduceMotion() const { return m_reduceMotion; }
     qreal widthScale() const { return m_phoneScreen ? qMax(1.0, m_screenWidth / 540) : m_pixelRatio; }
     qreal horizontalPageMargin() const
     {
@@ -292,6 +296,7 @@ signals:
     void paddingLargeChanged();
     void _phoneScreenChanged();
     void pagedScrollingChanged();
+    void reduceMotionChanged();
     void _widthScaleChanged();
     void horizontalPageMarginChanged();
     void itemSizeExtraSmallChanged();
@@ -356,6 +361,7 @@ private:
     int m_fontSizes[7] = {};
     bool m_phoneScreen = true;
     bool m_pagedScrolling = false;
+    bool m_reduceMotion = false;
     qreal m_screenWidth = 540;
 };
 
