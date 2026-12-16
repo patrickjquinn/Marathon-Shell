@@ -1,0 +1,23 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: follow the kernel's regulatory database
+
+With CFG_SUPPORT_SINGLE_SKU_LOCAL_DB the driver applies regulatory
+rules from its own table, which most countries are missing from; for
+those it logs "Cannot find the ... RegDomain" and falls back to its
+world-wide rules. Build without the local table: the wiphy is an
+ordinary one, cfg80211 applies wireless-regdb's rules for the country,
+and the driver still reparses the channels and tells the firmware.
+---
+diff --git a/wlan/gen4m/include/config.h b/wlan/gen4m/include/config.h
+index f30bb9c..e9b6e3e 100644
+--- a/wlan/gen4m/include/config.h
++++ b/wlan/gen4m/include/config.h
+@@ -1989,7 +1989,7 @@
+ #endif
+ 
+ #ifndef CFG_SUPPORT_SINGLE_SKU_LOCAL_DB
+-#define CFG_SUPPORT_SINGLE_SKU_LOCAL_DB 1
++#define CFG_SUPPORT_SINGLE_SKU_LOCAL_DB 0
+ #endif
+ 
+ #ifndef CFG_SUPPORT_POWER_SKU_ENHANCE
