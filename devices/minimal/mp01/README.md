@@ -39,7 +39,7 @@ declares it but stock loads no driver for it.
 | NFC | NXP PN8x on i2c3 0x28 | untested | Shares GPIO12 with the panel enable and the gate IC |
 | Cameras | S5K3P3SP main (i2c2, 4 lanes), BF2553L front (i2c4, 2 lanes) | not described | No mainline driver for either sensor; Minimal's `mp01-kernel` has both as MTK imgsensor drivers. Rails are GPIO-switched LDOs, not the Q25's WL2868C. The DT has a third sensor (`main_two`, i2c8) that `ProjectConfig.mk` doesn't list, so it is probably not fitted. Plan in "Cameras" below |
 | Flash | LM3643 (i2c6 0x63), OCP81375 (i2c8 0x64) | untested | |
-| Sensors | accelerometer, gyroscope, light, proximity | untested | Behind the SCP, none on the AP |
+| Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | built (r17), untested | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light is in lux by the vendor firmware's conversion and stock's `als_cali.json` gain. Proximity is not registered: its IR LED does not light |
 | Fingerprint | FocalTech FP on SPI (IRQ GPIO8, reset GPIO10) | not described | Stock `focaltech_fp` is a GPIO/IRQ shim: the SPI traffic and matching run in the tkcore TEE, so there is no Linux driver to port. See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 

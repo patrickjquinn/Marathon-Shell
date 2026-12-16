@@ -1,4 +1,4 @@
-From f434f14185c89847b553aac5277a50a637efbb87 Mon Sep 17 00:00:00 2001
+From 9e457191bb570722499c01209956a84e046658ad Mon Sep 17 00:00:00 2001
 From: Patrick Quinn <patrick.jm.quinn@gmail.com>
 Date: Wed, 16 Dec 2026 10:10:37 +0000
 Subject: [PATCH 2/2] iio: light: hx32062se: Add HX32062S support
@@ -15,15 +15,19 @@ Describe each part with a chip structure selected from the match data.
 The HX32062S's proximity engine converts, but no reflection from a
 covering finger or a table reached it with the vendor sequence, so its
 IR LED is evidently not lit and only the ambient light channel is
-registered. Its dark offset was measured face down; its lux scale is an
-approximate 1/1024 lux per count, as the vendor's conversion adapts to
-the light source through its infrared channels and was not reproduced.
+registered.
+
+Its lux conversion is the vendor firmware's at gain setting 0: a dark
+offset of 262968 counts plus a 1024-count margin, trimmed by the low
+three bits of fuse 0x96 in steps of 16384, then 1/89 lux per count
+times als2lux_gain / 1000. Read that gain from tyhx,lux-gain, defaulting
+to the vendor's 1000, and report the scale of both parts as a fraction.
 
 Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
 ---
  drivers/iio/light/Kconfig     |   6 +-
- drivers/iio/light/hx32062se.c | 177 +++++++++++++++++++++++++++++-----
- 2 files changed, 156 insertions(+), 27 deletions(-)
+ drivers/iio/light/hx32062se.c | 208 +++++++++++++++++++++++++++++-----
+ 2 files changed, 184 insertions(+), 30 deletions(-)
 
 diff --git a/drivers/iio/light/Kconfig b/drivers/iio/light/Kconfig
 index 90e07ae..7eaa87e 100644
@@ -46,10 +50,10 @@ index 90e07ae..7eaa87e 100644
  	  To compile this driver as a module, choose M here: the
  	  module will be called hx32062se.
 diff --git a/drivers/iio/light/hx32062se.c b/drivers/iio/light/hx32062se.c
-index 8c58000..d2cb565 100644
+index 8c58000..cfbba28 100644
 --- a/drivers/iio/light/hx32062se.c
 +++ b/drivers/iio/light/hx32062se.c
-@@ -1,9 +1,10 @@
+@@ -1,13 +1,15 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
 - * TYHX HX32062SE ambient light and proximity sensor
@@ -62,7 +66,18 @@ index 8c58000..d2cb565 100644
   */
  
  #include <linux/array_size.h>
-@@ -46,9 +47,16 @@
+ #include <linux/bitfield.h>
++#include <linux/bitops.h>
+ #include <linux/bits.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+@@ -42,27 +44,68 @@
+ #define HX32062SE_REG_EFUSE_PS_GAIN	0x92
+ #define HX32062SE_EFUSE_PS_GAIN		GENMASK(7, 6)
+ #define HX32062SE_REG_EFUSE_ALS_OFFSET	0x95
++#define HX32062S_REG_EFUSE_ALS_OFFSET	0x96
++#define HX32062S_EFUSE_ALS_OFFSET	GENMASK(2, 0)
+ #define HX32062SE_REG_EFUSE_FLAGS	0x97
  #define HX32062SE_EFUSE_NO_PS_GAIN	BIT(6)
  #define HX32062SE_REG_EFUSE_CTRL	0x9a
  
@@ -79,17 +94,25 @@ index 8c58000..d2cb565 100644
  
  /* Dark offset of the ALS channel at the default gain, in counts. */
  #define HX32062SE_ALS_OFFSET_BASE	245800
-@@ -57,7 +65,31 @@
- /* 20000 / (29 * 25600) lux per count at the default gain. */
- #define HX32062SE_LUX_SCALE_MICRO	26940
+ #define HX32062SE_ALS_OFFSET_STEP	1024
  
+ /* 20000 / (29 * 25600) lux per count at the default gain. */
+-#define HX32062SE_LUX_SCALE_MICRO	26940
++#define HX32062SE_LUX_NUM		20000
++#define HX32062SE_LUX_DEN		(29 * 25600)
++
 +/*
-+ * Dark offset of the HX32062S ALS channel at gain setting 0, as measured
-+ * face down, and an approximate 1/1024 lux per count: the vendor's
-+ * conversion is adaptive and was not reproduced.
++ * The vendor's HX32062S conversion at gain setting 0: a dark offset of
++ * 262968 counts and a 1024-count margin, trimmed by the fuses in steps
++ * of 16384, then 1/89 lux per count.
 + */
-+#define HX32062S_ALS_OFFSET		260000
-+#define HX32062S_LUX_SCALE_MICRO	977
++#define HX32062S_ALS_OFFSET_BASE	(262968 + 1024)
++#define HX32062S_ALS_OFFSET_STEP	16384
++#define HX32062S_LUX_NUM		1
++#define HX32062S_LUX_DEN		89
++
++/* The vendor's default lux gain, in thousandths. */
++#define HX32062SE_LUX_GAIN_UNITY	1000
 +
 +struct hx32062se_data;
 +
@@ -103,15 +126,22 @@ index 8c58000..d2cb565 100644
 +	int (*power_off)(struct hx32062se_data *data);
 +	int (*read_ps)(struct hx32062se_data *data, int *val);
 +	unsigned int num_channels;
-+	int lux_scale_micro;
++	int lux_num;
++	int lux_den;
 +};
-+
+ 
  struct hx32062se_data {
 +	const struct hx32062se_chip *chip;
  	struct regmap *regmap;
  	struct device *dev;
  	/* Serialises the data latch against concurrent reads. */
-@@ -89,6 +121,21 @@ static const struct reg_sequence hx32062se_init_seq[] = {
+ 	struct mutex lock;
+ 	u32 near_level;
++	u32 lux_gain;
+ 	int als_offset;
+ };
+ 
+@@ -89,6 +132,21 @@ static const struct reg_sequence hx32062se_init_seq[] = {
  	{ 0x8c, 0xd0 }, { 0xe7, 0x00 }, { 0xef, 0xbf },
  };
  
@@ -133,7 +163,7 @@ index 8c58000..d2cb565 100644
  static int hx32062se_read_latched(struct hx32062se_data *data,
  				  unsigned int reg, u8 *buf, size_t len)
  {
-@@ -108,6 +155,19 @@ static int hx32062se_read_latched(struct hx32062se_data *data,
+@@ -108,6 +166,19 @@ static int hx32062se_read_latched(struct hx32062se_data *data,
  	return ret ?: ret2;
  }
  
@@ -153,7 +183,7 @@ index 8c58000..d2cb565 100644
  static int hx32062se_read_channel(struct hx32062se_data *data,
  				  const struct iio_chan_spec *chan, int *val)
  {
-@@ -123,12 +183,7 @@ static int hx32062se_read_channel(struct hx32062se_data *data,
+@@ -123,12 +194,7 @@ static int hx32062se_read_channel(struct hx32062se_data *data,
  		*val = max_t(int, get_unaligned_le24(buf) - data->als_offset, 0);
  		return 0;
  	case IIO_PROXIMITY:
@@ -167,23 +197,26 @@ index 8c58000..d2cb565 100644
  	default:
  		return -EINVAL;
  	}
-@@ -155,7 +210,7 @@ static int hx32062se_read_raw(struct iio_dev *indio_dev,
+@@ -154,9 +220,9 @@ static int hx32062se_read_raw(struct iio_dev *indio_dev,
+ 
  		return IIO_VAL_INT;
  	case IIO_CHAN_INFO_SCALE:
- 		*val = 0;
+-		*val = 0;
 -		*val2 = HX32062SE_LUX_SCALE_MICRO;
-+		*val2 = data->chip->lux_scale_micro;
- 		return IIO_VAL_INT_PLUS_MICRO;
+-		return IIO_VAL_INT_PLUS_MICRO;
++		*val = data->chip->lux_num * data->lux_gain;
++		*val2 = data->chip->lux_den * HX32062SE_LUX_GAIN_UNITY;
++		return IIO_VAL_FRACTIONAL;
  	default:
  		return -EINVAL;
-@@ -240,9 +295,47 @@ static int hx32062se_power_off(struct hx32062se_data *data)
+ 	}
+@@ -240,9 +306,47 @@ static int hx32062se_power_off(struct hx32062se_data *data)
  				 HX32062SE_CTRL_ALS_EN | HX32062SE_CTRL_PS_EN);
  }
  
 -static void hx32062se_disable(void *data)
 +static int hx32062s_power_on(struct hx32062se_data *data)
- {
--	hx32062se_power_off(data);
++{
 +	int ret;
 +
 +	ret = regmap_set_bits(data->regmap, HX32062S_REG_ALS_EN,
@@ -219,20 +252,30 @@ index 8c58000..d2cb565 100644
 +}
 +
 +static void hx32062se_disable(void *ptr)
-+{
+ {
+-	hx32062se_power_off(data);
 +	struct hx32062se_data *data = ptr;
 +
 +	data->chip->power_off(data);
  }
  
  static int hx32062se_calibrate(struct hx32062se_data *data)
-@@ -275,6 +368,39 @@ static int hx32062se_calibrate(struct hx32062se_data *data)
+@@ -275,6 +379,50 @@ static int hx32062se_calibrate(struct hx32062se_data *data)
  			    (FIELD_GET(HX32062SE_EFUSE_PS_GAIN, ps_gain) + 5));
  }
  
 +static int hx32062s_calibrate(struct hx32062se_data *data)
 +{
-+	data->als_offset = HX32062S_ALS_OFFSET;
++	unsigned int trim;
++	int ret;
++
++	ret = regmap_read(data->regmap, HX32062S_REG_EFUSE_ALS_OFFSET, &trim);
++	if (ret)
++		return ret;
++
++	trim = FIELD_GET(HX32062S_EFUSE_ALS_OFFSET, trim);
++	data->als_offset = sign_extend32(trim, 2) * HX32062S_ALS_OFFSET_STEP +
++			   HX32062S_ALS_OFFSET_BASE;
 +
 +	return 0;
 +}
@@ -247,7 +290,8 @@ index 8c58000..d2cb565 100644
 +	.power_off = hx32062s_power_off,
 +	/* Its proximity LED was not seen to light: ambient light only. */
 +	.num_channels = 1,
-+	.lux_scale_micro = HX32062S_LUX_SCALE_MICRO,
++	.lux_num = HX32062S_LUX_NUM,
++	.lux_den = HX32062S_LUX_DEN,
 +};
 +
 +static const struct hx32062se_chip hx32062se_chip = {
@@ -260,13 +304,14 @@ index 8c58000..d2cb565 100644
 +	.power_off = hx32062se_power_off,
 +	.read_ps = hx32062se_read_ps,
 +	.num_channels = ARRAY_SIZE(hx32062se_channels),
-+	.lux_scale_micro = HX32062SE_LUX_SCALE_MICRO,
++	.lux_num = HX32062SE_LUX_NUM,
++	.lux_den = HX32062SE_LUX_DEN,
 +};
 +
  static bool hx32062se_writeable_reg(struct device *dev, unsigned int reg)
  {
  	/* The fuse shadow registers and their load control are left alone. */
-@@ -303,6 +429,7 @@ static int hx32062se_probe(struct i2c_client *client)
+@@ -303,6 +451,7 @@ static int hx32062se_probe(struct i2c_client *client)
  		return -ENOMEM;
  
  	data = iio_priv(indio_dev);
@@ -274,7 +319,7 @@ index 8c58000..d2cb565 100644
  	data->dev = dev;
  	i2c_set_clientdata(client, indio_dev);
  
-@@ -323,26 +450,26 @@ static int hx32062se_probe(struct i2c_client *client)
+@@ -323,26 +472,29 @@ static int hx32062se_probe(struct i2c_client *client)
  	if (ret)
  		return dev_err_probe(dev, ret, "Failed to read chip ID\n");
  
@@ -303,11 +348,14 @@ index 8c58000..d2cb565 100644
  				 &data->near_level);
  
 -	ret = hx32062se_power_on(data);
++	data->lux_gain = HX32062SE_LUX_GAIN_UNITY;
++	device_property_read_u32(dev, "tyhx,lux-gain", &data->lux_gain);
++
 +	ret = data->chip->power_on(data);
  	if (ret)
  		return ret;
  
-@@ -357,10 +484,10 @@ static int hx32062se_probe(struct i2c_client *client)
+@@ -357,10 +509,10 @@ static int hx32062se_probe(struct i2c_client *client)
  	if (ret)
  		return ret;
  
@@ -320,7 +368,7 @@ index 8c58000..d2cb565 100644
  	indio_dev->modes = INDIO_DIRECT_MODE;
  
  	ret = devm_iio_device_register(dev, indio_dev);
-@@ -376,27 +503,29 @@ static int hx32062se_runtime_suspend(struct device *dev)
+@@ -376,27 +528,29 @@ static int hx32062se_runtime_suspend(struct device *dev)
  {
  	struct hx32062se_data *data = iio_priv(dev_get_drvdata(dev));
  
@@ -354,7 +402,7 @@ index 8c58000..d2cb565 100644
  	{ }
  };
  MODULE_DEVICE_TABLE(i2c, hx32062se_id);
-@@ -413,5 +542,5 @@ static struct i2c_driver hx32062se_driver = {
+@@ -413,5 +567,5 @@ static struct i2c_driver hx32062se_driver = {
  module_i2c_driver(hx32062se_driver);
  
  MODULE_AUTHOR("Patrick Quinn <patrick.jm.quinn@gmail.com>");

@@ -8,7 +8,8 @@ buses the stock firmware gives the SCP: SCP SPI1 on GPIO38-41, SCP I2C0
 on GPIO132/133 and SCP I2C2 on GPIO148/149. Those pads also carry the
 AP's SPI2, I2C1 and I2C9, so mux them to the AP and describe the chips
 there, as on the Zinwa Q25 (same SoC and pin plan). The magnetometer is a
-Voltafield AF6133E, which the AF8133J driver runs.
+Voltafield AF6133E, which the AF8133J driver runs. The light sensor's
+lux gain is the one stock Android loads from als_cali.json.
 
 ---
 diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
@@ -52,7 +53,7 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
  };
  
  /*
-@@ -1014,6 +1045,53 @@
+@@ -1014,6 +1045,55 @@
  	};
  };
  
@@ -84,6 +85,8 @@ diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/b
 +	light-sensor@2b {
 +		compatible = "tyhx,hx32062s";
 +		reg = <0x2b>;
++		/* The stock calibration of the MP01's window. */
++		tyhx,lux-gain = <39>;
 +	};
 +};
 +
