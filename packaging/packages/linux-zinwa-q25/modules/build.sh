@@ -88,6 +88,7 @@ cp -r "$donor/wlan_drv_gen4m_6789" "$donor/wmt_chrdev_wifi" "$out/src/wlan/"
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0008-wlan-gen4m-no-trace-printk.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0012-wlan-gen4m-mt6789-no-emi-mpu-warning.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0016-wlan-gen4m-optional-config-nowarn.patch")
+(cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0017-wlan-gen4m-reg-notify-outside-rtnl.patch")
 
 rm -rf "$out/src/fm"
 cp -r "$fmradio" "$out/src/fm"
