@@ -578,7 +578,7 @@ carrier until removed by hand.
 | Raspberry Pi 5 / HackberryPi CM5 | Pi firmware → `autoboot.txt` (`tryboot_a_b=1`) → the slot's FAT boot partition → mkinitfs → ext4 root slot by GPT label | yes, with `MARATHON_IMAGE_LAYOUT=ab` (GPT) | validated on the HackberryPi 2026-10-17 ([results](#hackberrypi-validation)). One failed trial falls back; each version gets two |
 | Zinwa Q25 | U-Boot (lk) → systemd-boot on the nested-GPT ESP → carrier initramfs → root file `q25.rootfs_file=` | yes, every image ([Zinwa Q25](#zinwa-q25)) | on-device validation; systemd-boot's counter renames on this U-Boot are unproven |
 | Jolla Phone (2026) | LK → U-Boot in `boot_b` → systemd-boot on the ESP inside `userdata` → carrier initramfs → root file | yes, every image (`marathon-carrier`, `packaging/ota/carrier`) | developer feed `test/jolla-jp2601_marathon_edge` is published; no stable release yet |
-| Minimal Phone MP01 | LK → U-Boot in `boot_b` → systemd-boot on the ESP inside `userdata` → carrier initramfs → root file | yes: boot-counted entries, blessed by `mp01-boot-bless` (the firmware has no EFI variables) | no published feed yet; U-Boot updates from the root wait on #540 |
+| Minimal Phone MP01 | LK → U-Boot in `boot_b` → systemd-boot on the ESP inside `userdata` → carrier initramfs → root file | yes: boot-counted entries, blessed by `marathon-carrier-boot-bless` (the firmware has no EFI variables) | no published feed yet; U-Boot updates from the root wait on #540 |
 | OnePlus 6 | Android boot.img → U-Boot → EFI | untested | the EFI path should work as on QEMU; needs a device |
 
 `AB_DEVICES` in `mkosi-configure.py` (`qemu-aarch64`, `raspberry-pi5`), with
