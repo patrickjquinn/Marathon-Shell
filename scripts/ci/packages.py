@@ -1,125 +1,170 @@
 #!/usr/bin/env python3
 """The release devices' packages as CI build groups, and each group's input key.
 
-  packages.py matrix 1|2 DEVICE  DEVICE's groups of one wave, as a GitHub matrix
-  packages.py groups DEVICE      the names of DEVICE's groups
-  packages.py key GROUP     GROUP's key: a hash of the git trees it builds
-                            from, its build scripts and its deps' keys
+  packages.py devices DEVICE        DEVICE, or every release device for
+                                    "all", as a JSON list
+  packages.py matrix WAVE DEVICE... the groups of those devices in one wave,
+                                    each once, as a GitHub matrix
+  packages.py groups DEVICE         the names of DEVICE's groups
+  packages.py key GROUP             GROUP's key: a hash of how stage 3 builds
+                                    its labels, the files that build reads
+                                    and its deps' keys
 
 A group is one runner's work: the build-image.sh stage-3 labels it builds
-(MARATHON_ONLY_PACKAGES), in its order. Wave 2 builds against wave 1's
-apks. The package store keeps each group's apks under its key, so a group
-whose inputs did not change is not built again. A group of ONLY goes into
-the images of the devices it names alone and builds as the first; the rest
-go into every image and build as the Jolla's.
+(MARATHON_ONLY_PACKAGES), in its order; build-image.sh --plan says with
+which builder and settings. Wave "deps" holds the groups others build
+against, "rest" the other groups without deps, and wave "2" the groups
+with deps, which wait for "deps" alone. The package store keeps each
+group's apks under its key, so a group whose inputs did not change is not
+built again. A group of ONLY goes into the images of the devices it names
+and builds as the first; the rest go into every image and build as the
+Jolla's.
 """
+import functools
 import hashlib
 import json
 import subprocess
 import sys
+from pathlib import Path
 
-LIB = "scripts/qemu/lib/"
-AP = [LIB + "build-aport-apk.sh"]
-PILOT_SRC = [LIB + "build-pilot-apk.sh", "crates", "apps/pilot", "apps/reef", "tools/keel-launcher"]
+CLEAN = ["scripts/qemu/lib/require-clean.sh"]
+PILOT_SRC = ["crates", "apps/pilot", "apps/reef", "tools/keel-launcher"]
 
-# name: (labels, source paths beside their aports, deps, heavy)
+
+def device_inputs(where, soc):
+    """What devices.py reads to render the device's device-profile.conf."""
+    return ["tools/devices/devices.py", "devices/device.schema.json", f"devices/{where}/device.toml",
+            f"socs/{soc}.toml"]
+
+
+# name: (labels, source paths beside their aports and builders, deps, heavy)
 GROUPS = {
-    "wpewebkit": (["wpewebkit"], AP, [], True),
-    "linux-mt6858": (["linux-mt6858"], AP, [], True),
-    "qt6-qtbase": (["qt6-qtbase"], AP, [], True),
-    "qt6-qtdeclarative": (["qt6-qtdeclarative"], AP, [], True),
-    "keel-silica": (["keel-silica"], [LIB + "build-keel-silica-apk.sh", LIB + "require-clean.sh",
-                                      "keel-silica"], [], False),
-    "libcamera": (["libcamera"], AP, [], False),
-    "libjxl": (["libjxl0.11"], AP, [], False),
-    "libfprint": (["libfprint"], AP, [], False),
-    "tensorflow-lite": (["tensorflow-lite"], AP, [], False),
-    "deckard": (["deckard"], [LIB + "build-deckard-apk.sh", LIB + "require-clean.sh"], [], False),
-    "deckard-images": (["deckard-images"], AP, [], False),
-    "llm-runtime": (["marathon-llm-runtime"], AP, [], False),
-    "modemmanager": (["modemmanager-mtk-ccci"], AP, [], False),
-    "mmsd-tng": (["mmsd-tng"], AP, [], False),
+    "wpewebkit": (["wpewebkit"], [], [], True),
+    "linux-mt6858": (["linux-mt6858"], [], [], True),
+    "qt6-qtbase": (["qt6-qtbase"], [], [], True),
+    "qt6-qtdeclarative": (["qt6-qtdeclarative"], [], [], True),
+    "keel-silica": (["keel-silica"], CLEAN + ["keel-silica"], [], False),
+    "libcamera": (["libcamera"], [], [], False),
+    "libjxl": (["libjxl0.11"], [], [], False),
+    "libfprint": (["libfprint"], [], [], False),
+    "tensorflow-lite": (["tensorflow-lite"], [], [], False),
+    "deckard": (["deckard"], CLEAN, [], False),
+    "deckard-images": (["deckard-images"], [], [], False),
+    "llm-runtime": (["marathon-llm-runtime"], [], [], False),
+    "modemmanager": (["modemmanager-mtk-ccci"], [], [], False),
+    "mmsd-tng": (["mmsd-tng"], [], [], False),
+    "geoclue": (["geoclue"], [], [], False),
     "shoal-pilotd": (["shoal-pilotd"], PILOT_SRC, [], False),
     "keel-mcp": (["keel-mcp"], PILOT_SRC, [], False),
     "marathon-gnssd": (["marathon-gnssd"], PILOT_SRC, [], False),
-    "small": ([
-        "marathon-base-config", "marathon-plymouth-theme", "marathon-keyboard-words",
-        "marathon-llm", "marathon-shipwright-apps", "device-jolla-jp2601", "marathon-carrier", "marathon-phone",
-        "marathon-android",
-        "mt6858-platform", "jp2601-connsys-firmware", "jp2601-modem", "umtp-responder",
-        "postmarketos-ui-marathon", "device-jolla-jp2601-marathon",
-    ], AP + [LIB + f"build-{b}-apk.sh" for b in (
-        "marathon-base-config", "marathon-plymouth-theme", "postmarketos-ui-marathon",
-        "device-marathon")] + ["tools/devices", "devices",
-                               "packaging/packages/q25-modem/q25-modem-init",
-                               "packaging/packages/q25-modem/q25-modem-sim-watch"], [], False),
+    "marathon-tohd": (["marathon-tohd"], PILOT_SRC, [], False),
+    # Every phone's layers, and the packages that are only files.
+    "base": ([
+        "marathon-base-config", "marathon-plymouth-theme", "marathon-keyboard-words", "marathon-llm",
+        "marathon-shipwright-apps", "marathon-phone", "marathon-android", "marathon-carrier",
+        "umtp-responder", "marathon-mobile-config", "postmarketos-ui-marathon",
+    ], [], [], False),
     "marathon-shell": (["marathon-shell"], None, ["keel-silica", "libcamera", "qt6-qtbase"], False),
     "shipwright-reef": (["shipwright-reef"], PILOT_SRC, ["keel-silica"], False),
-    "pacific": (["pacific"], [LIB + "build-pacific-apk.sh", "crates", "apps/pacific",
-                              "apps/keel-actions.service.in", "tools/keel-launcher"],
+    "pacific": (["pacific"], ["crates", "apps/pacific", "apps/keel-actions.service.in", "tools/keel-launcher"],
                 ["wpewebkit", "libjxl", "keel-silica"], False),
-    "linux-zinwa-q25": (["linux-zinwa-q25"], AP, [], True),
-    "mesa": (["mesa"], AP, [], True),
+    # jp2601-modem takes the Q25 modem's userspace.
+    "jolla": ([
+        "device-jolla-jp2601", "mt6858-platform", "jp2601-connsys-firmware", "jp2601-modem",
+        "device-jolla-jp2601-marathon",
+    ], device_inputs("jolla/jp2601", "mt6858") + ["packaging/packages/q25-modem"], [], False),
+    "linux-zinwa-q25": (["linux-zinwa-q25"], [], [], True),
+    "mesa": (["mesa"], [], [], True),
+    "mt6789": (["mt6789-platform", "q25-connsys-firmware"], [], [], False),
     "q25": ([
-        "device-zinwa-q25", "q25-connsys-firmware", "q25-gnss-firmware", "q25-gpu-render",
-        "q25-modem", "upower-q25", "mt6789-platform", "device-zinwa-q25-marathon",
-    ], AP + [LIB + "build-device-marathon-apk.sh", "tools/devices", "devices"], [], False),
+        "device-zinwa-q25", "q25-gnss-firmware", "q25-gpu-render", "q25-modem", "upower-q25",
+        "device-zinwa-q25-marathon",
+    ], device_inputs("zinwa/q25", "mt6789"), [], False),
     # The MP01's kernel takes the Q25's SoC series, config and modules.
-    "linux-minimal-mp01": (["linux-minimal-mp01"], AP + ["packaging/packages/linux-zinwa-q25"], [], True),
-    "mp01": ([
-        "device-minimal-mp01", "mt6789-platform", "q25-connsys-firmware", "device-minimal-mp01-marathon",
-    ], AP + [LIB + "build-device-marathon-apk.sh", "tools/devices", "devices"], [], False),
+    "linux-minimal-mp01": (["linux-minimal-mp01"], ["packaging/packages/linux-zinwa-q25"], [], True),
+    "mp01": (["device-minimal-mp01", "device-minimal-mp01-marathon"], device_inputs("minimal/mp01", "mt6789"),
+             [], False),
 }
-JOLLA, Q25, MP01 = "jolla-jp2601", "zinwa-q25", "minimal-mp01"
-ONLY = {"linux-mt6858": (JOLLA,), "libfprint": (JOLLA,), "tensorflow-lite": (JOLLA,), "small": (JOLLA,),
-        "linux-zinwa-q25": (Q25,), "mesa": (Q25, MP01), "q25": (Q25,),
+JOLLA, Q25, MP01 = RELEASE = ("jolla-jp2601", "zinwa-q25", "minimal-mp01")
+ONLY = {"linux-mt6858": (JOLLA,), "libfprint": (JOLLA,), "tensorflow-lite": (JOLLA,), "jolla": (JOLLA,),
+        "marathon-tohd": (JOLLA,),
+        "linux-zinwa-q25": (Q25,), "mesa": (Q25, MP01), "mt6789": (Q25, MP01), "q25": (Q25,),
         "linux-minimal-mp01": (MP01,), "mp01": (MP01,)}
-# What every group builds through, beside its own builder.
-COMMON = ["scripts/build-image.sh", LIB + "setup-trees.sh", LIB + "check-host.sh"]
+# The shell builds from the checkout but these: Markdown goes only to
+# marathon-shell-doc, which no image installs, tests/ only with
+# BUILD_TESTING, and the rest is image and device tooling and media.
+SHELL_SKIP = (".github/", "packaging/", "docs/", "tests/", "research/", "screenshots/", "github-media/",
+              "devices/", "socs/", "scripts/", "tools/devices/")
 
 
-def git_tree(path):
-    return subprocess.run(["git", "rev-parse", f"HEAD:{path}"], capture_output=True,
-                          text=True, check=True).stdout.strip()
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
-def source_paths(name):
-    labels, paths, _, _ = GROUPS[name]
-    if paths is None:
-        # The shell builds from the whole checkout but packaging/ (its
-        # builder among it).
-        top = subprocess.run(["git", "ls-tree", "--name-only", "HEAD"], capture_output=True,
-                             text=True, check=True).stdout.split()
-        paths = [p for p in top if p not in (".github", "packaging")]
-    return COMMON + [f"packaging/packages/{label}" for label in labels] + paths
+@functools.cache
+def plan(device):
+    """label: "builder env" of the first stage-3 step that builds it."""
+    script = Path(__file__).resolve().parents[1] / "build-image.sh"
+    out = subprocess.run(["bash", script, device, "--plan"], capture_output=True, text=True, check=True).stdout
+    steps = {}
+    for line in out.splitlines():
+        if line.startswith("plan "):
+            _, label, step = line.split(" ", 2)
+            steps.setdefault(label, step)
+    return steps
+
+
+def shell_files():
+    for line in git("ls-tree", "-r", "HEAD").splitlines():
+        meta, path = line.split("\t", 1)
+        if not path.startswith(SHELL_SKIP) and not path.endswith(".md"):
+            yield path, meta.split()[2]
 
 
 def key(name):
+    labels, paths, deps, _ = GROUPS[name]
+    steps = plan(devices_of(name)[0])
     h = hashlib.sha256(name.encode())
-    for path in source_paths(name):
-        h.update(f"{path} {git_tree(path)}\n".encode())
-    for dep in GROUPS[name][2]:
+    builders = []
+    for label in labels:
+        if label not in steps:
+            sys.exit(f"packages.py: stage 3 does not build {label} for {devices_of(name)[0]}")
+        h.update(f"{label} {steps[label]}\n".encode())
+        builders.append(steps[label].split()[0])
+    for path in [f"packaging/packages/{label}" for label in labels] + sorted(set(builders)) + (paths or []):
+        h.update(f"{path} {git('rev-parse', f'HEAD:{path}').strip()}\n".encode())
+    if paths is None:
+        for path, blob in shell_files():
+            h.update(f"{path} {blob}\n".encode())
+    for dep in deps:
         h.update(f"dep {dep} {key(dep)}\n".encode())
     return h.hexdigest()[:16]
 
 
-def for_device(name, device):
-    return device in ONLY.get(name, (device,))
+def devices_of(name):
+    return ONLY.get(name, RELEASE)
+
+
+def wave(name):
+    if GROUPS[name][2]:
+        return "2"
+    return "deps" if any(name in g[2] for g in GROUPS.values()) else "rest"
 
 
 def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "matrix":
-        wave, device = sys.argv[2:4]
+    cmd, args = sys.argv[1] if len(sys.argv) > 1 else "", sys.argv[2:]
+    if cmd == "devices" and len(args) == 1:
+        print(json.dumps(list(RELEASE) if args[0] == "all" else args))
+    elif cmd == "matrix" and len(args) >= 2:
+        want = set(args[1:])
         include = [{"group": n, "labels": " ".join(g[0]), "deps": " ".join(g[2]), "heavy": g[3],
-                    "device": ONLY.get(n, (JOLLA,))[0]}
-                   for n, g in GROUPS.items()
-                   if (wave == "2") == bool(g[2]) and for_device(n, device)]
+                    "device": devices_of(n)[0]}
+                   for n, g in GROUPS.items() if wave(n) == args[0] and want & set(devices_of(n))]
         print(json.dumps({"include": include}))
-    elif cmd == "groups":
-        print(" ".join(n for n in GROUPS if for_device(n, sys.argv[2])))
-    elif cmd == "key":
-        print(key(sys.argv[2]))
+    elif cmd == "groups" and len(args) == 1:
+        print(" ".join(n for n in GROUPS if args[0] in devices_of(n)))
+    elif cmd == "key" and len(args) == 1:
+        print(key(args[0]))
     else:
         sys.exit(__doc__)
 

@@ -211,7 +211,7 @@ Item {
                 id: previousWallpaperFade
                 running: false
                 to: 0
-                duration: 400
+                duration: Theme.reduceMotion ? 0 : 400 // Modified by Marathon: Theme.reduceMotion
                 easing.type: Easing.InOutQuad
                 onFinished: previousWallpaper.source = ""
             }
@@ -257,8 +257,8 @@ Item {
         transform: Scale {
             id: contentScale
             property bool animationRunning: xAnim.running || yAnim.running
-            Behavior on xScale { NumberAnimation { id: xAnim; duration: 100 } }
-            Behavior on yScale { NumberAnimation { id: yAnim; duration: 100 } }
+            Behavior on xScale { NumberAnimation { id: xAnim; duration: Theme.reduceMotion ? 0 : 100 } } // Modified by Marathon: Theme.reduceMotion
+            Behavior on yScale { NumberAnimation { id: yAnim; duration: Theme.reduceMotion ? 0 : 100 } }
         }
 
         // The app's own children share this item with the page stack, as in
@@ -375,7 +375,8 @@ Item {
     Connections {
         target: Shell
         function onAmbienceAboutToChange() {
-            if (!window.QtWindow.Window.window || !window.QtWindow.Window.window.visible)
+            // Marathon: under Theme.reduceMotion the new ambience is a cut.
+            if (!window.QtWindow.Window.window || !window.QtWindow.Window.window.visible || Theme.reduceMotion)
                 return
             if (!ambienceChangeTimer.running) {
                 var page = stack.currentPage

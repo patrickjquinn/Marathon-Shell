@@ -71,7 +71,7 @@ S.SilicaFlickable {
 
         target: root
         property: "contentY"
-        duration: 150
+        duration: S.Theme.reduceMotion ? 0 : 150
         easing.type: Easing.OutCubic
     }
 

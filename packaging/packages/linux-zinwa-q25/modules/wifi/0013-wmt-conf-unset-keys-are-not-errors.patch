@@ -1,0 +1,27 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wmt: do not report unset optional WMT_SOC.cfg keys as errors
+
+After parsing WMT_SOC.cfg, wmt_conf_parse() walks every known key and
+prints its value through the key's writer. The string and byte-array
+writers return NULL when the key was not in the file, and the walk
+logged that as "failed to parse '<key>'" at error level. So every boot
+reported coex_wmt_antsel_invert_support, coex_wmt_epa_elna and
+wifi_config, which the stock MT6789 WMT_SOC.cfg does not set, as parse
+failures. Nothing failed: their users (wmt_stp_init_epa_elna(),
+wmt_stp_init_epa_elna_invert_cr(), wmt_init_wifi_config()) treat NULL
+as "not configured", and real parse errors are reported by
+wmt_conf_parse_pair().
+
+Log the unset keys at debug level with the rest of the dump.
+---
+--- a/wmt_drv/common_main/core/wmt_conf.c
++++ b/wmt_drv/common_main/core/wmt_conf.c
+@@ -571,7 +571,7 @@ static INT32 wmt_conf_parse(P_DEV_WMT pWmtDev, const PINT8 pInBuf, UINT32 size)
+ 			WMT_DBG_FUNC("#%d(%s)=>%s\n", i, field->name, pa);
+ 			osal_free(pa);
+ 		} else
+-			WMT_ERR_FUNC("failed to parse '%s'.\n", field->name);
++			WMT_DBG_FUNC("#%d(%s) not set\n", i, field->name);
+ 	}
+ 	osal_free(pBuf);
+ 	return 0;

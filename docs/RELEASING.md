@@ -140,6 +140,9 @@ gh workflow run image.yml -R patrickjquinn/Marathon-Shell --ref main \
     -f device=jolla-jp2601 -f after=<newest IMAGE_VERSION a phone runs>
 ```
 
+Without `device` (or with `all`) the run builds every release device's
+image; `after` then applies to each.
+
 - **Packages.** They come from the `ci-packages` store, and a group that
   didn't change is not built again.
 - **The image job** runs the same release gate. Its `gate.txt` (in the

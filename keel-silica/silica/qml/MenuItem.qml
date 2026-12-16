@@ -77,7 +77,7 @@ Label {
 
     Behavior on color {
         SequentialAnimation {
-            ColorAnimation { duration: menuItem._duration } // Modified by Shipwright for Qt 6: qualified
+            ColorAnimation { duration: Theme.reduceMotion ? 0 : menuItem._duration } // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
             ScriptAction { script: menuItem._duration = 50 } // Modified by Shipwright for Qt 6: qualified
         }
     }

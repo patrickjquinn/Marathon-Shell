@@ -114,7 +114,7 @@ TextField {
             enabled: searchField._initialized
 
             SequentialAnimation {
-                NumberAnimation { duration: searchField.transitionDuration; easing.type: Easing.InOutQuad; properties: "opacity,height" }
+                NumberAnimation { duration: Theme.reduceMotion ? 0 : searchField.transitionDuration; easing.type: Easing.InOutQuad; properties: "opacity,height" }
                 PropertyAction { target: searchField; property: "visible"; value: false }
                 PropertyAction { target: searchField; property: "text"; value: "" }
             }
@@ -126,7 +126,7 @@ TextField {
 
             SequentialAnimation {
                 PropertyAction { target: searchField; property: "visible"; value: true }
-                NumberAnimation { duration: searchField.transitionDuration; easing.type: Easing.InOutQuad; properties: "opacity,height" }
+                NumberAnimation { duration: Theme.reduceMotion ? 0 : searchField.transitionDuration; easing.type: Easing.InOutQuad; properties: "opacity,height" }
             }
         }
     ]

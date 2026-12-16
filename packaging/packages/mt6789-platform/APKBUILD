@@ -4,7 +4,7 @@
 # input, audio routes and power policy are the boards' (device-*-marathon).
 pkgname=mt6789-platform
 pkgver=1.0.0
-pkgrel=0
+pkgrel=2
 pkgdesc="MediaTek MT6789 shared CONNSYS, GPU and codec services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -15,7 +15,7 @@ makedepends="gcc musl-dev"
 source="mt6789-wmt.c mt6789-connsys.service mt6789-wmt-launcher.service mt6789-wifi.service
  mt6789-wifi.system-sleep 50-mt6789-wpa_supplicant.conf mt6789-wlan.modprobe.conf mt6789-wifi-mac.nm.conf
  mt6789-bluetooth.service mt6789-bt-address mt6789-bt-address.service mt6789-fm.service 62-mt6789-fm.rules
- 61-mt6789-gpu-autosuspend.rules mt6789-audio.modules-load.conf"
+ 61-mt6789-gpu-autosuspend.rules mt6789-audio.modules-load.conf 55-mt6789-audio.conf"
 build() {
     mkdir -p "$builddir"
     ${CC:-gcc} $CFLAGS -Wall -Wextra -o "$builddir/mt6789-wmt" "$srcdir/mt6789-wmt.c" $LDFLAGS
@@ -39,6 +39,7 @@ package() {
     install -Dm644 "$srcdir/62-mt6789-fm.rules" "$pkgdir/usr/lib/udev/rules.d/62-mt6789-fm.rules"
     install -Dm644 "$srcdir/61-mt6789-gpu-autosuspend.rules" "$pkgdir/usr/lib/udev/rules.d/61-mt6789-gpu-autosuspend.rules"
     install -Dm644 "$srcdir/mt6789-audio.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/mt6789-audio.conf"
+    install -Dm644 "$srcdir/55-mt6789-audio.conf" "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/55-mt6789-audio.conf"
 
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants" "$pkgdir/usr/lib/systemd/system/bluetooth.target.wants"
     for unit in mt6789-connsys mt6789-wmt-launcher mt6789-wifi mt6789-bluetooth mt6789-bt-address mt6789-fm; do
@@ -58,10 +59,11 @@ d348527b36fd1e237dff6f22a4808a7db9c9fe3e8b0c9d9cc434da8f88d0e3c3872f9aa2e45455f3
 d32bd967376e0120d952df65dab6e247383fbf65dcab7a095336a94a788b6ebf768214100c3ba0d60aec42d6e5542eb36f43bcd22a167531889f83fae8a414e0  mt6789-wlan.modprobe.conf
 3a03e718e0d058d4df7310aa80fd2652f68f441f114e06a2b28eb278fd25c5f61b4ef1754bb9645dd2621ebf4103440f05dde3581fefc280bc7759a82fce7d1e  mt6789-wifi-mac.nm.conf
 a6ae3c8fcbb990af31eb72f0421c18f0dea40589b516545bc3c95a51ffe0f9809aba64b60e0006a29630debcf738eb0676193810f46a50465837fb32037ef1b0  mt6789-bluetooth.service
-29fa0be8869c59ed11da3be43d130ad83cfb2befd8fff4624c11eb9027c708461f664a80f8c0fcfd76f41c84f62bda4a22cd3df4e2d3ef7cca927e507a0c4753  mt6789-bt-address
+335ffd262d402cf3ff447a783c4f27490f779b60b06b7e7a73e522a6b6f958682e9892d5bad395e92a2fb027841c179cdf09b9472567d63a65ee0a22700c261a  mt6789-bt-address
 71488681b6b970d65b8e6dde67512e0ace1765361ad900dc04c66d3f0d8189a7aea61cbee71319fee79bb885f54f4e33789e4abe7766fb3895400dafd2fbf5a1  mt6789-bt-address.service
 5240c2898238c3f5ec7d40983c8f8982d61f7f1197314c7406665dc6854bf9521f2c780b30ced113b43dfd0f371fff35cf66007f1db381dafa3f661bb5ec5033  mt6789-fm.service
 a0274eb69aac3b98778294fda0d31b0ca4ae5a8292e6dde5467ca664bc6794daece12f7549221343d44d8a98e5417e4d09bd6ed63c29c6182a7674ebf793a240  62-mt6789-fm.rules
 f4184dac99d7a939cbfe09c8fdd95e0cbaa9da7c3c03d14f85d1ea96e5701237d76c3f5d6dd94193d4dca66ac0190a1450969549564806860bc97e646d1edde7  61-mt6789-gpu-autosuspend.rules
 fdc6f47dc3762bee3f4e6cead19508d1361f014ada2451b991116e792ee9df01e06280cb07e41fdf2983fa0efebd4163bdfd0914cf23a63a9f2f64c8afae03ce  mt6789-audio.modules-load.conf
+cea85dcd6e2322e4cf627ae8336a3f09afefd074dbb68c0c07f782c667229e1271ecb931a43175fc4a7ae092f02a2247cfa2ddd51a95e8d75421701b7bb40fb6  55-mt6789-audio.conf
 "

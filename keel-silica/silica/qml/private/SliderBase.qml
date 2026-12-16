@@ -106,7 +106,7 @@ SilicaMouseArea {
     Behavior on _highlightX {
         enabled: !slider._widthChanged && slider.animateValue && !slider.drag.active // Modified by Shipwright for Qt 6: qualified; Marathon: 1:1 while dragged
         SmoothedAnimation {
-            duration: 300
+            duration: Theme.reduceMotion ? 0 : 300 // Modified by Marathon: Theme.reduceMotion
             velocity: Theme.dp(1500)
         }
     }
@@ -117,7 +117,7 @@ SilicaMouseArea {
     Behavior on _progressBarWidth {
         enabled: !slider._widthChanged && slider.animateValue && !slider.drag.active // Modified by Shipwright for Qt 6: qualified; Marathon: 1:1 while dragged
         SmoothedAnimation {
-            duration: 300
+            duration: Theme.reduceMotion ? 0 : 300 // Modified by Marathon: Theme.reduceMotion
             velocity: Theme.dp(1500)
         }
     }

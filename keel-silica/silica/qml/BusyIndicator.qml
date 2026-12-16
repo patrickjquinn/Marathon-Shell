@@ -83,7 +83,8 @@ SilicaItem {
         RotationAnimator on rotation {
             from: 0; to: 360
             duration: 2000
-            running: (root.running || root.opacity > 0) && (root._forceAnimation || (root.visible && Qt.application.active)) // Modified by Shipwright for Qt 6: qualified
+            // Modified by Marathon: stands still under Theme.reduceMotion.
+            running: (root.running || root.opacity > 0) && (root._forceAnimation || (root.visible && Qt.application.active)) && !Theme.reduceMotion // Modified by Shipwright for Qt 6: qualified
             loops: Animation.Infinite
         }
     }

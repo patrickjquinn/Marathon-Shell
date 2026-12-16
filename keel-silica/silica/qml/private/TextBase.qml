@@ -165,7 +165,7 @@ TextBaseItem {
             }
             transitions: Transition {
                 to: "focused"
-                NumberAnimation { property: "focusLevel"; duration: 150 }
+                NumberAnimation { property: "focusLevel"; duration: Theme.reduceMotion ? 0 : 150 } // Modified by Marathon: Theme.reduceMotion
             }
         }
 
@@ -787,7 +787,7 @@ TextBaseItem {
         opacity: textBase.description.length > 0 ? 1.0 : 0.0 // Modified by Shipwright for Qt 6: qualified
         Behavior on opacity { FadeAnimator {}}
         height: textBase.description.length > 0 ? implicitHeight : 0 // Modified by Shipwright for Qt 6: qualified
-        Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+        Behavior on height { NumberAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad } } // Modified by Marathon: Theme.reduceMotion
 
         bottomPadding: readOnly ? Theme.paddingMedium : Theme.paddingSmall
         anchors {
@@ -800,7 +800,7 @@ TextBaseItem {
                           ? labelItemContainer.height
                           : 0
         }
-        Behavior on anchors.bottomMargin { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
+        Behavior on anchors.bottomMargin { NumberAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad } } // Modified by Marathon: Theme.reduceMotion
     }
 
     Timer {

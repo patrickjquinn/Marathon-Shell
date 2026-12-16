@@ -127,7 +127,7 @@ SilicaControl {
             enabled: root._tabView && root._tabView.moving
 
             SmoothedAnimation {
-                duration: 250
+                duration: Theme.reduceMotion ? 0 : 250 // Modified by Marathon: Theme.reduceMotion
                 velocity: Theme.pixelRatio * 200
                 easing.type: Easing.InOutQuad
             }
@@ -223,15 +223,15 @@ SilicaControl {
 
             Behavior on x {
                 enabled: contentXBehavior.enabled
-                SmoothedAnimation { duration: 200; easing.type: Easing.InOutQuad }
+                SmoothedAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad }
             }
             Behavior on y {
                 enabled: contentXBehavior.enabled
-                SmoothedAnimation { duration: 200; easing.type: Easing.InOutQuad }
+                SmoothedAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad }
             }
             Behavior on width {
                 enabled: contentXBehavior.enabled
-                SmoothedAnimation { duration: 200; easing.type: Easing.InOutQuad }
+                SmoothedAnimation { duration: Theme.reduceMotion ? 0 : 200; easing.type: Easing.InOutQuad }
             }
         }
     }

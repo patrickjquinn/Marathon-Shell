@@ -58,7 +58,7 @@ MouseArea {
 
     // Marathon: callable, so a page can show its menu without a tap.
     function peek(): void {
-        if (menu && menu._atInitialPosition) {
+        if (menu && menu._atInitialPosition && !Theme.reduceMotion) { // Modified by Marathon: Theme.reduceMotion
             _bounceBack = false
             menuPeek.start()
         }

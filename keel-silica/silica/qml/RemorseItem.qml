@@ -160,11 +160,11 @@ RemorseBase {
                         duration: 200
                     }
                     SequentialAnimation {
-                        PauseAnimation { duration: 150 }
+                        PauseAnimation { duration: Theme.reduceMotion ? 0 : 150 } // Modified by Marathon: Theme.reduceMotion
                         PropertyAnimation {
                             target: remorseItem
                             property: "_contentOpacity"
-                            duration: 150
+                            duration: Theme.reduceMotion ? 0 : 150 // Modified by Marathon: Theme.reduceMotion
                         }
                     }
                 }

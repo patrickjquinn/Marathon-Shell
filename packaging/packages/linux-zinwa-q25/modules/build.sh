@@ -58,7 +58,9 @@ for f in mtk-afe-fe-dai.c mtk-afe-fe-dai.h mtk-afe-platform-driver.c mtk-afe-pla
 done
 cp "$mt6789"/*.c "$mt6789"/*.h "$a/mediatek/mt6789/"
 rm "$a/mediatek/mt6789/mt6789-mt6366.c"
-(cd "$a/mediatek/mt6789" && patch -p5 -s < "$a/patches/0001-mt6789-afe-q25-fixups.patch")
+for p in "$a"/patches/0001-*.patch "$a"/patches/000[78]-*.patch; do
+	(cd "$a/mediatek/mt6789" && patch -p5 -s < "$p")
+done
 for p in "$a"/patches/000[2-6]-*.patch; do
 	(cd "$a/codecs" && patch -p4 -s < "$p")
 done
@@ -77,11 +79,16 @@ cp -r "$donor/wlan_drv_gen4m_6789" "$donor/wmt_chrdev_wifi" "$out/src/wlan/"
 (cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0009-wmt-log-levels.patch")
 (cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0010-wmt-expected-states-debug.patch")
 (cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0011-wmt-fm-lna-only-when-described.patch")
+(cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0013-wmt-conf-unset-keys-are-not-errors.patch")
+(cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0014-wmt-gps-lna-only-when-described.patch")
+(cd "$out/src/wmt" && patch -p1 -s < "$here/wifi/0015-wmt-wlan-probe-btif.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0002-wlan-gen4m-q25.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0005-wlan-gen4m-proc-owner.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0006-wlan-gen4m-failed-roam-disconnects.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0008-wlan-gen4m-no-trace-printk.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0012-wlan-gen4m-mt6789-no-emi-mpu-warning.patch")
+(cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0016-wlan-gen4m-optional-config-nowarn.patch")
+(cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0017-wlan-gen4m-reg-notify-outside-rtnl.patch")
 
 rm -rf "$out/src/fm"
 cp -r "$fmradio" "$out/src/fm"

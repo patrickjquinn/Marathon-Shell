@@ -223,7 +223,7 @@ SilicaFlickable {
         enabled: false
         NumberAnimation {
             id: horizontalAnimation
-            duration: panel.animationDuration; easing.type: Easing.OutQuad // Modified by Shipwright for Qt 6: qualified
+            duration: Theme.reduceMotion ? 0 : panel.animationDuration; easing.type: Easing.OutQuad // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
         }
     }
 
@@ -233,7 +233,7 @@ SilicaFlickable {
         enabled: false
         NumberAnimation {
             id: verticalAnimation
-            duration: panel.animationDuration; easing.type: Easing.OutQuad // Modified by Shipwright for Qt 6: qualified
+            duration: Theme.reduceMotion ? 0 : panel.animationDuration; easing.type: Easing.OutQuad // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
         }
     }
 

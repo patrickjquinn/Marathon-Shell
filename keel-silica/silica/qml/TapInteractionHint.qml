@@ -51,21 +51,29 @@ Icon {
     source: "image://theme/graphic-gesture-hint"
     opacity: 0.0
 
+    // Modified by Marathon: under Theme.reduceMotion the hint shows, still.
     function start(): void { // Modified by Shipwright for Qt 6: typed
-        animationGroup.start()
+        if (Theme.reduceMotion)
+            opacity = 1.0
+        else
+            animationGroup.start()
     }
     function restart(): void { // Modified by Shipwright for Qt 6: typed
-        animationGroup.restart()
+        if (Theme.reduceMotion)
+            opacity = 1.0
+        else
+            animationGroup.restart()
     }
     function stop(): void { // Modified by Shipwright for Qt 6: typed
         animationGroup.stop()
+        opacity = 0.0
     }
 
     onRunningChanged: if (!running) opacity = 0.0
 
     SequentialAnimation {
         id: animationGroup
-        running: true
+        running: !Theme.reduceMotion // Modified by Marathon: Theme.reduceMotion
         loops: Animation.Infinite
         SequentialAnimation {
             id: blinkAnimation

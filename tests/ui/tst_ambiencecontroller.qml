@@ -88,6 +88,18 @@ TestCase {
         compare(fakeService.published["/desktop/jolla/theme/color_scheme"], "lightondark");
     }
 
+    // Reduce motion, always on on e-paper, reaches Keel in every app.
+    function test_publishesReduceMotion() {
+        fakeService.seedChanged();
+        compare(fakeService.published["/desktop/sailfish/silica/reduce_motion"], false);
+        MMotion.reduceMotion = true;
+        compare(fakeService.published["/desktop/sailfish/silica/reduce_motion"], true);
+        compare(Ambience.reduceMotion, true);
+        MMotion.reduceMotion = false;
+        compare(fakeService.published["/desktop/sailfish/silica/reduce_motion"], false);
+        compare(Ambience.reduceMotion, false);
+    }
+
     function test_timeFormatForKeel() {
         compare(controller.keelTimeFormat("24h"), "24");
         compare(controller.keelTimeFormat("12h"), "12");

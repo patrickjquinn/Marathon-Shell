@@ -37,6 +37,7 @@
 // Modified by Shipwright for Qt 6: compiled to C++ by qmlcachegen: functions typed `var` (unchanged behaviour).
 
 import QtQuick 2.0
+import Sailfish.Silica // Modified by Marathon: Theme.reduceMotion
 
 SequentialAnimation {
     id: animation
@@ -53,6 +54,6 @@ SequentialAnimation {
     }
 
     ScriptAction { script: animation._delayRemove(true) }
-    NumberAnimation { target: animation.target; properties: "opacity,height"; to: 0; duration: animation.duration; easing.type: Easing.InOutQuad }
+    NumberAnimation { target: animation.target; properties: "opacity,height"; to: 0; duration: Theme.reduceMotion ? 0 : animation.duration; easing.type: Easing.InOutQuad }
     ScriptAction { script: animation._delayRemove(false) }
 }

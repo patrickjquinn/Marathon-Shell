@@ -89,13 +89,13 @@ Item {
         id: imHideAnimation
 
         PauseAnimation {
-            duration: virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified
+            duration: Theme.reduceMotion ? 0 : virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
         }
         NumberAnimation {
             target: virtualKeyboardObserver
             property: 'panelSize'
             to: 0
-            duration: virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified
+            duration: Theme.reduceMotion ? 0 : virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
             easing.type: Easing.InOutQuad
         }
     }
@@ -105,7 +105,7 @@ Item {
 
         target: virtualKeyboardObserver
         property: 'panelSize'
-        duration: virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified
+        duration: Theme.reduceMotion ? 0 : virtualKeyboardObserver.testMode ? 5 : 200 // Modified by Shipwright for Qt 6: qualified; by Marathon: Theme.reduceMotion
         easing.type: Easing.InOutQuad
     }
 }
