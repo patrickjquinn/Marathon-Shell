@@ -182,6 +182,29 @@ TestCase {
         compare(cards(), [2]);
     }
 
+    // An app's own "..." where the preview is cut takes no "…" after it.
+    function test_anAppsOwnEllipsisIsNotDoubled() {
+        const preview = body => {
+            NotificationService.clear();
+            NotificationService.append({
+                id: 1,
+                appId: "mail",
+                title: "Linear",
+                body: body,
+                icon: "",
+                timestamp: Date.now(),
+                isRead: false
+            });
+            const label = findChild(card(1), "lockNoteBody");
+            verify(label.truncated, body);
+            return label.elide;
+        };
+        compare(preview("Issue moved...\nSam replied...\nand more"), Text.ElideNone);
+        compare(preview("Issue moved...\nSam replied\nand more"), Text.ElideRight);
+        compare(preview("Sam:\n" + "wait... ".repeat(40)), Text.ElideNone);
+        compare(preview("Sam:\n" + "wait ".repeat(40)), Text.ElideRight);
+    }
+
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
         const label = findChild(lockScreen, "unlockLabel");
         const glyph = findChild(lockScreen, "unlockGlyph");
