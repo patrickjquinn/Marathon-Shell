@@ -1,22 +1,23 @@
 name: Image
 
-# Builds a device's release image candidate on hosted arm64 runners
-# (reports/CI image builds on GitHub Actions.md). Packages build in
-# parallel, one group per runner (scripts/ci/packages.py), and go to the
-# ci-packages draft release, keyed by their inputs, so a group that did not
-# change is not built again. The image job bakes from them and runs the
-# release gate. The image is a workflow artifact only: promoting it is a
-# human step after a device test. With dev_ssh_key it is a developer image
-# (SSH with that public key), gated as one and never to be promoted.
+# Builds the release devices' image candidates, or one device's, on hosted
+# arm64 runners (reports/CI image builds on GitHub Actions.md). Packages
+# build in parallel, one group per runner and each once for every device
+# (scripts/ci/packages.py), and go to the ci-packages draft release, keyed
+# by their inputs, so a group that did not change is not built again. One
+# image job per device bakes from them and runs the release gate. The image
+# is a workflow artifact only: promoting it is a human step after a device
+# test. With dev_ssh_key it is a developer image (SSH with that public key),
+# gated as one and never to be promoted.
 
 on:
   workflow_dispatch:
     inputs:
       device:
-        description: Device to build
+        description: Device to build, or all release devices
         type: choice
-        options: [jolla-jp2601, zinwa-q25, minimal-mp01]
-        default: jolla-jp2601
+        options: [all, jolla-jp2601, zinwa-q25, minimal-mp01]
+        default: all
       rebuild:
         description: Rebuild every package, ignoring the store
         type: boolean
@@ -30,14 +31,12 @@ on:
         type: string
         default: ""
 
-env:
-  DEVICE: ${{ inputs.device || 'jolla-jp2601' }}
-
 permissions:
   contents: write
+  actions: read
 
 concurrency:
-  group: image-${{ inputs.device || 'jolla-jp2601' }}-${{ github.ref }}
+  group: image-${{ inputs.device || 'all' }}-${{ github.ref }}
 
 defaults:
   run:
@@ -47,7 +46,9 @@ jobs:
   store:
     runs-on: ubuntu-24.04-arm
     outputs:
-      wave1: ${{ steps.matrix.outputs.wave1 }}
+      devices: ${{ steps.matrix.outputs.devices }}
+      deps: ${{ steps.matrix.outputs.deps }}
+      rest: ${{ steps.matrix.outputs.rest }}
       wave2: ${{ steps.matrix.outputs.wave2 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -57,6 +58,10 @@ jobs:
         run: python3 scripts/ci/check-power-regressions.py
       - name: Device layers
         run: python3 tools/devices/devices.py layers
+      - name: Pinned sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/check-pins.py
       - name: Package store
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,17 +71,45 @@ jobs:
               --notes "apks built by .github/workflows/image.yml, one tar per package group and input key. Never published."
       - name: Matrix
         id: matrix
+        env:
+          DEVICE: ${{ inputs.device || 'all' }}
         run: |
-          echo "wave1=$(python3 scripts/ci/packages.py matrix 1 "$DEVICE")" >> "$GITHUB_OUTPUT"
-          echo "wave2=$(python3 scripts/ci/packages.py matrix 2 "$DEVICE")" >> "$GITHUB_OUTPUT"
+          devices=$(python3 scripts/ci/packages.py devices "$DEVICE")
+          echo "devices=$devices" >> "$GITHUB_OUTPUT"
+          read -ra list < <(jq -r 'join(" ")' <<< "$devices")
+          for w in deps rest 2; do
+            echo "${w/#2/wave2}=$(python3 scripts/ci/packages.py matrix "$w" "${list[@]}")" >> "$GITHUB_OUTPUT"
+          done
 
-  packages-1:
+  # The groups others build against; wave 2 waits for these alone.
+  packages-deps:
     needs: store
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.store.outputs.wave1) }}
+      matrix: ${{ fromJSON(needs.store.outputs.deps) }}
+    name: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-package
+        with:
+          group: ${{ matrix.group }}
+          labels: ${{ matrix.labels }}
+          deps: ${{ matrix.deps }}
+          heavy: ${{ matrix.heavy }}
+          device: ${{ matrix.device }}
+          rebuild: ${{ inputs.rebuild }}
+
+  packages-rest:
+    needs: store
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.store.outputs.rest) }}
     name: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -92,7 +125,7 @@ jobs:
           rebuild: ${{ inputs.rebuild }}
 
   packages-2:
-    needs: [store, packages-1]
+    needs: [store, packages-deps]
     if: ${{ !cancelled() && needs.store.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
@@ -113,10 +146,21 @@ jobs:
           device: ${{ matrix.device }}
           rebuild: ${{ inputs.rebuild }}
 
+  # A device's image waits for its own groups alone: it starts once the
+  # shared ones are built and fetches each of the others when its job has
+  # stored it, so a kernel holds up only its own device.
   image:
-    needs: [packages-1, packages-2]
+    needs: [store, packages-2]
+    if: ${{ !cancelled() && needs.store.result == 'success' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(needs.store.outputs.devices) }}
+    name: image (${{ matrix.device }})
+    env:
+      DEVICE: ${{ matrix.device }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -137,9 +181,36 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/dl"
           for g in $(python3 scripts/ci/packages.py groups "$DEVICE"); do
-            a="$g-$(python3 scripts/ci/packages.py key "$g").tar"
-            gh release download ci-packages -p "$a" -D "$RUNNER_TEMP/dl" --clobber
-            tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"
+            echo "$g $g-$(python3 scripts/ci/packages.py key "$g").tar"
+          done > "$RUNNER_TEMP/want"
+          while [ -s "$RUNNER_TEMP/want" ]; do
+            # Jobs first: a job that ended before the store was read stored its build.
+            if ! jobs=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '.jobs[] | "\(.name) \(.status) \(.conclusion)"') ||
+                ! stored=$(gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name'); then
+              fails=$((${fails:-0} + 1))
+              [ "$fails" -lt 10 ] || { echo "::error::cannot read the run's jobs or the store"; exit 1; }
+              sleep 30
+              continue
+            fi
+            fails=0
+            : > "$RUNNER_TEMP/left"
+            while read -r g a; do
+              if grep -qxF "$a" <<< "$stored"; then
+                for d in 10 30 0; do
+                  gh release download ci-packages -p "$a" -D "$RUNNER_TEMP/dl" --clobber && break
+                  [ "$d" != 0 ] || exit 1
+                  sleep "$d"
+                done
+                tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"
+                rm "$RUNNER_TEMP/dl/$a"
+              elif grep -qxE "$g completed (failure|cancelled|skipped|success)" <<< "$jobs"; then
+                echo "::error::$g: its job ended without $a in the store"; exit 1
+              else
+                echo "$g $a" >> "$RUNNER_TEMP/left"
+              fi
+            done < "$RUNNER_TEMP/want"
+            mv "$RUNNER_TEMP/left" "$RUNNER_TEMP/want"
+            [ ! -s "$RUNNER_TEMP/want" ] || { echo "waiting for $(cut -d' ' -f1 "$RUNNER_TEMP/want" | xargs)"; sleep 30; }
           done
           rm -rf "$RUNNER_TEMP/dl"
           ls -la "$RUNNER_TEMP/apks"
@@ -208,6 +279,10 @@ jobs:
             bash scripts/check-release-image.sh "$out/$name.ext4" "$sums" \
             $aports libcamera marathon-shell pacific shipwright-reef keel-silica shoal-pilotd \
             wpewebkit marathon-base-config postmarketos-ui-marathon | tee -a "$RUNNER_TEMP/gate.txt"
+          # What the image installed, to diff one build against another.
+          sudo debugfs -R "cat /usr/lib/apk/db/installed" "$out/$name.ext4" 2>/dev/null |
+            awk '/^P:/ { p = substr($0, 3) } /^V:/ { print p " " substr($0, 3) }' | sort > "$RUNNER_TEMP/packages.txt"
+          [ -s "$RUNNER_TEMP/packages.txt" ] || { echo "no apk database in $name.ext4" >&2; exit 1; }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -225,6 +300,7 @@ jobs:
           path: |
             ${{ env.OUT }}/${{ env.NAME }}.SHA256SUMS
             ${{ runner.temp }}/gate.txt
+            ${{ runner.temp }}/packages.txt
       # The Q25's U-Boot, for lk_a and lk_b, and the tool that puts it into
       # the phone's own lk image (scripts/flash/q25-install).
       - if: env.DEVICE == 'zinwa-q25'
