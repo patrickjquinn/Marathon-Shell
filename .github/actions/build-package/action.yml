@@ -58,6 +58,11 @@ runs:
         # Up to 6 h, the longest a group's job may take.
         for _ in $(seq 360); do
           if gh release upload ci-packages "$RUNNER_TEMP/$claim" 2>/dev/null; then
+            # The claim we waited on goes only once its build is stored.
+            if [ "$REBUILD" != true ] && stored "$asset"; then
+              gh release delete-asset ci-packages "$claim" -y || true
+              hit "$asset is in the store now"
+            fi
             echo "claim=$claim" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -69,7 +74,7 @@ runs:
             gh release delete-asset ci-packages "$claim" -y || true
             continue
           fi
-          [ "$REBUILD" = true ] || ! stored "$asset" || hit "run $owner built $asset"
+          [ "$REBUILD" = true ] || ! stored "$asset" || hit "$asset is in the store now"
           [ -z "$owner" ] || echo "$GROUP: run $owner is building $asset; waiting"
           sleep 60
         done
