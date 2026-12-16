@@ -107,6 +107,10 @@ TestCase {
             };
         keyboard.currentLayout = name;
         waitForRendering(keyboard);
+        // Auto-shift settles after a layout change; a tap before it would be undone.
+        const autoShift = keyboard.resources.find(r => r.objectName === "autoShiftTimer");
+        verify(autoShift);
+        tryVerify(() => !autoShift.running);
     }
 
     function test_shiftShowsCapitals_data() {
