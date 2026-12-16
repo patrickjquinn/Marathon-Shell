@@ -9,7 +9,7 @@
 pkgname=deckard
 pkgver=0.1.0
 pkgrel=71
-_commit=5f8f8330554fe68f044032500a505fc2b953deb7
+_commit=eb2fe99ed2e4dd7e9910bb61f0a2693f0912845e
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
