@@ -24,8 +24,9 @@ m.PAGES, m.SLOT_STOCK = pages, sha(bytes(stock))
 
 
 class Bus:
-    def __init__(self, slot, fw=0x37):
+    def __init__(self, slot, fw=0x37, status=None):
         self.slot, self.fw, self.wren, self.programs = bytearray(slot), fw, False, []
+        self.status = status or m.IDLE
         self.tear_at = None
 
     def user(self, reg):
@@ -38,7 +39,7 @@ class Bus:
         elif op == 0x52:
             self.wren = False
         elif op == 0xA3:
-            return m.IDLE
+            return self.status
         elif op in (0x30, 0x20):
             ad = w[1] << 16 | w[2] << 8 | w[3]
             k = ((ad >> 17) * m.PAGES_PER_HEAP + (ad >> 8 & 0x1FF) - FIRST) * P
@@ -120,6 +121,44 @@ with tempfile.TemporaryDirectory() as d:
     try:
         run(bus, "e2", d)
         raise AssertionError("v36 design was written")
+    except m.Stop:
+        assert not bus.programs
+# Golden fallback (fw unknown, fallback and CRC-error bits set): only stock goes back.
+GOLDEN = (int.from_bytes(m.IDLE, "little") | 1 << 17 | 1 << 1).to_bytes(4, "little")
+with tempfile.TemporaryDirectory() as d:
+    bus = Bus(stock)
+    assert run(bus, "e2", d) == "e2"
+    bus.tear_at, bus.programs = 1, []
+    try:
+        run(bus, "stock", d)
+    except OSError:
+        pass
+    bus.tear_at, bus.fw, bus.status = None, 0x30, GOLDEN
+    assert m.Slot(m.Bridge(bus, Power()), d).summary() == "torn"
+    try:
+        run(bus, "status", d)
+        raise AssertionError("status under golden")
+    except m.Stop:
+        pass
+    assert run(bus, "ensure", d) == "stock" and bytes(bus.slot) == bytes(stock)
+    bus.programs.clear()
+    try:
+        run(bus, "e2", d)
+        raise AssertionError("golden with a stock slot was written")
+    except m.Stop:
+        assert not bus.programs
+    bus.status = (int.from_bytes(GOLDEN, "little") | 1 << 20).to_bytes(4, "little")
+    try:
+        run(bus, "stock", d)
+        raise AssertionError("a locked golden was accepted")
+    except m.Stop:
+        assert not bus.programs
+with tempfile.TemporaryDirectory() as d:
+    bus = Bus(stock, fw=0x30, status=GOLDEN)
+    bus.slot[(next(iter(m.PAGES)) - FIRST) * P] ^= 0xFF
+    try:
+        run(bus, "stock", d)
+        raise AssertionError("golden with a torn page and no copy was written")
     except m.Stop:
         assert not bus.programs
 # Only pinned page data reaches PROGRAM.

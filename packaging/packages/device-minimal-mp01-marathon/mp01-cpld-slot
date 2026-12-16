@@ -10,7 +10,8 @@ E2 is stock v37 with the bytes in PAGES changed: no vendor image ships here. Eac
 stock, E2 or torn, and any mix can be driven to either target. The stock pages are kept in
 STATE, taken from the slot the first time it is read whole and clean, so a torn page can be
 rewritten. Nothing is written unless the running design is v37 (fw 0x37, wf 16) with an
-idle status word, and only these pages, only with data whose sha is pinned below.
+idle status word, or the CPLD fell back to its golden image (fallback bit, same bridge): then
+only stock goes back, from the kept pages. Only these pages, only data whose sha is pinned.
 
 The result goes to /run/mp01-cpld-slot: what the slot holds (e2, stock, mixed, unknown),
 not what the panel has loaded.
@@ -30,6 +31,7 @@ PAGE, PAGES_PER_HEAP = 256, 320
 SLOT = range(572, 1143)
 CRC_PAGES = (573, 1140, 1141)
 BUSY_BIT, BUSY_TIMEOUT = 21, 0.5
+FALLBACK_BIT, LOAD_ERRORS = 17, 1 << 17 | 0xF
 SLOT_STOCK = "45f328f60c3e5c69abd712dab15f0e6026ed2e2b2b5f3ca6ca09f0bfeeacf38d"
 # page: (stock sha256, E2 sha256, [(offset, stock byte, E2 byte)])
 PAGES = {
@@ -168,7 +170,7 @@ class Power:
 
 class Bridge:
     def __init__(self, bus, power):
-        self.bus, self.power = bus, power
+        self.bus, self.power, self.idle = bus, power, IDLE
 
     def frame(self, w, rlen=0):
         op = w[0]
@@ -188,9 +190,16 @@ class Bridge:
         return self.frame([0xA3, 0, 0, 0], 4)
 
     def gate(self):
+        """True when the CPLD fell back to its golden image: v37's status word with the
+        fallback bit (and maybe the load-error bits 0-3) set."""
         fw, wf, st = self.bus.user(0x80), self.bus.user(0x84), self.rdsr()
-        if (fw, wf, st) != (FW, WF, IDLE):
-            raise Stop(f"CPLD is fw {fw:#x} wf {wf} status {st.hex()}, not v37 idle: nothing written")
+        if (fw, wf, st) == (FW, WF, IDLE):
+            return False
+        word, idle = int.from_bytes(st, "little"), int.from_bytes(IDLE, "little")
+        if word >> FALLBACK_BIT & 1 and word & ~LOAD_ERRORS == idle & ~LOAD_ERRORS:
+            self.idle = st
+            return True
+        raise Stop(f"CPLD is fw {fw:#x} wf {wf} status {st.hex()}, not v37 idle: nothing written")
 
     def read(self, p):
         self.frame([0x51])
@@ -209,7 +218,7 @@ class Bridge:
                 raise Stop(f"page {p}: still busy after {BUSY_TIMEOUT} s")
             time.sleep(0.001)
         self.frame([0x52])
-        if st != IDLE:
+        if st != self.idle:
             raise Stop(f"page {p}: status {st.hex()} after PROGRAM")
 
 
@@ -319,9 +328,18 @@ def wanted():
 
 
 def run(cmd, bridge):
-    bridge.gate()
+    golden = bridge.gate()
     slot = Slot(bridge)
     log(f"slot holds {slot.summary()}: " + " ".join(f"{p}:{k}" for p, k in slot.kinds().items()))
+    if golden:
+        # A slot that failed to load: back to stock from the kept pages, nothing else.
+        log("the CPLD fell back to its golden image")
+        if cmd == "status" or slot.summary() == "stock":
+            raise Stop("golden image with a stock slot: nothing to repair")
+        slot.keep_backup()
+        slot.drive("stock")
+        log("slot holds stock again; it loads at the panel's next power-up")
+        return slot.summary()
     if cmd != "status":
         to = wanted() if cmd == "ensure" else cmd
         slot.keep_backup()
