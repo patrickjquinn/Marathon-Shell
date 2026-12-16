@@ -229,9 +229,10 @@ TestCase {
         Display.sleepScreen = true;
         f = face();
         verify(findChild(f, "nightshadeClock").font.pixelSize > clock);
-        compare(findChild(f, "nightshadeBattery").children[1].font.pixelSize, Silica.Theme.fontSizeExtraLarge);
+        compare(findChild(f, "nightshadeBattery").children[1].font.pixelSize, nightshade.textSize);
         verify(findChild(f, "nightshadeBattery").children[1].font.pixelSize > battery);
-        compare(findChild(f, "nightshadeDate").font.pixelSize, Silica.Theme.fontSizeExtraLarge);
+        compare(findChild(f, "nightshadeDate").font.pixelSize, nightshade.textSize);
+        verify(nightshade.textSize > Silica.Theme.fontSizeExtraLarge);
     }
 
     function test_theBedsideClockHasNoDate() {

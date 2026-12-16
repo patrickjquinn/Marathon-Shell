@@ -1025,14 +1025,6 @@ impl Display {
             self.as_mut().rust_mut().sleeps += 1;
             set!(self, sleep_screen, sleep_screen_changed, false);
         }
-        if on {
-            set!(
-                self,
-                sleep_screen_update,
-                sleep_screen_update_changed,
-                false
-            );
-        }
         if let (false, Some(panel)) = (on, &self.panel) {
             if let Err(e) = fs::write(panel.dir.join("bl_power"), "4\n") {
                 log::warn("display", format_args!("bl_power: {e}"));
@@ -1041,6 +1033,15 @@ impl Display {
         }
         set!(self, screen_on, screen_on_changed, on);
         SCREEN_ON.store(on, Ordering::Relaxed);
+        // After screen_on: the update's end must not power the display down.
+        if on {
+            set!(
+                self,
+                sleep_screen_update,
+                sleep_screen_update_changed,
+                false
+            );
+        }
         eink::screen(on);
         crate::status_led::screen(on);
         crate::compass::screen(on);

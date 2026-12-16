@@ -26,8 +26,8 @@ Item {
     readonly property var weatherNow: WeatherClient.forecast.current || null
     readonly property string weatherGlyph: weatherNow ? Weather.glyph(weatherNow.symbol, ((WeatherClient.forecast.hourly || [])[0] || {}).is_day) : ""
     readonly property string weatherText: weatherNow ? Weather.temperature(weatherNow.temperature, SettingsManagerCpp.fahrenheit) : ""
-    readonly property int textSize: asleep ? Silica.Theme.fontSizeExtraLarge : Silica.Theme.fontSizeMedium
-    readonly property int glyphSize: asleep ? Silica.Theme.iconSizeMedium : Silica.Theme.iconSizeSmall
+    readonly property int textSize: asleep ? Math.round(Silica.Theme.fontSizeExtraLarge * 1.3) : Silica.Theme.fontSizeMedium
+    readonly property int glyphSize: asleep ? textSize : Silica.Theme.iconSizeSmall
     readonly property int inkWeight: asleep ? Font.DemiBold : Font.Normal
     // Everything the sleep screen shows.
     readonly property string shown: asleep ? [SystemStatusStore.timeString, SystemStatusStore.dateString, Power.batteryLevel, Power.isCharging, weatherGlyph, weatherText, NotificationService.unreadCount].join("|") : ""
@@ -177,7 +177,7 @@ Item {
                     visible: root.items.indexOf("clock") >= 0
                     text: SystemStatusStore.timeString
                     color: root.tint
-                    font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * (root.asleep ? 2.5 : 1.9))
+                    font.pixelSize: Math.round(Silica.Theme.fontSizeHuge * (root.asleep ? 4.2 : 1.9))
                     font.weight: root.asleep ? Font.DemiBold : Font.ExtraLight
                     font.features: ({
                             "tnum": 1
