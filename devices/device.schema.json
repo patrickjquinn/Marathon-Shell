@@ -206,6 +206,7 @@
         "native_scale": {"type": "number", "exclusiveMinimum": 0},
         "doze_dpms": {"description": "Doze powers the CRTC down; false = backlight only.", "type": "boolean"},
         "wifi_powersave": {"type": "boolean"},
+        "wifi_country_from_timezone": {"description": "marathon-wifi-country sets the Wi-Fi regulatory country from the time zone. Only for a Wi-Fi driver known to take a country change: some vendor drivers hang the kernel on one.", "type": "boolean"},
         "screen_timeout_ms": {"description": "Default idle screen-off; 0 = never.", "type": "integer", "minimum": 0},
         "ui_scale": {"description": "The interface size (Settings' Interface size, setup's Text and icon size) a fresh install starts at; 1 = 100%.", "type": "number", "minimum": 0.5, "maximum": 2},
         "wake_on_key": {"type": "boolean"},

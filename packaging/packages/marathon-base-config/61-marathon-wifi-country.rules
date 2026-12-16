@@ -1,0 +1,2 @@
+# A new wiphy starts on the world rules: give it the time zone's country.
+ACTION=="add", SUBSYSTEM=="ieee80211", TAG+="systemd", ENV{SYSTEMD_WANTS}+="marathon-wifi-country.service"
