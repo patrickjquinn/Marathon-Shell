@@ -149,17 +149,17 @@ Page {
                         width: item.progress >= 0 ? parent.width * Math.min(1, item.progress) : parent.width / 4
                         color: Theme.highlightColor
                         SequentialAnimation on x {
-                            running: item.status === "running" && item.progress < 0
+                            running: item.status === "running" && item.progress < 0 && !Theme.reduceMotion
                             loops: Animation.Infinite
                             NumberAnimation {
                                 from: 0
                                 to: rows.width * 3 / 4
-                                duration: 900
+                                duration: Theme.reduceMotion ? 0 : 900
                             }
                             NumberAnimation {
                                 from: rows.width * 3 / 4
                                 to: 0
-                                duration: 900
+                                duration: Theme.reduceMotion ? 0 : 900
                             }
                         }
                     }

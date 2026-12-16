@@ -90,7 +90,7 @@ Item {
             property: "blur"
             from: 0
             to: 1
-            duration: 300
+            duration: Theme.reduceMotion ? 0 : 300
             easing.type: Easing.InOutQuad
         }
     }
@@ -101,7 +101,7 @@ Item {
             target: copy
             property: "opacity"
             to: 0
-            duration: 200
+            duration: Theme.reduceMotion ? 0 : 200
             easing.type: Easing.InOutQuad
         }
         ScriptAction {

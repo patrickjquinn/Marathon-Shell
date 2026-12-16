@@ -80,7 +80,7 @@ Item {
         target: page
         property: "progress"
         to: 1
-        duration: 240
+        duration: Theme.reduceMotion ? 0 : 240
         easing.type: Easing.OutCubic
     }
     NumberAnimation {
@@ -88,7 +88,7 @@ Item {
         target: page
         property: "progress"
         to: 0
-        duration: 180
+        duration: Theme.reduceMotion ? 0 : 180
         easing.type: Easing.InOutQuad
         onFinished: {
             field.text = "";

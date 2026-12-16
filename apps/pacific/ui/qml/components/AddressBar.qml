@@ -114,6 +114,7 @@ SilicaItem {
             target: progressLine
             property: "width"
             velocity: 1200
+            duration: Theme.reduceMotion ? 0 : -1
         }
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -178,7 +179,7 @@ SilicaItem {
             RotationAnimator {
                 id: turn
                 target: bar.privateTab ? tabsButton.icon : tabSquare
-                duration: 500
+                duration: Theme.reduceMotion ? 1 : 500
                 easing.type: Easing.OutCubic
             }
             SequentialAnimation {
@@ -187,14 +188,14 @@ SilicaItem {
                     target: countLabel
                     property: "scale"
                     to: 1.5
-                    duration: 110
+                    duration: Theme.reduceMotion ? 0 : 110
                     easing.type: Easing.OutQuad
                 }
                 NumberAnimation {
                     target: countLabel
                     property: "scale"
                     to: 1
-                    duration: 260
+                    duration: Theme.reduceMotion ? 0 : 260
                     easing.type: Easing.OutBack
                 }
             }
@@ -229,7 +230,7 @@ SilicaItem {
             clip: true
             Behavior on width {
                 NumberAnimation {
-                    duration: 150
+                    duration: Theme.reduceMotion ? 0 : 150
                 }
             }
             icon.source: "image://theme/icon-m-back"
