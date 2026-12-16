@@ -181,13 +181,13 @@ Page {
         border.color: locked ? Theme.highlightColor : Theme.rgba(Theme.primaryColor, 0.35)
         Behavior on width {
             NumberAnimation {
-                duration: 220
+                duration: Theme.reduceMotion ? 0 : 220
                 easing.type: Easing.OutBack
             }
         }
         Behavior on border.color {
             ColorAnimation {
-                duration: 180
+                duration: Theme.reduceMotion ? 0 : 180
             }
         }
     }

@@ -112,7 +112,7 @@ Page {
                     text: capturePage.pressed < 0 ? "" : KeyRemap.keyName(capturePage.pressed)
 
                     SequentialAnimation on opacity {
-                        running: capturePage.capturing && capturePage.pressed < 0
+                        running: capturePage.capturing && capturePage.pressed < 0 && !Theme.reduceMotion
                         loops: Animation.Infinite
                         NumberAnimation {
                             to: 0.4

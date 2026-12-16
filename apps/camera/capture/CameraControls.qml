@@ -185,7 +185,7 @@ PinchArea {
         }
         target: root.camera
         property: "digitalZoom"
-        duration: 220
+        duration: Theme.reduceMotion ? 0 : 220
         easing.type: Easing.OutCubic
     }
 
@@ -507,7 +507,7 @@ PinchArea {
                         color: root._discFill
                         Behavior on width {
                             NumberAnimation {
-                                duration: 160
+                                duration: Theme.reduceMotion ? 0 : 160
                                 easing.type: Easing.OutCubic
                             }
                         }
@@ -523,7 +523,7 @@ PinchArea {
                         Behavior on rotation {
                             RotationAnimation {
                                 direction: RotationAnimation.Shortest
-                                duration: 250
+                                duration: Theme.reduceMotion ? 0 : 250
                             }
                         }
                     }
@@ -740,17 +740,17 @@ PinchArea {
             color: Theme.errorColor
 
             SequentialAnimation on opacity {
-                running: root._recording
+                running: root._recording && !Theme.reduceMotion
                 loops: Animation.Infinite
                 alwaysRunToEnd: true
                 NumberAnimation {
                     to: 0.25
-                    duration: 600
+                    duration: Theme.reduceMotion ? 0 : 600
                     easing.type: Easing.InOutSine
                 }
                 NumberAnimation {
                     to: 1
-                    duration: 600
+                    duration: Theme.reduceMotion ? 0 : 600
                     easing.type: Easing.InOutSine
                 }
             }
@@ -927,7 +927,7 @@ PinchArea {
             Behavior on rotation {
                 RotationAnimation {
                     direction: RotationAnimation.Shortest
-                    duration: 250
+                    duration: Theme.reduceMotion ? 0 : 250
                 }
             }
         }
@@ -940,14 +940,14 @@ PinchArea {
                 target: thumbnail
                 property: "scale"
                 to: 0.86
-                duration: 90
+                duration: Theme.reduceMotion ? 0 : 90
                 easing.type: Easing.OutQuad
             }
             NumberAnimation {
                 target: thumbnail
                 property: "scale"
                 to: 1
-                duration: 220
+                duration: Theme.reduceMotion ? 0 : 220
                 easing.type: Easing.OutBack
             }
         }
@@ -1013,25 +1013,25 @@ PinchArea {
             opacity: root.captureView.countingDown ? 0.4 : 1
             Behavior on width {
                 NumberAnimation {
-                    duration: 180
+                    duration: Theme.reduceMotion ? 0 : 180
                     easing.type: Easing.OutCubic
                 }
             }
             Behavior on radius {
                 NumberAnimation {
-                    duration: 180
+                    duration: Theme.reduceMotion ? 0 : 180
                     easing.type: Easing.OutCubic
                 }
             }
             Behavior on scale {
                 NumberAnimation {
-                    duration: captureButton.pressed ? 70 : 160
+                    duration: Theme.reduceMotion ? 0 : (captureButton.pressed ? 70 : 160)
                     easing.type: Easing.OutQuad
                 }
             }
             Behavior on color {
                 ColorAnimation {
-                    duration: 180
+                    duration: Theme.reduceMotion ? 0 : 180
                 }
             }
         }
@@ -1068,7 +1068,7 @@ PinchArea {
             Behavior on rotation {
                 RotationAnimation {
                     direction: RotationAnimation.Shortest
-                    duration: 250
+                    duration: Theme.reduceMotion ? 0 : 250
                 }
             }
         }
@@ -1080,7 +1080,7 @@ PinchArea {
             property: "rotation"
             from: root.glyphRotation - 180
             to: root.glyphRotation
-            duration: 300
+            duration: Theme.reduceMotion ? 0 : 300
             easing.type: Easing.InOutCubic
             onStopped: flipIcon.rotation = Qt.binding(() => root.glyphRotation)
         }

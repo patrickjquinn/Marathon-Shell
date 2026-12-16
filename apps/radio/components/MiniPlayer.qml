@@ -102,7 +102,7 @@ BackgroundItem {
 
     Behavior on height {
         NumberAnimation {
-            duration: 200
+            duration: Theme.reduceMotion ? 0 : 200
             easing.type: Easing.OutCubic
         }
     }

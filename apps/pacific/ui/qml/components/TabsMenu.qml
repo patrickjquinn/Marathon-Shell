@@ -37,7 +37,7 @@ Item {
     property real closed: open ? 0 : 1
     Behavior on closed {
         NumberAnimation {
-            duration: 200
+            duration: Theme.reduceMotion ? 0 : 200
             easing.type: Easing.InOutQuad
         }
     }
