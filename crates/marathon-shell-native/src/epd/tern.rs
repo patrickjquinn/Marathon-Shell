@@ -134,16 +134,15 @@ impl Tern {
 /// mix), with hysteresis: a pixel changes side only once its luma is `margin` past its threshold,
 /// so anti-aliased and animated edges do not toggle from frame to frame.
 fn sides(luma: &[u8], width: usize, margin: u8, prev: &[bool], out: &mut [bool]) {
-    let m = i32::from(margin);
-    for (i, ((&y, &was), o)) in luma.iter().zip(prev).zip(out.iter_mut()).enumerate() {
-        let (x, r) = (i % width, i / width);
-        let t = i32::from(BAYER[r % 4][x % 4]) * 16 + 8;
-        let y = i32::from(y);
+    let margin = i32::from(margin);
+    for (i, ((&luma, &was), side)) in luma.iter().zip(prev).zip(out.iter_mut()).enumerate() {
+        let threshold = i32::from(BAYER[(i / width) % 4][(i % width) % 4]) * 16 + 8;
+        let luma = i32::from(luma);
         // Clamped so the rails always win: 0 is black and 255 white from either side.
-        *o = if was {
-            y >= (t - m).max(1)
+        *side = if was {
+            luma >= (threshold - margin).max(1)
         } else {
-            y >= (t + m).min(255)
+            luma >= (threshold + margin).min(255)
         };
     }
 }
@@ -187,7 +186,7 @@ pub(crate) fn start(card: &Path) {
     }
 }
 
-fn run(card: &Path) -> std::io::Result<()> {
+fn open(card: &Path) -> std::io::Result<(Arc<E>, u8)> {
     let mut kms = Kms::open(card)?;
     // A kernel direct-drive switch left on would scan each frame once: never here.
     super::set_param(Path::new(super::PARAM), false).ok();
@@ -223,6 +222,12 @@ fn run(card: &Path) -> std::io::Result<()> {
         "epd",
         format_args!("three-state drive, {width}x{height}, hold {hold:06x}, {n} steps of {step}"),
     );
+    Ok((e, n))
+}
+
+fn run(card: &Path) -> std::io::Result<()> {
+    let (e, n) = open(card)?;
+    let (width, height, hold) = (e.width, e.height, e.hold);
     let lock = u8::try_from(env_u32("MARATHON_EPD_E_LOCK", 18, 120)).unwrap_or(18);
     let mut tern = Tern::new(width * height, n, lock);
     let mut words = vec![hold; width * height];
