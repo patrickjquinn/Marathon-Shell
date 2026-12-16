@@ -1,0 +1,46 @@
+name: Prune the package store
+
+# ci-packages holds at most 1000 assets. Keep what main and the last
+# published images use, and what branches stored this week.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete (otherwise only list what would go)
+        type: boolean
+        default: false
+      images:
+        description: Published images to keep per device
+        default: "5"
+      days:
+        description: Keep everything stored in the last this many days
+        default: "7"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prune-store
+
+jobs:
+  prune:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELETE: ${{ github.event_name == 'schedule' || inputs.delete }}
+          IMAGES: ${{ inputs.images || '5' }}
+          DAYS: ${{ inputs.days || '7' }}
+        run: |
+          args=(--images "$IMAGES" --days "$DAYS")
+          [ "$DELETE" != true ] || args+=(--delete)
+          python3 scripts/ci/prune-store.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
