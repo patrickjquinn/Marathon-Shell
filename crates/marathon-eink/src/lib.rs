@@ -1,6 +1,6 @@
 //! The e-paper waveform policy. A bistable panel holds its picture at no
 //! cost, so the ladder is waveforms, not refresh rates: `fast` the moment a
-//! finger lands or content moves, `text` while typing, the resting waveform
+//! finger drags or content moves, `text` while typing, the resting waveform
 //! once the screen is still, and a flashing clear only when asked for or
 //! when the screen has stayed still after enough drawing in `fast`.
 //! `clean` is never chosen: entering it flashes.
@@ -89,6 +89,9 @@ pub struct Tuning {
     pub min_switch: Duration,
     /// How long `fast` outlasts the last movement.
     pub settle: Duration,
+    /// Frames this soon after a tap draw its answer (a page, an app
+    /// starting), not motion.
+    pub answer: Duration,
     /// How long `text` outlasts the last key.
     pub typing: Duration,
     /// This many frames inside `motion_window` without input is motion
@@ -113,6 +116,7 @@ impl Default for Tuning {
             slop: 12.0,
             min_switch: Duration::from_millis(200),
             settle: Duration::from_millis(350),
+            answer: Duration::from_millis(1500),
             typing: Duration::from_millis(1500),
             motion_frames: 4,
             motion_window: Duration::from_millis(300),
@@ -142,6 +146,8 @@ pub struct Policy {
     switched_at: Option<Instant>,
     touch: Touch,
     moved_at: Option<Instant>,
+    /// The last tap: what it draws is its answer, not motion.
+    tapped_at: Option<Instant>,
     typed_at: Option<Instant>,
     frames: VecDeque<Instant>,
     /// The last of a run of frames that is motion.
@@ -176,6 +182,7 @@ impl Policy {
             switched_at: None,
             touch: Touch::Up,
             moved_at: None,
+            tapped_at: None,
             typed_at: None,
             frames: VecDeque::new(),
             animated_at: None,
@@ -235,11 +242,14 @@ impl Policy {
                     self.moved_at = Some(now);
                 }
             }
+            // A tap stays in the waveform it found: switching to fast
+            // redraws every grey, and the controller would draw that
+            // before the tap's answer.
             Input::Release => {
-                // A tap on the keyboard while typing stays in text.
-                let tap = matches!(self.touch, Touch::Down(..));
-                if self.touch == Touch::Dragging || (tap && !self.typing(now)) {
-                    self.moved_at = Some(now);
+                match self.touch {
+                    Touch::Dragging => self.moved_at = Some(now),
+                    Touch::Down(..) => self.tapped_at = Some(now),
+                    Touch::Up => {}
                 }
                 self.touch = Touch::Up;
             }
@@ -259,7 +269,10 @@ impl Policy {
                 // Frames while a finger is down or a gesture settles draw
                 // what it did, which its own settle covers; only frames
                 // after it are content changing by itself.
-                if self.touch != Touch::Up || within(self.moved_at, self.tuning.settle, now) {
+                if self.touch != Touch::Up
+                    || within(self.moved_at, self.tuning.settle, now)
+                    || within(self.tapped_at, self.tuning.answer, now)
+                {
                     self.frames.clear();
                     return;
                 }
@@ -280,6 +293,7 @@ impl Policy {
             Input::Sleep => {
                 self.touch = Touch::Up;
                 self.moved_at = None;
+                self.tapped_at = None;
                 self.typed_at = None;
                 self.frames.clear();
                 self.animated_at = None;
@@ -291,6 +305,7 @@ impl Policy {
                 if !on {
                     self.touch = Touch::Up;
                     self.moved_at = None;
+                    self.tapped_at = None;
                     self.typed_at = None;
                     self.frames.clear();
                     self.animated_at = None;
@@ -307,8 +322,7 @@ impl Policy {
         let typing = self.typing(now);
         let moving = self.touch == Touch::Dragging
             || within(self.moved_at, self.tuning.settle, now)
-            || (!typing && within(self.animated_at, self.tuning.settle, now))
-            || (self.touch != Touch::Up && !typing);
+            || (!typing && within(self.animated_at, self.tuning.settle, now));
         if moving {
             Waveform::Fast
         } else if typing {
@@ -464,17 +478,40 @@ mod tests {
     const QUALITY: Action = Action::Waveform(Waveform::Quality);
     const NONE: [Action; 0] = [];
 
+    // The panel draws one picture at a time: a switch at touch-down would
+    // redraw every grey, and the tap's answer would wait for it.
     #[test]
-    fn touch_down_goes_fast_at_once() {
+    fn a_tap_never_switches() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), vec![FAST]);
+        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1004, Input::Move { x: 14.0, y: 12.0 }), NONE);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        // Its answer (an app starting, its page fading in) is not motion.
+        for ms in (1090..2560).step_by(16) {
+            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+        }
+        assert_eq!(c.run_until(5000), vec![]);
     }
 
     #[test]
-    fn a_drag_goes_fast_and_rests_on_quality_after_settling() {
+    fn frames_long_after_a_tap_are_motion() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        for step in 1..=10u8 {
+        assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        // A video it started.
+        for ms in [2600, 2616, 2633] {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.input(2650, Input::Frame), vec![FAST]);
+    }
+
+    #[test]
+    fn a_drag_goes_fast_at_the_slop_and_rests_on_quality_after_settling() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1016, Input::Move { x: 0.0, y: 10.0 }), NONE);
+        assert_eq!(c.input(1032, Input::Move { x: 0.0, y: 20.0 }), vec![FAST]);
+        for step in 3..=10u8 {
             let ms = 1000 + 16 * u64::from(step);
             let y = f32::from(step) * 10.0;
             assert_eq!(c.input(ms, Input::Move { x: 0.0, y }), NONE);
@@ -505,16 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn the_first_keyboard_tap_switches_from_fast_to_text_when_allowed() {
+    fn the_first_keyboard_tap_switches_to_text() {
         let mut c = Clock::new();
-        assert_eq!(
-            c.input(1000, Input::Press { x: 50.0, y: 700.0 }),
-            vec![FAST]
-        );
-        // The key lands inside the rate limit: text waits for it.
-        assert_eq!(c.input(1005, Input::Key), NONE);
+        assert_eq!(c.input(1000, Input::Press { x: 50.0, y: 700.0 }), NONE);
+        assert_eq!(c.input(1005, Input::Key), vec![TEXT]);
         assert_eq!(c.input(1060, Input::Release), NONE);
-        assert_eq!(c.run_until(1300), vec![(1200, TEXT)]);
+        assert_eq!(c.run_until(5000), vec![(2505, QUALITY)]);
     }
 
     #[test]
@@ -531,8 +564,8 @@ mod tests {
         assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
         // Settles at 1350; the switch back is allowed then.
         assert_eq!(c.run_until(1400), vec![(1350, QUALITY)]);
-        // A touch 50 ms later waits out the 200 ms limit.
-        assert_eq!(c.input(1400, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        // A scroll 50 ms later waits out the 200 ms limit.
+        assert_eq!(c.input(1400, Input::Scroll), NONE);
         assert_eq!(c.run_until(1600), vec![(1550, FAST)]);
     }
 
@@ -598,11 +631,12 @@ mod tests {
     #[test]
     fn frames_a_gesture_draws_settle_with_it() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        for (ms, x) in [(1050, 40.0), (1100, 100.0)] {
-            c.policy.handle(Input::Move { x, y: 0.0 }, c.at(ms));
-            c.policy.handle(Input::Frame, c.at(ms));
-        }
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1050, Input::Move { x: 40.0, y: 0.0 }), vec![FAST]);
+        c.policy.handle(Input::Frame, c.at(1050));
+        c.policy
+            .handle(Input::Move { x: 100.0, y: 0.0 }, c.at(1100));
+        c.policy.handle(Input::Frame, c.at(1100));
         assert_eq!(c.input(1200, Input::Release), NONE);
         for ms in [1210, 1240, 1270, 1300, 1330] {
             assert_eq!(c.input(ms, Input::Frame), NONE);
@@ -718,14 +752,10 @@ mod tests {
     #[test]
     fn an_asked_clear_waits_for_rest() {
         let mut c = Clock::new();
-        // The refresh tile is a tap: fast first, the clear once rested.
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        assert_eq!(c.input(1080, Input::Release), NONE);
-        assert_eq!(c.input(1081, Input::Clear), NONE);
-        assert_eq!(
-            c.run_until(3000),
-            vec![(1430, QUALITY), (1430, Action::Clear)]
-        );
+        // The refresh tile is a tap: the clear waits for the finger.
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), NONE);
+        assert_eq!(c.input(1040, Input::Clear), NONE);
+        assert_eq!(c.input(1080, Input::Release), vec![Action::Clear]);
     }
 
     #[test]
@@ -763,8 +793,7 @@ mod tests {
     #[test]
     fn the_sleep_screen_rests_and_clears_at_once() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
-        assert_eq!(c.input(1050, Input::Release), NONE);
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
         assert_eq!(c.input(1060, Input::Key), NONE);
         assert_eq!(c.input(1100, Input::Clear), NONE);
         assert_eq!(c.input(1300, Input::Sleep), vec![QUALITY, Action::Clear]);

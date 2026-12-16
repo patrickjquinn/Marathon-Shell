@@ -23,13 +23,14 @@ different rungs:
 | LTPO | E-paper |
 |---|---|
 | 1 Hz floor | 0 ink updates: a bistable panel holds its image for free, as long as the frame stays byte-identical |
-| Ramp the refresh rate on touch | Switch the waveform on touch: `fast` (two levels, ~120 ms) the moment a finger lands |
-| 120 Hz ceiling | ~15-20 settled steps a second in `fast`: content is paced to the waveform, not the 60 Hz link |
+| Ramp the refresh rate on touch | Switch the waveform on touch: `fast` (two levels) the moment a finger drags |
+| 120 Hz ceiling | About two whole-panel updates a second in `fast` on the stock controller (measured below); the 60 Hz link only carries them |
 | Drop back when idle | Step back to `quality` (16 greys) when still; the switch is silent |
 | (no equivalent) | Clean the ghosts with a flash only when asked, or when the screen is still after a lot of `fast` drawing |
 
-So "smooth" here means low latency to the first ink change (an estimated
-30-60 ms, first frame not paced) and steady black-and-white motion; "no
+So "smooth" here means low latency to the first ink change (the panel
+starts driving within 50 ms of a changed frame when it is idle) and no
+update spent on anything but the user's answer; "no
 ghosting" holds at rest, after the idle clear, and not during motion, on
 this or any 2026 panel. These latency figures are engineering estimates
 until the camera measurements in "Testing on the MP01".
@@ -131,9 +132,9 @@ any item.
 
 | Moment | Waveform | Why |
 |---|---|---|
-| Finger or button down | `fast`, at once | The first frame of a drag or a pressed state is drawn fast; no 100-250 ms motion detection first |
-| Drag past the slop (12 px), wheel, fling | `fast` | |
-| 4 frames in 300 ms without input | `fast` | Video, an app animating, keyboard scrolling |
+| Finger or button down, a tap | unchanged | A switch redraws every grey (the output shader goes to two levels), and the controller would draw that before the tap's answer: one update in the resting waveform instead of two |
+| Drag past the slop (12 px), wheel, fling | `fast`, at once | The first moved frame is drawn fast; no 100-250 ms motion detection first |
+| 4 frames in 300 ms without input | `fast` | Video, an app animating, keyboard scrolling; not in the 1.5 s after a tap, which is its answer drawing (an app starting, a page fading in) |
 | Last movement + 350 ms | resting | `MARATHON_EINK_SETTLE_MS`; the report's range is 250-500 ms, set by camera |
 | Typing (hardware keys, on-screen keyboard) | `text` for 1.5 s after the last key | Crisp glyphs; a tap on the keyboard while typing stays in `text`, a drag still goes `fast` |
 | At rest | `quality` (or `text`, the user's choice) | Full grey |
@@ -160,15 +161,38 @@ viewfinder is fullscreen (the frame-rate rule covers it, with a re-settle
 on pause), lengthen the settle and raise the clear rate in the cold (the
 CPLD's temperature register), and clear before Doze turns the display off.
 
+### How the stock controller draws
+
+Measured on MP01 unit 2 (CPLD v37, 20 °C) by the battery current with the
+charger in HZ, while a DRM client in place of the shell flipped test frames
+(800x600 white, black bars, 60 Hz):
+
+- A frame that differs from the panel starts a drive burst within one
+  50 ms gauge sample. A burst lasts about 450 ms in `fast` and `text`, and
+  650-850 ms in `quality`, whatever the changed area: the panel is driven
+  as a whole.
+- A frame that changes during a burst waits for its end. A scene changing
+  every vblank gets bursts back to back, 450 and 650 ms alternately: about
+  two pictures a second in `fast`, each the frame on screen as its burst
+  starts.
+- A change held for one vblank starts a burst that draws nothing new; one
+  held for three is drawn.
+- A waveform write alone starts no burst.
+
+So the panel's rate is set by the controller's bursts, not by the shell's
+frame rate, and every burst spent on something other than the answer to
+the user delays it: a tap that went `fast` cost two bursts (the grey
+redraw at touch-down, then the way back to rest), about 1.1 s in which the
+tap's answer waited. The waveform register stores three bits; values 4-7
+are accepted and drive, but what they draw has not been looked at.
+
 ### Pacing
 
 While the panel is in `fast`, a frame waits until the previous one is 50 ms
 old (`MARATHON_EINK_PACE_MS`, 0 turns it off), in the scene graph's
 `beforeFrameBegin` on the render thread. `MARATHON_EINK_MIN_FRAME_VBLANKS`
 (off by default) instead holds every frame, in every waveform, for that
-many vblanks: the stock CPLD latches a frame only once scanout has held it
-for 13, so a scene changing every vblank reaches the ink only when it
-stops. Animations then step by the clock. The DSI link stays at 60 Hz, which
+many vblanks. Animations then step by the clock. The DSI link stays at 60 Hz, which
 the CPLD needs; only content changes are paced. The first frame after a
 pause goes at once, so touch-down latency is unchanged. Clients see their
 frame callbacks at the same pace and draw no more than the panel shows.
