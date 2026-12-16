@@ -77,8 +77,9 @@ gh workflow run image.yml --ref my-branch -f device=minimal-mp01 \
 Packages build in groups (`scripts/ci/packages.py`), each once for all the
 devices, and are cached in a package store under a key of the files the
 group's build reads; `rebuild` ignores it. A run that needs a group another
-run is building waits for that build. A run with `dev_ssh_key` makes a developer image that is never
-released. Publishing is in [RELEASING.md](RELEASING.md).
+run is building waits for that build, and each image starts as soon as its
+own device's groups are stored. A run with `dev_ssh_key` makes a developer
+image that is never released. Publishing is in [RELEASING.md](RELEASING.md).
 
 ## Wi-Fi on first boot (development only)
 
