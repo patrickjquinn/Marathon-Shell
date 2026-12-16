@@ -141,7 +141,7 @@ Item {
                     id: searchIcon
 
                     name: "search"
-                    size: Silica.Theme.iconSizeExtraSmall
+                    size: Silica.Theme.iconSizeSmall
                     color: Silica.Theme.primaryColor
                     anchors.left: parent.left
                     anchors.leftMargin: 12
