@@ -11,7 +11,7 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QVariant};
-use evdev::{FFEffect, FFEffectCode, FFEffectData, FFEffectKind, FFReplay};
+use evdev::{BusType, FFEffect, FFEffectCode, FFEffectData, FFEffectKind, FFReplay};
 use zbus::fdo;
 use zbus::OwnedVariant as OwnedValue;
 
@@ -259,9 +259,10 @@ enum Motor {
 impl Motor {
     fn find() -> Option<Self> {
         let rumble = evdev::enumerate().find_map(|(_, mut device)| {
-            if !device
-                .supported_ff()
-                .is_some_and(|ff| ff.contains(FFEffectCode::FF_RUMBLE))
+            if !on_board(device.input_id().bus_type())
+                || !device
+                    .supported_ff()
+                    .is_some_and(|ff| ff.contains(FFEffectCode::FF_RUMBLE))
             {
                 return None;
             }
@@ -301,6 +302,17 @@ impl Motor {
             log::warn("haptics", e);
         }
     }
+}
+
+/// Game controllers and uinput devices rumble too; only the phone's own motor
+/// is a vibrator.
+fn on_board(bus: BusType) -> bool {
+    ![
+        BusType::BUS_USB,
+        BusType::BUS_BLUETOOTH,
+        BusType::BUS_VIRTUAL,
+    ]
+    .contains(&bus)
 }
 
 fn effect(ms: u16, magnitude: u16) -> FFEffectData {
@@ -356,7 +368,8 @@ async fn run(mut motor: Motor, requests: Receiver<Vec<Step>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{pattern_steps, rumble, Step, FULL};
+    use super::{on_board, pattern_steps, rumble, Step, FULL};
+    use evdev::BusType;
 
     #[test]
     fn a_pattern_alternates_on_and_off_then_rests() {
@@ -383,5 +396,14 @@ mod tests {
                 wait: 125
             }]
         );
+    }
+
+    #[test]
+    fn only_the_phones_own_motor_is_a_vibrator() {
+        assert!(on_board(BusType(0)));
+        assert!(on_board(BusType::BUS_I2C));
+        assert!(!on_board(BusType::BUS_USB));
+        assert!(!on_board(BusType::BUS_BLUETOOTH));
+        assert!(!on_board(BusType::BUS_VIRTUAL));
     }
 }
