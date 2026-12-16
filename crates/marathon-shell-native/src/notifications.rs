@@ -501,8 +501,9 @@ fn load(db: &rusqlite::Connection) -> Vec<Row> {
             Ok(Row {
                 id: r.get(0)?,
                 app_id: text(1)?,
-                title: text(2)?,
-                body: text(3)?,
+                // Rows kept before markup was resolved on arrival.
+                title: plain_text(&text(2)?),
+                body: plain_text(&text(3)?),
                 icon: text(4)?,
                 timestamp_ms: r.get::<_, Option<i64>>(5)?.unwrap_or_default() * 1000,
                 read: r.get::<_, Option<i64>>(6)?.unwrap_or_default() == 1,
@@ -1706,6 +1707,42 @@ struct Server {
     qt: Qt,
 }
 
+/// The text of a "body-markup" string: tags dropped, entities resolved.
+fn plain_text(markup: &str) -> String {
+    let mut text = String::with_capacity(markup.len());
+    let mut rest = markup;
+    while let Some(open) = rest.find('<') {
+        let tag = &rest[open + 1..];
+        let named = tag
+            .trim_start_matches('/')
+            .starts_with(|c: char| c.is_ascii_alphabetic());
+        match tag.find('>').filter(|_| named) {
+            Some(close) => {
+                text.push_str(&rest[..open]);
+                if tag[..close]
+                    .trim_end_matches('/')
+                    .trim()
+                    .eq_ignore_ascii_case("br")
+                {
+                    text.push('\n');
+                }
+                rest = &tag[close + 1..];
+            }
+            None => {
+                text.push_str(&rest[..=open]);
+                rest = tag;
+            }
+        }
+    }
+    text.push_str(rest);
+    let entity =
+        |e: &str| quick_xml::escape::resolve_xml_entity(e).or((e == "nbsp").then_some("\u{a0}"));
+    match quick_xml::escape::unescape_with(&text, entity) {
+        Ok(std::borrow::Cow::Owned(resolved)) => resolved,
+        _ => text,
+    }
+}
+
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     #[allow(clippy::too_many_arguments, reason = "the spec's signature")]
@@ -1756,8 +1793,8 @@ impl Server {
             app_id,
             replaces_id,
             icon,
-            summary,
-            body,
+            summary: plain_text(&summary),
+            body: plain_text(&body),
             actions: actions
                 .as_chunks::<2>()
                 .0
@@ -1939,7 +1976,7 @@ fn edits(old: &[Row], new: &[Row]) -> Option<Vec<Edit>> {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        app_from_cgroup, edits, held_until, installed_in, retain_source_name, seen_at,
+        app_from_cgroup, edits, held_until, installed_in, plain_text, retain_source_name, seen_at,
         source_summaries, Edit, Row, SOURCE_NAME, UPDATE_EVERY,
     };
     use crate::apps::App;
@@ -2144,5 +2181,30 @@ mod tests {
             Some("org.kde.kate")
         );
         assert_eq!(app_from_cgroup("/user.slice/session.scope"), None);
+    }
+
+    #[test]
+    fn markup_becomes_plain_text() {
+        assert_eq!(
+            plain_text("Reposted &quot;Watches&quot;"),
+            "Reposted \"Watches\""
+        );
+        assert_eq!(
+            plain_text("<b>Ann</b>: it&#8217;s &lt;3 &amp; more"),
+            "Ann: it\u{2019}s <3 & more"
+        );
+        assert_eq!(plain_text("one<br/>two<br>three"), "one\ntwo\nthree");
+        assert_eq!(
+            plain_text("<a href=\"x\">link</a>&nbsp;&#x1F600;"),
+            "link\u{a0}\u{1F600}"
+        );
+    }
+
+    #[test]
+    fn plain_text_is_left_alone() {
+        assert_eq!(plain_text("a < b > c"), "a < b > c");
+        assert_eq!(plain_text("Tom & Jerry"), "Tom & Jerry");
+        assert_eq!(plain_text("5 <3"), "5 <3");
+        assert_eq!(plain_text("an &unknown; entity"), "an &unknown; entity");
     }
 }
