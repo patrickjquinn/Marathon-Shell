@@ -86,14 +86,16 @@ QtObject {
             shellRef.bluetoothReconnectTimer.start();
     }
 
-    // The display is off with the screen, and at the ear in a call.
+    // The display is off with the screen, and at the ear in a call; on
+    // e-paper it comes up for a moment to update the sleep screen.
     function applyDisplayPower() {
         if (root.compositor)
-            root.compositor.setCompositorActive(Display.screenOn && !Display.proximityBlanked);
+            root.compositor.setCompositorActive((Display.screenOn || Display.sleepScreenUpdate) && !Display.proximityBlanked, !Display.screenOn);
     }
 
     Component.onCompleted: {
         Display.screenStateChanged.connect(applyDisplayPower);
         Display.proximityBlankedChanged.connect(applyDisplayPower);
+        Display.sleepScreenUpdateChanged.connect(applyDisplayPower);
     }
 }

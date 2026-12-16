@@ -113,6 +113,15 @@ pub mod qobject {
         /// An e-paper panel showing the sleep screen: drawn and cleared
         /// before the display powers down, as the panel keeps its picture.
         #[qproperty(bool, sleep_screen, cxx_name = "sleepScreen", READ, NOTIFY)]
+        /// The display is up for a moment with the screen off, putting the
+        /// sleep screen's new frame on the panel.
+        #[qproperty(
+            bool,
+            sleep_screen_update,
+            cxx_name = "sleepScreenUpdate",
+            READ,
+            NOTIFY
+        )]
         /// An e-paper panel whose waveform the shell picks (eink.rs).
         #[qproperty(bool, refresh_controls, cxx_name = "refreshControls", READ, CONSTANT)]
         /// The waveform the panel is in: quality, text or fast.
@@ -225,6 +234,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "contentReplaced"]
         fn content_replaced(self: &Display);
+        /// What the sleep screen shows changed: with the screen off, the
+        /// panel gets the new frame.
+        #[qinvokable]
+        #[cxx_name = "redrawSleepScreen"]
+        fn redraw_sleep_screen(self: Pin<&mut Display>);
         #[cxx_name = "setUserBrightness"]
         fn set_user_brightness(self: Pin<&mut Display>, value: f64);
     }
@@ -244,6 +258,15 @@ const KEYBOARD_LIGHT_TIMEOUT: Duration = Duration::from_secs(10);
 /// (the driver's clear and its 100 ms restore) finishing before power-down.
 const SLEEP_SCREEN_DRAWN: Duration = Duration::from_millis(400);
 const SLEEP_SCREEN_CLEARED: Duration = Duration::from_millis(1600);
+/// With the screen off, how long an update's last frame stays up: latched
+/// (13 vblanks), then driven by the resting waveform to full black (GC16,
+/// 450-750 ms; cut short, the ink stays grey).
+const SLEEP_SCREEN_LATCHED: Duration = Duration::from_millis(300);
+const SLEEP_SCREEN_DRIVEN: Duration = Duration::from_millis(1400);
+/// An update that draws nothing by then gives up.
+const SLEEP_SCREEN_NO_FRAME: Duration = Duration::from_secs(2);
+/// The updates' ghosts are cleared at most this often.
+const SLEEP_SCREEN_CLEAR_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Whether the screen is on, from any thread.
 pub(crate) fn screen_on() -> bool {
@@ -293,6 +316,10 @@ pub struct DisplayRust {
     day_brightness: f64,
     refresh_controls: bool,
     sleep_screen: bool,
+    sleep_screen_update: bool,
+    /// When the face changed again during an update.
+    sleep_screen_stale: Option<Instant>,
+    sleep_screen_cleared: Option<Instant>,
     /// Counts sleep screens, so a wake drops the one on its way.
     sleeps: u64,
     refresh_mode: QString,
@@ -345,6 +372,9 @@ impl Default for DisplayRust {
             day_brightness: 0.5,
             refresh_controls: false,
             sleep_screen: false,
+            sleep_screen_update: false,
+            sleep_screen_stale: None,
+            sleep_screen_cleared: None,
             sleeps: 0,
             refresh_mode: QString::from("quality"),
             resting_refresh_mode: QString::from("quality"),
@@ -876,9 +906,10 @@ impl Display {
         let qt = self.qt_thread();
         io::spawn(async move {
             Timer::after(SLEEP_SCREEN_DRAWN).await;
-            let cleared = qt.queue(move |obj| {
+            let cleared = qt.queue(move |mut obj| {
                 if obj.sleeps == sleep && obj.sleep_screen {
                     eink::sleep();
+                    obj.as_mut().rust_mut().sleep_screen_cleared = Some(Instant::now());
                 }
             });
             if cleared.is_err() {
@@ -888,6 +919,82 @@ impl Display {
             qt.queue(move |obj| {
                 if obj.sleeps == sleep && obj.sleep_screen {
                     obj.set_screen(false);
+                }
+            })
+            .ok();
+        });
+    }
+
+    fn redraw_sleep_screen(mut self: Pin<&mut Self>) {
+        if !self.sleep_screen || self.screen_on || crate::epd::enabled() {
+            return;
+        }
+        let now = Instant::now();
+        if self.sleep_screen_update {
+            self.as_mut().rust_mut().sleep_screen_stale = Some(now);
+            return;
+        }
+        // The panel's enable lights the front light at its level; the next
+        // wake writes the level back.
+        if let Some(panel) = &self.panel {
+            if let Err(e) = fs::write(panel.dir.join("brightness"), "0\n") {
+                log::warn(
+                    "display",
+                    format_args!("no sleep screen update, brightness: {e}"),
+                );
+                return;
+            }
+        }
+        set!(self, sleep_screen_update, sleep_screen_update_changed, true);
+        self.update_sleep_screen(now);
+    }
+
+    /// The display is up (the compositor follows `sleepScreenUpdate`) and
+    /// draws the face as it was at `changed`: once the panel has latched and
+    /// driven it, without a flash but for the hourly clear, the display goes
+    /// down again unless the face changed meanwhile.
+    fn update_sleep_screen(mut self: Pin<&mut Self>, changed: Instant) {
+        let sleep = self.sleeps;
+        let clear = self
+            .sleep_screen_cleared
+            .is_none_or(|at| at.elapsed() >= SLEEP_SCREEN_CLEAR_EVERY);
+        self.as_mut().rust_mut().sleep_screen_stale = None;
+        crate::power::hold_wakelock(
+            "sleep screen",
+            SLEEP_SCREEN_NO_FRAME + SLEEP_SCREEN_DRIVEN + SLEEP_SCREEN_CLEARED,
+        );
+        log::warn(
+            "display",
+            format_args!(
+                "sleep screen update{}",
+                if clear { ", cleared" } else { "" }
+            ),
+        );
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            if clear {
+                held(changed, SLEEP_SCREEN_LATCHED).await;
+                let cleared = qt.queue(move |mut obj| {
+                    if obj.sleeps == sleep && obj.sleep_screen_update {
+                        eink::clear_asleep();
+                        obj.as_mut().rust_mut().sleep_screen_cleared = Some(Instant::now());
+                    }
+                });
+                if cleared.is_err() {
+                    return;
+                }
+                Timer::after(SLEEP_SCREEN_CLEARED).await;
+            } else {
+                held(changed, SLEEP_SCREEN_DRIVEN).await;
+            }
+            qt.queue(move |mut obj| {
+                if obj.sleeps != sleep || !obj.sleep_screen_update {
+                    return;
+                }
+                if let Some(changed) = obj.sleep_screen_stale {
+                    obj.update_sleep_screen(changed);
+                } else {
+                    set!(obj, sleep_screen_update, sleep_screen_update_changed, false);
                 }
             })
             .ok();
@@ -917,6 +1024,14 @@ impl Display {
         if on && self.sleep_screen {
             self.as_mut().rust_mut().sleeps += 1;
             set!(self, sleep_screen, sleep_screen_changed, false);
+        }
+        if on {
+            set!(
+                self,
+                sleep_screen_update,
+                sleep_screen_update_changed,
+                false
+            );
         }
         if let (false, Some(panel)) = (on, &self.panel) {
             if let Err(e) = fs::write(panel.dir.join("bl_power"), "4\n") {
@@ -1039,6 +1154,22 @@ impl Display {
 
 /// Every keyboard light full on, or out. Nothing sets their level, so on is
 /// the keyboard's own: its `max_brightness`.
+/// Until the last frame presented since `since` has been up for `hold`, or
+/// none came within `SLEEP_SCREEN_NO_FRAME`.
+async fn held(since: Instant, hold: Duration) {
+    loop {
+        let wait = match eink::presented() {
+            Some(at) if at >= since => hold.saturating_sub(at.elapsed()),
+            _ if since.elapsed() < SLEEP_SCREEN_NO_FRAME => Duration::from_millis(20),
+            _ => return,
+        };
+        if wait.is_zero() {
+            return;
+        }
+        Timer::after(wait).await;
+    }
+}
+
 fn light_keyboards(leds: &Path, on: bool) {
     let Ok(entries) = fs::read_dir(leds) else {
         return;
