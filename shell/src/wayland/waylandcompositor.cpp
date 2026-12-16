@@ -542,7 +542,7 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     // e-paper: its tail frames repeat the picture, and the waveform policy
     // reads them as motion.
     m_presentFreeRun = m_presentPipeline && envBool("MARATHON_PRESENT_FREERUN", true) &&
-                       marathon::device::profile().display_technology != QLatin1String("epaper");
+        marathon::device::profile().display_technology != QLatin1String("epaper");
     if (m_presentFreeRun) {
         // While a client is actively committing, free-run the on-demand loop
         // at vsync so its just-committed buffer composites on the very next
