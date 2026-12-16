@@ -67,7 +67,7 @@ fi
 # keeps it between runs).
 if [ -n "${MARATHON_CCACHE_DIR:-}" ]; then
     mkdir -p "$MARATHON_CCACHE_DIR"
-    WORK_MOUNT_ARGS+=(-v "$MARATHON_CCACHE_DIR:/ccache:z" -e SCCACHE_DIR=/ccache -e SCCACHE_CACHE_SIZE=4G -e SCCACHE_IDLE_TIMEOUT=0
+    WORK_MOUNT_ARGS+=(-v "$MARATHON_CCACHE_DIR:/ccache:z" -e SCCACHE_DIR=/ccache -e SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-4G}" -e SCCACHE_IDLE_TIMEOUT=0
         -e RUSTC_WRAPPER=sccache -e CMAKE_C_COMPILER_LAUNCHER=sccache -e CMAKE_CXX_COMPILER_LAUNCHER=sccache)
 fi
 

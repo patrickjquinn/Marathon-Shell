@@ -78,6 +78,9 @@ jobs:
           gh release view ci-packages -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create ci-packages -R "$GITHUB_REPOSITORY" --draft --title "CI package store" \
               --notes "apks built by .github/workflows/image.yml, one tar per package group and input key. Never published."
+          gh release view ci-ccache -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ci-ccache -R "$GITHUB_REPOSITORY" --draft --title "CI compiler caches" \
+              --notes "ccache and sccache directories of image.yml's package groups, the newest per group. Never published."
       - name: Matrix
         id: matrix
         env:
