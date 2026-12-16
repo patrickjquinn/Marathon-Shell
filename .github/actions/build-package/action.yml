@@ -225,9 +225,9 @@ runs:
         if [ "$size" -ge $((2047 << 20)) ]; then
           echo "::warning::$GROUP: the compiler cache is over 2 GiB; not saved"
         elif gh release upload ci-ccache "$RUNNER_TEMP/$asset" --clobber; then
-          gh release view ci-ccache --json assets --jq '.assets[].name' |
-            grep -E "^ccache-$GROUP-[0-9]+\.tar$" | grep -vxF "$asset" |
-            while read -r old; do gh release delete-asset ci-ccache "$old" -y || true; done
+          old=$(gh release view ci-ccache --json assets --jq '.assets[].name' |
+            grep -E "^ccache-$GROUP-[0-9]+\.tar$" | grep -vxF "$asset") || true
+          for o in $old; do gh release delete-asset ci-ccache "$o" -y || true; done
         else
           echo "::warning::$GROUP: could not save the compiler cache"
         fi
