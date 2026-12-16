@@ -1,5 +1,5 @@
 [Unit]
-Description=MP01: mark the slot LK booted successful
+Description=Mark the slot LK booted successful
 After=greetd.service
 
 [Service]
@@ -8,7 +8,7 @@ RemainAfterExit=yes
 # The session has to have come up and stayed up.
 ExecStartPre=/bin/sleep 60
 ExecStartPre=/usr/bin/systemctl -q is-active greetd.service
-ExecStart=/usr/libexec/marathon/mp01-mark-boot-successful
+ExecStart=/usr/libexec/marathon/marathon-carrier-slot-success
 
 [Install]
 WantedBy=graphical.target
