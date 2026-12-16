@@ -9,6 +9,9 @@
   packages.py key GROUP             GROUP's key: a hash of how stage 3 builds
                                     its labels, the files that build reads
                                     and its deps' keys
+  packages.py changed DEVICE...     those whose image can differ from their
+                                    last published one, as a JSON list; why,
+                                    on stderr
 
 A group is one runner's work: the build-image.sh stage-3 labels it builds
 (MARATHON_ONLY_PACKAGES), in its order; build-image.sh --plan says with
@@ -23,6 +26,7 @@ Jolla's.
 import functools
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -86,6 +90,7 @@ GROUPS = {
              [], False),
 }
 JOLLA, Q25, MP01 = RELEASE = ("jolla-jp2601", "zinwa-q25", "minimal-mp01")
+WHERE = {JOLLA: "jolla/jp2601", Q25: "zinwa/q25", MP01: "minimal/mp01"}
 ONLY = {"linux-mt6858": (JOLLA,), "libfprint": (JOLLA,), "tensorflow-lite": (JOLLA,), "jolla": (JOLLA,),
         "marathon-tohd": (JOLLA,),
         "linux-zinwa-q25": (Q25,), "mesa": (Q25, MP01), "mt6789": (Q25, MP01), "q25": (Q25,),
@@ -141,6 +146,38 @@ def key(name):
     return h.hexdigest()[:16]
 
 
+# Read by no image build.
+NO_IMAGE = ("docs/", "tests/", "research/", "screenshots/", "github-media/")
+
+
+def affects(path, device):
+    """Whether a change to path can change device's image. Unknown paths can."""
+    def under(roots):
+        return any(path == r or path.startswith(r.rstrip("/") + "/") for r in roots)
+    if path.startswith(NO_IMAGE) or path.endswith(".md"):
+        return False
+    own, other = set(), set()
+    for n, (labels, paths, _, _) in GROUPS.items():
+        inputs = [f"packaging/packages/{label}" for label in labels] + (paths or [])
+        (own if device in devices_of(n) else other).update(inputs)
+    if under(own) or under([f"devices/{WHERE[device]}"]):
+        return True
+    return not (under(other) or under(["devices/"]))
+
+
+def changed(device):
+    """Why device's image can differ from its newest published one, or None."""
+    tags = [t for t in git("tag", "-l", f"{device}-*").split() if re.fullmatch(rf"{device}-\d{{8}}", t)]
+    if not tags:
+        return "no published image"
+    tag = max(tags)
+    base = git("rev-list", "-n1", tag).strip()
+    if subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"]).returncode:
+        return f"{tag} is not in this commit's history"
+    hits = [f for f in git("diff", "--name-only", base, "HEAD").splitlines() if affects(f, device)]
+    return f"{len(hits)} changed files since {tag}, such as {hits[0]}" if hits else None
+
+
 def devices_of(name):
     return ONLY.get(name, RELEASE)
 
@@ -165,6 +202,13 @@ def main():
         print(" ".join(n for n in GROUPS if args[0] in devices_of(n)))
     elif cmd == "key" and len(args) == 1:
         print(key(args[0]))
+    elif cmd == "changed" and args:
+        build = []
+        for device in args:
+            why = changed(device)
+            print(f"{device}: {why or 'unchanged since its last published image; not built'}", file=sys.stderr)
+            build += [device] if why else []
+        print(json.dumps(build))
     else:
         sys.exit(__doc__)
 

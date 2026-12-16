@@ -18,6 +18,10 @@ on:
         type: choice
         options: [all, jolla-jp2601, zinwa-q25, minimal-mp01]
         default: all
+      skip_unchanged:
+        description: With all, skip a device nothing of whose image changed since its last published one
+        type: boolean
+        default: true
       rebuild:
         description: Rebuild every package, ignoring the store
         type: boolean
@@ -51,9 +55,14 @@ jobs:
       rest: ${{ steps.matrix.outputs.rest }}
       wave2: ${{ steps.matrix.outputs.wave2 }}
     steps:
+      # History and tags, without blobs: what changed since each device's
+      # last published image.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          filter: blob:none
       - name: Power regressions
         run: python3 scripts/ci/check-power-regressions.py
       - name: Device layers
@@ -73,10 +82,17 @@ jobs:
         id: matrix
         env:
           DEVICE: ${{ inputs.device || 'all' }}
+          SKIP: ${{ inputs.skip_unchanged && !inputs.rebuild && inputs.dev_ssh_key == '' }}
         run: |
           devices=$(python3 scripts/ci/packages.py devices "$DEVICE")
+          if [ "$DEVICE" = all ] && [ "$SKIP" = true ]; then
+            read -ra list < <(jq -r 'join(" ")' <<< "$devices")
+            devices=$(python3 scripts/ci/packages.py changed "${list[@]}" 2> "$RUNNER_TEMP/why")
+            sed 's/^/- /' "$RUNNER_TEMP/why" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "devices=$devices" >> "$GITHUB_OUTPUT"
           read -ra list < <(jq -r 'join(" ")' <<< "$devices")
+          [ "${#list[@]}" -gt 0 ] || exit 0
           for w in deps rest 2; do
             echo "${w/#2/wave2}=$(python3 scripts/ci/packages.py matrix "$w" "${list[@]}")" >> "$GITHUB_OUTPUT"
           done
@@ -84,6 +100,7 @@ jobs:
   # The groups others build against; wave 2 waits for these alone.
   packages-deps:
     needs: store
+    if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -105,6 +122,7 @@ jobs:
 
   packages-rest:
     needs: store
+    if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -126,7 +144,7 @@ jobs:
 
   packages-2:
     needs: [store, packages-deps]
-    if: ${{ !cancelled() && needs.store.result == 'success' }}
+    if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -151,7 +169,7 @@ jobs:
   # stored it, so a kernel holds up only its own device.
   image:
     needs: [store, packages-2]
-    if: ${{ !cancelled() && needs.store.result == 'success' }}
+    if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:

@@ -74,6 +74,11 @@ gh workflow run image.yml --ref my-branch -f device=minimal-mp01 \
     -f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
+With all, a device is skipped when nothing its image is built from changed
+since its last published image (its newest `<device>-<IMAGE_VERSION>` tag);
+`skip_unchanged=false` builds it anyway. Alpine's own packages are not
+compared.
+
 Packages build in groups (`scripts/ci/packages.py`), each once for all the
 devices, and are cached in a package store under a key of the files the
 group's build reads; `rebuild` ignores it. A run that needs a group another
