@@ -68,7 +68,7 @@ Glass {
                 progressColor: card.live ? Theme.highlightColor : Theme.secondaryColor
                 backgroundColor: Theme.rgba(Theme.primaryColor, 0.10)
                 Behavior on value {
-                    enabled: card.live
+                    enabled: card.live && !Conversation.reduceMotion
                     NumberAnimation {
                         duration: 250
                     }
