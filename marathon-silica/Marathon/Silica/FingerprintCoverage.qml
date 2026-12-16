@@ -17,7 +17,7 @@ Canvas {
     property color errorColor: S.Theme.errorColor
     property bool touching: false
     property bool error: false
-    property bool animated: true
+    property bool animated: !S.Theme.reduceMotion
     // How long a change of coverage takes to show.
     property int fillDuration: 260
     property real shown: coverage
