@@ -6,6 +6,7 @@
 
 use crate::i18n::fl;
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -348,7 +349,7 @@ async fn socket(conn: Connection, changes: Receiver<()>) {
                 names.join(",")
             );
             if resume.time > 0 {
-                url.push_str(&format!("&since={}", resume.time));
+                write!(url, "&since={}", resume.time).ok();
             }
             let end = session(
                 &conn,
