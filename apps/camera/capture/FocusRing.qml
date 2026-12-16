@@ -51,22 +51,22 @@ Item {
         border.color: root.focusing || !root.focused ? Theme.lightPrimaryColor : root.color
         Behavior on border.color {
             ColorAnimation {
-                duration: 150
+                duration: Theme.reduceMotion ? 0 : 150
             }
         }
 
         // Breathes while the lens searches.
         SequentialAnimation on opacity {
-            running: root.focusing
+            running: root.focusing && !Theme.reduceMotion
             loops: Animation.Infinite
             alwaysRunToEnd: true
             NumberAnimation {
                 to: 0.45
-                duration: 260
+                duration: Theme.reduceMotion ? 0 : 260
             }
             NumberAnimation {
                 to: 1
-                duration: 260
+                duration: Theme.reduceMotion ? 0 : 260
             }
         }
     }
@@ -78,7 +78,7 @@ Item {
         property: "scale"
         from: 1.3
         to: 1
-        duration: 240
+        duration: Theme.reduceMotion ? 0 : 240
         easing.type: Easing.OutCubic
     }
 
