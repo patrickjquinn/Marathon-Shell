@@ -593,4 +593,16 @@ TestCase {
         tryCompare(day, "color", Silica.Theme.lightPrimaryColor);
         verify(dateTone.y >= clockTone.y + clockTone.height - 1);
     }
+
+    function test_theWeatherGlyphIsAsTallAsItsText() {
+        WeatherClient.forecast = WeatherClient.sample();
+        const glyph = findChild(lockScreen, "lockWeatherGlyph");
+        const day = findChild(lockScreen, "lockDay");
+        for (const tall of [false, true]) {
+            Constants.isTallScreen = tall;
+            verify(Math.abs(glyph.size - day.font.pixelSize) <= day.font.pixelSize / 4, glyph.size + " beside " + day.font.pixelSize);
+        }
+        Constants.isTallScreen = false;
+        WeatherClient.forecast = {};
+    }
 }
