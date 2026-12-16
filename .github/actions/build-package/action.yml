@@ -40,9 +40,16 @@ runs:
         if [ "$HEAVY" = true ] || [ "$GROUP" = marathon-shell ]; then
           echo "cache=true" >> "$GITHUB_OUTPUT"
         fi
+        # A failed lookup is not a miss: a miss costs a build.
         stored() {
-          gh release view ci-packages --json assets --jq '.assets[] | select(.state == "uploaded") | .name' |
-            grep -qxF "$1"
+          local names d
+          for d in 10 30 60 0; do
+            names=$(gh release view ci-packages --json assets \
+              --jq '.assets[] | select(.state == "uploaded") | .name') && break
+            [ "$d" != 0 ] || { echo "::error::$GROUP: cannot read the store"; exit 1; }
+            sleep "$d"
+          done
+          grep -qxF "$1" <<< "$names"
         }
         hit() { echo "::notice::$GROUP: $1"; echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; }
         [ "$REBUILD" = true ] || ! stored "$asset" || hit "$asset is in the store, not building"

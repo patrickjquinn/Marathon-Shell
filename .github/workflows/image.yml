@@ -182,7 +182,9 @@ jobs:
           for g in $(python3 scripts/ci/packages.py groups "$DEVICE"); do
             echo "$g-$(python3 scripts/ci/packages.py key "$g").tar"
           done > "$RUNNER_TEMP/assets"
-          xargs -P 8 -I{} gh release download ci-packages -p {} -D "$RUNNER_TEMP/dl" --clobber < "$RUNNER_TEMP/assets"
+          # shellcheck disable=SC2016 # expanded by the inner sh
+          xargs -P 8 -I{} sh -c 'for d in 10 30 0; do gh release download ci-packages -p "$1" -D "$2" --clobber && exit;
+            [ "$d" = 0 ] || sleep "$d"; done; exit 1' sh {} "$RUNNER_TEMP/dl" < "$RUNNER_TEMP/assets"
           while read -r a; do tar -xf "$RUNNER_TEMP/dl/$a" -C "$RUNNER_TEMP/apks"; done < "$RUNNER_TEMP/assets"
           rm -rf "$RUNNER_TEMP/dl"
           ls -la "$RUNNER_TEMP/apks"
