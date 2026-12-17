@@ -107,6 +107,18 @@ class TestEinkInput : public QObject {
         QCoreApplication::sendEvent(m_window, &update);
         QCOMPARE(m_window->updates, 2);
     }
+
+    void eachHeldWindowUpdates() {
+        Window other;
+        other.show();
+        heldMs = 50;
+        QEvent update(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(m_window, &update);
+        QCoreApplication::sendEvent(&other, &update);
+        heldMs = 0;
+        QTRY_COMPARE(m_window->updates, 1);
+        QTRY_COMPARE(other.updates, 1);
+    }
 };
 
 QTEST_MAIN(TestEinkInput)

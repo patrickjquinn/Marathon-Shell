@@ -9,9 +9,8 @@
 #include <QMouseEvent>
 #include <QObject>
 #include <QPointerEvent>
+#include <QSet>
 #include <QTimer>
-
-#include <utility>
 
 // The e-paper waveform policy (eink.rs) hears input as the compositor
 // receives it, before any item: the panel goes to its fast waveform on the
@@ -59,11 +58,16 @@ class EinkInput : public QObject {
                 const unsigned held = marathon::eink::held_ms();
                 if (held == 0)
                     break;
-                if (!std::exchange(m_holding, true))
+                if (!m_holding.contains(watched)) {
+                    m_holding.insert(watched);
+                    connect(watched, &QObject::destroyed, this,
+                            [this, watched] { m_holding.remove(watched); });
                     QTimer::singleShot(held, watched, [this, watched] {
-                        m_holding = false;
+                        m_holding.remove(watched);
+                        disconnect(watched, &QObject::destroyed, this, nullptr);
                         QCoreApplication::postEvent(watched, new QEvent(QEvent::UpdateRequest));
                     });
+                }
                 return true;
             }
             case QEvent::TouchBegin:
@@ -92,7 +96,7 @@ class EinkInput : public QObject {
     }
 
   private:
-    bool m_holding = false;
+    QSet<QObject *> m_holding;
 };
 
 #endif
