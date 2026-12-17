@@ -103,9 +103,11 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
 
                 GlyphIcon {
+                    objectName: "lockWeatherGlyph"
                     anchors.verticalCenter: parent.verticalCenter
                     name: weather.current ? Weather.glyph(weather.current.symbol, ((WeatherClient.forecast.hourly || [])[0] || {}).is_day) : ""
-                    size: Silica.Theme.iconSizeSmall
+                    // As tall as the text beside it, as Silica pairs its icon and font sizes.
+                    size: root.dateSize === Silica.Theme.fontSizeExtraLarge ? Silica.Theme.iconSizeSmallPlus : Silica.Theme.iconSizeSmall
                     color: dateTone.glyph
                 }
                 Silica.Label {

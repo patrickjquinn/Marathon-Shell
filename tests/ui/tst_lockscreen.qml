@@ -182,6 +182,29 @@ TestCase {
         compare(cards(), [2]);
     }
 
+    // An app's own "..." where the preview is cut takes no "…" after it.
+    function test_anAppsOwnEllipsisIsNotDoubled() {
+        const preview = body => {
+            NotificationService.clear();
+            NotificationService.append({
+                id: 1,
+                appId: "mail",
+                title: "Linear",
+                body: body,
+                icon: "",
+                timestamp: Date.now(),
+                isRead: false
+            });
+            const label = findChild(card(1), "lockNoteBody");
+            verify(label.truncated, body);
+            return label.elide;
+        };
+        compare(preview("Issue moved...\nSam replied...\nand more"), Text.ElideNone);
+        compare(preview("Issue moved...\nSam replied\nand more"), Text.ElideRight);
+        compare(preview("Sam:\n" + "wait... ".repeat(40)), Text.ElideNone);
+        compare(preview("Sam:\n" + "wait ".repeat(40)), Text.ElideRight);
+    }
+
     function test_theSensorIsOfferedWhileAFingerCanUnlock() {
         const label = findChild(lockScreen, "unlockLabel");
         const glyph = findChild(lockScreen, "unlockGlyph");
@@ -569,5 +592,17 @@ TestCase {
         tryCompare(clock, "color", Silica.Theme.darkPrimaryColor);
         tryCompare(day, "color", Silica.Theme.lightPrimaryColor);
         verify(dateTone.y >= clockTone.y + clockTone.height - 1);
+    }
+
+    function test_theWeatherGlyphIsAsTallAsItsText() {
+        WeatherClient.forecast = WeatherClient.sample();
+        const glyph = findChild(lockScreen, "lockWeatherGlyph");
+        const day = findChild(lockScreen, "lockDay");
+        for (const tall of [false, true]) {
+            Constants.isTallScreen = tall;
+            verify(Math.abs(glyph.size - day.font.pixelSize) <= day.font.pixelSize / 4, glyph.size + " beside " + day.font.pixelSize);
+        }
+        Constants.isTallScreen = false;
+        WeatherClient.forecast = {};
     }
 }

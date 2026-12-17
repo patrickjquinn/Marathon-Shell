@@ -664,14 +664,32 @@ Item {
                             }
 
                             Silica.Label {
+                                id: bodyText
+
+                                objectName: "lockNoteBody"
                                 width: parent.width
                                 text: notifCard.body
                                 color: Silica.Theme.secondaryColor
                                 font.pixelSize: lockScreen.noteTextSize
-                                elide: Text.ElideRight
+                                // An app's own "..." where the text is cut needs no "…" after it.
+                                elide: bodyEnd.cutAtEllipsis ? Text.ElideNone : Text.ElideRight
                                 maximumLineCount: 2
                                 wrapMode: Text.WordWrap
                                 visible: text.length > 0
+
+                                // The body laid out as above, to read where its last line ends.
+                                TextEdit {
+                                    id: bodyEnd
+
+                                    readonly property bool cutAtEllipsis: lineCount > bodyText.maximumLineCount && /(\.\.\.|…)\s*$/.test(text.slice(0, positionAt(width, (bodyText.maximumLineCount - 0.5) * contentHeight / lineCount)))
+
+                                    visible: false
+                                    width: parent.width
+                                    text: parent.text
+                                    textFormat: TextEdit.PlainText
+                                    font: parent.font
+                                    wrapMode: TextEdit.WordWrap
+                                }
                             }
 
                             Silica.Label {
