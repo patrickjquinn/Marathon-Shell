@@ -291,13 +291,19 @@ pub(crate) fn denied(app_id: &str, permission: &str) {
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
+    use std::os::unix::process::CommandExt;
 
     #[test]
     fn a_service_updated_while_running_is_still_its_executable() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("daemon");
         fs::copy("/bin/sleep", &exe).unwrap();
-        let mut child = std::process::Command::new(&exe).arg("5").spawn().unwrap();
+        // Busybox picks its applet by name.
+        let mut child = std::process::Command::new(&exe)
+            .arg0("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
         // An update unlinks the old file and puts a new one at the same path.
         fs::remove_file(&exe).unwrap();
         fs::copy("/bin/sleep", &exe).unwrap();

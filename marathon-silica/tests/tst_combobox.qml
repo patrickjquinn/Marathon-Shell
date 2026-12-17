@@ -70,7 +70,7 @@ TestCase {
         f.combo.forceActiveFocus();
         keyClick(Qt.Key_Return);
         const menu = f.combo.menu;
-        tryVerify(() => menu.active && menu.height > 0 && !f.moving);
+        tryVerify(() => menu.active && menu.height > 0 && !menu._displayHeightAnimating && !f.moving);
         tryVerify(() => menu.mapToItem(f, 0, menu.height).y <= f.height + 1, 2000, "menu runs off the bottom");
         verify(menu.mapToItem(f, 0, 0).y >= 0);
     }
