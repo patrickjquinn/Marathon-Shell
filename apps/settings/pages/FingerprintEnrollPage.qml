@@ -142,7 +142,6 @@ Page {
                         litColor: page.phase === "failed" ? Theme.errorColor : Theme.highlightColor
                         touching: page.phase === "scanning" && Security.fingerprintTouching
                         error: rejectFlash.running
-                        animated: !Settings.reduceMotion
                         onTouchingChanged: if (touching)
                             Haptics.light()
                     }

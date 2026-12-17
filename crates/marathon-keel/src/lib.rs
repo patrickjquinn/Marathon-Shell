@@ -95,20 +95,17 @@ impl Host {
         Ok(host)
     }
 
-    /// Reads the shell's ambience, waiting at most `within`, so that the
-    /// environment of an app started next carries it and the app's first
-    /// frame has its colours.
-    pub fn read_ambience_now(&self, within: Duration) {
-        if let Some(Some(ambience)) =
-            futures_lite::future::block_on(io::call_within(within, read_ambience()))
-        {
+    /// Reads the shell's ambience, waiting up to half a second, so that an
+    /// app started or built next has it from its first frame (its colours,
+    /// its Reduce motion); then follows its changes. A pool spare calls it
+    /// once adopted: until then its bus reaches only dconf.
+    pub fn follow_ambience(&self) {
+        if let Some(Some(ambience)) = futures_lite::future::block_on(io::call_within(
+            Duration::from_millis(500),
+            read_ambience(),
+        )) {
             self.set_ambience(ambience);
         }
-    }
-
-    /// Reads the shell's ambience and follows its changes. A pool spare
-    /// calls it once adopted: until then its bus reaches only dconf.
-    pub fn follow_ambience(&self) {
         let following = self.clone();
         io::spawn(async move {
             if let Err(e) = following.follow().await {
