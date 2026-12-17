@@ -32,6 +32,7 @@
 
 class KeyboardModifiers;
 class QKeyEvent;
+class QScreen;
 class SecurityContextManagerV1;
 class FifoManagerV1;
 class CommitTimingManagerV1;
@@ -96,6 +97,9 @@ class WaylandCompositor : public QWaylandCompositor {
     }
 
     explicit WaylandCompositor(QQuickWindow *window);
+    // The screen's connector's "panel orientation", as degrees the scene
+    // turns clockwise; 0 without a DRM connector.
+    static int  panelRotation(QScreen *screen);
     QVariantMap keyRemaps() const {
         return m_keyRemapMap;
     }
@@ -305,8 +309,6 @@ class WaylandCompositor : public QWaylandCompositor {
     void        watchTextInputBinds();
     void        setCompositorRealtimePriority();
     void        calculateAndSetPhysicalSize();
-    // The connector's "panel orientation", as degrees the scene turns clockwise.
-    int panelRotation() const;
     // Turns the window's content item by the panel's and the user's rotation.
     void applySceneRotation();
     // The window's size, turned with the scene when the panel is mounted turned.

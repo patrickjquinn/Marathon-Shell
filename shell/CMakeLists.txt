@@ -19,6 +19,8 @@ set(SOURCES
     src/services/wakeonkeyfilter.cpp
     src/services/waketouchfilter.h
     src/services/waketouchfilter.cpp
+    src/services/sceneturn.h
+    src/services/sceneturn.cpp
     src/services/inputcontext.h
     src/services/inputcontext.cpp
     src/services/homeunlock.h
