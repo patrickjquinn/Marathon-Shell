@@ -1263,9 +1263,8 @@ void WaylandCompositor::handleSurfaceCreated(QWaylandSurface *surface) {
     if (wlVerbose())
         qDebug() << "[WaylandCompositor] Surface created:" << surface;
 
-    connect(surface, &QObject::destroyed, this, [this, surface]() {
-        m_enteredSurfaces.remove(surface);
-    });
+    connect(surface, &QObject::destroyed, this,
+            [this, surface]() { m_enteredSurfaces.remove(surface); });
 
     connect(surface, &QWaylandSurface::surfaceDestroyed, this,
             &WaylandCompositor::handleSurfaceDestroyed);
