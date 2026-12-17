@@ -64,6 +64,8 @@ export MARATHON_TEST_STRICT=1
 # stops the test, instead of running as bytecode unnoticed.
 export QV4_FAIL_ON_INVALID_AOT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
+# Incremental builds are not cached, and full debug info overflows the cache.
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=line-tables-only
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 [ -f /keel/qml/Sailfish/Silica/qmldir ] || KEEL_HOST_BUILD=/keel \
 	CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache sh scripts/keel-host.sh

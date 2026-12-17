@@ -8,9 +8,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run; main's runs finish, as
+# only they save the caches every pull request restores.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Configures with -DBUILD_TESTING=ON, builds, runs ctest under
 # QT_QPA_PLATFORM=offscreen (Rust_Crates runs `cargo test` for crates/), then
@@ -92,8 +94,9 @@ jobs:
           persist-credentials: false
 
       # Compiler and cargo caches from earlier runs: a run rebuilds only what
-      # changed.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # changed. Saved even when the tests fail or time out.
+      - id: ci-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ci-cache
           key: ci-${{ hashFiles('crates/Cargo.lock') }}-${{ github.sha }}
@@ -115,12 +118,25 @@ jobs:
         run: python3 scripts/qemu/test_userconfig_seed.py
 
       - name: Build and test in alpine:edge
+        id: build
+        timeout-minutes: 80
         run: |
           mkdir -p "$RUNNER_TEMP/ci-cache" "$RUNNER_TEMP/keel"
           CONTAINER_ENGINE=docker bash scripts/ci/alpine-compat.sh "$RUNNER_TEMP"
-          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
+          docker run --rm --name ci-build -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/ci-cache:/cache" -v "$RUNNER_TEMP/keel:/keel" \
             docker.io/library/alpine:edge /src/scripts/ci/build-and-test.sh
+
+      - name: Stop the build and own its caches
+        if: always() && steps.build.outcome != 'skipped' && steps.ci-cache.outputs.cache-hit != 'true'
+        run: |
+          docker rm -f ci-build >/dev/null 2>&1 || true
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/ci-cache"
+      - name: Save the compiler and cargo caches
+        if: always() && steps.build.outcome != 'skipped' && steps.ci-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-cache
+          key: ${{ steps.ci-cache.outputs.cache-primary-key }}
 
   # Release notes are generated from commit subjects (cliff.toml), so every
   # commit a pull request adds must be a Conventional Commit of a known type.
