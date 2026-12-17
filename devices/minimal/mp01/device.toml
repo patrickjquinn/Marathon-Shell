@@ -126,3 +126,7 @@ panel_orientation = "kms"
 brightness_floor = 0.0
 # The warm half of the front light (PWM_1), which the night light drives.
 frontlight_warm = "/sys/class/leds/amber:frontlight"
+# A buzzy ERM on regulator-haptic: magnitude sets the LDO between the DT's
+# 2.8 and 3.3 V, so keep it at the bottom and every tap a short pulse.
+haptics_strength = 20
+haptics_max_ms = 15

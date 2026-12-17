@@ -243,6 +243,8 @@
         "screen_timeout_ms": {"description": "Default idle screen-off; 0 = never.", "type": "integer", "minimum": 0},
         "ui_scale": {"description": "The interface size (Settings' Interface size, setup's Text and icon size) a fresh install starts at; 1 = 100%.", "type": "number", "minimum": 0.5, "maximum": 2},
         "wake_on_key": {"type": "boolean"},
+        "haptics_strength": {"description": "The vibrator's strength, in percent of full magnitude; 0 = off (the shell reports no vibrator).", "type": "integer", "minimum": 0, "maximum": 100},
+        "haptics_max_ms": {"description": "The longest a touch-feedback pulse (light, medium, heavy, tick) plays, in ms; 0 = no limit. Calls, alarms and patterns keep their lengths.", "type": "integer", "minimum": 0, "maximum": 65535},
         "speed_key": {"description": "What a letter is pressed with to open its app from anywhere: assist (hold the convenience key, KEY_ASSISTANT) or super (the default, an external keyboard's Super).", "enum": ["assist", "super"]},
         "navigation_keys": {"description": "Back, home and app-switcher keys: the shell's navigation bar may be hidden, and starts hidden.", "type": "boolean"},
         "runner_pool": {"description": "Warm spare app runners: 1 in the sandbox recent launches needed, 2 one with the media folders and one without, 0 none.", "type": "integer", "minimum": 0, "maximum": 2},

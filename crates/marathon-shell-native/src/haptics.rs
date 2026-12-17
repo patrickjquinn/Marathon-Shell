@@ -60,6 +60,10 @@ pub struct HapticsRust {
     available: bool,
     enabled: bool,
     motor: Option<Sender<Vec<Step>>>,
+    /// Percent of each magnitude played.
+    strength: u16,
+    /// The longest a touch's feedback plays, 0 for no limit.
+    max_ms: u16,
 }
 
 impl Default for HapticsRust {
@@ -68,6 +72,8 @@ impl Default for HapticsRust {
             available: false,
             enabled: true,
             motor: None,
+            strength: 100,
+            max_ms: 0,
         }
     }
 }
@@ -84,6 +90,23 @@ struct Step {
 
 impl cxx_qt::Initialize for Haptics {
     fn initialize(mut self: Pin<&mut Self>) {
+        let device = &*crate::device::VALUES;
+        let strength = device.haptics_strength();
+        {
+            let mut rust = self.as_mut().rust_mut();
+            rust.strength = strength;
+            rust.max_ms = device.haptics_max_ms();
+        }
+        HAPTICS.set(self.qt_thread()).ok();
+        ipc::export(
+            "Haptic",
+            Haptic1 {
+                qt: self.qt_thread(),
+            },
+        );
+        if strength == 0 {
+            return;
+        }
         let (tx, rx) = async_channel::bounded(16);
         let qt = self.qt_thread();
         io::spawn(async move {
@@ -105,13 +128,6 @@ impl cxx_qt::Initialize for Haptics {
             }
         });
         self.as_mut().rust_mut().motor = Some(tx);
-        HAPTICS.set(self.qt_thread()).ok();
-        ipc::export(
-            "Haptic",
-            Haptic1 {
-                qt: self.qt_thread(),
-            },
-        );
     }
 }
 
@@ -133,16 +149,20 @@ pub(crate) fn vibrate(pattern: &[OwnedValue]) {
 impl Haptics {
     fn play(&self, steps: Vec<Step>) {
         if let (true, Some(motor)) = (self.enabled, &self.motor) {
-            motor.try_send(steps).ok();
+            motor.try_send(scaled(steps, self.strength)).ok();
         }
     }
 
-    fn rumble(&self, ms: i32, magnitude: u16) {
+    fn feedback(&self, ms: i32, magnitude: u16) {
+        let ms = match self.max_ms {
+            0 => ms,
+            max => ms.min(max.into()),
+        };
         self.play(rumble(ms, magnitude));
     }
 
     fn vibrate(&self, duration: i32) {
-        self.rumble(duration, FULL);
+        self.play(rumble(duration, FULL));
     }
 
     fn vibrate_pattern(&self, pattern: &QList<QVariant>) {
@@ -158,19 +178,19 @@ impl Haptics {
     }
 
     fn light(&self) {
-        self.rumble(10, FULL);
+        self.feedback(10, FULL);
     }
 
     fn medium(&self) {
-        self.rumble(25, FULL);
+        self.feedback(25, FULL);
     }
 
     fn heavy(&self) {
-        self.rumble(50, FULL);
+        self.feedback(50, FULL);
     }
 
     fn tick(&self) {
-        self.rumble(20, 25_000);
+        self.feedback(20, 25_000);
     }
 }
 
@@ -226,6 +246,16 @@ fn rumble(duration: i32, magnitude: u16) -> Vec<Step> {
         ms: ms(duration),
         wait: ms(duration).saturating_add(100),
     }]
+}
+
+/// At `strength` percent; a buzz never rounds down to a stop.
+fn scaled(mut steps: Vec<Step>, strength: u16) -> Vec<Step> {
+    for step in &mut steps {
+        step.magnitude = step.magnitude.map(|m| {
+            u16::try_from((u32::from(m) * u32::from(strength) / 100).max(1)).unwrap_or(FULL)
+        });
+    }
+    steps
 }
 
 fn pattern_steps(pattern: impl Iterator<Item = i32>) -> Vec<Step> {
@@ -367,9 +397,11 @@ async fn run(mut motor: Motor, requests: Receiver<Vec<Step>>) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{on_board, pattern_steps, rumble, Step, FULL};
+    use super::{on_board, pattern_steps, rumble, run, scaled, Motor, Step, FULL};
     use evdev::BusType;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn a_pattern_alternates_on_and_off_then_rests() {
@@ -405,5 +437,41 @@ mod tests {
         assert!(!on_board(BusType::BUS_USB));
         assert!(!on_board(BusType::BUS_BLUETOOTH));
         assert!(!on_board(BusType::BUS_VIRTUAL));
+    }
+
+    #[test]
+    fn strength_scales_each_buzz() {
+        let steps = [rumble(10, FULL), pattern_steps([500, 500].into_iter())].concat();
+        let magnitudes = |steps: Vec<Step>| steps.iter().map(|s| s.magnitude).collect::<Vec<_>>();
+        assert_eq!(
+            magnitudes(scaled(steps.clone(), 100)),
+            [Some(FULL), Some(FULL), None, None]
+        );
+        assert_eq!(
+            magnitudes(scaled(steps, 20)),
+            [Some(13_107), Some(13_107), None, None]
+        );
+        assert_eq!(magnitudes(scaled(rumble(10, 3), 20)), [Some(1)]);
+    }
+
+    /// The GUI thread only queues a buzz: a motor stuck in its write (a FIFO
+    /// nobody reads) must not hold up a burst of key presses.
+    #[test]
+    fn a_stuck_motor_never_holds_up_a_tap() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("vibrator");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        let (tx, rx) = async_channel::bounded(16);
+        std::thread::spawn(move || async_io::block_on(run(Motor::Sysfs(fifo), rx)));
+        let started = Instant::now();
+        for _ in 0..1000 {
+            tx.try_send(scaled(rumble(10, FULL), 20)).ok();
+        }
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(50), "{took:?}");
     }
 }

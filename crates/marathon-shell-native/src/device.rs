@@ -197,6 +197,18 @@ impl Values {
         self.flag("MARATHON_NAVIGATION_KEYS", "NAVIGATION_KEYS", false)
     }
 
+    /// The vibrator's strength in percent of full; 0 is no vibrator.
+    pub fn haptics_strength(&self) -> u16 {
+        self.number("MARATHON_HAPTICS_STRENGTH", "HAPTICS_STRENGTH", 100, |n| {
+            *n <= 100
+        })
+    }
+
+    /// The longest a touch-feedback pulse plays, in ms; 0 is no limit.
+    pub fn haptics_max_ms(&self) -> u16 {
+        self.number("MARATHON_HAPTICS_MAX_MS", "HAPTICS_MAX_MS", 0, |_| true)
+    }
+
     pub fn runner_size(&self) -> (i32, i32) {
         (
             self.number("MARATHON_APP_WIDTH", "RUNNER_WIDTH", 540, |n| *n > 0),
@@ -449,6 +461,19 @@ mod tests {
             values(&[("DISPLAY_CUTOUT", "notch")]).display_cutout(),
             [0; 4]
         );
+    }
+
+    #[test]
+    fn haptics_strength_is_a_percentage() {
+        assert_eq!(values(&[]).haptics_strength(), 100);
+        assert_eq!(values(&[("HAPTICS_STRENGTH", "0")]).haptics_strength(), 0);
+        assert_eq!(values(&[("HAPTICS_STRENGTH", "30")]).haptics_strength(), 30);
+        assert_eq!(
+            values(&[("HAPTICS_STRENGTH", "150")]).haptics_strength(),
+            100
+        );
+        assert_eq!(values(&[]).haptics_max_ms(), 0);
+        assert_eq!(values(&[("HAPTICS_MAX_MS", "15")]).haptics_max_ms(), 15);
     }
 
     #[test]
