@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """mp01-cpld-slot against a simulated CPLD bridge and a synthetic stock slot.
 Usage: test_mp01_cpld_slot.py <path to mp01-cpld-slot>"""
-import hashlib, importlib.machinery, importlib.util, os, random, sys, tempfile
+import hashlib, importlib.machinery, importlib.util, os, random, shutil, stat, sys, tempfile
 
 loader = importlib.machinery.SourceFileLoader("slot", sys.argv[1])
 spec = importlib.util.spec_from_loader("slot", loader)
@@ -161,6 +161,86 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError("golden with a torn page and no copy was written")
     except m.Stop:
         assert not bus.programs
+# A power cut while the stock pages are kept. A new name survives it only once its
+# directory is synced; the CPLD is never written before every copy would survive.
+class Disk:
+    def __init__(self, cut_at=None):
+        self.pending, self.renames, self.cut_at = set(), 0, cut_at
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def makedirs(self, path, mode=0o777, exist_ok=False):
+        if not os.path.isdir(path):
+            self.pending.add(path)
+        os.makedirs(path, mode, exist_ok)
+
+    def replace(self, src, dst):
+        if self.renames == self.cut_at:
+            raise OSError("power lost")
+        os.replace(src, dst)
+        self.renames += 1
+        self.pending.add(dst)
+
+    def fsync(self, fd):
+        os.fsync(fd)
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            d = os.readlink(f"/proc/self/fd/{fd}")
+            self.pending = {f for f in self.pending if os.path.dirname(f) != d}
+
+    def cut(self):
+        for f in sorted(self.pending, key=len, reverse=True):
+            shutil.rmtree(f) if os.path.isdir(f) else os.unlink(f)
+        self.pending.clear()
+
+
+class CheckedBus(Bus):
+    def __init__(self, slot, state):
+        super().__init__(slot)
+        self.state = state
+
+    def xfer(self, w, rlen):
+        if w[0] == 0x20:
+            assert not m.os.pending, f"CPLD written before {sorted(m.os.pending)} were synced"
+            for p, (s, _, _) in m.PAGES.items():
+                with open(os.path.join(self.state, f"{p}.stock"), "rb") as f:
+                    assert sha(f.read()) == s, p
+        return super().xfer(w, rlen)
+
+
+for cut_at in [*range(len(m.PAGES)), None]:
+    with tempfile.TemporaryDirectory() as d:
+        state = os.path.join(d, "state")
+        bus = CheckedBus(stock, state)
+        m.os = Disk(cut_at)
+        try:
+            assert run(bus, "e2", state) == "e2" and cut_at is None
+        except OSError:
+            assert cut_at is not None and not bus.programs
+        m.os.cut()
+        m.os.cut_at = None
+        assert run(bus, "e2", state) == "e2" and kinds(bus) == {"e2"}
+        m.os = os
+
+# A kept copy that no longer reads back: rewritten from a clean slot, refused for a torn page.
+with tempfile.TemporaryDirectory() as d:
+    bus = Bus(stock)
+    assert run(bus, "e2", d) == "e2"
+    p = next(iter(m.PAGES))
+    with open(os.path.join(d, f"{p}.stock"), "r+b") as f:
+        f.write(b"\0")
+    assert run(bus, "stock", d) == "stock"
+    assert m.Slot.kept(m.Slot(m.Bridge(bus, Power()), d), p)
+    with open(os.path.join(d, f"{p}.stock"), "r+b") as f:
+        f.write(b"\0")
+    bus.slot[(p - FIRST) * P] ^= 0xFF
+    bus.programs.clear()
+    try:
+        run(bus, "e2", d)
+        raise AssertionError("torn page with a bad copy was written")
+    except m.Stop:
+        assert not bus.programs
+
 # Only pinned page data reaches PROGRAM.
 try:
     m.Bridge(Bus(stock), Power()).program(573 if 573 in m.PAGES else next(iter(m.PAGES)), b"\0" * P)

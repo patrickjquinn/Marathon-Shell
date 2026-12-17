@@ -227,6 +227,14 @@ def kind(p, data):
     return "stock" if s == PAGES[p][0] else "e2" if s == PAGES[p][1] else "torn"
 
 
+def fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def convert(p, data, to):
     """A clean page as the other image; the edits are byte-exact both ways."""
     out = bytearray(data)
@@ -255,33 +263,46 @@ class Slot:
         k = kind(p, self.pages[p])
         if k != "torn":
             return self.pages[p] if k == "stock" else convert(p, self.pages[p], "stock")
+        return self.kept(p)
+
+    def kept(self, p):
+        """The kept copy of page P, read back from disk, if it is the pinned stock page."""
         try:
             with open(self.backup_path(p), "rb") as f:
                 data = f.read()
         except OSError:
             return None
-        return data if kind(p, data) == "stock" else None
+        return data if sha(data) == PAGES[p][0] else None
 
     def keep_backup(self):
-        """The stock pages, once the whole slot read back as stock v37 (any mix of clean
-        stock/E2 pages counts: they are converted back first)."""
-        if all(os.path.exists(self.backup_path(p)) for p in PAGES):
-            return
-        if "torn" in self.kinds().values():
+        """Every stock page kept on disk, synced, and read back against its pinned sha
+        before anything is written to the CPLD. A missing or bad copy is taken from the
+        slot, once the whole slot reads back as stock v37 (clean E2 pages are converted
+        back first; a torn page counts only through its own good copy)."""
+        missing = [p for p in PAGES if self.kept(p) is None]
+        if not missing:
             return
         whole = bytearray()
         for p in SLOT:
-            whole += self.stock_page(p) if p in PAGES else self.b.read(p)
+            data = self.stock_page(p) if p in PAGES else self.b.read(p)
+            if data is None:
+                raise Stop(f"page {p} is torn and no stock copy is kept: nothing written")
+            whole += data
         if sha(bytes(whole)) != SLOT_STOCK:
             raise Stop(f"slot is not stock v37 under the E2 pages (sha {sha(bytes(whole))[:16]}): nothing written")
         os.makedirs(self.state, mode=0o700, exist_ok=True)
-        for p in PAGES:
+        fsync_dir(os.path.dirname(self.state))
+        for p in missing:
             path = self.backup_path(p)
             with open(path + ".tmp", "wb") as f:
                 f.write(self.stock_page(p))
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(path + ".tmp", path)
+            fsync_dir(self.state)
+        bad = [p for p in PAGES if self.kept(p) is None]
+        if bad:
+            raise Stop(f"kept stock pages {bad} do not read back: nothing written")
         log(f"stock pages kept in {self.state}")
 
     def drive(self, to):
