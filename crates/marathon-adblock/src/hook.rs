@@ -47,17 +47,19 @@ fn serve(stream: UnixStream, shared: &Shared) {
         message.clear();
         let reply = match call["method"].as_str().unwrap_or_default() {
             "io.systemd.Resolve.Hook.QueryFilter" => {
-                let Ok(filters) = out.try_clone() else {
+                let Ok(filter) = out.try_clone() else {
                     return;
                 };
+                // Under the lock, so no announce falls between the reply and
+                // the registration.
+                let mut filters = shared
+                    .filters
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 if out.write_all(&filter_reply(&shared.rules())).is_err() {
                     return;
                 }
-                shared
-                    .filters
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(filters);
+                filters.push(filter);
                 continue;
             }
             "io.systemd.Resolve.Hook.ResolveRecord" => {
