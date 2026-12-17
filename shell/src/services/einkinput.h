@@ -16,6 +16,23 @@ class EinkInput : public QObject {
   public:
     using QObject::QObject;
 
+    // Power, volume and the other keys that type nothing would otherwise
+    // put the wake picture in text's greys.
+    static bool typing(const QKeyEvent &e) {
+        switch (e.key()) {
+            case Qt::Key_Backspace:
+            case Qt::Key_Delete:
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+            case Qt::Key_Tab:
+            case Qt::Key_Left:
+            case Qt::Key_Right:
+            case Qt::Key_Up:
+            case Qt::Key_Down: return true;
+            default: return !e.text().isEmpty() && e.text().front().isPrint();
+        }
+    }
+
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
         if (!watched->isWindowType())
@@ -48,7 +65,7 @@ class EinkInput : public QObject {
                 // KEY_REFRESH, as xkb (XF86Reload) or Qt's evdev map names it.
                 if (key == Qt::Key_Reload || key == Qt::Key_Refresh)
                     marathon::eink::refresh();
-                else
+                else if (typing(*static_cast<QKeyEvent *>(event)))
                     marathon::eink::key();
                 break;
             }

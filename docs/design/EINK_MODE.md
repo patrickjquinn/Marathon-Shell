@@ -136,7 +136,7 @@ any item.
 | Drag past the slop (12 px), wheel, fling | `fast`, at once | The first moved frame is drawn fast; no 100-250 ms motion detection first |
 | 4 frames in 300 ms without input | `fast` | Video, an app animating, keyboard scrolling; not in the 1.5 s after a tap, which is its answer drawing (an app starting, a page fading in) |
 | Last movement + 350 ms | resting | `MARATHON_EINK_SETTLE_MS`; the report's range is 250-500 ms, set by camera |
-| Typing (hardware keys, on-screen keyboard) | `text` for 1.5 s after the last key | Crisp glyphs; a tap on the keyboard while typing stays in `text`, a drag still goes `fast` |
+| Typing (keys that type or edit, on a keyboard or on screen; not power, volume or media) | `text` for 1.5 s after the last key | Crisp glyphs; a tap on the keyboard while typing stays in `text`, a drag still goes `fast` |
 | At rest | `quality` (or `text`, the user's choice) | Full grey |
 | Never | `clean` | Entering it double-flashes; stock's resting on it is the "flickers a lot" complaint |
 
