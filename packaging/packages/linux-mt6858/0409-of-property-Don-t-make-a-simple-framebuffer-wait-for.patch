@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 14:18:23 +0000
+Subject: [PATCH] of: property: Don't make a simple-framebuffer wait for its
+ panel
+
+simpledrm reads the physical size and orientation of the panel a
+simple-framebuffer's "panel" property points at, and nothing else. But
+fw_devlink takes that property as a supplier link, so the boot
+framebuffer can't probe until the panel driver has bound.
+
+A DSI panel binds when its host registers, which is also when the
+display driver that replaces the boot framebuffer binds: simpledrm then
+probes too late to show anything, or after the display driver has
+removed the framebuffers it found, and both stay registered.
+
+Don't create a link for the "panel" property of a simple-framebuffer.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/of/property.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/of/property.c b/drivers/of/property.c
+index 45e55f6..a91e205 100644
+--- a/drivers/of/property.c
++++ b/drivers/of/property.c
+@@ -1408,7 +1408,6 @@ DEFINE_SIMPLE_PROP(pwms, "pwms", "#pwm-cells")
+ DEFINE_SIMPLE_PROP(resets, "resets", "#reset-cells")
+ DEFINE_SIMPLE_PROP(leds, "leds", NULL)
+ DEFINE_SIMPLE_PROP(backlight, "backlight", NULL)
+-DEFINE_SIMPLE_PROP(panel, "panel", NULL)
+ DEFINE_SIMPLE_PROP(msi_parent, "msi-parent", "#msi-cells")
+ DEFINE_SIMPLE_PROP(post_init_providers, "post-init-providers", NULL)
+ DEFINE_SIMPLE_PROP(access_controllers, "access-controllers", "#access-controller-cells")
+@@ -1418,6 +1417,20 @@ DEFINE_SIMPLE_PROP(mmc_pwrseq, "mmc-pwrseq", NULL)
+ DEFINE_SUFFIX_PROP(regulators, "-supply", NULL)
+ DEFINE_SUFFIX_PROP(gpio, "-gpio", "#gpio-cells")
+ 
++static struct device_node *parse_panel(struct device_node *np,
++				       const char *prop_name, int index)
++{
++	/*
++	 * A boot framebuffer only reads the panel's size and orientation, and
++	 * must not wait for the panel driver, which binds along with the
++	 * display driver that replaces it.
++	 */
++	if (of_device_is_compatible(np, "simple-framebuffer"))
++		return NULL;
++
++	return parse_prop_cells(np, prop_name, index, "panel", NULL);
++}
++
+ static struct device_node *parse_pinctrl_n(struct device_node *np,
+ 					   const char *prop_name, int index)
+ {

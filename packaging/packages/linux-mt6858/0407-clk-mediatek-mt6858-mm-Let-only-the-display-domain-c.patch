@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 14:17:26 +0000
+Subject: [PATCH] clk: mediatek: mt6858-mm: Let only the display domain close
+ its bus gates
+
+Since the display mutex takes every clock the DT gives it and the
+display's SMI larbs and common have their clocks in the DT, those
+drivers gate mm_disp_apb_bus and mm_smi_common at runtime suspend,
+before genpd powers the display domain (DIS0) off. DIS0's bus
+protection handshake then never acknowledges, the power-off fails with
+the bus left blocked, and the display stalls at the next wake: the OVL
+starves and the vblank times out.
+
+Make those two gates and mm_26m_ck open-only. Their consumers still
+open them, and they stay open until DIS0 powers off, which closes them
+with the rest of the domain. With no disable op the unused clock sweep
+leaves them alone, so they no longer need CLK_IGNORE_UNUSED.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/clk/mediatek/clk-mt6858-mm.c | 32 ++++++++++++++++------------
+ 1 file changed, 18 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/clk/mediatek/clk-mt6858-mm.c b/drivers/clk/mediatek/clk-mt6858-mm.c
+index cb46cae..ca6dba5 100644
+--- a/drivers/clk/mediatek/clk-mt6858-mm.c
++++ b/drivers/clk/mediatek/clk-mt6858-mm.c
+@@ -26,31 +26,35 @@ static const struct mtk_gate_regs mm1_cg_regs = {
+ 	.sta_ofs = 0x110,
+ };
+ 
+-#define GATE_MM0_FLAGS(_id, _name, _parent, _shift, _flags) {	\
++#define GATE_MM0_OPS(_id, _name, _parent, _shift, _ops) {	\
+ 		.id = _id,				\
+ 		.name = _name,				\
+ 		.parent_name = _parent,			\
+ 		.regs = &mm0_cg_regs,		\
+ 		.shift = _shift,			\
+-		.flags = _flags,			\
+-		.ops = &mtk_clk_gate_ops_setclr,	\
++		.ops = _ops,				\
+ 	}
+ 
+ #define GATE_MM0(_id, _name, _parent, _shift)	\
+-	GATE_MM0_FLAGS(_id, _name, _parent, _shift, 0)
++	GATE_MM0_OPS(_id, _name, _parent, _shift, &mtk_clk_gate_ops_setclr)
+ 
+-#define GATE_MM1_FLAGS(_id, _name, _parent, _shift, _flags) {	\
++#define GATE_MM0_OPEN(_id, _name, _parent, _shift)	\
++	GATE_MM0_OPS(_id, _name, _parent, _shift, &mtk_clk_gate_ops_setclr_open_only)
++
++#define GATE_MM1_OPS(_id, _name, _parent, _shift, _ops) {	\
+ 		.id = _id,				\
+ 		.name = _name,				\
+ 		.parent_name = _parent,			\
+ 		.regs = &mm1_cg_regs,		\
+ 		.shift = _shift,			\
+-		.flags = _flags,			\
+-		.ops = &mtk_clk_gate_ops_setclr,	\
++		.ops = _ops,				\
+ 	}
+ 
+ #define GATE_MM1(_id, _name, _parent, _shift)	\
+-	GATE_MM1_FLAGS(_id, _name, _parent, _shift, 0)
++	GATE_MM1_OPS(_id, _name, _parent, _shift, &mtk_clk_gate_ops_setclr)
++
++#define GATE_MM1_OPEN(_id, _name, _parent, _shift)	\
++	GATE_MM1_OPS(_id, _name, _parent, _shift, &mtk_clk_gate_ops_setclr_open_only)
+ 
+ static const struct mtk_gate mm_clks[] = {
+ 	GATE_MM0(CLK_MM_DISP_OVL0_2L, "mm_disp_ovl0_2l", "top_disp0_ck", 0),
+@@ -77,17 +81,17 @@ static const struct mtk_gate mm_clks[] = {
+ 	GATE_MM0(CLK_MM_DISP_DSI0, "mm_disp_dsi0", "top_disp0_ck", 24),
+ 	GATE_MM0(CLK_MM_DISP_WDMA1, "mm_disp_wdma1", "top_disp0_ck", 26),
+ 	/*
+-	 * The display's register bus, its memory port and its 26 MHz clock
+-	 * have no driver of their own yet (no SMI common driver): keep them
+-	 * as the bootloader left them, running.
++	 * The display domain's bus protection handshake needs its register
++	 * bus, its memory port and its 26 MHz clock running: only the domain
++	 * closes them, when it powers off.
+ 	 */
+-	GATE_MM0_FLAGS(CLK_MM_DISP_APB_BUS, "mm_disp_apb_bus", "top_disp0_ck", 27, CLK_IGNORE_UNUSED),
++	GATE_MM0_OPEN(CLK_MM_DISP_APB_BUS, "mm_disp_apb_bus", "top_disp0_ck", 27),
+ 	GATE_MM0(CLK_MM_DISP_FAKE_ENG0, "mm_disp_fake_eng0", "top_disp0_ck", 28),
+ 	GATE_MM0(CLK_MM_DISP_FAKE_ENG1, "mm_disp_fake_eng1", "top_disp0_ck", 29),
+ 	GATE_MM0(CLK_MM_DISP_MUTEX0, "mm_disp_mutex0", "top_disp0_ck", 30),
+-	GATE_MM0_FLAGS(CLK_MM_SMI_COMMON, "mm_smi_common", "top_disp0_ck", 31, CLK_IGNORE_UNUSED),
++	GATE_MM0_OPEN(CLK_MM_SMI_COMMON, "mm_smi_common", "top_disp0_ck", 31),
+ 	GATE_MM1(CLK_MM_DSI0_CK, "mm_dsi0_ck", "top_disp0_ck", 0),
+-	GATE_MM1_FLAGS(CLK_MM_26M_CK, "mm_26m_ck", "top_disp0_ck", 11, CLK_IGNORE_UNUSED),
++	GATE_MM1_OPEN(CLK_MM_26M_CK, "mm_26m_ck", "top_disp0_ck", 11),
+ };
+ 
+ static const struct mtk_clk_desc mm_desc = {
