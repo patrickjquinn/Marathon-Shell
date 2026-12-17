@@ -1,0 +1,2 @@
+# The shared kernel's release, in place of the boards' "-q25" and "-mp01".
+CONFIG_LOCALVERSION="-mt6789"
