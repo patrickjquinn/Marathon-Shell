@@ -1,8 +1,11 @@
 # Installing Marathon on the Jolla Phone (2026)
 
-> **Early.** Nobody has installed it on a stock phone with this guide yet.
-> If a step doesn't match what your phone shows, stop and ask on Discord or
-> in a GitHub issue before going further.
+> **Developer reference.** Nobody has installed Marathon on a stock phone
+> with this guide yet, and there is no tested way back to Sailfish OS. If
+> your phone runs stock Sailfish OS and you need it working, stop before
+> step 3 (unlocking) until a tested recovery route is published. If a step
+> doesn't match what your phone shows, stop and ask on Discord or in a
+> GitHub issue before going further.
 
 This replaces Sailfish OS on the Jolla Phone (2026) (model JP2601).
 **It erases everything on the phone.** Copy off your photos and files first.
@@ -77,9 +80,10 @@ fastboot reboot
 ```
 
 Writing `userdata` takes several minutes. Don't unplug the phone until
-`fastboot reboot` has finished. If anything is interrupted before
-`--set-active=b`, the phone still starts Sailfish OS, so you can just run
-step 5 again.
+`fastboot reboot` has finished. `userdata` is shared with Sailfish OS and
+is written first, so once it has started, Sailfish OS may no longer start,
+even if `--set-active=b` never ran. If anything is interrupted, put the
+phone back in fastboot (step 2) and run step 5 again.
 
 ## 6. First start
 
