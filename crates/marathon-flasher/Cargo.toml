@@ -10,6 +10,7 @@ publish.workspace = true
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 crc32fast = "1"
+futures-lite = "2"
 jiff = "0.2"
 nusb = "0.2"
 serde = { version = "1", features = ["derive"] }

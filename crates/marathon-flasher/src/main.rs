@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use marathon_flasher::device::{self, Protocol};
+use marathon_flasher::human_size as size;
 use marathon_flasher::mtk::brom::{chip, Brom, Identity};
 use marathon_flasher::mtk::loader::Loader;
 use marathon_flasher::mtk::xml::{Area, Da};
@@ -297,15 +298,5 @@ fn on(b: bool) -> &'static str {
         "on"
     } else {
         "off"
-    }
-}
-
-#[allow(clippy::cast_precision_loss, reason = "a size for people to read")]
-fn size(bytes: u64) -> String {
-    match bytes {
-        b if b >= 1 << 30 => format!("{:.1} GiB", b as f64 / f64::from(1u32 << 30)),
-        b if b >= 1 << 20 => format!("{:.1} MiB", b as f64 / f64::from(1u32 << 20)),
-        b if b >= 1 << 10 => format!("{:.1} KiB", b as f64 / 1024.0),
-        b => format!("{b} B"),
     }
 }

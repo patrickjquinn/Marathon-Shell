@@ -585,3 +585,11 @@ fn reads_the_entry_table_of_mtkclients_agent_file() {
     assert_eq!(r(2), (0x0069_5ed4, 0x50d78, 0x4000_0000, 0x100));
     assert!(l.stages(e).is_err(), "the stages are not in the fixture");
 }
+
+#[test]
+fn sizes_for_people() {
+    assert_eq!(crate::human_size(512), "512 B");
+    assert_eq!(crate::human_size(4096), "4.0 KiB");
+    assert_eq!(crate::human_size(3 << 19), "1.5 MiB");
+    assert_eq!(crate::human_size(64 << 30), "64.0 GiB");
+}

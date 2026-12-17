@@ -38,3 +38,14 @@ pub fn partitions<P: Pipe>(da: &mut Da<P>) -> Result<Vec<gpt::Partition>, Error>
     let data = da.read(Area::User, 0, header.end(sector))?;
     gpt::partitions(&header, &data, sector)
 }
+
+/// BYTES for people to read: "512 B", "4.0 KiB", "1.5 GiB".
+#[allow(clippy::cast_precision_loss, reason = "a size for people to read")]
+pub fn human_size(bytes: u64) -> String {
+    match bytes {
+        b if b >= 1 << 30 => format!("{:.1} GiB", b as f64 / f64::from(1u32 << 30)),
+        b if b >= 1 << 20 => format!("{:.1} MiB", b as f64 / f64::from(1u32 << 20)),
+        b if b >= 1 << 10 => format!("{:.1} KiB", b as f64 / 1024.0),
+        b => format!("{b} B"),
+    }
+}
