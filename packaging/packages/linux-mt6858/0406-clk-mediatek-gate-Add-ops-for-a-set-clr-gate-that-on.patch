@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 14:17:01 +0000
+Subject: [PATCH] clk: mediatek: gate: Add ops for a set/clr gate that only
+ opens
+
+Some gates must stay open for as long as their power domain is on,
+whatever their consumers do: on the MT6858 the display's bus clocks
+take part in the display domain's bus protection handshake, which
+fails if they are gated before the domain powers off. The power domain
+closes them with everything else when it powers off, and they come
+back gated when it powers on.
+
+Add mtk_clk_gate_ops_setclr_open_only for such gates: it opens the gate
+on enable and reports its state, and has no disable.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/clk/mediatek/clk-gate.c | 7 +++++++
+ drivers/clk/mediatek/clk-gate.h | 1 +
+ 2 files changed, 8 insertions(+)
+
+diff --git a/drivers/clk/mediatek/clk-gate.c b/drivers/clk/mediatek/clk-gate.c
+index bd2fcd4..c9e1ddf 100644
+--- a/drivers/clk/mediatek/clk-gate.c
++++ b/drivers/clk/mediatek/clk-gate.c
+@@ -168,6 +168,13 @@ const struct clk_ops mtk_clk_gate_ops_setclr = {
+ };
+ EXPORT_SYMBOL_GPL(mtk_clk_gate_ops_setclr);
+ 
++/* A gate that only opens: its power domain closes it with everything else */
++const struct clk_ops mtk_clk_gate_ops_setclr_open_only = {
++	.is_enabled	= mtk_cg_bit_is_cleared,
++	.enable		= mtk_cg_enable,
++};
++EXPORT_SYMBOL_GPL(mtk_clk_gate_ops_setclr_open_only);
++
+ const struct clk_ops mtk_clk_gate_ops_setclr_inv = {
+ 	.is_enabled	= mtk_cg_bit_is_set,
+ 	.enable		= mtk_cg_enable_inv,
+diff --git a/drivers/clk/mediatek/clk-gate.h b/drivers/clk/mediatek/clk-gate.h
+index 4f05b98..6f226dc 100644
+--- a/drivers/clk/mediatek/clk-gate.h
++++ b/drivers/clk/mediatek/clk-gate.h
+@@ -16,6 +16,7 @@ struct device;
+ struct device_node;
+ 
+ extern const struct clk_ops mtk_clk_gate_ops_setclr;
++extern const struct clk_ops mtk_clk_gate_ops_setclr_open_only;
+ extern const struct clk_ops mtk_clk_gate_ops_setclr_inv;
+ extern const struct clk_ops mtk_clk_gate_ops_no_setclr;
+ extern const struct clk_ops mtk_clk_gate_ops_no_setclr_inv;

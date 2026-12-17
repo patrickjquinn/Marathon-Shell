@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 18:00:00 +0000
+Subject: [PATCH] pmdomain: mediatek: mt6858: Keep the display domain on
+
+Once DIS0 has been powered off and on again, the mmsys crossbar (the
+route registers at 0xc04-0xeff) reads back 0 and ignores every write;
+only BYPASS_MUX_SHADOW at 0xc00 still takes one. The display routes
+then cannot be set again, so the OVLs never reach the DSI and the panel
+stays white from the first wake after a screen-off on.
+
+The power-on itself matches the bootloader's (the same PWR_CON value),
+and neither the mmsys clock gates, the top muxes, the bus protection nor
+the MDP SMI clock bring the crossbar back. Until it is known what the
+bootloader does to enable it, keep DIS0 powered. Its devices still
+runtime suspend and gate their clocks.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mt6858-pm-domains.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mt6858-pm-domains.h b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+index 92cb069..a17b696 100644
+--- a/drivers/pmdomain/mediatek/mt6858-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+@@ -366,6 +366,8 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6858[] = {
+ 					MT6858_TOP_AXI_PROT_EN_MMSYS_STA_0_CLR,
+ 					MT6858_TOP_AXI_PROT_EN_MMSYS_STA_0_RDY),
+ 		},
++		/* After a power cycle the mmsys crossbar ignores writes */
++		.caps = MTK_SCPD_ALWAYS_ON,
+ 	},
+ 	[MT6858_POWER_DOMAIN_MM_INFRA] = {
+ 		.name = "mm-infra",
+-- 
+2.47.1
+

@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 14:16:46 +0000
+Subject: [PATCH] pmdomain: mediatek: Undo the power-off steps when a power-off
+ fails
+
+When a step of scpsys_power_off_internal() fails, the function returns
+with the bus protection it has set still set. genpd then takes the
+domain as on, but every master and slave behind the protection is cut
+off from the bus: the next access to the domain stalls, and so does the
+next power-on's handshake.
+
+On the MT6858 this happens to the display domain (DIS0) when the
+display's SMI common clock is gated before the domain powers off: the
+bus protection never acknowledges, the power-off fails, and the display
+engines' reads stall behind the protection left set, so the OVL starves
+and the next vblank times out.
+
+Unwind in the reverse order on every failure path: release the bus
+protection that was set, power the SRAM back up, clear the external
+buck isolation and re-enable the subsystem clocks. The last one also
+fixes their refcount when the second bus protection step fails, which
+returned without re-enabling them.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 40 ++++++++++++++--------
+ 1 file changed, 26 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index b343cce..dbb0c3b 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -784,20 +784,20 @@ err_reg:
+ static int scpsys_power_off_internal(struct scpsys_domain *pd)
+ {
+ 	struct scpsys *scpsys = pd->scpsys;
+-	int ret;
++	int ret, r;
+ 
+ 	ret = scpsys_bus_protect_enable(pd, 0);
+ 	if (ret < 0)
+-		return ret;
++		goto err_bus_protect;
+ 
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_SECURE_PWRSEQ)) {
+ 		ret = scpsys_modem_sec_power_on(false);
+ 		if (ret)
+-			return ret;
++			goto err_bus_protect;
+ 	} else if (!MTK_SCPD_CAPS(pd, MTK_SCPD_SIMPLE_PWRSEQ)) {
+ 		ret = scpsys_sram_disable(pd);
+ 		if (ret < 0)
+-			return ret;
++			goto err_sram;
+ 	}
+ 
+ 	if (pd->data->ext_buck_iso_offs && MTK_SCPD_CAPS(pd, MTK_SCPD_EXT_BUCK_ISO))
+@@ -808,7 +808,7 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
+ 
+ 	ret = scpsys_bus_protect_enable(pd, BUS_PROT_IGNORE_SUBCLK);
+ 	if (ret < 0)
+-		return ret;
++		goto err_bus_protect_subclk;
+ 
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_PWRSEQ))
+ 		ret = scpsys_modem_pwrseq_off(pd);
+@@ -817,21 +817,33 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
+ 	else if (!MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_SECURE_PWRSEQ))
+ 		ret = scpsys_ctl_pwrseq_off(pd);
+ 
+-	if (ret < 0) {
+-		/* Re-enable clocks so that next power off doesn't break the refcount */
+-		int r = clk_bulk_prepare_enable(pd->num_subsys_clks, pd->subsys_clks);
+-
+-		if (r)
+-			dev_warn(scpsys->dev, "Could not re-enable clocks: %d\n", r);
+-
+-		return ret;
+-	}
++	if (ret < 0)
++		goto err_bus_protect_subclk;
+ 
+ 	clk_bulk_disable_unprepare(pd->num_clks, pd->clks);
+ 
+ 	scpsys_regulator_disable(pd->supply);
+ 
+ 	return 0;
++
++err_bus_protect_subclk:
++	scpsys_bus_protect_disable(pd, BUS_PROT_IGNORE_SUBCLK);
++
++	/* Re-enable clocks so that next power off doesn't break the refcount */
++	r = clk_bulk_prepare_enable(pd->num_subsys_clks, pd->subsys_clks);
++	if (r)
++		dev_warn(scpsys->dev, "Could not re-enable clocks: %d\n", r);
++
++	if (pd->data->ext_buck_iso_offs && MTK_SCPD_CAPS(pd, MTK_SCPD_EXT_BUCK_ISO))
++		regmap_clear_bits(scpsys->base, pd->data->ext_buck_iso_offs,
++				  pd->data->ext_buck_iso_mask);
++err_sram:
++	if (!MTK_SCPD_CAPS(pd, MTK_SCPD_SIMPLE_PWRSEQ) &&
++	    !MTK_SCPD_CAPS(pd, MTK_SCPD_MODEM_SECURE_PWRSEQ))
++		scpsys_sram_enable(pd);
++err_bus_protect:
++	scpsys_bus_protect_disable(pd, 0);
++	return ret;
+ }
+ 
+ static int scpsys_power_off(struct generic_pm_domain *genpd)

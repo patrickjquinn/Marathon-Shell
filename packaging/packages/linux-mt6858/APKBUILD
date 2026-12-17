@@ -56,11 +56,17 @@
 # taken as off when the GPUEB misses an answer), then 0388-0403 (the SoC
 # drops 26 MHz and VCORE at screen-off: a bootloader-left default-off domain
 # is taken over, the VCP halts while unused, and DIS0 powers off with the
-# display, its SMI larbs restoring their setup)
+# display, its SMI larbs restoring their setup), then 0404 (TF-A saves and
+# restores the MM IOMMU's banks 1-4 around an MM_INFRA power-off), then
+# 0405-0408 (the display wakes again: a failed power-off releases its bus
+# protection, only DIS0 closes the display's bus gates, and DIS0 stays on,
+# since the mmsys crossbar ignores writes after a power cycle), then
+# 0409-0411 (the boot framebuffer gets the panel's size, so the splash
+# draws at scale 2)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=63
+pkgrel=74
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -503,6 +509,14 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0401-dt-bindings-display-mediatek-ovl-2l-Add-mediatek-lar.patch
 	0402-drm-mediatek-Link-the-DRM-device-to-its-components-S.patch
 	0403-arm64-dts-mediatek-mt6858-Describe-the-display-s-SMI.patch
+	0404-iommu-mediatek-Have-TF-A-save-and-restore-the-MT6858.patch
+	0405-pmdomain-mediatek-Undo-the-power-off-steps-when-a-po.patch
+	0406-clk-mediatek-gate-Add-ops-for-a-set-clr-gate-that-on.patch
+	0407-clk-mediatek-mt6858-mm-Let-only-the-display-domain-c.patch
+	0408-pmdomain-mediatek-mt6858-Keep-the-display-domain-on.patch
+	0409-of-property-Don-t-make-a-simple-framebuffer-wait-for.patch
+	0410-dt-bindings-display-panel-visionox-vtdr6126-Allow-th.patch
+	0411-arm64-dts-mediatek-mt6858-jolla-jp2601-Give-the-boot.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -1001,5 +1015,13 @@ e9ca79d4e23fb84b6dbd9a1558879328a50a51fbd47983ba146c1d6bfead39f6269b918bd3667176
 2ff38fb0a5f15b51bc42b6a17696e3859ecb00026cc1e36e5b1037719c7fb3909d16d2c754913c00f747c19e900b272bdc74424f9acc3f94116f970464be6cd9  0401-dt-bindings-display-mediatek-ovl-2l-Add-mediatek-lar.patch
 103316573912e32b3e352b814bb998f4e3da479b7298d6c287c5835b06984ba91bee851a360c860d9b2d814c7c72895a434378ea8eb058d38b50dce31aa5abac  0402-drm-mediatek-Link-the-DRM-device-to-its-components-S.patch
 b25af639e0b46582000b14cd78a94d6329f2e35500750b2e01d77734c9cf829e7758ad014681496d638a53226ec3e44184792bc69dbcd12632828b9de9d646f9  0403-arm64-dts-mediatek-mt6858-Describe-the-display-s-SMI.patch
-f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
+bb7d03561a0d53cf1deb1474cf0e2b8e082922d83d344b816ae27f6d5aca8ab3207bc31f1f50adb704427e96a177db9d4e44c2d92e73d940bfd99f1e6e3d812e  0404-iommu-mediatek-Have-TF-A-save-and-restore-the-MT6858.patch
+7397957fa70b4fc533d78daded4147840466e0525a6f0a92b4d74b93b14a94753c1b9c8eb1fa926d5c80dfb9b301e6fa45935bd629fda546b2fca5ea4962e5cb  0405-pmdomain-mediatek-Undo-the-power-off-steps-when-a-po.patch
+494c284808d069de85e25e4230a74c1219fd965e651b09dc24f88d226098c0589da8a11ed29fa447689eddb54f9059e057700c76e4003b74a3c9ded04e6a5c4a  0406-clk-mediatek-gate-Add-ops-for-a-set-clr-gate-that-on.patch
+80f1a3aa22f7b28ded07b3cc172e0852850d0eecbb47bb8d82ffec5bb2ab3dc61142c26fa71ba60633e6654b78dbfbce5a74ece992ede241775179dc8f73af9a  0407-clk-mediatek-mt6858-mm-Let-only-the-display-domain-c.patch
+57ae06cf8a26bde2be6bcae4d5b07734e0cde9910e10e5401b3331d69bb8ef6983a2f5659ae2984c6a7c47066ec0f926cfa4045dda2bc299fc6799250f39b621  0408-pmdomain-mediatek-mt6858-Keep-the-display-domain-on.patch
+ad4229eec3db66bcaa9915ee3a327bf1223cc21327f2c35d1c81ad0a04a51f5cb82b3396038c464ed942b5c549ce242c9c92acac74127b22ec8514a42678228c  0409-of-property-Don-t-make-a-simple-framebuffer-wait-for.patch
+49142493d3c0be222fabd49dbe9cdd54c0ce03d64f14fbc22891b6143a19b7374de7c645d96a09d83d25fbee5a4a7777fb83e4eed980513bc25dd2df08b96937  0410-dt-bindings-display-panel-visionox-vtdr6126-Allow-th.patch
+cc70fca85246d21610c03399848e2b49e5b280551317eddeead25b902603190c61cc25419ec46635eaf78e67d4c5ed26075574ffb1b7478db22358c88fa46041  0411-arm64-dts-mediatek-mt6858-jolla-jp2601-Give-the-boot.patch
+b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "
