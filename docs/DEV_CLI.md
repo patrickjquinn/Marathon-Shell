@@ -37,11 +37,19 @@ Register your devices:
 
 ```
 cat > ~/.config/marathon-dev/devices.conf <<'EOF'
-# name  kind        ssh-host              notes
-l5      librem5     root@marathon.local   USB-net 172.16.42.1 fallback
-cm5     hackberry   root@marathon.local   HackberryPi CM5
+# name  kind    ssh-host            [iface=LINK] [drm=NODE] [pass=FILE] notes
+jolla   jp2601  user@192.168.68.73  drm=/dev/dri/card2 pass=~/.marathon-secrets/pw  Jolla
+mp01    mp01    root@172.16.42.1    iface=enu1u1 drm=/dev/dri/mp01-display  MP01 on USB
+q25     q25     user@172.16.42.1    iface=enu1u2 pass=~/.marathon-secrets/pw  Q25 on USB
 EOF
 ```
+
+Phones on USB all answer at 172.16.42.1, so `iface=` names the host's link
+to each (see `ip -br addr`); the CLI binds the connection to it through
+`socat`. `pass=` is a file holding the password, used to log in and, on a
+`user@` login, given to `sudo` for root work (restart, tap, power, snap).
+`drm=` is the display's DRM node for `snap`; without it, the card with a
+connected connector.
 
 Verify the environment:
 
@@ -63,12 +71,12 @@ Run `marathon --help` for the full menu. Grouped:
 | `marathon status` | shell pid + hash + backlight + governor + freq + battery in one command |
 | `marathon deploy [--hot\|--full]` | build shell (if src changed) → push binary → restart greetd → verify hash |
 | `marathon reset` | `systemctl restart greetd` + wait for shell up |
-| `marathon wake` | force `bl_power=0` + brightness=200 |
-| `marathon unlock [PIN]` | swipe up + PIN entry (batched via touchctl stdin) |
-| `marathon snap [LABEL]` | screenshot device to `$MARATHON_SCRATCH/<LABEL>.png` |
+| `marathon wake` | press the power key if the panel is off |
+| `marathon unlock [PIN]` | `Security1.AuthenticateQuickPIN` over D-Bus |
+| `marathon snap [--shell] [LABEL]` | kmsgrab the panel to `$MARATHON_SCRATCH/<LABEL>.png`; `--shell`: the shell's own capture, only while it renders |
 | `marathon logs [-f] [GREP]` | tail shell log; `--warnings` filter |
 | `marathon apps` | every marathon-app cgroup: uclamp / freeze / procs / state |
-| `marathon launch APPID` | wake + unlock + tap the app icon |
+| `marathon launch APPID` | `Navigation1.LaunchApp` over D-Bus; does not unlock |
 
 ### Interaction + live measurement
 | verb | what |
@@ -323,7 +331,7 @@ marathon monitor freq
 | file | purpose |
 |---|---|
 | `~/.config/marathon-dev/config` | env-style KEY=VAL overrides for defaults |
-| `~/.config/marathon-dev/devices.conf` | one line per device: `name kind host [notes]` |
+| `~/.config/marathon-dev/devices.conf` | one line per device: `name kind host [iface=] [drm=] [pass=] [notes]` |
 | `~/.config/marathon-dev/sessions/*.session` | saved test scenarios |
 | `~/.marathon-secrets/askpass.sh` | sudo askpass — copied to `/tmp/askpass.sh` on demand |
 
@@ -334,6 +342,9 @@ marathon monitor freq
 | `MARATHON_HOST` | first device in devices.conf | full `user@host` |
 | `MARATHON_DEVICE` | first in devices.conf | picks a device by name |
 | `MARATHON_PASSWORD` | `marathon` | SSH password |
+| `MARATHON_PASSWORD_FILE` | unset | file holding the password; devices.conf `pass=` |
+| `MARATHON_IFACE` | unset | USB link for a `--host`; devices.conf `iface=` |
+| `MARATHON_DRM` | unset | DRM node for `snap` with a `--host`; devices.conf `drm=` |
 | `MARATHON_PIN` | (unset — must be configured) | 6-digit unlock PIN |
 | `MARATHON_SRC` | resolved from CLI location | Marathon-Shell repo root |
 | `MARATHON_IMAGE` | in-tree `packaging/` | packaging tree (aports + pipeline patches) |
@@ -405,8 +416,8 @@ Add it to `marathon::usage` in `common.sh` and update this file.
 | `marathon: command not found` | Symlink not in PATH — see Install |
 | `askpass: not found` | `cp ~/.marathon-secrets/askpass.sh /tmp/askpass.sh && chmod 700 /tmp/askpass.sh` (or `marathon doctor --fix`) |
 | `unreachable` | Try `marathon --host root@172.16.42.1 status` (USB-net); confirm device is on the same LAN |
-| `unlock` types dots but device stays at PIN screen | Some digit dropped. `marathon snap` to see how many dots landed, then either re-run `marathon unlock` (it's idempotent) or tap the missing digit(s) via `marathon tap` |
-| `launch APPID` reports "already running — tapping to bring foreground" but the app stays frozen | Icon-tap missed. Use `marathon snap` to find the actual icon location and `marathon tap X Y` directly |
+| `snap` reports "kmsgrab failed" | The panel is off (Doze): `marathon wake` first |
+| Two USB phones answer as one | Give each its `iface=` in devices.conf |
 | `bench doze` reports "timed out waiting for bl_power=4" | Shell may be in an odd state; try `marathon reset` then re-bench |
 | CLI shows "0/22 pass" from `marathon doctor` | Almost certainly askpass — see above |
 

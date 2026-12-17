@@ -58,10 +58,11 @@ cmd_device_probe() {
         local n="$1" k="$2" h="$3"
         printf '  %-10s %-10s %-25s  ' "$n" "$k" "$h"
         local out
-        if out="$(sshpass -p "$MARATHON_PASSWORD" ssh -o ConnectTimeout=3 \
-                    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
-                    -o LogLevel=ERROR "$h" \
-                    'echo -n reachable; echo -n " · $(uname -m)"; echo -n " · $(cat /proc/uptime | awk "{print int(\$1)}")s up"' \
+        if out="$(if [ "$n" != "$MARATHON_DEVICE" ]; then
+                      MARATHON_DEVICE="$n"; unset MARATHON_HOST
+                      marathon::device::resolve; marathon::ssh::setup
+                  fi
+                  marathon::ssh </dev/null 'echo -n reachable; echo -n " · $(uname -m)"; echo -n " · $(cat /proc/uptime | awk "{print int(\$1)}")s up"' \
                     2>/dev/null)"; then
             echo "${_c_green}$out${_c_reset}"
         else
