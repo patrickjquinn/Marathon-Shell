@@ -3,15 +3,18 @@
 import hashlib
 import importlib.machinery
 import importlib.util
+import os
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'packaging/packages/marathon-phone/marathon-stock-firmware'
+os.environ['MARATHON_PYTHON'] = str(SCRIPT.parent)
 _loader = importlib.machinery.SourceFileLoader('stock_firmware', str(SCRIPT))
 fw = importlib.util.module_from_spec(importlib.util.spec_from_loader('stock_firmware', _loader))
 _loader.exec_module(fw)
+lp = fw.marathon_lp
 
 GOOD, OTHER = b'tested build', b'another build'
 PIN = hashlib.sha256(GOOD).hexdigest()
@@ -32,7 +35,8 @@ def super_image(slots):
         entries = extents = b''
         for name, runs in parts.items():
             entries += struct.pack('<36sIIII', name.encode(), 1, len(extents) // 24, len(runs), 0)
-            extents += b''.join(struct.pack('<QIQI', n // 512, 0, off // 512, 0) for off, n in runs)
+            extents += b''.join(struct.pack('<QIQI', r[1] // 512, r[2] if len(r) > 2 else 0, r[0] // 512, 0)
+                                for r in runs)
         head = bytearray(256)
         struct.pack_into('<IHHI', head, 0, 0x414C5030, 10, 2, 256)
         struct.pack_into('<III', head, 80, 0, len(entries) // 52, 52)
@@ -59,20 +63,24 @@ class Metadata(unittest.TestCase):
     def setUp(self):
         self.super = tmpdir(self) / 'super'
 
-    def test_slot_with_extents(self):
+    def test_partitions_per_slot(self):
         # Android lists the other slot's partition without extents until an
         # update writes it; a multi-extent partition keeps its order.
         self.super.write_bytes(super_image([
             {'vendor_a': [(1 << 20, 4096), (3 << 20, 8192)], 'vendor_b': []},
-            {'vendor_b': [(5 << 20, 4096)]},
+            {'vendor_b': [(5 << 20, 4096)], 'zero_b': [(0, 4096, 1)]},
         ]))
-        self.assertEqual(fw.lp_extents(self.super, 'vendor_a'), [(1 << 20, 4096), (3 << 20, 8192)])
-        self.assertEqual(fw.lp_extents(self.super, 'vendor_b'), [(5 << 20, 4096)])
-        self.assertIsNone(fw.lp_extents(self.super, 'odm_a'))
+        self.assertEqual(lp.partitions(str(self.super), 0),
+                         {'vendor_a': [(1 << 20, 4096), (3 << 20, 8192)], 'vendor_b': []})
+        self.assertEqual(lp.partitions(str(self.super), 1), {'vendor_b': [(5 << 20, 4096)], 'zero_b': [None]})
 
     def test_no_metadata(self):
         self.super.write_bytes(bytes(64 << 10))
-        self.assertIsNone(fw.lp_extents(self.super, 'vendor_a'))
+        with self.assertRaisesRegex(ValueError, 'super holds no partition metadata'):
+            lp.partitions(str(self.super), 0)
+
+    def test_slot_of(self):
+        self.assertEqual([lp.slot_of(n) for n in ('vendor_a', 'vendor_b', 'vendor', 'super')], [0, 1, 0, 0])
 
 
 class Pick(unittest.TestCase):

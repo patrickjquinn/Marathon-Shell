@@ -27,6 +27,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, os.environ.get("MARATHON_PYTHON", "/usr/lib/marathon/python"))
+import marathon_lp
+
 PARTS = os.environ.get("Q25_STOCK_PARTS", "/dev/disk/by-partlabel")
 STORE = os.environ.get("Q25_STOCK_STORE", "/.q25-carrier/root/var/lib/marathon/stock-firmware")
 MISSING = os.environ.get("Q25_STOCK_MISSING", "/run/marathon-modem-firmware-missing")
@@ -38,7 +41,7 @@ LIBMNL = "/lib64/mt6789/libmnl.so"
 RUNTIME = "/apex/com.android.runtime/"
 COMPONENTS = ("modem", "ims", "gnss")
 
-LP_GEOMETRY, GEOMETRY_MAGIC, HEADER_MAGIC, SECTOR = 4096, 0x616C4467, 0x414C5030, 512
+SECTOR = marathon_lp.SECTOR
 
 
 class Refused(Exception):
@@ -51,28 +54,10 @@ def log(msg, level=""):
 
 def lp_partitions(super_dev, slot):
     """Slot's partitions in super's metadata: name -> [(offset, length)] in bytes."""
-    with open(super_dev, "rb") as f:
-        f.seek(LP_GEOMETRY)
-        geo = f.read(4096)
-        if struct.unpack_from("<I", geo)[0] != GEOMETRY_MAGIC:
-            raise Refused("super holds no partition metadata")
-        metadata_max = struct.unpack_from("<I", geo, 40)[0]
-        f.seek(LP_GEOMETRY + 2 * 4096 + slot * metadata_max)
-        head = f.read(metadata_max)
-    magic, _, _, header_size = struct.unpack_from("<IHHI", head)
-    if magic != HEADER_MAGIC:
-        raise Refused(f"super has no metadata for slot {'ab'[slot]}")
-    parts, extents = (struct.unpack_from("<III", head, 80 + 12 * i) for i in range(2))
-    tables = head[header_size:]
-    found = {}
-    for i in range(parts[1]):
-        raw, _, first, count, _ = struct.unpack_from("<36sIIII", tables, parts[0] + i * parts[2])
-        runs = []
-        for j in range(count):
-            sectors, kind, start, device = struct.unpack_from("<QIQI", tables, extents[0] + (first + j) * extents[2])
-            runs.append((start * SECTOR, sectors * SECTOR) if kind == 0 and device == 0 else None)
-        found[raw.rstrip(b"\0").decode()] = runs
-    return found
+    try:
+        return marathon_lp.partitions(super_dev, slot)
+    except ValueError as e:
+        raise Refused(str(e)) from None
 
 
 @contextlib.contextmanager

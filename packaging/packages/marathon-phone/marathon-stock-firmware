@@ -20,16 +20,16 @@ import contextlib
 import hashlib
 import os
 import re
-import struct
 import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.environ.get("MARATHON_PYTHON", "/usr/lib/marathon/python"))
+import marathon_lp
+
 LIST = "/usr/lib/marathon/stock-firmware.list"
 UPDATES = "/usr/lib/firmware/updates"
 SHIPPED = "/usr/lib/firmware"
-
-LP_GEOMETRY, GEOMETRY_MAGIC, HEADER_MAGIC, SECTOR = 4096, 0x616C4467, 0x414C5030, 512
 
 
 def parse(text):
@@ -49,54 +49,22 @@ def parse(text):
     return sources, pins
 
 
-def lp_extents(dev, name):
-    """NAME's extents in DEV's dynamic partition metadata, [(offset, length)] in
-    bytes; the first metadata slot that gives it any."""
-    with open(dev, "rb") as f:
-        f.seek(LP_GEOMETRY)
-        geo = f.read(4096)
-        if struct.unpack_from("<I", geo)[0] != GEOMETRY_MAGIC:
-            return None
-        metadata_max, slots = struct.unpack_from("<II", geo, 40)
-        for slot in range(slots):
-            f.seek(LP_GEOMETRY + 2 * 4096 + slot * metadata_max)
-            head = f.read(metadata_max)
-            magic, _, _, header_size = struct.unpack_from("<IHHI", head)
-            if magic != HEADER_MAGIC:
-                continue
-            parts, extents = (struct.unpack_from("<III", head, 80 + 12 * i) for i in range(2))
-            tables = head[header_size:]
-            for i in range(parts[1]):
-                raw, _, first, count, _ = struct.unpack_from("<36sIIII", tables, parts[0] + i * parts[2])
-                if raw.rstrip(b"\0").decode() != name or not count:
-                    continue
-                runs = []
-                for j in range(count):
-                    sectors, kind, start, device = struct.unpack_from(
-                        "<QIQI", tables, extents[0] + (first + j) * extents[2])
-                    if kind != 0 or device != 0:
-                        return None
-                    runs.append((start * SECTOR, sectors * SECTOR))
-                return runs
-    return None
-
-
 @contextlib.contextmanager
 def mounted(partition, logical):
     """LOGICAL, mounted read-only; None if the phone does not have it."""
     dev = f"/dev/disk/by-partlabel/{partition}"
     subprocess.run(["udevadm", "wait", "--timeout=10", dev], check=False, capture_output=True)
     try:
-        runs = lp_extents(dev, logical)
-    except OSError:
+        runs = marathon_lp.partitions(dev, marathon_lp.slot_of(logical)).get(logical)
+    except (OSError, ValueError):
         runs = None
-    if not runs:
+    if not runs or None in runs:
         yield None
         return
     table, at = "", 0
     for off, length in runs:
-        table += f"{at} {length // SECTOR} linear {dev} {off // SECTOR}\n"
-        at += length // SECTOR
+        table += f"{at} {length // marathon_lp.SECTOR} linear {dev} {off // marathon_lp.SECTOR}\n"
+        at += length // marathon_lp.SECTOR
     dm = f"marathon-stock-{logical}"
     subprocess.run(["dmsetup", "create", "--readonly", dm], input=table, text=True, check=True)
     try:
