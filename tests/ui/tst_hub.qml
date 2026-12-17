@@ -133,6 +133,23 @@ TestCase {
         return list.itemAtIndex(i);
     }
 
+    // An app's own "..." where the snippet is cut takes no "…" after it.
+    function test_anAppsOwnEllipsisIsNotDoubled() {
+        const preview = body => {
+            NotificationService.clear();
+            addNotification(1, "mail");
+            NotificationService.setProperty(0, "body", body);
+            const label = findChild(row(0), "hubRowSnippet");
+            tryCompare(label, "text", body);
+            verify(label.truncated, body);
+            return label.elide;
+        };
+        compare(preview("Issue moved...\nSam replied...\nand more"), Text.ElideNone);
+        compare(preview("Issue moved...\nSam replied\nand more"), Text.ElideRight);
+        compare(preview("Sam:\n" + "wait... ".repeat(40)), Text.ElideNone);
+        compare(preview("Sam:\n" + "wait ".repeat(40)), Text.ElideRight);
+    }
+
     // clickNotification opens the app; the Hub must not too.
     function test_tapClicksTheNotificationOnce() {
         addNotification(42, "messages");

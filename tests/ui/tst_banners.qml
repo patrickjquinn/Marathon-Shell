@@ -103,6 +103,26 @@ TestCase {
         compare(NotificationService.clicked, [7]);
     }
 
+    // An app's own "..." where the line is cut takes no "…" after it.
+    function test_anAppsOwnEllipsisIsNotDoubled() {
+        const preview = body => {
+            const n = message([]);
+            n.body = body;
+            if (notificationToast.currentToast)
+                notificationToast.dismissToast();
+            tryVerify(() => !notificationToast.currentToast);
+            notificationToast.showToast(n);
+            const label = findChild(notificationToast, "bannerBody");
+            tryCompare(label, "text", body);
+            verify(label.truncated, body);
+            return label.elide;
+        };
+        compare(preview("Issue moved...\nSam replied"), Text.ElideNone);
+        compare(preview("Issue moved\nSam replied"), Text.ElideRight);
+        compare(preview("wait... ".repeat(40)), Text.ElideNone);
+        compare(preview("wait ".repeat(40)), Text.ElideRight);
+    }
+
     function bannerIcon() {
         return findChild(notificationToast, "bannerIcon");
     }

@@ -184,12 +184,12 @@ Item {
                         width: parent.width
                     }
 
-                    Silica.Label {
-                        visible: text.length > 0
+                    NotificationPreview {
+                        objectName: "bannerBody"
                         text: (toastContainer.currentToast && toastContainer.currentToast.body) ? toastContainer.currentToast.body : ""
                         color: Silica.Theme.secondaryColor
                         font.pixelSize: Silica.Theme.fontSizeExtraSmall
-                        elide: Text.ElideRight
+                        wrapMode: Text.Wrap
                         maximumLineCount: 1
                         width: parent.width
                     }
