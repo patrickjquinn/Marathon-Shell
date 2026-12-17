@@ -1,0 +1,52 @@
+[package]
+name = "marathon-flasher-gui"
+description = "Marathon Flasher's desktop app"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+# Its own workspace: GPUI's dependency tree and system libraries stay out of
+# crates/'s build, lock file and CI.
+[workspace]
+
+[dependencies]
+anyhow = "1"
+async-channel = "2"
+gpui = "0.3"
+gpui_platform = "0.3"
+marathon-flasher = { path = "../marathon-flasher" }
+
+[features]
+default = ["wayland", "x11"]
+wayland = ["gpui_platform/wayland"]
+# Links libxkbcommon-x11 (Fedora: libxkbcommon-x11-devel).
+x11 = ["gpui_platform/x11"]
+
+# crates/Cargo.toml's lint set.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+module_name_repetitions = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+unwrap_in_result = "warn"
+get_unwrap = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+map_err_ignore = "warn"
+clone_on_ref_ptr = "warn"
+let_underscore_must_use = "warn"
+undocumented_unsafe_blocks = "warn"
+allow_attributes_without_reason = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"

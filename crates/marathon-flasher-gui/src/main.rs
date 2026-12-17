@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Patrick Quinn
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Marathon Flasher's desktop app: finds a phone in MediaTek download mode,
+//! identifies it, reads its partition table and backs partitions up, and
+//! shows a device's install plan. Writing comes later.
+
+mod state;
+mod view;
+mod worker;
+
+use std::borrow::Cow;
+use std::env;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::{Context as _, Result};
+use gpui::{
+    px, size, App, AppContext as _, Bounds, Task, TitlebarOptions, WindowBounds, WindowHandle,
+    WindowOptions,
+};
+use marathon_flasher::device::{self, Manifest};
+
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Light.ttf"),
+    include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Regular.ttf"),
+    include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Medium.ttf"),
+];
+
+#[allow(
+    clippy::print_stderr,
+    reason = "errors before or instead of the window"
+)]
+fn main() -> ExitCode {
+    let manifests = match device::manifests() {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let agent = env::var_os("MARATHON_FLASHER_DA").map(PathBuf::from);
+    gpui_platform::application().run(move |cx: &mut App| match open(cx, manifests, agent) {
+        Ok(window) => cx
+            .spawn(async move |cx| {
+                if let Err(e) = window.await {
+                    eprintln!("error: opening the window: {e:#}");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach(),
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            cx.quit();
+        }
+    });
+    ExitCode::SUCCESS
+}
+
+fn open(
+    cx: &mut App,
+    manifests: Vec<Manifest>,
+    agent: Option<PathBuf>,
+) -> Result<Task<Result<WindowHandle<view::Flasher>>>> {
+    cx.text_system()
+        .add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect())
+        .context("loading the fonts")?;
+    cx.on_window_closed(|cx, _| cx.quit()).detach();
+    let bounds = Bounds::centered(None, size(px(1000.), px(720.)), cx);
+    let window = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(760.), px(520.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Marathon Flasher".into()),
+                ..TitlebarOptions::default()
+            }),
+            app_id: Some("marathon-flasher".into()),
+            ..WindowOptions::default()
+        },
+        |_, cx| cx.new(|cx| view::Flasher::new(manifests, agent, cx)),
+    );
+    cx.activate(true);
+    Ok(window)
+}

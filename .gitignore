@@ -49,6 +49,7 @@ crates/marathon-maild/oauth-clients.env
 # Rust cargo build artefacts under each Rust crate
 tools/marathon-mail-oauth/target/
 crates/target/
+crates/marathon-flasher-gui/target/
 apps/pilot/target/
 apps/reef/target/
 
