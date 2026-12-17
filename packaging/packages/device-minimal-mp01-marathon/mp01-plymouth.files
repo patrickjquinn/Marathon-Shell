@@ -1,6 +1,6 @@
 # Plymouth starts in the initramfs and asks for the /home PIN after
 # switch_root with the keymap it loaded there: give it the MP01 layout.
-/etc/vconsole.conf
+/usr/share/marathon/devices/minimal-mp01/vconsole.conf:/etc/vconsole.conf
 /usr/share/mp01-keyboard/xkb/symbols/mp01:/usr/share/X11/xkb/symbols/mp01
 /usr/share/X11/xkb/symbols/level3
 /usr/share/X11/xkb/symbols/level5

@@ -7,7 +7,7 @@ url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
-depends="device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r3 q25-gpu-render mt6789-platform
+depends="device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r3 q25-gpu-render mt6789-platform>=1.0.0-r3
  q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware upower-q25 q25-modem q25-gnss-firmware
  marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer cryptsetup pipewire-filter-graph
  pipewire-filter-graph-builtin neard neard-systemd"
@@ -21,36 +21,39 @@ source="device-profile.conf q25-shell-session q25-shell-session.software greetd-
  q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update
  q25-lk-update.service q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-deckard-display.conf q25-vconsole.conf
  q25-plymouth-keyboard.conf q25-plymouth.files 90-q25-recovery-console.rules q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf
- 61-q25-charge-voltage.rules q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg q25-geoclue.conf
+ 61-q25-charge-voltage.rules q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg deckard.tmpfiles q25-geoclue.conf
  stock-firmware.list"
 package() {
-    install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+    # The board's own files; mt6789-platform's mt6789-board links them on a
+    # Q25, by its DT compatible, and the shared paths point at them.
+    local board="$pkgdir/usr/share/marathon/devices/zinwa-q25"
+    install -Dm644 "$srcdir/device-profile.conf" "$board/device-profile.conf"
     install -Dm755 "$srcdir/q25-shell-session" "$pkgdir/usr/libexec/marathon/q25-shell-session"
     install -Dm755 "$srcdir/q25-shell-session.software" "$pkgdir/usr/libexec/marathon/q25-shell-session.software"
     install -Dm644 "$srcdir/greetd-q25.toml" "$pkgdir/etc/greetd/q25-config.toml"
-    install -Dm644 "$srcdir/50-q25-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-q25-session.conf"
+    install -Dm644 "$srcdir/50-q25-session.conf" "$board/systemd/greetd.service.d/50-q25-session.conf"
     install -Dm644 "$srcdir/q25-session.conf.example" "$pkgdir/usr/share/doc/$pkgname/q25-session.conf.example"
     # The session sources the env file; it selects the printed legends
     # (Alt symbols, Sym navigation) in place of a US layout.
     install -Dm644 "$srcdir/q25.xkb-symbols" "$pkgdir/usr/share/q25-keyboard/xkb/symbols/q25"
     install -Dm644 "$srcdir/q25-keyboard-layout.env" "$pkgdir/etc/q25/keyboard-layout-preview.env"
     # The same layout for Plymouth's PIN prompt.
-    install -Dm644 "$srcdir/q25-vconsole.conf" "$pkgdir/etc/vconsole.conf"
-    install -Dm644 "$srcdir/q25-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-q25-keyboard.conf"
-    install -Dm644 "$srcdir/q25-deckard-keyboard.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-q25-keyboard.conf"
-    install -Dm644 "$srcdir/q25-deckard-display.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-q25-display.conf"
+    install -Dm644 "$srcdir/q25-vconsole.conf" "$board/vconsole.conf"
+    install -Dm644 "$srcdir/q25-plymouth-keyboard.conf" "$board/systemd/plymouth-start.service.d/50-q25-keyboard.conf"
+    install -Dm644 "$srcdir/q25-deckard-keyboard.conf" "$board/systemd/deckard-container.service.d/50-q25-keyboard.conf"
+    install -Dm644 "$srcdir/q25-deckard-display.conf" "$board/systemd/deckard-container.service.d/50-q25-display.conf"
     # And for the initramfs's Plymouth, which stays up to ask for the PIN.
     install -Dm644 "$srcdir/q25-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-q25-plymouth.files"
     # Doze puts the keyboard light out, so a level saved at shutdown is usually 0.
-    install -d "$pkgdir/usr/lib/systemd/system"
-    ln -s /dev/null "$pkgdir/usr/lib/systemd/system/systemd-backlight@leds:6-001f::kbd_backlight.service"
+    install -d "$board/systemd"
+    ln -s /dev/null "$board/systemd/systemd-backlight@leds:6-001f::kbd_backlight.service"
 
     # The preloader leaves the unbooted MD1 modem domain powered.
     install -Dm644 "$srcdir/q25-md1-off.service" "$pkgdir/usr/lib/systemd/system/q25-md1-off.service"
 
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
-    install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
+    install -Dm644 "$srcdir/stock-firmware.list" "$board/stock-firmware.list"
 
     # CONNSYS, Wi-Fi, Bluetooth and FM are mt6789-platform's; their units
     # kept these names until it took them over.
@@ -60,7 +63,7 @@ package() {
     done
 
     # Audio: the AFE needs its power domain first.
-    install -Dm644 "$srcdir/q25-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/q25-audio.conf"
+    install -Dm644 "$srcdir/q25-audio.modprobe.conf" "$board/modprobe.d/q25-audio.conf"
     install -Dm644 "$srcdir/q25-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/q25-mt6366/q25-mt6366.conf"
     install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Zinwa/Q25/HiFi.conf"
     install -Dm644 "$srcdir/VoiceCall.conf" "$pkgdir/usr/share/alsa/ucm2/Zinwa/Q25/VoiceCall.conf"
@@ -77,12 +80,13 @@ package() {
     install -Dm644 "$srcdir/61-q25-charge-voltage.rules" "$pkgdir/usr/lib/udev/rules.d/61-q25-charge-voltage.rules"
 
     # The IMU is mounted rotated 180 degrees about Z.
-    install -Dm644 "$srcdir/61-q25-sensor-local.rules" "$pkgdir/usr/lib/udev/rules.d/61-q25-sensor-local.rules"
+    install -Dm644 "$srcdir/61-q25-sensor-local.rules" "$board/udev/61-q25-sensor-local.rules"
 
-    install -Dm644 "$srcdir/q25-haptic.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-haptic.conf"
-    install -Dm644 "$srcdir/q25-camera.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/q25-camera.conf"
-    install -Dm644 "$srcdir/q25-camera.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/q25-camera.conf"
-    install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
+    install -Dm644 "$srcdir/q25-haptic.modules-load.conf" "$board/modules-load.d/q25-haptic.conf"
+    install -Dm644 "$srcdir/q25-camera.modules-load.conf" "$board/modules-load.d/q25-camera.conf"
+    install -Dm644 "$srcdir/q25-camera.modprobe.conf" "$board/modprobe.d/q25-camera.conf"
+    install -Dm644 "$srcdir/deckard.cfg" "$board/deckard.cfg"
+    install -Dm644 "$srcdir/deckard.tmpfiles" "$board/tmpfiles.d/marathon-deckard.conf"
 
     install -Dm644 "$srcdir/q25.preset" "$pkgdir/usr/lib/systemd/system-preset/05-q25.preset"
     # ttyGS0 is the recovery console when the USB gadget has an ACM
@@ -182,7 +186,7 @@ c95667403e07e7eaeb163827924c7fe7ec075cf2727fcc122a7237efd13a63db35dba69afb828d3c
 87852f974cb62b7545c23f0bb96abf150cc8bcd1fbf26168329c5f9bd09d67a88d78d8d94bcb45b9d891259f0d37960e2502e5bb80afbd406e22da7ad5cd3978  q25-deckard-display.conf
 24c65349f8bdc55656ccc0b8a1c24b77895544a2bdafc1405fcd07666fc6c5925e14fd59038679d0003ab67d1dc098d358a6549005767587c12531b5f921de98  q25-vconsole.conf
 1ec697f5a2afc5268d9230637ddc296d252db2b611f18820846472f65a813532d2cc6e3e56285ee18f712d2a92d5c5a7e6566bb4b5ea563b8c4ae1fe2b440ae0  q25-plymouth-keyboard.conf
-d0c31fcc566527845a3132aef7594f37f78688d936fcbae1f8cc68c5b11427556e945ee1185606061116ad4efdaef133a394795cb69a59fea9409d770d4589b0  q25-plymouth.files
+8bbe325255ca65d5a86fc532ae744a47a0d4be849c5d30bbd988d080e64ba0aaf1399d0739ae495a101bc3e7b976d3786baf79e006cf24a0fdcbdd0c0c73b096  q25-plymouth.files
 95f3a7f976e410ed0eebe473a815ecad5a8cba847bbe9f065163c9bc0f4ac165550cf7feb889f80192d23493dc4ad0cd259099bbfea90c08864e216c400e8e4f  90-q25-recovery-console.rules
 20a56732a4a8fbc22b461dc35886c3cacbb02bfbb17359ea08a7ec8f464c7499a9d7c453b1cb4d0117a424ade0fbbc670b83d22cd43a3a50316b0aa48c5143f8  q25-power-supply-ignore
 cc605b305d789ad4edfad29d2c53a17a76614e26877d3a6d3135d3a150a8a139dd70ed6acc1b265bec93dd706c721bdc2104233af6c5187183d02d489337efbf  99-q25-upower-duplicate.rules
@@ -192,6 +196,7 @@ f9ffaad681e7dc1489595fed3c75e9014f93a906e40ee321363e26be0fdb2839d2e5c67a17b83bf4
 bcfbad49040b637276b21d58fa21d5301f1d60627d072141c064660a216fdd55800cf0a4ae0903d044a991c18f3175c6c81b51f8a51d7513628b26576a6de1a4  q25-camera.modules-load.conf
 8a603e6613e633f5cf737303e5b51531b5d1ef72511be73361b8ab5125c3ee794f97a09436d12128ec89423e06756cf951b8c70aff8e3703b1091091eedc8976  q25-camera.modprobe.conf
 5f28a9aa90171e3d8eb1627a916b8ddef9f1e432f5f9362b2d4b7d7aa4ff0f22203dfa291c963c6ebb0ff0247269e0772fee672a0a03334b722f76dadd736dd5  deckard.cfg
+2aaaeef6766e774c29052ee0547b39410aa41f0b5c36ab31c5d4764c9cd8af0529565457b361ccfb2d435c857eb3dce7ebaa8e136a00fd15f687f7f0e3247277  deckard.tmpfiles
 c42909c84eee94459abf5e0a6a78ec9e55e5d0912a9692a1b291b6973fb1b1c8b6f3c9a4831842001a378dd20e8338a2fef4753c06aafe3adca27e8a64324ee2  q25-geoclue.conf
 82ba84ead30edcdb745c0b644578c0d207a307811b0d4c6ec54f29a14825cb60e1f5a4f5bc4cae48dbfd963786210b5e7590d911fea0d6b89f852d44620a6de1  stock-firmware.list
 "

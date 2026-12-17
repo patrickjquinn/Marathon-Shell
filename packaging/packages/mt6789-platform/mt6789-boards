@@ -1,0 +1,4 @@
+# Generated from devices/*/*/device.toml (dt_compatible) by tools/devices/devices.py.
+# The DT compatible, then the board's id: its files are in /usr/share/marathon/devices/<id>.
+minimal,mp01 minimal-mp01
+zinwa,q25 zinwa-q25

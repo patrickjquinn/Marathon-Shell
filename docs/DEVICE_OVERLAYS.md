@@ -156,6 +156,32 @@ Device selection is package-driven (see `~/.cache/marathon-build/duranium/` and
    the `PMOS_DEVICE` prefix (GPT rebuild + `phone-boot.img` for L5, MBR + Pi
    firmware composer for Pi).
 
+### Boards that share a root (MT6789)
+
+The Zinwa Q25 and the Minimal Phone MP01 are both MT6789 boards, so one root
+can carry both overlays. `mt6789-platform` picks the booted board by its
+device tree: `mt6789-boards`, generated from each manifest's `dt_compatible`
+(`devices.py boards mt6789`), maps the most specific compatible the DT lists
+to the board's id, and `mt6789-board` links that board's files and no other's:
+
+| In the overlay, under `/usr/share/marathon/devices/<id>/` | Linked by | To |
+|---|---|---|
+| `device-profile.conf`, `vconsole.conf`, `stock-firmware.list` | `mt6789-board.service` | `/run/marathon/device/`, which `/etc/marathon/device-profile.conf`, `/etc/vconsole.conf` and `/usr/lib/marathon/stock-firmware.list` (`mt6789-platform`'s links) point into |
+| `systemd/` (drop-ins on shared units, masks) | the `mt6789-board` generator | the generator directory |
+| `udev/`, `modprobe.d/`, `modules-load.d/`, `tmpfiles.d/` | `mt6789-board.service`, before udev, module loading and tmpfiles | `/run/udev/rules.d`, `/run/modprobe.d`, `/run/modules-load.d`, `/run/tmpfiles.d` |
+
+Deckard's seed is the exception to the links: tmpfiles copies a symlink as a
+symlink, so each board's `tmpfiles.d/marathon-deckard.conf` replaces
+`marathon-android`'s by name and copies the board's own `deckard.cfg`.
+
+A board's own units (`q25-*`, `mp01-*`) stay in `/usr/lib/systemd/system` and
+carry `ConditionFirmware=device-tree-compatible(<dt_compatible>)`.
+`devices.py check` holds the boards to this: their overlays install no path in
+common, each installs every file the shared links select, and every unit in an
+overlay, or in an aport it depends on that is named for its codename
+(`q25-modem`, ...), has its board's condition. On an image with one board the
+same links resolve to that board, so nothing changes for it.
+
 The GPU driver stack is one dimension of the overlay: a device declares
 `profile.gpu_stack` in its manifest (one of its SoC's `gpu.stacks`) and pulls
 the matching driver bits
@@ -212,7 +238,8 @@ validated in isolation.
    - `APKBUILD` (copy an existing one; set `pkgname`, `depends=` for firmware +
      any GPU-blob subpackage + kernel fork). If the manifest has a
      `[profile]`, list `device-profile.conf` in `source=`, install it to
-     `/etc/marathon/device-profile.conf`, and put the sha512 that
+     `/etc/marathon/device-profile.conf` (on an MT6789 board, to its
+     `/usr/share/marathon/devices/<id>/`), and put the sha512 that
      `devices.py check` reports in `sha512sums=`. Don't check the file in.
    - udev rules, DT overlay(s), boot config, service drop-ins as needed.
    - A greetd drop-in if Qt needs device-specific env (KMS device pinning,

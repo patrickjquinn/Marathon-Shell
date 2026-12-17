@@ -1,0 +1,13 @@
+[Unit]
+Description=MT6789: this board's files, picked by the device tree's compatible
+DefaultDependencies=no
+Before=systemd-udevd.service systemd-modules-load.service systemd-tmpfiles-setup.service
+Before=systemd-vconsole-setup.service plymouth-start.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/mt6789-board link
+
+[Install]
+WantedBy=sysinit.target

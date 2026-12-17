@@ -16,6 +16,8 @@
                                 scaffold a manifest and an overlay aport
   devices.py layers             check each overlay against its class and
                                 capabilities (also part of check; no jsonschema)
+  devices.py boards <soc>       print <soc>-platform's <soc>-boards: each
+                                board's dt_compatible and id
 
 Exit: 0 ok, 1 invalid, 2 could not run.
 """
@@ -35,6 +37,11 @@ SHELL_KEYS_SRC = Path("crates/marathon-shell-native/src/device.rs")
 SESSION_SRC = PACKAGES / "marathon-shell/marathon-shell-session"
 POWER_SRC = Path("crates/marathon-power-profiles/src/main.rs")
 WIFI_COUNTRY_SRC = PACKAGES / "marathon-base-config/marathon-wifi-country"
+# A SoC's boards that share one root: <soc>-platform picks each one's files
+# at boot from its DT compatible (docs/DEVICE_OVERLAYS.md).
+BOARD_FILES = "/usr/share/marathon/devices"
+SELECTED = "/run/marathon/device"
+UNIT_SUFFIXES = (".service", ".socket", ".target", ".path", ".timer", ".mount")
 
 
 class Tree:
@@ -124,6 +131,15 @@ class Tree:
                     and not (pkg == "marathon-carrier" and own_crypt):
                 want.append(pkg)
         return want
+
+    def boards(self, soc: str) -> list[tuple[str, dict]]:
+        return [(where, d) for where, d in self.devices.items() if d["soc"] == soc]
+
+    def render_boards(self, soc: str) -> str:
+        lines = ["# Generated from devices/*/*/device.toml (dt_compatible) by tools/devices/devices.py.",
+                 "# The DT compatible, then the board's id: its files are in " + BOARD_FILES + "/<id>."]
+        lines += [f"{d['dt_compatible']} {d['id']}" for _, d in self.boards(soc) if "dt_compatible" in d]
+        return "\n".join(lines) + "\n"
 
     def by_package(self, package: str) -> str:
         found = [where for where, d in self.devices.items() if d.get("package") == package]
@@ -345,6 +361,31 @@ def new_port(root: Path, where: str) -> int:
     return 0
 
 
+def _installs(apkbuild: Path) -> set[str]:
+    """The files and links an APKBUILD's package() puts in $pkgdir; not
+    directories."""
+    text = apkbuild.read_text()
+    for var, under in re.findall(r'^\s*(?:local )?(\w+)="\$pkgdir(/[^"$]*)"$', text, re.M):
+        text = text.replace(f'"${var}/', f'"$pkgdir{under}/')
+    paths = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not (line.startswith("install -D") or line.startswith("ln -s")):
+            continue
+        dest = re.findall(r'"\$pkgdir(/[^"]*)"', line)
+        if dest and not dest[-1].endswith("/"):
+            paths.add(dest[-1])
+    return paths
+
+
+def _board_packages(root: Path, device: dict) -> list[str]:
+    """The device's overlay and the board aports it depends on, which are
+    named for its codename (q25-modem, ...)."""
+    deps = {re.split(r"[<>=~]", d)[0] for d in Apkbuild(root / PACKAGES / device["package"] / "APKBUILD").depends}
+    return [device["package"]] + sorted(d for d in deps if d.startswith(f"{device['codename']}-")
+                                        and (root / PACKAGES / d / "APKBUILD").is_file())
+
+
 def _gles(version: str) -> tuple[int, int]:
     major, minor = version.split(".")
     return int(major), int(minor)
@@ -386,6 +427,8 @@ class Checker:
             if len(self.errors) == before:
                 self.check_device(tree, where, device)
         self.check_unique(tree)
+        self.check_board_units(tree)
+        self.check_boards(tree)
         self.check_packages(tree)
         self.check_shell_keys(tree)
         if not self.errors:
@@ -503,7 +546,7 @@ class Checker:
                 self.error(at, f"{label}: {entry['file']} sha512 differs from its APKBUILD's")
 
     def check_unique(self, tree: Tree) -> None:
-        for key in ("id", "package"):
+        for key in ("id", "package", "dt_compatible"):
             seen: dict[str, str] = {}
             for where, device in tree.devices.items():
                 value = device.get(key)
@@ -512,6 +555,53 @@ class Checker:
                 if value in seen:
                     self.error(f"devices/{where}/device.toml", f"{key} {value!r} is also used by devices/{seen[value]}")
                 seen[value] = where
+
+    def check_boards(self, tree: Tree) -> None:
+        """Boards whose <soc>-platform lists them share one root: their
+        overlays install nothing to the same path, and put the files the
+        platform's shared paths select in their own directory."""
+        for soc in tree.socs:
+            platform = self.root / PACKAGES / f"{soc}-platform"
+            table = platform / f"{soc}-boards"
+            if not table.is_file():
+                continue
+            at = f"{PACKAGES}/{soc}-platform/{soc}-boards"
+            if table.read_text() != tree.render_boards(soc):
+                self.error(at, f"is stale; regenerate it with tools/devices/devices.py boards {soc}")
+            digest = hashlib.sha512(table.read_bytes()).hexdigest()
+            if Apkbuild(platform / "APKBUILD").sha512.get(table.name) != digest:
+                self.error(f"{PACKAGES}/{soc}-platform/APKBUILD", f"{table.name} sha512 is stale (update it and bump pkgrel)")
+            selected = sorted(set(re.findall(rf"ln -s {SELECTED}/([\w.-]+)", (platform / "APKBUILD").read_text())))
+            owner: dict[str, str] = {}
+            for where, device in tree.boards(soc):
+                dev_at = f"devices/{where}/device.toml"
+                if "dt_compatible" not in device:
+                    self.error(dev_at, f"needs dt_compatible: {at} picks the board's files by it")
+                    continue
+                if "package" not in device:
+                    continue
+                paths = _installs(self.root / PACKAGES / device["package"] / "APKBUILD")
+                for path in sorted(paths):
+                    if path in owner:
+                        self.error(dev_at, f"{device['package']} and {owner[path]} both install {path}")
+                    owner[path] = device["package"]
+                for name in selected:
+                    if f"{BOARD_FILES}/{device['id']}/{name}" not in paths:
+                        self.error(dev_at, f"{device['package']} must install {BOARD_FILES}/{device['id']}/{name}, "
+                                           f"which {SELECTED}/{name} points at on this board")
+
+    def check_board_units(self, tree: Tree) -> None:
+        """A board that names its DT compatible shares its root with other
+        boards: every unit of its overlay, and of the aports it depends on
+        that are named for its codename, runs only on it."""
+        for device in tree.devices.values():
+            if "dt_compatible" not in device or "package" not in device:
+                continue
+            condition = f"ConditionFirmware=device-tree-compatible({device['dt_compatible']})"
+            for package in _board_packages(self.root, device):
+                for unit in sorted((self.root / PACKAGES / package).iterdir()):
+                    if unit.suffix in UNIT_SUFFIXES and condition not in unit.read_text():
+                        self.error(f"{PACKAGES}/{package}/{unit.name}", f"runs only on the {device['name']}: needs {condition}")
 
     def check_packages(self, tree: Tree) -> None:
         named = {d.get("package") for d in tree.devices.values()}
@@ -545,6 +635,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("overlay").add_argument("id")
     sub.add_parser("new-port").add_argument("where", help="<vendor>/<codename>")
     sub.add_parser("layers")
+    sub.add_parser("boards").add_argument("soc")
     args = parser.parse_args(argv)
     root = args.root.resolve()
 
@@ -579,6 +670,10 @@ def main(argv: list[str] | None = None) -> int:
         if errors:
             return 1
         print(f"layers: {len(tree.devices)} devices match their class and capabilities")
+        return 0
+
+    if args.command == "boards":
+        sys.stdout.write(Tree(root).render_boards(args.soc))
         return 0
 
     if args.command == "carrier":

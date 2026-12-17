@@ -1,10 +1,13 @@
 # What every MediaTek Helio G99 (MT6789) phone runs above its kernel: the
 # CONNSYS (WMT) bring-up and its Wi-Fi, Bluetooth and FM services, Panfrost's
 # runtime PM and the MT6366 codec's module. Firmware, kernels, display,
-# input, audio routes and power policy are the boards' (device-*-marathon).
+# input, audio routes and power policy are the boards' (device-*-marathon),
+# each in its own /usr/share/marathon/devices/<id>: mt6789-board picks the
+# booted board's by its DT compatible (mt6789-boards), so one root can serve
+# them all.
 pkgname=mt6789-platform
 pkgver=1.0.0
-pkgrel=2
+pkgrel=3
 pkgdesc="MediaTek MT6789 shared CONNSYS, GPU and codec services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -12,10 +15,13 @@ license="Apache-2.0 AND MIT"
 options="!check"
 depends="wpa_supplicant wpa_supplicant-systemd bluez-btmgmt"
 makedepends="gcc musl-dev"
+# The paths below that the boards installed before r3, now links.
+replaces="device-zinwa-q25-marathon device-minimal-mp01-marathon"
 source="mt6789-wmt.c mt6789-connsys.service mt6789-wmt-launcher.service mt6789-wifi.service
  mt6789-wifi.system-sleep 50-mt6789-wpa_supplicant.conf mt6789-wlan.modprobe.conf mt6789-wifi-mac.nm.conf
  mt6789-bluetooth.service mt6789-bt-address mt6789-bt-address.service mt6789-fm.service 62-mt6789-fm.rules
- 61-mt6789-gpu-autosuspend.rules mt6789-audio.modules-load.conf 55-mt6789-audio.conf"
+ 61-mt6789-gpu-autosuspend.rules mt6789-audio.modules-load.conf 55-mt6789-audio.conf
+ mt6789-board mt6789-board.service mt6789-boards"
 build() {
     mkdir -p "$builddir"
     ${CC:-gcc} $CFLAGS -Wall -Wextra -o "$builddir/mt6789-wmt" "$srcdir/mt6789-wmt.c" $LDFLAGS
@@ -48,6 +54,20 @@ package() {
     for unit in mt6789-bluetooth mt6789-bt-address; do
         ln -s ../$unit.service "$pkgdir/usr/lib/systemd/system/bluetooth.target.wants/$unit.service"
     done
+
+    # The board: its systemd drop-ins as a generator, its udev rules and
+    # module options before udev, and the shared paths below through
+    # /run/marathon/device.
+    install -Dm755 "$srcdir/mt6789-board" "$pkgdir/usr/libexec/marathon/mt6789-board"
+    install -Dm644 "$srcdir/mt6789-boards" "$pkgdir/usr/share/marathon/mt6789-boards"
+    install -Dm644 "$srcdir/mt6789-board.service" "$pkgdir/usr/lib/systemd/system/mt6789-board.service"
+    install -d "$pkgdir/usr/lib/systemd/system-generators" "$pkgdir/usr/lib/systemd/system/sysinit.target.wants" \
+        "$pkgdir/etc/marathon" "$pkgdir/usr/lib/marathon"
+    ln -s /usr/libexec/marathon/mt6789-board "$pkgdir/usr/lib/systemd/system-generators/mt6789-board"
+    ln -s ../mt6789-board.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/mt6789-board.service"
+    ln -s /run/marathon/device/device-profile.conf "$pkgdir/etc/marathon/device-profile.conf"
+    ln -s /run/marathon/device/vconsole.conf "$pkgdir/etc/vconsole.conf"
+    ln -s /run/marathon/device/stock-firmware.list "$pkgdir/usr/lib/marathon/stock-firmware.list"
 }
 sha512sums="
 9c8c9d3ba5032999d76b899c391fb02484a271221254ea41740639827c1b45a9cc32ea9a31f5673ff382cf2206617ec2f2dde1a541b1f86952f0d5c8ca581353  mt6789-wmt.c
@@ -66,4 +86,7 @@ a0274eb69aac3b98778294fda0d31b0ca4ae5a8292e6dde5467ca664bc6794daece12f7549221343
 f4184dac99d7a939cbfe09c8fdd95e0cbaa9da7c3c03d14f85d1ea96e5701237d76c3f5d6dd94193d4dca66ac0190a1450969549564806860bc97e646d1edde7  61-mt6789-gpu-autosuspend.rules
 fdc6f47dc3762bee3f4e6cead19508d1361f014ada2451b991116e792ee9df01e06280cb07e41fdf2983fa0efebd4163bdfd0914cf23a63a9f2f64c8afae03ce  mt6789-audio.modules-load.conf
 cea85dcd6e2322e4cf627ae8336a3f09afefd074dbb68c0c07f782c667229e1271ecb931a43175fc4a7ae092f02a2247cfa2ddd51a95e8d75421701b7bb40fb6  55-mt6789-audio.conf
+d429b1949c6cb6cdaec15c0890870d4637a4ea63c350c884e06bdde44b73de9af6fee00ffce07f06038f7e4fa5bd78473ead7c2b954fd01315ad504f02f2ee02  mt6789-board
+769ed54e31990cf18a505a2dfe82d196a469665c4eed4f3a8a007c9b8f3cef2d1e31f4f10b9c9fe7c5b6b8935dd515234eb98a0426eb6c5588290f840286ba26  mt6789-board.service
+92e25e4ce087f8e319694a13f217160b8da63baa2b512205371276a3e22291185f5ad41afeed2fb837cc5e440e55d928a06d8ebc73f88f10e2d01fdd76e07b6f  mt6789-boards
 "

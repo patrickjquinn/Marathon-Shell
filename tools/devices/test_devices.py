@@ -91,6 +91,39 @@ class Check(unittest.TestCase):
         self.assertIn('depends="device-acme-rocket marathon-phone"', overlay)
         self.assertEqual(devices.new_port(self.root, "acme/rocket"), 1)
 
+    def test_board_table_follows_the_manifests(self):
+        self.edit("devices/minimal/mp01/device.toml", 'dt_compatible = "minimal,mp01"', 'dt_compatible = "minimal,z10"')
+        self.assertError("mt6789-boards: is stale")
+
+    def test_board_without_dt_compatible(self):
+        self.edit("devices/minimal/mp01/device.toml", 'dt_compatible = "minimal,mp01"\n', "")
+        self.assertError("needs dt_compatible")
+
+    def test_dt_compatible_is_one_board_s(self):
+        self.edit("devices/minimal/mp01/device.toml", 'dt_compatible = "minimal,mp01"', 'dt_compatible = "zinwa,q25"')
+        self.assertError("dt_compatible 'zinwa,q25' is also used")
+
+    def test_boards_sharing_a_root_install_to_different_paths(self):
+        self.edit("packaging/packages/device-minimal-mp01-marathon/APKBUILD",
+                  '"$pkgdir/etc/mp01/keyboard-layout.env"', '"$pkgdir/etc/q25/keyboard-layout-preview.env"')
+        self.assertError("both install /etc/q25/keyboard-layout-preview.env")
+
+    def test_board_lacks_a_file_the_shared_paths_select(self):
+        self.edit("packaging/packages/device-minimal-mp01-marathon/APKBUILD",
+                  '"$srcdir/stock-firmware.list" "$board/stock-firmware.list"',
+                  '"$srcdir/stock-firmware.list" "$board/firmware.list"')
+        self.assertError("must install /usr/share/marathon/devices/minimal-mp01/stock-firmware.list")
+
+    def test_board_unit_without_its_condition(self):
+        self.edit("packaging/packages/device-zinwa-q25-marathon/q25-lk-update.service",
+                  "ConditionFirmware=device-tree-compatible(zinwa,q25)\n", "")
+        self.assertError("q25-lk-update.service: runs only on the Zinwa Q25 Pro")
+
+    def test_board_aport_unit_without_its_condition(self):
+        self.edit("packaging/packages/q25-modem/q25-stock-copy.service",
+                  "ConditionFirmware=device-tree-compatible(zinwa,q25)\n", "")
+        self.assertError("q25-stock-copy.service: runs only on the Zinwa Q25 Pro")
+
     def test_msaa_on_a_stack_that_cannot(self):
         self.edit("devices/purism/librem5/device.toml", "[profile]\n", "[profile]\ngpu_msaa = 4\n")
         self.assertError("can't do MSAA")

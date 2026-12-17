@@ -16,6 +16,11 @@
     "name": {"type": "string", "minLength": 1},
     "manufacturer": {"type": "string", "minLength": 1},
     "soc": {"description": "Stem of a socs/<soc>.toml.", "$ref": "#/$defs/slug"},
+    "dt_compatible": {
+      "description": "The board's own compatible, first in its device tree's root compatible list. Where <soc>-platform lists the SoC's boards (<soc>-boards), it picks this board's files at boot, so one root serves them all.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+,[a-z0-9.-]+$"
+    },
     "status": {"enum": ["primary", "working", "bring-up", "dormant"]},
     "class": {
       "description": "What the device is, which picks its layers: every device carries marathon-base-config's base, and a phone adds marathon-phone (docs/PORTING.md).",
