@@ -24,6 +24,8 @@ Item {
     // Off where the press itself is the answer: a look of its own would be
     // one more e-paper update.
     property bool pressFeedback: true
+    // activated() fires at touch-down instead of on release.
+    property bool takesPress: false
     property bool down: (pressFeedback && mouseArea.pressed) || held
     readonly property real scaleFactor: Constants.scaleFactor || 1
     readonly property real diameter: Math.round(buttonSize * scaleFactor)
@@ -33,12 +35,16 @@ Item {
 
     signal clicked
     signal pressed
+    // The button's action: a click, a touch-down with takesPress, or an assistive press.
+    signal activated
 
     Accessible.role: Accessible.Button
     Accessible.name: a11yName
     Accessible.onPressAction: {
-        if (!disabled)
+        if (!disabled) {
             clicked();
+            activated();
+        }
     }
     implicitWidth: diameter
     implicitHeight: diameter
@@ -102,7 +108,13 @@ Item {
         onPressed: {
             MHaptics.lightImpact();
             root.pressed();
+            if (root.takesPress)
+                root.activated();
         }
-        onClicked: root.clicked()
+        onClicked: {
+            root.clicked();
+            if (!root.takesPress)
+                root.activated();
+        }
     }
 }
