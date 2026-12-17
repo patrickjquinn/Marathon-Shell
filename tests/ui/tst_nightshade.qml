@@ -226,8 +226,8 @@ TestCase {
         Power.batteryLevel = 82;
     }
 
-    // An hour untouched, only every tenth minute.
-    function test_anHourAsleepItRedrawsEveryTenMinutes() {
+    // An hour untouched, only every fifth minute.
+    function test_anHourAsleepItRedrawsEveryFiveMinutes() {
         Display.sleepScreen = true;
         face();
         Display.screenOn = false;
@@ -237,12 +237,16 @@ TestCase {
         compare(Display.sleepScreenRedraws, 1);
         SystemStatusStore.currentTime = at(180, 10);
         compare(Display.sleepScreenRedraws, 2);
+        SystemStatusStore.currentTime = at(180, 13);
+        compare(Display.sleepScreenRedraws, 2);
+        SystemStatusStore.currentTime = at(180, 15);
+        compare(Display.sleepScreenRedraws, 3);
 
         Display.turnScreenOn("power key");
         Display.sleepScreen = true;
         Display.screenOn = false;
         SystemStatusStore.currentTime = at(30, 7);
-        compare(Display.sleepScreenRedraws, 3, "a wake starts the hour again");
+        compare(Display.sleepScreenRedraws, 4, "a wake starts the hour again");
         SystemStatusStore.currentTime = new Date();
     }
 
