@@ -19,6 +19,15 @@ target_include_directories(test_core_platformtypes PRIVATE
 )
 add_test(NAME Core_PlatformTypes COMMAND test_core_platformtypes)
 
+# E-paper input: only keys that type put the panel in its text waveform
+add_executable(test_core_einkinput test_einkinput.cpp)
+set_target_properties(test_core_einkinput PROPERTIES AUTOMOC ON)
+target_link_libraries(test_core_einkinput Qt6::Test Qt6::Gui Qt6::GuiPrivate)
+target_include_directories(test_core_einkinput PRIVATE
+    ${CMAKE_SOURCE_DIR}/shell/src ${CMAKE_CURRENT_SOURCE_DIR}/stubs)
+add_test(NAME Core_EinkInput COMMAND test_core_einkinput)
+set_tests_properties(Core_EinkInput PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # WAKE_ON_KEY: a key wakes a blanked screen without reaching apps
 add_executable(test_core_wakeonkeyfilter
     test_wakeonkeyfilter.cpp
