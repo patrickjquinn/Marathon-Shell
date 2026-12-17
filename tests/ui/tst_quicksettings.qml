@@ -218,7 +218,8 @@ TestCase {
         verify(!scroll().interactive);
         const img = grabImage(qs);
         compare(img.pixel(360, qs.height - 10).a, 1, "opaque below the content");
-        touchDrag(qs.height - 20, -300, 360);
+        // Past a third of the shade: closes on distance, whatever the speed.
+        touchDrag(qs.height - 20, -qs.height / 2, 360);
         verify(!UIStore.quickSettingsOpen);
     }
 
