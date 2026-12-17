@@ -148,8 +148,10 @@ private:
         scheduleFixup();
     }
     QQuickItem *findFlickable() const;
+private slots:
     void scheduleFixup();
 
+private:
     QPointer<QQuickItem> m_item;
     QPointer<QQuickItem> m_restoreFlickable;
     QPointer<QPropertyAnimation> m_animation;

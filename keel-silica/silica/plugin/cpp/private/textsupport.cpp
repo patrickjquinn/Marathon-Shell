@@ -216,7 +216,12 @@ void KeelAutoScrollAttached::fixup()
     const qreal minPos = origin - flick->property(vertical ? "topMargin" : "leftMargin").toReal();
     const qreal maxPos = origin + content + flick->property(vertical ? "bottomMargin" : "rightMargin").toReal()
                          - viewSize;
+    const qreal wanted = target;
     target = qBound(minPos, target, qMax(minPos, maxPos));
+    // The content is still growing to hold the rect (a menu expanding).
+    if (wanted > target)
+        connect(flick, vertical ? SIGNAL(contentHeightChanged()) : SIGNAL(contentWidthChanged()), this,
+                SLOT(scheduleFixup()), Qt::ConnectionType(Qt::UniqueConnection | Qt::SingleShotConnection));
     if (qAbs(target - pos) < 0.5)
         return;
     if (m_animated) {
