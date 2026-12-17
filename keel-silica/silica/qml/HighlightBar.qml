@@ -136,12 +136,12 @@ Rectangle {
 
     Behavior on height {
         enabled: yBehavior.enabled
-        NumberAnimation { duration: 100; easing.type: Easing.InOutQuad }
+        NumberAnimation { duration: Theme.reduceMotion ? 0 : 100; easing.type: Easing.InOutQuad } // Modified by Marathon: Theme.reduceMotion
     }
 
     Behavior on opacity {
         id: opacityBehavior
-        SmoothedAnimation { duration: highlightItem.opacityAnimationDuration; velocity: -1 }
+        SmoothedAnimation { duration: Theme.reduceMotion ? 0 : highlightItem.opacityAnimationDuration; velocity: -1 } // Modified by Marathon: Theme.reduceMotion
     }
 
     Behavior on y {
@@ -152,7 +152,7 @@ Rectangle {
             SmoothedAnimation {
                 id: yAnimation
 
-                duration: 100
+                duration: Theme.reduceMotion ? 0 : 100 // Modified by Marathon: Theme.reduceMotion
                 velocity: -1
                 reversingMode: SmoothedAnimation.Immediate
             }
