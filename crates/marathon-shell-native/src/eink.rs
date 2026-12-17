@@ -36,6 +36,10 @@ mod ffi {
         fn pace();
         /// Render thread, after a frame was presented.
         fn frame();
+        /// Whether the panel has a waveform policy.
+        fn active() -> bool;
+        /// GUI thread: a client redrew `share` (0 to 1) of the screen.
+        fn damage(share: f32);
     }
 }
 
@@ -249,6 +253,14 @@ fn scroll() {
 fn key() {
     input(Input::Key);
     crate::epd::input();
+}
+
+fn active() -> bool {
+    ENGINE.get().is_some()
+}
+
+fn damage(share: f32) {
+    input(Input::Damage { share });
 }
 
 fn frame() {

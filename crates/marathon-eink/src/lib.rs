@@ -63,6 +63,10 @@ pub enum Input {
     Scroll,
     /// A key was typed, on the hardware keyboard or the on-screen one.
     Key,
+    /// Clients redrew this share of the screen (0 to 1) for the next frame.
+    Damage {
+        share: f32,
+    },
     /// The compositor presented a frame.
     Frame,
     /// The user asked for a clear: the refresh key, tile or button.
@@ -107,6 +111,11 @@ pub struct Tuning {
     /// once input and what it draws have been still this long.
     pub rest: Duration,
     pub motion_window: Duration,
+    /// A frame counts toward motion only if its clients redrew this share
+    /// of the screen, or a finger was on it within `touch_motion`: a
+    /// spinner, a caret or a ticking clock is not motion.
+    pub motion_share: f32,
+    pub touch_motion: Duration,
     /// Frames drawn in `fast` before the still screen is cleared: about
     /// ten seconds of paced scrolling, or a few dozen taps' answers.
     pub clear_budget: u32,
@@ -137,6 +146,8 @@ impl Default for Tuning {
             motion_start: 8,
             rest: Duration::from_millis(1500),
             motion_window: Duration::from_millis(300),
+            motion_share: 0.3,
+            touch_motion: Duration::from_secs(2),
             clear_budget: 200,
             clear_still: Duration::from_secs(3),
             clear_spacing: Duration::from_secs(60),
@@ -171,6 +182,10 @@ pub struct Policy {
     busy_at: Option<Instant>,
     typed_at: Option<Instant>,
     frames: VecDeque<Instant>,
+    /// What clients redrew for the next frame, as a share of the screen.
+    damage: f32,
+    /// The last press, drag or release.
+    touched_at: Option<Instant>,
     /// The last of a run of frames that is motion.
     animated_at: Option<Instant>,
     /// A waveform switch not yet drawn: the frame that follows it redraws
@@ -220,6 +235,8 @@ impl Policy {
             busy_at: None,
             typed_at: None,
             frames: VecDeque::new(),
+            damage: 0.0,
+            touched_at: None,
             animated_at: None,
             redraw: None,
             active_at: None,
@@ -287,6 +304,12 @@ impl Policy {
             self.busy_at = Some(now);
         }
         self.note_use(input);
+        if matches!(
+            input,
+            Input::Press { .. } | Input::Move { .. } | Input::Release
+        ) {
+            self.touched_at = Some(now);
+        }
         match input {
             Input::Press { x, y } => self.touch = Touch::Down(x, y),
             Input::Move { x, y } => {
@@ -312,48 +335,8 @@ impl Policy {
             }
             Input::Scroll => self.moved_at = Some(now),
             Input::Key => self.typed_at = Some(now),
-            Input::Frame => {
-                if self.applied == Some(Waveform::Fast) {
-                    self.debt = self.debt.saturating_add(1);
-                }
-                if self
-                    .redraw
-                    .take()
-                    .is_some_and(|t| within(Some(t), REDRAW, now))
-                {
-                    return;
-                }
-                if within(self.busy_at, self.tuning.rest, now) {
-                    self.busy_at = Some(now);
-                }
-                // Frames while a finger is down or a gesture settles draw
-                // what it did, which its own settle covers; only frames
-                // after it are content changing by itself.
-                if self.touch != Touch::Up
-                    || within(self.moved_at, self.tuning.settle, now)
-                    || within(self.tapped_at, self.tuning.answer, now)
-                {
-                    self.frames.clear();
-                    return;
-                }
-                let window = self.tuning.motion_window;
-                while self
-                    .frames
-                    .front()
-                    .is_some_and(|t| now.saturating_duration_since(*t) >= window)
-                {
-                    self.frames.pop_front();
-                }
-                self.frames.push_back(now);
-                let needed = if self.applied == Some(Waveform::Fast) {
-                    self.tuning.motion_frames
-                } else {
-                    self.tuning.motion_start
-                };
-                if self.frames.len() >= needed {
-                    self.animated_at = Some(now);
-                }
-            }
+            Input::Damage { share } => self.damage = self.damage.max(share),
+            Input::Frame => self.frame(now),
             Input::Clear => self.clear_asked = self.screen_on,
             Input::Replaced => self.replaced_at = self.screen_on.then_some(now),
             Input::Sleep => {
@@ -369,6 +352,55 @@ impl Policy {
                     self.replaced_at = None;
                 }
             }
+        }
+    }
+
+    fn frame(&mut self, now: Instant) {
+        let damage = std::mem::take(&mut self.damage);
+        if self.applied == Some(Waveform::Fast) {
+            self.debt = self.debt.saturating_add(1);
+        }
+        if self
+            .redraw
+            .take()
+            .is_some_and(|t| within(Some(t), REDRAW, now))
+        {
+            return;
+        }
+        if within(self.busy_at, self.tuning.rest, now) {
+            self.busy_at = Some(now);
+        }
+        // Frames while a finger is down or a gesture settles draw
+        // what it did, which its own settle covers; only frames
+        // after it are content changing by itself.
+        if self.touch != Touch::Up
+            || within(self.moved_at, self.tuning.settle, now)
+            || within(self.tapped_at, self.tuning.answer, now)
+        {
+            self.frames.clear();
+            return;
+        }
+        if damage < self.tuning.motion_share
+            && !within(self.touched_at, self.tuning.touch_motion, now)
+        {
+            return;
+        }
+        let window = self.tuning.motion_window;
+        while self
+            .frames
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) >= window)
+        {
+            self.frames.pop_front();
+        }
+        self.frames.push_back(now);
+        let needed = if self.applied == Some(Waveform::Fast) {
+            self.tuning.motion_frames
+        } else {
+            self.tuning.motion_start
+        };
+        if self.frames.len() >= needed {
+            self.animated_at = Some(now);
         }
     }
 
@@ -543,6 +575,13 @@ mod tests {
             c
         }
 
+        /// A frame whose clients redrew the whole screen.
+        fn drawn(&mut self, ms: u64) -> Vec<Action> {
+            self.policy
+                .handle(Input::Damage { share: 1.0 }, self.at(ms));
+            self.input(ms, Input::Frame)
+        }
+
         fn at(&self, ms: u64) -> Instant {
             self.start + Duration::from_millis(ms)
         }
@@ -680,10 +719,36 @@ mod tests {
     fn frames_without_input_are_motion() {
         let mut c = Clock::new();
         for ms in (1000..1100).step_by(16) {
-            assert_eq!(c.input(ms, Input::Frame), NONE);
+            assert_eq!(c.drawn(ms), NONE);
         }
-        assert_eq!(c.input(1112, Input::Frame), vec![FAST]);
+        assert_eq!(c.drawn(1112), vec![FAST]);
         assert_eq!(c.run_until(2000), vec![(1462, QUALITY)]);
+    }
+
+    // A spinner, a caret, a ticking clock: small redraws are not motion.
+    #[test]
+    fn small_redraws_without_a_touch_are_not_motion() {
+        let mut c = Clock::new();
+        for ms in (1000..3000).step_by(16) {
+            c.policy.handle(Input::Damage { share: 0.02 }, c.at(ms));
+            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+        }
+        assert_eq!(c.run_until(5000), vec![]);
+    }
+
+    // Within 2 s of a touch any redraw is motion: what the finger started.
+    #[test]
+    fn small_redraws_soon_after_a_touch_are_motion() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        assert_eq!(c.run_until(2600), vec![(2580, QUALITY)]);
+        let mut seen = Vec::new();
+        for ms in (2700..2830).step_by(16) {
+            c.policy.handle(Input::Damage { share: 0.02 }, c.at(ms));
+            seen.extend(c.input(ms, Input::Frame));
+        }
+        assert_eq!(seen, vec![FAST]);
     }
 
     // Opening a sheet: the sheet, its contents, a late icon.
@@ -701,11 +766,11 @@ mod tests {
     fn paced_frames_keep_motion_going() {
         let mut c = Clock::new();
         for ms in (1000..1100).step_by(16) {
-            assert_eq!(c.input(ms, Input::Frame), NONE);
+            assert_eq!(c.drawn(ms), NONE);
         }
-        assert_eq!(c.input(1112, Input::Frame), vec![FAST]);
+        assert_eq!(c.drawn(1112), vec![FAST]);
         for ms in (1200..3000).step_by(50) {
-            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+            assert_eq!(c.drawn(ms), NONE, "{ms}");
         }
     }
 
@@ -731,9 +796,9 @@ mod tests {
         assert_eq!(c.input(1000, Input::Key), vec![TEXT]);
         assert_eq!(c.run_until(2600), vec![(2500, QUALITY)]);
         for ms in (2700..2800).step_by(16) {
-            assert_eq!(c.input(ms, Input::Frame), NONE);
+            assert_eq!(c.drawn(ms), NONE);
         }
-        assert_eq!(c.input(2812, Input::Frame), vec![FAST]);
+        assert_eq!(c.drawn(2812), vec![FAST]);
     }
 
     // The settle runs from the last frame of content: the frame that only
@@ -742,17 +807,17 @@ mod tests {
     fn the_redraw_of_a_switch_is_not_motion() {
         let mut c = Clock::new();
         for ms in [986, 994, 1002, 1010, 1018, 1026, 1033] {
-            assert_eq!(c.input(ms, Input::Frame), NONE);
+            assert_eq!(c.drawn(ms), NONE);
         }
-        assert_eq!(c.input(1050, Input::Frame), vec![FAST]);
+        assert_eq!(c.drawn(1050), vec![FAST]);
         // The switch to fast redraws: not content.
-        assert_eq!(c.input(1066, Input::Frame), NONE);
+        assert_eq!(c.drawn(1066), NONE);
         for ms in [1360, 1380, 1390] {
-            assert_eq!(c.input(ms, Input::Frame), NONE);
+            assert_eq!(c.drawn(ms), NONE);
         }
         assert_eq!(c.run_until(1400), vec![(1400, QUALITY)]);
         // The switch back's redraw would be a fourth frame in the window.
-        assert_eq!(c.input(1410, Input::Frame), NONE);
+        assert_eq!(c.drawn(1410), NONE);
         assert_eq!(c.policy.applied(), Some(Waveform::Quality));
     }
 
