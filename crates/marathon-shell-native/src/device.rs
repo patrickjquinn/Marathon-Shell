@@ -211,7 +211,12 @@ impl Values {
 
     /// E-paper: how long the screen rests after use before it clears; 0 = never.
     pub fn eink_idle_clear_ms(&self) -> u64 {
-        self.number("MARATHON_EINK_IDLE_CLEAR_MS", "EINK_IDLE_CLEAR_MS", 4000, |_| true)
+        self.number(
+            "MARATHON_EINK_IDLE_CLEAR_MS",
+            "EINK_IDLE_CLEAR_MS",
+            4000,
+            |_| true,
+        )
     }
 
     pub fn runner_size(&self) -> (i32, i32) {
