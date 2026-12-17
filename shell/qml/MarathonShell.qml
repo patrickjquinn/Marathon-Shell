@@ -617,10 +617,11 @@ Item {
         }
     }
 
-    // Most of the screen changes on a state change: it counts toward the
-    // panel's next ghost clear.
+    // Most of the screen changes on a state change: the panel clears its
+    // ghosts once it rests. Not for the PIN pad, which is typed on at once;
+    // unlocking clears.
     onStateChanged: {
-        if (MColors.eink)
+        if (MColors.eink && state !== "pinEntry")
             Display.contentReplaced();
     }
     // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
@@ -1286,6 +1287,12 @@ Item {
     Connections {
         target: Display
         ignoreUnknownSignals: true
+        // A wake while the screen is already on (D-Bus, a call, an alarm)
+        // is activity too: the idle timer would blank it moments later.
+        function onScreenStateChanged(on) {
+            if (on)
+                idleScreenTimer.postpone();
+        }
         function onScreenOnChanged() {
             if (Display.screenOn) {
                 dimState.restore();

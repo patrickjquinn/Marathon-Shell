@@ -1,8 +1,9 @@
 //! The e-paper waveform policy. A bistable panel holds its picture at no
 //! cost, so the ladder is waveforms, not refresh rates: `fast` the moment a
 //! finger drags or content moves, `text` while typing, the resting waveform
-//! once the screen is still, and a flashing clear only when asked for or
-//! when the screen has stayed still after enough drawing in `fast`.
+//! once the screen is still, and a flashing clear when asked for, once the
+//! screen rests after most of it changed, or when it has stayed still after
+//! enough drawing in `fast`.
 //! `clean` is never chosen: entering it flashes.
 //!
 //! Pure: the shell feeds it input and frames with their times, applies the
@@ -66,6 +67,8 @@ pub enum Input {
     Frame,
     /// The user asked for a clear: the refresh key, tile or button.
     Clear,
+    /// Most of the screen changed at once: an app switch, Home, unlock.
+    Replaced,
     /// The screen is going off on a still face (the sleep screen): rest and
     /// clear it now, whatever was moving or typed.
     Sleep,
@@ -104,9 +107,8 @@ pub struct Tuning {
     /// once input and what it draws have been still this long.
     pub rest: Duration,
     pub motion_window: Duration,
-    /// Frames drawn in `fast` before the still screen is cleared. The
-    /// stock waveforms settle most ghosting on the way back to rest, so
-    /// this is long: about half a minute of paced scrolling.
+    /// Frames drawn in `fast` before the still screen is cleared: about
+    /// ten seconds of paced scrolling, or a few dozen taps' answers.
     pub clear_budget: u32,
     /// How long the screen stays still before an automatic clear.
     pub clear_still: Duration,
@@ -114,6 +116,13 @@ pub struct Tuning {
     pub clear_spacing: Duration,
     /// Clears asked for closer together than this are one clear.
     pub clear_coalesce: Duration,
+    /// The least time between clears for a replaced screen; one held back
+    /// clears once this has passed.
+    pub replace_spacing: Duration,
+    /// After a touch, a scroll or typing that drew something, the screen
+    /// clears once neither input nor drawing has come for this long, with
+    /// the spacing of a replaced screen. Zero turns it off.
+    pub idle_clear: Duration,
 }
 
 impl Default for Tuning {
@@ -128,10 +137,12 @@ impl Default for Tuning {
             motion_start: 8,
             rest: Duration::from_millis(1500),
             motion_window: Duration::from_millis(300),
-            clear_budget: 600,
+            clear_budget: 200,
             clear_still: Duration::from_secs(3),
-            clear_spacing: Duration::from_secs(120),
+            clear_spacing: Duration::from_secs(60),
             clear_coalesce: Duration::from_millis(500),
+            replace_spacing: Duration::from_secs(10),
+            idle_clear: Duration::from_secs(4),
         }
     }
 }
@@ -172,7 +183,20 @@ pub struct Policy {
     debt: u32,
     cleared_at: Option<Instant>,
     clear_asked: bool,
+    /// Most of the screen changed since the last clear.
+    replaced_at: Option<Instant>,
+    usage: Usage,
     screen_on: bool,
+}
+
+/// Use of the screen since the last clear.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Usage {
+    Unused,
+    /// Touched, scrolled or typed on.
+    Used,
+    /// ... and the panel drew something since.
+    Drawn,
 }
 
 /// How soon after a switch its redraw is presented.
@@ -202,6 +226,8 @@ impl Policy {
             debt: 0,
             cleared_at: None,
             clear_asked: false,
+            replaced_at: None,
+            usage: Usage::Unused,
             screen_on: true,
         }
     }
@@ -237,6 +263,16 @@ impl Policy {
         within(self.typed_at, self.tuning.typing, now)
     }
 
+    fn note_use(&mut self, input: Input) {
+        self.usage = match (self.usage, input) {
+            (Usage::Unused, Input::Press { .. } | Input::Scroll | Input::Key) if self.screen_on => {
+                Usage::Used
+            }
+            (Usage::Used, Input::Frame) => Usage::Drawn,
+            (usage, _) => usage,
+        };
+    }
+
     pub fn handle(&mut self, input: Input, now: Instant) {
         if !matches!(input, Input::Screen { .. }) {
             self.active_at = Some(now);
@@ -250,6 +286,7 @@ impl Policy {
         {
             self.busy_at = Some(now);
         }
+        self.note_use(input);
         match input {
             Input::Press { x, y } => self.touch = Touch::Down(x, y),
             Input::Move { x, y } => {
@@ -318,31 +355,33 @@ impl Policy {
                 }
             }
             Input::Clear => self.clear_asked = self.screen_on,
+            Input::Replaced => self.replaced_at = self.screen_on.then_some(now),
             Input::Sleep => {
-                self.touch = Touch::Up;
-                self.moved_at = None;
-                self.tapped_at = None;
-                self.busy_at = None;
-                self.typed_at = None;
-                self.frames.clear();
-                self.animated_at = None;
+                self.forget_use();
                 self.cleared_at = None;
                 self.clear_asked = self.screen_on;
             }
             Input::Screen { on } => {
                 self.screen_on = on;
                 if !on {
-                    self.touch = Touch::Up;
-                    self.moved_at = None;
-                    self.tapped_at = None;
-                    self.busy_at = None;
-                    self.typed_at = None;
-                    self.frames.clear();
-                    self.animated_at = None;
+                    self.forget_use();
                     self.clear_asked = false;
+                    self.replaced_at = None;
                 }
             }
         }
+    }
+
+    /// The screen goes to sleep or off: what was moving or typed is over.
+    fn forget_use(&mut self) {
+        self.touch = Touch::Up;
+        self.moved_at = None;
+        self.tapped_at = None;
+        self.busy_at = None;
+        self.typed_at = None;
+        self.frames.clear();
+        self.animated_at = None;
+        self.usage = Usage::Unused;
     }
 
     /// The waveform this moment calls for. While typing, content that
@@ -380,6 +419,21 @@ impl Policy {
             && !within(self.cleared_at, self.tuning.clear_spacing, now)
     }
 
+    fn replace_clear_due(&self, now: Instant) -> bool {
+        self.auto_clear
+            && self.replaced_at.is_some()
+            && self.still_for(now) >= self.tuning.rest
+            && !within(self.cleared_at, self.tuning.replace_spacing, now)
+    }
+
+    fn idle_clear_due(&self, now: Instant) -> bool {
+        self.auto_clear
+            && self.usage == Usage::Drawn
+            && !self.tuning.idle_clear.is_zero()
+            && self.still_for(now) >= self.tuning.idle_clear
+            && !within(self.cleared_at, self.tuning.replace_spacing, now)
+    }
+
     /// What to do now. Clears happen only at rest, so the panel's restore
     /// after the clear lands on the resting waveform.
     pub fn poll(&mut self, now: Instant) -> Vec<Action> {
@@ -396,8 +450,15 @@ impl Policy {
         }
         let at_rest = want == self.resting && self.applied == Some(want) && self.touch == Touch::Up;
         let asked = self.clear_asked && !within(self.cleared_at, self.tuning.clear_coalesce, now);
-        if at_rest && (asked || self.auto_clear_due(now)) {
+        if at_rest
+            && (asked
+                || self.replace_clear_due(now)
+                || self.idle_clear_due(now)
+                || self.auto_clear_due(now))
+        {
             self.clear_asked = false;
+            self.replaced_at = None;
+            self.usage = Usage::Unused;
             self.debt = 0;
             self.cleared_at = Some(now);
             self.switched_at = Some(now);
@@ -426,6 +487,16 @@ impl Policy {
         if self.auto_clear && self.debt >= t.clear_budget {
             candidates.push(after(self.active_at, t.clear_still));
             candidates.push(after(self.cleared_at, t.clear_spacing));
+        }
+        if self.auto_clear && self.usage == Usage::Drawn && !t.idle_clear.is_zero() {
+            candidates.push(after(self.active_at, t.idle_clear));
+            candidates.push(after(self.cleared_at, t.replace_spacing));
+            candidates.push(after(self.switched_at, t.min_switch));
+        }
+        if self.auto_clear && self.replaced_at.is_some() {
+            candidates.push(after(self.active_at, t.rest));
+            candidates.push(after(self.cleared_at, t.replace_spacing));
+            candidates.push(after(self.switched_at, t.min_switch));
         }
         candidates.into_iter().flatten().filter(|d| *d > now).min()
     }
@@ -732,17 +803,115 @@ mod tests {
     }
 
     #[test]
-    fn a_short_scroll_does_not_clear() {
+    fn a_short_scroll_clears_once_idle() {
         let mut c = Clock::new();
         assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
         for i in 1..=10u64 {
             c.policy.handle(Input::Frame, c.at(1000 + 50 * i));
         }
-        assert_eq!(c.run_until(60_000), vec![(3000, QUALITY)]);
+        assert_eq!(
+            c.run_until(60_000),
+            vec![(3000, QUALITY), (5500, Action::Clear)]
+        );
+        assert_eq!(c.policy.deadline(c.at(60_000)), None);
     }
 
     #[test]
-    fn everyday_use_does_not_clear() {
+    fn a_tap_that_drew_clears_once_idle() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        assert_eq!(c.input(1200, Input::Frame), NONE);
+        assert_eq!(c.input(1500, Input::Frame), NONE);
+        assert_eq!(
+            c.run_until(10_000),
+            vec![(3000, QUALITY), (5500, Action::Clear)]
+        );
+    }
+
+    #[test]
+    fn a_touch_that_drew_nothing_does_not_clear() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        assert_eq!(c.run_until(30_000), vec![(2580, QUALITY)]);
+    }
+
+    #[test]
+    fn drawing_without_use_does_not_idle_clear() {
+        let mut c = Clock::new();
+        // A notification arriving, the clock turning.
+        for ms in [1000, 1050, 61_000] {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.run_until(120_000), vec![]);
+    }
+
+    // Any touch puts a pending clear back: it never lands in front of
+    // the touch's answer.
+    #[test]
+    fn a_touch_puts_the_idle_clear_back() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
+        assert_eq!(c.input(1050, Input::Frame), NONE);
+        assert_eq!(c.run_until(4000), vec![(2500, QUALITY)]);
+        assert_eq!(c.input(4000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(4080, Input::Release), NONE);
+        assert_eq!(c.input(4200, Input::Frame), NONE);
+        assert_eq!(
+            c.run_until(20_000),
+            vec![(5700, QUALITY), (8200, Action::Clear)]
+        );
+    }
+
+    #[test]
+    fn typing_clears_once_idle() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Key), vec![TEXT]);
+        assert_eq!(c.input(1020, Input::Frame), NONE);
+        assert_eq!(c.input(1300, Input::Key), NONE);
+        assert_eq!(c.input(1320, Input::Frame), NONE);
+        assert_eq!(
+            c.run_until(10_000),
+            vec![(2800, QUALITY), (5320, Action::Clear)]
+        );
+    }
+
+    #[test]
+    fn interaction_idle_clears_are_spaced() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
+        assert_eq!(c.input(1050, Input::Frame), NONE);
+        assert_eq!(
+            c.run_until(6000),
+            vec![(2500, QUALITY), (5050, Action::Clear)]
+        );
+        assert_eq!(c.input(6000, Input::Scroll), vec![FAST]);
+        assert_eq!(c.input(6050, Input::Frame), NONE);
+        // Idle from 10.05 s; the last clear was at 5.05 s.
+        assert_eq!(
+            c.run_until(30_000),
+            vec![(7500, QUALITY), (15_050, Action::Clear)]
+        );
+    }
+
+    #[test]
+    fn no_idle_clear_when_off() {
+        let mut c = Clock::new();
+        c.policy.set_auto_clear(false);
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
+        assert_eq!(c.input(1050, Input::Frame), NONE);
+        assert_eq!(c.run_until(30_000), vec![(2500, QUALITY)]);
+
+        let mut c = Clock::new();
+        c.policy.tuning.idle_clear = Duration::ZERO;
+        assert_eq!(c.input(1000, Input::Scroll), vec![FAST]);
+        assert_eq!(c.input(1050, Input::Frame), NONE);
+        assert_eq!(c.run_until(30_000), vec![(2500, QUALITY)]);
+    }
+
+    #[test]
+    fn a_minute_of_short_scrolls_clears_once_still() {
         let mut c = Clock::new();
         let mut ms = 0;
         // A minute of swipes, taps and short scrolls, a few seconds apart.
@@ -757,13 +926,13 @@ mod tests {
             assert_eq!(c.run_until(ms + 2000), vec![(ms + 1500, QUALITY)]);
             ms += 2000;
         }
-        assert_eq!(c.run_until(ms + 120_000), vec![]);
+        assert_eq!(c.run_until(ms + 120_000), vec![(ms + 1000, Action::Clear)]);
     }
 
     #[test]
     fn a_ticking_clock_never_clears() {
         let mut c = Clock::new();
-        c.policy.debt = 599;
+        c.policy.debt = 199;
         for minute in 1..=60u64 {
             assert_eq!(c.input(minute * 60_000, Input::Frame), NONE);
         }
@@ -796,7 +965,57 @@ mod tests {
         c.policy.debt = 1000;
         assert_eq!(c.input(4000, Input::Frame), NONE);
         // Still since 4 s, but the last clear was at 3.01 s.
-        assert_eq!(c.run_until(200_000), vec![(123_010, Action::Clear)]);
+        assert_eq!(c.run_until(200_000), vec![(63_010, Action::Clear)]);
+    }
+
+    // An app opening, Home, unlock: the clear follows the answer's rest.
+    #[test]
+    fn a_replaced_screen_clears_once_it_rests() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Press { x: 0.0, y: 0.0 }), vec![FAST]);
+        assert_eq!(c.input(1080, Input::Release), NONE);
+        assert_eq!(c.input(1100, Input::Replaced), NONE);
+        for ms in (1120..1800).step_by(50) {
+            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+        }
+        assert_eq!(
+            c.run_until(10_000),
+            vec![(3270, QUALITY), (3270, Action::Clear)]
+        );
+        assert_eq!(c.policy.deadline(c.at(10_000)), None);
+    }
+
+    // An app opened without a touch (D-Bus, a notification): the clear
+    // waits for what it draws.
+    #[test]
+    fn a_replaced_screen_without_a_touch_waits_for_its_frames() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Replaced), NONE);
+        assert_eq!(c.input(1400, Input::Frame), NONE);
+        assert_eq!(c.input(1700, Input::Frame), NONE);
+        assert_eq!(c.run_until(10_000), vec![(3200, Action::Clear)]);
+    }
+
+    #[test]
+    fn replaced_clears_are_spaced_not_dropped() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Replaced), NONE);
+        assert_eq!(c.run_until(3000), vec![(2500, Action::Clear)]);
+        // Back Home 3 s later: its clear waits out the spacing.
+        assert_eq!(c.input(5500, Input::Replaced), NONE);
+        assert_eq!(c.run_until(20_000), vec![(12_500, Action::Clear)]);
+    }
+
+    #[test]
+    fn a_replaced_screen_while_off_or_without_auto_clear_does_not_clear() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Screen { on: false }), NONE);
+        assert_eq!(c.input(1100, Input::Replaced), NONE);
+        assert_eq!(c.input(2000, Input::Screen { on: true }), NONE);
+        assert_eq!(c.run_until(20_000), vec![]);
+        c.policy.set_auto_clear(false);
+        assert_eq!(c.input(21_000, Input::Replaced), NONE);
+        assert_eq!(c.run_until(60_000), vec![]);
     }
 
     #[test]

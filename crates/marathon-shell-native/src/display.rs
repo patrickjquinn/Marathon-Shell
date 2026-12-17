@@ -873,7 +873,7 @@ impl Display {
     }
 
     pub(crate) fn turn_screen_on(self: Pin<&mut Self>, reason: &QString) {
-        if !self.screen_on {
+        if !self.screen_on || self.sleep_screen {
             log::warn("display", format_args!("screen on by {reason}"));
         }
         self.set_screen(true);

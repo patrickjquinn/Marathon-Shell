@@ -209,6 +209,16 @@ impl Values {
         self.number("MARATHON_HAPTICS_MAX_MS", "HAPTICS_MAX_MS", 0, |_| true)
     }
 
+    /// E-paper: how long the screen rests after use before it clears; 0 = never.
+    pub fn eink_idle_clear_ms(&self) -> u64 {
+        self.number(
+            "MARATHON_EINK_IDLE_CLEAR_MS",
+            "EINK_IDLE_CLEAR_MS",
+            4000,
+            |_| true,
+        )
+    }
+
     pub fn runner_size(&self) -> (i32, i32) {
         (
             self.number("MARATHON_APP_WIDTH", "RUNNER_WIDTH", 540, |n| *n > 0),
@@ -474,6 +484,19 @@ mod tests {
         );
         assert_eq!(values(&[]).haptics_max_ms(), 0);
         assert_eq!(values(&[("HAPTICS_MAX_MS", "15")]).haptics_max_ms(), 15);
+    }
+
+    #[test]
+    fn eink_idle_clear_defaults_to_four_seconds() {
+        assert_eq!(values(&[]).eink_idle_clear_ms(), 4000);
+        assert_eq!(
+            values(&[("EINK_IDLE_CLEAR_MS", "0")]).eink_idle_clear_ms(),
+            0
+        );
+        assert_eq!(
+            values(&[("EINK_IDLE_CLEAR_MS", "soon")]).eink_idle_clear_ms(),
+            4000
+        );
     }
 
     #[test]
