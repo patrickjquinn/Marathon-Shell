@@ -60,7 +60,7 @@
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=63
+pkgrel=64
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -1001,5 +1001,5 @@ e9ca79d4e23fb84b6dbd9a1558879328a50a51fbd47983ba146c1d6bfead39f6269b918bd3667176
 2ff38fb0a5f15b51bc42b6a17696e3859ecb00026cc1e36e5b1037719c7fb3909d16d2c754913c00f747c19e900b272bdc74424f9acc3f94116f970464be6cd9  0401-dt-bindings-display-mediatek-ovl-2l-Add-mediatek-lar.patch
 103316573912e32b3e352b814bb998f4e3da479b7298d6c287c5835b06984ba91bee851a360c860d9b2d814c7c72895a434378ea8eb058d38b50dce31aa5abac  0402-drm-mediatek-Link-the-DRM-device-to-its-components-S.patch
 b25af639e0b46582000b14cd78a94d6329f2e35500750b2e01d77734c9cf829e7758ad014681496d638a53226ec3e44184792bc69dbcd12632828b9de9d646f9  0403-arm64-dts-mediatek-mt6858-Describe-the-display-s-SMI.patch
-f273ceaa2d8c94c6d7076f43f09bbf7f14f9e0e4e2a1f03144920417d954178d939974fe6118c628bea4b0513a700e8bb01d4cb73ac45fab2c6aad91087a5d8d  marathon.config
+b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "
