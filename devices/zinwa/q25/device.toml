@@ -30,6 +30,39 @@ wrapper = "scripts/build-zinwa-q25-image.sh"
 flash = "scripts/flash/q25-install"
 bootloader = "none"
 
+# marathon-flasher's install, as scripts/flash/q25-install does it through
+# mtkclient: back up, U-Boot into both lk slots, then userdata. The phone's
+# download agent takes one write per download-mode session (q25-install
+# falls back to that when it stops answering after a write), so the phone is
+# restarted into download mode between writes, 15 s off.
+[install]
+protocol = "mtk-da"
+hwcode = 0x1208
+writes_per_session = 1
+session_gap_secs = 15
+backup = [
+  "gpt", "preloader", "lk_a", "lk_b", "boot_a", "boot_b", "vendor_boot_a", "vendor_boot_b",
+  "init_boot_a", "init_boot_b", "dtbo_a", "dtbo_b", "vbmeta_a", "vbmeta_b", "vbmeta_system_a",
+  "vbmeta_system_b", "vbmeta_vendor_a", "vbmeta_vendor_b", "seccfg", "proinfo", "nvram", "nvdata",
+  "nvcfg", "protect1", "protect2", "persist",
+]
+
+# U-Boot goes into both slots before userdata: only then can Android no
+# longer start and claim userdata.
+[[install.write]]
+partition = "lk_a"
+file = "u-boot-q25.bin"
+splice = "lk"
+
+[[install.write]]
+partition = "lk_b"
+file = "u-boot-q25.bin"
+splice = "lk"
+
+[[install.write]]
+partition = "userdata"
+file = "*.userdata.img.zst"
+
 # U-Boot (lk_a) boots systemd-boot from the nested-GPT ESP inside userdata.
 [boot]
 method = "uefi"
