@@ -147,7 +147,7 @@ TestCase {
             {
                 id: "android:org.signal/.Share",
                 name: "Signal",
-                icon: "data:image/png;base64,iVBORw0KGgo="
+                icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="
             }
         ]);
         wait(50);
