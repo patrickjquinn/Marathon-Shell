@@ -5,6 +5,7 @@
 #   kdev.sh init            full tree at $KDEV/src: base tarball + the package's patches
 #   kdev.sh build           incremental build into $KDEV/out (no debug info)
 #   kdev.sh deploy          one-shot boot of the build on the phone, then reboot
+#   kdev.sh check           whether the phone runs the build (a one-shot can fall back)
 #   kdev.sh export N        format-patch the last N commits into the package
 #
 # The phone keeps its installed kernel; the build boots once from
@@ -102,8 +103,12 @@ deploy)
 		-e "s#^options .*#& ${KDEV_CMDLINE:-}#" \
 		"$stage/installed.conf" > "$stage/q25test-kdev.conf"
 	python3 -c "import sys; open(sys.argv[1],'wb').write('q25test-kdev.conf\0'.encode('utf-16-le'))" "$stage/entry-kdev.utf16"
+	# Each stage leaves a mark in misc block 0x7f for kdev.sh check:
+	# Q25ONCE1 again before the hand-off, Q25OGOT1 when the restarted U-Boot
+	# takes the test, Q25OSET1 once it has set LoaderEntryOneShot.
 	cat > "$stage/env.txt" <<-'EOF'
-	oneshot_boot=if mtk_sip 0xc200040b; then part start scsi 2 misc misc_lba && setexpr oneshot_lba ${misc_lba} + 7f && mw.b ${oneshot_buf} 0 0x1000 && mw.l ${oneshot_buf} 0x4f353251 && setexpr q25_m2 ${oneshot_buf} + 4 && mw.l ${q25_m2} 0x3145434e && scsi write ${oneshot_buf} ${oneshot_lba} 1 && run handoff; else load blkmap 0:1 0x40000000 /q25-oneshot/entry-kdev.utf16 && setenv -e -bs -rt -guid 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f -i 0x40000000:${filesize} LoaderEntryOneShot && bootefi bootmgr; fi
+	oneshot_mark=part start scsi 2 misc misc_lba && setexpr oneshot_lba ${misc_lba} + 7f && mw.b ${oneshot_buf} 0 0x1000 && mw.l ${oneshot_buf} 0x4f353251 && setexpr q25_m2 ${oneshot_buf} + 4 && mw.l ${q25_m2} ${q25_mark} && scsi write ${oneshot_buf} ${oneshot_lba} 1
+	oneshot_boot=if mtk_sip 0xc200040b; then setenv q25_mark 0x3145434e && run oneshot_mark && run handoff; else setenv q25_mark 0x31544f47 && run oneshot_mark; load blkmap 0:1 0x40000000 /q25-oneshot/entry-kdev.utf16 && setenv -e -bs -rt -guid 4a67b082-0a4c-41cf-b6c7-440b29bb8c4f -i 0x40000000:${filesize} LoaderEntryOneShot && setenv q25_mark 0x31544553 && run oneshot_mark && bootefi bootmgr; fi
 	EOF
 	tar -C "$stage" -cf - linux.efi initramfs q25.dtb entry-kdev.utf16 env.txt q25test-kdev.conf |
 		ssh_ 'rm -rf /tmp/kdev && mkdir /tmp/kdev && tar -C /tmp/kdev -xf -'
@@ -126,6 +131,23 @@ deploy)
 		echo "kdev: sent the /home PIN over USB"
 	fi
 	;;
+check)
+	: "${Q25_HOST:?set Q25_HOST}" "${SSHPASS:?set SSHPASS}"
+	built=$(sed -n 's/^#define UTS_VERSION "\(.*\)"$/\1/p' "$OUT/include/generated/utsversion.h")
+	running=$(ssh_ 'uname -v')
+	if [ "$running" = "$built" ]; then
+		echo "kdev: the phone runs the build ($built)"
+		exit 0
+	fi
+	echo "kdev: the phone runs $running, not the build ($built): the one-shot fell back" >&2
+	case $(sudo_ 'dd if=/dev/disk/by-partlabel/misc bs=4096 skip=127 count=1 status=none | head -c 8 | tr -c "[:alnum:]" .') in
+	Q25ONCE1) echo "kdev: the hand-off failed before the restarted U-Boot" >&2 ;;
+	Q25OGOT1) echo "kdev: the restarted U-Boot could not load the entry or set LoaderEntryOneShot" >&2 ;;
+	Q25OSET1) echo "kdev: LoaderEntryOneShot was set; systemd-boot booted the default anyway" >&2 ;;
+	*) echo "kdev: the restarted U-Boot never saw the marker" >&2 ;;
+	esac
+	exit 1
+	;;
 export)
 	n=${2:?usage: kdev.sh export N}
 	last=$(patches | tail -1 | sed 's#.*/0*\([0-9]*\)-.*#\1#')
@@ -133,7 +155,7 @@ export)
 	echo "kdev: add the new patches to $PKG/APKBUILD (source + sha512sums) and bump pkgrel"
 	;;
 *)
-	sed -n '2,17s/^# \{0,1\}//p' "$0"
+	sed -n '2,20s/^# \{0,1\}//p' "$0"
 	exit 1
 	;;
 esac
