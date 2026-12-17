@@ -163,8 +163,13 @@ static int read_patch_info(const char *name, uint8_t info[8])
 	FILE *f;
 	int ok;
 
-	snprintf(path, sizeof(path), "%s/%s", firmware_directory, name);
+	/* The kernel loads the patch from updates/ first (marathon-stock-firmware). */
+	snprintf(path, sizeof(path), "%s/updates/%s", firmware_directory, name);
 	f = fopen(path, "rb");
+	if (!f) {
+		snprintf(path, sizeof(path), "%s/%s", firmware_directory, name);
+		f = fopen(path, "rb");
+	}
 	if (!f) {
 		fprintf(stderr, "open %s: %s\n", path, strerror(errno));
 		return -1;
