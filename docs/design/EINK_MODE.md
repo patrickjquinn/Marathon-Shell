@@ -148,12 +148,20 @@ any item.
   - explicitly: the Refresh tile, Settings' Refresh screen, the hardware
     refresh key (`KEY_REFRESH`, between the MP01's volume keys) and D-Bus
     `Display1.FullRefresh`; requests within 500 ms are one clear;
+  - automatically, when most of the screen changed: an app opening or
+    switching, Home, unlock. The clear follows the resting waveform's
+    write once the answer has rested, 1.5 s after its last frame, never
+    in front of it (an app opened without a touch waits for what it
+    draws too); at most one
+    every 10 s, and one held back clears once that has passed. The PIN pad
+    coming up does not clear; it is typed on at once. Resting in `quality`
+    after `fast` leaves residue only a flashing clear removes: the screen
+    sharpens after one;
   - automatically, on a budget: each frame drawn in `fast` adds one unit of
-    ghosting. At 600 units (about half a minute of scrolling), once the
-    screen has been still for 3 s, the shell clears; at most one automatic
-    clear every 2 minutes. An app switch, unlock, Home, the keyboard, a
-    notification or the clock never clear: the stock waveforms settle most
-    ghosting on the way back to rest. Off with Settings' Clear ghosting.
+    ghosting. At 200 units (about ten seconds of scrolling), once the
+    screen has been still for 3 s, the shell clears; at most one budget
+    clear a minute. The keyboard, a notification or the clock never clear.
+    Both are off with Settings' Clear ghosting.
 - **Screen off:** nothing is written, and pending clears are dropped.
 - **Sleep screen:** the screen goes off on Nightshade's face, ink on paper,
   cleared once. On each minute's turn the display comes up with the front

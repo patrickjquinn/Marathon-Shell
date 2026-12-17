@@ -208,9 +208,9 @@ pub(crate) fn screen(on: bool) {
     crate::epd::screen(on);
 }
 
-/// Most of the screen changed at once. The stock panel does not clear for
-/// it; the direct-drive engine does.
+/// Most of the screen changed at once: cleared once it rests.
 pub(crate) fn replaced() {
+    input(Input::Replaced);
     crate::epd::replaced();
 }
 

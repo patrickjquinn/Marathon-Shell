@@ -617,10 +617,11 @@ Item {
         }
     }
 
-    // Most of the screen changes on a state change: it counts toward the
-    // panel's next ghost clear.
+    // Most of the screen changes on a state change: the panel clears its
+    // ghosts once it rests. Not for the PIN pad, which is typed on at once;
+    // unlocking clears.
     onStateChanged: {
-        if (MColors.eink)
+        if (MColors.eink && state !== "pinEntry")
             Display.contentReplaced();
     }
     // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
