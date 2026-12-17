@@ -505,7 +505,8 @@ else()
 endif()
 
 if(TARGET Qt6::InputSupportPrivate AND TARGET Qt6::GuiPrivate)
-    target_sources(marathon-shell PRIVATE src/services/touchdevices.h src/services/touchdevices.cpp)
+    target_sources(marathon-shell PRIVATE src/services/touchdevices.h src/services/touchdevices.cpp
+        src/services/touchretire.h src/services/touchretire.cpp)
     target_link_libraries(marathon-shell PRIVATE Qt6::InputSupportPrivate)
     target_compile_definitions(marathon-shell PRIVATE MARATHON_HAVE_INPUT_SUPPORT)
     message(STATUS "Qt6::InputSupportPrivate found - touch readers de-duplicated by device node")
