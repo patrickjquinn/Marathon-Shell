@@ -35,6 +35,8 @@ cp "$conn"/bt/mt66xx/btmtk_*.c "$s/bt/"
 cp -rL "$conn/gps/data_link/plat/v051" "$s/gps/data_link"
 cp -r "$dev/common" "$dev/power_throttling" "$s/connadp/"
 (cd "$s" && patch -p1 -s < "$here/connectivity.patch")
+(cd "$s" && patch -p1 -s < "$here/wlan-reg-notify-outside-wiphy-lock.patch")
+(cd "$s" && patch -p1 -s < "$here/wlan-follow-the-kernel-regulatory-database.patch")
 
 printf '#!/bin/sh\nexec ld.lld --thinlto-jobs=1 "$@"\n' > "$out/ld"
 chmod +x "$out/ld"
