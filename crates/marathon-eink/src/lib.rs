@@ -67,8 +67,11 @@ pub enum Input {
     Frame,
     /// The user asked for a clear: the refresh key, tile or button.
     Clear,
-    /// Most of the screen changed at once: an app switch, Home, unlock.
+    /// Most of the screen changed at once: an app switch, Home.
     Replaced,
+    /// The lock screen went away: cleared once it rests, however soon after
+    /// the last clear.
+    Unlocked,
     /// The screen is going off on a still face (the sleep screen): rest and
     /// clear it now, whatever was moving or typed.
     Sleep,
@@ -184,9 +187,15 @@ pub struct Policy {
     cleared_at: Option<Instant>,
     clear_asked: bool,
     /// Most of the screen changed since the last clear.
-    replaced_at: Option<Instant>,
+    replaced: Option<Replacement>,
     usage: Usage,
     screen_on: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Replacement {
+    Content,
+    Unlock,
 }
 
 /// Use of the screen since the last clear.
@@ -226,7 +235,7 @@ impl Policy {
             debt: 0,
             cleared_at: None,
             clear_asked: false,
-            replaced_at: None,
+            replaced: None,
             usage: Usage::Unused,
             screen_on: true,
         }
@@ -355,7 +364,8 @@ impl Policy {
                 }
             }
             Input::Clear => self.clear_asked = self.screen_on,
-            Input::Replaced => self.replaced_at = self.screen_on.then_some(now),
+            Input::Replaced => self.replace(Replacement::Content),
+            Input::Unlocked => self.replace(Replacement::Unlock),
             Input::Sleep => {
                 self.forget_use();
                 self.cleared_at = None;
@@ -366,7 +376,7 @@ impl Policy {
                 if !on {
                     self.forget_use();
                     self.clear_asked = false;
-                    self.replaced_at = None;
+                    self.replaced = None;
                 }
             }
         }
@@ -421,9 +431,21 @@ impl Policy {
 
     fn replace_clear_due(&self, now: Instant) -> bool {
         self.auto_clear
-            && self.replaced_at.is_some()
             && self.still_for(now) >= self.tuning.rest
-            && !within(self.cleared_at, self.tuning.replace_spacing, now)
+            && match self.replaced {
+                None => false,
+                Some(Replacement::Unlock) => true,
+                Some(Replacement::Content) => {
+                    !within(self.cleared_at, self.tuning.replace_spacing, now)
+                }
+            }
+    }
+
+    /// An unlock outranks a plain replacement until the clear.
+    fn replace(&mut self, what: Replacement) {
+        if self.screen_on {
+            self.replaced = self.replaced.max(Some(what));
+        }
     }
 
     fn idle_clear_due(&self, now: Instant) -> bool {
@@ -457,7 +479,7 @@ impl Policy {
                 || self.auto_clear_due(now))
         {
             self.clear_asked = false;
-            self.replaced_at = None;
+            self.replaced = None;
             self.usage = Usage::Unused;
             self.debt = 0;
             self.cleared_at = Some(now);
@@ -493,7 +515,7 @@ impl Policy {
             candidates.push(after(self.cleared_at, t.replace_spacing));
             candidates.push(after(self.switched_at, t.min_switch));
         }
-        if self.auto_clear && self.replaced_at.is_some() {
+        if self.auto_clear && self.replaced.is_some() {
             candidates.push(after(self.active_at, t.rest));
             candidates.push(after(self.cleared_at, t.replace_spacing));
             candidates.push(after(self.switched_at, t.min_switch));
@@ -1004,6 +1026,34 @@ mod tests {
         // Back Home 3 s later: its clear waits out the spacing.
         assert_eq!(c.input(5500, Input::Replaced), NONE);
         assert_eq!(c.run_until(20_000), vec![(12_500, Action::Clear)]);
+    }
+
+    // Woken and unlocked soon after the sleep screen's clear: no waiting
+    // out the spacing with the lock screen's ghosts up.
+    #[test]
+    fn an_unlock_clears_once_it_rests_whatever_the_spacing() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Sleep), vec![Action::Clear]);
+        assert_eq!(c.input(2000, Input::Unlocked), NONE);
+        assert_eq!(c.input(2300, Input::Frame), NONE);
+        // An app switch on the way doesn't make it wait.
+        assert_eq!(c.input(2400, Input::Replaced), NONE);
+        assert_eq!(c.run_until(10_000), vec![(3900, Action::Clear)]);
+        // The next plain replacement keeps the spacing again.
+        assert_eq!(c.input(5000, Input::Replaced), NONE);
+        assert_eq!(c.run_until(20_000), vec![(13_900, Action::Clear)]);
+    }
+
+    #[test]
+    fn an_unlock_while_off_or_without_auto_clear_does_not_clear() {
+        let mut c = Clock::new();
+        assert_eq!(c.input(1000, Input::Screen { on: false }), NONE);
+        assert_eq!(c.input(1100, Input::Unlocked), NONE);
+        assert_eq!(c.input(2000, Input::Screen { on: true }), NONE);
+        assert_eq!(c.run_until(20_000), vec![]);
+        c.policy.set_auto_clear(false);
+        assert_eq!(c.input(21_000, Input::Unlocked), NONE);
+        assert_eq!(c.run_until(60_000), vec![]);
     }
 
     #[test]

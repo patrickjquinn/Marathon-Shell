@@ -6,8 +6,21 @@
 #include <qpa/qwindowsysteminterface.h>
 
 namespace {
-    int  keys      = 0;
-    int  refreshes = 0;
+    int      keys      = 0;
+    int      refreshes = 0;
+    unsigned heldMs    = 0;
+
+    class Window : public QWindow {
+      public:
+        int updates = 0;
+
+      protected:
+        bool event(QEvent *e) override {
+            if (e->type() == QEvent::UpdateRequest)
+                ++updates;
+            return QWindow::event(e);
+        }
+    };
 
     void tap(QWindow *w, int key, const QString &text = {}) {
         QWindowSystemInterface::handleKeyEvent(w, QEvent::KeyPress, key, Qt::NoModifier, text);
@@ -27,21 +40,25 @@ namespace marathon::eink {
     void refresh() noexcept {
         ++refreshes;
     }
+    unsigned held_ms() noexcept {
+        return heldMs;
+    }
 } // namespace marathon::eink
 
 class TestEinkInput : public QObject {
     Q_OBJECT
 
     EinkInput *m_filter = nullptr;
-    QWindow   *m_window = nullptr;
+    Window    *m_window = nullptr;
 
   private slots:
     void init() {
         keys      = 0;
         refreshes = 0;
+        heldMs    = 0;
         m_filter  = new EinkInput;
         qApp->installEventFilter(m_filter);
-        m_window = new QWindow;
+        m_window = new Window;
         m_window->show();
     }
 
@@ -73,6 +90,22 @@ class TestEinkInput : public QObject {
         tap(m_window, Qt::Key_Reload);
         QCOMPARE(refreshes, 2);
         QCOMPARE(keys, 0);
+    }
+
+    // After a wake or an unlock the updates asked for meanwhile go as one,
+    // once the hold is over.
+    void updatesWaitOutTheHold() {
+        heldMs = 50;
+        QEvent update(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(m_window, &update);
+        QCoreApplication::sendEvent(m_window, &update);
+        QCOMPARE(m_window->updates, 0);
+        heldMs = 0;
+        QTRY_COMPARE(m_window->updates, 1);
+        QTest::qWait(100);
+        QCOMPARE(m_window->updates, 1);
+        QCoreApplication::sendEvent(m_window, &update);
+        QCOMPARE(m_window->updates, 2);
     }
 };
 
