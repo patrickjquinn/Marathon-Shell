@@ -196,6 +196,12 @@ marathon::ssh::root() {
     printf '%s\n%s\n' "$password" "$1" | marathon::ssh 'sudo -k -S -p "" sh -s'
 }
 
+# marathon::bus ARGS — busctl --user ARGS on the shell's session bus.
+marathon::bus() {
+    local call="XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus busctl --user $*"
+    marathon::ssh "if [ \"\$(id -u)\" = 1000 ]; then $call; else su user -c '$call'; fi"
+}
+
 # Interactive / long-lived SSH — allocates a remote TTY so that when
 # this SSH channel closes (Ctrl-C locally, network drop, script exit),
 # the remote TTY closes and SIGHUP kills the entire remote process
@@ -268,11 +274,11 @@ DAILY-DRIVERS (Phase 1)
   deploy [--hot|--full] build shell (if src changed) + push binary + verify
   reset                 restart greetd cleanly (sudo on a user@ login)
   wake                  force backlight on (bl_power=0, brightness=200)
-  unlock [PIN]          enter PIN reliably (default 027602)
+  unlock [PIN]          unlock with the quick PIN over D-Bus (default 027602)
   snap [LABEL]          screenshot device (SIGUSR1 capture)
   logs [-f] [GREP]      tail shell log
   apps                  running app-runners + their cgroup state
-  launch APPID          unlock + navigate + tap the app icon
+  launch APPID          open an app over D-Bus (unlock first)
   qs [show|hide|toggle] drive Quick Settings shade over D-Bus (default show)
   sh '<cmd>'            run any command on device over the muxed conn
                         (also reads a script from stdin / heredoc)
