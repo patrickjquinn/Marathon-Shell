@@ -137,6 +137,11 @@
 
 #ifdef MARATHON_HAVE_INPUT_SUPPORT
 #include "src/services/touchdevices.h"
+#include "src/services/touchretire.h"
+#include <algorithm>
+#include <QHash>
+#include <QPointer>
+#include <QPointingDevice>
 #include <QtDeviceDiscoverySupport/private/qdevicediscovery_p.h>
 #include <QtGui/private/qguiapplication_p.h>
 #include <QtGui/private/qinputdevicemanager_p_p.h>
@@ -328,11 +333,26 @@ static void startTouchInput(const QString &specification) {
         QInputDeviceManagerPrivate::get(QGuiApplicationPrivate::inputDeviceManager())
             ->setDeviceCount(QInputDeviceManager::DeviceTypeTouch, registered);
     };
-    const auto add = [devices, keys, updateCount](const QString &node) {
+    // The touchscreens each node's reader registered: their touches end when it goes.
+    const auto owned = std::make_shared<QHash<QString, QList<QPointer<const QPointingDevice>>>>();
+    const auto claim = [owned](const QString &node) {
+        for (const QInputDevice *device : QInputDevice::devices()) {
+            if (device->type() != QInputDevice::DeviceType::TouchScreen)
+                continue;
+            const auto *touch = static_cast<const QPointingDevice *>(device);
+            if (std::none_of(owned->cbegin(), owned->cend(),
+                             [touch](const auto &list) { return list.contains(touch); }))
+                (*owned)[node].append(touch);
+        }
+    };
+    const auto add = [devices, keys, updateCount, claim](const QString &node) {
         keys->add(node);
         if (auto *handler = static_cast<QEvdevTouchScreenHandlerThread *>(devices->add(node)))
             QObject::connect(handler, &QEvdevTouchScreenHandlerThread::touchDeviceRegistered,
-                             devices, updateCount);
+                             devices, [node, updateCount, claim] {
+                                 claim(node);
+                                 updateCount();
+                             });
     };
 
     for (const QString &node : parsed.devices)
@@ -347,10 +367,14 @@ static void startTouchInput(const QString &specification) {
         add(node);
     QObject::connect(discovery, &QDeviceDiscovery::deviceDetected, devices, add);
     QObject::connect(discovery, &QDeviceDiscovery::deviceRemoved, devices,
-                     [devices, keys, updateCount](const QString &node) {
+                     [devices, keys, updateCount, owned](const QString &node) {
                          keys->remove(node);
-                         if (devices->remove(node))
+                         const auto gone = owned->take(node);
+                         // The reader has stopped; Qt deletes its devices later.
+                         if (devices->remove(node)) {
+                             retireTouchDevices(gone);
                              updateCount();
+                         }
                      });
 }
 #endif

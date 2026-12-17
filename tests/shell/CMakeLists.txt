@@ -116,6 +116,15 @@ target_link_libraries(test_shell_touchdevices Qt6::Test Qt6::Core)
 target_include_directories(test_shell_touchdevices PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
 add_test(NAME Shell_TouchDevices COMMAND test_shell_touchdevices)
 
+# A touchscreen gone mid-touch: its touches end before Qt deletes it
+add_executable(test_shell_touchretire test_touchretire.cpp
+    ../../shell/src/services/touchretire.cpp)
+set_target_properties(test_shell_touchretire PROPERTIES AUTOMOC ON)
+target_link_libraries(test_shell_touchretire Qt6::Test Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::Qml)
+target_include_directories(test_shell_touchretire PRIVATE ${CMAKE_SOURCE_DIR}/shell/src)
+add_test(NAME Shell_TouchRetire COMMAND test_shell_touchretire)
+set_tests_properties(Shell_TouchRetire PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # Catalogs: loading, switching, and the locale and environment that follow
 add_executable(test_shell_translations test_translations.cpp
     ../../shell/src/services/translations.cpp)
