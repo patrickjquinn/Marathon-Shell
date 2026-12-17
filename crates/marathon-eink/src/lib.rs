@@ -97,6 +97,9 @@ pub struct Tuning {
     /// This many frames inside `motion_window` without input is motion
     /// (video, an app animating, keyboard scrolling).
     pub motion_frames: usize,
+    /// Frames that start motion. A tap's answer arriving in pieces (a
+    /// sheet, then its contents) is a burst of a few, not motion.
+    pub motion_start: usize,
     pub motion_window: Duration,
     /// Frames drawn in `fast` before the still screen is cleared. The
     /// stock waveforms settle most ghosting on the way back to rest, so
@@ -119,6 +122,7 @@ impl Default for Tuning {
             answer: Duration::from_millis(1500),
             typing: Duration::from_millis(1500),
             motion_frames: 4,
+            motion_start: 8,
             motion_window: Duration::from_millis(300),
             clear_budget: 600,
             clear_still: Duration::from_secs(3),
@@ -285,7 +289,12 @@ impl Policy {
                     self.frames.pop_front();
                 }
                 self.frames.push_back(now);
-                if self.frames.len() >= self.tuning.motion_frames {
+                let needed = if self.applied == Some(Waveform::Fast) {
+                    self.tuning.motion_frames
+                } else {
+                    self.tuning.motion_start
+                };
+                if self.frames.len() >= needed {
                     self.animated_at = Some(now);
                 }
             }
@@ -499,10 +508,10 @@ mod tests {
         assert_eq!(c.input(1000, Input::Press { x: 10.0, y: 10.0 }), NONE);
         assert_eq!(c.input(1080, Input::Release), NONE);
         // A video it started.
-        for ms in [2600, 2616, 2633] {
+        for ms in (2600..2700).step_by(16) {
             assert_eq!(c.input(ms, Input::Frame), NONE);
         }
-        assert_eq!(c.input(2650, Input::Frame), vec![FAST]);
+        assert_eq!(c.input(2712, Input::Frame), vec![FAST]);
     }
 
     #[test]
@@ -572,11 +581,34 @@ mod tests {
     #[test]
     fn frames_without_input_are_motion() {
         let mut c = Clock::new();
-        assert_eq!(c.input(1000, Input::Frame), NONE);
-        assert_eq!(c.input(1016, Input::Frame), NONE);
-        assert_eq!(c.input(1033, Input::Frame), NONE);
-        assert_eq!(c.input(1050, Input::Frame), vec![FAST]);
-        assert_eq!(c.run_until(2000), vec![(1400, QUALITY)]);
+        for ms in (1000..1100).step_by(16) {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.input(1112, Input::Frame), vec![FAST]);
+        assert_eq!(c.run_until(2000), vec![(1462, QUALITY)]);
+    }
+
+    // Opening a sheet: the sheet, its contents, a late icon.
+    #[test]
+    fn a_burst_of_a_few_frames_is_not_motion() {
+        let mut c = Clock::new();
+        for ms in [1000, 1002, 1116, 1135, 1187, 1294] {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.run_until(3000), vec![]);
+    }
+
+    // Paced to 20 Hz in fast, a video stays motion.
+    #[test]
+    fn paced_frames_keep_motion_going() {
+        let mut c = Clock::new();
+        for ms in (1000..1100).step_by(16) {
+            assert_eq!(c.input(ms, Input::Frame), NONE);
+        }
+        assert_eq!(c.input(1112, Input::Frame), vec![FAST]);
+        for ms in (1200..3000).step_by(50) {
+            assert_eq!(c.input(ms, Input::Frame), NONE, "{ms}");
+        }
     }
 
     #[test]
@@ -600,10 +632,10 @@ mod tests {
         let mut c = Clock::new();
         assert_eq!(c.input(1000, Input::Key), vec![TEXT]);
         assert_eq!(c.run_until(2600), vec![(2500, QUALITY)]);
-        for ms in [2700, 2716, 2733] {
+        for ms in (2700..2800).step_by(16) {
             assert_eq!(c.input(ms, Input::Frame), NONE);
         }
-        assert_eq!(c.input(2750, Input::Frame), vec![FAST]);
+        assert_eq!(c.input(2812, Input::Frame), vec![FAST]);
     }
 
     // The settle runs from the last frame of content: the frame that only
@@ -611,7 +643,7 @@ mod tests {
     #[test]
     fn the_redraw_of_a_switch_is_not_motion() {
         let mut c = Clock::new();
-        for ms in [1000, 1016, 1033] {
+        for ms in [986, 994, 1002, 1010, 1018, 1026, 1033] {
             assert_eq!(c.input(ms, Input::Frame), NONE);
         }
         assert_eq!(c.input(1050, Input::Frame), vec![FAST]);
