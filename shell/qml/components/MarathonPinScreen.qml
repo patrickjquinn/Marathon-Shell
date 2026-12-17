@@ -459,9 +459,20 @@ Item {
                             buttonSize: pinScreen.keyButtonSize
                             variant: "secondary"
                             textColor: MColors.textPrimary
+                            // E-paper takes the digit at touch-down: its dot is the
+                            // first and only update, drawn with the press.
+                            pressFeedback: !MColors.eink
+                            onPressed: {
+                                if (MColors.eink) {
+                                    HapticManager.light();
+                                    pinScreen.handleInput(pinKey.digit);
+                                }
+                            }
                             onClicked: {
-                                HapticManager.light();
-                                pinScreen.handleInput(pinKey.digit);
+                                if (!MColors.eink) {
+                                    HapticManager.light();
+                                    pinScreen.handleInput(pinKey.digit);
+                                }
                             }
                         }
                     }
@@ -504,9 +515,18 @@ Item {
                         buttonSize: pinScreen.keyButtonSize
                         variant: "secondary"
                         textColor: MColors.textPrimary
+                        pressFeedback: !MColors.eink
+                        onPressed: {
+                            if (MColors.eink) {
+                                HapticManager.light();
+                                pinScreen.handleInput("0");
+                            }
+                        }
                         onClicked: {
-                            HapticManager.light();
-                            pinScreen.handleInput("0");
+                            if (!MColors.eink) {
+                                HapticManager.light();
+                                pinScreen.handleInput("0");
+                            }
                         }
                     }
                 }
