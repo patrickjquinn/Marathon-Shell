@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Find package group $GROUP's $ASSET in the ci-packages store, or claim it
+# (an asset nobody else can upload under the same name) so this job builds
+# it. A claim another run holds is waited on until that run stores the
+# asset, at most $CLAIM_WAIT seconds, so the job keeps its time for a build;
+# past that it fails. Writes hit=true or claim=<name> to $GITHUB_OUTPUT.
+set -eo pipefail
+: "${ASSET:?}" "${GROUP:?}" "${GITHUB_RUN_ID:?}" "${GITHUB_OUTPUT:?}" "${RUNNER_TEMP:?}"
+wait=${CLAIM_WAIT:-7200} poll=${CLAIM_POLL:-60}
+
+# A failed lookup is not a miss: a miss costs a build.
+stored() {
+  local names d
+  for d in 10 30 60 0; do
+    names=$(gh release view ci-packages --json assets \
+      --jq '.assets[] | select(.state == "uploaded") | .name') && break
+    [ "$d" != 0 ] || { echo "::error::$GROUP: cannot read the store"; exit 1; }
+    sleep "$d"
+  done
+  grep -qxF "$1" <<< "$names"
+}
+hit() { echo "::notice::$GROUP: $1"; echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; }
+
+[ "$REBUILD" = true ] || ! stored "$ASSET" || hit "$ASSET is in the store, not building"
+claim="$ASSET.claim"
+echo "$GITHUB_RUN_ID" > "$RUNNER_TEMP/$claim"
+deadline=$(( $(date +%s) + wait ))
+while :; do
+  if gh release upload ci-packages "$RUNNER_TEMP/$claim" 2>/dev/null; then
+    # The claim we waited on goes only once its build is stored.
+    if [ "$REBUILD" != true ] && stored "$ASSET"; then
+      gh release delete-asset ci-packages "$claim" -y || true
+      hit "$ASSET is in the store now"
+    fi
+    echo "claim=$claim" >> "$GITHUB_OUTPUT"
+    exit 0
+  fi
+  owner=$(gh release download ci-packages -p "$claim" -O - 2>/dev/null) || owner=""
+  # Its own, from an attempt that died, or a finished run's.
+  if [ -n "$owner" ] && { [ "$owner" = "$GITHUB_RUN_ID" ] ||
+      [ "$(gh run view "$owner" --json status --jq .status 2>/dev/null)" = completed ]; }; then
+    echo "::notice::$GROUP: run $owner left its claim; taking it over"
+    gh release delete-asset ci-packages "$claim" -y || true
+    continue
+  fi
+  [ "$REBUILD" = true ] || ! stored "$ASSET" || hit "$ASSET is in the store now"
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "::error::$GROUP: run ${owner:-?} has held $claim for over $(( wait / 60 )) min; stopping so this job is not cut off mid-build. Re-run once that run ends, or delete the claim if its build is dead."
+    exit 1
+  fi
+  [ -z "$owner" ] || echo "$GROUP: run $owner is building $ASSET; waiting"
+  sleep "$poll"
+done
