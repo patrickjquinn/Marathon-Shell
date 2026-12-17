@@ -23,8 +23,8 @@ pub mod qobject {
         /// Listens in `$XDG_RUNTIME_DIR` and exports the Keel environment;
         /// false when it cannot. SIGTERM becomes `closeRequested`.
         fn start(self: Pin<&mut KeelHost>, dpi: i32) -> bool;
-        /// Reads and follows the shell's ambience: at start, or in a pool
-        /// spare once it is adopted and has its app's bus.
+        /// Reads the shell's ambience, waiting for it, then follows it: at
+        /// start, or in a pool spare once it is adopted and has its app's bus.
         #[cxx_name = "followAmbience"]
         fn follow_ambience(self: &KeelHost);
         #[cxx_name = "setActive"]
@@ -102,6 +102,7 @@ impl KeelHost {
     fn follow_ambience(&self) {
         if let Some(host) = host() {
             host.follow_ambience();
+            export(host);
         }
     }
 

@@ -268,7 +268,11 @@ What apps get today, with no change to them:
   Text carets do not blink, a tap hint shows still, and a swipe hint's
   moving finger and the swipe-away wiggle do not run. An animator cannot run for 0 ms (it writes
   back its previous value), so a `FadeAnimator` lands on the next frame,
-  and the press highlight's animator is switched off instead;
+  and the press highlight's animator is switched off instead. The runner
+  reads the shell's ambience (waiting up to 500 ms) and hands it to Keel
+  before it builds the app, so the first page's animations are cuts too:
+  a pooled app used to build its first page with motion on and take the
+  ambience a moment later;
 - the shell's pacing and waveform policy, which see app frames like any
   other content: an app that animates goes `fast` and re-settles.
 

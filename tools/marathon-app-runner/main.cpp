@@ -237,7 +237,8 @@ static bool subtreeHasFocus(const QQuickItem *item) {
 
 // Keel takes the host's ambience from an asynchronous reply, after the
 // window maps; there it counts as a change, and the app fades out and back
-// in, its first frames in the default colours. Hand it over before then.
+// in, its first frames in the default colours. Hand it over before the app
+// is built, so that its first animations already follow Reduce motion.
 static void applyHostAmbience(QQmlEngine *engine) {
     const QString address = qEnvironmentVariable("KEEL_SHELL_DBUS");
     QObject      *shell   = engine->singletonInstance<QObject *>(qmlTypeId("Keel", 1, 0, "Shell"));
@@ -1050,6 +1051,7 @@ int main(int argc, char *argv[]) {
 
                 if (logStartup)
                     marathon::runner::log_startup(appId, "component-ready", startupTimer.elapsed());
+                applyHostAmbience(view.engine());
                 QObject *rootObj = component->create(ctx);
                 if (!rootObj) {
                     qCritical() << "[marathon-app-runner] Failed to create app instance for"
@@ -1091,7 +1093,6 @@ int main(int argc, char *argv[]) {
 
                 if (logStartup)
                     marathon::runner::log_startup(appId, "created", startupTimer.elapsed());
-                applyHostAmbience(view.engine());
                 // Map only once the app's content exists: an earlier show() hands
                 // the shell empty frames, which it reveals as a black window.
                 view.show();
