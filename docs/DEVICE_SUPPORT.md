@@ -34,6 +34,14 @@ what is the device's own:
   governor, call audio, ...), generated from the manifest when the overlay is
   built;
 - greetd and logind configuration, udev rules, firmware dependencies;
+- optionally `stock-firmware.list`, installed as
+  `/usr/lib/marathon/stock-firmware.list`: where the phone keeps its stock
+  firmware (`source super/vendor_a firmware`) and the sha256 of each file.
+  At boot `marathon-phone`'s `marathon-stock-firmware` serves every file that
+  matches its pin from a tmpfs on `/usr/lib/firmware/updates`; the kernel
+  loads the firmware package's copy of a file the phone lacks or holds in
+  another build. `journalctl -u marathon-stock-firmware` says which copy each
+  file is;
 - a kernel or U-Boot fork as a dependency when upstream's is not good enough;
 - for U-Boot devices, `marathon-boot.cmd`, compiled into `boot.scr` at build
   time.

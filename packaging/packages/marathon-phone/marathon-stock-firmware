@@ -1,0 +1,187 @@
+#!/usr/bin/python3 -I
+"""Serve the phone's own firmware where it is the build Marathon pins.
+
+The device package lists, in LIST, where the phone keeps its stock
+firmware and the sha256 of each file:
+
+  source super/vendor_a firmware
+  source super/vendor_b firmware
+  3bfe8a14...  WIFI_RAM_CODE_soc2_2_1d_1.bin
+
+A source is a logical partition in a partition holding Android's dynamic
+partition metadata, and a folder in it. Each source is mounted read-only
+in turn, through a read-only device-mapper device, until every pinned file
+is found. Each file that matches its pin goes to a tmpfs on UPDATES, which
+the kernel searches before /usr/lib/firmware. A file the phone lacks, or
+holds in another build, is not served from the phone: the kernel loads
+the device package's copy from /usr/lib/firmware.
+"""
+import contextlib
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+
+LIST = "/usr/lib/marathon/stock-firmware.list"
+UPDATES = "/usr/lib/firmware/updates"
+SHIPPED = "/usr/lib/firmware"
+
+LP_GEOMETRY, GEOMETRY_MAGIC, HEADER_MAGIC, SECTOR = 4096, 0x616C4467, 0x414C5030, 512
+
+
+def parse(text):
+    """[(partition, logical partition, folder)] and {name: sha256} from a list."""
+    sources, pins = [], {}
+    for n, line in enumerate(text.splitlines(), 1):
+        words = line.split("#", 1)[0].split()
+        if not words:
+            continue
+        if words[0] == "source" and len(words) == 3 and words[1].count("/") == 1:
+            sources.append((*words[1].split("/"), words[2]))
+        elif len(words) == 2 and re.fullmatch(r"[0-9a-f]{64}", words[0]) \
+                and ".." not in words[1].split("/") and not words[1].startswith("/"):
+            pins[words[1]] = words[0]
+        else:
+            raise ValueError(f"line {n}: {line.strip()!r} is neither a source nor a sha256 and a file name")
+    return sources, pins
+
+
+def lp_extents(dev, name):
+    """NAME's extents in DEV's dynamic partition metadata, [(offset, length)] in
+    bytes; the first metadata slot that gives it any."""
+    with open(dev, "rb") as f:
+        f.seek(LP_GEOMETRY)
+        geo = f.read(4096)
+        if struct.unpack_from("<I", geo)[0] != GEOMETRY_MAGIC:
+            return None
+        metadata_max, slots = struct.unpack_from("<II", geo, 40)
+        for slot in range(slots):
+            f.seek(LP_GEOMETRY + 2 * 4096 + slot * metadata_max)
+            head = f.read(metadata_max)
+            magic, _, _, header_size = struct.unpack_from("<IHHI", head)
+            if magic != HEADER_MAGIC:
+                continue
+            parts, extents = (struct.unpack_from("<III", head, 80 + 12 * i) for i in range(2))
+            tables = head[header_size:]
+            for i in range(parts[1]):
+                raw, _, first, count, _ = struct.unpack_from("<36sIIII", tables, parts[0] + i * parts[2])
+                if raw.rstrip(b"\0").decode() != name or not count:
+                    continue
+                runs = []
+                for j in range(count):
+                    sectors, kind, start, device = struct.unpack_from(
+                        "<QIQI", tables, extents[0] + (first + j) * extents[2])
+                    if kind != 0 or device != 0:
+                        return None
+                    runs.append((start * SECTOR, sectors * SECTOR))
+                return runs
+    return None
+
+
+@contextlib.contextmanager
+def mounted(partition, logical):
+    """LOGICAL, mounted read-only; None if the phone does not have it."""
+    dev = f"/dev/disk/by-partlabel/{partition}"
+    subprocess.run(["udevadm", "wait", "--timeout=10", dev], check=False, capture_output=True)
+    try:
+        runs = lp_extents(dev, logical)
+    except OSError:
+        runs = None
+    if not runs:
+        yield None
+        return
+    table, at = "", 0
+    for off, length in runs:
+        table += f"{at} {length // SECTOR} linear {dev} {off // SECTOR}\n"
+        at += length // SECTOR
+    dm = f"marathon-stock-{logical}"
+    subprocess.run(["dmsetup", "create", "--readonly", dm], input=table, text=True, check=True)
+    try:
+        with tempfile.TemporaryDirectory(dir="/run") as mnt:
+            if subprocess.run(["mount", "-o", "ro,nodev,nosuid,noexec", f"/dev/mapper/{dm}", mnt]).returncode:
+                yield None
+                return
+            try:
+                yield mnt
+            finally:
+                subprocess.run(["umount", mnt], check=True)
+    finally:
+        subprocess.run(["dmsetup", "remove", dm], check=True)
+
+
+def pick(pins, folders):
+    """For each pinned file, the first of FOLDERS, (label, path) pairs, that holds
+    it at its pin: {name: (label, bytes)}, and {name: [labels with another build]}."""
+    found, other = {}, {}
+    for label, folder in folders:
+        for name, want in pins.items():
+            if name in found:
+                continue
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    data = f.read()
+            except FileNotFoundError:
+                continue
+            if hashlib.sha256(data).hexdigest() == want:
+                found[name] = (label, data)
+            else:
+                other.setdefault(name, []).append(label)
+        if len(found) == len(pins):
+            break
+    return found, other
+
+
+def sources(listed):
+    """Each source's folder while it is mounted, as (label, path)."""
+    for partition, logical, folder in listed:
+        label = f"{partition}/{logical}"
+        with mounted(partition, logical) as mnt:
+            if mnt is None:
+                print(f"{label}: not on this phone")
+                continue
+            yield label, os.path.join(mnt, folder)
+
+
+def serve(found, dest):
+    """Write FOUND's files under DEST, each replaced whole."""
+    for name, (_, data) in found.items():
+        path = os.path.join(dest, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "wb") as f:
+            f.write(data)
+        os.replace(path + ".new", path)
+
+
+def report(pins, found, other, shipped):
+    """One line per pinned file: where the kernel gets it from."""
+    for name in pins:
+        if name in found:
+            yield "", f"{name}: the phone's, from {found[name][0]}"
+            continue
+        why = f"another build on {', '.join(other[name])}" if name in other else "not on the phone"
+        if any(os.path.exists(os.path.join(shipped, name + z)) for z in ("", ".zst", ".xz")):
+            yield "", f"{name}: Marathon's copy ({why})"
+        else:
+            yield "<4>", f"{name}: no copy ({why}, and Marathon ships none)"
+
+
+def main():
+    with open(LIST) as f:
+        listed, pins = parse(f.read())
+    with contextlib.closing(sources(listed)) as folders:
+        found, other = pick(pins, folders)
+    if os.path.ismount(UPDATES):
+        subprocess.run(["umount", UPDATES], check=True)
+    if found:
+        subprocess.run(["mount", "-t", "tmpfs", "-o", "mode=0755,nosuid,nodev,noexec", "stock-firmware", UPDATES],
+                       check=True)
+        serve(found, UPDATES)
+    for level, line in report(pins, found, other, SHIPPED):
+        print(level + line)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

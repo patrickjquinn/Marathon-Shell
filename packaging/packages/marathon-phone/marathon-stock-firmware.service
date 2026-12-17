@@ -1,0 +1,16 @@
+[Unit]
+Description=Serve the phone's own firmware where it is the pinned build
+ConditionPathExists=/usr/lib/marathon/stock-firmware.list
+DefaultDependencies=no
+After=systemd-udev-trigger.service
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/marathon-stock-firmware
+# It runs before sysinit.target: a stuck mount must not hold the boot.
+TimeoutStartSec=30
+
+[Install]
+WantedBy=sysinit.target
