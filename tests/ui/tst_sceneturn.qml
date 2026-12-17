@@ -137,6 +137,8 @@ TestCase {
     }
 
     function test_aTurnWhileCapturingTakesTheLatest() {
+        // Held until the app draws, so the angle is read before the turn.
+        turner.ready = false;
         turner.turn("landscape");
         turner.turn("landscape-inverted");
         tryVerify(() => compositor.turns.length === 1);
