@@ -16,6 +16,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use futures_lite::StreamExt as _;
 use nusb::transfer::{
     Buffer, Bulk, ControlOut, ControlType, Direction, In, Out, Recipient, TransferError,
 };
@@ -94,6 +95,21 @@ pub fn wait_for_phone(timeout: Duration) -> io::Result<Option<Phone>> {
             return Ok(None);
         }
         thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Devices arriving on and leaving the bus, to wait on instead of polling
+/// for a phone.
+pub struct Watch(nusb::hotplug::HotplugWatch);
+
+impl Watch {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self(nusb::watch_devices()?))
+    }
+
+    /// Blocks until a device arrives or leaves.
+    pub fn wait(&mut self) {
+        futures_lite::future::block_on(self.0.next());
     }
 }
 
