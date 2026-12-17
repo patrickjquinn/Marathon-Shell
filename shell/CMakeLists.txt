@@ -53,6 +53,8 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/symcontrol.cpp
         src/wayland/fifov1.h
         src/wayland/fifov1.cpp
+        src/wayland/framewatchdog.h
+        src/wayland/framewatchdog.cpp
         src/wayland/committimingv1.h
         src/wayland/committimingv1.cpp
         src/wayland/linuxdmabufv1.h

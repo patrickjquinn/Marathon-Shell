@@ -6,6 +6,7 @@
 #include "marathon-shell-native/src/apps.cxxqt.h"
 #include "src/wayland/committimingv1.h"
 #include "src/wayland/fifov1.h"
+#include "src/wayland/framewatchdog.h"
 #include "src/wayland/linuxdmabufv1.h"
 #include "src/wayland/wldrm.h"
 #include "src/wayland/nativeclientscale.h"
@@ -54,6 +55,7 @@
 #include <xf86drmMode.h>
 #include <drm_fourcc.h>
 #include <sys/mman.h>
+#include <csignal>
 #include <cstring>
 #include <wayland-server-core.h>
 
@@ -567,6 +569,42 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     if (m_discardFrontBuffer)
         qInfo() << "[WaylandCompositor] Front-buffer discard ENABLED (eager client "
                    "buffer release)";
+
+    // eglfs_kms waits in the swap for the last page flip with no timeout.
+    // While it is stuck, re-commit the CRTC each second: the kernel takes it
+    // only if the flip completed and lost its event, and the new event, keyed
+    // to eglfs_kms's screen, ends the wait. At 5 s stop the shell, releasing
+    // DRM master, and greetd starts a fresh one.
+    if (QGuiApplication::platformName() == QLatin1String("eglfs") && initAtomicDisplay()) {
+        const int      fd       = m_driFd;
+        const uint32_t crtc     = m_crtcId;
+        const uint32_t active   = m_crtcActivePropId;
+        void *const    screen   = m_window->screen()->handle();
+        auto          *watchdog = new FrameWatchdog(
+            1000, 5000,
+            [=] {
+                drmModeAtomicReq *req = drmModeAtomicAlloc();
+                drmModeAtomicAddProperty(req, crtc, active, 1);
+                const int ret =
+                    drmModeAtomicCommit(fd, req,
+                                        DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_ATOMIC_ALLOW_MODESET |
+                                            DRM_MODE_PAGE_FLIP_EVENT,
+                                        screen);
+                drmModeAtomicFree(req);
+                qCritical() << "[WaylandCompositor] frame stuck on a page flip; CRTC re-commit:"
+                            << (ret ? strerror(-ret) : "queued");
+            },
+            [] {
+                qCritical() << "[WaylandCompositor] page flip stuck 5 s; stopping the shell";
+                ::kill(::getpid(), SIGTERM);
+            },
+            this);
+        connect(m_window, &QQuickWindow::afterRendering, watchdog, &FrameWatchdog::arm,
+                Qt::DirectConnection);
+        connect(m_window, &QQuickWindow::afterFrameEnd, watchdog, &FrameWatchdog::disarm,
+                Qt::DirectConnection);
+        watchdog->start();
+    }
 
     if (envBool("MARATHON_FRAME_TIMING", false)) {
         marathon::diag::installFrameTimingTracker(m_window, QStringLiteral("compositor"));
