@@ -1311,6 +1311,10 @@ int main(int argc, char *argv[]) {
                 const int  savedErrno = errno;
                 const char b          = 1;
                 (void)::write(termPipe[1], &b, 1);
+                // A GUI thread stuck behind the render thread never reads the
+                // pipe; SIGALRM's default action ends the shell regardless.
+                if (const unsigned left = ::alarm(5))
+                    ::alarm(left);
                 errno = savedErrno;
             };
             sigemptyset(&sa.sa_mask);

@@ -134,6 +134,12 @@ add_executable(test_shell_hiddenframethrottle test_hiddenframethrottle.cpp)
 target_link_libraries(test_shell_hiddenframethrottle Qt6::Test Qt6::Core)
 add_test(NAME Shell_HiddenFrameThrottle COMMAND test_shell_hiddenframethrottle)
 
+# A swap stuck on a page flip that never completes: re-commit, then give up
+add_executable(test_shell_framewatchdog test_framewatchdog.cpp
+    ../../shell/src/wayland/framewatchdog.cpp)
+target_link_libraries(test_shell_framewatchdog Qt6::Test Qt6::Core)
+add_test(NAME Shell_FrameWatchdog COMMAND test_shell_framewatchdog)
+
 # NativeClientScale: the scale native apps get, and a client being told it
 find_package(Qt6 COMPONENTS WaylandCompositor)
 find_package(PkgConfig REQUIRED)
