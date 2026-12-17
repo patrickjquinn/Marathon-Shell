@@ -157,6 +157,12 @@ any item.
     coming up does not clear; it is typed on at once. Resting in `quality`
     after `fast` leaves residue only a flashing clear removes: the screen
     sharpens after one;
+  - automatically, once the screen rests after use: after a touch, a
+    scroll or typing that drew something, once nothing has been touched
+    or drawn for 4 s (`EINK_IDLE_CLEAR_MS` in the device profile, 0 turns
+    it off), at most one every 10 s. Any touch puts a pending clear back,
+    so it never lands in front of a touch's answer; a screen nobody used
+    (a notification, the clock) does not clear;
   - automatically, on a budget: each frame drawn in `fast` adds one unit of
     ghosting. At 200 units (about ten seconds of scrolling), once the
     screen has been still for 3 s, the shell clears; at most one budget

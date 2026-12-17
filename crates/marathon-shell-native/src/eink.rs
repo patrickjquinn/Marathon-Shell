@@ -162,6 +162,7 @@ pub(crate) fn start(root: &Path) -> bool {
     // The two numbers a camera on the panel has to settle.
     let tuning = Tuning {
         settle: env_ms("MARATHON_EINK_SETTLE_MS", 350),
+        idle_clear: Duration::from_millis(crate::device::VALUES.eink_idle_clear_ms()),
         ..Tuning::default()
     };
     let (tx, rx) = mpsc::channel();
