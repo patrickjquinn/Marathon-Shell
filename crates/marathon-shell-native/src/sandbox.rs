@@ -217,6 +217,9 @@ fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
             var_or("MARATHON_WL_SOCKET_NAME", "marathon-wayland-0"),
         ),
         ("QT_IM_MODULE", "wayland".to_owned()),
+        // The compositor holds a hidden window's frame callbacks until it is
+        // shown; Qt's 100 ms timeout would unexpose it and redraw it then.
+        ("QT_WAYLAND_FRAME_CALLBACK_TIMEOUT", "0".to_owned()),
         ("QT_QPA_GENERIC_PLUGINS", "marathontouch".to_owned()),
         (
             "QSG_ANTIALIASING_METHOD",

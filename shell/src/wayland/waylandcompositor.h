@@ -26,7 +26,6 @@
 
 #include <functional>
 
-#include "src/wayland/hiddenframethrottle.h"
 #include "src/wayland/keyremap.h"
 #include "src/wayland/symcontrol.h"
 
@@ -407,9 +406,8 @@ class WaylandCompositor : public QWaylandCompositor {
     QAtomicInt m_activeFrameCredits{0};
 
     // Frame callbacks in the present pipeline: shown surfaces every frame,
-    // hidden ones (MARATHON_HIDDEN_THROTTLE, default on) about once a
-    // second, from the timer when the compositor itself is idle.
-    void sendPacedFrameCallbacks(bool idleTick);
+    // hidden ones (MARATHON_HIDDEN_THROTTLE, default on) once shown again.
+    void sendPacedFrameCallbacks();
     // Frames latch MARATHON_FRAME_PHASE_MS (0 by default) after the previous
     // vblank. Positive values retain the experimental late-latch path.
     int  m_framePhaseMs = 0;
@@ -430,8 +428,6 @@ class WaylandCompositor : public QWaylandCompositor {
     qint64                 m_softPeriodUs   = 0; // Without a vblank, frames start this apart.
     qint64                 m_softFrameUs    = 0;
     bool                   m_hiddenThrottle = true;
-    HiddenFrameThrottle    m_frameThrottle;
-    QElapsedTimer          m_frameClock;
     QElapsedTimer          m_lastUserInput;
     QElapsedTimer          m_activityEmitted;
     bool                   m_superShortcut = false;
@@ -458,7 +454,6 @@ class WaylandCompositor : public QWaylandCompositor {
     bool                    m_menuHeld      = false;
     QElapsedTimer           m_keyboardFocusSince;
     QStringList             m_secureApps;
-    QTimer                  m_hiddenFrameTimer;
     QSet<QWaylandSurface *> m_enteredSurfaces;
 
     bool                    m_discardFrontBuffer = false;

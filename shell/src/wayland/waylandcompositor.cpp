@@ -465,11 +465,6 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     if (m_presentPipeline && m_window && m_output) {
         m_output->setAutomaticFrameCallback(false);
         m_hiddenThrottle = envBool("MARATHON_HIDDEN_THROTTLE", true);
-        m_frameClock.start();
-        m_hiddenFrameTimer.setSingleShot(true);
-        m_hiddenFrameTimer.setInterval(int(m_frameThrottle.interval()));
-        connect(&m_hiddenFrameTimer, &QTimer::timeout, this,
-                [this]() { sendPacedFrameCallbacks(true); });
         // beforeSynchronizing runs on the render thread while the GUI thread
         // is blocked in sync -- the safe point to touch wl_display. Sending
         // the frame callback here (frame START, before our own present) hands
@@ -496,7 +491,7 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
             m_callbackTimer.setSingleShot(true);
             m_callbackTimer.setTimerType(Qt::PreciseTimer);
             connect(&m_callbackTimer, &QTimer::timeout, this,
-                    [this]() { sendPacedFrameCallbacks(false); });
+                    [this]() { sendPacedFrameCallbacks(); });
             connect(
                 m_window, &QQuickWindow::beforeSynchronizing, this,
                 [this]() {
@@ -513,7 +508,7 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
         } else {
             connect(
                 m_window, &QQuickWindow::beforeSynchronizing, this,
-                [this]() { sendPacedFrameCallbacks(false); }, Qt::DirectConnection);
+                [this]() { sendPacedFrameCallbacks(); }, Qt::DirectConnection);
         }
         // An update asked for while a frame is in flight runs at its swap:
         // the GUI thread would block in the sync until the flip, holding
@@ -952,6 +947,9 @@ void WaylandCompositor::launchApp(const QString &command, const QVariantMap &ext
     }
 
     env.insert("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
+    // A hidden window's frame callbacks wait until it is shown; Qt's 100 ms
+    // timeout would unexpose it meanwhile and redraw it on the callback.
+    env.insert("QT_WAYLAND_FRAME_CALLBACK_TIMEOUT", "0");
 
     if (!isFlatpak && !isSnap && !extraEnv.contains("QT_MEDIA_BACKEND"))
         env.insert("QT_MEDIA_BACKEND", "ffmpeg");
@@ -1241,12 +1239,12 @@ void WaylandCompositor::setSecureApps(const QStringList &appIds) {
     m_secureApps = appIds;
 }
 
-// Runs on the render thread in beforeSynchronizing (GUI thread blocked), or
-// on the GUI thread from the idle timer: never both at once.
-void WaylandCompositor::sendPacedFrameCallbacks(bool idleTick) {
-    const qint64                   now  = m_frameClock.elapsed();
-    bool                           held = false;
-    const QList<QWaylandSurface *> all  = QWaylandCompositor::surfaces();
+// Runs on the render thread in beforeSynchronizing (GUI thread blocked).
+// A hidden surface's callbacks wait until it is shown: sent unseen, they
+// only make the client draw again (Qt redraws on each one after its 100 ms
+// callback timeout unexposed the window).
+void WaylandCompositor::sendPacedFrameCallbacks() {
+    const QList<QWaylandSurface *> all = QWaylandCompositor::surfaces();
     for (QWaylandSurface *surface : all) {
         if (!surface->hasContent() || !surface->primaryView())
             continue;
@@ -1254,36 +1252,19 @@ void WaylandCompositor::sendPacedFrameCallbacks(bool idleTick) {
             m_output->surfaceEnter(surface);
             m_enteredSurfaces.insert(surface);
         }
-        const bool shown = !m_hiddenThrottle || surfaceShown(surface);
-        if (idleTick && shown)
+        if (m_hiddenThrottle && !surfaceShown(surface))
             continue;
-        if (!m_frameThrottle.allow(surface, shown, now)) {
-            held = true;
-            continue;
-        }
-        if (idleTick)
-            surface->frameStarted();
         surface->sendFrameCallbacks();
     }
     wl_display_flush_clients(display());
-    if (held)
-        QMetaObject::invokeMethod(
-            this,
-            [this]() {
-                if (!m_hiddenFrameTimer.isActive())
-                    m_hiddenFrameTimer.start();
-            },
-            Qt::QueuedConnection);
 }
 
 void WaylandCompositor::handleSurfaceCreated(QWaylandSurface *surface) {
     if (wlVerbose())
         qDebug() << "[WaylandCompositor] Surface created:" << surface;
 
-    connect(surface, &QObject::destroyed, this, [this, surface]() {
-        m_enteredSurfaces.remove(surface);
-        m_frameThrottle.forget(surface);
-    });
+    connect(surface, &QObject::destroyed, this,
+            [this, surface]() { m_enteredSurfaces.remove(surface); });
 
     connect(surface, &QWaylandSurface::surfaceDestroyed, this,
             &WaylandCompositor::handleSurfaceDestroyed);
