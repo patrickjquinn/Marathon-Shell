@@ -8,6 +8,8 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     // 1 while the panel is in its fast waveform: two levels.
     float binary;
+    // 1 for the frame a level off that a settle shows first (einkNudgeMs).
+    float nudge;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -36,5 +38,7 @@ void main()
     float y = dot(c.rgb + vec3(1.0 - c.a), vec3(0.299, 0.587, 0.114));
     float t = threshold(gl_FragCoord.xy);
     float g = binary > 0.5 ? step(t, y) : floor(y * 15.0 + 0.5) / 15.0;
+    if (nudge > 0.5)
+        g += g < 0.5 ? 1.0 / 15.0 : -1.0 / 15.0;
     fragColor = vec4(vec3(g), 1.0) * qt_Opacity;
 }

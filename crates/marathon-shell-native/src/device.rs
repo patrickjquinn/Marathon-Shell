@@ -76,6 +76,10 @@ mod ffi {
         cutout_y: i32,
         cutout_width: i32,
         cutout_height: i32,
+        /// E-paper: ms a settle back from fast shows every pixel a grey
+        /// level off before the true frame, so pixels unchanged since the
+        /// fast frame are driven again; 0 is off.
+        eink_nudge_ms: i32,
     }
 
     #[namespace = "marathon::device"]
@@ -296,6 +300,7 @@ fn profile() -> Profile {
         cutout_y,
         cutout_width,
         cutout_height,
+        eink_nudge_ms: v.number("MARATHON_EINK_NUDGE_MS", "EINK_NUDGE_MS", 0, |n| *n >= 0),
     }
 }
 
