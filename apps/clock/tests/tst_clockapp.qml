@@ -316,7 +316,7 @@ TestCase {
         const tabs = tabsOf(app);
         tabs.moveTo(3, PagedView.Immediate);
         let presets = null;
-        tryVerify(() => (presets = findChild(tabs.currentItem, "presets")) !== null, 3000);
+        tryVerify(() => (presets = findChild(tabs.currentItem, "presets")) !== null && presets.itemAt(2) !== null, 3000);
         const dial = findChild(tabs.currentItem, "timerDial");
         const hint = findChild(tabs.currentItem, "timerHint");
         verify(!dial.enabled);
