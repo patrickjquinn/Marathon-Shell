@@ -8,7 +8,7 @@
 cmd_tap() {
     local x="${1:-}" y="${2:-}"
     [ -z "$x" ] || [ -z "$y" ] && { marathon::error "usage: marathon tap <x> <y>"; return 2; }
-    marathon::ssh "marathon-touchctl tap $x $y" >/dev/null
+    marathon::ssh::root "marathon-touchctl tap $x $y" >/dev/null
     marathon::success "tapped ($x, $y)"
 }
 
@@ -19,7 +19,7 @@ cmd_swipe() {
         return 2
     fi
     local steps="${5:-30}"
-    marathon::ssh "marathon-touchctl swipe $1 $2 $3 $4 $steps" >/dev/null
+    marathon::ssh::root "marathon-touchctl swipe $1 $2 $3 $4 $steps" >/dev/null
     marathon::success "swiped ($1,$2) → ($3,$4) in $steps steps"
 }
 

@@ -40,7 +40,7 @@ cmd_pull() {
     [ $# -lt 2 ] && { marathon::error "usage: marathon pull <remote-path> <local>"; return 2; }
     marathon::debug "scp $MARATHON_HOST:$1 -> $2"
     # shellcheck disable=SC2154  # _marathon_ssh_opts is set in common.sh
-    sshpass -p "$MARATHON_PASSWORD" scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$1" "$2"
+    marathon::sshpass scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$1" "$2"
 }
 
 # ── status ──────────────────────────────────────────────────────────
@@ -130,7 +130,7 @@ cmd_deploy() {
     # Let the compositor run its normal app shutdown before greetd tears the
     # session down.  The session entry point also retires frozen Flatpak scopes
     # as a hard backstop for clients that cannot acknowledge the close.
-    marathon::ssh 'mv /tmp/marathon-shell-bin.new /usr/bin/marathon-shell-bin && chmod 755 /usr/bin/marathon-shell-bin || exit; marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd' >/dev/null
+    marathon::ssh::root 'mv /tmp/marathon-shell-bin.new /usr/bin/marathon-shell-bin && chmod 755 /usr/bin/marathon-shell-bin || exit; marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd' >/dev/null
 
     marathon::step "wait for shell up"
     local deadline=$(( $(date +%s) + 30 ))
@@ -166,7 +166,7 @@ cmd_build_shell() {
 # ── reset ───────────────────────────────────────────────────────────
 cmd_reset() {
     marathon::info "restart greetd (safer than pkill)"
-    marathon::ssh 'marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd'
+    marathon::ssh::root 'marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd'
     marathon::step "wait for shell"
     marathon::wait_reachable 30 || return 1
     local deadline=$(( $(date +%s) + 20 ))
