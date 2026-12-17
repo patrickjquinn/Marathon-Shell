@@ -256,11 +256,15 @@ Item {
         darkest: AmbienceService.darkest
     }
 
+    // A key low, where the boot PIN pad (MarathonHomeUnlock) puts its own under
+    // the mark, so the hand-over from it holds still.
     Column {
+        id: pad
+
         anchors.centerIn: parent
         // Rises into place as the pad fades in.
         scale: 0.94 + 0.06 * pinScreen.opacity
-        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.safeAreaBottom - footer.height) / 2) : Math.round(-20 * Constants.scaleFactor)
+        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.safeAreaBottom - footer.height) / 2) : Math.round(pinScreen.keyButtonSize * Constants.scaleFactor)
         spacing: Math.round(pinScreen.columnSpacing * Constants.scaleFactor)
         z: 100
         // layer.enabled removed — see note at the root pinScreen Item.
@@ -281,7 +285,7 @@ Item {
             }
         }
 
-        // The code field: a dot per digit, backspace at its end.
+        // The code field: a dot per digit, backspace at its end, a message below.
         Item {
             anchors.horizontalCenter: parent.horizontalCenter
             // Six dots centred, clear of a key-sized cell either side.
@@ -343,73 +347,83 @@ Item {
                     pinScreen.error = "";
                 }
             }
+
+            // In the gap under the dots, so a message never shifts the keypad.
+            Item {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height
+                width: pinScreen.width - 2 * Silica.Theme.horizontalPageMargin
+                height: pad.spacing + (messageRoom.visible ? messageRoom.height + pad.spacing : 0)
+                opacity: errorText.text !== "" ? 1 : 0
+
+                FontMetrics {
+                    id: errorMetrics
+
+                    font: errorText.font
+                }
+
+                Text {
+                    id: errorText
+
+                    objectName: "pinMessage"
+                    anchors.centerIn: parent
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: pinScreen.error || pinScreen.sensorPrompt || pinScreen.fingerprintHint
+                    color: pinScreen.error !== "" ? Silica.Theme.errorColor : Silica.Theme.secondaryColor
+                    font.family: Silica.Theme.fontFamily
+                    font.pixelSize: Silica.Theme.fontSizeSmall
+                    renderType: Text.QtRendering
+                }
+
+                Behavior on opacity {
+                    NumberAnimation {
+                        duration: MMotion.ms(150)
+                        easing.type: Easing.OutCubic
+                    }
+                }
+
+                SequentialAnimation on x {
+                    running: pinScreen.error !== "" && !MMotion.reduceMotion
+
+                    NumberAnimation {
+                        to: 8
+                        duration: MMotion.ms(40)
+                    }
+
+                    NumberAnimation {
+                        to: -8
+                        duration: MMotion.ms(40)
+                    }
+
+                    NumberAnimation {
+                        to: 4
+                        duration: MMotion.ms(40)
+                    }
+
+                    NumberAnimation {
+                        to: -4
+                        duration: MMotion.ms(40)
+                    }
+
+                    NumberAnimation {
+                        to: 0
+                        duration: MMotion.ms(40)
+                    }
+                }
+            }
         }
 
-        // Two lines reserved, so an error never shifts the keypad.
+        // The compact pad's spacing is too tight for the message: two lines held.
         Item {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: pinScreen.width - 2 * Silica.Theme.horizontalPageMargin
+            id: messageRoom
+
+            visible: pinScreen.compactLayout
+            width: 1
             height: Math.ceil(errorMetrics.height * 2)
-            opacity: errorText.text !== "" ? 1 : 0
-
-            FontMetrics {
-                id: errorMetrics
-
-                font: errorText.font
-            }
-
-            Text {
-                id: errorText
-
-                objectName: "pinMessage"
-                anchors.centerIn: parent
-                maximumLineCount: 2
-                elide: Text.ElideRight
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                text: pinScreen.error || pinScreen.sensorPrompt || pinScreen.fingerprintHint
-                color: pinScreen.error !== "" ? Silica.Theme.errorColor : Silica.Theme.secondaryColor
-                font.family: Silica.Theme.fontFamily
-                font.pixelSize: Silica.Theme.fontSizeSmall
-                renderType: Text.QtRendering
-            }
-
-            Behavior on opacity {
-                NumberAnimation {
-                    duration: MMotion.ms(150)
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            SequentialAnimation on x {
-                running: pinScreen.error !== "" && !MMotion.reduceMotion
-
-                NumberAnimation {
-                    to: 8
-                    duration: MMotion.ms(40)
-                }
-
-                NumberAnimation {
-                    to: -8
-                    duration: MMotion.ms(40)
-                }
-
-                NumberAnimation {
-                    to: 4
-                    duration: MMotion.ms(40)
-                }
-
-                NumberAnimation {
-                    to: -4
-                    duration: MMotion.ms(40)
-                }
-
-                NumberAnimation {
-                    to: 0
-                    duration: MMotion.ms(40)
-                }
-            }
         }
 
         Column {

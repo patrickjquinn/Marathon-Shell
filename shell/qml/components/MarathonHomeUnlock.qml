@@ -121,14 +121,15 @@ Item {
         liftTarget: Qt.rect((root.width - logo) / 2, pad.y - pad.spacing - (disc + logo) / 2, logo, logo)
     }
 
-    // Where MarathonPinScreen puts it, so the lock screen's pad lands on this one.
+    // Where MarathonPinScreen puts it, so the lock screen's pad lands on this one:
+    // a key low, so the mark and the pad together sit just below centre.
     Column {
         id: pad
 
         opacity: root.lift
         enabled: root.lift === 1
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: root.compactLayout ? Math.round((Constants.statusBarHeight - Constants.navBarHeight - Silica.Theme.itemSizeSmall) / 2) : Math.round(-20 * Constants.scaleFactor)
+        anchors.verticalCenterOffset: root.compactLayout ? Math.round((Constants.statusBarHeight - Constants.navBarHeight - Silica.Theme.itemSizeSmall) / 2) : Math.round(root.keyButtonSize * Constants.scaleFactor)
         spacing: Math.round((root.compactLayout ? 8 * root.compactUnit : 24) * Constants.scaleFactor)
 
         Text {
@@ -140,7 +141,7 @@ Item {
             renderType: Text.QtRendering
         }
 
-        // A dot per digit, backspace at the end.
+        // A dot per digit, backspace at the end, the error below.
         Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.max(keypad.width, Math.round((6 * 14 + 5 * 16 + 2 * (root.keyButtonSize + root.keyCellPadding)) * Constants.scaleFactor))
@@ -186,30 +187,40 @@ Item {
                 visible: root.pin.length > 0 && !root.unlock.busy
                 onClicked: root.erase()
             }
-        }
 
-        // Two lines held, so an error never moves the keypad.
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: root.width - 2 * Silica.Theme.paddingLarge
-            height: Math.ceil(fontMetrics.height * 2)
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-            text: root.error
-            color: Silica.Theme.errorColor
-            font.family: Silica.Theme.fontFamily
-            font.pixelSize: Silica.Theme.fontSizeSmall
-            renderType: Text.QtRendering
-
-            FontMetrics {
-                id: fontMetrics
-
+            // In the gap under the dots, so an error never moves the keypad.
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height
+                width: root.width - 2 * Silica.Theme.paddingLarge
+                height: pad.spacing + (errorRoom.visible ? errorRoom.height + pad.spacing : 0)
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                text: root.error
+                color: Silica.Theme.errorColor
                 font.family: Silica.Theme.fontFamily
                 font.pixelSize: Silica.Theme.fontSizeSmall
+                renderType: Text.QtRendering
+
+                FontMetrics {
+                    id: fontMetrics
+
+                    font.family: Silica.Theme.fontFamily
+                    font.pixelSize: Silica.Theme.fontSizeSmall
+                }
             }
+        }
+
+        // The compact pad's spacing is too tight for the error: two lines held.
+        Item {
+            id: errorRoom
+
+            visible: root.compactLayout
+            width: 1
+            height: Math.ceil(fontMetrics.height * 2)
         }
 
         Grid {
