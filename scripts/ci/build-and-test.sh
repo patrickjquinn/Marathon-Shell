@@ -74,7 +74,7 @@ cmake --build build
 # How much of the QML of each module qmlcachegen compiled to C++.
 cmake --build build --target all_aotstats >/dev/null
 grep -E "^Module .*: [0-9]|^Total" build/.rcc/qmlcache/all_aotstats.txt
-ctest --test-dir build --output-on-failure -j"$(nproc)"
+ctest --test-dir build --output-on-failure
 # ctest shows no output for a suite that passes, so print the totals of each.
 awk "/^[0-9]+\/[0-9]+ Test: /{t=\$3} /^Totals:/{print t \": \" \$0}" build/Testing/Temporary/LastTest.log
 # ctest ran tests/ui under C; dates and times read differently under en_US.
