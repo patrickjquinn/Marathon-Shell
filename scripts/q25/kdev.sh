@@ -5,6 +5,7 @@
 #   kdev.sh init            full tree at $KDEV/src: base tarball + the package's patches
 #   kdev.sh build           incremental build into $KDEV/out (no debug info)
 #   kdev.sh deploy          one-shot boot of the build on the phone, then reboot
+#   kdev.sh check           whether the phone runs the build (a one-shot can fall back)
 #   kdev.sh export N        format-patch the last N commits into the package
 #
 # The phone keeps its installed kernel; the build boots once from
@@ -126,6 +127,17 @@ deploy)
 		echo "kdev: sent the /home PIN over USB"
 	fi
 	;;
+check)
+	: "${Q25_HOST:?set Q25_HOST}" "${SSHPASS:?set SSHPASS}"
+	built=$(sed -n 's/^#define UTS_VERSION "\(.*\)"$/\1/p' "$OUT/include/generated/utsversion.h")
+	running=$(ssh_ 'uname -v')
+	if [ "$running" = "$built" ]; then
+		echo "kdev: the phone runs the build ($built)"
+	else
+		echo "kdev: the phone runs $running, not the build ($built): the one-shot fell back" >&2
+		exit 1
+	fi
+	;;
 export)
 	n=${2:?usage: kdev.sh export N}
 	last=$(patches | tail -1 | sed 's#.*/0*\([0-9]*\)-.*#\1#')
@@ -133,7 +145,7 @@ export)
 	echo "kdev: add the new patches to $PKG/APKBUILD (source + sha512sums) and bump pkgrel"
 	;;
 *)
-	sed -n '2,17s/^# \{0,1\}//p' "$0"
+	sed -n '2,20s/^# \{0,1\}//p' "$0"
 	exit 1
 	;;
 esac
