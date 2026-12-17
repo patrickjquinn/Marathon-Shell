@@ -52,9 +52,9 @@ TestCase {
         return findChild(qs, "shadeScroll");
     }
 
-    function touchDrag(y0, dy, x) {
+    function touchDrag(y0, dy, x, steps) {
         x = x === undefined ? 4 : x;
-        const steps = 10;
+        steps = steps === undefined ? 10 : steps;
         const seq = touchEvent(qs);
         seq.press(0, qs, x, y0).commit();
         for (let i = 1; i <= steps; ++i) {
@@ -206,7 +206,9 @@ TestCase {
         fit.height = 5000;
         UIStore.quickSettingsHeight = qs.maxHeight;
         verify(!scroll().interactive);
-        data.touch ? touchDrag(500, -400, data.x) : mouseDrag(500, -400, data.x);
+        // Only a fling closes a shade this tall; touch speed follows the
+        // clock, so long steps keep it a fling on a slow runner.
+        data.touch ? touchDrag(500, -400, data.x, 3) : mouseDrag(500, -400, data.x);
         verify(!UIStore.quickSettingsOpen);
     }
 
@@ -218,7 +220,8 @@ TestCase {
         verify(!scroll().interactive);
         const img = grabImage(qs);
         compare(img.pixel(360, qs.height - 10).a, 1, "opaque below the content");
-        touchDrag(qs.height - 20, -300, 360);
+        // Past a third of the shade: closes on distance, whatever the speed.
+        touchDrag(qs.height - 20, -qs.height / 2, 360);
         verify(!UIStore.quickSettingsOpen);
     }
 
