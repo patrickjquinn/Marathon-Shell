@@ -234,6 +234,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "contentReplaced"]
         fn content_replaced(self: &Display);
+        /// The lock screen went away: the panel draws once it settles, and
+        /// clears then.
+        #[qinvokable]
+        fn unlocked(self: &Display);
         /// What the sleep screen shows changed: with the screen off, the
         /// panel gets the new frame.
         #[qinvokable]
@@ -782,6 +786,11 @@ impl Display {
     #[allow(clippy::unused_self, reason = "a QML invokable")]
     fn content_replaced(&self) {
         eink::replaced();
+    }
+
+    #[allow(clippy::unused_self, reason = "a QML invokable")]
+    fn unlocked(&self) {
+        eink::unlocked();
     }
 
     fn set_auto_brightness(mut self: Pin<&mut Self>, enabled: bool) {
