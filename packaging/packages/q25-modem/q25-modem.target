@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1 cellular modem stack
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 ConditionPathExists=/proc/device-tree/soc/mddriver
 # Wants, not Requires: the reset path restarts q25-modem-init, and a
 # requirement would carry that restart up to the target and, through

@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: keep the phone's own modem, IMS and GNSS software on the carrier
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/hardware/mt6789-ims.md
 RequiresMountsFor=/.q25-carrier/root
 Wants=dev-disk-by\x2dpartlabel-super.device dev-disk-by\x2dpartlabel-md1img_a.device dev-disk-by\x2dpartlabel-md1img_b.device

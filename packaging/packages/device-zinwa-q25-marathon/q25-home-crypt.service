@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: open the encrypted /home
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 DefaultDependencies=no
 Wants=systemd-udev-trigger.service
 After=systemd-modules-load.service systemd-udev-trigger.service systemd-remount-fs.service plymouth-start.service q25-root-grow.service

@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: grow the root image into the carrier filesystem
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 DefaultDependencies=no
 After=q25-root-dio.service
 Before=sysinit.target

@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: check that this boot reached a working session
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 After=greetd.service q25-gpu-prepare.service sshd.service marathon-splash-handover.service
 Before=boot-complete.target
 

@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 IMS: SIP stack (volte_stack)
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Requires=q25-ims-runtime.service
 Wants=q25-ims-logd.service q25-ims-propd.service
 After=q25-ims-logd.service q25-ims-propd.service 

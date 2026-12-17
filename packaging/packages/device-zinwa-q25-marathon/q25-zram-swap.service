@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: compressed swap in memory (zram), after boot
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 # postmarketos-zram-swap runs before swap.target, on sysinit's path.
 
 [Service]

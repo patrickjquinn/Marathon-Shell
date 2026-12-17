@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1: watch ccci_mdinit's modem status for resets
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 # Not before paths.target: the stack it waits for starts after basic.target.
 DefaultDependencies=no
 After=sysinit.target q25-modem-init.service

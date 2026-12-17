@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 CPU0: keep it offline unless U-Boot handed off through BL31
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 DefaultDependencies=no
 Before=systemd-udevd.service sysinit.target greetd.service
 [Service]
