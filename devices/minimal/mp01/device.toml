@@ -80,7 +80,7 @@ diagonal_in = 4.3
 # UI policy: stock Android's density (ro.sf.lcd_density), 1.125x.
 scale_dpi = 180
 quirks = [
-  "scanout is 800x600: the panel is mounted at 270 degrees (MTK_LCM_PHYSICAL_ROTATION); the DT's rotation = <270> gives the connector a panel orientation of left side up, which the shell turns the scene by (profile.panel_orientation)",
+  "scanout is 800x600: the panel is mounted at 270 degrees (MTK_LCM_PHYSICAL_ROTATION); the DT's rotation = <270> gives the connector a panel orientation of left side up, which the shell turns the scene by (profile.panel_orientation); the boot framebuffer Plymouth draws on first has no DT panel and takes it from video=Unknown-1:panel_orientation=left_side_up",
   "DSI data lanes 2 and 3 are crossed on the board: data-lanes = <1 2 4 3> (linux-minimal-mp01 mp01-0009 to 0012)",
   "visible grey levels and the CPLD's refresh modes (partial, full, clear) are unknown",
 ]

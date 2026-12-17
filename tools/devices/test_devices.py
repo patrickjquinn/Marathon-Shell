@@ -66,6 +66,21 @@ class Check(unittest.TestCase):
         self.edit("packaging/packages/device-minimal-mp01/kernel-cmdline.conf", "plymouth.splash=marathon-epaper\n", "")
         self.assertError("lacks plymouth.splash=marathon-epaper")
 
+    def test_turned_panel_without_the_boot_framebuffer_orientation(self):
+        self.edit("packaging/packages/device-minimal-mp01/kernel-cmdline.conf",
+                  "video=Unknown-1:panel_orientation=left_side_up\n", "")
+        self.assertError("lacks video=Unknown-1:panel_orientation=left_side_up")
+
+    def test_boot_framebuffer_orientation_follows_the_dt(self):
+        self.edit("packaging/packages/device-minimal-mp01/kernel-cmdline.conf",
+                  "panel_orientation=left_side_up", "panel_orientation=right_side_up")
+        self.assertError("lacks video=Unknown-1:panel_orientation=left_side_up")
+
+    def test_turned_panel_without_a_dt_rotation(self):
+        self.edit("packaging/packages/linux-minimal-mp01/mp01-0015-arm64-dts-mediatek-Add-the-Minimal-Phone-MP01.patch",
+                  "+\t\trotation = <270>;\n", "+\n")
+        self.assertError("device tree turns its panel by [], not one rotation")
+
     def test_overlay_relists_the_base(self):
         self.edit("packaging/packages/device-pine64-pinephone-marathon/APKBUILD",
                   "\tmarathon-phone\n", "\tmarathon-phone\n\tmarathon-shell\n")

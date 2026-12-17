@@ -175,11 +175,27 @@ def _var(text: str, name: str) -> str:
 # boots with, and the still splash's on e-paper.
 SPLASH_CMDLINE = ["console=tty0", "loglevel=3", "systemd.show_status=false", "vt.global_cursor_default=0", "splash"]
 EPAPER_CMDLINE = ["plymouth.splash=marathon-epaper"]
+# A DT panel's rotation (counter-clockwise) as the panel orientation the boot
+# framebuffer, simpledrm's connector, is given on the command line: it has no
+# DT panel of its own, and Plymouth draws on it first.
+BOOT_FB_ORIENTATION = {90: "right_side_up", 180: "upside_down", 270: "left_side_up"}
 # A class's layer, and the package a capability takes.
 CLASS_LAYER = {"phone": "marathon-phone"}
 CAPABILITY_PACKAGE = {"deckard": "marathon-android", "luks": "marathon-carrier", "nfc": "neard"}
 CAPABILITY_KEYS = ["carrier", "luks", "boot_counting", "ota", "plymouth", "splash", "eink", "deckard",
                    "modem", "gnss", "camera", "nfc", "keyboard", "trackpad"]
+
+
+def dt_rotations(kernel: Path) -> set[int]:
+    """The rotation = <N> the kernel package's patches add to device trees."""
+    found, dts = set(), False
+    for patch in sorted(kernel.glob("*.patch")):
+        for line in patch.read_text(errors="replace").splitlines():
+            if line.startswith("+++ "):
+                dts = line.endswith((".dts", ".dtsi"))
+            elif dts and (m := re.match(r"\+\s*rotation = <(\d+)>;", line)):
+                found.add(int(m.group(1)))
+    return found
 
 
 def check_layers(root: Path, tree: "Tree") -> list[str]:
@@ -248,6 +264,15 @@ def check_layers(root: Path, tree: "Tree") -> list[str]:
                     errors.append(f"{cmdline.relative_to(root)}: lacks {arg} ({where}'s capabilities)")
             if caps["splash"] != "static-eink" and EPAPER_CMDLINE[0] in args:
                 errors.append(f"{cmdline.relative_to(root)}: {EPAPER_CMDLINE[0]} on a device whose splash is animated")
+            if tree.profile(device).get("panel_orientation") == "kms" and "kernel" in device:
+                rotations = dt_rotations(pkgs / device["kernel"]["package"])
+                if len(rotations) != 1 or not rotations <= BOOT_FB_ORIENTATION.keys():
+                    errors.append(f"{at}: profile.panel_orientation = \"kms\" but {device['kernel']['package']}'s "
+                                  f"device tree turns its panel by {sorted(rotations)}, not one rotation")
+                else:
+                    arg = f"video=Unknown-1:panel_orientation={BOOT_FB_ORIENTATION[rotations.pop()]}"
+                    if arg not in args:
+                        errors.append(f"{cmdline.relative_to(root)}: lacks {arg}, so the splash is drawn turned")
     return errors
 
 
