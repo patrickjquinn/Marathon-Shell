@@ -590,10 +590,31 @@ Item {
     // draws with the fast waveform, so the controller never drives a pixel
     // for a change it cannot show (eink.frag).
     layer.enabled: MColors.eink
+    // The switch to fast is not a frame of its own: two levels come with
+    // the next frame drawn anyway, so a tap's answer is the controller's
+    // first burst rather than waiting behind a redraw of the same picture.
     layer.effect: ShaderEffect {
-        readonly property real binary: Display.refreshMode === "fast" ? 1 : 0
+        id: einkOutput
+
+        property real binary: 0
 
         fragmentShader: "qrc:/marathon/shaders/eink.frag.qsb"
+
+        Connections {
+            function onRefreshModeChanged() {
+                if (Display.refreshMode !== "fast")
+                    einkOutput.binary = 0;
+            }
+
+            target: Display
+        }
+        Connections {
+            function onAfterAnimating() {
+                einkOutput.binary = Display.refreshMode === "fast" ? 1 : 0;
+            }
+
+            target: einkOutput.Window.window
+        }
     }
 
     // Most of the screen changes on a state change: it counts toward the

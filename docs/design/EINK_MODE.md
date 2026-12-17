@@ -210,12 +210,16 @@ frame callbacks at the same pace and draw no more than the panel shows.
 ### Output quantization
 
 On e-paper the shell's root item is a layer drawn through
-`shell/shaders/eink.frag`: Rec. 601 luma, then the panel's 16 levels with
-a 4x4 ordered dither, or two levels while the panel is in `fast`. The
-dither is fixed to the panel's pixels, so a still frame stays
+`shell/shaders/eink.frag`: Rec. 601 luma, then the nearest of the panel's
+16 levels at rest, or two levels with a 4x4 ordered dither while the panel
+is in `fast`. A dither between neighbouring grey levels showed on the
+panel as a dot pattern over fills and text edges, so rest rounds instead
+and gradients band. The dither is fixed to the panel's pixels, so a still frame stays
 byte-identical frame to frame, which is the only partial update this
 CPLD understands. The two-level pass is Caster's hybrid on the whole
 screen: moving content is binary, and greys come back when it settles.
+The switch to two levels is not a frame of its own: it rides on the next
+frame drawn anyway, so a touch that changes nothing draws nothing.
 Ordered dither over error diffusion because diffusion re-dithers
 differently every frame and shimmers on scroll. Known limit: the pattern
 is anchored to the panel, not the content, so dithered greys shimmer

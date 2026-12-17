@@ -21,7 +21,10 @@ Item {
     property string a11yName: text.length > 0 ? text : iconName
     // Pressed from a hardware key.
     property bool held: false
-    property bool down: mouseArea.pressed || held
+    // Off where the press itself is the answer: a look of its own would be
+    // one more e-paper update.
+    property bool pressFeedback: true
+    property bool down: (pressFeedback && mouseArea.pressed) || held
     readonly property real scaleFactor: Constants.scaleFactor || 1
     readonly property real diameter: Math.round(buttonSize * scaleFactor)
     // How far the touch area reaches past the circle; at least to the 7 mm minimum.
@@ -29,6 +32,7 @@ Item {
     readonly property bool hasText: text !== ""
 
     signal clicked
+    signal pressed
 
     Accessible.role: Accessible.Button
     Accessible.name: a11yName
@@ -95,7 +99,10 @@ Item {
         anchors.fill: parent
         anchors.margins: -root.hitMargin
         enabled: !root.disabled
-        onPressed: MHaptics.lightImpact()
+        onPressed: {
+            MHaptics.lightImpact();
+            root.pressed();
+        }
         onClicked: root.clicked()
     }
 }
