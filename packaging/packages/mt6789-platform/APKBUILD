@@ -4,7 +4,7 @@
 # input, audio routes and power policy are the boards' (device-*-marathon).
 pkgname=mt6789-platform
 pkgver=1.0.0
-pkgrel=2
+pkgrel=3
 pkgdesc="MediaTek MT6789 shared CONNSYS, GPU and codec services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -50,7 +50,7 @@ package() {
     done
 }
 sha512sums="
-9c8c9d3ba5032999d76b899c391fb02484a271221254ea41740639827c1b45a9cc32ea9a31f5673ff382cf2206617ec2f2dde1a541b1f86952f0d5c8ca581353  mt6789-wmt.c
+57352d46c9f0d99906afb486f7e7956735597fe5b066786fa0dbd6c06933cf51983c8aa3346881ba83d397bcbc5d9ea454b45fad0d43bd4837c22f8bd59d9257  mt6789-wmt.c
 43f02bffb8b9388446c8a5695d4ba6cece5f6f8f50081754deaf7fedcaec5e2ab648aa5cd98add04f6a6892a14aadd3c3f9dfbe584b039b1bb04f346cd5c73b3  mt6789-connsys.service
 d348527b36fd1e237dff6f22a4808a7db9c9fe3e8b0c9d9cc434da8f88d0e3c3872f9aa2e45455f35fa4e118696a819638cae32ef480b428b5172cec5a69bed5  mt6789-wmt-launcher.service
 23e046e7b9b43cfdea951888bb639df13faa2820aff9366aad6790a35864e818d751ab30dcb340d9419e95f77842157c82d4f34f0ac0b1255de020eeb0ad9871  mt6789-wifi.service
