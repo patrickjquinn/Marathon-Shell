@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 IMS: the IMS daemons' Android logs into the journal
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Requires=q25-ims-runtime.service
 After=q25-ims-runtime.service
 PartOf=q25-modem.target

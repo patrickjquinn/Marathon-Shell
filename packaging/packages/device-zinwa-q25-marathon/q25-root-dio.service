@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: direct I/O for the loop-mounted root image
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 DefaultDependencies=no
 After=systemd-remount-fs.service
 Before=sysinit.target

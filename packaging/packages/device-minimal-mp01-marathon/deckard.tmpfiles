@@ -1,0 +1,4 @@
+# marathon-android's marathon-deckard.conf with this board's seed; tmpfiles
+# would copy a seed behind /run/marathon/device's link as a link.
+d /var/lib/deckard 0755 root root -
+C /var/lib/deckard/deckard.cfg - - - - /usr/share/marathon/devices/minimal-mp01/deckard.cfg

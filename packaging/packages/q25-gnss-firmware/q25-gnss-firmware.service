@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 GNSS: cut the DSP image out of the carrier's copy of libmnl.so
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 ConditionPathExists=!/var/lib/q25-gnss/gnss-l1-dsp.bin
 Wants=q25-stock-copy.service
 After=q25-stock-copy.service local-fs.target

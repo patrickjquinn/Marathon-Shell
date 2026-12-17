@@ -14,44 +14,48 @@ options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
 # buffer into mediatek-drm.
 depends="device-minimal-mp01 marathon-android marathon-phone>=1.0.0-r3 marathon-carrier mp01-kernel-modules
- q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
+ q25-connsys-firmware mt6789-platform>=1.0.0-r3 mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
  mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
- deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list"
+ deckard.cfg deckard.tmpfiles mp01-deckard-keyboard.conf stock-firmware.list"
 package() {
-    install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+    # The board's own files; mt6789-platform's mt6789-board links them on an
+    # MP01, by its DT compatible, and the shared paths point at them.
+    local board="$pkgdir/usr/share/marathon/devices/minimal-mp01"
+    install -Dm644 "$srcdir/device-profile.conf" "$board/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
     install -Dm644 "$srcdir/greetd-mp01.toml" "$pkgdir/etc/greetd/mp01-config.toml"
-    install -Dm644 "$srcdir/50-mp01-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-mp01-session.conf"
+    install -Dm644 "$srcdir/50-mp01-session.conf" "$board/systemd/greetd.service.d/50-mp01-session.conf"
     install -Dm644 "$srcdir/eglfs-kms.json" "$pkgdir/etc/mp01/eglfs-kms.json"
     install -Dm644 "$srcdir/eglfs-kms-direct.json" "$pkgdir/etc/mp01/eglfs-kms-direct.json"
-    install -Dm644 "$srcdir/60-mp01-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-display.rules"
+    install -Dm644 "$srcdir/60-mp01-display.rules" "$board/udev/60-mp01-display.rules"
     install -Dm644 "$srcdir/60-mp01-keyboard.rules" "$pkgdir/usr/lib/udev/rules.d/60-mp01-keyboard.rules"
-    install -Dm644 "$srcdir/61-mp01-sensors.rules" "$pkgdir/usr/lib/udev/rules.d/61-mp01-sensors.rules"
+    install -Dm644 "$srcdir/61-mp01-sensors.rules" "$board/udev/61-mp01-sensors.rules"
     install -Dm644 "$srcdir/mp01.xkb-symbols" "$pkgdir/usr/share/mp01-keyboard/xkb/symbols/mp01"
     install -Dm644 "$srcdir/mp01-keyboard-layout.env" "$pkgdir/etc/mp01/keyboard-layout.env"
     # The same layout for Plymouth's PIN prompt, and for the initramfs's
     # Plymouth, which stays up to ask for the PIN; its e-paper theme too.
-    install -Dm644 "$srcdir/mp01-vconsole.conf" "$pkgdir/etc/vconsole.conf"
-    install -Dm644 "$srcdir/mp01-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-mp01-keyboard.conf"
+    install -Dm644 "$srcdir/mp01-vconsole.conf" "$board/vconsole.conf"
+    install -Dm644 "$srcdir/mp01-plymouth-keyboard.conf" "$board/systemd/plymouth-start.service.d/50-mp01-keyboard.conf"
     install -Dm644 "$srcdir/mp01-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-mp01-plymouth.files"
     install -Dm644 "$srcdir/mp01.preset" "$pkgdir/usr/lib/systemd/system-preset/05-mp01.preset"
     install -Dm644 "$srcdir/mp01-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/mp01-mt6366/mp01-mt6366.conf"
     install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Minimal/MP01/HiFi.conf"
-    install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/mp01-audio.conf"
+    install -Dm644 "$srcdir/mp01-audio.modprobe.conf" "$board/modprobe.d/mp01-audio.conf"
     # Android's density, and its hardware keyboard in the shell's layout.
-    install -Dm644 "$srcdir/deckard.cfg" "$pkgdir/usr/share/marathon/deckard.cfg"
-    install -Dm644 "$srcdir/mp01-deckard-keyboard.conf" "$pkgdir/usr/lib/systemd/system/deckard-container.service.d/50-mp01-keyboard.conf"
+    install -Dm644 "$srcdir/deckard.cfg" "$board/deckard.cfg"
+    install -Dm644 "$srcdir/deckard.tmpfiles" "$board/tmpfiles.d/marathon-deckard.conf"
+    install -Dm644 "$srcdir/mp01-deckard-keyboard.conf" "$board/systemd/deckard-container.service.d/50-mp01-keyboard.conf"
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
-    install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
+    install -Dm644 "$srcdir/stock-firmware.list" "$board/stock-firmware.list"
     # A boot whose panel never finished a page flip is not good.
-    install -Dm644 "$srcdir/mp01-boot-check.conf" "$pkgdir/usr/lib/systemd/system/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
+    install -Dm644 "$srcdir/mp01-boot-check.conf" "$board/systemd/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     local t
     for t in reboot poweroff halt; do
-        install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
+        install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$board/systemd/$t.target.d/50-mp01-shutdown.conf"
     done
 }
 sha512sums="
@@ -74,8 +78,9 @@ ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001
 00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  mp01.preset
 7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
 b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf
-260a527cd5a41de589bff6eb99a77ff03849486ea981bc0e273161d4109481fb77e31588c206855d6224ac4e2e30c31fdabd9a23fec3310c51c2207a3673b2f9  mp01-plymouth.files
+bc12ebc97adb1bf671342a6e64742f69ceeade2c235b450679b391aa3c7af064e02e9d2dff1fd1f977003386e59e250f93c32a3037bf768e46ec4e6886e4e6ca  mp01-plymouth.files
 22b135c74daf5f99ecb4574676d16945a468aed902b49272b6ca9147af903ed40ed4b8c74db7b80cad6de4eb4cd5b05e5435327674b6483bc389eb7ba48794a3  deckard.cfg
+8c91576d641d1a63e82f0a7f26a7739cdc2bc76de0f52e21f8dafc3a3fad61a139ef693008831336aeb2294e6387996615097c6b3ba4a53f33c631fd90cbff8d  deckard.tmpfiles
 9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 34760a12f8e606529079c505e7d1ecd42a30ebdbf8f465995aa4ef09b880d80fe92c1df3095eed9de2d3db3731cfb78a03a24466c090f12fa66af51c42006f4b  stock-firmware.list
 "

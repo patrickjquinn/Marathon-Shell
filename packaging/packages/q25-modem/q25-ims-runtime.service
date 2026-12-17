@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 IMS: the stock IMS runtime, from its copy on the carrier
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Wants=q25-stock-copy.service
 After=q25-stock-copy.service local-fs.target
 PartOf=q25-modem.target

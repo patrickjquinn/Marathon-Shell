@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: boot the root image a system update installed
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/OTA.md
 ConditionKernelCommandLine=q25.rootfs_file
 ConditionPathExists=/usr/lib/sysupdate.d/marathon-10-q25-root.transfer

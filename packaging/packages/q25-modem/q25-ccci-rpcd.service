@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1: ccci_rpcd
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Requires=q25-modem-stack.service q25-modem-nv.service
 After=q25-modem-stack.service q25-modem-nv.service
 PartOf=q25-modem.target

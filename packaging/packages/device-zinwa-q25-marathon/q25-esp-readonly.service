@@ -1,5 +1,6 @@
 [Unit]
 Description=Keep the shared Q25 ESP read-only during a file-root trial
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 DefaultDependencies=no
 ConditionKernelCommandLine=q25.rootfs_file
 ConditionPathIsMountPoint=/boot

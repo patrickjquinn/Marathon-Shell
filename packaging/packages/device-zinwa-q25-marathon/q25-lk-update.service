@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: put this root's U-Boot into lk_a once the boot is blessed
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/OTA.md
 Requires=q25-boot-bless.service
 After=q25-boot-bless.service

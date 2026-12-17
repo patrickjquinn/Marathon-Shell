@@ -5,7 +5,7 @@
 # the symlink below.
 pkgname=q25-gnss-firmware
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Q25 GNSS DSP image, copied from the phone's own stock vendor partition"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -27,5 +27,5 @@ package() {
 }
 sha512sums="
 d9aa8794aad2532e8e957d6ee427950a53dd49ec2f6e16b9db933dc98c2cc75ccb3b24a0d3e672355f328d652fd0d0c003fd1fa16f756dae07fac8b6ae82013a  q25-gnss-firmware
-dd898159f005101512d205375bce3f00ae7b29f4573e639178d175699f4f685254ffb19213a15915dc433dee402b735354bce8df3cec161cef32ecd469f25dab  q25-gnss-firmware.service
+081bccfc830b2b977e6e6a5963cf49ad0c7aba2830f6a4d1cfb6ace84e178bc33795e3c108579ad1979f4d54028b6490c2f5aa29125190ddf35754bff110571e  q25-gnss-firmware.service
 "

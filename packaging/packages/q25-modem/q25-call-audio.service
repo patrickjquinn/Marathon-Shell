@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1: the modem's audio peer, speech on during voice calls
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 After=ModemManager.service q25-modem-init.service
 # Its call signals come from this ModemManager: follow it when it restarts.
 PartOf=ModemManager.service

@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1: load the modem image and hand off to the CCCI stack
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 ConditionPathExists=/proc/device-tree/soc/mddriver
 Wants=q25-stock-copy.service
 After=local-fs.target systemd-udev-settle.service q25-stock-copy.service

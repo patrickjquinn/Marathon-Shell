@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 MD1: power the SIM up again after a modem reset
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 
 [Service]
 Type=oneshot

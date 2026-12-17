@@ -1,5 +1,6 @@
 [Unit]
 Description=Prepare validated Q25 Panfrost render state
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 After=systemd-modules-load.service q25-platform-prepare.service
 Before=greetd.service
 ConditionPathExists=/sys/firmware/devicetree/base/soc/gpu@13000000

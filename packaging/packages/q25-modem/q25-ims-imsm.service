@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25 IMS: manager: SIM and PDN for IMS (volte_imsm_93)
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Requires=q25-ims-runtime.service
 Wants=q25-ims-logd.service q25-ims-propd.service q25-ims-imcb.service
 After=q25-ims-logd.service q25-ims-propd.service q25-ims-imcb.service

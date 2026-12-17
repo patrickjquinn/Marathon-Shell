@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: mark the booted boot-counted entry good
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 Requires=boot-complete.target
 After=boot-complete.target q25-esp-readonly.service
 ConditionPathIsMountPoint=/boot

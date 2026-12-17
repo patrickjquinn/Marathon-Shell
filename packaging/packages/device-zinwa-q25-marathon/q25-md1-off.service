@@ -1,5 +1,6 @@
 [Unit]
 Description=Q25: power off the unbooted MD1 modem domain left on by the preloader
+ConditionFirmware=device-tree-compatible(zinwa,q25)
 ConditionKernelVersion=7.0.0-q25
 ConditionPathExists=/var/lib/q25-modem/md-off.armed
 ConditionPathExists=!/proc/device-tree/soc/mddriver
