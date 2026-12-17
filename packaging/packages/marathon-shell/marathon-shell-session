@@ -451,6 +451,11 @@ fi
 # kernel makes only the first opener of the card DRM master and never promotes
 # a later fd, so a shell that opens the card early is left with every commit
 # failing EACCES. Wait for the old one to exit and release master.
+# A shell wedged on its display never exits by itself: stop its scope, which
+# kills it at the scope's TimeoutStopSec.
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop 'marathon-shell-*.scope' >/dev/null 2>&1 || true
+fi
 if command -v pgrep >/dev/null 2>&1; then
     _i=0
     while pgrep -u "$(id -u)" -f '^/usr/bin/marathon-shell-bin' >/dev/null 2>&1 && [ "$_i" -lt 50 ]; do

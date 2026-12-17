@@ -144,6 +144,7 @@
 #include <linux/input.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include "src/wayland/keyrouting.h"
 // Where Qt defines it; outside Qt's build the header declares a global one.
 namespace QtPrivateLogging {
@@ -508,6 +509,9 @@ int main(int argc, char *argv[]) {
     const bool homeUnlock =
         argc > 3 && std::strcmp(argv[1], "--home-unlock") == 0 && std::strcmp(argv[2], "--") == 0;
     startupMark("main");
+    // The shell runs in its own user scope, outside greetd's session: end it
+    // with the session's process, greetd's worker, so a greetd restart does.
+    ::prctl(PR_SET_PDEATHSIG, SIGTERM);
 
     qputenv("QML_XHR_ALLOW_FILE_READ", "1");
     // QQmlApplicationEngine's file selector probes every URL for +locale and
