@@ -12,3 +12,7 @@ cargo: keel/src/lib.rs - (line 6)
 # Ignored helper is run by midnight_and_times_across_dst_changes in a TZ child.
 # crates/pilotd/src/localtime.rs (TZ=Europe/Helsinki, --exact --ignored)
 cargo: localtime::tests::dst_in_helsinki
+
+# Needs mtkclient's MTK_DA_V6.bin, which the repo does not carry: MARATHON_FLASHER_DA=... --ignored.
+# crates/marathon-flasher/src/tests.rs
+cargo: tests::parses_mtkclients_agent_file
