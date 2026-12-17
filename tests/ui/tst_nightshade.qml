@@ -200,23 +200,50 @@ TestCase {
         compare(f.y, Math.round((nightshade.height - f.height) / 2));
     }
 
-    // With the screen off, each change to what the sleep screen shows puts
-    // it on the panel; with it on, the panel draws it anyway.
-    function test_theSleepScreenRedrawsWhatChanged() {
+    // Minutes from now, at `minute` past the hour.
+    function at(ahead, minute) {
+        const t = new Date(Date.now() + ahead * 60000);
+        t.setMinutes(minute, 0, 0);
+        return t;
+    }
+
+    // With the screen off, the minute's turn puts the sleep screen on the
+    // panel, and what else changed rides along; with it on, the panel draws
+    // it anyway.
+    function test_theSleepScreenRedrawsOnTheMinute() {
         Display.sleepScreen = true;
         face();
-        SystemStatusStore.timeString = "07:01";
+        SystemStatusStore.currentTime = new Date();
         compare(Display.sleepScreenRedraws, 0);
         Display.screenOn = false;
-        SystemStatusStore.timeString = "07:02";
-        compare(Display.sleepScreenRedraws, 1);
         Power.batteryLevel = 81;
         Power.isCharging = false;
         NotificationService.unreadCount = 4;
         WeatherClient.forecast = ({});
-        verify(Display.sleepScreenRedraws >= 5);
-        SystemStatusStore.timeString = "07:00";
+        compare(Display.sleepScreenRedraws, 0);
+        SystemStatusStore.currentTime = at(1, 1);
+        compare(Display.sleepScreenRedraws, 1);
         Power.batteryLevel = 82;
+    }
+
+    // An hour untouched, only every tenth minute.
+    function test_anHourAsleepItRedrawsEveryTenMinutes() {
+        Display.sleepScreen = true;
+        face();
+        Display.screenOn = false;
+        SystemStatusStore.currentTime = at(30, 7);
+        compare(Display.sleepScreenRedraws, 1);
+        SystemStatusStore.currentTime = at(180, 7);
+        compare(Display.sleepScreenRedraws, 1);
+        SystemStatusStore.currentTime = at(180, 10);
+        compare(Display.sleepScreenRedraws, 2);
+
+        Display.turnScreenOn("power key");
+        Display.sleepScreen = true;
+        Display.screenOn = false;
+        SystemStatusStore.currentTime = at(30, 7);
+        compare(Display.sleepScreenRedraws, 3, "a wake starts the hour again");
+        SystemStatusStore.currentTime = new Date();
     }
 
     // Larger on e-paper, where the panel is read at arm's length.

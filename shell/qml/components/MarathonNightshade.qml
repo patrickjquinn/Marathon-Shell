@@ -9,8 +9,8 @@ import "../core/Weather.js" as Weather
 // bedside clock up instead of turning the screen off. Static but for one
 // redraw a minute, when the clock turns and the face drifts against burn-in.
 // On e-paper the same face, larger and ink on paper, is the sleep screen the
-// panel keeps with the display off (Display.sleepScreen); when what it shows
-// changes, the display comes up for a moment to put it on the panel.
+// panel keeps with the display off (Display.sleepScreen); on each minute's
+// turn, the display comes up for a moment to put it on the panel.
 Item {
     id: root
 
@@ -29,12 +29,11 @@ Item {
     readonly property int textSize: asleep ? Math.round(Silica.Theme.fontSizeExtraLarge * 1.3) : Silica.Theme.fontSizeMedium
     readonly property int glyphSize: asleep ? textSize : Silica.Theme.iconSizeSmall
     readonly property int inkWeight: asleep ? Font.DemiBold : Font.Normal
-    // Everything the sleep screen shows.
-    readonly property string shown: asleep ? [SystemStatusStore.timeString, SystemStatusStore.dateString, Power.batteryLevel, Power.isCharging, weatherGlyph, weatherText, NotificationService.unreadCount].join("|") : ""
+    property double asleepAt: 0
 
-    onShownChanged: {
-        if (asleep && !Display.screenOn)
-            Display.redrawSleepScreen();
+    onAsleepChanged: {
+        if (asleep)
+            asleepAt = Date.now();
     }
 
     function due() {
@@ -103,6 +102,19 @@ Item {
         }
 
         enabled: Display.nightshade
+        target: SystemStatusStore
+    }
+
+    // The sleep screen goes on the panel at the minute's turn, with whatever
+    // else changed since; an hour untouched, every tenth minute.
+    Connections {
+        function onCurrentTimeChanged() {
+            const now = SystemStatusStore.currentTime;
+            if (now - root.asleepAt < 3600000 || now.getMinutes() % 10 === 0)
+                Display.redrawSleepScreen();
+        }
+
+        enabled: root.asleep && !Display.screenOn
         target: SystemStatusStore
     }
 

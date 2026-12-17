@@ -156,13 +156,15 @@ any item.
     ghosting on the way back to rest. Off with Settings' Clear ghosting.
 - **Screen off:** nothing is written, and pending clears are dropped.
 - **Sleep screen:** the screen goes off on Nightshade's face, ink on paper,
-  cleared once. When what it shows changes (the minute, battery, charging,
-  weather, unread count), the display comes up with the front light at 0:
-  the plane scans the picture the panel holds for 250 ms, since the CPLD
-  comes out of reset diffing against the first frames it sees; then the new
-  face is drawn in the resting waveform and held 1.4 s after its last frame
-  (13 vblanks to latch, GC16 to full black) before the display goes down
-  again. One update an hour clears the ghosts the others leave.
+  cleared once. On each minute's turn the display comes up with the front
+  light at 0, and the battery, charging, weather and unread count are
+  whatever they are by then; once the screen has been off for an hour, only
+  every tenth minute (:00, :10, ...) is drawn. In an update the plane scans
+  the picture the panel holds for 250 ms, since the CPLD comes out of reset
+  diffing against the first frames it sees; then the new face is drawn in
+  the resting waveform and held 1.4 s after its last frame (13 vblanks to
+  latch, GC16 to full black) before the display goes down again. One update
+  an hour clears the ghosts the others leave.
 
 What the ladder does not do yet: lock to `fast` while a video or the
 viewfinder is fullscreen (the frame-rate rule covers it, with a re-settle
