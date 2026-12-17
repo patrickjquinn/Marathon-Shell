@@ -1,6 +1,7 @@
 #include "backdropprobe.h"
 
 #include "marathon-shell-native/src/backdrop.cxxqt.h"
+#include "marathon-shell-native/src/device.cxxqt.h"
 
 #include <QDebug>
 #include <QElapsedTimer>
@@ -365,7 +366,10 @@ void BackdropProbe::setFallbackLight(bool light) {
 void BackdropProbe::attach(QQuickWindow *window) {
     if (m_sampler)
         m_sampler->remove(this);
-    m_sampler = window ? BackdropSampler::of(window) : nullptr;
+    // E-paper's bars are ink on paper: no read-back, nor the frames it asks for.
+    static const bool paper =
+        marathon::device::profile().display_technology == QLatin1String("epaper");
+    m_sampler = window && !paper ? BackdropSampler::of(window) : nullptr;
     if (m_sampler)
         m_sampler->add(this);
 }
