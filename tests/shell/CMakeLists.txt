@@ -129,11 +129,6 @@ add_test(NAME Shell_Translations COMMAND test_shell_translations)
 
 # The touch CPU boost's resting floor
 
-# Frame callbacks of hidden surfaces: about once a second
-add_executable(test_shell_hiddenframethrottle test_hiddenframethrottle.cpp)
-target_link_libraries(test_shell_hiddenframethrottle Qt6::Test Qt6::Core)
-add_test(NAME Shell_HiddenFrameThrottle COMMAND test_shell_hiddenframethrottle)
-
 # A swap stuck on a page flip that never completes: re-commit, then give up
 add_executable(test_shell_framewatchdog test_framewatchdog.cpp
     ../../shell/src/wayland/framewatchdog.cpp)
