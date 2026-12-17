@@ -103,6 +103,7 @@ marathon::device::resolve() {
             MARATHON_IFACE="" MARATHON_DRM=""
             local field
             for field in $(echo "$line" | awk '{for (i = 4; i <= NF; i++) print $i}'); do
+                # shellcheck disable=SC2034  # phase1 snap reads MARATHON_DRM
                 case "$field" in
                     iface=*) MARATHON_IFACE="${field#iface=}" ;;
                     drm=*)   MARATHON_DRM="${field#drm=}" ;;
@@ -275,7 +276,8 @@ DAILY-DRIVERS (Phase 1)
   reset                 restart greetd cleanly (sudo on a user@ login)
   wake                  force backlight on (bl_power=0, brightness=200)
   unlock [PIN]          unlock with the quick PIN over D-Bus (default 027602)
-  snap [LABEL]          screenshot device (SIGUSR1 capture)
+  snap [--shell] [LABEL] screenshot the panel (kmsgrab; --shell: the
+                        shell's own SIGUSR1 capture)
   logs [-f] [GREP]      tail shell log
   apps                  running app-runners + their cgroup state
   launch APPID          open an app over D-Bus (unlock first)

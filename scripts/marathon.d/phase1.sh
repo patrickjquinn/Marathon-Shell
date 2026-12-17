@@ -202,27 +202,34 @@ cmd_unlock() {
 }
 
 # ── snap ────────────────────────────────────────────────────────────
+# What the panel shows, read from the display's DRM node (drm=, else the
+# card with a connected connector) by kmsgrab, which needs root. --shell
+# has the shell draw its own scene instead (SIGUSR1, marathon-remote).
 cmd_snap() {
+    local shell=0
+    if [ "${1:-}" = --shell ]; then shell=1; shift; fi
     local label="${1:-snap-$(date +%H%M%S)}"
     local out="$MARATHON_SCRATCH/$label.png"
+    local remote=/tmp/marathon-cli-kms.png
     mkdir -p "$MARATHON_SCRATCH"
-    marathon::ssh 'PID=$(pgrep -f marathon-shell-bin | head -1)
-rm -f /tmp/marathon-shot.png
-kill -USR1 $PID
-prev=-1
-for i in $(seq 1 40); do
-  sleep 0.1
-  cur=$(stat -c %s /tmp/marathon-shot.png 2>/dev/null || echo 0)
-  if [ "$cur" -gt 0 ] && [ "$cur" = "$prev" ]; then
-    tail=$(tail -c 4 /tmp/marathon-shot.png 2>/dev/null | od -An -tx1 | tr -d " ")
-    [ "$tail" = "ae426082" ] && break
-  fi
-  prev=$cur
-done' 2>/dev/null
+    if [ "$shell" = 1 ]; then
+        remote=/tmp/marathon-cli-shell.png
+        marathon::ssh "marathon-remote screenshot $remote" >/dev/null || return 1
+    else
+        marathon::ssh::root "DRM='${MARATHON_DRM:-}'"'
+if [ -z "$DRM" ]; then
+  for c in /sys/class/drm/card*-*; do
+    [ "$(cat "$c/status")" = connected ] && { c=${c##*/}; DRM=/dev/dri/${c%%-*}; break; }
+  done
+fi
+rm -f '"$remote"'
+ffmpeg -nostdin -hide_banner -loglevel error -device "$DRM" -f kmsgrab -i - -frames:v 1 -vf hwdownload,format=bgr0 '"$remote"' && chmod 644 '"$remote" || {
+            marathon::error "kmsgrab failed (screen off? try 'marathon snap --shell')"
+            return 1
+        }
+    fi
     local raw="$MARATHON_SCRATCH/.$label.raw.png"
-    sshpass -p "$MARATHON_PASSWORD" scp \
-        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
-        -o LogLevel=ERROR "$MARATHON_HOST:/tmp/marathon-shot.png" "$raw" 2>/dev/null
+    marathon::sshpass scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$remote" "$raw"
     magick "$raw" -strip -define png:color-type=6 "$out" 2>/dev/null \
         || convert "$raw" -strip "$out" 2>/dev/null
     rm -f "$raw"
