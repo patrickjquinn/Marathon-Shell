@@ -116,3 +116,6 @@ display_cutout = "310,0,414,66"
 # 12 GB, as on the Q25: a warm spare runner with the media folders and one
 # without.
 runner_pool = 2
+# gen4m takes a country change since linux-mt6858 r63 (iw reg set
+# deadlocked before): set it from the time zone.
+wifi_country_from_timezone = true
