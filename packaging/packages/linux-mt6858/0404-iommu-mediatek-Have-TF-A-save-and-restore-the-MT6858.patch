@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 11:16:17 +0000
+Subject: [PATCH] iommu/mediatek: Have TF-A save and restore the MT6858 MM
+ IOMMU's banks 1-4
+
+On MT6858 TF-A sets up banks 1-4 of the MM IOMMU itself: banks 1 and 4
+translate through TF-A's own pgtables, which map the tinysys firmware
+images (the VCP's DRAM part at 0x1_06c0_0000). Linux only restores
+bank 0 at runtime resume, so once MM_INFRA has powered off, banks 1-4
+come back without a pgtable. A restarted VCP then stalls on its boot
+code's first read of its image from DRAM (PC 0x3b6) and never sends
+READY.
+
+Do what the vendor driver does around a power-off: ask TF-A to save
+the banks (MTK_SIP_KERNEL_IOMMU_CONTROL cmd 0x402) at runtime suspend
+and to restore them (0x403) after bank 0 at runtime resume. TF-A reads
+and writes each bank's PT_BASE, interrupt controls and IVRP address and
+bank 4's secure controls. A restore only follows a successful save.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/iommu/mtk_iommu.c | 30 +++++++++++++++++++++++++++++-
+ 1 file changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index af1c4e0..b3de3ba 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -151,6 +151,8 @@
+ #define DL_WITH_MULTI_LARB		BIT(21)
+ /* The GenieZone hypervisor may translate through its own copy of the pgtable */
+ #define HAS_HYP_MMU			BIT(22)
++/* TF-A owns banks 1-4 and must save and restore them around a power-off */
++#define SEC_BANKS_IN_ATF		BIT(23)
+ 
+ #define MTK_IOMMU_HAS_FLAG_MASK(pdata, _x, mask)	\
+ 				((((pdata)->flags) & (mask)) == (_x))
+@@ -169,6 +171,11 @@
+ #define MTK_HYP_MMU_ADDR(iova)		((lower_32_bits(iova) & GENMASK(31, 12)) | \
+ 					 upper_32_bits(iova))
+ 
++/* MTK_SIP_KERNEL_IOMMU_CONTROL on TF-A's MM IOMMU 0 (type 0, id 0) */
++#define MTK_IOMMU_ATF_SEC_BANKS_SAVE	0x402
++#define MTK_IOMMU_ATF_SEC_BANKS_RESTORE	0x403
++#define MTK_IOMMU_ATF_MAGIC		0xb7d9fb00
++
+ #define MTK_LARB_COM_MAX	8
+ #define MTK_LARB_SUBCOM_MAX	8
+ 
+@@ -301,6 +308,7 @@ struct mtk_iommu_data {
+ 
+ 	/* The hypervisor shadows the pgtable and must be told of every change */
+ 	bool				hyp_mmu_type2;
++	bool				sec_banks_saved;
+ };
+ 
+ struct mtk_iommu_domain {
+@@ -1590,6 +1598,16 @@ static int __maybe_unused mtk_iommu_runtime_suspend(struct device *dev)
+ 		reg->int_main_control[i] = readl_relaxed(base + REG_MMU_INT_MAIN_CONTROL);
+ 		reg->ivrp_paddr[i] = readl_relaxed(base + REG_MMU_IVRP_PADDR);
+ 	} while (++i < data->plat_data->banks_num);
++
++	if (MTK_IOMMU_HAS_FLAG(data->plat_data, SEC_BANKS_IN_ATF)) {
++		struct arm_smccc_res res;
++
++		arm_smccc_smc(MTK_SIP_KERNEL_IOMMU_CONTROL, MTK_IOMMU_ATF_SEC_BANKS_SAVE,
++			      0, 0, MTK_IOMMU_ATF_MAGIC, 0, 0, 0, &res);
++		data->sec_banks_saved = !res.a0;
++		if (res.a0)
++			dev_warn(dev, "TF-A did not save banks 1-4: %ld\n", (long)res.a0);
++	}
+ 	clk_disable_unprepare(data->bclk);
+ 	return 0;
+ }
+@@ -1632,6 +1650,15 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+ 		writel(m4u_dom->cfg.arm_v7s_cfg.ttbr, base + REG_MMU_PT_BASE_ADDR);
+ 	} while (++i < data->plat_data->banks_num);
+ 
++	if (data->sec_banks_saved) {
++		struct arm_smccc_res res;
++
++		arm_smccc_smc(MTK_SIP_KERNEL_IOMMU_CONTROL, MTK_IOMMU_ATF_SEC_BANKS_RESTORE,
++			      0, 0, MTK_IOMMU_ATF_MAGIC, 0, 0, 0, &res);
++		if (res.a0)
++			dev_err(dev, "TF-A did not restore banks 1-4: %ld\n", (long)res.a0);
++	}
++
+ 	/*
+ 	 * Users may allocate dma buffer before they call pm_runtime_get,
+ 	 * in which case it will lack the necessary tlb flush.
+@@ -1906,7 +1933,8 @@ static const struct mtk_iommu_plat_data mt6858_data_mm = {
+ 	.m4u_plat	= M4U_MT8189,
+ 	.flags		= HAS_BCLK | HAS_SUB_COMM_3BITS | OUT_ORDER_WR_EN |
+ 			  WR_THROT_EN | IOVA_34_EN | MTK_IOMMU_TYPE_MM |
+-			  PGTABLE_PA_35_EN | DL_WITH_MULTI_LARB | HAS_HYP_MMU,
++			  PGTABLE_PA_35_EN | DL_WITH_MULTI_LARB | HAS_HYP_MMU |
++			  SEC_BANKS_IN_ATF,
+ 	.hw_list	= &m4ulist,
+ 	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+ 	.banks_num	= 5,
+-- 
+2.55.0
+
