@@ -106,11 +106,11 @@ Item {
     }
 
     // The sleep screen goes on the panel at the minute's turn, with whatever
-    // else changed since; an hour untouched, every tenth minute.
+    // else changed since; an hour untouched, every fifth minute.
     Connections {
         function onCurrentTimeChanged() {
             const now = SystemStatusStore.currentTime;
-            if (now - root.asleepAt < 3600000 || now.getMinutes() % 10 === 0)
+            if (now - root.asleepAt < 3600000 || now.getMinutes() % 5 === 0)
                 Display.redrawSleepScreen();
         }
 

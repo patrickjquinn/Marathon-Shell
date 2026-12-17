@@ -159,7 +159,7 @@ any item.
   cleared once. On each minute's turn the display comes up with the front
   light at 0, and the battery, charging, weather and unread count are
   whatever they are by then; once the screen has been off for an hour, only
-  every tenth minute (:00, :10, ...) is drawn. In an update the plane scans
+  every fifth minute (:00, :05, ...) is drawn. In an update the plane scans
   the picture the panel holds for 250 ms, since the CPLD comes out of reset
   diffing against the first frames it sees; then the new face is drawn in
   the resting waveform and held 1.4 s after its last frame (13 vblanks to
