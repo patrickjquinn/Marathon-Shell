@@ -4,13 +4,16 @@
 #include "marathon-shell-native/src/eink.cxxqt.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
+#include <QHash>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPointerEvent>
-#include <QSet>
 #include <QTimer>
+
+#include <algorithm>
 
 // The e-paper waveform policy (eink.rs) hears input as the compositor
 // receives it, before any item: the panel goes to its fast waveform on the
@@ -55,19 +58,18 @@ class EinkInput : public QObject {
             return QObject::eventFilter(watched, event);
         switch (event->type()) {
             case QEvent::UpdateRequest: {
+                if (const auto held = m_holding.find(watched); held != m_holding.end()) {
+                    held->last = m_clock.elapsed();
+                    return true;
+                }
                 const unsigned held = marathon::eink::held_ms();
                 if (held == 0)
                     break;
-                if (!m_holding.contains(watched)) {
-                    m_holding.insert(watched);
-                    connect(watched, &QObject::destroyed, this,
-                            [this, watched] { m_holding.remove(watched); });
-                    QTimer::singleShot(held, watched, [this, watched] {
-                        m_holding.remove(watched);
-                        disconnect(watched, &QObject::destroyed, this, nullptr);
-                        QCoreApplication::postEvent(watched, new QEvent(QEvent::UpdateRequest));
-                    });
-                }
+                const qint64 now = m_clock.elapsed();
+                m_holding.insert(watched, {now, now + held + kSettleCapMs});
+                connect(watched, &QObject::destroyed, this,
+                        [this, watched] { m_holding.remove(watched); });
+                QTimer::singleShot(held, watched, [this, watched] { settle(watched); });
                 return true;
             }
             case QEvent::TouchBegin:
@@ -96,7 +98,37 @@ class EinkInput : public QObject {
     }
 
   private:
-    QSet<QObject *> m_holding;
+    // Past the hold, updates still wait until the scene has asked for none
+    // for kQuietMs, for at most kSettleCapMs more.
+    static constexpr qint64 kQuietMs     = 50;
+    static constexpr qint64 kSettleCapMs = 300;
+
+    struct Hold {
+        qint64 last;
+        qint64 until;
+    };
+
+    void settle(QObject *window) {
+        const auto   held = m_holding.constFind(window);
+        const qint64 now  = m_clock.elapsed();
+        if (held == m_holding.cend())
+            return;
+        if (const qint64 quiet = now - held->last; quiet < kQuietMs && now < held->until) {
+            QTimer::singleShot(std::min(kQuietMs - quiet, held->until - now), window,
+                               [this, window] { settle(window); });
+            return;
+        }
+        m_holding.remove(window);
+        disconnect(window, &QObject::destroyed, this, nullptr);
+        QCoreApplication::postEvent(window, new QEvent(QEvent::UpdateRequest));
+    }
+
+    QHash<QObject *, Hold> m_holding;
+    QElapsedTimer          m_clock = [] {
+        QElapsedTimer t;
+        t.start();
+        return t;
+    }();
 };
 
 #endif

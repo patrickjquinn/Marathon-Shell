@@ -1,5 +1,6 @@
 #include "services/einkinput.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QTest>
 #include <QWindow>
@@ -106,6 +107,34 @@ class TestEinkInput : public QObject {
         QCOMPARE(m_window->updates, 1);
         QCoreApplication::sendEvent(m_window, &update);
         QCOMPARE(m_window->updates, 2);
+    }
+
+    void updatesWaitForTheSceneToSettle() {
+        heldMs = 30;
+        QEvent update(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(m_window, &update);
+        heldMs = 0;
+        for (int i = 0; i < 8; ++i) {
+            QTest::qWait(20);
+            QCoreApplication::sendEvent(m_window, &update);
+            QCOMPARE(m_window->updates, 0);
+        }
+        QTRY_COMPARE(m_window->updates, 1);
+    }
+
+    void aBusySceneIsHeldNoLongerThanTheCap() {
+        heldMs = 30;
+        QEvent update(QEvent::UpdateRequest);
+        QCoreApplication::sendEvent(m_window, &update);
+        heldMs = 0;
+        QElapsedTimer t;
+        t.start();
+        while (m_window->updates == 0 && t.elapsed() < 2000) {
+            QCoreApplication::sendEvent(m_window, &update);
+            QTest::qWait(10);
+        }
+        QCOMPARE(m_window->updates, 1);
+        QVERIFY(t.elapsed() < 600);
     }
 
     void eachHeldWindowUpdates() {
