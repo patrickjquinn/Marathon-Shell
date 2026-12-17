@@ -143,17 +143,17 @@ exit 0' 2>/dev/null
 _fix_uclamp_writable() { _fix_oom_service; }
 
 _check_backlight_present() {
-    marathon::ssh '[ -e /sys/class/backlight/backlight-dsi/bl_power ]'
+    marathon::ssh "$_marathon_sysfs"'[ -e "$BL/bl_power" ]'
 }
 
 _check_battery_temp_ok() {
     local temp
-    temp="$(marathon::ssh 'cat /sys/class/power_supply/max170xx_battery/temp' 2>/dev/null)"
+    temp="$(marathon::ssh "$_marathon_sysfs"'cat $BAT/temp' 2>/dev/null)"
     [ -n "$temp" ] && [ "$temp" -lt 550 ]
 }
 
 _check_battery_health_ok() {
-    marathon::ssh 'awk -v f=$(cat /sys/class/power_supply/max170xx_battery/charge_full) -v d=$(cat /sys/class/power_supply/max170xx_battery/charge_full_design) "BEGIN{exit (100*f/d < 70) ? 1 : 0}"' 2>/dev/null
+    marathon::ssh "$_marathon_sysfs"'awk -v f=$(cat $BAT/charge_full) -v d=$(cat $BAT/charge_full_design) "BEGIN{exit (100*f/d < 70) ? 1 : 0}"' 2>/dev/null
 }
 
 _check_modem_registered() {
@@ -216,7 +216,7 @@ cmd_doctor() {
     echo
 
     echo "  --- hardware ---"
-    _check backlight_present "backlight-dsi present"
+    _check backlight_present "backlight present"
     _check battery_temp_ok  "battery temp < 55°C"
     _check battery_health_ok "battery health > 70%"
     _check modem_registered "modem registered on network"

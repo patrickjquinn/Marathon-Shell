@@ -6,6 +6,7 @@
 # scripts/marathon looks them up.
 
 # shellcheck source=common.sh
+# shellcheck disable=SC2154  # common.sh sets _marathon_*
 # common.sh already sourced by dispatcher; declarations available.
 
 # ── sh — arbitrary command over the muxed connection ────────────────
@@ -51,7 +52,7 @@ cmd_status() {
         return 1
     fi
     # One SSH round-trip to gather everything.
-    marathon::ssh 'echo "=== shell ==="
+    marathon::ssh "$_marathon_sysfs"'echo "=== shell ==="
 pid=$(pidof marathon-shell-bin 2>/dev/null || echo none)
 if [ "$pid" != "none" ]; then
   hash=$(sha256sum /usr/bin/marathon-shell-bin | cut -c1-16)
@@ -61,8 +62,7 @@ else
   echo "  NOT RUNNING"
 fi
 echo "=== display ==="
-BL=/sys/class/backlight/backlight-dsi
-if [ -d "$BL" ]; then
+if [ -n "$BL" ]; then
   echo "  bl_power=$(cat $BL/bl_power) brightness=$(cat $BL/brightness)/$(cat $BL/max_brightness) actual=$(cat $BL/actual_brightness)"
 fi
 echo "=== cpu ==="
@@ -71,13 +71,12 @@ cur=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || e
 load=$(awk "{print \$1}" /proc/loadavg)
 echo "  gov=$gov  cur=${cur}kHz  load=$load"
 echo "=== battery ==="
-BAT=/sys/class/power_supply/max170xx_battery
-if [ -d "$BAT" ]; then
+if [ -n "$BAT" ]; then
   status=$(cat $BAT/status)
   cap=$(cat $BAT/capacity)
-  temp=$(cat $BAT/temp)
-  volt=$(cat $BAT/voltage_now)
-  echo "  ${cap}%  ${status}  $(awk -v t=$temp "BEGIN{printf \"%.1f°C\", t/10}")  $(awk -v v=$volt "BEGIN{printf \"%.2fV\", v/1000000}")"
+  volt=$(cat $BAT/voltage_now 2>/dev/null || echo 0)
+  temp=$(cat $BAT/temp 2>/dev/null) && temp=$(awk -v t=$temp "BEGIN{printf \"%.1f°C\", t/10}")
+  echo "  ${cap}%  ${status}  ${temp}  $(awk -v v=$volt "BEGIN{printf \"%.2fV\", v/1000000}")"
 fi'
 }
 
@@ -180,11 +179,14 @@ cmd_reset() {
 }
 
 # ── wake ────────────────────────────────────────────────────────────
+# The power key, as a person wakes it: the shell owns the display, so
+# writing the backlight behind it lit nothing while the panel was off.
 cmd_wake() {
-    marathon::ssh 'echo 0 > /sys/class/backlight/backlight-dsi/bl_power
-echo 200 > /sys/class/backlight/backlight-dsi/brightness
-echo "  bl=$(cat /sys/class/backlight/backlight-dsi/bl_power) br=$(cat /sys/class/backlight/backlight-dsi/brightness)"'
-    marathon::success "backlight forced on (bl=0, br=200)"
+    if [ "$(marathon::ssh "$_marathon_sysfs"'echo $PANEL')" = On ]; then
+        marathon::success "screen already on"
+        return 0
+    fi
+    cmd_power
 }
 
 # ── unlock ──────────────────────────────────────────────────────────

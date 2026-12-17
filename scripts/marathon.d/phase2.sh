@@ -3,6 +3,8 @@
 #
 # Subcommands: tap, swipe, power, doze, freq, irqs, wakeups, cgroup,
 # monitor <what>.
+#
+# shellcheck disable=SC2154  # common.sh sets _marathon_*
 
 # ── tap ─────────────────────────────────────────────────────────────
 cmd_tap() {
@@ -26,52 +28,42 @@ cmd_swipe() {
 # ── power (synthetic KEY_POWER) ─────────────────────────────────────
 cmd_power() {
     marathon::step "inject KEY_POWER"
-    marathon::ssh 'python3 - <<PYEOF
-from evdev import UInput, ecodes as e
-import time
-ui = UInput({e.EV_KEY: [e.KEY_POWER]}, name="marathon-power")
-time.sleep(0.2)
-ui.write(e.EV_KEY, e.KEY_POWER, 1); ui.syn(); time.sleep(0.08)
-ui.write(e.EV_KEY, e.KEY_POWER, 0); ui.syn(); ui.close()
-PYEOF' 2>/dev/null
+    marathon::ssh::root 'marathon-touchctl key KEY_POWER' >/dev/null
     sleep 1
-    local bl
-    bl="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power')"
-    if [ "$bl" = "0" ]; then
-        marathon::success "screen ON (bl=0)"
-    elif [ "$bl" = "4" ]; then
-        marathon::success "screen OFF / Doze (bl=4)"
+    local panel
+    panel="$(marathon::ssh "$_marathon_sysfs"'echo $PANEL')"
+    if [ "$panel" = On ]; then
+        marathon::success "screen ON"
+    elif [ "$panel" = Off ]; then
+        marathon::success "screen OFF / Doze"
     else
-        marathon::warn "bl_power=$bl (unexpected)"
+        marathon::warn "panel power '$panel' (unexpected)"
     fi
 }
 
 # ── doze ────────────────────────────────────────────────────────────
 cmd_doze_enter() {
     marathon::info "enter Doze via KEY_POWER"
-    local bl
-    bl="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power')"
-    [ "$bl" = "4" ] && { marathon::success "already in Doze"; return 0; }
+    [ "$(marathon::ssh "$_marathon_sysfs"'echo $PANEL')" = Off ] && { marathon::success "already in Doze"; return 0; }
     cmd_power
 }
 
 cmd_doze_exit() {
     marathon::info "exit Doze via KEY_POWER"
-    local bl
-    bl="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power')"
-    [ "$bl" = "0" ] && { marathon::success "already awake"; return 0; }
+    [ "$(marathon::ssh "$_marathon_sysfs"'echo $PANEL')" = On ] && { marathon::success "already awake"; return 0; }
     cmd_power
 }
 
 cmd_doze_status() {
-    local bl br psm
-    bl="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power' 2>/dev/null)"
-    br="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/brightness' 2>/dev/null)"
+    local panel bl br psm
+    panel="$(marathon::ssh "$_marathon_sysfs"'echo $PANEL' 2>/dev/null)"
+    bl="$(marathon::ssh "$_marathon_sysfs"'cat $BL/bl_power' 2>/dev/null)"
+    br="$(marathon::ssh "$_marathon_sysfs"'cat $BL/brightness' 2>/dev/null)"
     psm="$(marathon::ssh 'iw dev wlan0 get power_save 2>/dev/null | sed s/Power.save..//')"
-    if [ "$bl" = "4" ]; then
-        marathon::info "Doze — bl=$bl (screen off), br=$br, wifi PSM=$psm"
+    if [ "$panel" = Off ]; then
+        marathon::info "Doze — panel off, bl=$bl, br=$br, wifi PSM=$psm"
     else
-        marathon::info "Active — bl=$bl, br=$br, wifi PSM=$psm"
+        marathon::info "Active — panel ${panel:-?}, bl=$bl, br=$br, wifi PSM=$psm"
     fi
 }
 
@@ -236,8 +228,7 @@ done'
 
 _marathon_monitor_bl() {
     marathon::info "backlight — poll every 1s"
-    marathon::ssh::interactive 'trap "exit 0" HUP TERM INT
-BL=/sys/class/backlight/backlight-dsi
+    marathon::ssh::interactive "$_marathon_sysfs"'trap "exit 0" HUP TERM INT
 prev_bl=-1; prev_br=-1
 while true; do
   bl=$(cat $BL/bl_power)

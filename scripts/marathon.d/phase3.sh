@@ -2,6 +2,8 @@
 # marathon.d/phase3.sh — specialist probes.
 #
 # Subcommands: modem, wifi, gov, scheduler, fuel-gauge, backlight.
+#
+# shellcheck disable=SC2154  # common.sh sets _marathon_*
 
 # ── modem ───────────────────────────────────────────────────────────
 # `modem at "AT+CFUN?"` — raw AT command through ModemManager DBus if
@@ -118,8 +120,7 @@ echo \"now: \$(cat /sys/block/$disk/queue/scheduler)\""
 
 # ── fuel-gauge ─────────────────────────────────────────────────────
 cmd_fuel_gauge() {
-    marathon::ssh 'BAT=/sys/class/power_supply/max170xx_battery
-echo "  status:            $(cat $BAT/status)"
+    marathon::ssh "$_marathon_sysfs"'echo "  status:            $(cat $BAT/status)"
 awk -v c=$(cat $BAT/capacity) "BEGIN{printf \"  capacity:          %d%%\n\", c}"
 awk -v v=$(cat $BAT/voltage_now) "BEGIN{printf \"  voltage:           %.3f V\n\", v/1e6}"
 awk -v i=$(cat $BAT/current_now) "BEGIN{printf \"  current_now:       %s%.0f mA  (positive = charging)\n\", (i>=0?\"+\":\"\"), i/1000}"
@@ -137,13 +138,12 @@ done'
 cmd_backlight() {
     local val="${1:-}"
     if [ -z "$val" ]; then
-        marathon::ssh 'BL=/sys/class/backlight/backlight-dsi
-echo "  bl_power:          $(cat $BL/bl_power)  (0=on, 4=off)"
+        marathon::ssh "$_marathon_sysfs"'echo "  bl_power:          $(cat $BL/bl_power)  (0=on, 4=off)"
 echo "  brightness:        $(cat $BL/brightness) / $(cat $BL/max_brightness)"
 echo "  actual_brightness: $(cat $BL/actual_brightness)"'
         return 0
     fi
-    marathon::ssh "echo 0 > /sys/class/backlight/backlight-dsi/bl_power
-echo $val > /sys/class/backlight/backlight-dsi/brightness
-echo \"  bl=$(cat /sys/class/backlight/backlight-dsi/bl_power) br=$(cat /sys/class/backlight/backlight-dsi/brightness)/$(cat /sys/class/backlight/backlight-dsi/max_brightness)\""
+    marathon::ssh::root "$_marathon_sysfs"'echo 0 > $BL/bl_power
+echo '"$val"' > $BL/brightness
+echo "  bl=$(cat $BL/bl_power) br=$(cat $BL/brightness)/$(cat $BL/max_brightness)"'
 }

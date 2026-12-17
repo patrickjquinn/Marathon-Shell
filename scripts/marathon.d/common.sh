@@ -203,6 +203,15 @@ marathon::bus() {
     marathon::ssh "if [ \"\$(id -u)\" = 1000 ]; then $call; else su user -c '$call'; fi"
 }
 
+# Remote sh that sets BL to the panel's backlight, BAT to the battery
+# that reports a charge and PANEL to the display's power, On or Off: the
+# backlight can be off on a lit e-paper panel.
+# shellcheck disable=SC2016  # expanded on the device
+_marathon_sysfs='BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
+BAT=$(for p in /sys/class/power_supply/*; do [ "$(cat "$p/type")" = Battery ] && [ -e "$p/capacity" ] && echo "$p" && break; done)
+PANEL=$(for c in /sys/class/drm/card*-*; do [ "$(cat "$c/status")" = connected ] && cat "$c/dpms" && break; done)
+'
+
 # Interactive / long-lived SSH — allocates a remote TTY so that when
 # this SSH channel closes (Ctrl-C locally, network drop, script exit),
 # the remote TTY closes and SIGHUP kills the entire remote process
@@ -274,7 +283,7 @@ DAILY-DRIVERS (Phase 1)
   status                shell state + hash + device state at a glance
   deploy [--hot|--full] build shell (if src changed) + push binary + verify
   reset                 restart greetd cleanly (sudo on a user@ login)
-  wake                  force backlight on (bl_power=0, brightness=200)
+  wake                  press the power key if the screen is off
   unlock [PIN]          unlock with the quick PIN over D-Bus (default 027602)
   snap [--shell] [LABEL] screenshot the panel (kmsgrab; --shell: the
                         shell's own SIGUSR1 capture)
