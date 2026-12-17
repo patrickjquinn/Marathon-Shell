@@ -63,6 +63,11 @@ pub(crate) fn enabled() -> bool {
     std::env::var("MARATHON_EPD_DIRECT").is_ok_and(|v| v == "1")
 }
 
+/// Through the CPLD's three-state image (epd/tern.rs).
+pub(crate) fn three_state() -> bool {
+    tern::enabled()
+}
+
 /// The card the drive loop holds, for `device::wait_for_drm_master`.
 pub(crate) fn card() -> PathBuf {
     std::env::var_os("MARATHON_EPD_CARD")
@@ -444,6 +449,29 @@ impl Kms {
         self.card.atomic_commit(AtomicCommitFlags::empty(), req)
     }
 
+    /// Scanout words on the primary plane, the overlay off: blocking, so one per vblank.
+    fn show_words(&mut self, words: &[u32]) -> io::Result<()> {
+        let (w, _) = self.size();
+        self.slot = (self.slot + 1) % self.codes.len();
+        self.codes[self.slot].write(words, w);
+        let mut req = AtomicModeReq::new();
+        self.place(&mut req, self.primary, Some(self.codes[self.slot].id))?;
+        self.place(&mut req, self.overlay, None)?;
+        self.drain()?;
+        self.card.atomic_commit(AtomicCommitFlags::empty(), req)
+    }
+
+    fn wait_vblank(&mut self) -> io::Result<()> {
+        self.card
+            .wait_vblank(
+                VblankWaitTarget::Relative(1),
+                VblankWaitFlags::empty(),
+                self.pipe,
+                0,
+            )
+            .map(|_| ())
+    }
+
     /// The primary plane on the hold buffer, as a second guard to the kernel's.
     fn show_hold(&mut self) -> io::Result<()> {
         let mut req = AtomicModeReq::new();
@@ -597,6 +625,10 @@ pub(crate) fn start() {
     if !enabled() {
         return;
     }
+    if tern::enabled() {
+        tern::start(&card());
+        return;
+    }
     let spawned = std::thread::Builder::new()
         .name("EpdStart".into())
         .spawn(|| try_start(Path::new(PARAM), Path::new(PANELS), &card()));
@@ -722,16 +754,26 @@ fn send(m: Msg) {
 
 /// A finger or key went down: the loop wakes before the content changes.
 pub(crate) fn input() {
+    if tern::enabled() {
+        return;
+    }
     send(Msg::Input);
 }
 
 /// Most of the screen changed at once.
 pub(crate) fn replaced() {
+    if tern::enabled() {
+        return;
+    }
     send(Msg::Replaced);
 }
 
 /// The display goes off (finish, drain, link off) or comes back.
 pub(crate) fn screen(on: bool) {
+    if tern::enabled() {
+        tern::screen(on);
+        return;
+    }
     send(if on { Msg::Input } else { Msg::Doze });
 }
 
@@ -751,6 +793,10 @@ fn feed(d: &Direct, luma: &[u8]) {
 }
 
 fn scene(rgba: &[u8], width: u32, height: u32) {
+    if tern::enabled() {
+        tern::scene(rgba, width, height);
+        return;
+    }
     let Some(d) = DIRECT.get() else { return };
     {
         let mut at = d.frame_at.lock().unwrap_or_else(PoisonError::into_inner);
@@ -784,6 +830,8 @@ fn scene(rgba: &[u8], width: u32, height: u32) {
         feed(d, &luma);
     }
 }
+
+mod tern;
 
 #[cfg(test)]
 #[allow(clippy::panic, clippy::cast_possible_truncation, reason = "tests")]

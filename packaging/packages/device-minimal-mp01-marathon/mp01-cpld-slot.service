@@ -1,0 +1,13 @@
+[Unit]
+Description=MP01 CPLD slot: the e-paper image /etc/mp01/cpld-slot asks for
+After=local-fs.target systemd-modules-load.service
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/marathon/mp01-cpld-slot ensure
+TimeoutStartSec=90
+
+[Install]
+WantedBy=greetd.service

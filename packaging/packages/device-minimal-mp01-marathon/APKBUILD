@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -19,7 +19,7 @@ source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
  mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
- deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list"
+ deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list mp01-cpld-slot mp01-cpld-slot.service"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
@@ -47,6 +47,9 @@ package() {
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
     install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
+    # The e-paper image in the CPLD's slot, before the shell starts.
+    install -Dm755 "$srcdir/mp01-cpld-slot" "$pkgdir/usr/libexec/marathon/mp01-cpld-slot"
+    install -Dm644 "$srcdir/mp01-cpld-slot.service" "$pkgdir/usr/lib/systemd/system/mp01-cpld-slot.service"
     # A boot whose panel never finished a page flip is not good.
     install -Dm644 "$srcdir/mp01-boot-check.conf" "$pkgdir/usr/lib/systemd/system/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     local t
@@ -56,7 +59,7 @@ package() {
 }
 sha512sums="
 98956a9519c5a8b0971404f5d31ec8e085e8bd5e9a2ee083a71bfcd913c855a381b3334591db1e312abecdbc398fcdded9244aea6100d75a6a9ce5041382fe90  device-profile.conf
-98dfb131c89ffb178931cee737b4086888917ce468f518f07bc3fb10a5f132de275026a46a981fe91826886000bd698086513d14ce42753f05c305444d1dbd5e  mp01-shell-session
+803cab074d94528e2ccab6266ea9b9df66246e166878c5273e9192a49bff79674661afd8ca4857036d5ea55a8a18ff43841b71bc7dd12c16db2ad48562aefd4a  mp01-shell-session
 506c8a4ea8cccb9c73279f6ccaa54896afb9400ab9fb4d7e1fc2be52f0abcd18641fc2cc51de64e25de6c21bc1e909f7a22e3b9e8b35f668fde853df942d83a0  greetd-mp01.toml
 a61995c47c5ca8457ab7fbfb7ca3e000a6f2f72575ba4497f02518b94e67d5b0d58c49cc79e90e7ef20a85f7521bcb66fd5f9a08dbee5fe181d25fdc20c58ec1  50-mp01-session.conf
 36e6d1dfae22c38181fdb837e6bd86ccf445564273f27574494f64addc1e83685a43771035083b22bf7da4d6ce5a05c72cf7b69e89f115dd50d3127bbcf15577  eglfs-kms.json
@@ -71,11 +74,13 @@ a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
 1dcf79301ac0575b661ccad7094e656b338d63c3fef7e9e5eb8441c9ddab439cb8899def304991454facb1083ad5cfb7789ed28c7b83dab6ca100fa84b22529d  mp01-boot-check.conf
-00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  mp01.preset
+dfec66ccbca4656be2765e2547e44aff93f267179876f84b10c962c07331c1849e0effafc56a767c4674d422468b71e16973873a9f847ace6d12e55f53bb6f03  mp01.preset
 7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
 b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf
 260a527cd5a41de589bff6eb99a77ff03849486ea981bc0e273161d4109481fb77e31588c206855d6224ac4e2e30c31fdabd9a23fec3310c51c2207a3673b2f9  mp01-plymouth.files
 22b135c74daf5f99ecb4574676d16945a468aed902b49272b6ca9147af903ed40ed4b8c74db7b80cad6de4eb4cd5b05e5435327674b6483bc389eb7ba48794a3  deckard.cfg
 9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 34760a12f8e606529079c505e7d1ecd42a30ebdbf8f465995aa4ef09b880d80fe92c1df3095eed9de2d3db3731cfb78a03a24466c090f12fa66af51c42006f4b  stock-firmware.list
+ba8484fc79ce486c37d4b66d6a0cc68244ae7c3408fa5549959a05a4bd8a451d77ad4ad86edbb0be7a98d5bbfd9722b346ff0f47319d1d0cee628695acd0d5a7  mp01-cpld-slot
+ed8d92dbfdbec54d4619f9f840b8a1fc820363e1ab89ed8a39e53bf9888e611d54239f92bd64282542ee1f02c34e869d6ee56c52d6f02ea84443431d48c4c744  mp01-cpld-slot.service
 "
