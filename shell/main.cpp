@@ -54,6 +54,7 @@
 #include "src/components/windowtextureitem.h"
 #include "src/components/backdropprobe.h"
 #include "src/services/waketouchfilter.h"
+#include "src/services/sceneturn.h"
 #include "marathon-shell-native/src/pressure.cxxqt.h"
 #include "marathon-shell-native/src/storage.cxxqt.h"
 #include "marathon-shell-native/src/notifications.cxxqt.h"
@@ -495,6 +496,12 @@ static int runHomeUnlock(const QStringList &command) {
                                          marathon::device::has_hardware_keyboard()}});
     createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &engine);
     createObject<HomeUnlock>(ctx, "HomeUnlockCpp", command, &engine);
+#ifdef HAVE_WAYLAND
+    if (device.panel_orientation == QLatin1String("kms")) {
+        if (const int rotation = WaylandCompositor::panelRotation(QGuiApplication::primaryScreen()))
+            qApp->installEventFilter(new FirstFrameTurner(rotation, qApp));
+    }
+#endif
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/MarathonOS/Shell/qml/HomeUnlock.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
@@ -1695,6 +1702,15 @@ int main(int argc, char *argv[]) {
             }
         },
         Qt::QueuedConnection);
+
+#ifdef HAVE_WAYLAND
+    // Main.qml shows the window as it loads, and eglfs draws a frame then:
+    // before the compositor, which turns the scene from there on, exists.
+    if (device.panel_orientation == QLatin1String("kms")) {
+        if (const int rotation = WaylandCompositor::panelRotation(QGuiApplication::primaryScreen()))
+            app.installEventFilter(new FirstFrameTurner(rotation, &app));
+    }
+#endif
 
     startupMark("services");
     engine.load(url);

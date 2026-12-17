@@ -22,6 +22,7 @@
 #include "marathon-shell-native/src/device.cxxqt.h"
 #include "src/services/inputitemgeometry.h"
 #include "src/services/processtree.h"
+#include "src/services/sceneturn.h"
 #include "marathon-shell-native/src/desktop.cxxqt.h"
 #include <QDebug>
 #include <QTimer>
@@ -434,7 +435,7 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     // weston and mutter. Queued: QQuickWindow resets the content item's size
     // on every resize.
     if (marathon::device::profile().panel_orientation == QLatin1String("kms"))
-        m_baseRotation = panelRotation();
+        m_baseRotation = panelRotation(window->screen());
     if (m_baseRotation) {
         connect(window, &QWindow::widthChanged, this, &WaylandCompositor::applySceneRotation,
                 Qt::QueuedConnection);
@@ -2819,12 +2820,11 @@ static int directDriveRotation() {
     return rotation;
 }
 
-int WaylandCompositor::panelRotation() const {
+int WaylandCompositor::panelRotation(QScreen *screen) {
     // eglfs_kms has them; the software framebuffer fallback has none.
     QPlatformNativeInterface *ni = QGuiApplication::platformNativeInterface();
     void                     *fd = ni ? ni->nativeResourceForIntegration("dri_fd") : nullptr;
-    void                     *connector =
-        ni ? ni->nativeResourceForScreen("dri_connectorid", m_window->screen()) : nullptr;
+    void *connector = ni ? ni->nativeResourceForScreen("dri_connectorid", screen) : nullptr;
     if (!fd || !connector) {
         if (const int r = directDriveRotation())
             return r;
@@ -2836,20 +2836,8 @@ int WaylandCompositor::panelRotation() const {
 }
 
 void WaylandCompositor::applySceneRotation() {
-    QQuickItem *contentItem = m_window->contentItem();
-    const int   rotation    = (m_baseRotation + m_userRotation) % 360;
-    const qreal W           = m_window->width();
-    const qreal H           = m_window->height();
-
-    contentItem->setTransformOrigin(QQuickItem::TopLeft);
-    contentItem->setRotation(rotation);
-    contentItem->setSize(rotation % 180 ? QSizeF(H, W) : QSizeF(W, H));
-    switch (rotation) {
-        case 90: contentItem->setPosition(QPointF(W, 0)); break;
-        case 180: contentItem->setPosition(QPointF(W, H)); break;
-        case 270: contentItem->setPosition(QPointF(0, H)); break;
-        default: contentItem->setPosition(QPointF(0, 0)); break;
-    }
+    const int rotation = (m_baseRotation + m_userRotation) % 360;
+    turnScene(m_window, rotation);
 
     // wl_output turns counter-clockwise, Qt Quick clockwise.
     QWaylandOutput::Transform transform = m_userTransform;
