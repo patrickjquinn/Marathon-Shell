@@ -39,6 +39,21 @@ wrapper = "scripts/build-minimal-mp01-image.sh"
 flash = "scripts/flash/flash-minimal-mp01.sh"
 bootloader = "none"
 
+# marathon-flasher's install, as scripts/flash/flash-minimal-mp01.sh does
+# it from the stock LK's fastboot (FLASHING.md).
+[install]
+protocol = "fastboot"
+product = "Z10"
+set_active = "b"
+
+[[install.write]]
+partition = "userdata"
+file = "*.userdata.img"
+
+[[install.write]]
+partition = "boot_b"
+file = "boot-uboot-mp01.img"
+
 # The stock LK stays in lk_a/lk_b and loads a U-Boot packed as boot_b's
 # kernel (FLASHING.md); that much has run on the phone. U-Boot maps the
 # image in userdata with blkmap and starts systemd-boot from its ESP: not

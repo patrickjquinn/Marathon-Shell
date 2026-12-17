@@ -46,6 +46,39 @@
         "bootloader": {"description": "mkosi Bootloader= the pipeline sets for the target.", "enum": ["uki", "systemd-boot", "none"]}
       }
     },
+    "install": {
+      "description": "How marathon-flasher (crates/marathon-flasher) installs a release on the device: which partition gets which file, in the order of the writes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol", "write"],
+      "properties": {
+        "protocol": {"description": "mtk-da: MediaTek download mode and the phone's own XML download agent. fastboot: the stock bootloader's fastboot.", "enum": ["mtk-da", "fastboot"]},
+        "hwcode": {"description": "mtk-da: the chip's hardware code, as the boot ROM reports it.", "type": "integer", "minimum": 1, "maximum": 65535},
+        "product": {"description": "fastboot: what `fastboot getvar product` must say.", "type": "string", "minLength": 1},
+        "writes_per_session": {"description": "How many writes the device takes before it must be restarted into download mode or fastboot. Absent: no limit.", "type": "integer", "minimum": 1},
+        "session_gap_secs": {"description": "How long the device stays off between two sessions.", "type": "integer", "minimum": 0},
+        "backup": {"description": "Saved from the device before the first write: partition names, \"gpt\" for both copies of the partition table and \"preloader\" for the first boot area.", "$ref": "#/$defs/strings"},
+        "write": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["partition", "file"],
+            "properties": {
+              "partition": {"type": "string", "minLength": 1},
+              "file": {"description": "The release asset written, a glob for names that carry the build.", "type": "string", "minLength": 1},
+              "splice": {"description": "lk: the file is U-Boot, spliced into the device's own lk image in place of its main part.", "enum": ["lk"]}
+            }
+          }
+        },
+        "set_active": {"description": "fastboot: the slot made active after the writes.", "enum": ["a", "b"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"protocol": {"const": "mtk-da"}}}, "then": {"required": ["hwcode"]}},
+        {"if": {"properties": {"protocol": {"const": "fastboot"}}}, "then": {"required": ["product"]}}
+      ]
+    },
     "boot": {
       "type": "object",
       "additionalProperties": false,
