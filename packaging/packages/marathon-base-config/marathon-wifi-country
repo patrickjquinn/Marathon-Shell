@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sets the Wi-Fi regulatory country to the time zone's (zone.tab): when a
 # wiphy appears (61-marathon-wifi-country.rules) and when the zone changes
-# (marathon-wifi-country.path). A zone without a country (UTC) gives the
+# (marathon-wifi-country.timer). A zone without a country (UTC) gives the
 # world rules. Only where the device profile sets
 # WIFI_COUNTRY_FROM_TIMEZONE=1: a vendor driver can hang the kernel on a
 # country change.
