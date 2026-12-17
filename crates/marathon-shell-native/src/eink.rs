@@ -36,6 +36,9 @@ mod ffi {
         fn pace();
         /// Render thread, after a frame was presented.
         fn frame();
+        /// GUI thread: how long the next frame waits, in ms, for the scene
+        /// to settle after a wake or an unlock.
+        fn held_ms() -> u32;
     }
 }
 
@@ -206,6 +209,9 @@ pub(crate) fn set_auto_clear(on: bool) {
 
 pub(crate) fn screen(on: bool) {
     input(Input::Screen { on });
+    if on {
+        hold(WAKE_HOLD);
+    }
     crate::epd::screen(on);
 }
 
@@ -213,6 +219,13 @@ pub(crate) fn screen(on: bool) {
 pub(crate) fn replaced() {
     input(Input::Replaced);
     crate::epd::replaced();
+}
+
+/// The lock screen went away.
+pub(crate) fn unlocked() {
+    input(Input::Unlocked);
+    crate::epd::replaced();
+    hold(UNLOCK_HOLD);
 }
 
 pub(crate) fn refresh() {
@@ -254,6 +267,29 @@ fn key() {
 fn frame() {
     *PRESENTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
     input(Input::Frame);
+}
+
+// The panel draws a wake or an unlock once it has settled, not each step
+// on the way (measured on the MP01: 4 frames over 0.3 s, 8 over 0.55 s).
+const WAKE_HOLD: Duration = Duration::from_millis(450);
+const UNLOCK_HOLD: Duration = Duration::from_millis(700);
+
+static HOLD: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn hold(span: Duration) {
+    if ENGINE.get().is_some() {
+        let until = Instant::now() + span;
+        let mut held = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = (*held).max(Some(until));
+    }
+}
+
+fn held_ms() -> u32 {
+    let held = *HOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    held.map_or(0, |until| {
+        u32::try_from(until.saturating_duration_since(Instant::now()).as_millis())
+            .unwrap_or(u32::MAX)
+    })
 }
 
 pub(crate) fn presented() -> Option<Instant> {

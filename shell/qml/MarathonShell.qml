@@ -15,6 +15,7 @@ Item {
     // not a property, so it is read again on locking, waking and swiping.
     property bool sessionOpen: false
     property bool isTransitioningToActiveFrames: false
+    readonly property bool _locked: state === "locked" || state === "pinEntry"
     // The app last minimised. While the switcher shows it, Deckard pauses an
     // Android app rather than stopping it: it keeps its window for the card
     // and opens again without a restart.
@@ -624,6 +625,8 @@ Item {
         if (MColors.eink && state !== "pinEntry")
             Display.contentReplaced();
     }
+    on_LockedChanged: if (MColors.eink && !_locked)
+        Display.unlocked()
     // The PIN pad came up (a swipe, a banner tapped): the lock screen is in use.
     onShowPinScreenChanged: if (showPinScreen)
         lockScreen.engaged()

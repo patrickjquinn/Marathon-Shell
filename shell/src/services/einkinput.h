@@ -3,15 +3,21 @@
 
 #include "marathon-shell-native/src/eink.cxxqt.h"
 
+#include <QCoreApplication>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPointerEvent>
+#include <QTimer>
+
+#include <utility>
 
 // The e-paper waveform policy (eink.rs) hears input as the compositor
 // receives it, before any item: the panel goes to its fast waveform on the
-// touch-down itself, not after the first moved frames.
+// touch-down itself, not after the first moved frames. After a wake or an
+// unlock it holds the window's updates a moment, so the panel draws the
+// settled scene once rather than each step to it.
 class EinkInput : public QObject {
   public:
     using QObject::QObject;
@@ -49,6 +55,17 @@ class EinkInput : public QObject {
             mouse && mouse->source() != Qt::MouseEventNotSynthesized)
             return QObject::eventFilter(watched, event);
         switch (event->type()) {
+            case QEvent::UpdateRequest: {
+                const unsigned held = marathon::eink::held_ms();
+                if (held == 0)
+                    break;
+                if (!std::exchange(m_holding, true))
+                    QTimer::singleShot(held, watched, [this, watched] {
+                        m_holding = false;
+                        QCoreApplication::postEvent(watched, new QEvent(QEvent::UpdateRequest));
+                    });
+                return true;
+            }
             case QEvent::TouchBegin:
             case QEvent::MouseButtonPress: at(marathon::eink::press); break;
             case QEvent::TouchUpdate: at(marathon::eink::motion); break;
@@ -73,6 +90,9 @@ class EinkInput : public QObject {
         }
         return QObject::eventFilter(watched, event);
     }
+
+  private:
+    bool m_holding = false;
 };
 
 #endif
