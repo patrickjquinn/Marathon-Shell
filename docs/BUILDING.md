@@ -75,9 +75,10 @@ gh workflow run image.yml --ref my-branch -f device=minimal-mp01 \
 ```
 
 With all, a device is skipped when nothing its image is built from changed
-since its last published image (its newest `<device>-<IMAGE_VERSION>` tag);
-`skip_unchanged=false` builds it anyway. Alpine's own packages are not
-compared.
+since its last published image (its newest `<device>-<IMAGE_VERSION>` tag)
+and Alpine and postmarketOS would install the same versions as that image
+did (its record in the `ci-images` release); `skip_unchanged=false` builds it
+anyway.
 
 Packages build in groups (`scripts/ci/packages.py`), each once for all the
 devices, and are cached in a package store under a key of the files the

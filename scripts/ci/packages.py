@@ -10,8 +10,9 @@
                                     its labels, the files that build reads
                                     and its deps' keys
   packages.py changed DEVICE...     those whose image can differ from their
-                                    last published one, as a JSON list; why,
-                                    on stderr
+                                    last published one, in its files or in
+                                    the Alpine versions it would install, as
+                                    a JSON list; why, on stderr
 
 A group is one runner's work: the build-image.sh stage-3 labels it builds
 (MARATHON_ONLY_PACKAGES), in its order; build-image.sh --plan says with
@@ -27,6 +28,7 @@ import functools
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -175,7 +177,42 @@ def changed(device):
     if subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"]).returncode:
         return f"{tag} is not in this commit's history"
     hits = [f for f in git("diff", "--name-only", base, "HEAD").splitlines() if affects(f, device)]
-    return f"{len(hits)} changed files since {tag}, such as {hits[0]}" if hits else None
+    if hits:
+        return f"{len(hits)} changed files since {tag}, such as {hits[0]}"
+    return drift(tag, base)
+
+
+# mkosi's postmarketOS repositories (packaging/pipeline-patches/mkosi/0002).
+REPOS = [f"https://dl-cdn.alpinelinux.org/alpine/edge/{r}" for r in ("main", "community", "testing")] + \
+    [f"https://mirror.nura.eco/postmarketos/{r}" for r in ("extra-repos/systemd/main", "main")]
+
+
+def drift(tag, base):
+    """Why Alpine and postmarketOS would now install other versions than the
+    image of tag did (its record in the ci-images release), or None."""
+    record = f"{tag}-{base[:12]}.txt"
+    got = subprocess.run(["gh", "release", "download", "ci-images", "-p", record, "-O", "-"],
+                         capture_output=True, text=True)
+    if got.returncode or not got.stdout.strip():
+        return f"no package record of {tag}"
+    old, local = {}, set()
+    for line in got.stdout.splitlines():
+        name, version, *mark = line.split()
+        old[name] = version
+        if mark == ["local"]:
+            local.add(name)
+    engine = "docker" if shutil.which("docker") else "podman"
+    repos = [a for r in REPOS for a in ("-X", r)]
+    script = ('apk add --quiet --initdb --root /r --arch aarch64 && exec apk add --simulate --allow-untrusted '
+              '--no-cache --root /r --arch aarch64 "$@"')
+    sim = subprocess.run([engine, "run", "--rm", "docker.io/library/alpine:edge", "sh", "-c", script, "sh",
+                          *repos, *sorted(set(old) - local)], capture_output=True, text=True)
+    new = dict(re.findall(r"^\(\s*\d+/\d+\) Installing (\S+) \((\S+)\)$", sim.stdout, re.M))
+    if sim.returncode or not new:
+        return f"apk could not resolve {tag}'s packages: {(sim.stderr or sim.stdout).strip()[-200:]}"
+    # Packages the image did not install (install_if, later removed) don't count.
+    moved = sorted(f"{n} {v} -> {new.get(n, 'gone')}" for n, v in old.items() if n not in local and new.get(n) != v)
+    return f"{len(moved)} Alpine packages moved since {tag}, such as {moved[0]}" if moved else None
 
 
 def devices_of(name):

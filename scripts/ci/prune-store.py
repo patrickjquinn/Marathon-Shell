@@ -5,8 +5,9 @@
 
 Keeps every group tar that origin/main, or the commit of one of the last N
 published images of each device, would fetch, and every tar stored in the
-last D days (branches being built). Claims older than a day go too. Without
---delete it only lists what it would delete. Run it from a full clone.
+last D days (branches being built); in ci-images, those images' records and
+the last D days'. Claims older than a day go too. Without --delete it only
+lists what it would delete. Run it from a full clone.
 """
 import argparse
 import datetime
@@ -18,6 +19,7 @@ import sys
 import tempfile
 
 STORE = "ci-packages"
+RECORDS = "ci-images"
 DEVICES = ("jolla-jp2601", "zinwa-q25", "minimal-mp01")
 IMAGE_TAG = re.compile(r"^(%s)-(\d{8})$" % "|".join(DEVICES))
 
@@ -80,8 +82,15 @@ def main():
         finally:
             run("git", "worktree", "remove", "--force", tree)
 
+    prune(STORE, keep, a)
+    # The image records packages.py changed compares Alpine with.
+    if subprocess.run(["gh", "release", "view", RECORDS], capture_output=True).returncode == 0:
+        prune(RECORDS, {f"{t}-{sha[:12]}.txt" for sha, tags in commits.items() for t in tags}, a)
+
+
+def prune(release, keep, a):
     now = datetime.datetime.now(datetime.timezone.utc)
-    assets = gh_json("release", "view", STORE, "--json", "assets")["assets"]
+    assets = gh_json("release", "view", release, "--json", "assets")["assets"]
     drop = []
     for x in assets:
         age = now - datetime.datetime.fromisoformat(x["createdAt"].replace("Z", "+00:00"))
@@ -92,13 +101,12 @@ def main():
             drop.append(x)
 
     size = sum(x["size"] for x in drop) >> 20
-    print(f"{len(assets)} assets; {len(keep & {x['name'] for x in assets})} kept for main and images; "
+    print(f"{release}: {len(assets)} assets; {len(keep & {x['name'] for x in assets})} kept for main and images; "
           f"{'deleting' if a.delete else 'would delete'} {len(drop)} ({size} MiB)")
     for x in sorted(drop, key=lambda x: x["name"]):
         print(f"  {x['createdAt'][:10]} {x['size'] >> 20:>5} MiB {x['name']}")
         if a.delete:
-            subprocess.run(["gh", "release", "delete-asset", STORE, x["name"], "-y"], check=True)
-
+            subprocess.run(["gh", "release", "delete-asset", release, x["name"], "-y"], check=True)
 
 if __name__ == "__main__":
     main()
