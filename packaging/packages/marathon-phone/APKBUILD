@@ -7,7 +7,7 @@
 # its devices/*/*/device.toml (scripts/ci/check-device-layers.py).
 pkgname=marathon-phone
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Marathon phone layer: USB networking, NFC configuration and stock firmware"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -27,6 +27,7 @@ source="
 	marathon-neard.conf
 	marathon-stock-firmware
 	marathon-stock-firmware.service
+	marathon_lp.py
 "
 
 package() {
@@ -55,6 +56,8 @@ package() {
 	# Firmware: a device package's stock-firmware.list names the phone's
 	# own copies it trusts, served from a tmpfs on firmware/updates.
 	install -Dm755 "$srcdir/marathon-stock-firmware" "$pkgdir/usr/libexec/marathon/marathon-stock-firmware"
+	# Android's partition metadata reader, shared with q25-stock-copy.
+	install -Dm644 "$srcdir/marathon_lp.py" "$pkgdir/usr/lib/marathon/python/marathon_lp.py"
 	install -Dm644 "$srcdir/marathon-stock-firmware.service" "$sd/marathon-stock-firmware.service"
 	install -d "$sd/sysinit.target.wants" "$pkgdir/usr/lib/firmware/updates"
 	ln -s ../marathon-stock-firmware.service "$sd/sysinit.target.wants/marathon-stock-firmware.service"
@@ -69,6 +72,7 @@ f5f2618cf19c94da460bde6026bfda45ef6b65b8897c2744301061285ee3b672552fca9a2a774920
 d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
 75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
 5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
-7df88dc8ce8be71e362c09e2674eeacd1bee5baa92ed55fdb20a5844ac239447b5995367533cfde759e6a1ab371c272755eb5905409c4447c8a02b1a96f58ec8  marathon-stock-firmware
+b799a5233a48163be5f814a457a4225b61658740af13ac0dfc07ac1aed385296b25755a87c5a20bb2f913dcea657d4dd7697a25b665f388270f1a11d873761fd  marathon-stock-firmware
 378a97dbff5788b1aa43fe76ee33fd9c7b1024683dcfe1220cbe0a51e99b7704689b64d3775dba1991aa5655a9b44154ff4acd73c08bf1f579f106c5ba9ad800  marathon-stock-firmware.service
+12ff6f7567bd1aa18ed247dc1261b0cd4f9e869021b3c42011cab0d9229e71d6c4728c03a394cc613ede8605ff656d74b6a6fa12727276e0a0aaad156fae3f6e  marathon_lp.py
 "

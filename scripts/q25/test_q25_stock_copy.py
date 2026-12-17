@@ -138,7 +138,8 @@ class StockCopy(unittest.TestCase):
 
     def run_copy(self, *args):
         env = {**os.environ, 'Q25_STOCK_PARTS': str(self.parts), 'Q25_STOCK_STORE': str(self.store),
-               'Q25_STOCK_MISSING': str(self.missing)}
+               'Q25_STOCK_MISSING': str(self.missing),
+               'MARATHON_PYTHON': str(SCRIPT.parents[1] / 'marathon-phone')}
         return subprocess.run([str(SCRIPT), *args], env=env, capture_output=True, text=True, check=True)
 
     def manifest(self):
