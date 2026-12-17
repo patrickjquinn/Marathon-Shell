@@ -565,20 +565,23 @@ fn manifests_describe_the_installs() {
     );
 }
 
-/// The agent file the Q25 installer uses:
-/// `MARATHON_FLASHER_DA=.../mtkclient/Loader/MTK_DA_V6.bin cargo test -- --ignored`.
+/// The header and entry table of mtkclient's `MTK_DA_V6.bin`, the agent
+/// file q25-install uses: its first 2088 bytes, which hold no agent code.
 #[test]
-#[ignore = "needs a download agent file"]
-fn parses_mtkclients_agent_file() {
-    let l = Loader::parse(std::fs::read(std::env::var("MARATHON_FLASHER_DA").unwrap()).unwrap())
-        .unwrap();
-    let (s1, s2) = l.stages(l.entry(0x1208, 0xca00, 0).unwrap()).unwrap();
-    assert_eq!(
-        (s1.addr, s1.data.len(), s1.sig_len),
-        (0x20_0000, 0x60a10, 0x100)
-    );
-    assert_eq!(
-        (s2.addr, s2.data.len() - s2.sig_len as usize),
-        (0x4000_0000, 0x50c78)
-    );
+fn reads_the_entry_table_of_mtkclients_agent_file() {
+    let l =
+        Loader::parse(include_bytes!("../tests/fixtures/MTK_DA_V6.header.bin").to_vec()).unwrap();
+    assert!(l.v6);
+    let e = l.entry(0x1208, 0xca00, 0).unwrap();
+    let r = |i: usize| {
+        (
+            e.regions[i].offset,
+            e.regions[i].len,
+            e.regions[i].addr,
+            e.regions[i].sig_len,
+        )
+    };
+    assert_eq!(r(1), (0x0063_54bc, 0x60a10, 0x20_0000, 0x100));
+    assert_eq!(r(2), (0x0069_5ed4, 0x50d78, 0x4000_0000, 0x100));
+    assert!(l.stages(e).is_err(), "the stages are not in the fixture");
 }
