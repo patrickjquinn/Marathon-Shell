@@ -1287,6 +1287,12 @@ Item {
     Connections {
         target: Display
         ignoreUnknownSignals: true
+        // A wake while the screen is already on (D-Bus, a call, an alarm)
+        // is activity too: the idle timer would blank it moments later.
+        function onScreenStateChanged(on) {
+            if (on)
+                idleScreenTimer.postpone();
+        }
         function onScreenOnChanged() {
             if (Display.screenOn) {
                 dimState.restore();
