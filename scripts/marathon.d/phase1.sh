@@ -6,6 +6,7 @@
 # scripts/marathon looks them up.
 
 # shellcheck source=common.sh
+# shellcheck disable=SC2154  # common.sh sets _marathon_*
 # common.sh already sourced by dispatcher; declarations available.
 
 # ── sh — arbitrary command over the muxed connection ────────────────
@@ -40,7 +41,7 @@ cmd_pull() {
     [ $# -lt 2 ] && { marathon::error "usage: marathon pull <remote-path> <local>"; return 2; }
     marathon::debug "scp $MARATHON_HOST:$1 -> $2"
     # shellcheck disable=SC2154  # _marathon_ssh_opts is set in common.sh
-    sshpass -p "$MARATHON_PASSWORD" scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$1" "$2"
+    marathon::sshpass scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$1" "$2"
 }
 
 # ── status ──────────────────────────────────────────────────────────
@@ -51,7 +52,7 @@ cmd_status() {
         return 1
     fi
     # One SSH round-trip to gather everything.
-    marathon::ssh 'echo "=== shell ==="
+    marathon::ssh "$_marathon_sysfs"'echo "=== shell ==="
 pid=$(pidof marathon-shell-bin 2>/dev/null || echo none)
 if [ "$pid" != "none" ]; then
   hash=$(sha256sum /usr/bin/marathon-shell-bin | cut -c1-16)
@@ -61,8 +62,7 @@ else
   echo "  NOT RUNNING"
 fi
 echo "=== display ==="
-BL=/sys/class/backlight/backlight-dsi
-if [ -d "$BL" ]; then
+if [ -n "$BL" ]; then
   echo "  bl_power=$(cat $BL/bl_power) brightness=$(cat $BL/brightness)/$(cat $BL/max_brightness) actual=$(cat $BL/actual_brightness)"
 fi
 echo "=== cpu ==="
@@ -71,13 +71,12 @@ cur=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || e
 load=$(awk "{print \$1}" /proc/loadavg)
 echo "  gov=$gov  cur=${cur}kHz  load=$load"
 echo "=== battery ==="
-BAT=/sys/class/power_supply/max170xx_battery
-if [ -d "$BAT" ]; then
+if [ -n "$BAT" ]; then
   status=$(cat $BAT/status)
   cap=$(cat $BAT/capacity)
-  temp=$(cat $BAT/temp)
-  volt=$(cat $BAT/voltage_now)
-  echo "  ${cap}%  ${status}  $(awk -v t=$temp "BEGIN{printf \"%.1f°C\", t/10}")  $(awk -v v=$volt "BEGIN{printf \"%.2fV\", v/1000000}")"
+  volt=$(cat $BAT/voltage_now 2>/dev/null || echo 0)
+  temp=$(cat $BAT/temp 2>/dev/null) && temp=$(awk -v t=$temp "BEGIN{printf \"%.1f°C\", t/10}")
+  echo "  ${cap}%  ${status}  ${temp}  $(awk -v v=$volt "BEGIN{printf \"%.2fV\", v/1000000}")"
 fi'
 }
 
@@ -130,7 +129,7 @@ cmd_deploy() {
     # Let the compositor run its normal app shutdown before greetd tears the
     # session down.  The session entry point also retires frozen Flatpak scopes
     # as a hard backstop for clients that cannot acknowledge the close.
-    marathon::ssh 'mv /tmp/marathon-shell-bin.new /usr/bin/marathon-shell-bin && chmod 755 /usr/bin/marathon-shell-bin || exit; marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd' >/dev/null
+    marathon::ssh::root 'mv /tmp/marathon-shell-bin.new /usr/bin/marathon-shell-bin && chmod 755 /usr/bin/marathon-shell-bin || exit; marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd' >/dev/null
 
     marathon::step "wait for shell up"
     local deadline=$(( $(date +%s) + 30 ))
@@ -166,7 +165,7 @@ cmd_build_shell() {
 # ── reset ───────────────────────────────────────────────────────────
 cmd_reset() {
     marathon::info "restart greetd (safer than pkill)"
-    marathon::ssh 'marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd'
+    marathon::ssh::root 'marathon-remote close >/dev/null 2>&1 || true; systemctl restart greetd'
     marathon::step "wait for shell"
     marathon::wait_reachable 30 || return 1
     local deadline=$(( $(date +%s) + 20 ))
@@ -180,99 +179,59 @@ cmd_reset() {
 }
 
 # ── wake ────────────────────────────────────────────────────────────
+# The power key, as a person wakes it: the shell owns the display, so
+# writing the backlight behind it lit nothing while the panel was off.
 cmd_wake() {
-    marathon::ssh 'echo 0 > /sys/class/backlight/backlight-dsi/bl_power
-echo 200 > /sys/class/backlight/backlight-dsi/brightness
-echo "  bl=$(cat /sys/class/backlight/backlight-dsi/bl_power) br=$(cat /sys/class/backlight/backlight-dsi/brightness)"'
-    marathon::success "backlight forced on (bl=0, br=200)"
+    if [ "$(marathon::ssh "$_marathon_sysfs"'echo $PANEL')" = On ]; then
+        marathon::success "screen already on"
+        return 0
+    fi
+    cmd_power
 }
 
 # ── unlock ──────────────────────────────────────────────────────────
-# Digit tap coordinates for the PIN keypad on 720x1440 device:
-#   1=(195,400)  2=(360,400)  3=(525,400)
-#   4=(195,560)  5=(360,560)  6=(525,560)
-#   7=(195,715)  8=(360,715)  9=(525,715)
-#   0=(360,875)
 # shellcheck disable=SC2120  # called with 0 or 1 arg (PIN override)
 cmd_unlock() {
     local pin="${1:-$MARATHON_PIN}"
-    [ ${#pin} -ne 6 ] && { marathon::error "PIN must be 6 digits"; return 2; }
-
+    case "$pin" in ""|*[!0-9]*) marathon::error "PIN must be digits"; return 2 ;; esac
     marathon::info "unlock (PIN len=${#pin})"
-
-    _digit_coord() {
-        case "$1" in
-            0) echo "360 875" ;; 1) echo "195 400" ;; 2) echo "360 400" ;;
-            3) echo "525 400" ;; 4) echo "195 560" ;; 5) echo "360 560" ;;
-            6) echo "525 560" ;; 7) echo "195 715" ;; 8) echo "360 715" ;;
-            9) echo "525 715" ;;
-            *) return 1 ;;
-        esac
+    local out
+    out="$(marathon::bus call org.marathonos.Shell /org/marathonos/Shell/Security org.marathonos.Shell.Security1 AuthenticateQuickPIN s "$pin" 2>&1)" || {
+        marathon::error "unlock failed: ${out:-<no reply>}"
+        return 1
     }
-
-    # Swipe up if the lockscreen clock is showing (not the PIN pad).
-    # Cheap heuristic: the pin-pad exposes no easily-queried state
-    # from the shell right now, so we always swipe. Idempotent — a
-    # spurious swipe on the PIN screen just moves nothing.
-    marathon::step "swipe up from lock screen"
-    marathon::ssh 'marathon-touchctl swipe 360 1300 360 400 30' >/dev/null 2>&1 || true
-    sleep 2
-
-    # Batch every digit through marathon-touchctl's stdin mode. Each
-    # invocation of touchctl creates + destroys a uinput device, and
-    # libinput takes ~50-100 ms to notice a new device — that's the
-    # window where the first tap of each invocation gets lost. Using
-    # one long-lived uinput device via stdin ('marathon-touchctl -')
-    # eliminates it. The 'sleep MS' verb is supported by touchctl.
-    marathon::step "enter PIN (batched via touchctl stdin)"
-    local commands=""
-    local i=0
-    while [ $i -lt ${#pin} ]; do
-        local d="${pin:$i:1}"
-        local coord
-        coord="$(_digit_coord "$d")" || { marathon::error "invalid digit '$d'"; return 2; }
-        commands="${commands}tap $coord
-sleep 300
-"
-        i=$((i + 1))
-    done
-    printf '%s' "$commands" | marathon::ssh 'marathon-touchctl -' >/dev/null 2>&1 || true
-    sleep 2
-
-    # Verify: an unlocked session has SOME cpu.uclamp.min not-empty
-    # (all apps have their files, at least). More strongly: the
-    # session is unlocked when bl_power=0 AND we're past the PIN pad
-    # (harder to detect). Fall back to a wake-check heuristic: if
-    # bl_power is 0 and shell is alive, call it a success.
-    if marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power' 2>/dev/null | grep -q '^0$'; then
-        marathon::success "unlocked (screen on)"
-    else
-        marathon::warn "unlock sent — verify with 'marathon snap'"
-    fi
+    marathon::success "PIN sent — verify with 'marathon snap'"
 }
 
 # ── snap ────────────────────────────────────────────────────────────
+# What the panel shows, read from the display's DRM node (drm=, else the
+# card with a connected connector) by kmsgrab, which needs root. --shell
+# has the shell draw its own scene instead (SIGUSR1, marathon-remote).
 cmd_snap() {
+    local shell=0
+    if [ "${1:-}" = --shell ]; then shell=1; shift; fi
     local label="${1:-snap-$(date +%H%M%S)}"
     local out="$MARATHON_SCRATCH/$label.png"
+    local remote=/tmp/marathon-cli-kms.png
     mkdir -p "$MARATHON_SCRATCH"
-    marathon::ssh 'PID=$(pgrep -f marathon-shell-bin | head -1)
-rm -f /tmp/marathon-shot.png
-kill -USR1 $PID
-prev=-1
-for i in $(seq 1 40); do
-  sleep 0.1
-  cur=$(stat -c %s /tmp/marathon-shot.png 2>/dev/null || echo 0)
-  if [ "$cur" -gt 0 ] && [ "$cur" = "$prev" ]; then
-    tail=$(tail -c 4 /tmp/marathon-shot.png 2>/dev/null | od -An -tx1 | tr -d " ")
-    [ "$tail" = "ae426082" ] && break
-  fi
-  prev=$cur
-done' 2>/dev/null
+    if [ "$shell" = 1 ]; then
+        remote=/tmp/marathon-cli-shell.png
+        marathon::ssh "marathon-remote screenshot $remote" >/dev/null || return 1
+    else
+        marathon::ssh::root "DRM='${MARATHON_DRM:-}'"'
+if [ -z "$DRM" ]; then
+  for c in /sys/class/drm/card*-*; do
+    [ "$(cat "$c/status")" = connected ] && { c=${c##*/}; DRM=/dev/dri/${c%%-*}; break; }
+  done
+fi
+rm -f '"$remote"'
+ffmpeg -nostdin -hide_banner -loglevel error -device "$DRM" -f kmsgrab -i - -frames:v 1 -vf hwdownload,format=bgr0 '"$remote"' && chmod 644 '"$remote" || {
+            marathon::error "kmsgrab failed (screen off? try 'marathon snap --shell')"
+            return 1
+        }
+    fi
     local raw="$MARATHON_SCRATCH/.$label.raw.png"
-    sshpass -p "$MARATHON_PASSWORD" scp \
-        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null \
-        -o LogLevel=ERROR "$MARATHON_HOST:/tmp/marathon-shot.png" "$raw" 2>/dev/null
+    marathon::sshpass scp "${_marathon_ssh_opts[@]}" "$MARATHON_HOST:$remote" "$raw"
     magick "$raw" -strip -define png:color-type=6 "$out" 2>/dev/null \
         || convert "$raw" -strip "$out" 2>/dev/null
     rm -f "$raw"
@@ -333,32 +292,6 @@ for CG in /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/marathon.s
 done'
 }
 
-# ── launch APPID ───────────────────────────────────────────────────
-# Icon coordinates (720x1440 device, standard 4-column app grid on
-# home page 1). Only the ~14 pinned apps.
-# Grid-page-1 icon centres, measured from a 720x1440 device snapshot
-# (columns 91/270/449/628, rows 210/460/720/980). The prior values had the
-# rows ~150px too low, which drifted taps onto the wrong app.
-_marathon_icon_coord() {
-    case "$1" in
-        phone)      echo "91 210" ;;
-        messages)   echo "270 210" ;;
-        mail)       echo "449 210" ;;
-        browser)    echo "628 210" ;;
-        store)      echo "91 460" ;;
-        music)      echo "270 460" ;;
-        camera)     echo "449 460" ;;
-        gallery)    echo "628 460" ;;
-        maps)       echo "91 720" ;;
-        calendar)   echo "270 720" ;;
-        clock)      echo "449 720" ;;
-        calculator) echo "628 720" ;;
-        notes)      echo "91 980" ;;
-        settings)   echo "270 980" ;;
-        *) return 1 ;;
-    esac
-}
-
 # marathon qs [show|hide|toggle] — drive the Quick Settings shade over D-Bus.
 # Top-edge touch injection never reaches the shell's statusBarDragArea, so the
 # shade is otherwise undriveable from the host. Calls the shell's NavigationObject
@@ -374,7 +307,7 @@ cmd_qs() {
     esac
     marathon::info "qs $action → $method"
     local out
-    out="$(marathon::ssh "su - user -c 'export XDG_RUNTIME_DIR=/run/user/1000; export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; busctl --user call org.marathonos.Shell /org/marathonos/Shell/Navigation org.marathonos.Shell.Navigation1 $method' 2>&1")"
+    out="$(marathon::bus call org.marathonos.Shell /org/marathonos/Shell/Navigation org.marathonos.Shell.Navigation1 "$method" 2>&1)"
     # NavigationObject returns a bool; busctl prints 'b true' on success.
     if printf '%s' "$out" | grep -q 'b true'; then
         marathon::success "quick settings: $action"
@@ -384,56 +317,20 @@ cmd_qs() {
     fi
 }
 
+# ── launch APPID ───────────────────────────────────────────────────
+# Navigation1.LaunchApp, as a tap on the app's icon. It does not unlock.
 cmd_launch() {
     local app="${1:-}"
-    [ -z "$app" ] && { marathon::error "usage: marathon launch <appId>"; return 2; }
-    local coord
-    coord="$(_marathon_icon_coord "$app")" || {
-        marathon::error "unknown app '$app' — supported: phone messages mail browser store music camera gallery maps calendar clock calculator notes settings"
-        return 2
-    }
-    marathon::info "launch $app at ($coord)"
-
-    # If already running, just make sure it's foreground: DBus or tap.
-    if marathon::ssh "pgrep -f 'app-runner --app-id $app' >/dev/null 2>&1"; then
-        marathon::success "$app already running — tapping to bring foreground"
-    fi
-
-    # Screen off? wake first.
-    local bl
-    bl="$(marathon::ssh 'cat /sys/class/backlight/backlight-dsi/bl_power' 2>/dev/null || echo 4)"
-    [ "$bl" = "4" ] && cmd_wake >/dev/null
-
-    # Lockscreen detection: an unlocked session ALWAYS has at least
-    # one app with cpu.uclamp.min=30 (the currently-Foreground app,
-    # per Marathon-Doze). If nothing is at 30 the session is locked
-    # (or at home with nothing focused — either way, unlock is
-    # idempotent since PIN entry on home-screen icons is harmless).
-    local any_fg
-    any_fg="$(marathon::ssh 'for CG in /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/marathon.slice/marathon-apps/marathon-app-*/; do
-        u=$(cat "$CG"/cpu.uclamp.min 2>/dev/null | cut -d. -f1)
-        [ "$u" = "30" ] && { echo yes; exit; }
-    done')"
-    if [ -z "$any_fg" ]; then
-        marathon::step "session appears locked or idle — unlocking"
-        cmd_unlock >/dev/null 2>&1 || true
-        sleep 1
-    fi
-
-    marathon::ssh "marathon-touchctl tap $coord" >/dev/null 2>&1
-    sleep 3
-
-    # Verify the app is actually FOREGROUND (uclamp.min=30), not just
-    # that a runner exists — a stale runner from a prior session may
-    # still be around and frozen. Icon-tap-based launch is fragile
-    # (misses on non-home surfaces); this is where we notice.
-    local u
-    u="$(marathon::ssh "cat /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/marathon.slice/marathon-apps/marathon-app-$app/cpu.uclamp.min 2>/dev/null | cut -d. -f1")"
-    if [ "$u" = "30" ]; then
-        marathon::success "$app foreground (uclamp=30)"
-    elif marathon::ssh "pgrep -f 'app-runner --app-id $app' >/dev/null"; then
-        marathon::warn "$app runner alive but not foreground (uclamp=$u) — icon tap may have missed. Check 'marathon snap' + retry."
+    case "$app" in
+        ""|*[!A-Za-z0-9._-]*) marathon::error "usage: marathon launch <appId>"; return 2 ;;
+    esac
+    marathon::info "launch $app"
+    local out
+    out="$(marathon::bus call org.marathonos.Shell /org/marathonos/Shell/Navigation org.marathonos.Shell.Navigation1 LaunchApp s "$app" 2>&1)"
+    if [ "$out" = "b true" ]; then
+        marathon::success "$app launched"
     else
-        marathon::warn "$app did not appear — check 'marathon snap' + retry"
+        marathon::error "launch $app failed: ${out:-<no reply>}"
+        return 1
     fi
 }

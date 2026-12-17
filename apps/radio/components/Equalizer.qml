@@ -26,7 +26,7 @@ Row {
             color: Theme.highlightColor
 
             SequentialAnimation on height {
-                running: eq.running && Qt.application.state === Qt.ApplicationActive
+                running: eq.running && Qt.application.state === Qt.ApplicationActive && !Theme.reduceMotion
                 loops: Animation.Infinite
                 alwaysRunToEnd: false
 

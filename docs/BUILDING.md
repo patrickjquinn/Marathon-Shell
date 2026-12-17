@@ -74,12 +74,20 @@ gh workflow run image.yml --ref my-branch -f device=minimal-mp01 \
     -f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
+With all, a device is skipped when nothing its image is built from changed
+since its last published image (its newest `<device>-<IMAGE_VERSION>` tag)
+and Alpine and postmarketOS would install the same versions as that image
+did (its record in the `ci-images` release); `skip_unchanged=false` builds it
+anyway.
+
 Packages build in groups (`scripts/ci/packages.py`), each once for all the
 devices, and are cached in a package store under a key of the files the
 group's build reads; `rebuild` ignores it. A run that needs a group another
 run is building waits for that build, and each image starts as soon as its
-own device's groups are stored. A run with `dev_ssh_key` makes a developer
-image that is never released. Publishing is in [RELEASING.md](RELEASING.md).
+own device's groups are stored. Each week `prune-store.yml` deletes the
+stored groups that are over a week old and that neither main nor the last
+five published images of each device use. A run with `dev_ssh_key` makes a
+developer image that is never released. Publishing is in [RELEASING.md](RELEASING.md).
 
 ## Wi-Fi on first boot (development only)
 

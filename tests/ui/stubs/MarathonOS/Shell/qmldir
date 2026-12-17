@@ -28,6 +28,7 @@ MHubRow 1.0 ../../../../../shell/qml/ui/MHubRow.qml
 MGlowLine 1.0 ../../../../../shell/qml/ui/MGlowLine.qml
 MPressHighlight 1.0 ../../../../../shell/qml/ui/MPressHighlight.qml
 NotificationIcon 1.0 ../../../../../shell/qml/ui/NotificationIcon.qml
+NotificationPreview 1.0 ../../../../../shell/qml/ui/NotificationPreview.qml
 NotificationActions 1.0 ../../../../../shell/qml/ui/NotificationActions.qml
 singleton Router 1.0 Router.qml
 singleton AlarmManagerCpp 1.0 AlarmManagerCpp.qml

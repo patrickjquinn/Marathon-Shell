@@ -663,15 +663,14 @@ Item {
                                 }
                             }
 
-                            Silica.Label {
+                            NotificationPreview {
+                                objectName: "lockNoteBody"
                                 width: parent.width
                                 text: notifCard.body
                                 color: Silica.Theme.secondaryColor
                                 font.pixelSize: lockScreen.noteTextSize
-                                elide: Text.ElideRight
                                 maximumLineCount: 2
                                 wrapMode: Text.WordWrap
-                                visible: text.length > 0
                             }
 
                             Silica.Label {

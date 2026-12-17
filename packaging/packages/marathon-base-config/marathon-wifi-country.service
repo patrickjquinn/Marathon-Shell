@@ -1,0 +1,6 @@
+[Unit]
+Description=Set the Wi-Fi country from the time zone
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marathon-wifi-country

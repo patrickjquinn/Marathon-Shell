@@ -790,7 +790,7 @@ FocusScope {
             target: flashRectangle
             from: Theme.opacityHigh
             to: 0
-            duration: 250
+            duration: Theme.reduceMotion ? 1 : 250
         }
         PropertyAction {
             target: flashRectangle
@@ -860,13 +860,13 @@ FocusScope {
                     property: "opacity"
                     from: 0
                     to: 0.65
-                    duration: 35
+                    duration: Theme.reduceMotion ? 0 : 35
                 }
                 NumberAnimation {
                     target: blinkRectangle
                     property: "opacity"
                     to: 0
-                    duration: 170
+                    duration: Theme.reduceMotion ? 0 : 170
                     easing.type: Easing.OutQuad
                 }
             }
@@ -879,21 +879,21 @@ FocusScope {
                         target: captureSnapshot
                         property: "x"
                         to: captureView._snapX
-                        duration: 320
+                        duration: Theme.reduceMotion ? 0 : 320
                         easing.type: Easing.InOutCubic
                     }
                     NumberAnimation {
                         target: captureSnapshot
                         property: "y"
                         to: captureView._snapY
-                        duration: 320
+                        duration: Theme.reduceMotion ? 0 : 320
                         easing.type: Easing.InOutCubic
                     }
                     NumberAnimation {
                         target: captureSnapshot
                         property: "scale"
                         to: captureView._snapScale
-                        duration: 320
+                        duration: Theme.reduceMotion ? 0 : 320
                         easing.type: Easing.InOutCubic
                     }
                 }

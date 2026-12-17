@@ -367,6 +367,12 @@ impl Row {
         self.ongoing() || self.hint("resident").as_bool().unwrap_or(false)
     }
 
+    /// On the lock screen while unread: not a resident state, as the USB
+    /// mode while the cable is in, which waits in the Hub.
+    fn on_lock_screen(&self) -> bool {
+        !self.read && !self.hint("resident").as_bool().unwrap_or(false)
+    }
+
     /// What it lights on the status LED while unread: not a state, nor a
     /// low-urgency or system notice (the LED shows the battery its own way).
     fn light(&self) -> Option<status_led::Kind> {
@@ -860,7 +866,7 @@ impl Notifications {
         if let Some(row) = gone {
             rust.stacks.remove(stacks::app(&row.app_id), row.id);
         }
-        if let Some(row) = new.filter(|r| !r.read) {
+        if let Some(row) = new.filter(|r| r.on_lock_screen()) {
             rust.stacks.insert(Card::from(row));
         }
     }
@@ -1496,7 +1502,7 @@ impl NotificationStacks {
     fn reset(self: Pin<&mut Self>, rows: &[Row]) {
         let mut rust = self.rust_mut();
         rust.stacks.clear();
-        for row in rows.iter().filter(|r| !r.read) {
+        for row in rows.iter().filter(|r| r.on_lock_screen()) {
             rust.stacks.insert(Card::from(row));
         }
     }
@@ -2071,6 +2077,22 @@ mod tests {
         assert!(row(json!({"value": 40})).stays_on_clear());
         assert!(!row(json!({"resident": false})).stays_on_clear());
         assert!(!row(json!({"category": "im.received"})).stays_on_clear());
+    }
+
+    #[test]
+    fn the_lock_screen_shows_unread_events_not_states() {
+        let row = |hints: serde_json::Value| Row {
+            hints: hints.as_object().unwrap().clone(),
+            ..Row::default()
+        };
+        assert!(row(json!({"category": "email.arrived"})).on_lock_screen());
+        assert!(row(json!({"resident": false})).on_lock_screen());
+        assert!(!row(json!({"resident": true, "tag": "usb"})).on_lock_screen());
+        let read = Row {
+            read: true,
+            ..row(json!({}))
+        };
+        assert!(!read.on_lock_screen());
     }
 
     #[test]

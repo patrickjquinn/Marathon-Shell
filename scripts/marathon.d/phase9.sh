@@ -126,7 +126,7 @@ _marathon() {
            session bench
            doctor quickstart docs completions --help --device --host"
     case "$prev" in
-        launch) COMPREPLY=( $(compgen -W "phone messages mail browser store music camera gallery maps calendar clock calculator notes settings" -- "$cur") ); return ;;
+        launch) COMPREPLY=( $(compgen -W "phone messages email music camera gallery maps calendar clock calculator notes settings files terminal radio" -- "$cur") ); return ;;
         qs) COMPREPLY=( $(compgen -W "show hide toggle" -- "$cur") ); return ;;
         --device|-d) COMPREPLY=( $(compgen -W "l5 cm5 qemu" -- "$cur") ); return ;;
         app) COMPREPLY=( $(compgen -W "new run package validate install watch registry permissions" -- "$cur") ); return ;;

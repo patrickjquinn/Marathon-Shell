@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import Marathon.Platform 1.0
+import Sailfish.Silica 1.0 as S
 
 // A dark dot-matrix globe of the places with stations. Drag turns it with
 // the finger, a little slower while a place passes under the ring, so a
@@ -356,7 +357,7 @@ Item {
 
             target: globe
             property: "lat"
-            duration: globe._flyDuration
+            duration: S.Theme.reduceMotion ? 0 : globe._flyDuration
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
@@ -364,7 +365,7 @@ Item {
 
             target: globe
             property: "lon"
-            duration: globe._flyDuration
+            duration: S.Theme.reduceMotion ? 0 : globe._flyDuration
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
@@ -372,7 +373,7 @@ Item {
 
             target: globe
             property: "zoom"
-            duration: globe._flyDuration
+            duration: S.Theme.reduceMotion ? 0 : globe._flyDuration
             easing.type: Easing.OutCubic
         }
         onFinished: {

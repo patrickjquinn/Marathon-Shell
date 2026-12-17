@@ -53,15 +53,24 @@ marathon::config::load() {
     export MARATHON_SCRATCH="${MARATHON_SCRATCH:-${TMPDIR:-/tmp}/marathon-cli}"
 
     marathon::device::resolve
+    marathon::ssh::setup
 }
 
 # ── Multi-device support ─────────────────────────────────────────────
 #
 # Devices are declared in ~/.config/marathon-dev/devices.conf, one per
-# line: `name kind host [notes]`. Example:
-#   l5     librem5    root@marathon.local   USB-net 172.16.42.1 fallback
-#   cm5    hackberry  root@marathon.local   HackberryPi CM5
-#   qemu   qemu       root@localhost:2222   pmOS QEMU sim
+# line: `name kind host [key=value ...] [notes]`. Example:
+#   jolla  jp2601     user@192.168.68.73  drm=/dev/dri/card2 pass=~/.jp
+#   mp01   mp01       root@172.16.42.1    iface=enu1u1 drm=/dev/dri/mp01-display
+#   q25    q25        user@172.16.42.1    iface=enu1u2 pass=~/.jp
+#
+# iface=  the host's USB network link to reach it by: USB phones all
+#         answer at 172.16.42.1, so the link tells them apart.
+# drm=    the display's DRM node, for `snap` (else the connected card).
+# pass=   a file holding the password, for login and for sudo when the
+#         host is not root@.
+# MARATHON_IFACE, MARATHON_DRM and MARATHON_PASSWORD_FILE set the same
+# for a --host.
 #
 # --device NAME picks one; env MARATHON_DEVICE also works.
 # MARATHON_HOST overrides host directly.
@@ -91,6 +100,16 @@ marathon::device::resolve() {
             export MARATHON_HOST="$host"
             export MARATHON_DEVICE="$name"
             export MARATHON_DEVICE_KIND="$kind"
+            MARATHON_IFACE="" MARATHON_DRM=""
+            local field
+            for field in $(echo "$line" | awk '{for (i = 4; i <= NF; i++) print $i}'); do
+                # shellcheck disable=SC2034  # phase1 snap reads MARATHON_DRM
+                case "$field" in
+                    iface=*) MARATHON_IFACE="${field#iface=}" ;;
+                    drm=*)   MARATHON_DRM="${field#drm=}" ;;
+                    pass=*)  field="${field#pass=}"; MARATHON_PASSWORD_FILE="${field/#\~/$HOME}" ;;
+                esac
+            done
             marathon::debug "device=$name kind=$MARATHON_DEVICE_KIND host=$MARATHON_HOST"
             return
         fi
@@ -126,26 +145,72 @@ marathon::device::list() {
 # across a typical dev workflow — then reaps.
 #
 # Socket path is per-host so multi-device (`marathon --device cm5`)
-# works. Path is under /tmp so it dies on reboot without cleanup.
+# works, and per link, as phones on USB share one address. Path is
+# under /tmp so it dies on reboot without cleanup.
 _marathon_ssh_ctl_dir="/tmp/marathon-cli-ssh-$UID"
 mkdir -p "$_marathon_ssh_ctl_dir" 2>/dev/null || true
 chmod 700 "$_marathon_ssh_ctl_dir" 2>/dev/null || true
-_marathon_ssh_opts=(
-    -o StrictHostKeyChecking=accept-new
-    -o UserKnownHostsFile=/dev/null
-    -o LogLevel=ERROR
-    -o ConnectTimeout=5
-    -o ServerAliveInterval=15
-    -o ServerAliveCountMax=3
-    -o ControlMaster=auto
-    -o "ControlPath=$_marathon_ssh_ctl_dir/%r@%h:%p"
-    -o ControlPersist=60
-)
+
+marathon::ssh::setup() {
+    _marathon_ssh_opts=(
+        -o StrictHostKeyChecking=accept-new
+        -o UserKnownHostsFile=/dev/null
+        -o LogLevel=ERROR
+        -o ConnectTimeout=5
+        -o ServerAliveInterval=15
+        -o ServerAliveCountMax=3
+        -o ControlMaster=auto
+        -o "ControlPath=$_marathon_ssh_ctl_dir/${MARATHON_IFACE:+$MARATHON_IFACE-}%r@%h:%p"
+        -o ControlPersist=60
+    )
+    if [ -n "${MARATHON_IFACE:-}" ]; then
+        _marathon_ssh_opts+=(-o "ProxyCommand=socat - TCP:%h:%p,so-bindtodevice=$MARATHON_IFACE")
+    fi
+}
+
+# The password, from the environment so it stays out of `ps`.
+marathon::sshpass() {
+    if [ -n "${MARATHON_PASSWORD_FILE:-}" ]; then
+        sshpass -f "$MARATHON_PASSWORD_FILE" "$@"
+    else
+        SSHPASS="$MARATHON_PASSWORD" sshpass -e "$@"
+    fi
+}
 
 marathon::ssh() {
     marathon::debug "ssh $MARATHON_HOST -- $*"
-    sshpass -p "$MARATHON_PASSWORD" ssh "${_marathon_ssh_opts[@]}" "$MARATHON_HOST" "$@"
+    marathon::sshpass ssh "${_marathon_ssh_opts[@]}" "$MARATHON_HOST" "$@"
 }
+
+# marathon::ssh::root SCRIPT — runs SCRIPT as root: directly on a root@
+# login, else through sudo, which reads the password from the line ahead
+# of the script.
+marathon::ssh::root() {
+    if [ "${MARATHON_HOST%%@*}" = root ]; then
+        printf '%s\n' "$1" | marathon::ssh 'sh -s'
+        return
+    fi
+    local password="$MARATHON_PASSWORD"
+    if [ -n "${MARATHON_PASSWORD_FILE:-}" ]; then
+        IFS= read -r password < "$MARATHON_PASSWORD_FILE" || [ -n "$password" ]
+    fi
+    printf '%s\n%s\n' "$password" "$1" | marathon::ssh 'sudo -k -S -p "" sh -s'
+}
+
+# marathon::bus ARGS — busctl --user ARGS on the shell's session bus.
+marathon::bus() {
+    local call="XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus busctl --user $*"
+    marathon::ssh "if [ \"\$(id -u)\" = 1000 ]; then $call; else su user -c '$call'; fi"
+}
+
+# Remote sh that sets BL to the panel's backlight, BAT to the battery
+# that reports a charge and PANEL to the display's power, On or Off: the
+# backlight can be off on a lit e-paper panel.
+# shellcheck disable=SC2016  # expanded on the device
+_marathon_sysfs='BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -1)
+BAT=$(for p in /sys/class/power_supply/*; do [ "$(cat "$p/type")" = Battery ] && [ -e "$p/capacity" ] && echo "$p" && break; done)
+PANEL=$(for c in /sys/class/drm/card*-*; do [ "$(cat "$c/status")" = connected ] && cat "$c/dpms" && break; done)
+'
 
 # Interactive / long-lived SSH — allocates a remote TTY so that when
 # this SSH channel closes (Ctrl-C locally, network drop, script exit),
@@ -155,17 +220,17 @@ marathon::ssh() {
 # spinning at ~5-10 % CPU forever — a real bug we hit in dogfooding.
 marathon::ssh::interactive() {
     marathon::debug "ssh -t $MARATHON_HOST -- $*"
-    sshpass -p "$MARATHON_PASSWORD" ssh -tt "${_marathon_ssh_opts[@]}" "$MARATHON_HOST" "$@"
+    marathon::sshpass ssh -tt "${_marathon_ssh_opts[@]}" "$MARATHON_HOST" "$@"
 }
 
 marathon::scp() {
     # marathon::scp <local> <remote-path>
     marathon::debug "scp $1 -> $MARATHON_HOST:$2"
-    sshpass -p "$MARATHON_PASSWORD" scp "${_marathon_ssh_opts[@]}" "$1" "$MARATHON_HOST:$2"
+    marathon::sshpass scp "${_marathon_ssh_opts[@]}" "$1" "$MARATHON_HOST:$2"
 }
 
 marathon::ssh::alive() {
-    sshpass -p "$MARATHON_PASSWORD" ssh -o ConnectTimeout=3 -o BatchMode=no \
+    marathon::sshpass ssh -o ConnectTimeout=3 -o BatchMode=no \
         "${_marathon_ssh_opts[@]}" "$MARATHON_HOST" 'echo ok' >/dev/null 2>&1
 }
 
@@ -207,7 +272,8 @@ USAGE
 
 GLOBAL FLAGS
   --device, -d NAME     target device (see 'marathon device list')
-  --host, -H HOST       override SSH host (root@marathon.local etc.)
+  --host, -H HOST       override SSH host (root@marathon.local etc.;
+                        MARATHON_IFACE, MARATHON_DRM, MARATHON_PASSWORD_FILE)
   --verbose, -v         debug output
   --quiet, -q           suppress info/step lines
   --help, -h            this help
@@ -216,13 +282,14 @@ GLOBAL FLAGS
 DAILY-DRIVERS (Phase 1)
   status                shell state + hash + device state at a glance
   deploy [--hot|--full] build shell (if src changed) + push binary + verify
-  reset                 restart greetd cleanly
-  wake                  force backlight on (bl_power=0, brightness=200)
-  unlock [PIN]          enter PIN reliably (default 027602)
-  snap [LABEL]          screenshot device (SIGUSR1 capture)
+  reset                 restart greetd cleanly (sudo on a user@ login)
+  wake                  press the power key if the screen is off
+  unlock [PIN]          unlock with the quick PIN over D-Bus (default 027602)
+  snap [--shell] [LABEL] screenshot the panel (kmsgrab; --shell: the
+                        shell's own SIGUSR1 capture)
   logs [-f] [GREP]      tail shell log
   apps                  running app-runners + their cgroup state
-  launch APPID          unlock + navigate + tap the app icon
+  launch APPID          open an app over D-Bus (unlock first)
   qs [show|hide|toggle] drive Quick Settings shade over D-Bus (default show)
   sh '<cmd>'            run any command on device over the muxed conn
                         (also reads a script from stdin / heredoc)
@@ -264,9 +331,12 @@ DEVICES
   device current        show active device
 
   Devices file: ~/.config/marathon-dev/devices.conf
-    <name>  <kind>  <ssh-host>  [notes]
-    l5      librem5    root@marathon.local  USB-net 172.16.42.1 fallback
-    cm5     hackberry  root@marathon.local  HackberryPi CM5
+    <name>  <kind>  <ssh-host>  [iface=LINK] [drm=NODE] [pass=FILE] [notes]
+    jolla   jp2601  user@192.168.68.73  drm=/dev/dri/card2 pass=~/.jp
+    mp01    mp01    root@172.16.42.1    iface=enu1u1 drm=/dev/dri/mp01-display
+    q25     q25     user@172.16.42.1    iface=enu1u2 pass=~/.jp
+  iface= picks the USB link (phones on USB all answer at 172.16.42.1);
+  pass= is a password file, also given to sudo on a user@ login.
 HELP
 }
 

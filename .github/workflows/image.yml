@@ -18,6 +18,10 @@ on:
         type: choice
         options: [all, jolla-jp2601, zinwa-q25, minimal-mp01]
         default: all
+      skip_unchanged:
+        description: With all, skip a device nothing of whose image changed since its last published one
+        type: boolean
+        default: true
       rebuild:
         description: Rebuild every package, ignoring the store
         type: boolean
@@ -51,9 +55,14 @@ jobs:
       rest: ${{ steps.matrix.outputs.rest }}
       wave2: ${{ steps.matrix.outputs.wave2 }}
     steps:
+      # History and tags, without blobs: what changed since each device's
+      # last published image.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          filter: blob:none
       - name: Power regressions
         run: python3 scripts/ci/check-power-regressions.py
       - name: Device layers
@@ -69,14 +78,28 @@ jobs:
           gh release view ci-packages -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create ci-packages -R "$GITHUB_REPOSITORY" --draft --title "CI package store" \
               --notes "apks built by .github/workflows/image.yml, one tar per package group and input key. Never published."
+          gh release view ci-images -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ci-images -R "$GITHUB_REPOSITORY" --draft --title "CI image records" \
+              --notes "The packages each image.yml image installed, <device>-<IMAGE_VERSION>-<commit>.txt. Never published."
+          gh release view ci-ccache -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create ci-ccache -R "$GITHUB_REPOSITORY" --draft --title "CI compiler caches" \
+              --notes "ccache and sccache directories of image.yml's package groups, the newest per group. Never published."
       - name: Matrix
         id: matrix
         env:
+          GH_TOKEN: ${{ github.token }}
           DEVICE: ${{ inputs.device || 'all' }}
+          SKIP: ${{ inputs.skip_unchanged && !inputs.rebuild && inputs.dev_ssh_key == '' }}
         run: |
           devices=$(python3 scripts/ci/packages.py devices "$DEVICE")
+          if [ "$DEVICE" = all ] && [ "$SKIP" = true ]; then
+            read -ra list < <(jq -r 'join(" ")' <<< "$devices")
+            devices=$(python3 scripts/ci/packages.py changed "${list[@]}" 2> "$RUNNER_TEMP/why")
+            sed 's/^/- /' "$RUNNER_TEMP/why" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           echo "devices=$devices" >> "$GITHUB_OUTPUT"
           read -ra list < <(jq -r 'join(" ")' <<< "$devices")
+          [ "${#list[@]}" -gt 0 ] || exit 0
           for w in deps rest 2; do
             echo "${w/#2/wave2}=$(python3 scripts/ci/packages.py matrix "$w" "${list[@]}")" >> "$GITHUB_OUTPUT"
           done
@@ -84,6 +107,7 @@ jobs:
   # The groups others build against; wave 2 waits for these alone.
   packages-deps:
     needs: store
+    if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -105,6 +129,7 @@ jobs:
 
   packages-rest:
     needs: store
+    if: needs.store.outputs.devices != '[]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -126,7 +151,7 @@ jobs:
 
   packages-2:
     needs: [store, packages-deps]
-    if: ${{ !cancelled() && needs.store.result == 'success' }}
+    if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -151,7 +176,7 @@ jobs:
   # stored it, so a kernel holds up only its own device.
   image:
     needs: [store, packages-2]
-    if: ${{ !cancelled() && needs.store.result == 'success' }}
+    if: ${{ !cancelled() && needs.store.result == 'success' && needs.store.outputs.devices != '[]' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
     strategy:
@@ -271,6 +296,7 @@ jobs:
           version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")
           echo "NAME=$name" >> "$GITHUB_ENV"
           echo "OUT=$out" >> "$GITHUB_ENV"
+          echo "IMAGE_VERSION=$version" >> "$GITHUB_ENV"
           echo "::notice::image $name, IMAGE_VERSION $version"
           { [ -z "${DEV:-}" ] || echo "DEVELOPER IMAGE: SSH with $DEV_FP; never release it"
             echo "image: $name"; echo "IMAGE_VERSION: $version"; echo "commit: $GITHUB_SHA"; } > "$RUNNER_TEMP/gate.txt"
@@ -283,6 +309,19 @@ jobs:
           sudo debugfs -R "cat /usr/lib/apk/db/installed" "$out/$name.ext4" 2>/dev/null |
             awk '/^P:/ { p = substr($0, 3) } /^V:/ { print p " " substr($0, 3) }' | sort > "$RUNNER_TEMP/packages.txt"
           [ -s "$RUNNER_TEMP/packages.txt" ] || { echo "no apk database in $name.ext4" >&2; exit 1; }
+
+      # What a later run compares Alpine's versions with when this image is
+      # published as <device>-<IMAGE_VERSION> (packages.py changed); "local"
+      # marks the packages this run built.
+      - name: Record the packages
+        if: inputs.dev_ssh_key == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          record="$RUNNER_TEMP/$DEVICE-$IMAGE_VERSION-${GITHUB_SHA:0:12}.txt"
+          find "$RUNNER_TEMP/mb/duranium/mkosi.packages" -name '*.apk' -printf '%f\n' | sed -nE 's/^(.+)-[^-]+-r[0-9]+\.apk$/\1/p' |
+            awk 'NR == FNR { l[$1]; next } { print $0 ($1 in l ? " local" : "") }' - "$RUNNER_TEMP/packages.txt" > "$record"
+          gh release upload ci-images "$record" --clobber
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

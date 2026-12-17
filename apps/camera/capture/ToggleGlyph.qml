@@ -28,7 +28,7 @@ MouseArea {
         Behavior on rotation {
             RotationAnimation {
                 direction: RotationAnimation.Shortest
-                duration: 250
+                duration: Theme.reduceMotion ? 0 : 250
             }
         }
 

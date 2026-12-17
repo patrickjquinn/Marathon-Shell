@@ -33,6 +33,21 @@ target = "jolla-jp2601"
 wrapper = "scripts/build-jolla-jp2601-image.sh"
 bootloader = "none"
 
+# marathon-flasher's install, as docs/install/JOLLA_JP2601.md does it from
+# the stock LK's fastboot. Slot A keeps Sailfish's boot image.
+[install]
+protocol = "fastboot"
+product = "k6858v1_64"
+set_active = "b"
+
+[[install.write]]
+partition = "userdata"
+file = "*.userdata.img.zst"
+
+[[install.write]]
+partition = "boot_b"
+file = "boot-uboot-jp2601.img"
+
 # The stock LK stays in lk_a/lk_b and loads a mainline U-Boot packed in
 # boot_b (slot B); U-Boot maps userdata with blkmap and starts systemd-boot
 # from the ESP in it, or, without one, a rescue FIT in boot_b.

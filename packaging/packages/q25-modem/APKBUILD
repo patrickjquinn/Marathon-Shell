@@ -4,13 +4,13 @@
 # ECCCI modules are built with the kernel and ship in q25-kernel-modules.
 pkgname=q25-modem
 pkgver=1.0.0
-pkgrel=31
+pkgrel=32
 pkgdesc="Zinwa Q25 MD1 modem stack: CCCI daemons and services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="GPL-2.0-only AND Apache-2.0"
 options="!check !strip !tracedeps"
-depends="python3 e2fsprogs-extra device-mapper kmod util-linux q25-kernel-modules>=7.0.0-r30 modemmanager-mtk-ccci
+depends="python3 marathon-phone>=1.0.0-r4 e2fsprogs-extra device-mapper kmod util-linux q25-kernel-modules>=7.0.0-r30 modemmanager-mtk-ccci
  mobile-broadband-provider-info bubblewrap"
 makedepends="gcc make musl-dev linux-headers"
 _units="q25-modem.target q25-modem-owner.service q25-modem-stack.service q25-modem-nv.service
@@ -75,7 +75,7 @@ feafd0fb05726d0106a576721521de5a8cff6ad9c4b2dd98ed4da965cbc8d9acc585285b8cc5bf19
 9c0473a1185803e9e66b406772fb6bf398983155ee6e264ba2a43815df45e03c29e4041b195dd627c9bd0dafbfa22ea61755ebe14ece4a1b3a14c470e208282b  78-q25-modem.rules
 8ef3d056d8509e4f871fe2b7833a5e15ee7097517e6ac8e5a7c6c7a40c3f2494da3578fec7c471dad46376394f32f2eb56818090ffbcefee5bfc6ca42013f4d2  q25-modem.conf.modprobe
 150fa4492634645845a7961575d8d96838fc7cde3624613dcfc26eb075d85f95a0a52fc9053341fac05a010762597bc172afa763a1341ae1b8f61c3563842a29  q25-modem.dtbo
-a10d7ecd5d09900ed1d17888cfd8a4f8ecdbc0cb4ca4d67f504e16afc1f2e05e8ac41f25d30e36816a2965d161425960d463db0dd14c4947c654f5287f426545  q25-stock-copy
+556b8598fdab7b2134ccf69a4985a86685eb10c39eaf16365490ed29a3b08abccfd9ec1b95e7bec6c903ef30f381b2a21c406ae560a5ab2758520c59e7ef52e0  q25-stock-copy
 0d471da033a3059c272555ca27a7c3f799840ac020be0fb561e22f0069d8a028350ebd74d7eb174e304204a72068ef5648e958f736afb77b50b86604600458bf  q25-modem.target
 979c7fdf2799a80f186150739c4a8fecf2881d9a3ccdce89b1f3cfb401aae307368bf71b7391cb64255c0d01e50a5ee5441faaa7914837e226647cf262f8855e  q25-modem-owner.service
 afdd4e415e32789b557e32993cddedd64ae45c564a4c311b5097cde83ab3168019a78359eb94cae6e95136634636cd6ff90aef8cdc174f8fa6459efc5d108ee1  q25-modem-stack.service

@@ -242,6 +242,7 @@ set(QML_FILES
     qml/ui/MTopHairline.qml
     qml/ui/NotificationActions.qml
     qml/ui/NotificationIcon.qml
+    qml/ui/NotificationPreview.qml
     qml/ui/PhosphorGlyphs.js
     qml/core/Agenda.js
     qml/core/BatteryWarning.js

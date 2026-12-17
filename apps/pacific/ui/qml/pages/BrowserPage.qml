@@ -126,7 +126,7 @@ Page {
         id: swipeAnim
         target: page
         property: "swipeX"
-        duration: 220
+        duration: Theme.reduceMotion ? 0 : 220
         easing.type: Easing.OutCubic
         onFinished: page.swipeSettled()
     }
@@ -134,7 +134,7 @@ Page {
         id: liftAnim
         target: page
         property: "lift"
-        duration: 200
+        duration: Theme.reduceMotion ? 0 : 200
         easing.type: Easing.OutCubic
         onFinished: page.liftSettled()
     }
@@ -313,7 +313,7 @@ Page {
             target: navCover
             property: "opacity"
             to: 0
-            duration: 160
+            duration: Theme.reduceMotion ? 0 : 160
             easing.type: Easing.InOutQuad
         }
         ScriptAction {
@@ -595,7 +595,7 @@ Page {
         target: page
         property: "pullShown"
         to: 0
-        duration: 280
+        duration: Theme.reduceMotion ? 0 : 280
         easing.type: Easing.OutCubic
     }
     Component.onCompleted: {
@@ -1047,7 +1047,7 @@ Page {
         opacity: 1 - addressSheet.progress
         Behavior on y {
             NumberAnimation {
-                duration: 180
+                duration: Theme.reduceMotion ? 0 : 180
                 easing.type: Easing.InOutQuad
             }
         }

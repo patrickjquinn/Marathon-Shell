@@ -247,15 +247,14 @@ FocusScope {
                 }
             }
 
-            Silica.Label {
+            NotificationPreview {
+                objectName: "hubRowSnippet"
                 width: parent.width
                 text: row.snippet
                 color: row.down ? Silica.Theme.highlightColor : (row.unread ? Silica.Theme.primaryColor : Silica.Theme.secondaryColor)
                 font.pixelSize: Silica.Theme.fontSizeExtraSmall
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
-                elide: Text.ElideRight
-                visible: text.length > 0
             }
 
             Item {

@@ -6,7 +6,7 @@
 set -eu
 
 apk add --no-cache \
-	build-base cmake samurai pkgconf git python3 py3-jsonschema cargo rust-clippy rustfmt \
+	bash build-base cmake samurai pkgconf git python3 py3-jsonschema cargo rust-clippy rustfmt \
 	qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtwayland-dev \
 	qt6-qtmultimedia-dev qt6-qtsensors-dev qt6-qtsvg-dev qt6-qttools-dev \
 	qt6-qtlocation-dev qt6-qtpositioning-dev qt6-qtspeech-dev qt6-qtwebsockets-dev \
@@ -64,6 +64,8 @@ export MARATHON_TEST_STRICT=1
 # stops the test, instead of running as bytecode unnoticed.
 export QV4_FAIL_ON_INVALID_AOT=1
 export SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=4G RUSTC_WRAPPER=sccache CARGO_HOME=/cache/cargo
+# Incremental builds are not cached, and full debug info overflows the cache.
+export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=line-tables-only
 cargo fmt --manifest-path crates/Cargo.toml --all -- --check
 [ -f /keel/qml/Sailfish/Silica/qmldir ] || KEEL_HOST_BUILD=/keel \
 	CMAKE_C_COMPILER_LAUNCHER=sccache CMAKE_CXX_COMPILER_LAUNCHER=sccache sh scripts/keel-host.sh
@@ -74,7 +76,7 @@ cmake --build build
 # How much of the QML of each module qmlcachegen compiled to C++.
 cmake --build build --target all_aotstats >/dev/null
 grep -E "^Module .*: [0-9]|^Total" build/.rcc/qmlcache/all_aotstats.txt
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure --timeout 900 -j"$(nproc)"
 # ctest shows no output for a suite that passes, so print the totals of each.
 awk "/^[0-9]+\/[0-9]+ Test: /{t=\$3} /^Totals:/{print t \": \" \$0}" build/Testing/Temporary/LastTest.log
 # ctest ran tests/ui under C; dates and times read differently under en_US.

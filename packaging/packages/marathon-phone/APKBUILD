@@ -1,18 +1,19 @@
 # The phone layer, over marathon-base-config's base every device carries:
-# USB networking from the phone's own USB port, and neard's configuration
-# for a phone with an NFC adapter. A phone's
+# USB networking from the phone's own USB port, neard's configuration
+# for a phone with an NFC adapter, and the phone's own firmware where its
+# device package pins it. A phone's
 # device-*-marathon depends on this; Android (marathon-android) and the
 # userdata carrier (marathon-carrier) are capabilities a phone declares in
 # its devices/*/*/device.toml (scripts/ci/check-device-layers.py).
 pkgname=marathon-phone
 pkgver=1.0.0
-pkgrel=2
-pkgdesc="Marathon phone layer: USB networking and NFC configuration"
+pkgrel=4
+pkgdesc="Marathon phone layer: USB networking, NFC configuration and stock firmware"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
 license="Apache-2.0"
 options="!check"
-depends="marathon-base-config"
+depends="marathon-base-config python3 device-mapper"
 replaces="device-zinwa-q25-marathon device-jolla-jp2601-marathon device-minimal-mp01-marathon"
 source="
 	marathon-phone.preset
@@ -24,6 +25,9 @@ source="
 	neard-hardening.conf
 	neard-main.conf
 	marathon-neard.conf
+	marathon-stock-firmware
+	marathon-stock-firmware.service
+	marathon_lp.py
 "
 
 package() {
@@ -49,6 +53,14 @@ package() {
 	install -Dm644 "$srcdir/neard-hardening.conf" "$sd/neard.service.d/50-marathon-hardening.conf"
 	install -Dm644 "$srcdir/neard-main.conf" "$pkgdir/etc/neard/main.conf"
 	install -Dm644 "$srcdir/marathon-neard.conf" "$pkgdir/usr/share/dbus-1/system.d/marathon-neard.conf"
+	# Firmware: a device package's stock-firmware.list names the phone's
+	# own copies it trusts, served from a tmpfs on firmware/updates.
+	install -Dm755 "$srcdir/marathon-stock-firmware" "$pkgdir/usr/libexec/marathon/marathon-stock-firmware"
+	# Android's partition metadata reader, shared with q25-stock-copy.
+	install -Dm644 "$srcdir/marathon_lp.py" "$pkgdir/usr/lib/marathon/python/marathon_lp.py"
+	install -Dm644 "$srcdir/marathon-stock-firmware.service" "$sd/marathon-stock-firmware.service"
+	install -d "$sd/sysinit.target.wants" "$pkgdir/usr/lib/firmware/updates"
+	ln -s ../marathon-stock-firmware.service "$sd/sysinit.target.wants/marathon-stock-firmware.service"
 }
 sha512sums="
 a3c34ccf8e4e8105ccbbefef0ccc90534d7b03c94bb0a8133b5b7ecf0031a586479924495cb3d9297cf76b2a75d2c724d16c94c34af4acd7900775d8451a9b40  marathon-phone.preset
@@ -60,4 +72,7 @@ f5f2618cf19c94da460bde6026bfda45ef6b65b8897c2744301061285ee3b672552fca9a2a774920
 d5bfef5cf77cea23b45fe5022cc2552154450ed1de31fa47267f5cc31c3f7b58d530ac21cc7d9e3b684b117f9b908dd1dd999d49a29392f1c62bb55c174f191e  neard-hardening.conf
 75fd1437be90b549f9505849e815a777df200f898610b4bea8a68b708069340ecb9ab97124c9a716d00986adc78a836dc5d905fbc09e9967efad16aa79dbe5b7  neard-main.conf
 5ffa0a26da29bc013dd4c6379c746175840a3a87d5b2b03601dea9c64af9b98b3b0d36bc33ffbc78786651f89f7972d30b7393e368426873c30aa39f98a4fed0  marathon-neard.conf
+b799a5233a48163be5f814a457a4225b61658740af13ac0dfc07ac1aed385296b25755a87c5a20bb2f913dcea657d4dd7697a25b665f388270f1a11d873761fd  marathon-stock-firmware
+378a97dbff5788b1aa43fe76ee33fd9c7b1024683dcfe1220cbe0a51e99b7704689b64d3775dba1991aa5655a9b44154ff4acd73c08bf1f579f106c5ba9ad800  marathon-stock-firmware.service
+12ff6f7567bd1aa18ed247dc1261b0cd4f9e869021b3c42011cab0d9229e71d6c4728c03a394cc613ede8605ff656d74b6a6fa12727276e0a0aaad156fae3f6e  marathon_lp.py
 "

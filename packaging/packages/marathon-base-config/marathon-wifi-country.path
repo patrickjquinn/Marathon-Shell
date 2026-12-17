@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow time zone changes with the Wi-Fi country
+
+[Path]
+PathChanged=/etc/localtime
+Unit=marathon-wifi-country.service
+
+[Install]
+WantedBy=paths.target

@@ -34,6 +34,7 @@ PACKAGES = Path("packaging/packages")
 SHELL_KEYS_SRC = Path("crates/marathon-shell-native/src/device.rs")
 SESSION_SRC = PACKAGES / "marathon-shell/marathon-shell-session"
 POWER_SRC = Path("crates/marathon-power-profiles/src/main.rs")
+WIFI_COUNTRY_SRC = PACKAGES / "marathon-base-config/marathon-wifi-country"
 
 
 class Tree:
@@ -523,12 +524,13 @@ class Checker:
         read = set(re.findall(r'"MARATHON_\w+",\s*"([A-Z0-9_]+)"', (self.root / SHELL_KEYS_SRC).read_text()))
         read |= set(re.findall(r"\^\[\[:space:\]\]\*([A-Z0-9_]+)\[\[:space:\]\]\*=", (self.root / SESSION_SRC).read_text()))
         read |= set(re.findall(r'strip_prefix\("([A-Z0-9_]+)="\)', (self.root / POWER_SRC).read_text()))
+        read |= set(re.findall(r"grep -qx '([A-Z0-9_]+)=1'", (self.root / WIFI_COUNTRY_SRC).read_text()))
         declared = {key.upper() for key in tree.profile_keys} | {"DEVICE_ID"}
         for key in sorted(read - declared):
             self.error("devices/device.schema.json", f"profile has no {key.lower()}, which the shell reads as {key}")
         for key in sorted(declared - read):
             self.error("devices/device.schema.json", f"profile key {key.lower()} is read by neither "
-                                                    f"{SHELL_KEYS_SRC}, {SESSION_SRC} nor {POWER_SRC}")
+                                                    f"{SHELL_KEYS_SRC}, {SESSION_SRC}, {POWER_SRC} nor {WIFI_COUNTRY_SRC}")
 
 
 def main(argv: list[str] | None = None) -> int:

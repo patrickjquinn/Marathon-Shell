@@ -213,9 +213,11 @@ None of the Q25's battery values apply.
   the Q25's branch and chip; its `WMT_SOC.cfg`, `fm_cust.cfg` and FM
   patches are byte-identical to the Q25's, and only its RAM code is a
   later build (20250320 against 20231117). `q25-connsys-firmware` is the
-  set already proven with these donor drivers. If it misbehaves here, the
-  MP01's own files are the fallback (copied out of its `vendor_a`, kept
-  outside the tree).
+  set already proven with these donor drivers. The MP01 now loads its own
+  files from `vendor_a` at boot where they match the overlay's
+  `stock-firmware.list` (the 20250320 RAM code), with
+  `q25-connsys-firmware` as the fallback; the 20250320 RAM code has not
+  yet been run through a boot with these drivers.
 - **Keyboard symbols.** Stock's driver emits Sun keycodes (`KEY_STOP` to
   `KEY_CUT`, F9–F12) for a symbol layer. The printed legends are needed
   for an XKB layout.

@@ -117,6 +117,8 @@ class TestEventTimeTouch : public QObject {
     void eventsKeepTheirOwnTimes() {
         Fixture fixture;
         QVERIFY(fixture.start("marathon-test-event-time-touch-1"));
+        // The events below are 30 ms old, and a time of 0 is no time.
+        QTRY_VERIFY(QWindowSystemInterfacePrivate::eventTime.elapsed() > 30);
         const qint64  start = QWindowSystemInterfacePrivate::eventTime.msecsSinceReference();
         const quint64 made  = QWindowSystemInterfacePrivate::eventTime.elapsed() - 30;
         fixture.send(QEvent::TouchBegin, QEventPoint::State::Pressed, made);

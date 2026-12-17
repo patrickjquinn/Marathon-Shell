@@ -268,15 +268,15 @@ _bench_foreground_boost() {
 _bench_battery_idle() {
     marathon::info "bench: battery idle discharge (30s window · needs unplugged)"
     local status
-    status="$(marathon::ssh 'cat /sys/class/power_supply/max170xx_battery/status')"
+    status="$(marathon::ssh "$_marathon_sysfs"'cat $BAT/status')"
     if [ "$status" != "Discharging" ]; then
         marathon::warn "battery status is '$status' — unplug for clean numbers"
     fi
     local ch0 t0 ch1 t1
-    ch0="$(marathon::ssh 'cat /sys/class/power_supply/max170xx_battery/charge_now')"
+    ch0="$(marathon::ssh "$_marathon_sysfs"'cat $BAT/charge_now')"
     t0="$(date +%s)"
     sleep 30
-    ch1="$(marathon::ssh 'cat /sys/class/power_supply/max170xx_battery/charge_now')"
+    ch1="$(marathon::ssh "$_marathon_sysfs"'cat $BAT/charge_now')"
     t1="$(date +%s)"
     local dch dt
     dch=$((ch0 - ch1))

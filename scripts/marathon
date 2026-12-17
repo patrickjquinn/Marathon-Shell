@@ -57,7 +57,7 @@ export MARATHON_CLI_DIR
 # ── Global flag parsing ──────────────────────────────────────────────
 while [ $# -gt 0 ]; do
     case "$1" in
-        --device|-d)  export MARATHON_DEVICE="$2"; shift 2 ;;
+        --device|-d)  export MARATHON_DEVICE="$2"; unset MARATHON_HOST; shift 2 ;;
         --host|-H)    export MARATHON_HOST="$2"; shift 2 ;;
         --verbose|-v) export MARATHON_VERBOSE=1; shift ;;
         --quiet|-q)   export MARATHON_QUIET=1; shift ;;

@@ -221,7 +221,7 @@ ApplicationWindow {
         Behavior on y {
             enabled: !app.galleryVisible
             NumberAnimation {
-                duration: 150
+                duration: Theme.reduceMotion ? 0 : 150
                 easing.type: Easing.InOutQuad
             }
         }

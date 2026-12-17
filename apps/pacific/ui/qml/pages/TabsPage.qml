@@ -67,7 +67,7 @@ Page {
             property: "opacity"
             from: 0.3
             to: 1
-            duration: 180
+            duration: Theme.reduceMotion ? 0 : 180
             easing.type: Easing.OutQuad
         }
         NumberAnimation {
@@ -75,7 +75,7 @@ Page {
             property: "scale"
             from: 1.08
             to: 1
-            duration: 240
+            duration: Theme.reduceMotion ? 0 : 240
             easing.type: Easing.OutCubic
         }
     }
@@ -267,7 +267,7 @@ Page {
                         Behavior on x {
                             enabled: !cell.drag.active
                             NumberAnimation {
-                                duration: 150
+                                duration: Theme.reduceMotion ? 0 : 150
                             }
                         }
 

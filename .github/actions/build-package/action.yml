@@ -142,13 +142,29 @@ runs:
           done
         done
 
+    # The compiler caches live in the ci-ccache release, the newest per group:
+    # Actions' 10 GB cache is full of ci.yml's and evicted them.
     - name: Restore the compiler cache
       if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
-      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-      with:
-        path: ${{ runner.temp }}/mb/ccache
-        key: ccache-${{ inputs.group }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: ccache-${{ inputs.group }}-
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GROUP: ${{ inputs.group }}
+      run: |
+        dir="$RUNNER_TEMP/mb/ccache"
+        mkdir -p "$dir"
+        asset=$(gh release view ci-ccache --json assets --jq "[.assets[] | select(.state == \"uploaded\")
+          | select(.name | test(\"^ccache-$GROUP-[0-9]+\\\\.tar$\"))] | sort_by(.createdAt) | last | .name // empty") || asset=""
+        if [ -z "$asset" ]; then
+          echo "::notice::$GROUP: no compiler cache yet"
+        elif gh release download ci-ccache -p "$asset" -O - | tar -x -C "$dir"; then
+          echo "$GROUP: compiler cache $asset, $(du -sh "$dir" | cut -f1)"
+        else
+          echo "::warning::$GROUP: could not fetch $asset; building cold"
+          find "$dir" -mindepth 1 -delete
+        fi
+        # Under the 2 GiB a release asset may hold.
+        echo "max_size = 1800M" > "$dir/ccache.conf"
 
     - name: Build
       if: steps.store.outputs.hit != 'true'
@@ -162,7 +178,7 @@ runs:
       run: |
         start=$(date +%s)
         scripts/ci/in-fedora.sh '
-          export CCACHE_MAXSIZE=4G
+          export SCCACHE_CACHE_SIZE=1800M
           bash packaging/pipeline-patches/bootstrap.sh /mb
           pkgs=/mb/duranium/mkosi.packages
           mkdir -p $pkgs /mb/out
@@ -176,13 +192,6 @@ runs:
           tar -cf /mb/out/group.tar -T /mb/built'
         echo "::notice::${{ inputs.group }}: built in $(( $(date +%s) - start ))s"
         [ -z "$MARATHON_CCACHE_DIR" ] || sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/mb/ccache"
-
-    - name: Save the compiler cache
-      if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
-      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-      with:
-        path: ${{ runner.temp }}/mb/ccache
-        key: ccache-${{ inputs.group }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - name: Add to the store
       if: steps.store.outputs.hit != 'true'
@@ -201,3 +210,25 @@ runs:
         GH_TOKEN: ${{ github.token }}
         CLAIM: ${{ steps.store.outputs.claim }}
       run: gh release delete-asset ci-packages "$CLAIM" -y
+
+    - name: Save the compiler cache
+      if: steps.store.outputs.hit != 'true' && steps.store.outputs.cache == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GROUP: ${{ inputs.group }}
+      run: |
+        asset="ccache-$GROUP-$GITHUB_RUN_ID.tar"
+        tar -cf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/mb/ccache" .
+        size=$(stat -c %s "$RUNNER_TEMP/$asset")
+        echo "$GROUP: compiler cache $((size >> 20)) MiB"
+        if [ "$size" -ge $((2047 << 20)) ]; then
+          echo "::warning::$GROUP: the compiler cache is over 2 GiB; not saved"
+        elif gh release upload ci-ccache "$RUNNER_TEMP/$asset" --clobber; then
+          old=$(gh release view ci-ccache --json assets --jq '.assets[].name' |
+            grep -E "^ccache-$GROUP-[0-9]+\.tar$" | grep -vxF "$asset") || true
+          for o in $old; do gh release delete-asset ci-ccache "$o" -y || true; done
+        else
+          echo "::warning::$GROUP: could not save the compiler cache"
+        fi
+        rm -f "$RUNNER_TEMP/$asset"

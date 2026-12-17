@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import QtQuick
+import Sailfish.Silica 1.0 as S
 import MarathonApp.Camera
 
 // The viewfinder, as Qt 5's VideoOutput: shows `source`'s frames turned
@@ -121,7 +122,7 @@ Item {
 
         target: hold
         property: "scale"
-        duration: 220
+        duration: S.Theme.reduceMotion ? 0 : 220
         easing.type: Easing.OutCubic
     }
 
@@ -131,7 +132,7 @@ Item {
         target: frame
         property: "scale"
         to: 1
-        duration: 280
+        duration: S.Theme.reduceMotion ? 0 : 280
         easing.type: Easing.OutCubic
     }
 
@@ -141,7 +142,7 @@ Item {
         OpacityAnimator {
             target: hold
             to: 0
-            duration: 160
+            duration: S.Theme.reduceMotion ? 1 : 160
             easing.type: Easing.OutQuad
         }
         PropertyAction {

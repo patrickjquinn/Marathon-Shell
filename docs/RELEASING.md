@@ -141,7 +141,8 @@ gh workflow run image.yml -R patrickjquinn/Marathon-Shell --ref main \
 ```
 
 Without `device` (or with `all`) the run builds every release device's
-image; `after` then applies to each.
+image whose inputs changed since its last published image (pass
+`-f skip_unchanged=false` for all of them); `after` then applies to each.
 
 - **Packages.** They come from the `ci-packages` store, and a group that
   didn't change is not built again.
