@@ -21,6 +21,7 @@
 #include "src/wayland/idleinhibit.h"
 #include "src/wayland/eventtimetouch.h"
 #include "marathon-shell-native/src/device.cxxqt.h"
+#include "marathon-shell-native/src/eink.cxxqt.h"
 #include "src/services/inputitemgeometry.h"
 #include "src/services/processtree.h"
 #include "src/services/sceneturn.h"
@@ -1268,6 +1269,18 @@ void WaylandCompositor::handleSurfaceCreated(QWaylandSurface *surface) {
 
     connect(surface, &QWaylandSurface::surfaceDestroyed, this,
             &WaylandCompositor::handleSurfaceDestroyed);
+
+    // E-paper: how much of the screen a client redrew, so that a spinner or
+    // a caret is not taken for motion (eink.rs).
+    connect(surface, &QWaylandSurface::damaged, this, [this, surface](const QRegion &damage) {
+        if (!marathon::eink::active() || !m_window || m_window->width() <= 0 ||
+            m_window->height() <= 0 || !surfaceShown(surface))
+            return;
+        qreal area = 0;
+        for (const QRect &r : damage.intersected(QRect(QPoint(), surface->destinationSize())))
+            area += qreal(r.width()) * r.height();
+        marathon::eink::damage(float(area / (qreal(m_window->width()) * m_window->height())));
+    });
 
     // Client commit meter (harmless when the 1Hz stats timer isn't running).
     connect(surface, &QWaylandSurface::redraw, this,

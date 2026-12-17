@@ -39,6 +39,10 @@ mod ffi {
         /// GUI thread: how long the next frame waits, in ms, for the scene
         /// to settle after a wake or an unlock.
         fn held_ms() -> u32;
+        /// Whether the panel has a waveform policy.
+        fn active() -> bool;
+        /// GUI thread: a client redrew `share` (0 to 1) of the screen.
+        fn damage(share: f32);
     }
 }
 
@@ -262,6 +266,14 @@ fn scroll() {
 fn key() {
     input(Input::Key);
     crate::epd::input();
+}
+
+fn active() -> bool {
+    ENGINE.get().is_some()
+}
+
+fn damage(share: f32) {
+    input(Input::Damage { share });
 }
 
 fn frame() {
