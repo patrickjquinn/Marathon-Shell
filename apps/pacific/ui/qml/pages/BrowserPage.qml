@@ -243,7 +243,7 @@ Page {
         var go = flick ? (velocity > 0) === (navDir > 0) : _navArmed;
         _navGoing = go && navItem && navItem.key !== undefined;
         navAnim.to = _navGoing ? navDir * webArea.width : 0;
-        navAnim.duration = _navGoing ? Math.max(120, 260 * (1 - navProgress)) : 220;
+        navAnim.duration = Theme.reduceMotion ? 0 : _navGoing ? Math.max(120, 260 * (1 - navProgress)) : 220;
         navAnim.restart();
     }
     function navSettled(): void {
