@@ -134,13 +134,27 @@ class ServeAndReport(unittest.TestCase):
         ])
 
 
-class Q25List(unittest.TestCase):
-    def test_pins_what_q25_connsys_firmware_ships(self):
+def apkbuild_words(apkbuild, var):
+    return apkbuild.split(f'{var}="', 1)[1].split('"', 1)[0].split()
+
+
+class DeviceLists(unittest.TestCase):
+    def test_every_pin_has_a_shipped_fallback(self):
         packages = SCRIPT.parents[1]
-        _, pins = fw.parse((packages / 'device-zinwa-q25-marathon/stock-firmware.list').read_text())
-        apkbuild = (packages / 'q25-connsys-firmware/APKBUILD').read_text()
-        source = apkbuild.split('source="', 1)[1].split('"', 1)[0].split()
-        self.assertEqual(sorted(pins), sorted(source))
+        lists = sorted(packages.glob('device-*-marathon/stock-firmware.list'))
+        self.assertTrue(lists)
+        for path in lists:
+            with self.subTest(overlay=path.parent.name):
+                sources, pins = fw.parse(path.read_text())
+                self.assertTrue(sources)
+                apkbuild = (path.parent / 'APKBUILD').read_text()
+                self.assertIn('stock-firmware.list', apkbuild_words(apkbuild, 'source'))
+                shipped = set()
+                for dep in apkbuild_words(apkbuild, 'depends'):
+                    dep_apkbuild = packages / dep.split('>')[0].split('=')[0] / 'APKBUILD'
+                    if dep_apkbuild.is_file() and 'source="' in dep_apkbuild.read_text():
+                        shipped |= set(apkbuild_words(dep_apkbuild.read_text(), 'source'))
+                self.assertLessEqual(set(pins), shipped)
 
 
 if __name__ == '__main__':
