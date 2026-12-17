@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""marathon-stock-firmware's list, metadata reading and choice of copy, on files."""
+import hashlib
+import importlib.machinery
+import importlib.util
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[2] / 'packaging/packages/marathon-phone/marathon-stock-firmware'
+_loader = importlib.machinery.SourceFileLoader('stock_firmware', str(SCRIPT))
+fw = importlib.util.module_from_spec(importlib.util.spec_from_loader('stock_firmware', _loader))
+_loader.exec_module(fw)
+
+GOOD, OTHER = b'tested build', b'another build'
+PIN = hashlib.sha256(GOOD).hexdigest()
+
+
+def tmpdir(test):
+    d = tempfile.TemporaryDirectory()
+    test.addCleanup(d.cleanup)
+    return Path(d.name)
+
+
+def super_image(slots):
+    """liblp metadata for SLOTS: one {name: [(offset, length)]} per slot."""
+    meta_max = 16 << 10
+    img = bytearray(4096 + 2 * 4096 + len(slots) * meta_max)
+    struct.pack_into('<II32sIII', img, 4096, 0x616C4467, 52, bytes(32), meta_max, len(slots), 4096)
+    for slot, parts in enumerate(slots):
+        entries = extents = b''
+        for name, runs in parts.items():
+            entries += struct.pack('<36sIIII', name.encode(), 1, len(extents) // 24, len(runs), 0)
+            extents += b''.join(struct.pack('<QIQI', n // 512, 0, off // 512, 0) for off, n in runs)
+        head = bytearray(256)
+        struct.pack_into('<IHHI', head, 0, 0x414C5030, 10, 2, 256)
+        struct.pack_into('<III', head, 80, 0, len(entries) // 52, 52)
+        struct.pack_into('<III', head, 92, len(entries), len(extents) // 24, 24)
+        meta = bytes(head) + entries + extents
+        at = 4096 + 2 * 4096 + slot * meta_max
+        img[at:at + len(meta)] = meta
+    return bytes(img)
+
+
+class Parse(unittest.TestCase):
+    def test_sources_and_pins(self):
+        sources, pins = fw.parse(f'# comment\nsource super/vendor_a firmware\n\n{PIN}  a/b.bin  # trailing\n')
+        self.assertEqual(sources, [('super', 'vendor_a', 'firmware')])
+        self.assertEqual(pins, {'a/b.bin': PIN})
+
+    def test_rejects(self):
+        for line in ('source vendor_a firmware', f'{PIN[:-1]}  x.bin', f'{PIN}  /etc/x', f'{PIN}  ../x', f'{PIN}'):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                fw.parse(line)
+
+
+class Metadata(unittest.TestCase):
+    def setUp(self):
+        self.super = tmpdir(self) / 'super'
+
+    def test_slot_with_extents(self):
+        # Android lists the other slot's partition without extents until an
+        # update writes it; a multi-extent partition keeps its order.
+        self.super.write_bytes(super_image([
+            {'vendor_a': [(1 << 20, 4096), (3 << 20, 8192)], 'vendor_b': []},
+            {'vendor_b': [(5 << 20, 4096)]},
+        ]))
+        self.assertEqual(fw.lp_extents(self.super, 'vendor_a'), [(1 << 20, 4096), (3 << 20, 8192)])
+        self.assertEqual(fw.lp_extents(self.super, 'vendor_b'), [(5 << 20, 4096)])
+        self.assertIsNone(fw.lp_extents(self.super, 'odm_a'))
+
+    def test_no_metadata(self):
+        self.super.write_bytes(bytes(64 << 10))
+        self.assertIsNone(fw.lp_extents(self.super, 'vendor_a'))
+
+
+class Pick(unittest.TestCase):
+    def setUp(self):
+        self.root = tmpdir(self)
+
+    def folder(self, name, files):
+        d = self.root / name
+        for f, body in files.items():
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_bytes(body)
+        return name, str(d)
+
+    def test_good_missing_and_mismatch(self):
+        pins = {'good.bin': PIN, 'missing.bin': PIN, 'other.bin': PIN, 'sub/good.bin': PIN}
+        found, other = fw.pick(pins, [self.folder('vendor_a', {'good.bin': GOOD, 'other.bin': OTHER,
+                                                               'sub/good.bin': GOOD})])
+        self.assertEqual(found, {'good.bin': ('vendor_a', GOOD), 'sub/good.bin': ('vendor_a', GOOD)})
+        self.assertEqual(other, {'other.bin': ['vendor_a']})
+
+    def test_later_source_has_the_pinned_build(self):
+        found, other = fw.pick({'x.bin': PIN}, [self.folder('vendor_a', {'x.bin': OTHER}),
+                                                self.folder('vendor_b', {'x.bin': GOOD})])
+        self.assertEqual(found, {'x.bin': ('vendor_b', GOOD)})
+        self.assertEqual(other, {'x.bin': ['vendor_a']})
+
+    def test_stops_once_every_file_is_found(self):
+        opened = []
+
+        def folders():
+            for name in ('vendor_a', 'vendor_b'):
+                opened.append(name)
+                yield self.folder(name, {'x.bin': GOOD})
+
+        fw.pick({'x.bin': PIN}, folders())
+        self.assertEqual(opened, ['vendor_a'])
+
+
+class ServeAndReport(unittest.TestCase):
+    def test_serve(self):
+        dest = tmpdir(self)
+        fw.serve({'a.bin': ('vendor_a', GOOD), 'mediatek/b.bin': ('vendor_a', GOOD)}, str(dest))
+        self.assertEqual((dest / 'a.bin').read_bytes(), GOOD)
+        self.assertEqual((dest / 'mediatek/b.bin').read_bytes(), GOOD)
+        self.assertEqual(sorted(p.name for p in dest.rglob('*') if p.is_file()), ['a.bin', 'b.bin'])
+
+    def test_report(self):
+        shipped = tmpdir(self)
+        (shipped / 'other.bin').write_bytes(GOOD)
+        (shipped / 'missing.bin.zst').write_bytes(GOOD)
+        pins = dict.fromkeys(('good.bin', 'other.bin', 'missing.bin', 'nowhere.bin'), PIN)
+        lines = list(fw.report(pins, {'good.bin': ('super/vendor_a', GOOD)},
+                               {'other.bin': ['super/vendor_a', 'super/vendor_b']}, str(shipped)))
+        self.assertEqual(lines, [
+            ('', "good.bin: the phone's, from super/vendor_a"),
+            ('', "other.bin: Marathon's copy (another build on super/vendor_a, super/vendor_b)"),
+            ('', "missing.bin: Marathon's copy (not on the phone)"),
+            ('<4>', "nowhere.bin: no copy (not on the phone, and Marathon ships none)"),
+        ])
+
+
+class Q25List(unittest.TestCase):
+    def test_pins_what_q25_connsys_firmware_ships(self):
+        packages = SCRIPT.parents[1]
+        _, pins = fw.parse((packages / 'device-zinwa-q25-marathon/stock-firmware.list').read_text())
+        apkbuild = (packages / 'q25-connsys-firmware/APKBUILD').read_text()
+        source = apkbuild.split('source="', 1)[1].split('"', 1)[0].split()
+        self.assertEqual(sorted(pins), sorted(source))
+
+
+if __name__ == '__main__':
+    unittest.main()

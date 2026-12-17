@@ -64,9 +64,10 @@ gps = "unvalidated by this profile"
 wifi = "unvalidated by this profile"
 sensors = []
 
-# Copied from the phone's stock vendor partition at build time. The modem
-# image is copied from its md1img partition to the carrier on first boot
-# (q25-modem's q25-stock-copy).
+# Copied from the phone's stock vendor partition at build time; at boot the
+# phone's own copies are served instead where they match the overlay's
+# stock-firmware.list. The modem image is copied from its md1img partition
+# to the carrier on first boot (q25-modem's q25-stock-copy).
 [[firmware]]
 package = "q25-connsys-firmware"
 version = "20261030"
