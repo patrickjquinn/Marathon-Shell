@@ -239,4 +239,27 @@ TestCase {
         verify(c.x + cancel.width < e.x, "apart");
         verify(c.y > zero.mapToItem(null, 0, 0).y + zero.height, "below the keypad");
     }
+
+    function enterOnce(eink, how) {
+        MColors.eink = eink;
+        pinScreen.pin = "";
+        const key = findChild(pinScreen, "key0");
+        if (how === "touch") {
+            mousePress(key);
+            mouseRelease(key);
+        } else {
+            key.Accessible.pressAction();
+        }
+        compare(pinScreen.pin, "0", (eink ? "e-paper " : "") + how);
+    }
+
+    function test_eachWayAddsOneDigit() {
+        const wasEink = MColors.eink;
+        enterOnce(false, "touch");
+        enterOnce(false, "assistive");
+        enterOnce(true, "touch");
+        enterOnce(true, "assistive");
+        MColors.eink = wasEink;
+        pinScreen.pin = "";
+    }
 }
