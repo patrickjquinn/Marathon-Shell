@@ -27,6 +27,10 @@ class EinkInput : public QObject {
                 report(float(p.x()), float(p.y()));
             }
         };
+        // Qt's mouse events made from touch repeat it, in other coordinates.
+        if (const auto *mouse = dynamic_cast<QMouseEvent *>(event);
+            mouse && mouse->source() != Qt::MouseEventNotSynthesized)
+            return QObject::eventFilter(watched, event);
         switch (event->type()) {
             case QEvent::TouchBegin:
             case QEvent::MouseButtonPress: at(marathon::eink::press); break;
