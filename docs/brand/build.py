@@ -412,7 +412,7 @@ def build():
 # ── Verification: the copies in the code against the master ────────────
 
 JSX_M = re.compile(r'"(M10 43V13[^"]*)"')
-QML_PATH = re.compile(r'"(M[\d. ]+V[^"]*z)"')
+QML_PATH = re.compile(r'"(M[\d.]+ [\d.]+[^"]*z)"')
 WORDMARK_CAP = 30  # the M's height on the 96 grid: MarathonWordmark.qml's units
 
 
@@ -444,7 +444,8 @@ def verify(disc, m):
         check("MarathonWordmark.qml", f'"{wordmark(WORDMARK_CAP)[0]}"' in word, " (outlines)")
     rs = read("crates/marathon-flash-gui/src/ui.rs")
     if rs is not None:
-        got = [(float(a), float(b)) for a, b in re.findall(r"\((\d+)\., (\d+)\.\)", rs)[:12]]
+        table = re.search(r"const M: \[\(f32, f32\); 12\] = \[(.*?)\];", rs, re.S)
+        got = [(float(a), float(b)) for a, b in re.findall(r"\((\d+)\., (\d+)\.\)", table.group(1) if table else "")]
         check("ui.rs", rnd(got) == rnd(want), " (M points)")
         check("ui.rs", f'"{wordmark(WORDMARK_CAP)[0]}"' in rs, " (wordmark outlines)")
     for rel in ("docs/redesign/marathonos/project/design-system/ds-foundations.jsx",
