@@ -702,6 +702,28 @@ TestCase {
         qs.width = 720;
     }
 
+    function tiles(item, out) {
+        out = out || [];
+        for (let i = 0; i < item.children.length; ++i) {
+            const c = item.children[i];
+            if (c.hasPage !== undefined && c.label !== undefined)
+                out.push(c);
+            tiles(c, out);
+        }
+        return out;
+    }
+
+    // Auto brightness is a switch; the slider below shows the level.
+    function test_autoBrightnessIsOnOrOff() {
+        const tile = tiles(qs).find(t => t.iconName === "sun");
+        verify(tile);
+        compare(tile.label, "Auto brightness");
+        SystemControlStore.isAutoBrightnessOn = true;
+        compare(tile.status, "On");
+        SystemControlStore.isAutoBrightnessOn = false;
+        compare(tile.status, "Off");
+    }
+
     // The header's battery only while the battery card is hidden: a short
     // shade playing music.
     function test_headerBatteryOnlyWithoutTheCard() {

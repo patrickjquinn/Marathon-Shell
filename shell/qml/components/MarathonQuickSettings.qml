@@ -358,9 +358,7 @@ Item {
                 id: "autobrightness",
                 route: "display",
                 icon: "sun",
-                label: qsTr("Brightness"),
-                //: Quick settings brightness tile status, e.g. "Auto · 24%"
-                status: (SystemControlStore.isAutoBrightnessOn ? qsTr("Auto · %1%") : qsTr("Manual · %1%")).arg(Math.round(SystemControlStore.brightness)),
+                label: qsTr("Auto brightness"),
                 on: SystemControlStore.isAutoBrightnessOn
             });
         if (HapticManager.available)
