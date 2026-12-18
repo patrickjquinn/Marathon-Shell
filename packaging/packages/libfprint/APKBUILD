@@ -1,14 +1,16 @@
 # Alpine's community/libfprint (1.94.9-r1) with the Goodix GF3956 driver
-# for the Jolla Phone (JP2601): libfprint finds spidev sensors by their
-# devicetree compatible (0001), and goodixmilan matches on the host
-# (0002, 0003, 0005-0009) and traces touches when asked (0004). pkgrel
-# stays above Alpine's rebuilds of 1.94.9 so apk takes this one.
+# for the Jolla Phone (JP2601) and the FocalTech FT9392 driver for the
+# Minimal Phone MP01: libfprint finds spidev sensors by their devicetree
+# compatible (0001), goodixmilan matches on the host (0002, 0003,
+# 0005-0010) and traces touches when asked (0004), and focaltech_ft93xx
+# shares its matcher (0011). pkgrel stays above Alpine's rebuilds of
+# 1.94.9 so apk takes this one.
 # Contributor: Timo Teräs <timo.teras@iki.fi>
 # Contributor: Jakub Jirutka <jakub@jirutka.cz>
 maintainer="Patrick Quinn <patrick@jquinn.com>"
 pkgname=libfprint
 pkgver=1.94.9
-pkgrel=110
+pkgrel=111
 pkgdesc="Library for fingerprint readers"
 url="https://fprint.freedesktop.org/"
 arch="all"
@@ -40,6 +42,8 @@ source="https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v$pkgver/li
 	0007-goodixmilan-Match-turned-touches-on-the-ridges-resid.patch
 	0008-goodixmilan-Match-on-six-threads.patch
 	0009-goodixmilan-Refine-the-three-best-touches-of-24-sear.patch
+	0010-goodixmilan-Size-the-matcher-by-its-images.patch
+	0011-focaltech_ft93xx-Add-a-driver-for-the-FocalTech-FT93.patch
 	"
 builddir="$srcdir/$pkgname-v$pkgver"
 
@@ -79,4 +83,6 @@ f648969c09fc05df4dc42f7058e23003140b26b797eff3639c9594f55fd5788e323bfaa5056590d3
 3c4ee1989370bcdb86346ca4dd48cac0b109f489178890001db4b06c04f8a4d3dbc537e10b8e6d0f24bce56f06c06cb6eb1ee07b7b5d62eb8b11d99885369c87  0007-goodixmilan-Match-turned-touches-on-the-ridges-resid.patch
 9c89fec2e58182262936767b88413d5501646674b8b3edd4d0067b67312efe566c690f076ef0ca84bee1e4021a70ddf2fd1aa395b1c0a8ef0dac15c50334fdd2  0008-goodixmilan-Match-on-six-threads.patch
 eb3529693a096f401235c1e608b2a06325c998b6173b0d4a632bb85213de33b5ead0f98c76d2276827dee4d1b3b04b960ac444a7761394cc18c3f761328f1d48  0009-goodixmilan-Refine-the-three-best-touches-of-24-sear.patch
+c056c2dc0dd69b3a1b677a96c2d9bb6c915ec681a1c7f163d1e9ffd9c20908d636112fc49965f24a7c145fa2508ed621bcb374bd6a872da9d649c8dc3f8056d0  0010-goodixmilan-Size-the-matcher-by-its-images.patch
+799a6165326123adb3f3217274092c6555972b010b58ea78766a17e4d07b0ed04a6a831be9c3949a5dc525f2d06de7def9d4a77120c1c8ec15f361e1dae8b20e  0011-focaltech_ft93xx-Add-a-driver-for-the-FocalTech-FT93.patch
 "

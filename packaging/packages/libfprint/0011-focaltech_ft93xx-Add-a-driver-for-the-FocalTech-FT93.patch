@@ -1,0 +1,3935 @@
+From 506c6cb613ad9f5245fa7f5b5a034fc375a4d8d9 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 14:12:59 +0000
+Subject: [PATCH 11/11] focaltech_ft93xx: Add a driver for the FocalTech FT9392
+
+The Minimal Phone MP01's side key holds a FocalTech FT9392, a 40 x 196
+press sensor on SPI with a finger-detect interrupt. The sensor layer
+(SPI framing, registers, finger-detect calibration and the raw-image
+state) is libfprint-fte3600's FT93xx core, by SamSeven777 and the
+FTE3600 Linux contributors (LGPL-2.1-or-later, commit e480a6a), without
+its laptop recovery bridge. The device is found as a spidev whose
+devicetree node is "focaltech,ft9392"; its interrupt and reset are the
+GPIO lines named FP_INT and FP_RST_N.
+
+A touch is taken against a no-finger frame from just before finger
+detection is armed, since arming leaves the array flat until a reset.
+The image DAC is held at 118, the middle of the window (114-122) where
+the array reads level and unstepped. A frame minus its background,
+flattened by column and row and contrast-stretched, is a 196 x 36 ridge
+image (the array's outer columns read nothing); a touch with skin over
+less than 35% of it is asked again.
+
+Matching is goodixmilan's matcher, now sized by its images: a print
+keeps every enrolment touch and a probe scores its best one. The
+threshold, 26, comes from synthetic touches (FVC2002 prints through a
+model of the sensor) and has to be set again from real ones.
+---
+ .../focaltech_ft93xx/focaltech_ft93xx.c       |  474 +++++
+ .../drivers/focaltech_ft93xx/ft93xx-image.c   |  178 ++
+ .../drivers/focaltech_ft93xx/ft93xx-image.h   |   37 +
+ .../drivers/focaltech_ft93xx/ft93xx-sensor.c  |  431 +++++
+ .../drivers/focaltech_ft93xx/ft93xx-sensor.h  |   69 +
+ libfprint/drivers/focaltech_ft93xx/ft93xx.c   | 1538 +++++++++++++++++
+ .../focaltech_ft93xx/ft93xx_registers.c       |  286 +++
+ .../focaltech_ft93xx/ft93xx_registers.h       |   35 +
+ .../drivers/focaltech_ft93xx/ft93xx_wire.c    |  181 ++
+ .../drivers/focaltech_ft93xx/ft93xx_wire.h    |   64 +
+ .../drivers/focaltech_ft93xx/fte3600_ft93xx.h |  472 +++++
+ libfprint/meson.build                         |    8 +-
+ meson.build                                   |    4 +-
+ 13 files changed, 3775 insertions(+), 2 deletions(-)
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-image.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-image.h
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.h
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx_registers.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx_registers.h
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx_wire.c
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx_wire.h
+ create mode 100644 libfprint/drivers/focaltech_ft93xx/fte3600_ft93xx.h
+
+diff --git a/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c b/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
+new file mode 100644
+index 0000000..c793c69
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
+@@ -0,0 +1,474 @@
++/*
++ * FocalTech FT93xx (FT9392) driver for libfprint
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * A capacitive strip sensor on spidev, as in the Minimal Phone MP01's side
++ * key: 40 x 196 pixels, read raw, so prints are matched here. The sensor
++ * core comes from libfprint-fte3600 (fte3600_ft93xx.h); the matcher is
++ * goodixmilan's, at this sensor's image size. Each enrolled print holds
++ * the images of its touches, and a touch verifies when it registers
++ * surely onto one of them.
++ */
++
++#define FP_COMPONENT "focaltech_ft93xx"
++
++#include "drivers_api.h"
++#include "ft93xx-sensor.h"
++#include "../goodixmilan/milan-match.h"
++
++/*
++ * fprintd first checks a new finger against the enrolled ones with one
++ * identify touch, and counts it as a stage; its image is kept as the
++ * first of the 24 the print stores
++ */
++#define ENROLL_STAGES      23
++/* The identify touch is the enrolment's own when the enrolment starts this soon after */
++#define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
++/*
++ * A touch verifies at this score: its best single touch's residue
++ * correlation plus a quarter of the blocks in place there. On synthetic
++ * touches (public prints through a model of the sensor) impostors pass
++ * 26 about once in 10000; to be set again from the sensor's own touches.
++ */
++#define MATCH_THRESHOLD    26.0
++#define PRINT_VERSION      1
++/* A capture needs skin over this share of the image */
++#define MIN_CONTACT        0.35
++/* Frames taken of a finger still settling before it is asked to try again */
++#define CONTACT_FRAMES     2
++
++struct _FpiDeviceFocaltechFt93xx
++{
++  FpDevice             parent;
++
++  struct ft93xx_sensor sensor;
++  GCancellable        *cancellable;
++  /* the last capture's finger may still be down */
++  gboolean             need_lift;
++  /* the last identify touch that matched nothing, and when */
++  guint8              *unmatched;
++  gint64               unmatched_time;
++
++  /* enrolment in progress: touch images */
++  GPtrArray           *samples;
++  guint                touches;
++
++  /* the capture in progress, 0 when none; the context its status is reported in */
++  guint                capture_id, capturing;
++  GMainContext        *context;
++};
++
++typedef struct
++{
++  guint8 img[FT93XX_IMAGE_SIZE];
++} Capture;
++
++G_DECLARE_FINAL_TYPE (FpiDeviceFocaltechFt93xx, fpi_device_focaltech_ft93xx, FPI, DEVICE_FOCALTECH_FT93XX, FpDevice);
++G_DEFINE_TYPE (FpiDeviceFocaltechFt93xx, fpi_device_focaltech_ft93xx, FP_TYPE_DEVICE);
++
++static const FpIdEntry id_table[] = {
++  { .udev_types = FPI_DEVICE_UDEV_SUBTYPE_SPIDEV, .spi_of_compatible = "focaltech,ft9392" },
++  { .udev_types = 0 }
++};
++
++/* The print's touches, or NULL for a print in another format */
++static struct milan_template *
++print_template (FpPrint *print)
++{
++  g_autoptr(GVariant) data = NULL;
++  g_autoptr(GVariant) images = NULL;
++  g_autoptr(GPtrArray) views = g_ptr_array_new_with_free_func ((GDestroyNotify) milan_view_free);
++  GVariantIter it;
++  GVariant *image;
++  guint16 version;
++
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data || !g_variant_check_format_string (data, "(qaay)", FALSE))
++    return NULL;
++  g_variant_get (data, "(q@aay)", &version, &images);
++  if (version != PRINT_VERSION)
++    return NULL;
++  g_variant_iter_init (&it, images);
++  while ((image = g_variant_iter_next_value (&it)))
++    {
++      gsize n;
++      const guint8 *img = g_variant_get_fixed_array (image, &n, 1);
++
++      if (n == FT93XX_IMAGE_SIZE)
++        g_ptr_array_add (views, milan_view_new (img, FT93XX_IMAGE_W, FT93XX_IMAGE_H));
++      g_variant_unref (image);
++    }
++  return milan_template_new ((struct milan_view **) views->pdata, views->len);
++}
++
++static double
++print_score (FpPrint *print, const guint8 *img)
++{
++  struct milan_template *t = print_template (print);
++  struct milan_view *probe;
++  double score;
++
++  if (!t)
++    return -9;
++  probe = milan_view_new (img, FT93XX_IMAGE_W, FT93XX_IMAGE_H);
++  score = milan_template_match (t, probe, NULL, NULL, NULL);
++  milan_view_free (probe);
++  milan_template_free (t);
++  return score;
++}
++
++/* A retry error leaves the action running; anything else ends it */
++static gboolean
++is_retry (GError *error)
++{
++  return error->domain == FP_DEVICE_RETRY;
++}
++
++typedef void (*CaptureDone) (FpiDeviceFocaltechFt93xx *self, Capture *cap, GError *error);
++
++/* A touch's ridge image, from frames until one shows enough skin */
++static gboolean
++take (FpiDeviceFocaltechFt93xx *self, Capture *cap, GCancellable *cancellable, GError **error)
++{
++  struct ft93xx_sensor *s = &self->sensor;
++  g_autofree uint16_t *frame = g_new (uint16_t, FT93XX_PIXELS);
++  double contact = 0;
++  int i;
++
++  if (!ft93xx_sensor_touch (s, frame, cancellable, error))
++    return FALSE;
++  for (i = 0; i < CONTACT_FRAMES; i++)
++    {
++      if (i && !ft93xx_sensor_frame (s, frame, error))
++        return FALSE;
++      contact = ft93xx_normalise (frame, s->background, cap->img);
++      fp_dbg ("frame %d: contact %.2f%s", i, contact, s->held_taken ? ", already on" : "");
++      if (contact >= MIN_CONTACT)
++        return TRUE;
++    }
++  g_set_error_literal (error, FP_DEVICE_RETRY, FP_DEVICE_RETRY_CENTER_FINGER,
++                       "Cover the whole sensor with the finger");
++  return FALSE;
++}
++
++static void
++capture_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  FpiDeviceFocaltechFt93xx *self = source;
++  Capture *cap = g_new0 (Capture, 1);
++  GError *error = NULL;
++
++  /* A finger still down from the last touch is not a new one */
++  if ((!self->need_lift || ft93xx_sensor_wait_lift (&self->sensor, cancellable, &error)) &&
++      take (self, cap, cancellable, &error))
++    {
++      g_task_return_pointer (task, cap, g_free);
++    }
++  else
++    {
++      g_free (cap);
++      if (g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) || error->domain == FP_DEVICE_RETRY)
++        g_task_return_error (task, error);
++      else
++        {
++          g_task_return_error (task, fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL, "%s", error->message));
++          g_error_free (error);
++        }
++    }
++}
++
++typedef struct
++{
++  FpiDeviceFocaltechFt93xx *self;
++  guint                     capture;
++} Touch;
++
++static gboolean
++report_touch (gpointer data)
++{
++  Touch *t = data;
++
++  /* a touch reported after its capture ended is stale */
++  if (t->self->capturing == t->capture)
++    fpi_device_report_finger_status (FP_DEVICE (t->self), FP_FINGER_STATUS_NEEDED | FP_FINGER_STATUS_PRESENT);
++  g_object_unref (t->self);
++  g_free (t);
++  return G_SOURCE_REMOVE;
++}
++
++/* From the capture's thread: finger status is reported in the device's context */
++static void
++touched (void *data)
++{
++  FpiDeviceFocaltechFt93xx *self = data;
++  Touch *t = g_new (Touch, 1);
++
++  t->self = g_object_ref (self);
++  t->capture = self->capturing;
++  g_main_context_invoke (self->context, report_touch, t);
++}
++
++static void
++capture_ready (GObject *source, GAsyncResult *res, gpointer data)
++{
++  FpiDeviceFocaltechFt93xx *self = FPI_DEVICE_FOCALTECH_FT93XX (source);
++  CaptureDone done = data;
++  GError *error = NULL;
++  Capture *cap = g_task_propagate_pointer (G_TASK (res), &error);
++
++  if (!error || is_retry (error))
++    self->need_lift = TRUE;
++  self->capturing = 0;
++  /* a finger captured stays reported until its touch is judged */
++  if (error)
++    fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NONE);
++  done (self, cap, error);
++  g_free (cap);
++}
++
++static void
++capture (FpiDeviceFocaltechFt93xx *self, CaptureDone done)
++{
++  g_autoptr(GTask) task = NULL;
++
++  g_clear_object (&self->cancellable);
++  self->cancellable = g_cancellable_new ();
++  self->capturing = ++self->capture_id ? self->capture_id : ++self->capture_id;
++  if (!self->context)
++    self->context = g_main_context_ref_thread_default ();
++  self->sensor.touched = touched;
++  self->sensor.touched_data = self;
++  fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NEEDED);
++  task = g_task_new (self, self->cancellable, capture_ready, done);
++  g_task_run_in_thread (task, capture_thread);
++}
++
++static void
++add_sample (FpiDeviceFocaltechFt93xx *self, const guint8 *img)
++{
++  g_ptr_array_add (self->samples, g_variant_ref_sink (g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, img,
++                                                                                 FT93XX_IMAGE_SIZE, 1)));
++}
++
++static void
++enroll_sample (FpiDeviceFocaltechFt93xx *self, Capture *cap, GError *error)
++{
++  FpDevice *dev = FP_DEVICE (self);
++  GVariantBuilder b;
++  FpPrint *print;
++  guint i;
++
++  if (error && is_retry (error))
++    {
++      fpi_device_enroll_progress (dev, self->touches, NULL, error);
++      capture (self, enroll_sample);
++      return;
++    }
++  if (error)
++    {
++      g_clear_pointer (&self->samples, g_ptr_array_unref);
++      fpi_device_enroll_complete (dev, NULL, error);
++      return;
++    }
++
++  add_sample (self, cap->img);
++  fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++  fpi_device_enroll_progress (dev, ++self->touches, NULL, NULL);
++  if (self->touches < ENROLL_STAGES)
++    {
++      capture (self, enroll_sample);
++      return;
++    }
++
++  fpi_device_get_enroll_data (dev, &print);
++  g_variant_builder_init (&b, G_VARIANT_TYPE ("aay"));
++  for (i = 0; i < self->samples->len; i++)
++    g_variant_builder_add_value (&b, g_ptr_array_index (self->samples, i));
++  fpi_print_set_type (print, FPI_PRINT_RAW);
++  g_object_set (print, "fpi-data", g_variant_new ("(q@aay)", PRINT_VERSION, g_variant_builder_end (&b)), NULL);
++  g_clear_pointer (&self->samples, g_ptr_array_unref);
++  fpi_device_enroll_complete (dev, g_object_ref (print), NULL);
++}
++
++static void
++enroll (FpDevice *dev)
++{
++  FpiDeviceFocaltechFt93xx *self = FPI_DEVICE_FOCALTECH_FT93XX (dev);
++
++  self->samples = g_ptr_array_new_with_free_func ((GDestroyNotify) g_variant_unref);
++  self->touches = 0;
++  if (self->unmatched && g_get_monotonic_time () - self->unmatched_time < DUPLICATE_CHECK_US)
++    add_sample (self, self->unmatched);
++  g_clear_pointer (&self->unmatched, g_free);
++  capture (self, enroll_sample);
++}
++
++static void
++match_sample (FpiDeviceFocaltechFt93xx *self, Capture *cap, GError *error)
++{
++  FpDevice *dev = FP_DEVICE (self);
++  gboolean verify = fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY;
++  gint64 start = g_get_monotonic_time ();
++
++  if (error)
++    {
++      /* A retry is reported and ends the action without an error */
++      if (is_retry (error) && verify)
++        fpi_device_verify_report (dev, FPI_MATCH_ERROR, NULL, g_steal_pointer (&error));
++      else if (is_retry (error))
++        fpi_device_identify_report (dev, NULL, NULL, g_steal_pointer (&error));
++      if (verify)
++        fpi_device_verify_complete (dev, error);
++      else
++        fpi_device_identify_complete (dev, error);
++      return;
++    }
++
++  if (verify)
++    {
++      FpPrint *print;
++      double score;
++
++      fpi_device_get_verify_data (dev, &print);
++      score = print_score (print, cap->img);
++      fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, MATCH_THRESHOLD,
++              (g_get_monotonic_time () - start) / 1000);
++      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++      fpi_device_verify_report (dev, score >= MATCH_THRESHOLD ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL, NULL, NULL);
++      fpi_device_verify_complete (dev, NULL);
++    }
++  else
++    {
++      GPtrArray *prints;
++      FpPrint *found = NULL;
++      double best = -9;
++      guint i;
++
++      fpi_device_get_identify_data (dev, &prints);
++      for (i = 0; i < prints->len; i++)
++        {
++          double score = print_score (g_ptr_array_index (prints, i), cap->img);
++
++          if (score >= MATCH_THRESHOLD && score > best)
++            {
++              best = score;
++              found = g_ptr_array_index (prints, i);
++            }
++        }
++      fp_dbg ("identify best score %.1f in %" G_GINT64_FORMAT " ms", best,
++              (g_get_monotonic_time () - start) / 1000);
++      if (!found)
++        {
++          g_free (self->unmatched);
++          self->unmatched = g_memdup2 (cap->img, FT93XX_IMAGE_SIZE);
++          self->unmatched_time = g_get_monotonic_time ();
++        }
++      fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
++      fpi_device_identify_report (dev, found, NULL, NULL);
++      fpi_device_identify_complete (dev, NULL);
++    }
++}
++
++static void
++match (FpDevice *dev)
++{
++  FpPrint *print;
++
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++    {
++      g_autoptr(GVariant) data = NULL;
++
++      fpi_device_get_verify_data (dev, &print);
++      g_object_get (print, "fpi-data", &data, NULL);
++      if (!data || !g_variant_check_format_string (data, "(qaay)", FALSE))
++        {
++          fpi_device_verify_complete (dev, fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_INVALID,
++                                                                     "The finger was enrolled in another format; enrol it again"));
++          return;
++        }
++    }
++  capture (FPI_DEVICE_FOCALTECH_FT93XX (dev), match_sample);
++}
++
++static void
++cancel (FpDevice *dev)
++{
++  g_cancellable_cancel (FPI_DEVICE_FOCALTECH_FT93XX (dev)->cancellable);
++}
++
++static void
++dev_open (FpDevice *dev)
++{
++  FpiDeviceFocaltechFt93xx *self = FPI_DEVICE_FOCALTECH_FT93XX (dev);
++  const char *path = fpi_device_get_udev_data (dev, FPI_DEVICE_UDEV_SUBTYPE_SPIDEV);
++  GError *error = NULL;
++
++  self->need_lift = FALSE;
++  if (!ft93xx_sensor_open (&self->sensor, path, &error))
++    {
++      ft93xx_sensor_close (&self->sensor);
++      fpi_device_open_complete (dev, fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL, "%s", error->message));
++      g_error_free (error);
++      return;
++    }
++  fpi_device_open_complete (dev, NULL);
++}
++
++static void
++dev_close (FpDevice *dev)
++{
++  FpiDeviceFocaltechFt93xx *self = FPI_DEVICE_FOCALTECH_FT93XX (dev);
++
++  g_clear_object (&self->cancellable);
++  g_clear_pointer (&self->unmatched, g_free);
++  ft93xx_sensor_close (&self->sensor);
++  fpi_device_close_complete (dev, NULL);
++}
++
++static void
++fpi_device_focaltech_ft93xx_init (FpiDeviceFocaltechFt93xx *self)
++{
++  self->sensor.spi = self->sensor.reset = self->sensor.irq = -1;
++}
++
++static void
++finalize (GObject *object)
++{
++  FpiDeviceFocaltechFt93xx *self = FPI_DEVICE_FOCALTECH_FT93XX (object);
++
++  g_clear_pointer (&self->context, g_main_context_unref);
++  g_clear_pointer (&self->sensor.payload, g_free);
++  G_OBJECT_CLASS (fpi_device_focaltech_ft93xx_parent_class)->finalize (object);
++}
++
++static void
++fpi_device_focaltech_ft93xx_class_init (FpiDeviceFocaltechFt93xxClass *klass)
++{
++  FpDeviceClass *dev_class = FP_DEVICE_CLASS (klass);
++
++  G_OBJECT_CLASS (klass)->finalize = finalize;
++
++  dev_class->id = FP_COMPONENT;
++  dev_class->full_name = "FocalTech FT9392 Fingerprint Sensor";
++  dev_class->type = FP_DEVICE_TYPE_UDEV;
++  dev_class->id_table = id_table;
++  dev_class->scan_type = FP_SCAN_TYPE_PRESS;
++  dev_class->nr_enroll_stages = ENROLL_STAGES;
++  /* A capacitive sensor that can wait armed for as long as the lock screen is up */
++  dev_class->temp_hot_seconds = -1;
++
++  dev_class->open = dev_open;
++  dev_class->close = dev_close;
++  dev_class->enroll = enroll;
++  dev_class->verify = match;
++  dev_class->identify = match;
++  dev_class->cancel = cancel;
++
++  fpi_device_class_auto_initialize_features (dev_class);
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx-image.c b/libfprint/drivers/focaltech_ft93xx/ft93xx-image.c
+new file mode 100644
+index 0000000..3ef1a1e
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx-image.c
+@@ -0,0 +1,178 @@
++/*
++ * FocalTech FT93xx driver for libfprint: frames to ridge images
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * The same steps as the GF3956's (goodixmilan/milan-sensor.c), for the
++ * FT9392's strip.
++ */
++
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "ft93xx-image.h"
++
++#define W               FT93XX_IMAGE_W
++#define H               FT93XX_IMAGE_H
++/* Full scale: a pixel the background holds here, or at zero, carries nothing */
++#define FULL_SCALE      4092
++/* Skin lowers the frame; it touches where the local mean is lower by this */
++#define CONTACT_LEVEL   100
++#define LOCAL_RADIUS    6
++#define MATCH_RADIUS    4
++
++/* Means over the window of radius around each pixel, inside the image */
++static void
++box_mean (const float *in, float *out, int radius)
++{
++  double *sum = calloc ((W + 1) * (H + 1), sizeof (double));
++  int x, y;
++
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      sum[(y + 1) * (W + 1) + x + 1] = in[y * W + x] + sum[y * (W + 1) + x + 1] +
++                                       sum[(y + 1) * (W + 1) + x] - sum[y * (W + 1) + x];
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        int y0 = y - radius < 0 ? 0 : y - radius, y1 = y + radius + 1 > H ? H : y + radius + 1;
++        int x0 = x - radius < 0 ? 0 : x - radius, x1 = x + radius + 1 > W ? W : x + radius + 1;
++
++        out[y * W + x] = (sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] -
++                          sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0]) /
++                         ((y1 - y0) * (x1 - x0));
++      }
++  free (sum);
++}
++
++static int
++reflect (int i, int n)
++{
++  return i < 0 ? -i - 1 : i >= n ? 2 * n - i - 1 : i;
++}
++
++/* Means over the window of radius around each pixel, mirrored at the edges */
++static void
++match_mean (const float *in, float *out)
++{
++  int x, y, i, j, n = (2 * MATCH_RADIUS + 1) * (2 * MATCH_RADIUS + 1);
++
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        float sum = 0;
++
++        for (j = -MATCH_RADIUS; j <= MATCH_RADIUS; j++)
++          for (i = -MATCH_RADIUS; i <= MATCH_RADIUS; i++)
++            sum += in[reflect (y + j, H) * W + reflect (x + i, W)];
++        out[y * W + x] = sum / n;
++      }
++}
++
++/*
++ * The background comes off, and pixels it holds at full scale or zero
++ * take their neighbours' value. Each image column and then each row is
++ * divided by its mean, for the array's uneven gain. Contrast is
++ * normalised over a local window, and the skin mask follows the image.
++ */
++double
++ft93xx_normalise (const uint16_t *raw, const uint16_t *bg, uint8_t *out)
++{
++  float *v = malloc (sizeof (float) * W * H), *mean = malloc (sizeof (float) * W * H);
++  float *sq = malloc (sizeof (float) * 2 * W * H);
++  uint8_t *bad = calloc (W * H, 1), *was_bad = malloc (W * H);
++  int x, y, i, pass, contact = 0;
++
++  for (y = 0; y < H; y++)
++    for (x = 0; x < W; x++)
++      {
++        int r = x * FT93XX_COLS + FT93XX_FIRST_COL + y;
++
++        v[y * W + x] = (float) raw[r] - bg[r];
++        bad[y * W + x] = bg[r] >= FULL_SCALE || bg[r] == 0;
++      }
++
++  box_mean (v, mean, LOCAL_RADIUS);
++  for (i = 0; i < W * H; i++)
++    {
++      out[W * H + i] = mean[i] < -CONTACT_LEVEL ? 255 : 0;
++      contact += out[W * H + i] != 0;
++    }
++
++  for (pass = 0; pass < 3; pass++)
++    {
++      memcpy (was_bad, bad, W * H);
++      for (y = 0; y < H; y++)
++        for (x = 0; x < W; x++)
++          {
++            static const int8_t nb[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
++            float sum = 0;
++            int k, n = 0;
++
++            if (!was_bad[y * W + x])
++              continue;
++            for (k = 0; k < 4; k++)
++              {
++                int xx = x + nb[k][0], yy = y + nb[k][1];
++
++                if (xx >= 0 && xx < W && yy >= 0 && yy < H && !was_bad[yy * W + xx])
++                  {
++                    sum += v[yy * W + xx];
++                    n++;
++                  }
++              }
++            if (n)
++              {
++                v[y * W + x] = sum / n;
++                bad[y * W + x] = 0;
++              }
++          }
++    }
++
++  for (x = 0; x < W; x++)
++    {
++      float m = 0;
++
++      for (y = 0; y < H; y++)
++        m += v[y * W + x];
++      m /= H;
++      if (fabsf (m) >= 1)
++        for (y = 0; y < H; y++)
++          v[y * W + x] /= m;
++    }
++  for (y = 0; y < H; y++)
++    {
++      float m = 0;
++
++      for (x = 0; x < W; x++)
++        m += v[y * W + x];
++      m /= W;
++      if (fabsf (m) >= 1e-3f)
++        for (x = 0; x < W; x++)
++          v[y * W + x] /= m;
++    }
++
++  match_mean (v, mean);
++  for (i = 0; i < W * H; i++)
++    sq[i] = v[i] * v[i];
++  match_mean (sq, sq + W * H);
++  for (i = 0; i < W * H; i++)
++    {
++      float var = sq[W * H + i] - mean[i] * mean[i];
++      float z = 128 + 48 * (v[i] - mean[i]) / sqrtf (var > 1e-9f ? var : 1e-9f);
++
++      out[i] = z < 0 ? 0 : z > 255 ? 255 : (uint8_t) z;
++    }
++  free (v);
++  free (mean);
++  free (sq);
++  free (bad);
++  free (was_bad);
++  return (double) contact / (W * H);
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx-image.h b/libfprint/drivers/focaltech_ft93xx/ft93xx-image.h
+new file mode 100644
+index 0000000..0b9914b
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx-image.h
+@@ -0,0 +1,37 @@
++/*
++ * FocalTech FT93xx driver for libfprint: frames to ridge images
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <stdint.h>
++
++/* The FT9392's array as it reads out: 196 rows of 40 columns, row-major */
++#define FT93XX_COLS        40
++#define FT93XX_ROWS        196
++#define FT93XX_PIXELS      (FT93XX_COLS * FT93XX_ROWS)
++/*
++ * The ridge image: the strip's long side across, one image column per
++ * array row, and one image row per array column of those that see the
++ * finger. The outer two columns each side read zero or weak.
++ */
++#define FT93XX_FIRST_COL   2
++#define FT93XX_IMAGE_W     FT93XX_ROWS
++#define FT93XX_IMAGE_H     36
++/* The ridge image and its skin mask, as the matcher takes them */
++#define FT93XX_IMAGE_SIZE  (2 * FT93XX_IMAGE_W * FT93XX_IMAGE_H)
++
++/*
++ * Turns a raw frame into a ridge image against a no-finger background.
++ * Returns the share of the image the skin touches.
++ */
++double ft93xx_normalise (const uint16_t *raw,
++                         const uint16_t *bg,
++                         uint8_t        *out);
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.c b/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.c
+new file mode 100644
+index 0000000..4945d09
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.c
+@@ -0,0 +1,431 @@
++/*
++ * FocalTech FT93xx driver for libfprint: sensor operations
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * The acquisition follows libfprint-fte3600's raw-array flow for the
++ * FT9391/FT9392 (device_session.c, by SamSeven777 and the FTE3600 Linux
++ * contributors, LGPL-2.1-or-later), over spidev with reset and the
++ * interrupt from the GPIO character device, found by their line names.
++ * Arming finger detection flattens the image array until a reset, so each
++ * touch takes a no-finger frame first, arms, and resets the part after
++ * the interrupt before reading the finger's frame.
++ */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <linux/gpio.h>
++#include <linux/spi/spidev.h>
++#include <poll.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++#include "ft93xx-sensor.h"
++
++#define CHIP_ID         0x9392
++#define SPI_HZ          1000000
++/*
++ * The image DAC: on the MP01's FT9392 a step moves the level by about 364
++ * of 4092, and 118 puts it near the middle. The DAC is centred within
++ * this window, to a median within the level's bounds; the stock value,
++ * 184, holds the whole array at full scale.
++ */
++#define DAC_START       118
++#define DAC_MIN         114
++#define DAC_MAX         122
++#define LEVEL_LOW       1400
++#define LEVEL_HIGH      2700
++/* A finger lowers the frame's median by more than this */
++#define TOUCH_SHIFT     100
++/* Frames taken after an interrupt before it counts as stale */
++#define SETTLE_FRAMES   3
++
++static int
++line_by_name (const char *name, uint64_t flags, const char *consumer)
++{
++  char path[32];
++  int i;
++
++  for (i = 0; i < 8; i++)
++    {
++      struct gpiochip_info chip;
++      unsigned int l;
++      int fd;
++
++      g_snprintf (path, sizeof (path), "/dev/gpiochip%d", i);
++      fd = open (path, O_RDWR | O_CLOEXEC);
++      if (fd < 0)
++        continue;
++      if (ioctl (fd, GPIO_GET_CHIPINFO_IOCTL, &chip))
++        {
++          close (fd);
++          continue;
++        }
++      for (l = 0; l < chip.lines; l++)
++        {
++          struct gpio_v2_line_info info = { .offset = l };
++          struct gpio_v2_line_request req = { 0 };
++
++          if (ioctl (fd, GPIO_V2_GET_LINEINFO_IOCTL, &info) || strcmp (info.name, name))
++            continue;
++          req.offsets[0] = l;
++          req.num_lines = 1;
++          req.config.flags = flags;
++          g_strlcpy (req.consumer, consumer, sizeof (req.consumer));
++          if (ioctl (fd, GPIO_V2_GET_LINE_IOCTL, &req))
++            {
++              int e = -errno;
++
++              close (fd);
++              return e;
++            }
++          close (fd);
++          return req.fd;
++        }
++      close (fd);
++    }
++  return -ENOENT;
++}
++
++static uint32_t
++spi_transfer (void *context, uint8_t *buf, size_t len)
++{
++  struct ft93xx_sensor *s = context;
++  struct spi_ioc_transfer t = {
++    .tx_buf = (uintptr_t) buf, .rx_buf = (uintptr_t) buf, .len = len,
++    .speed_hz = SPI_HZ, .bits_per_word = 8,
++  };
++
++  return ioctl (s->spi, SPI_IOC_MESSAGE (1), &t) < 0 ? 0x80000000u | errno : 0;
++}
++
++static void
++wait_ms (void *context, uint32_t ms)
++{
++  g_usleep (ms * 1000);
++}
++
++/* 1 releases reset, 0 holds the part in it */
++static void
++set_reset (struct ft93xx_sensor *s, int level)
++{
++  struct gpio_v2_line_values v = { .bits = level, .mask = 1 };
++
++  ioctl (s->reset, GPIO_V2_LINE_SET_VALUES_IOCTL, &v);
++}
++
++static void
++pulse_reset (struct ft93xx_sensor *s)
++{
++  set_reset (s, 1);
++  g_usleep (10000);
++  set_reset (s, 0);
++  g_usleep (20000);
++  set_reset (s, 1);
++  g_usleep (5000);
++}
++
++static gboolean
++fail (GError **error, const char *what, int status)
++{
++  g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "FT93xx %s failed (%d)", what, status);
++  return FALSE;
++}
++
++/*
++ * Resets the part and finds it again: the reset clears its registers, so
++ * every setting is written afresh; the host's calibration stays
++ */
++static gboolean
++restart (struct ft93xx_sensor *s, GError **error)
++{
++  struct fte3600_ft93xx_preparation p;
++  struct fte3600_ft93xx_diagnostics d;
++  int e;
++
++  pulse_reset (s);
++  e = fte3600_ft93xx_startup (&p, &s->io, &d);
++  if (e || d.exhausted_transactions)
++    return fail (error, "startup", e ? e : -EIO);
++  if (p.identity.chip_id != s->dev.preparation.identity.chip_id)
++    return fail (error, "identity", p.identity.chip_id);
++  s->dev.preparation.state.mode = 0xa0;
++  s->dev.preparation.state.configured = 0;
++  s->dev.fdt.analog.fdt_configured = 0;
++  s->dev.fdt.analog.threshold_cached = 0xaa;
++  s->dev.image.nav_ready = 0;
++  s->image.mode = 0xa0;
++  s->image.configured = 0;
++  s->armed = FALSE;
++  return TRUE;
++}
++
++static gboolean
++read_frame (struct ft93xx_sensor *s, uint16_t *frame, GError **error)
++{
++  const struct fte3600_ft93xx_preparation *p = &s->dev.preparation;
++  struct fte3600_ft93xx_diagnostics d;
++  int e = fte3600_ft93xx_capture_retained (p->identity.chip_id, p->identity.raw_id, &p->geometry, &s->image, 1,
++                                           s->payload, s->payload_size, &s->io, &d);
++
++  if (e || d.exhausted_transactions)
++    return fail (error, "frame read", e ? e : -EIO);
++  memcpy (frame, s->payload, sizeof (uint16_t) * FT93XX_PIXELS);
++  return TRUE;
++}
++
++/* The median of the frame, or of its difference from the background, over the columns that see the finger */
++static int
++median (const uint16_t *frame, const uint16_t *bg)
++{
++  g_autofree guint32 *hist = g_new0 (guint32, 8192);
++  int r, c, b, seen = 0, n = FT93XX_ROWS * FT93XX_IMAGE_H;
++
++  for (r = 0; r < FT93XX_ROWS; r++)
++    for (c = FT93XX_FIRST_COL; c < FT93XX_FIRST_COL + FT93XX_IMAGE_H; c++)
++      {
++        int i = r * FT93XX_COLS + c, v = frame[i] - (bg ? bg[i] : 0) + 4096;
++
++        hist[CLAMP (v, 0, 8191)]++;
++      }
++  for (b = 0; b < 8192; b++)
++    if ((seen += hist[b]) * 2 >= n)
++      return b - 4096;
++  return 0;
++}
++
++/* Centres the image DAC within its window, with no finger on the sensor */
++static gboolean
++centre_dac (struct ft93xx_sensor *s, uint16_t *frame, GError **error)
++{
++  int i, level = 0;
++
++  s->image.dac = DAC_START;
++  for (i = 0; i <= DAC_MAX - DAC_MIN; i++)
++    {
++      if (!read_frame (s, frame, error))
++        return FALSE;
++      level = median (frame, NULL);
++      g_debug ("FT93xx DAC %u: level %d", s->image.dac, level);
++      if (level >= LEVEL_LOW && level <= LEVEL_HIGH)
++        break;
++      if ((level < LEVEL_LOW && s->image.dac == DAC_MAX) || (level > LEVEL_HIGH && s->image.dac == DAC_MIN))
++        break;
++      s->image.dac += level < LEVEL_LOW ? 1 : -1;
++    }
++  s->clean_level = level;
++  return TRUE;
++}
++
++gboolean
++ft93xx_sensor_open (struct ft93xx_sensor *s, const char *spidev, GError **error)
++{
++  struct fte3600_ft93xx_startup_diagnostics sd;
++  g_autofree uint16_t *frame = g_new (uint16_t, FTE3600_FT93XX_STARTUP_SAMPLES);
++  uint8_t mode = SPI_MODE_0, bits = 8;
++  uint32_t hz = SPI_HZ;
++  const struct fte3600_ft93xx_geometry *g;
++  uint8_t dac;
++  int e;
++
++  s->reset = s->irq = -1;
++  s->io = (struct fte3600_ft93xx_io) { s, spi_transfer, wait_ms };
++  s->spi = open (spidev, O_RDWR | O_CLOEXEC);
++  if (s->spi < 0 || ioctl (s->spi, SPI_IOC_WR_MODE, &mode) || ioctl (s->spi, SPI_IOC_WR_BITS_PER_WORD, &bits) ||
++      ioctl (s->spi, SPI_IOC_WR_MAX_SPEED_HZ, &hz))
++    {
++      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (errno), "Opening %s: %s", spidev, g_strerror (errno));
++      return FALSE;
++    }
++  s->reset = line_by_name ("FP_RST_N", GPIO_V2_LINE_FLAG_OUTPUT, "fp-reset");
++  if (s->reset >= 0)
++    s->irq = line_by_name ("FP_INT", GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING, "fp-irq");
++  if (s->reset < 0 || s->irq < 0)
++    {
++      e = s->reset < 0 ? s->reset : s->irq;
++      g_set_error (error, G_IO_ERROR, g_io_error_from_errno (-e), "The sensor's GPIO lines: %s", g_strerror (-e));
++      return FALSE;
++    }
++
++  if (!s->calibrated)
++    {
++      pulse_reset (s);
++      fte3600_ft93xx_device_defaults (&s->dev);
++      e = fte3600_ft93xx_full_startup (&s->dev, frame, FTE3600_FT93XX_STARTUP_SAMPLES, &s->io, NULL, &sd);
++      if (e || !sd.completed)
++        return fail (error, "startup", e ? e : -EIO);
++      if (s->dev.preparation.identity.chip_id != CHIP_ID)
++        return fail (error, "identity", s->dev.preparation.identity.chip_id);
++      if (!sd.fdt.baseline_valid)
++        return fail (error, "finger-detect calibration", -EIO);
++      g_debug ("FT93xx %04x calibrated: finger-detect DAC %u, %u search failures",
++               s->dev.preparation.identity.chip_id, s->dev.fdt.analog.fdt_dac, sd.fdt.search_failures);
++      g = &s->dev.preparation.geometry;
++      if (g->width != FT93XX_COLS || g->height != FT93XX_ROWS)
++        return fail (error, "geometry", g->width * 1000 + g->height);
++      e = fte3600_ft93xx_payload_size (g, 1, &s->payload_size);
++      if (e)
++        return fail (error, "geometry", e);
++      s->payload = g_malloc (s->payload_size);
++    }
++  if (!restart (s, error))
++    return FALSE;
++  dac = s->image.dac;
++  e = fte3600_ft93xx_raw_image_state (s->dev.preparation.identity.raw_id, &s->image);
++  if (e)
++    return fail (error, "image setup", e);
++  if (s->calibrated)
++    s->image.dac = dac;
++  else if (!centre_dac (s, frame, error))
++    return FALSE;
++  s->calibrated = TRUE;
++  return TRUE;
++}
++
++void
++ft93xx_sensor_close (struct ft93xx_sensor *s)
++{
++  if (s->reset >= 0)
++    {
++      set_reset (s, 0);
++      close (s->reset);
++    }
++  if (s->irq >= 0)
++    close (s->irq);
++  if (s->spi >= 0)
++    close (s->spi);
++  s->spi = s->reset = s->irq = -1;
++}
++
++static int
++cancel_fd (GCancellable *cancellable)
++{
++  return cancellable ? g_cancellable_get_fd (cancellable) : -1;
++}
++
++static gboolean
++cancelled (GCancellable *cancellable, GError **error)
++{
++  return g_cancellable_set_error_if_cancelled (cancellable, error);
++}
++
++/* Waits for finger detection's interrupt, or the cancellation */
++static gboolean
++wait_irq (struct ft93xx_sensor *s, GCancellable *cancellable, GError **error)
++{
++  struct pollfd fds[2] = { { .fd = s->irq, .events = POLLIN }, { .fd = cancel_fd (cancellable), .events = POLLIN } };
++  struct gpio_v2_line_event ev;
++
++  for (;;)
++    {
++      if (poll (fds, fds[1].fd >= 0 ? 2 : 1, -1) < 0 && errno != EINTR)
++        return fail (error, "interrupt wait", -errno);
++      if (cancelled (cancellable, error))
++        return FALSE;
++      if (fds[0].revents & POLLIN)
++        return read (s->irq, &ev, sizeof (ev)) == sizeof (ev) || fail (error, "interrupt read", -errno);
++    }
++}
++
++static void
++drain_irq (struct ft93xx_sensor *s)
++{
++  struct pollfd fd = { .fd = s->irq, .events = POLLIN };
++  struct gpio_v2_line_event ev;
++
++  while (poll (&fd, 1, 0) > 0 && read (s->irq, &ev, sizeof (ev)) > 0)
++    ;
++}
++
++static gboolean
++arm (struct ft93xx_sensor *s, GError **error)
++{
++  struct fte3600_ft93xx_preparation *p = &s->dev.preparation;
++  struct fte3600_ft93xx_fdt_diagnostics d;
++  int e;
++
++  drain_irq (s);
++  e = fte3600_ft93xx_fdt_run (p->identity.chip_id, p->foundry, p->features, &p->state, &s->dev.fdt,
++                              FTE3600_FT93XX_FDT_ARM, 1, NULL, 0, &s->io, &d);
++  if (e || d.transport.exhausted_transactions)
++    return fail (error, "finger-detect arm", e ? e : -EIO);
++  s->armed = TRUE;
++  return TRUE;
++}
++
++static void
++touched (struct ft93xx_sensor *s)
++{
++  if (s->touched)
++    s->touched (s->touched_data);
++}
++
++gboolean
++ft93xx_sensor_frame (struct ft93xx_sensor *s, uint16_t *frame, GError **error)
++{
++  if (s->armed && !restart (s, error))
++    return FALSE;
++  return read_frame (s, frame, error);
++}
++
++gboolean
++ft93xx_sensor_touch (struct ft93xx_sensor *s, uint16_t *frame, GCancellable *cancellable, GError **error)
++{
++  s->held_taken = FALSE;
++  for (;;)
++    {
++      int level, shift, i;
++
++      /* the no-finger frame; a finger already on the sensor is taken at once */
++      if (!ft93xx_sensor_frame (s, frame, error))
++        return FALSE;
++      level = median (frame, NULL);
++      if (level < s->clean_level - TOUCH_SHIFT && median (frame, s->background) < -TOUCH_SHIFT)
++        {
++          s->held_taken = TRUE;
++          touched (s);
++          return TRUE;
++        }
++      memcpy (s->background, frame, sizeof (s->background));
++      s->clean_level = level;
++
++      if (!arm (s, error))
++        return FALSE;
++      g_debug ("FT93xx no-finger level %d, finger detection armed", level);
++      if (!wait_irq (s, cancellable, error))
++        return FALSE;
++      touched (s);
++      if (!restart (s, error))
++        return FALSE;
++      for (i = 0; i < SETTLE_FRAMES; i++)
++        {
++          if (!read_frame (s, frame, error))
++            return FALSE;
++          shift = median (frame, s->background);
++          g_debug ("FT93xx touch: shift %d", shift);
++          if (shift < -TOUCH_SHIFT)
++            return TRUE;
++          if (cancelled (cancellable, error))
++            return FALSE;
++        }
++      g_debug ("FT93xx finger detection fired with no finger on the array");
++    }
++}
++
++gboolean
++ft93xx_sensor_wait_lift (struct ft93xx_sensor *s, GCancellable *cancellable, GError **error)
++{
++  g_autofree uint16_t *frame = g_new (uint16_t, FT93XX_PIXELS);
++
++  do
++    if (cancelled (cancellable, error) || !ft93xx_sensor_frame (s, frame, error))
++      return FALSE;
++  while (median (frame, s->background) < -TOUCH_SHIFT);
++  return TRUE;
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.h b/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.h
+new file mode 100644
+index 0000000..d3a6d6d
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx-sensor.h
+@@ -0,0 +1,69 @@
++/*
++ * FocalTech FT93xx driver for libfprint: sensor operations
++ *
++ * Copyright (C) 2026 Patrick Quinn <patrick@jquinn.com>
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#pragma once
++
++#include <gio/gio.h>
++
++#include "fte3600_ft93xx.h"
++#include "ft93xx-image.h"
++
++struct ft93xx_sensor
++{
++  int                          spi, reset, irq;
++  struct fte3600_ft93xx_io     io;
++  /* identity and finger-detect calibration, kept between opens */
++  struct fte3600_ft93xx_device dev;
++  gboolean                     calibrated;
++  /* the image array's settings, its DAC centred with no finger on it */
++  struct fte3600_ft93xx_state  image;
++  uint8_t                     *payload;
++  size_t                       payload_size;
++  /* the no-finger frame the last touch is taken against, and its level */
++  uint16_t                     background[FT93XX_PIXELS];
++  int                          clean_level;
++  gboolean                     armed;
++  /* the last touch's finger was already on the sensor when it was asked for */
++  gboolean                     held_taken;
++  /* called from the capture's thread when finger detection fires */
++  void                       (*touched) (void *data);
++  void                        *touched_data;
++};
++
++/*
++ * Resets the sensor and checks its ID; the first open also calibrates
++ * finger detection, which later opens keep
++ */
++gboolean ft93xx_sensor_open (struct ft93xx_sensor *s,
++                             const char           *spidev,
++                             GError              **error);
++void ft93xx_sensor_close (struct ft93xx_sensor *s);
++
++/*
++ * Blocks until a finger is on the sensor, then reads its frame; the
++ * background holds the no-finger frame it is taken against. A finger
++ * already on the sensor is taken at once. Returns FALSE with
++ * G_IO_ERROR_CANCELLED once @cancellable is cancelled.
++ */
++gboolean ft93xx_sensor_touch (struct ft93xx_sensor *s,
++                              uint16_t             *frame,
++                              GCancellable         *cancellable,
++                              GError              **error);
++
++/* Reads one more frame of the finger on the sensor */
++gboolean ft93xx_sensor_frame (struct ft93xx_sensor *s,
++                              uint16_t             *frame,
++                              GError              **error);
++
++/* Blocks until no finger is on the sensor */
++gboolean ft93xx_sensor_wait_lift (struct ft93xx_sensor *s,
++                                  GCancellable         *cancellable,
++                                  GError              **error);
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx.c b/libfprint/drivers/focaltech_ft93xx/ft93xx.c
+new file mode 100644
+index 0000000..c076e3f
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx.c
+@@ -0,0 +1,1538 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: identity, calibration, finger detection and frame reads
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/ft93xx.c at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later. The bridge to that
++ * project's ACPI recovery I/O is left out.
++ */
++#include "fte3600_ft93xx.h"
++#include "ft93xx_registers.h"
++
++#include <string.h>
++
++static void
++apply_area (uint16_t chip_id, uint16_t raw_id, uint8_t byte,
++            struct fte3600_ft93xx_geometry *geometry, uint8_t *version)
++{
++  const struct ft93xx_profile *p = ft93xx_lookup_profile (chip_id);
++
++  if (p != NULL)
++    {
++      geometry->width = p->width;
++      geometry->height = p->height;
++      if (chip_id == 0x9391 || chip_id == 0x9392)
++        geometry->extra_rows = 4;
++    }
++  *version = byte == 255 && raw_id == 0x9391 ? 5 : (uint8_t) (byte & 15);
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_area (
++  uint16_t chip_id, uint16_t raw_id, uint8_t foundry,
++  struct fte3600_ft93xx_geometry *geometry, uint8_t *version,
++  fte3600_ft93xx_efuse_fn efuse, void *context)
++{
++  uint8_t byte = 0;
++
++  if (geometry == NULL || version == NULL || efuse == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (efuse (context, foundry, 19, &byte) != 0)
++    return FTE3600_FT93XX_EFUSE_ERROR;
++  apply_area (chip_id, raw_id, byte, geometry, version);
++  return FTE3600_FT93XX_OK;
++}
++
++uint8_t
++fte3600_ft93xx_features (uint16_t chip_id, uint16_t raw_id,
++                         uint8_t version, uint8_t foundry)
++{
++  switch (raw_id)
++    {
++    case 0x9365:
++    case 0x9396:
++    case 0x9397:
++    case 0x9398:
++      return 3;
++
++    case 0x9392:
++      return 2;
++
++    case 0x9395:
++      return foundry == 3 ? 3 : 2;
++
++    case 0x9391:
++      return version > 4 && chip_id == 0x9395 ? 3 : 0;
++
++    default:
++      return 0;
++    }
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_configuration (
++  uint16_t chip_id, uint8_t version, struct fte3600_ft93xx_state *state)
++{
++  const struct ft93xx_profile *p = ft93xx_lookup_profile (chip_id);
++
++  if (p == NULL || state == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  state->dac = chip_id == 0x9397 && version == 0 ? 110 : p->dac;
++  state->gain = chip_id == 0x9397 && version == 0 ? 12 : p->gain;
++  state->dac_polarity = p->polarity;
++  state->integration = 128;
++  state->sample_time = 15;
++  state->sample_mode = 2;
++  state->subtract_baseline = 1;
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_raw_image_state (uint16_t raw_id, struct fte3600_ft93xx_state *state)
++{
++  if (state == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  /* Keyed on the silicon id read from 0x1a8b: a 0x1816 remap to 0x9395 only
++   * changes the active window, not the analog array. */
++  if (raw_id != 0x9391 && raw_id != 0x9392)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  /* Raw-array regime measured on a OneMix 4 (FTE6600, 0x9391): with register
++   * 0x1815 at its power-on value the array responds roughly linearly to the
++   * DAC (about 440 counts per step at integration 256) and shows ridge
++   * contrast of about +/-100 counts once a no-finger reference frame is
++   * subtracted on the host. Finger-detect configuration writes 0x1815=0,
++   * which flattens the array and can only be undone by a hardware reset. */
++  *state = (struct fte3600_ft93xx_state){
++    .dac = 184, .gain = 0, .dac_polarity = 3, .integration = 256,
++    .sample_time = 15, .sample_mode = 2, .subtract_baseline = 0, .mode = 0xa0
++  };
++  return FTE3600_FT93XX_OK;
++}
++
++size_t
++fte3600_ft93xx_frame_count (uint8_t count)
++{
++  return count == 0 ? 1 : count > 5 ? 5 : count;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_payload_size (
++  const struct fte3600_ft93xx_geometry *geometry, uint8_t count,
++  size_t *length)
++{
++  size_t rows, bytes, frames = fte3600_ft93xx_frame_count (count);
++
++  if (geometry == NULL || length == NULL || geometry->width == 0 ||
++      geometry->height == 0)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  rows = (size_t) geometry->height + geometry->extra_rows;
++  if (rows > SIZE_MAX / geometry->width)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  bytes = rows * geometry->width;
++  if (bytes > SIZE_MAX / 2 || bytes * 2 > SIZE_MAX / frames)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  *length = bytes * 2 * frames;
++  return FTE3600_FT93XX_OK;
++}
++
++static int
++valid_output (const struct fte3600_ft93xx_geometry *geometry,
++              uint8_t count, const uint8_t *payload, size_t capacity,
++              const struct fte3600_ft93xx_io *io, size_t *length)
++{
++  return payload != NULL && io != NULL && io->spi != NULL && io->wait_ms != NULL &&
++         fte3600_ft93xx_payload_size (geometry, count, length) == FTE3600_FT93XX_OK &&
++         capacity >= *length;
++}
++
++static int
++valid_retained_state (const struct fte3600_ft93xx_state *s)
++{
++  return s != NULL && s->gain <= 15 && s->dac_polarity <= 3 &&
++         s->sample_time <= 15 && s->sample_mode <= 3 && s->subtract_baseline <= 1 &&
++         s->configured <= 1 && s->check_registers <= 2;
++}
++
++static int
++valid_state (const struct fte3600_ft93xx_state *s)
++{
++  return valid_retained_state (s) && s->integration >= 1 && s->integration <= 512;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_image_read (
++  const struct fte3600_ft93xx_geometry *geometry, uint8_t count,
++  uint8_t *payload, size_t capacity, const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++  size_t length;
++
++  if (!valid_output (geometry, count, payload, capacity, io, &length))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (diagnostics != NULL)
++    memset (diagnostics, 0, sizeof (*diagnostics));
++  return ft93xx_read_fifo (&op, payload, length) ? FTE3600_FT93XX_OK : error;
++}
++
++static void
++decode_samples (uint8_t *payload, size_t samples, uint16_t raw_id)
++{
++  for (size_t i = 0; i < samples; i += 4)
++    {
++      uint16_t group[4];
++      for (size_t j = 0; j < 4; ++j)
++        group[j] = (uint16_t) (((unsigned int) payload[2 * (i + j)] << 8 |
++                                payload[2 * (i + j) + 1]) & 0x0ffc);
++      for (size_t j = 0; j < 4; ++j)
++        {
++          uint16_t value = group[raw_id == 0x9392 ? 3 - j : j];
++          memcpy (payload + 2 * (i + j), &value, sizeof (value));
++        }
++    }
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_capture (
++  uint16_t chip_id, uint16_t raw_id,
++  const struct fte3600_ft93xx_geometry *geometry,
++  struct fte3600_ft93xx_state *state, uint8_t count,
++  uint8_t *payload, size_t capacity, const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  if (!valid_state (state))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  return fte3600_ft93xx_capture_retained (chip_id, raw_id, geometry, state,
++                                          count, payload, capacity, io, diagnostics);
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_capture_retained (
++  uint16_t chip_id, uint16_t raw_id,
++  const struct fte3600_ft93xx_geometry *geometry,
++  struct fte3600_ft93xx_state *state, uint8_t count,
++  uint8_t *payload, size_t capacity, const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  const struct ft93xx_profile *p = ft93xx_lookup_profile (chip_id);
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++  size_t length, samples;
++  uint8_t byte = 0;
++  uint16_t word = 0;
++
++  if (p == NULL || !valid_retained_state (state) ||
++      !valid_output (geometry, count, payload, capacity, io, &length) ||
++      geometry->width != p->width || geometry->height != p->height ||
++      ((chip_id == 0x9391 || chip_id == 0x9392) && geometry->extra_rows != 4))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (diagnostics != NULL)
++    memset (diagnostics, 0, sizeof (*diagnostics));
++  if (!ft93xx_configure_image (&op, p, state, 0xa3) || !ft93xx_command (&op, 0xc4))
++    return error;
++  ft93xx_wait_ms (&op, 1);
++  for (unsigned int i = 0; i < 10; ++i)
++    {
++      if (!ft93xx_read_byte (&op, 0x80, &byte))
++        return error;
++      if (byte == 0x54)
++        break;
++    }
++  if (diagnostics != NULL)
++    diagnostics->mode_unacknowledged = byte != 0x54;
++  if (!ft93xx_write_word (&op, 0x1800, (uint16_t) (p->window | 1)))
++    return error;
++  for (unsigned int i = 0; i < 5; ++i)
++    {
++      if (!ft93xx_read_word (&op, 0x1a82, &word))
++        return error;
++      if ((word & 0x20) != 0)
++        {
++          if (!ft93xx_write_word (&op, 0x1a84, word))
++            return error;
++          break;
++        }
++      ft93xx_wait_ms (&op, 1);
++    }
++  if (diagnostics != NULL)
++    diagnostics->ready_unacknowledged = (word & 0x20) == 0;
++  if (!ft93xx_read_fifo (&op, payload, length) || !ft93xx_write_word (&op, 0x1a84, 0x20))
++    return error;
++  samples = (size_t) geometry->width * geometry->height;
++  decode_samples (payload, samples, raw_id);
++  return FTE3600_FT93XX_OK;
++}
++
++static int
++probe_inner (const struct ft93xx_operation  *op,
++             struct fte3600_ft93xx_identity *identity)
++{
++  uint8_t byte = 0;
++  uint16_t word;
++
++  for (unsigned int attempt = 0; attempt < 5; ++attempt)
++    {
++      if (!ft93xx_write_byte (op, 0xfd, 0x0a) || !ft93xx_write_byte (op, 0xfe, 0x7f))
++        return 0;
++      ft93xx_wait_ms (op, 1);
++      if (!ft93xx_read_byte (op, 0xfe, &byte))
++        return 0;
++      if (byte == 0x7f)
++        break;
++    }
++  if (op->diagnostics != NULL)
++    op->diagnostics->voltage_unacknowledged = byte != 0x7f;
++  if (!ft93xx_spi_mode (op))
++    return 0;
++  for (unsigned int attempt = 0; attempt < 3; ++attempt)
++    {
++      if (!ft93xx_read_word (op, 0x1a8b, &word))
++        return 0;
++      identity->chip_id = word;
++      identity->raw_id = word;
++      if (!ft93xx_write_word (op, 0x1a84, 0xffff))
++        return 0;
++      if (ft93xx_lookup_profile (word) != NULL)
++        {
++          if (word == 0x9391)
++            {
++              if (!ft93xx_read_word (op, 0x1816, &word))
++                return 0;
++              if (word == 0x0fff)
++                identity->chip_id = 0x9395;
++            }
++          return 1;
++        }
++      if (!ft93xx_idle (op))
++        return 0;
++      identity->chip_id = 0;
++    }
++  return 1;
++}
++
++static int
++valid_io (const struct fte3600_ft93xx_io *io)
++{
++  return io != NULL && io->spi != NULL && io->wait_ms != NULL;
++}
++
++static void
++clear_diagnostics (struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  if (diagnostics != NULL)
++    memset (diagnostics, 0, sizeof (*diagnostics));
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_probe (
++  struct fte3600_ft93xx_identity    *identity,
++  const struct fte3600_ft93xx_io    *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++
++  if (identity == NULL || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  memset (identity, 0, sizeof (*identity));
++  clear_diagnostics (diagnostics);
++  return probe_inner (&op, identity) ? FTE3600_FT93XX_OK : error;
++}
++
++static int
++efuse_byte (const struct ft93xx_operation *op, uint16_t chip_id,
++            uint8_t foundry, uint8_t address, uint8_t *value)
++{
++  if (foundry == 1)
++    return ft93xx_write_byte (op, 0xf6, (uint8_t) (address + 0x20u)) &&
++           ft93xx_read_byte (op, 0xf7, value);
++  if (foundry == 2)
++    {
++      static const uint8_t control[] = {0xc0, 0xc1, 0xc0, 0x80};
++      if (!ft93xx_write_byte (op, 0xf1, address))
++        return 0;
++      for (size_t i = 0; i < sizeof (control); ++i)
++        if (!ft93xx_write_byte (op, 0xf4, control[i]))
++          return 0;
++      return ft93xx_read_byte (op, 0xf3, value);
++    }
++  if (foundry == 3)
++    {
++      if (chip_id < 0x9398)
++        return ft93xx_write_byte (op, 0xf1, address) &&
++               ft93xx_write_byte (op, 0xf4, 0x81) &&
++               ft93xx_write_byte (op, 0xf4, 0x80) && ft93xx_read_byte (op, 0xf3, value);
++      uint8_t encoded = (uint8_t) (0x20u | (address & 0x1fu) |
++                                   ((address & 0x20u) << 2));
++      if (!ft93xx_write_byte (op, 0xf6, encoded))
++        return 0;
++      ft93xx_wait_ms (op, 1);
++      return ft93xx_read_byte (op, 0xf7, value);
++    }
++  *value = 0;
++  return 1;
++}
++
++static int
++select_foundry (const struct ft93xx_operation *op, uint16_t chip_id,
++                uint16_t raw_id, uint8_t *foundry)
++{
++  uint16_t word;
++  uint8_t selected = 0;
++
++  if (!ft93xx_read_word (op, 0x1a8d, &word))
++    return 0;
++  unsigned int marker = (word >> 2) & 0x3f;
++  switch (chip_id)
++    {
++    case 0x9391: selected = 1;
++      break;
++
++    case 0x9392:
++    case 0x9363:
++      if (marker == 0x13)
++        selected = 2;
++      break;
++
++    case 0x9395:
++      if (raw_id != 0x9395)
++        selected = 1;
++      else if (marker == 0)
++        selected = 2;
++      else if (marker == 0x17)
++        selected = 3;
++      break;
++
++    case 0x9372:
++      if (marker == 0x13)
++        selected = 2;
++      else if (marker == 0x17)
++        selected = 3;
++      break;
++
++    case 0x9365:
++    case 0x9396:
++    case 0x9398:
++      if (marker == 0x17)
++        selected = 3;
++      break;
++
++    case 0x9349:
++    case 0x9397:
++      if (marker == 0x13)
++        selected = 1;
++      break;
++
++    default: break;
++    }
++  *foundry = selected;
++  if (selected != 0)
++    return 1;
++  for (uint8_t trial = 1; trial <= 3; ++trial)
++    {
++      uint8_t value;
++      if (!efuse_byte (op, chip_id, trial, 2, &value))
++        return 0;
++      if (value != 0)
++        {
++          *foundry = trial;
++          break;
++        }
++    }
++  return 1;
++}
++
++static int
++serial_bytes (const struct ft93xx_operation *op, uint16_t chip_id,
++              uint8_t foundry, uint8_t *serial)
++{
++  static const uint8_t addresses[17] = {
++    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
++    0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0x09
++  };
++
++  for (size_t i = 0; i < sizeof (addresses); ++i)
++    if (!efuse_byte (op, chip_id, foundry, addresses[i], serial + i))
++      return 0;
++  return 1;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_efuse_read (
++  uint16_t chip_id, uint8_t foundry, uint8_t address, uint8_t *value,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++
++  if (value == NULL || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  clear_diagnostics (diagnostics);
++  return efuse_byte (&op, chip_id, foundry, address, value) ? FTE3600_FT93XX_OK : error;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_foundry (
++  uint16_t chip_id, uint16_t raw_id, uint8_t *foundry,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++
++  if (foundry == NULL || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  clear_diagnostics (diagnostics);
++  return select_foundry (&op, chip_id, raw_id, foundry) ? FTE3600_FT93XX_OK : error;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_serial_read (
++  uint16_t chip_id, uint8_t foundry, uint8_t *serial, size_t capacity,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++
++  if (serial == NULL || capacity < FTE3600_FT93XX_SERIAL_SIZE || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  clear_diagnostics (diagnostics);
++  return serial_bytes (&op, chip_id, foundry, serial) ? FTE3600_FT93XX_OK : error;
++}
++
++static enum fte3600_ft93xx_status
++prepare_startup (
++  struct fte3600_ft93xx_preparation *output,
++  const struct fte3600_ft93xx_io    *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics,
++  struct fte3600_ft93xx_device      *device)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++  uint8_t version_byte;
++  uint16_t word;
++
++  if (!ft93xx_idle (&op) || !probe_inner (&op, &output->identity))
++    return error;
++  uint16_t chip = output->identity.chip_id, raw = output->identity.raw_id;
++  if (ft93xx_lookup_profile (chip) == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  if (!ft93xx_spi_mode (&op) || !select_foundry (&op, chip, raw, &output->foundry) ||
++      !efuse_byte (&op, chip, output->foundry, 0x13, &version_byte))
++    return error;
++  apply_area (chip, raw, version_byte, &output->geometry, &output->version);
++  output->features = fte3600_ft93xx_features (chip, raw, output->version, output->foundry);
++  if ((output->features & 1) != 0)
++    {
++      if (!ft93xx_read_word (&op, 0x1a8e, &word) ||
++          !ft93xx_write_word (&op, 0x1a8e, (uint16_t) ((word & 0xfff8) | 2)))
++        return error;
++    }
++  if (!serial_bytes (&op, chip, output->foundry, output->serial))
++    return error;
++  output->state.mode = 0xa0;
++  output->state.configured = 0;
++  if (device != NULL)
++    {
++      device->fdt.analog.fdt_configured = 0;
++      device->fdt.armed_direction = 0;
++      device->image.nav_ready = 0;
++    }
++  if (!ft93xx_write_word (&op, 0x1a84, 0xffff))
++    return error;
++  (void) fte3600_ft93xx_configuration (chip, output->version, &output->state);
++  output->calibration_pending = 1;
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_startup (
++  struct fte3600_ft93xx_preparation *output,
++  const struct fte3600_ft93xx_io    *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  if (output == NULL || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  memset (output, 0, sizeof (*output));
++  clear_diagnostics (diagnostics);
++  return prepare_startup (output, io, diagnostics, NULL);
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_fdt_defaults (
++  uint16_t chip_id, uint8_t foundry, uint8_t version,
++  struct fte3600_ft93xx_fdt_state *fdt)
++{
++  uint8_t dac;
++
++  if (fdt == NULL || foundry > 3)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  switch (chip_id)
++    {
++    case 0x9349: dac = 110;
++      break;
++
++    case 0x9363:
++    case 0x9365: dac = 68;
++      break;
++
++    case 0x9372: dac = 65;
++      break;
++
++    case 0x9391:
++    case 0x9392: dac = 122;
++      break;
++
++    case 0x9395: dac = foundry == 3 ? 120 : 112;
++      break;
++
++    case 0x9396: dac = 102;
++      break;
++
++    case 0x9397: dac = version == 0 ? 107 : 125;
++      break;
++
++    case 0x9398: dac = 106;
++      break;
++
++    default: return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++    }
++  *fdt = (struct fte3600_ft93xx_fdt_state){dac, 0, 0, 0xaa};
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_fdt_configure (
++  uint16_t chip_id, uint8_t foundry,
++  struct fte3600_ft93xx_state *state,
++  struct fte3600_ft93xx_fdt_state *fdt,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_diagnostics *diagnostics)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, diagnostics, &error};
++
++  if (state == NULL || fdt == NULL || !valid_io (io) || foundry > 3 ||
++      state->dac_polarity > 3 || state->subtract_baseline > 1 ||
++      state->check_registers > 2 || fdt->fdt_configured > 1 || fdt->threshold_mode > 1)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (ft93xx_lookup_profile (chip_id) == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  clear_diagnostics (diagnostics);
++  return ft93xx_configure_fdt (&op, chip_id, foundry, state, fdt, 700) ? FTE3600_FT93XX_OK : error;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_fdt_controller_defaults (
++  uint16_t chip_id, uint8_t foundry, uint8_t version,
++  struct fte3600_ft93xx_fdt_controller *controller)
++{
++  struct fte3600_ft93xx_fdt_controller next = {0};
++
++  if (controller == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  enum fte3600_ft93xx_status status =
++    fte3600_ft93xx_fdt_defaults (chip_id, foundry, version, &next.analog);
++  if (status != FTE3600_FT93XX_OK)
++    return status;
++  next.default_dac = next.analog.fdt_dac;
++  next.replacement = 700;
++  next.max_dac = chip_id == 0x9363 || chip_id == 0x9365 || chip_id == 0x9372 ? 127 : 255;
++  next.step = 6;
++  next.margin = 20;
++  *controller = next;
++  return FTE3600_FT93XX_OK;
++}
++
++struct fdt_operation
++{
++  struct ft93xx_operation                wire;
++  uint16_t                               chip;
++  uint8_t                                foundry;
++  struct fte3600_ft93xx_state           *state;
++  struct fte3600_ft93xx_fdt_controller  *control;
++  struct fte3600_ft93xx_fdt_diagnostics *diagnostics;
++};
++
++static int
++fdt_prepare (const struct fdt_operation *op)
++{
++  uint8_t previous_idle_timeout = op->diagnostics == NULL ? 0 :
++                                  op->diagnostics->transport.idle_unacknowledged;
++  int result = ft93xx_configure_fdt (&op->wire, op->chip, op->foundry, op->state,
++                                     &op->control->analog, op->control->replacement);
++
++  if (op->diagnostics != NULL)
++    op->diagnostics->transport.idle_unacknowledged |= previous_idle_timeout;
++  return result;
++}
++
++static int
++fdt_measure (const struct fdt_operation *op)
++{
++  uint16_t word;
++
++  if (!fdt_prepare (op))
++    return 0;
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->measurements;
++  for (unsigned int attempt = 0; attempt < 5; ++attempt)
++    {
++      if (!ft93xx_read_word (&op->wire, 0x1881, &word) ||
++          (!(word & 2) && !ft93xx_write_word (&op->wire, 0x1881, (uint16_t) (word | 2))) ||
++          !ft93xx_command (&op->wire, 0xc2))
++        return 0;
++      ft93xx_wait_ms (&op->wire, 1);
++      if (!ft93xx_write_word (&op->wire, 0x1885, 1))
++        return 0;
++      for (unsigned int poll = 0; poll < 5; ++poll)
++        {
++          if (!ft93xx_read_word (&op->wire, 0x1a82, &word))
++            return 0;
++          if (word & 8)
++            return ft93xx_write_word (&op->wire, 0x1a84, 8);
++          ft93xx_wait_ms (&op->wire, 1);
++        }
++    }
++  if (op->diagnostics != NULL)
++    {
++      ++op->diagnostics->readiness_timeouts;
++      op->diagnostics->transport.ready_unacknowledged = 1;
++    }
++  return 1;
++}
++
++static int
++fdt_read (const struct fdt_operation *op, uint16_t values[4])
++{
++  return ft93xx_read_fdt_values (&op->wire, op->chip == 0x9363 ? 0xe8 : 0xb8, values);
++}
++
++static int
++fdt_sample (const struct fdt_operation *op, uint16_t values[4])
++{
++  return fdt_measure (op) && fdt_read (op, values);
++}
++
++static int
++fdt_valid_base (const uint16_t values[4])
++{
++  for (size_t i = 0; i < 4; ++i)
++    if (values[i] < 500 || values[i] > 900)
++      return 0;
++  return 1;
++}
++
++/* Returns 1 for a crossing, 0 for a completed search failure, -1 for I/O. */
++static int
++fdt_search (const struct fdt_operation *op)
++{
++  struct fte3600_ft93xx_fdt_controller *c = op->control;
++  uint16_t values[4], previous_average = 0;
++  unsigned int lower = 0, upper = c->max_dac, previous_dac = 0;
++
++  c->analog.threshold_mode = 1;
++  c->damaged = 0;
++  if (!c->dac_calibrated)
++    c->analog.fdt_dac = c->default_dac;
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->search_attempts;
++  for (unsigned int iteration = 0; iteration < 51; ++iteration)
++    {
++      if (!fdt_sample (op, values))
++        goto io_error;
++      uint16_t sum = 0;
++      for (size_t i = 0; i < 4; ++i)
++        sum = (uint16_t) (sum + values[i]);
++      unsigned int average = sum >> 2, current = c->analog.fdt_dac;
++      if ((average <= 700 && previous_average > 700 && current + 1 == previous_dac) ||
++          (average > 700 && previous_average <= 700 && current == previous_dac + 1))
++        {
++          c->analog.fdt_dac = (uint8_t) (average <= 700 ? previous_dac : current);
++          c->dac_calibrated = 1;
++          c->replacement = 0;
++          if (!fdt_sample (op, values))
++            goto io_error;
++          sum = 0;
++          int valid = 1;
++          for (size_t i = 0; i < 4; ++i)
++            {
++              if (values[i] <= c->margin || values[i] > 1022)
++                valid = 0;
++              sum = (uint16_t) (sum + (uint16_t) (values[i] - c->margin));
++            }
++          c->replacement = valid ? (uint16_t) (sum >> 2) : 700;
++          int difference = (int) c->analog.fdt_dac - c->default_dac;
++          if (!op->state->subtract_baseline && (difference > 40 || difference < -40))
++            c->damaged = 1;
++          c->analog.threshold_mode = 0;
++          return 1;
++        }
++      if (current == 0 || current > (unsigned int) c->max_dac - 1)
++        break;
++      previous_average = (uint16_t) average;
++      previous_dac = current;
++      if (average < 500)
++        {
++          if (current == upper)
++            break;
++          lower = current;
++          c->analog.fdt_dac = (uint8_t) ((upper + current) / 2);
++        }
++      else if (average >= 901)
++        {
++          if (current == lower)
++            break;
++          upper = current;
++          c->analog.fdt_dac = (uint8_t) ((lower + current) / 2);
++        }
++      else if (average > 700u + 2u * c->step)
++        {
++          c->analog.fdt_dac = (uint8_t) (current - (average - 700) / c->step);
++        }
++      else if (average + 2u * c->step < 700)
++        {
++          unsigned int next = current + (700 - average) / c->step;
++          if (next >= c->max_dac)
++            {
++              c->analog.fdt_dac = (uint8_t) (c->max_dac - 1);
++              if (!fdt_sample (op, values))
++                goto io_error;
++              break;
++            }
++          c->analog.fdt_dac = (uint8_t) next;
++        }
++      else if (average <= 700)
++        {
++          if (current + 1 >= c->max_dac)
++            break;
++          c->analog.fdt_dac = (uint8_t) (current + 1);
++        }
++      else
++        {
++          c->analog.fdt_dac = (uint8_t) (current - 1);
++        }
++    }
++  c->analog.fdt_dac = c->default_dac;
++  c->replacement = 700;
++  if (!op->state->subtract_baseline)
++    c->damaged = 1;
++  c->analog.threshold_mode = 0;
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->search_failures;
++  return 0;
++io_error:
++  c->analog.threshold_mode = 0;
++  return -1;
++}
++
++static int
++fdt_adjust (const struct fdt_operation *op, uint16_t values[4])
++{
++  uint16_t off[4], on[4];
++  unsigned int correction = 0;
++
++  op->state->subtract_baseline = 0;
++  if (!fdt_sample (op, off))
++    return 0;
++  op->state->subtract_baseline = 1;
++  if (!fdt_sample (op, on))
++    return 0;
++  for (size_t i = 0; i < 4; ++i)
++    {
++      uint16_t wrapped = (uint16_t) (off[i] - on[i]);
++      int difference = wrapped > 32767 ? (int) wrapped - 65536 : wrapped;
++      if ((int) values[i] <= difference + op->control->margin)
++        {
++          if (!fdt_sample (op, values))
++            return 0;
++          correction = 30;
++          if (op->diagnostics != NULL)
++            op->diagnostics->adjustment_fallback = 1;
++          break;
++        }
++      values[i] = (uint16_t) ((int) values[i] - op->control->margin - difference);
++    }
++  uint8_t bytes[8];
++  for (size_t i = 0; i < 4; ++i)
++    {
++      uint16_t value = (uint16_t) (values[i] - correction);
++      op->control->base_up[i] = op->control->base_down[i] = value;
++      bytes[2 * i] = (uint8_t) value;
++      bytes[2 * i + 1] = (uint8_t) (value >> 8);
++    }
++  op->control->base_up_checksum = op->control->base_down_checksum = ft93xx_crc16 (bytes, 8);
++  return 1;
++}
++
++static int
++fdt_baseline (const struct fdt_operation *op, unsigned int count)
++{
++  uint16_t minima[4] = {0}, previous[4] = {0}, values[4];
++  uint8_t stable = 0;
++
++  for (unsigned int round = 0; round < 5; ++round)
++    {
++      if (op->diagnostics != NULL)
++        ++op->diagnostics->baseline_rounds;
++      op->state->subtract_baseline = 0;
++      int result = fdt_search (op);
++      if (result < 0)
++        return 0;
++      if (!result)
++        continue;
++      for (size_t i = 0; i < 4; ++i)
++        minima[i] = 1023;
++      for (unsigned int sample = 0; sample < count; ++sample)
++        {
++          if (!fdt_sample (op, values))
++            return 0;
++          stable = (uint8_t) (stable + 1);
++          for (size_t i = 0; i < 4; ++i)
++            {
++              if (values[i] < minima[i])
++                minima[i] = values[i];
++              int difference = (int) values[i] - previous[i];
++              if (sample != 0 && (difference > 5 || difference < -5))
++                stable = 1;
++              previous[i] = values[i];
++            }
++          if (stable > 2)
++            break;
++        }
++      if (fdt_valid_base (minima))
++        {
++          if (op->diagnostics != NULL)
++            op->diagnostics->baseline_valid = 1;
++          break;
++        }
++    }
++  return fdt_adjust (op, minima);
++}
++
++static int
++fdt_write_base (const struct fdt_operation *op, const uint16_t values[8])
++{
++  /* Snapshot before the first callback, as the original frame construction did. */
++  uint16_t baseline[8];
++
++  memcpy (baseline, values, sizeof (baseline));
++  return ft93xx_write_byte (&op->wire, 0x9a, 0x5a) &&
++         ft93xx_write_fdt_baseline (&op->wire, op->chip == 0x9363 ? 0xe0 : 0xb0, baseline) &&
++         ft93xx_write_byte (&op->wire, 0x9a, 0);
++}
++
++static int
++fdt_arm (const struct fdt_operation *op, uint32_t features, unsigned int direction)
++{
++  uint16_t word;
++
++  if (!fdt_prepare (op))
++    return 0;
++  if ((features & 2) && (!ft93xx_read_word (&op->wire, 0x1817, &word) ||
++                         !ft93xx_write_word (&op->wire, 0x1817, (uint16_t) (word & 0xfffc)) ||
++                         !ft93xx_write_word (&op->wire, 0x1889, 4)))
++    return 0;
++  if (!ft93xx_write_word (&op->wire, 0x1a84, 0x002f))
++    return 0;
++  op->control->armed_direction = (uint8_t) direction;
++  if (!fdt_write_base (op, direction ? op->control->base_down : op->control->base_up) ||
++      !ft93xx_read_word (&op->wire, 0x1881, &word) ||
++      !ft93xx_write_word (&op->wire, 0x1881, (uint16_t) ((word & 0xff7c) | (direction ? 0x81 : 0))) ||
++      !ft93xx_command (&op->wire, 0xc2))
++    return 0;
++  ft93xx_wait_ms (&op->wire, 1);
++  return 1;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_fdt_run (
++  uint16_t chip_id, uint8_t foundry, uint32_t features,
++  struct fte3600_ft93xx_state *state,
++  struct fte3600_ft93xx_fdt_controller *controller,
++  enum fte3600_ft93xx_fdt_action action, unsigned int argument,
++  uint16_t *values, size_t value_count,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_fdt_diagnostics *diagnostics)
++{
++  if (state == NULL || controller == NULL || !valid_io (io) || foundry > 3 ||
++      action < FTE3600_FT93XX_FDT_MEASURE || action > FTE3600_FT93XX_FDT_STOP ||
++      state->dac_polarity > 3 || state->subtract_baseline > 1 || state->configured > 1 ||
++      state->check_registers > 2 || controller->analog.fdt_configured > 1 ||
++      controller->analog.threshold_mode > 1 || controller->dac_calibrated > 1 ||
++      controller->damaged > 1 || controller->armed_direction > 1 ||
++      controller->step == 0 || controller->max_dac < 2 ||
++      argument > (action == FTE3600_FT93XX_FDT_BASELINE ? 255u :
++                  action == FTE3600_FT93XX_FDT_ARM ? 1u : 0u))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  size_t required = action == FTE3600_FT93XX_FDT_WRITE_BASE ? 8 :
++                    action == FTE3600_FT93XX_FDT_READ || action == FTE3600_FT93XX_FDT_SAMPLE ||
++                    action == FTE3600_FT93XX_FDT_VALIDATE_BASE || action == FTE3600_FT93XX_FDT_ADJUST_BASE ? 4 : 0;
++  if (required != 0 && (values == NULL || value_count < required))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (ft93xx_lookup_profile (chip_id) == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  if (diagnostics != NULL)
++    memset (diagnostics, 0, sizeof (*diagnostics));
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct fdt_operation op = {{io, diagnostics == NULL ? NULL : &diagnostics->transport, &error},
++                             chip_id, foundry, state, controller, diagnostics};
++  int result = 0;
++  switch (action)
++    {
++    case FTE3600_FT93XX_FDT_MEASURE: result = fdt_measure (&op);
++      break;
++
++    case FTE3600_FT93XX_FDT_READ: result = fdt_read (&op, values);
++      break;
++
++    case FTE3600_FT93XX_FDT_SAMPLE: result = fdt_sample (&op, values);
++      break;
++
++    case FTE3600_FT93XX_FDT_SEARCH:
++      result = fdt_search (&op);
++      return result > 0 ? FTE3600_FT93XX_OK : result == 0 ? FTE3600_FT93XX_FDT_SEARCH_FAILED : error;
++
++    case FTE3600_FT93XX_FDT_VALIDATE_BASE:
++      return fdt_valid_base (values) ? FTE3600_FT93XX_OK : FTE3600_FT93XX_FDT_INVALID_BASE;
++
++    case FTE3600_FT93XX_FDT_ADJUST_BASE: result = fdt_adjust (&op, values);
++      break;
++
++    case FTE3600_FT93XX_FDT_BASELINE: result = fdt_baseline (&op, argument);
++      break;
++
++    case FTE3600_FT93XX_FDT_WRITE_BASE: result = fdt_write_base (&op, values);
++      break;
++
++    case FTE3600_FT93XX_FDT_ARM: result = fdt_arm (&op, features, argument);
++      break;
++
++    case FTE3600_FT93XX_FDT_STOP: result = fdt_prepare (&op) && ft93xx_write_word (&op.wire, 0x1a84, 0x002f);
++      break;
++    }
++  return result ? FTE3600_FT93XX_OK : error;
++}
++
++static uint16_t
++navigation_rows (uint16_t chip)
++{
++  switch (chip)
++    {
++    case 0x9349: return 16;
++
++    case 0x9363:
++    case 0x9365: return 10;
++
++    case 0x9372: return 7;
++
++    case 0x9391:
++    case 0x9392: return 25;
++
++    case 0x9395:
++    case 0x9397: return 22;
++
++    case 0x9396: return 12;
++
++    case 0x9398: return 18;
++
++    default: return 0;
++    }
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_navigation_geometry (
++  uint16_t chip_id, struct fte3600_ft93xx_geometry *geometry)
++{
++  const struct ft93xx_profile *p = ft93xx_lookup_profile (chip_id);
++
++  if (geometry == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (p == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  *geometry = (struct fte3600_ft93xx_geometry){p->width, navigation_rows (chip_id), 0};
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_image_controller_defaults (
++  uint16_t chip_id, uint8_t version,
++  struct fte3600_ft93xx_image_controller *controller)
++{
++  struct fte3600_ft93xx_state initial = {0};
++
++  if (controller == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (ft93xx_lookup_profile (chip_id) == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  (void) fte3600_ft93xx_configuration (chip_id, version, &initial);
++  *controller = (struct fte3600_ft93xx_image_controller){
++    0, initial.dac, 0, 868,
++    chip_id == 0x9363 || chip_id == 0x9365 || chip_id == 0x9372 ? 127 : 255,
++    chip_id == 0x9363 || chip_id == 0x9372 ? 15 : 6
++  };
++  return FTE3600_FT93XX_OK;
++}
++
++struct navigation_operation
++{
++  struct ft93xx_operation                  wire;
++  const struct ft93xx_profile             *profile;
++  uint16_t                                 raw, rows;
++  size_t                                   samples;
++  struct fte3600_ft93xx_state             *state;
++  struct fte3600_ft93xx_image_controller  *control;
++  uint16_t                                *pixels;
++  struct fte3600_ft93xx_image_diagnostics *diagnostics;
++};
++
++static int
++navigation_prepare (const struct navigation_operation *op, int configure_image)
++{
++  uint8_t previous_idle_timeout = op->diagnostics == NULL ? 0 :
++                                  op->diagnostics->transport.idle_unacknowledged;
++  int result = configure_image ? ft93xx_configure_image (&op->wire, op->profile, op->state, 0xa4) : ft93xx_idle (&op->wire);
++
++  if (op->diagnostics != NULL)
++    op->diagnostics->transport.idle_unacknowledged |= previous_idle_timeout;
++  return result;
++}
++
++static int
++navigation_capture (const struct navigation_operation *op)
++{
++  uint16_t word;
++  uint8_t byte = 0;
++
++  if (op->diagnostics != NULL)
++    {
++      ++op->diagnostics->captures;
++      op->diagnostics->transport.raw_bytes_completed = 0;
++    }
++  if (!op->control->nav_ready)
++    {
++      if (!navigation_prepare (op, 0) || !ft93xx_read_word (&op->wire, 0x1808, &word) ||
++          !ft93xx_write_word (&op->wire, 0x1808, (uint16_t) ((word & 0xc7ff) | 0x0800)) ||
++          !ft93xx_write_byte (&op->wire, 0x9a, 0x5a))
++        return 0;
++      for (unsigned int row = 0; row < op->rows; ++row)
++        {
++          int narrow = op->profile->id == 0x9363 || op->profile->id == 0x9365;
++          uint16_t address = (uint16_t) (narrow ? 0xc2 + 3 * row : 0xc1 + 2 * row);
++          uint16_t bits = row == 0 ? 7 : op->profile->id > 0x9390 ? 3 : 4;
++          if (!ft93xx_read_word (&op->wire, address, &word) ||
++              !ft93xx_write_word (&op->wire, address, (uint16_t) ((word & 0xffc0) | bits)))
++            return 0;
++        }
++      op->control->nav_ready = 1;
++      if (!ft93xx_write_byte (&op->wire, 0x9a, 0))
++        return 0;
++    }
++  if (!navigation_prepare (op, 1) || !ft93xx_command (&op->wire, 0xc8))
++    return 0;
++  ft93xx_wait_ms (&op->wire, 1);
++  for (unsigned int attempt = 0; attempt < 10; ++attempt)
++    {
++      if (!ft93xx_read_byte (&op->wire, 0x80, &byte))
++        return 0;
++      if (byte == 0x58)
++        break;
++    }
++  if (byte != 0x58 && op->diagnostics != NULL)
++    {
++      ++op->diagnostics->mode_timeouts;
++      op->diagnostics->transport.mode_unacknowledged = 1;
++    }
++  if (!ft93xx_write_word (&op->wire, 0x1800, (uint16_t) (op->profile->window | 1)))
++    return 0;
++  for (unsigned int poll = 0; poll < 5; ++poll)
++    {
++      if (!ft93xx_read_word (&op->wire, 0x1a82, &word))
++        return 0;
++      if (word & 0x20)
++        {
++          if (!ft93xx_write_word (&op->wire, 0x1a84, word))
++            return 0;
++          break;
++        }
++      ft93xx_wait_ms (&op->wire, 1);
++    }
++  if (!(word & 0x20) && op->diagnostics != NULL)
++    {
++      ++op->diagnostics->readiness_timeouts;
++      op->diagnostics->transport.ready_unacknowledged = 1;
++    }
++  if (!ft93xx_read_fifo (&op->wire, (uint8_t *) op->pixels, 2 * op->samples))
++    return 0;
++  decode_samples ((uint8_t *) op->pixels, op->samples, op->raw);
++  return ft93xx_write_word (&op->wire, 0x1a84, 0x20);
++}
++
++static uint16_t
++navigation_statistic (const struct navigation_operation *op, unsigned int mode)
++{
++  uint16_t histogram[1024] = {0};
++  size_t count = 0;
++  unsigned int border = op->profile->id == 0x9349 ? 2 : 1;
++  size_t rows = mode ? op->rows : op->profile->height;
++  size_t begin = mode ? 0 : border;
++
++  for (size_t row = begin; row < rows - begin; ++row)
++    {
++      for (size_t column = begin; column < op->profile->width - begin; ++column)
++        {
++          unsigned int bin = op->pixels[row * op->profile->width + column] >> 2;
++          if (bin > 1023)
++            bin = 1023;
++          ++histogram[bin];
++          ++count;
++        }
++    }
++  size_t cumulative = 0;
++  for (unsigned int bin = 0; bin < 1024; ++bin)
++    {
++      cumulative += histogram[bin];
++      if (cumulative > count / 2)
++        return (uint16_t) bin;
++    }
++  return 1023;
++}
++
++static void
++navigation_tails (const struct navigation_operation *op, uint16_t *left, uint16_t *right)
++{
++  *left = *right = 0;
++  for (size_t i = 0; i < op->samples; ++i)
++    {
++      if (op->pixels[i] < 1200)
++        ++*left;
++      if (op->pixels[i] > 4012)
++        ++*right;
++    }
++}
++
++static int
++navigation_refine (const struct navigation_operation *op)
++{
++  uint16_t left, right;
++
++  navigation_tails (op, &left, &right);
++  if (!((left < 20 && right > 20) || (left > 20 && right < 20)))
++    return 1;
++  unsigned int previous_total = (unsigned int) left + right;
++  uint8_t previous_dac = op->state->dac;
++  op->state->dac = (uint8_t) (previous_dac + (left > 20 ? 1 : -1));
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->refinement_captures;
++  if (!navigation_capture (op))
++    return 0;
++  navigation_tails (op, &left, &right);
++  if ((unsigned int) left + right < previous_total)
++    op->control->statistic = navigation_statistic (op, 1);
++  else
++    op->state->dac = previous_dac;
++  return 1;
++}
++
++/* Return 1 crossing success, 0 completed failure, -1 local transport/CRC error. */
++static int
++navigation_search (const struct navigation_operation *op)
++{
++  struct fte3600_ft93xx_image_controller *c = op->control;
++
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->search_attempts;
++  if (!c->initialized)
++    {
++      c->initialized = 1;
++      op->state->dac = c->default_dac;
++    }
++  unsigned int previous_dac = op->state->dac, previous_statistic = 0;
++  unsigned int lower = 0, upper = c->max_dac;
++  if (op->state->dac < 5 || op->state->dac > c->max_dac - 5)
++    op->state->dac = c->default_dac;
++  for (unsigned int iteration = 0; iteration < 50; ++iteration)
++    {
++      if (!navigation_capture (op))
++        return -1;
++      unsigned int median = navigation_statistic (op, 1), current = op->state->dac;
++      if (median <= 868 && previous_statistic > 868 && current + 1 == previous_dac)
++        {
++          op->state->dac = (uint8_t) previous_dac;
++          c->statistic = (uint16_t) previous_statistic;
++          if (!navigation_capture (op) || !navigation_refine (op))
++            return -1;
++          return 1;
++        }
++      if (median > 868 && previous_statistic <= 868 && current == previous_dac + 1)
++        {
++          c->statistic = (uint16_t) median;
++          return navigation_refine (op) ? 1 : -1;
++        }
++      if (iteration == 49)
++        break;
++      previous_dac = current;
++      uint8_t next;
++      int increasing = 0;
++      if (median < 500)
++        {
++          if (current == upper)
++            break;
++          lower = current;
++          next = (uint8_t) ((upper + current) / 2);
++        }
++      else if (median > 1000)
++        {
++          if (current == lower)
++            break;
++          upper = current;
++          next = (uint8_t) ((lower + current) / 2);
++        }
++      else if (median > 868u + 2u * c->step)
++        {
++          next = (uint8_t) (current - (median - 868) / c->step);
++        }
++      else if (median + 2u * c->step < 868)
++        {
++          next = (uint8_t) (current + (868 - median) / c->step);
++          increasing = 1;
++        }
++      else if (median <= 868)
++        {
++          next = (uint8_t) (current + 1);
++          increasing = 1;
++        }
++      else
++        {
++          next = (uint8_t) (current - 1);
++        }
++      if (increasing && next >= c->max_dac)
++        {
++          op->state->dac = (uint8_t) (c->max_dac - 5);
++          if (!navigation_capture (op))
++            return -1;
++          c->statistic = navigation_statistic (op, 1);
++          if (!navigation_refine (op))
++            return -1;
++          break;
++        }
++      op->state->dac = next;
++      previous_statistic = median;
++    }
++  op->state->dac = c->default_dac;
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->search_failures;
++  return 0;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_image_cal_run (
++  uint16_t chip_id, uint16_t raw_id,
++  struct fte3600_ft93xx_state *state,
++  struct fte3600_ft93xx_image_controller *controller,
++  enum fte3600_ft93xx_image_action action, unsigned int mode,
++  uint16_t *pixels, size_t capacity,
++  struct fte3600_ft93xx_image_result *result,
++  const struct fte3600_ft93xx_io *io,
++  struct fte3600_ft93xx_image_diagnostics *diagnostics)
++{
++  const struct ft93xx_profile *p = ft93xx_lookup_profile (chip_id);
++
++  if (!valid_state (state) || controller == NULL || !valid_io (io) || pixels == NULL || result == NULL ||
++      controller->nav_ready > 1 || controller->initialized > 1 || controller->max_dac < 5 ||
++      controller->step == 0 || action < FTE3600_FT93XX_IMAGE_CAPTURE || action > FTE3600_FT93XX_IMAGE_BASELINE ||
++      mode > 1 || (action != FTE3600_FT93XX_IMAGE_STATISTIC && mode != 1))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (p == NULL)
++    return FTE3600_FT93XX_UNSUPPORTED_DEVICE;
++  uint16_t rows = navigation_rows (chip_id);
++  size_t samples = (size_t) p->width * rows;
++  size_t needed = action == FTE3600_FT93XX_IMAGE_STATISTIC && mode == 0 ? (size_t) p->width * p->height : samples;
++  if (capacity < needed)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  if (diagnostics != NULL)
++    memset (diagnostics, 0, sizeof (*diagnostics));
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct navigation_operation op = {{io, diagnostics == NULL ? NULL : &diagnostics->transport, &error},
++                                    p, raw_id, rows, samples, state, controller, pixels, diagnostics};
++  int completed;
++  switch (action)
++    {
++    case FTE3600_FT93XX_IMAGE_CAPTURE:
++      return navigation_capture (&op) ? FTE3600_FT93XX_OK : error;
++
++    case FTE3600_FT93XX_IMAGE_STATISTIC:
++      result->statistic = navigation_statistic (&op, mode);
++      return FTE3600_FT93XX_OK;
++
++    case FTE3600_FT93XX_IMAGE_TAILS:
++      navigation_tails (&op, &result->left, &result->right);
++      return FTE3600_FT93XX_OK;
++
++    case FTE3600_FT93XX_IMAGE_REFINE:
++      return navigation_refine (&op) ? FTE3600_FT93XX_OK : error;
++
++    case FTE3600_FT93XX_IMAGE_SEARCH:
++      completed = navigation_search (&op);
++      return completed < 0 ? error : completed ? FTE3600_FT93XX_OK : FTE3600_FT93XX_IMAGE_SEARCH_FAILED;
++
++    case FTE3600_FT93XX_IMAGE_BASELINE:
++      for (unsigned int attempt = 0; attempt < 5; ++attempt)
++        {
++          state->subtract_baseline = 0;
++          completed = navigation_search (&op);
++          if (completed < 0)
++            return error;
++          if (completed)
++            {
++              state->dac = (uint8_t) (state->dac + 5);
++              break;
++            }
++        }
++      state->subtract_baseline = 1;
++      return FTE3600_FT93XX_OK;
++    }
++  return FTE3600_FT93XX_INVALID_ARGUMENT;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_device_defaults (
++  struct fte3600_ft93xx_device *device)
++{
++  if (device == NULL)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  memset (device, 0, sizeof (*device));
++  device->fdt.analog.threshold_cached = 0xaa;
++  return FTE3600_FT93XX_OK;
++}
++
++static void
++accumulate_transport (struct fte3600_ft93xx_diagnostics       *total,
++                      const struct fte3600_ft93xx_diagnostics *part)
++{
++  total->failed_attempts += part->failed_attempts;
++  total->exhausted_transactions += part->exhausted_transactions;
++  if (part->failed_attempts)
++    total->last_failure = part->last_failure;
++  total->idle_unacknowledged |= part->idle_unacknowledged;
++  total->mode_unacknowledged |= part->mode_unacknowledged;
++  total->ready_unacknowledged |= part->ready_unacknowledged;
++  total->voltage_unacknowledged |= part->voltage_unacknowledged;
++  total->spi_mode_unacknowledged |= part->spi_mode_unacknowledged;
++}
++
++static void
++startup_checkpoint (const struct fte3600_ft93xx_startup_observer *observer,
++                    enum fte3600_ft93xx_startup_phase phase, const struct fte3600_ft93xx_device *device)
++{
++  if (observer != NULL && observer->phase != NULL)
++    observer->phase (observer->context, phase, device);
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_full_startup (
++  struct fte3600_ft93xx_device *device, uint16_t *pixels, size_t capacity,
++  const struct fte3600_ft93xx_io *io,
++  const struct fte3600_ft93xx_startup_observer *observer,
++  struct fte3600_ft93xx_startup_diagnostics *diagnostics)
++{
++  if (device == NULL || pixels == NULL || capacity < FTE3600_FT93XX_STARTUP_SAMPLES ||
++      !valid_io (io) || device->preparation.state.check_registers > 2 ||
++      device->fdt.analog.threshold_mode > 1 || device->fdt.dac_calibrated > 1 ||
++      device->fdt.damaged > 1 || device->image.initialized > 1)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  struct fte3600_ft93xx_startup_diagnostics local = {0};
++  struct fte3600_ft93xx_startup_diagnostics *d = diagnostics == NULL ? &local : diagnostics;
++  memset (d, 0, sizeof (*d));
++  struct fte3600_ft93xx_preparation *p = &device->preparation;
++  struct fte3600_ft93xx_state retained = p->state;
++  memset (p, 0, sizeof (*p));
++  p->state = retained;
++  enum fte3600_ft93xx_status status = prepare_startup (p, io, &d->preparation, device);
++  accumulate_transport (&d->transport, &d->preparation);
++  if (status != FTE3600_FT93XX_OK)
++    return status;
++
++  /* Assign only fields owned by the per-profile defaults. In particular,
++   * preserve threshold cache, calibration flags and complete baseline arrays. */
++  struct fte3600_ft93xx_fdt_controller fdt_defaults;
++  struct fte3600_ft93xx_image_controller image_defaults;
++  uint16_t chip = p->identity.chip_id, raw = p->identity.raw_id;
++  (void) fte3600_ft93xx_fdt_controller_defaults (chip, p->foundry, p->version, &fdt_defaults);
++  (void) fte3600_ft93xx_image_controller_defaults (chip, p->version, &image_defaults);
++  device->fdt.analog.fdt_dac = fdt_defaults.analog.fdt_dac;
++  device->fdt.default_dac = fdt_defaults.default_dac;
++  device->fdt.replacement = fdt_defaults.replacement;
++  device->fdt.max_dac = fdt_defaults.max_dac;
++  device->fdt.step = fdt_defaults.step;
++  device->fdt.margin = fdt_defaults.margin;
++  device->image.default_dac = image_defaults.default_dac;
++  device->image.statistic = image_defaults.statistic;
++  device->image.max_dac = image_defaults.max_dac;
++  device->image.step = image_defaults.step;
++
++  startup_checkpoint (observer, FTE3600_FT93XX_STARTUP_FDT_BASELINE, device);
++  status = fte3600_ft93xx_fdt_run (chip, p->foundry, p->features, &p->state, &device->fdt,
++                                   FTE3600_FT93XX_FDT_BASELINE, 10, NULL, 0, io, &d->fdt);
++  accumulate_transport (&d->transport, &d->fdt.transport);
++  if (status != FTE3600_FT93XX_OK)
++    return status;
++
++  startup_checkpoint (observer, FTE3600_FT93XX_STARTUP_IMAGE_BASELINE, device);
++  struct fte3600_ft93xx_image_result result = {0};
++  status = fte3600_ft93xx_image_cal_run (chip, raw, &p->state, &device->image,
++                                         FTE3600_FT93XX_IMAGE_BASELINE, 1, pixels, capacity, &result, io, &d->image);
++  accumulate_transport (&d->transport, &d->image.transport);
++  d->transport.raw_bytes_completed = d->image.transport.raw_bytes_completed;
++  if (status != FTE3600_FT93XX_OK)
++    return status;
++
++  startup_checkpoint (observer, FTE3600_FT93XX_STARTUP_AUTOMATIC_ARM, device);
++  status = fte3600_ft93xx_fdt_run (chip, p->foundry, p->features, &p->state, &device->fdt,
++                                   FTE3600_FT93XX_FDT_ARM, 1, NULL, 0, io, &d->arm);
++  accumulate_transport (&d->transport, &d->arm.transport);
++  if (status != FTE3600_FT93XX_OK)
++    return status;
++  device->final.startup_fdt_dac = device->fdt.analog.fdt_dac;
++  device->final.saved_chip_id = chip;
++  device->final.saved_width = p->geometry.width;
++  device->final.saved_height = p->geometry.height;
++  device->image.initialized = 0;
++  device->fdt.dac_calibrated = 0;
++  p->calibration_pending = 0;
++  d->completed = 1;
++  startup_checkpoint (observer, FTE3600_FT93XX_STARTUP_FINALIZE, device);
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_fdt_pending (const struct fte3600_ft93xx_io *io, int *pending)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, NULL, &error};
++  uint16_t word;
++
++  if (pending == NULL || !valid_io (io))
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  /* Status bit 3 is the latched finger-detect event; fdt_measure clears it
++   * with the same bit in 0x1a84. It stays set until the next arm. */
++  if (!ft93xx_read_word (&op, 0x1a82, &word))
++    return error;
++  *pending = (word & 8) != 0;
++  return FTE3600_FT93XX_OK;
++}
++
++enum fte3600_ft93xx_status
++fte3600_ft93xx_event_status (const struct fte3600_ft93xx_io *io, uint16_t *value)
++{
++  enum fte3600_ft93xx_status error = FTE3600_FT93XX_TRANSPORT_ERROR;
++  struct ft93xx_operation op = {io, NULL, &error};
++  if (!valid_io (io) || !value)
++    return FTE3600_FT93XX_INVALID_ARGUMENT;
++  return ft93xx_read_word (&op, 0x1a82, value) ? FTE3600_FT93XX_OK : error;
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.c b/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.c
+new file mode 100644
+index 0000000..37d459a
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.c
+@@ -0,0 +1,286 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: chip profiles and register setup
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/ft93xx_registers.c at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later.
++ */
++#include "ft93xx_registers.h"
++
++static const struct ft93xx_profile profiles[] = {
++  {0x9349, 80, 128, 0x7ffe, 0x003f, 122, 8, 0},
++  {0x9363, 64, 80, 0x4ffe, 0, 60, 7, 0},
++  {0x9365, 64, 80, 0x4ffe, 0, 72, 7, 0},
++  {0x9372, 56, 56, 0x06fe, 0, 62, 7, 0},
++  {0x9391, 40, 196, 0xc7fe, 0x7fff, 124, 5, 3},
++  {0x9392, 40, 196, 0xc7fe, 0x7fff, 124, 5, 3},
++  {0x9395, 36, 176, 0xaffe, 0x0fff, 120, 8, 0},
++  {0x9396, 36, 96, 0x5ffe, 0x0003, 128, 8, 0},
++  {0x9397, 32, 176, 0xaffe, 0x0fff, 97, 11, 3},
++  {0x9398, 36, 144, 0x8ffe, 0x00ff, 128, 8, 0}
++};
++
++const struct ft93xx_profile *
++ft93xx_lookup_profile (uint16_t id)
++{
++  for (size_t i = 0; i < sizeof (profiles) / sizeof (profiles[0]); ++i)
++    if (profiles[i].id == id)
++      return &profiles[i];
++  return NULL;
++}
++
++static int
++checked_write (const struct ft93xx_operation *op,
++               struct fte3600_ft93xx_state *state,
++               uint16_t address, uint16_t value)
++{
++  uint16_t observed;
++
++  if (!ft93xx_write_word (op, address, value))
++    return 0;
++  if (state->check_registers == 1)
++    {
++      if (!ft93xx_read_word (op, address, &observed))
++        return 0;
++      if (observed != value)
++        state->check_registers = 2;
++    }
++  return 1;
++}
++
++int
++ft93xx_idle (const struct ft93xx_operation *op)
++{
++  uint8_t value;
++
++  if (!ft93xx_command (op, 0x5a))
++    return 0;
++  ft93xx_wait_ms (op, 1);
++  if (!ft93xx_read_byte (op, 0x80, &value))
++    return 0;
++  for (unsigned int i = 0; value != 0x50 && i < 5; ++i)
++    {
++      if (!ft93xx_command (op, 0xc0))
++        return 0;
++      ft93xx_wait_ms (op, 1);
++      if (!ft93xx_read_byte (op, 0x80, &value))
++        return 0;
++      if (value != 0x50)
++        ft93xx_wait_ms (op, 1);
++    }
++  if (op->diagnostics != NULL)
++    op->diagnostics->idle_unacknowledged |= value != 0x50;
++  return ft93xx_command (op, 0xa5);
++}
++
++int
++ft93xx_configure_image (const struct ft93xx_operation *op, const struct ft93xx_profile *p,
++                        struct fte3600_ft93xx_state *state, uint8_t mode)
++{
++  static const uint8_t byte_settings[][2] = {
++    {0x8e, 0xf4}, {0x8d, 0x61}, {0x8f, 0xff}, {0x90, 0},
++    {0x91, 7}, {0x92, 0xd0}, {0x90, 1}
++  };
++  uint16_t value;
++  uint16_t dac = (uint16_t) (0x3000u | ((unsigned int) state->dac_polarity << 14) |
++                             ((unsigned int) state->gain << 8) | state->dac);
++  uint16_t timing = (uint16_t) (((unsigned int) state->integration - 1u) << 5 |
++                                state->sample_time);
++  uint8_t prior_mode = state->mode;
++
++  if (!ft93xx_idle (op) || !checked_write (op, state, 0x1801, dac) ||
++      !checked_write (op, state, 0x1800, p->window) ||
++      !checked_write (op, state, 0x1816, p->extension) ||
++      !checked_write (op, state, 0x1807, timing) ||
++      !checked_write (op, state, 0x1806, 0x023b) ||
++      !checked_write (op, state, 0x180a, 1) ||
++      !checked_write (op, state, 0x180b, 0x0104) ||
++      !ft93xx_read_word (op, 0x1812, &value))
++    return 0;
++  /* On FT9769-class parts (0x9391/0x9392) enabling on-chip baseline
++   * subtraction in image mode stalls the scan engine once the integration
++   * exceeds 16 units: the ready flag never rises, every register reads zero
++   * and the part watchdog-resets about 1.6 s later. Observed on a OneMix 4
++   * (ACPI FTE6600); finger-detect mode is unaffected. Capture raw frames and
++   * leave baseline handling to the host pipeline. */
++  unsigned int subtract = p->id == 0x9391 || p->id == 0x9392 ? 0u : state->subtract_baseline;
++  value = (uint16_t) ((value & 0x8000) | (subtract << 14) | 0x0100);
++  if (!checked_write (op, state, 0x1812, value))
++    return 0;
++  state->mode = mode;
++  if (prior_mode == 0xa3 || prior_mode == 0xa4)
++    return 1;
++  value = (uint16_t) (0x27c0 | state->sample_mode |
++                      (state->sample_mode > 1 ? 8 : 0));
++  if (!checked_write (op, state, 0x1804, value))
++    return 0;
++  if (state->configured == 1)
++    return 1;
++  if (!checked_write (op, state, 0x1811, 0x01fe))
++    return 0;
++  for (unsigned int bit = 0x20; bit <= 0x40; bit <<= 1)
++    {
++      if (!ft93xx_read_word (op, 0x1a83, &value))
++        return 0;
++      if ((value & bit) == 0 &&
++          !ft93xx_write_word (op, 0x1a83, (uint16_t) (value | bit)))
++        return 0;
++    }
++  state->configured = 1;
++  for (size_t i = 0; i < sizeof (byte_settings) / sizeof (byte_settings[0]); ++i)
++    if (!ft93xx_write_byte (op, byte_settings[i][0], byte_settings[i][1]))
++      return 0;
++  return ft93xx_write_word (op, 0x1a06, 1);
++}
++
++int
++ft93xx_spi_mode (const struct ft93xx_operation *op)
++{
++  uint8_t byte = 0;
++
++  for (unsigned int attempt = 0; attempt < 4; ++attempt)
++    {
++      if (!ft93xx_write_byte (op, 0xc6, 1))
++        return 0;
++      ft93xx_wait_ms (op, 4);
++      if (!ft93xx_read_byte (op, 0xc6, &byte))
++        return 0;
++      if (byte == 1)
++        break;
++    }
++  if (op->diagnostics != NULL)
++    op->diagnostics->spi_mode_unacknowledged |= byte != 1;
++  return 1;
++}
++
++static int
++masked_write (const struct ft93xx_operation *op,
++              struct fte3600_ft93xx_state *state,
++              uint16_t address, uint16_t mask, uint16_t bits)
++{
++  uint16_t value;
++
++  return ft93xx_read_word (op, address, &value) &&
++         checked_write (op, state, address, (uint16_t) ((value & mask) | bits));
++}
++
++static int
++analog_channels (const struct ft93xx_operation *op, uint16_t chip,
++                 struct fte3600_ft93xx_state *state)
++{
++  if (chip == 0x9349)
++    return checked_write (op, state, 0xc0, 0x0440) &&
++           checked_write (op, state, 0xc1, 0x00c0) &&
++           checked_write (op, state, 0xc2, 0x0044);
++  if (chip == 0x9363 || chip == 0x9365)
++    return masked_write (op, state, 0xc0, 0xe000, 0x0444) &&
++           masked_write (op, state, 0xc1, 0xffc0, 0x0021) &&
++           masked_write (op, state, 0xc2, 0xffff, 0x00c0);
++  if (chip == 0x9372)
++    return checked_write (op, state, 0xc0, 0x0920) &&
++           checked_write (op, state, 0xc1, 0x0c8e);
++  static const uint8_t channels[][4] = {
++    {3, 9, 15, 20}, {2, 8, 13, 19}, {0, 4, 7, 11}, {2, 6, 11, 15}
++  };
++  unsigned int row = chip == 0x9391 || chip == 0x9392 ? 0 :
++                     chip == 0x9396 ? 2 : chip == 0x9398 ? 3 : 1;
++  uint16_t bits = row == 0 ? 0x0103 : chip == 0x9395 ? 0x0083 : 0x0080;
++  for (size_t i = 0; i < 4; ++i)
++    {
++      uint16_t address = (uint16_t) (0xc0 + 2 * channels[row][i]);
++      if (!masked_write (op, state, address, 0xe000, bits) ||
++          !masked_write (op, state, (uint16_t) (address + 1), 0xe000, 0))
++        return 0;
++    }
++  return 1;
++}
++
++int
++ft93xx_configure_fdt (const struct ft93xx_operation *operation,
++                      uint16_t chip_id, uint8_t foundry,
++                      struct fte3600_ft93xx_state *state,
++                      struct fte3600_ft93xx_fdt_state *fdt, uint16_t replacement)
++{
++  const struct ft93xx_operation op = *operation;
++  uint16_t word;
++  unsigned int gain = chip_id == 0x9391 || chip_id == 0x9392 ? 7 :
++                      chip_id == 0x9397 ? 11 : 10;
++  uint16_t dac = (uint16_t) (0x3000u | ((unsigned int) state->dac_polarity << 14) |
++                             (gain << 8) | fdt->fdt_dac);
++
++  if (!ft93xx_idle (&op) || !checked_write (&op, state, 0x1801, dac))
++    return 0;
++  if (fdt->threshold_cached != fdt->threshold_mode)
++    {
++      if (!checked_write (&op, state, 0x180c, fdt->threshold_mode ? 0 : (uint16_t) (0x0400 | replacement)))
++        return 0;
++      fdt->threshold_cached = fdt->threshold_mode;
++    }
++  int newer = chip_id >= 0x9391;
++  if (!masked_write (&op, state, 0x1807, 0xfff0, 1) ||
++      !checked_write (&op, state, 0x1806, newer ? 0x09bb : 0x04bb) ||
++      !checked_write (&op, state, 0x180a, newer ? 0x0987 : 0x0482) ||
++      !checked_write (&op, state, 0x180b, newer ? 0x0491 : 0x0207) ||
++      !masked_write (&op, state, 0x1812, 0x8000,
++                     (uint16_t) (((unsigned int) state->subtract_baseline << 14) |
++                                 (newer ? 0x0493 : 0x0209))))
++    return 0;
++  if (!newer && !masked_write (&op, state, 0x1810, 0xffff, 0x0380))
++    return 0;
++  if (state->mode == 0xa1)
++    return 1;
++  int wide = chip_id == 0x9391 || chip_id == 0x9392 || chip_id == 0x9395;
++  if (!checked_write (&op, state, 0x1881, wide ? 0x20ce : 0x0fce))
++    return 0;
++  state->mode = 0xa1;
++  uint16_t window = 2, extension = 0;
++  switch (chip_id)
++    {
++    case 0x9391:
++    case 0x9392: window = 0x1c10;
++      extension = 0x0420;
++      break;
++
++    case 0x9395:
++    case 0x9397: window = 0x1a08;
++      extension = 0x0208;
++      break;
++
++    case 0x9396: window = 0x1922;
++      extension = 2;
++      break;
++
++    case 0x9398: window = 0x1888;
++      extension = 0x0022;
++      break;
++
++    default: break;
++    }
++  if (!checked_write (&op, state, 0x1800, window) ||
++      (newer && !checked_write (&op, state, 0x1816, extension)) ||
++      !checked_write (&op, state, 0x1804, 0x07c0))
++    return 0;
++  if (fdt->fdt_configured)
++    return 1;
++  uint16_t mode = wide ? 0x084b : chip_id == 0x9349 ? 0x0803 :
++                  chip_id == 0x9372 ? 0x080b : 0x0807;
++  uint16_t bias = chip_id != 0x9372 || foundry == 2 ? 0x5f64 :
++                  foundry == 3 ? 0x5055 : 0;
++  uint16_t routing = wide ? 0 : chip_id >= 0x9396 ? 4 : 1;
++  if (!checked_write (&op, state, 0x1808, mode) ||
++      !checked_write (&op, state, 0x1815, 0) ||
++      !checked_write (&op, state, 0x180d, 0x03e8) ||
++      !checked_write (&op, state, 0x1880, bias) ||
++      !checked_write (&op, state, 0x1884, 3) ||
++      !checked_write (&op, state, 0x1887, routing) ||
++      !checked_write (&op, state, 0x1888, 0) ||
++      !ft93xx_write_byte (&op, 0x9a, 0x5a) || !analog_channels (&op, chip_id, state) ||
++      !ft93xx_write_byte (&op, 0x9a, 0) || !ft93xx_read_word (&op, 0x1a83, &word))
++    return 0;
++  if ((word & 8) == 0 && !ft93xx_write_word (&op, 0x1a83, (uint16_t) (word | 8)))
++    return 0;
++  fdt->fdt_configured = 1;
++  return 1;
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.h b/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.h
+new file mode 100644
+index 0000000..5def20a
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx_registers.h
+@@ -0,0 +1,35 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: chip profiles and register setup
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/ft93xx_registers.h at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later.
++ */
++#ifndef FTE3600_FT93XX_REGISTERS_H
++#define FTE3600_FT93XX_REGISTERS_H
++
++#include "ft93xx_wire.h"
++
++struct ft93xx_profile
++{
++  uint16_t id, width, height, window, extension;
++  uint8_t  dac, gain, polarity;
++};
++
++FT93XX_INTERNAL const struct ft93xx_profile *ft93xx_lookup_profile (uint16_t id);
++FT93XX_INTERNAL int ft93xx_idle (const struct ft93xx_operation *op);
++FT93XX_INTERNAL int ft93xx_spi_mode (const struct ft93xx_operation *op);
++FT93XX_INTERNAL int ft93xx_configure_image (const struct ft93xx_operation *op,
++                                            const struct ft93xx_profile   *profile,
++                                            struct fte3600_ft93xx_state   *state,
++                                            uint8_t                        mode);
++FT93XX_INTERNAL int ft93xx_configure_fdt (const struct ft93xx_operation   *operation,
++                                          uint16_t                         chip_id,
++                                          uint8_t                          foundry,
++                                          struct fte3600_ft93xx_state     *state,
++                                          struct fte3600_ft93xx_fdt_state *fdt,
++                                          uint16_t                         replacement);
++
++#endif
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.c b/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.c
+new file mode 100644
+index 0000000..0208146
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.c
+@@ -0,0 +1,181 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: the wire protocol
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/ft93xx_wire.c at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later.
++ */
++#include "ft93xx_wire.h"
++
++#include <string.h>
++
++uint16_t
++ft93xx_crc16 (const uint8_t *bytes, size_t length)
++{
++  uint16_t crc = 0xffff;
++
++  for (size_t i = 0; i < length; ++i)
++    {
++      crc = (uint16_t) (crc ^ ((unsigned int) bytes[i] << 8));
++      for (unsigned int bit = 0; bit < 8; ++bit)
++        crc = (uint16_t) (((unsigned int) crc << 1) ^
++                          ((crc & 0x8000) ? 0x1021u : 0));
++    }
++  return crc;
++}
++
++void
++ft93xx_wait_ms (const struct ft93xx_operation *op, uint32_t duration)
++{
++  op->io->wait_ms (op->io->context, duration);
++}
++
++static int
++transfer (const struct ft93xx_operation *op, uint8_t *buffer, size_t length)
++{
++  uint8_t original[FTE3600_FT93XX_MAX_TRANSFER];
++
++  memcpy (original, buffer, length);
++  for (unsigned int attempt = 0; attempt < 3; ++attempt)
++    {
++      uint32_t status;
++      memcpy (buffer, original, length);
++      status = op->io->spi (op->io->context, buffer, length);
++      if ((status & UINT32_C (0x80000000)) == 0)
++        return 1;
++      if (op->diagnostics != NULL)
++        {
++          ++op->diagnostics->failed_attempts;
++          op->diagnostics->last_failure = status;
++        }
++      ft93xx_wait_ms (op, 10);
++    }
++  if (op->diagnostics != NULL)
++    ++op->diagnostics->exhausted_transactions;
++  return 0;
++}
++
++int
++ft93xx_command (const struct ft93xx_operation *op, uint8_t command_byte)
++{
++  uint8_t buffer[3] = {command_byte, (uint8_t) ~command_byte, 0};
++
++  return transfer (op, buffer, sizeof (buffer));
++}
++
++int
++ft93xx_read_byte (const struct ft93xx_operation *op, uint8_t address, uint8_t *value)
++{
++  uint8_t buffer[5] = {0x08, 0xf7, address, 0, 0};
++
++  if (!transfer (op, buffer, sizeof (buffer)))
++    return 0;
++  *value = buffer[4];
++  return 1;
++}
++
++int
++ft93xx_write_byte (const struct ft93xx_operation *op, uint8_t address, uint8_t value)
++{
++  uint8_t buffer[4] = {0x09, 0xf6, address, value};
++
++  return transfer (op, buffer, sizeof (buffer));
++}
++
++int
++ft93xx_read_word (const struct ft93xx_operation *op, uint16_t address, uint16_t *value)
++{
++  uint8_t buffer[10] = {0x04, 0xfb, (uint8_t) (0x80 | (address >> 8)),
++                        (uint8_t) address, 0, 0, 0, 0, 0, 0};
++
++  if (!transfer (op, buffer, sizeof (buffer)))
++    return 0;
++  if (buffer[8] != 0 || buffer[9] != 0)
++    {
++      uint16_t crc = ft93xx_crc16 (buffer + 6, 2);
++      if (crc != (uint16_t) ((uint16_t) buffer[8] << 8 | buffer[9]))
++        {
++          *op->error = FTE3600_FT93XX_BAD_CRC;
++          return 0;
++        }
++    }
++  *value = (uint16_t) ((uint16_t) buffer[6] << 8 | buffer[7]);
++  return 1;
++}
++
++int
++ft93xx_write_word (const struct ft93xx_operation *op, uint16_t address, uint16_t value)
++{
++  uint8_t buffer[8] = {0x05, 0xfa, (uint8_t) (0x80 | (address >> 8)),
++                       (uint8_t) address, 0, 0,
++                       (uint8_t) (value >> 8), (uint8_t) value};
++
++  return transfer (op, buffer, sizeof (buffer));
++}
++
++int
++ft93xx_read_fifo (const struct ft93xx_operation *op, uint8_t *payload, size_t length)
++{
++  uint8_t buffer[FTE3600_FT93XX_MAX_TRANSFER];
++  size_t position = 0;
++
++  while (position < length)
++    {
++      size_t block = length - position;
++      if (block > 16384)
++        block = 16384;
++      while (block != 0)
++        {
++          size_t chunk = block > 1790 ? 1790 : block;
++          size_t word_count = chunk / 2 - 1;
++          memset (buffer, 0, chunk + 8);
++          buffer[0] = 0x06;
++          buffer[1] = 0xf9;
++          buffer[2] = 0x9a;
++          buffer[3] = 0x05;
++          buffer[4] = (uint8_t) (word_count >> 8);
++          buffer[5] = (uint8_t) word_count;
++          if (!transfer (op, buffer, chunk + 8))
++            return 0;
++          memcpy (payload + position, buffer + 6, chunk);
++          position += chunk;
++          block -= chunk;
++          if (op->diagnostics != NULL)
++            op->diagnostics->raw_bytes_completed = position;
++        }
++    }
++  return 1;
++}
++
++int
++ft93xx_read_fdt_values (const struct ft93xx_operation *op, uint8_t address, uint16_t values[4])
++{
++  uint8_t buffer[16] = {0x04, 0xfb, 0x80, address, 0, 3};
++
++  if (!transfer (op, buffer, sizeof (buffer)))
++    return 0;
++  uint16_t crc = (uint16_t) ((uint16_t) buffer[14] << 8 | buffer[15]);
++  if (crc != 0 && crc != ft93xx_crc16 (buffer + 6, 8))
++    {
++      *op->error = FTE3600_FT93XX_BAD_CRC;
++      return 0;
++    }
++  for (size_t i = 0; i < 4; ++i)
++    values[i] = (uint16_t) ((uint16_t) buffer[6 + 2 * i] << 8 | buffer[7 + 2 * i]);
++  return 1;
++}
++
++int
++ft93xx_write_fdt_baseline (const struct ft93xx_operation *op, uint8_t address, const uint16_t values[8])
++{
++  uint8_t buffer[22] = {0x05, 0xfa, 0x80, address, 0, 7};
++
++  for (size_t i = 0; i < 8; ++i)
++    {
++      buffer[6 + 2 * i] = (uint8_t) (values[i] >> 8);
++      buffer[7 + 2 * i] = (uint8_t) values[i];
++    }
++  return transfer (op, buffer, sizeof (buffer));
++}
+diff --git a/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.h b/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.h
+new file mode 100644
+index 0000000..d561e27
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/ft93xx_wire.h
+@@ -0,0 +1,64 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: the wire protocol
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/ft93xx_wire.h at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later.
++ */
++#ifndef FTE3600_FT93XX_WIRE_H
++#define FTE3600_FT93XX_WIRE_H
++
++#include "fte3600_ft93xx.h"
++
++/* Private cross-file declarations; keep them out of the shared-library ABI. */
++#if defined(__GNUC__)
++#define FT93XX_INTERNAL __attribute__((visibility ("hidden")))
++#else
++#define FT93XX_INTERNAL
++#endif
++
++/* Public entry points validate I/O and storage before using an operation.
++ * Helpers preserve completed I/O and set error only for a rejected reply CRC. */
++struct ft93xx_operation
++{
++  const struct fte3600_ft93xx_io    *io;
++  struct fte3600_ft93xx_diagnostics *diagnostics;
++  enum fte3600_ft93xx_status *error;
++};
++
++/* CRC-16/CCITT, initial 0xffff, also used for the retained FDT baseline checksum. */
++FT93XX_INTERNAL uint16_t ft93xx_crc16 (const uint8_t *bytes,
++                                       size_t         length);
++FT93XX_INTERNAL void ft93xx_wait_ms (const struct ft93xx_operation *op,
++                                     uint32_t                       duration);
++FT93XX_INTERNAL int ft93xx_command (const struct ft93xx_operation *op,
++                                    uint8_t                        command_byte);
++FT93XX_INTERNAL int ft93xx_read_byte (const struct ft93xx_operation *op,
++                                      uint8_t                        address,
++                                      uint8_t                       *value);
++FT93XX_INTERNAL int ft93xx_write_byte (const struct ft93xx_operation *op,
++                                       uint8_t                        address,
++                                       uint8_t                        value);
++FT93XX_INTERNAL int ft93xx_read_word (const struct ft93xx_operation *op,
++                                      uint16_t                       address,
++                                      uint16_t                      *value);
++FT93XX_INTERNAL int ft93xx_write_word (const struct ft93xx_operation *op,
++                                       uint16_t                       address,
++                                       uint16_t                       value);
++
++/* FIFO length is an even payload byte count; reply trailers remain unchecked. */
++FT93XX_INTERNAL int ft93xx_read_fifo (const struct ft93xx_operation *op,
++                                      uint8_t                       *payload,
++                                      size_t                         length);
++/* FDT blocks use prefix byte 0x80 and fixed four/eight-word sizes.
++ * Register selection and protected-window control belong to the caller. */
++FT93XX_INTERNAL int ft93xx_read_fdt_values (const struct ft93xx_operation *op,
++                                            uint8_t                        address,
++                                            uint16_t                       values[4]);
++FT93XX_INTERNAL int ft93xx_write_fdt_baseline (const struct ft93xx_operation *op,
++                                               uint8_t                        address,
++                                               const uint16_t                 values[8]);
++
++#endif
+diff --git a/libfprint/drivers/focaltech_ft93xx/fte3600_ft93xx.h b/libfprint/drivers/focaltech_ft93xx/fte3600_ft93xx.h
+new file mode 100644
+index 0000000..9991fa2
+--- /dev/null
++++ b/libfprint/drivers/focaltech_ft93xx/fte3600_ft93xx.h
+@@ -0,0 +1,472 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * FocalTech FT93xx SPI sensor core: its interface
++ *
++ * From libfprint-fte3600 by SamSeven777 and the FTE3600 Linux
++ * contributors, https://github.com/SamSeven777/libfprint-fte3600,
++ * libfprint/drivers/fte3600/include/fte3600_ft93xx.h at commit e480a6a, under the GNU Lesser
++ * General Public License, version 2.1 or later. The bridge to that
++ * project's ACPI recovery I/O is left out.
++ */
++#ifndef FTE3600_FT93XX_H
++#define FTE3600_FT93XX_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#define FTE3600_FT93XX_MAX_TRANSFER ((size_t) 1798)
++
++enum fte3600_ft93xx_status {
++  FTE3600_FT93XX_OK = 0,
++  FTE3600_FT93XX_INVALID_ARGUMENT = 1,
++  FTE3600_FT93XX_TRANSPORT_ERROR = 2,
++  FTE3600_FT93XX_EFUSE_ERROR = 3,
++  FTE3600_FT93XX_BAD_CRC = 4,
++  FTE3600_FT93XX_UNSUPPORTED_DEVICE = 5,
++  FTE3600_FT93XX_FDT_SEARCH_FAILED = 6,
++  FTE3600_FT93XX_FDT_INVALID_BASE = 7,
++  FTE3600_FT93XX_IMAGE_SEARCH_FAILED = 8
++};
++
++struct fte3600_ft93xx_io;
++/* Read the calibrated FDT event register using the existing CRC check. */
++enum fte3600_ft93xx_status fte3600_ft93xx_event_status (const struct fte3600_ft93xx_io *, uint16_t *);
++
++struct fte3600_ft93xx_geometry
++{
++  uint16_t width, height, extra_rows;
++};
++
++struct fte3600_ft93xx_state
++{
++  uint8_t  dac, gain, dac_polarity;
++  uint16_t integration;
++  uint8_t  sample_time, sample_mode, subtract_baseline;
++  uint8_t  mode, configured, check_registers;
++};
++
++struct fte3600_ft93xx_io
++{
++  void *context;
++  /* Synchronous shared TX/RX buffer; success fills requested reply bytes.
++   * High status bit denotes failure (signed 32-bit semantics). Both
++   * callbacks are required and must return; neither may retain buffers.
++   * The library restores deterministic TX bytes before each retry. */
++  uint32_t (*spi)(void    *context,
++                  uint8_t *buffer,
++                  size_t   length);
++  void (*wait_ms)(void    *context,
++                  uint32_t milliseconds);
++};
++
++struct fte3600_ft93xx_diagnostics
++{
++  size_t   raw_bytes_completed;
++  uint32_t failed_attempts, exhausted_transactions, last_failure;
++  uint8_t  idle_unacknowledged, mode_unacknowledged, ready_unacknowledged;
++  uint8_t  voltage_unacknowledged, spi_mode_unacknowledged;
++};
++
++struct fte3600_ft93xx_identity
++{
++  uint16_t chip_id, raw_id;
++};
++
++#define FTE3600_FT93XX_SERIAL_SIZE ((size_t) 17)
++
++struct fte3600_ft93xx_preparation
++{
++  struct fte3600_ft93xx_identity identity;
++  struct fte3600_ft93xx_geometry geometry;
++  uint8_t                        foundry, version, features;
++  uint8_t                        serial[17];
++  struct fte3600_ft93xx_state    state;
++  uint8_t                        calibration_pending;
++};
++
++struct fte3600_ft93xx_fdt_state
++{
++  uint8_t fdt_dac, fdt_configured, threshold_mode, threshold_cached;
++};
++
++/* Independent controller storage; the existing analog state ABI is retained. */
++struct fte3600_ft93xx_fdt_controller
++{
++  struct fte3600_ft93xx_fdt_state analog;
++  uint8_t                         default_dac, dac_calibrated;
++  uint16_t                        replacement;
++  uint8_t                         damaged, max_dac, step;
++  uint8_t                         margin;
++  uint8_t                         armed_direction;
++  uint16_t                        base_up[8], base_down[8];
++  uint16_t                        base_up_checksum, base_down_checksum;
++};
++
++enum fte3600_ft93xx_fdt_action {
++  FTE3600_FT93XX_FDT_MEASURE,
++  FTE3600_FT93XX_FDT_READ,
++  FTE3600_FT93XX_FDT_SAMPLE,
++  FTE3600_FT93XX_FDT_SEARCH,
++  FTE3600_FT93XX_FDT_VALIDATE_BASE,
++  FTE3600_FT93XX_FDT_ADJUST_BASE,
++  FTE3600_FT93XX_FDT_BASELINE,
++  FTE3600_FT93XX_FDT_WRITE_BASE,
++  FTE3600_FT93XX_FDT_ARM,
++  FTE3600_FT93XX_FDT_STOP
++};
++
++struct fte3600_ft93xx_fdt_diagnostics
++{
++  struct fte3600_ft93xx_diagnostics transport;
++  uint32_t                          measurements, readiness_timeouts, search_attempts, search_failures;
++  uint32_t                          baseline_rounds;
++  uint8_t                           baseline_valid, adjustment_fallback;
++};
++
++enum fte3600_ft93xx_status fte3600_ft93xx_fdt_controller_defaults (uint16_t                              chip_id,
++                                                                   uint8_t                               foundry,
++                                                                   uint8_t                               version,
++                                                                   struct fte3600_ft93xx_fdt_controller *controller);
++
++/* Execute a physical FDT operation, without allocation or global state.
++ * argument is count 0..255 for BASELINE, direction 0..1 for ARM, zero otherwise.
++ * values holds >=4 uint16_t for READ/SAMPLE/VALIDATE_BASE/ADJUST_BASE, >=8 for
++ * WRITE_BASE, and is ignored otherwise. Only READ/SAMPLE/ADJUST_BASE modify it.
++ * state/controller and io are required (including VALIDATE_BASE, which has no
++ * I/O). Unknown IDs, invalid state, zero step, max_dac<2 or bad arguments leave
++ * all state, output and diagnostics unchanged. All objects must not overlap.
++ *
++ * A completed failed SEARCH returns FDT_SEARCH_FAILED; VALIDATE_BASE outside
++ * 500..900 returns FDT_INVALID_BASE (both correspond to compatibility ffffffff).
++ * Other completed operations correspond to compatibility zero where defined.
++ * Readiness exhaustion continues to data read; inspect readiness_timeouts.
++ * BASELINE can return OK despite failed searches/minima: inspect diagnostics.
++ * Local transport/CRC errors stop immediately, preserving completed changes;
++ * no undefined bytes are consumed and no recovery I/O is invented. SEARCH
++ * clears threshold_mode on every non-invalid exit, including local errors.
++ * CRC validation accepts zero or correct CRC; bad nonzero CRC returns BAD_CRC
++ * without the out-of-scope CRC recovery path. Diagnostics are optional and
++ * cleared once per valid call, then accumulated across nested operations. */
++enum fte3600_ft93xx_status fte3600_ft93xx_fdt_run (uint16_t                               chip_id,
++                                                   uint8_t                                foundry,
++                                                   uint32_t                               features,
++                                                   struct fte3600_ft93xx_state           *state,
++                                                   struct fte3600_ft93xx_fdt_controller  *controller,
++                                                   enum fte3600_ft93xx_fdt_action         action,
++                                                   unsigned int                           argument,
++                                                   uint16_t                              *values,
++                                                   size_t                                 value_count,
++                                                   const struct fte3600_ft93xx_io        *io,
++                                                   struct fte3600_ft93xx_fdt_diagnostics *diagnostics);
++
++struct fte3600_ft93xx_image_controller
++{
++  uint8_t  nav_ready, default_dac, initialized;
++  uint16_t statistic;
++  uint8_t  max_dac, step;
++};
++
++enum fte3600_ft93xx_image_action {
++  FTE3600_FT93XX_IMAGE_CAPTURE,
++  FTE3600_FT93XX_IMAGE_STATISTIC,
++  FTE3600_FT93XX_IMAGE_TAILS,
++  FTE3600_FT93XX_IMAGE_REFINE,
++  FTE3600_FT93XX_IMAGE_SEARCH,
++  FTE3600_FT93XX_IMAGE_BASELINE
++};
++
++struct fte3600_ft93xx_image_result
++{
++  uint16_t statistic, left, right;
++};
++
++struct fte3600_ft93xx_image_diagnostics
++{
++  struct fte3600_ft93xx_diagnostics transport;
++  uint32_t                          captures, mode_timeouts, readiness_timeouts;
++  uint32_t                          search_attempts, search_failures, refinement_captures;
++};
++
++/* Largest reviewed full profile, in uint16_t samples. Identity is discovered
++ * by I/O, so capacity is checked against this bound before any transaction. */
++#define FTE3600_FT93XX_STARTUP_SAMPLES ((size_t) 10240)
++
++struct fte3600_ft93xx_final_state
++{
++  uint8_t  startup_fdt_dac;
++  uint16_t saved_chip_id, saved_width, saved_height;
++};
++
++struct fte3600_ft93xx_device
++{
++  struct fte3600_ft93xx_preparation      preparation;
++  struct fte3600_ft93xx_fdt_controller   fdt;
++  struct fte3600_ft93xx_image_controller image;
++  struct fte3600_ft93xx_final_state final;
++};
++
++enum fte3600_ft93xx_startup_phase {
++  FTE3600_FT93XX_STARTUP_FDT_BASELINE,
++  FTE3600_FT93XX_STARTUP_IMAGE_BASELINE,
++  FTE3600_FT93XX_STARTUP_AUTOMATIC_ARM,
++  FTE3600_FT93XX_STARTUP_FINALIZE
++};
++
++struct fte3600_ft93xx_startup_observer
++{
++  void *context;
++  /* Passive synchronous checkpoint; must not mutate device, I/O or pixels.
++   * The first three precede their stage; FINALIZE follows saved-state updates. */
++  void (*phase)(void                               *context,
++                enum fte3600_ft93xx_startup_phase   phase,
++                const struct fte3600_ft93xx_device *device);
++};
++
++struct fte3600_ft93xx_startup_diagnostics
++{
++  struct fte3600_ft93xx_diagnostics       transport; /* Sum/OR across all stages. */
++  struct fte3600_ft93xx_diagnostics       preparation;
++  struct fte3600_ft93xx_fdt_diagnostics   fdt, arm;
++  struct fte3600_ft93xx_image_diagnostics image;
++  uint8_t                                 completed;
++};
++
++/* Cold initialization, without hardware or allocation. Retained invocations
++ * reuse the resulting device or override its fields before full_startup. */
++enum fte3600_ft93xx_status fte3600_ft93xx_device_defaults (struct fte3600_ft93xx_device *device);
++
++/* Full reviewed preparation -> baseline(10) -> image baseline -> arm(1).
++ * Caller owns device and >= STARTUP_SAMPLES host uint16_t pixels. No allocation.
++ * Caller serializes access and supplies valid, nonoverlapping objects. Invalid
++ * arguments leave state, pixels and diagnostics untouched and invoke no I/O.
++ * Common check_registers 0..2 and retained FDT threshold_mode/dac_calibrated/
++ * damaged and image initialized 0..1 are validated; overwritten scalar fields
++ * may contain any values of their declared types. Identity always comes from
++ * physical probe replies. Each stage shares common state and the same I/O.
++ * OK is compatibility zero, not proof of calibration success: inspect each
++ * stage's search_failures, baseline_valid and timeout/fault diagnostics.
++ * Later stages never clear earlier diagnostics. Transport raw_bytes_completed
++ * is the last navigation capture's copied prefix. Local transport/CRC errors
++ * stop immediately with partial state and completed=0; unknown ID stops before
++ * calibration. Successful return records identity/DAC and clears both
++ * calibration flags. Pixels outside the navigation prefix remain unchanged. */
++enum fte3600_ft93xx_status fte3600_ft93xx_full_startup (struct fte3600_ft93xx_device                 *device,
++                                                        uint16_t                                     *pixels,
++                                                        size_t                                        capacity,
++                                                        const struct fte3600_ft93xx_io               *io,
++                                                        const struct fte3600_ft93xx_startup_observer *observer,
++                                                        struct fte3600_ft93xx_startup_diagnostics    *diagnostics);
++
++/* These helpers leave output untouched on invalid/unknown input. Navigation
++ * geometry has the normal width, the reviewed navigation height and no extra
++ * rows. Defaults do not change common acquisition state. */
++enum fte3600_ft93xx_status fte3600_ft93xx_navigation_geometry (uint16_t                        chip_id,
++                                                               struct fte3600_ft93xx_geometry *geometry);
++enum fte3600_ft93xx_status fte3600_ft93xx_image_controller_defaults (uint16_t                                chip_id,
++                                                                     uint8_t                                 version,
++                                                                     struct fte3600_ft93xx_image_controller *controller);
++
++/* capacity is in uint16_t samples; navigation capacity suffices except mode0
++ * STATISTIC, which requires the full visible image. mode is 0/1 for STATISTIC,
++ * and must be 1 otherwise. pixels are host-order on entry and completed
++ * capture; extra capacity is untouched. All state, controller, pixels, io and
++ * result pointers are required, even for scalar actions (which perform no I/O).
++ * Successful STATISTIC/TAILS set only the corresponding result fields. Other
++ * actions leave result unchanged; controller.statistic is a distinct cache.
++ *
++ * Unknown IDs/invalid arguments leave everything unchanged before I/O. Common
++ * acquisition domains match capture. nav_ready/initialized are 0/1, max_dac is
++ * 5..255, step is nonzero. Objects must be valid, nonoverlapping and serialized.
++ * No allocation, successful capture stub, reset or OS interrupt is provided.
++ *
++ * IMAGE_SEARCH_FAILED corresponds to compatibility ffffffff. Completed outer
++ * BASELINE returns OK even after five failed searches; inspect diagnostics.
++ * Timeout counters accumulate and capture still reads FIFO. Local transport
++ * and bad ordinary-read CRC stop immediately, preserving prior changes. FIFO
++ * trailers are discarded as in raw capture. Failed FIFO leaves completed raw
++ * chunks in pixels; a failed final acknowledgment leaves a decoded image.
++ * Diagnostics clear once per valid call. transport.raw_bytes_completed denotes
++ * the most recent capture's successfully copied FIFO prefix. */
++enum fte3600_ft93xx_status fte3600_ft93xx_image_cal_run (uint16_t                                 chip_id,
++                                                         uint16_t                                 raw_id,
++                                                         struct fte3600_ft93xx_state             *state,
++                                                         struct fte3600_ft93xx_image_controller  *controller,
++                                                         enum fte3600_ft93xx_image_action         action,
++                                                         unsigned int                             mode,
++                                                         uint16_t                                *pixels,
++                                                         size_t                                   capacity,
++                                                         struct fte3600_ft93xx_image_result      *result,
++                                                         const struct fte3600_ft93xx_io          *io,
++                                                         struct fte3600_ft93xx_image_diagnostics *diagnostics);
++
++/* Physical efuse helpers accept any scalar chip ID and foundry byte. Foundry
++ * outside 1..3 returns zero bytes without physical I/O. Serial capacity must
++ * be >= SERIAL_SIZE; additional capacity is untouched. Invalid arguments
++ * change nothing and invoke no callbacks. Successful byte reads commit one
++ * byte at a time; an error preserves the remaining serial output. */
++enum fte3600_ft93xx_status fte3600_ft93xx_efuse_read (uint16_t                           chip_id,
++                                                      uint8_t                            foundry,
++                                                      uint8_t                            address,
++                                                      uint8_t                           *value,
++                                                      const struct fte3600_ft93xx_io    *io,
++                                                      struct fte3600_ft93xx_diagnostics *diagnostics);
++enum fte3600_ft93xx_status fte3600_ft93xx_foundry (uint16_t                           chip_id,
++                                                   uint16_t                           raw_id,
++                                                   uint8_t                           *foundry,
++                                                   const struct fte3600_ft93xx_io    *io,
++                                                   struct fte3600_ft93xx_diagnostics *diagnostics);
++enum fte3600_ft93xx_status fte3600_ft93xx_serial_read (uint16_t                           chip_id,
++                                                       uint8_t                            foundry,
++                                                       uint8_t                           *serial,
++                                                       size_t                             capacity,
++                                                       const struct fte3600_ft93xx_io    *io,
++                                                       struct fte3600_ft93xx_diagnostics *diagnostics);
++
++/* After board reset/settle, independently discover identity and prepare cold
++ * defaults. Valid calls clear output/diagnostics; errors leave partial output
++ * with calibration_pending=0. Unknown discovered IDs stop locally before
++ * foundry/serial work. OK sets calibration_pending=1, never calibration success
++ * or authentication readiness. No reset, baseline, measurement or FDT setup. */
++enum fte3600_ft93xx_status fte3600_ft93xx_startup (struct fte3600_ft93xx_preparation *output,
++                                                   const struct fte3600_ft93xx_io    *io,
++                                                   struct fte3600_ft93xx_diagnostics *diagnostics);
++
++/* FDT defaults replace all four fields; known logical ID and foundry 0..3
++ * required. No I/O. Unknown ID returns UNSUPPORTED_DEVICE without mutation. */
++enum fte3600_ft93xx_status fte3600_ft93xx_fdt_defaults (uint16_t                         chip_id,
++                                                        uint8_t                          foundry,
++                                                        uint8_t                          version,
++                                                        struct fte3600_ft93xx_fdt_state *fdt);
++
++/* Separate analog/clock/FDT mode configuration; no measurement or calibration.
++ * Requires polarity 0..3, subtraction 0..1, register check 0..2, foundry 0..3,
++ * fdt_configured and threshold_mode 0..1. Cache accepts any byte (aa initially).
++ * Other common fields are preserved, including image configured and DAC/gain.
++ * Unknown ID fails before I/O. Invalid arguments change nothing. Valid calls
++ * clear diagnostics; transport/CRC errors stop immediately, preserving prior
++ * successful writes and state updates. A failure while the protected window
++ * is open does not issue unrequested recovery I/O. Caller must recover before
++ * reuse. The common mode flag a1 is not an acknowledgment from hardware. */
++enum fte3600_ft93xx_status fte3600_ft93xx_fdt_configure (uint16_t                           chip_id,
++                                                         uint8_t                            foundry,
++                                                         struct fte3600_ft93xx_state       *state,
++                                                         struct fte3600_ft93xx_fdt_state   *fdt,
++                                                         const struct fte3600_ft93xx_io    *io,
++                                                         struct fte3600_ft93xx_diagnostics *diagnostics);
++
++/* A zero result supplies one byte; nonzero leaves geometry/version unchanged. */
++typedef int (*fte3600_ft93xx_efuse_fn)(void    *context,
++                                       uint8_t  foundry,
++                                       uint8_t  offset,
++                                       uint8_t *value);
++
++/* Unknown logical IDs retain prior geometry; version is still assigned.
++ * 9391/9392 assign four extra rows; other IDs retain prior extra rows. */
++enum fte3600_ft93xx_status fte3600_ft93xx_area (uint16_t                        chip_id,
++                                                uint16_t                        raw_id,
++                                                uint8_t                         foundry,
++                                                struct fte3600_ft93xx_geometry *geometry,
++                                                uint8_t                        *version,
++                                                fte3600_ft93xx_efuse_fn         efuse,
++                                                void                           *context);
++
++uint8_t fte3600_ft93xx_features (uint16_t chip_id,
++                                 uint16_t raw_id,
++                                 uint8_t  version,
++                                 uint8_t  foundry);
++
++/* Assign acquisition defaults for the ten reviewed IDs; preserve mode,
++ * configured and check_registers. Unknown IDs are invalid and change nothing. */
++enum fte3600_ft93xx_status fte3600_ft93xx_configuration (uint16_t                     chip_id,
++                                                         uint8_t                      version,
++                                                         struct fte3600_ft93xx_state *state);
++
++/* FT9769-class raw-array image regime (see ft93xx.c). */
++enum fte3600_ft93xx_status fte3600_ft93xx_raw_image_state (uint16_t raw_id, struct fte3600_ft93xx_state *state);
++/* Reads whether the part has latched a finger-detect event since the last
++ * arm (a touch that landed while the host was busy and whose interrupt edge
++ * may already have been consumed). */
++enum fte3600_ft93xx_status fte3600_ft93xx_fdt_pending (const struct fte3600_ft93xx_io *io, int *pending);
++size_t fte3600_ft93xx_frame_count (uint8_t count);
++
++/* Positive width/height; extra rows may be zero. Arithmetic is checked even
++ * on 32-bit hosts. On invalid input, *length remains unchanged. */
++enum fte3600_ft93xx_status fte3600_ft93xx_payload_size (const struct fte3600_ft93xx_geometry *geometry,
++                                                        uint8_t                               count,
++                                                        size_t                               *length);
++
++/* For both acquisition operations: capacity must cover payload_size;
++ * extra capacity is untouched. Invalid inputs invoke no callbacks and change
++ * nothing, including diagnostics. All pointed-to objects must be valid and
++ * nonoverlapping. Caller serializes access. No allocation or global state.
++ *
++ * An exhausted transaction stops immediately with TRANSPORT_ERROR after its
++ * third 10 ms wait. Earlier state changes and successfully copied raw chunks
++ * remain; later output bytes are untouched. No uninitialized bytes are read.
++ * This defined local failure is outside the reference parity domain. */
++enum fte3600_ft93xx_status fte3600_ft93xx_image_read (const struct fte3600_ft93xx_geometry *geometry,
++                                                      uint8_t                               count,
++                                                      uint8_t                              *payload,
++                                                      size_t                                capacity,
++                                                      const struct fte3600_ft93xx_io       *io,
++                                                      struct fte3600_ft93xx_diagnostics    *diagnostics);
++
++/* Requires valid post-startup/calibration state and listed chip width/height.
++ * 9391/9392 require four extra rows; others admit retained extra-row state.
++ * DAC 0..255, gain 0..15, polarity 0..3, integration 1..512, timing 0..15,
++ * sample mode 0..3, subtraction/configured 0..1, check state 0..2.
++ *
++ * On success the first width*height samples in payload are host uint16_t
++ * values, copied with memcpy (no alignment requirement). Remaining bytes stay
++ * raw. Only this first visible prefix is decoded, including for count > 1.
++ * Copy each sample with memcpy into a uint16_t for portable access. Raw ID
++ * 9392 reverses consecutive groups of four samples. On transport error no
++ * decoding occurs. OK does not imply idle/mode/ready were acknowledged. */
++/* Word reads accept zero CRC or correct CRC-16/CCITT (init ffff, poly 1021).
++ * Incorrect nonzero CRC stops with local BAD_CRC, without recovery or retry.
++ * That defined failure is outside the reviewed parity domain. */
++enum fte3600_ft93xx_status fte3600_ft93xx_capture (uint16_t                              chip_id,
++                                                   uint16_t                              raw_id,
++                                                   const struct fte3600_ft93xx_geometry *geometry,
++                                                   struct fte3600_ft93xx_state          *state,
++                                                   uint8_t                               count,
++                                                   uint8_t                              *payload,
++                                                   size_t                                capacity,
++                                                   const struct fte3600_ft93xx_io       *io,
++                                                   struct fte3600_ft93xx_diagnostics    *diagnostics);
++
++/* Additive retained-state acquisition for the reviewed full image pipeline.
++ * Same contract as capture, except integration admits the full u16 domain
++ * (including zero). Register 1807 uses the low16 bits of unsigned
++ * ((integration-1) modulo 2^32)*32 | sample_time. The older capture entry
++ * retains its 1..512 validation. All other domains and failure rules remain
++ * unchanged; this does not initialize/calibrate the board. */
++enum fte3600_ft93xx_status fte3600_ft93xx_capture_retained (uint16_t                              chip_id,
++                                                            uint16_t                              raw_id,
++                                                            const struct fte3600_ft93xx_geometry *geometry,
++                                                            struct fte3600_ft93xx_state          *state,
++                                                            uint8_t                               count,
++                                                            uint8_t                              *payload,
++                                                            size_t                                capacity,
++                                                            const struct fte3600_ft93xx_io       *io,
++                                                            struct fte3600_ft93xx_diagnostics    *diagnostics);
++
++/* Bounded inner identification: voltage/SPI-mode preparation, then at most
++ * three ID attempts. No GPIO reset, board selection, firmware or startup.
++ * On OK, chip_id is a recognized logical ID or zero after three rejections;
++ * raw_id retains the last observed ID. Unacknowledged preparation continues.
++ * Invalid input changes nothing and invokes no callbacks. Valid calls clear
++ * identity/diagnostics first; transport or CRC errors leave partial identity.
++ * The callback, retry, CRC and nonoverlap contracts above also apply. */
++enum fte3600_ft93xx_status fte3600_ft93xx_probe (struct fte3600_ft93xx_identity    *identity,
++                                                 const struct fte3600_ft93xx_io    *io,
++                                                 struct fte3600_ft93xx_diagnostics *diagnostics);
++
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/libfprint/meson.build b/libfprint/meson.build
+index 33da2d3..2af6545 100644
+--- a/libfprint/meson.build
++++ b/libfprint/meson.build
+@@ -137,7 +137,11 @@ driver_sources = {
+         [ 'drivers/elanspi.c' ],
+     'goodixmilan' :
+         [ 'drivers/goodixmilan/goodixmilan.c', 'drivers/goodixmilan/milan.c',
+-          'drivers/goodixmilan/milan-match.c', 'drivers/goodixmilan/milan-sensor.c' ],
++          'drivers/goodixmilan/milan-sensor.c' ],
++    'focaltech_ft93xx' :
++        [ 'drivers/focaltech_ft93xx/focaltech_ft93xx.c', 'drivers/focaltech_ft93xx/ft93xx-sensor.c',
++          'drivers/focaltech_ft93xx/ft93xx-image.c', 'drivers/focaltech_ft93xx/ft93xx.c',
++          'drivers/focaltech_ft93xx/ft93xx_wire.c', 'drivers/focaltech_ft93xx/ft93xx_registers.c' ],
+     'nb1010' :
+         [ 'drivers/nb1010.c' ],
+     'virtual_image' :
+@@ -169,6 +173,8 @@ helper_sources = {
+         [ ],
+     'udev' :
+         [ ],
++    'milanmatch' :
++        [ 'drivers/goodixmilan/milan-match.c' ],
+     'virtual' :
+         [ 'drivers/virtual-device-listener.c' ],
+ }
+diff --git a/meson.build b/meson.build
+index ffa316e..8648325 100644
+--- a/meson.build
++++ b/meson.build
+@@ -149,6 +149,7 @@ default_drivers = [
+ spi_drivers = [
+     'elanspi',
+     'goodixmilan',
++    'focaltech_ft93xx',
+ ]
+ 
+ if have_spi
+@@ -212,7 +213,8 @@ driver_helper_mapping = {
+     'aes4000' : [ 'aeslib', 'aes3k' ],
+     'uru4000' : [ 'openssl' ],
+     'elanspi' : [ 'udev' ],
+-    'goodixmilan' : [ 'udev' ],
++    'goodixmilan' : [ 'udev', 'milanmatch' ],
++    'focaltech_ft93xx' : [ 'udev', 'milanmatch' ],
+     'virtual_image'          : [ 'virtual' ],
+     'virtual_device'         : [ 'virtual' ],
+     'virtual_device_storage' : [ 'virtual' ],
+-- 
+2.55.0
+
