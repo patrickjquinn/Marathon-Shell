@@ -58,15 +58,16 @@
 # is taken over, the VCP halts while unused, and DIS0 powers off with the
 # display, its SMI larbs restoring their setup), then 0404 (TF-A saves and
 # restores the MM IOMMU's banks 1-4 around an MM_INFRA power-off), then
-# 0405-0408 (the display wakes again: a failed power-off releases its bus
-# protection, only DIS0 closes the display's bus gates, and DIS0 stays on,
-# since the mmsys crossbar ignores writes after a power cycle), then
+# 0405-0407 (the display wakes again: a failed power-off releases its bus
+# protection, and only DIS0 closes the display's bus gates), then
 # 0409-0411 (the boot framebuffer gets the panel's size, so the splash
-# draws at scale 2)
+# draws at scale 2), then 0412-0418 (DIS0 powers off at screen-off again:
+# it powers on in the vendor's order, opening its SMI gates before its
+# SRAM, and mmsys puts back its boot settings and routes)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=74
+pkgrel=76
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -513,10 +514,16 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0405-pmdomain-mediatek-Undo-the-power-off-steps-when-a-po.patch
 	0406-clk-mediatek-gate-Add-ops-for-a-set-clr-gate-that-on.patch
 	0407-clk-mediatek-mt6858-mm-Let-only-the-display-domain-c.patch
-	0408-pmdomain-mediatek-mt6858-Keep-the-display-domain-on.patch
 	0409-of-property-Don-t-make-a-simple-framebuffer-wait-for.patch
 	0410-dt-bindings-display-panel-visionox-vtdr6126-Allow-th.patch
 	0411-arm64-dts-mediatek-mt6858-jolla-jp2601-Give-the-boot.patch
+	0412-soc-mediatek-mtk-mmsys-Restore-the-MT6858-set.patch
+	0413-pmdomain-mediatek-Let-a-domain-wait-for-its-f.patch
+	0414-pmdomain-mediatek-Open-a-domain-s-SMI-clocks-.patch
+	0415-dt-bindings-mfd-syscon-Add-MT6858-MDPSYS.patch
+	0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
+	0417-pmdomain-mediatek-mt6858-Power-the-display-do.patch
+	0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -1019,9 +1026,15 @@ bb7d03561a0d53cf1deb1474cf0e2b8e082922d83d344b816ae27f6d5aca8ab3207bc31f1f50adb7
 7397957fa70b4fc533d78daded4147840466e0525a6f0a92b4d74b93b14a94753c1b9c8eb1fa926d5c80dfb9b301e6fa45935bd629fda546b2fca5ea4962e5cb  0405-pmdomain-mediatek-Undo-the-power-off-steps-when-a-po.patch
 494c284808d069de85e25e4230a74c1219fd965e651b09dc24f88d226098c0589da8a11ed29fa447689eddb54f9059e057700c76e4003b74a3c9ded04e6a5c4a  0406-clk-mediatek-gate-Add-ops-for-a-set-clr-gate-that-on.patch
 80f1a3aa22f7b28ded07b3cc172e0852850d0eecbb47bb8d82ffec5bb2ab3dc61142c26fa71ba60633e6654b78dbfbce5a74ece992ede241775179dc8f73af9a  0407-clk-mediatek-mt6858-mm-Let-only-the-display-domain-c.patch
-57ae06cf8a26bde2be6bcae4d5b07734e0cde9910e10e5401b3331d69bb8ef6983a2f5659ae2984c6a7c47066ec0f926cfa4045dda2bc299fc6799250f39b621  0408-pmdomain-mediatek-mt6858-Keep-the-display-domain-on.patch
 ad4229eec3db66bcaa9915ee3a327bf1223cc21327f2c35d1c81ad0a04a51f5cb82b3396038c464ed942b5c549ce242c9c92acac74127b22ec8514a42678228c  0409-of-property-Don-t-make-a-simple-framebuffer-wait-for.patch
 49142493d3c0be222fabd49dbe9cdd54c0ce03d64f14fbc22891b6143a19b7374de7c645d96a09d83d25fbee5a4a7777fb83e4eed980513bc25dd2df08b96937  0410-dt-bindings-display-panel-visionox-vtdr6126-Allow-th.patch
 cc70fca85246d21610c03399848e2b49e5b280551317eddeead25b902603190c61cc25419ec46635eaf78e67d4c5ed26075574ffb1b7478db22358c88fa46041  0411-arm64-dts-mediatek-mt6858-jolla-jp2601-Give-the-boot.patch
+843a1174ccadb436ad0882b00b9e4a90528993e858186f8a5c3ad128b32a20d0fff8fd9fdfe2fc4f2d26b2c42b0777c7d3f08faafa479d6d880833c65d37b017  0412-soc-mediatek-mtk-mmsys-Restore-the-MT6858-set.patch
+6738387922bca9960256a9d8d4c5832ec2bead192e0edd08c0236eecd228de3cd3d78e836faa93ea8c85fedaea6d3ce4abec1eebeb22696f2a343ef1148535c0  0413-pmdomain-mediatek-Let-a-domain-wait-for-its-f.patch
+ae7e48c3bf230490f46efadb4027bbd02372a446eb47a9c27156fd05425f72a70a9367a605e0a836006ea497821b6c63a779ebd80873b8817c37f3e9935075b4  0414-pmdomain-mediatek-Open-a-domain-s-SMI-clocks-.patch
+14544887e9d47db8e88c2759ea9b718bcb8a7130be2d9e032e3ef196a5aaa71605167cbc61d47fdf0dcecc631e1066836df55a2df5ab4999659b0f3a75eb27f2  0415-dt-bindings-mfd-syscon-Add-MT6858-MDPSYS.patch
+913a0d9c8bd1458e8bd5134578e86717e5873fc2dc527b50588c866a2575933e4080f51b330a8a30dad0700c38dcd940c653415dc0275b4d21a7a29aa355aaf2  0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
+82bdb35596a0280e54e6f2f772f8e97fdbe7656752881848cbaf23410cd525c68ebe8642f6e815184adc30d8577eed0cddf1c7438cd9511d42fd2ab8623d552b  0417-pmdomain-mediatek-mt6858-Power-the-display-do.patch
+a2125d1d2925dbedc676292a391a03ae84ff32143db6b05c3b2190ca82c723f87a0b41c74aa99b901a8e74977adf3db3ce6a5a07595f0e1ee004fc91a4f55450  0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
 b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "
