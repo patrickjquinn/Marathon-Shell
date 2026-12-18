@@ -37,6 +37,8 @@ pub mod qobject {
         #[qproperty(bool, has_enabled_alarm, cxx_name = "hasEnabledAlarm", READ, NOTIFY = alarms_changed)]
         #[qproperty(QList_QVariant, active_alarms, cxx_name = "activeAlarms", READ, NOTIFY)]
         #[qproperty(bool, has_active_alarm, cxx_name = "hasActiveAlarm", READ, NOTIFY = active_alarms_changed)]
+        /// The next ring of an alarm the clock shows, ms since the epoch; 0 when none.
+        #[qproperty(i64, next_alarm, cxx_name = "nextAlarm", READ, NOTIFY)]
         /// Every alarm, as JSON.
         #[qproperty(QString, data, READ, WRITE = set_data, NOTIFY)]
         type Alarms = super::AlarmsRust;
@@ -122,6 +124,7 @@ pub struct AlarmsRust {
     has_enabled_alarm: bool,
     active_alarms: QList<QVariant>,
     has_active_alarm: bool,
+    next_alarm: i64,
     data: QString,
     book: Book,
     active: Vec<Alarm>,
@@ -412,6 +415,15 @@ impl Book {
             .min()
     }
 
+    /// The next ring of an alarm the clock shows, from where `schedule` counted.
+    fn next_shown(&self, zone: TimeZoneRef<'_>) -> Option<i64> {
+        self.alarms
+            .iter()
+            .filter(|a| a.enabled && !a.hidden)
+            .filter_map(|a| a.next(self.from, zone))
+            .min()
+    }
+
     /// What is due by `now`: one-offs switch off, one-shots go.
     fn due(&mut self, now: i64, zone: TimeZoneRef<'_>) -> Vec<Alarm> {
         if self.from == 0 {
@@ -550,11 +562,15 @@ impl Alarms {
     fn schedule(mut self: Pin<&mut Self>) {
         let now = now_ms();
         let zone = self.zone.clone();
-        let next = self.as_mut().rust_mut().book.schedule(
-            now,
-            zone.as_ref()
-                .map_or_else(TimeZoneRef::utc, TimeZone::as_ref),
-        );
+        let zone = zone
+            .as_ref()
+            .map_or_else(TimeZoneRef::utc, TimeZone::as_ref);
+        let next = self.as_mut().rust_mut().book.schedule(now, zone);
+        let shown = self.book.next_shown(zone).unwrap_or(0);
+        if shown != self.next_alarm {
+            self.as_mut().rust_mut().next_alarm = shown;
+            self.as_mut().next_alarm_changed();
+        }
         self.as_mut()
             .next_alarm_scheduled(next.map_or(0, |at| at.div_euclid(1000)));
         if let Some(timer) = &self.timer {
@@ -964,6 +980,8 @@ mod tests {
             ..Alarm::default()
         });
         assert_eq!(book.schedule(now, utc.as_ref()), Some(now + 60_000));
+        // The clock shows the alarms, not the timer.
+        assert_eq!(book.next_shown(utc.as_ref()), Some(ms(2026, 10, 20, 7, 0)));
         // The timer fires a little early.
         let due = book.due(now + 59_990, utc.as_ref());
         assert_eq!(due.len(), 3);
