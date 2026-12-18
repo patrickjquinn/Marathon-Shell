@@ -115,11 +115,13 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev libfontconfig-dev libwayland-dev
+          sudo apt-get install -yq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev libfontconfig-dev libwayland-dev desktop-file-utils shellcheck
           command -v rustup || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+          desktop-file-validate marathon-flash.desktop
+          shellcheck install.sh
 
   build-and-test:
     needs: changes

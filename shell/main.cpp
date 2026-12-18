@@ -489,10 +489,12 @@ static QVariantMap deviceProfileMap(const marathon::device::Profile &device) {
          QRect(device.cutout_x, device.cutout_y, device.cutout_width, device.cutout_height)}};
 }
 
-// The boot splash's layout scale (marathon.script, ui): 2 from 1200 lines up,
-// else 1. What comes after Plymouth draws its frame at it, unchanged.
+// The boot splash's layout scale (marathon.script, ui): 2 on an upright
+// screen from 1200 lines up, else 1. What comes after Plymouth draws its
+// frame at it, unchanged.
 static int plymouthDeviceScale() {
-    return QGuiApplication::primaryScreen()->size().height() >= 1200 ? 2 : 1;
+    const QSize size = QGuiApplication::primaryScreen()->size();
+    return size.height() >= 1200 && size.height() > size.width() ? 2 : 1;
 }
 
 // marathon-carrier-home-crypt's PIN pad for the encrypted /home: the screen,

@@ -301,7 +301,8 @@ def boot_svg(w, h, scale, disc, m, epaper=False):
 
 
 # Panel and the splash's layout scale (marathon.script, shell/main.cpp
-# splashScale): 2 from 1200 lines up. Plymouth itself runs at scale 1.
+# plymouthDeviceScale): 2 upright from 1200 lines up. Plymouth itself runs at
+# scale 1.
 DEVICES = [
     ("oneplus-enchilada", 1080, 2280, 2, False),
     ("jolla-jp2601", 1032, 2272, 2, False),
