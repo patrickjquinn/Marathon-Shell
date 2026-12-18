@@ -57,6 +57,42 @@ struct Instance {
     surface_id: i32,
 }
 
+/// `AppLifecycle1`'s claims by handle: the app and category each holds.
+#[derive(Default)]
+struct Claims {
+    held: HashMap<u32, (String, String)>,
+    // Never reused: a stale end must not release a newer claim.
+    last: u32,
+}
+
+impl Claims {
+    fn begin(&mut self, app_id: &str, category: &str) -> zbus::fdo::Result<u32> {
+        let handle = self.last.checked_add(1).ok_or_else(|| {
+            zbus::fdo::Error::LimitsExceeded("No background task handles left".into())
+        })?;
+        self.last = handle;
+        self.held
+            .insert(handle, (app_id.to_owned(), category.to_owned()));
+        Ok(handle)
+    }
+
+    /// Only the app that began it ends it.
+    fn end(&mut self, handle: u32, caller: &str) -> Option<(String, String)> {
+        if self.held.get(&handle).is_none_or(|c| c.0 != caller) {
+            return None;
+        }
+        self.held.remove(&handle)
+    }
+
+    fn holds(&self, app_id: &str, category: &str) -> bool {
+        self.held.values().any(|c| c.0 == app_id && c.1 == category)
+    }
+
+    fn revoke(&mut self, app_id: &str) {
+        self.held.retain(|_, c| c.0 != app_id);
+    }
+}
+
 pub(super) struct Lifecycle {
     apps: HashMap<String, AppState>,
     instances: HashMap<String, Instance>,
@@ -66,8 +102,7 @@ pub(super) struct Lifecycle {
     idle_freeze: Duration,
     stopping: bool,
     cgroups: cgroup::AppCgroups,
-    claims: HashMap<u32, (String, String)>,
-    next_claim: u32,
+    claims: Claims,
     audio_playback: String,
     active_call: String,
 }
@@ -89,8 +124,7 @@ impl Lifecycle {
             idle_freeze: Duration::from_secs(10),
             stopping: false,
             cgroups: cgroup::app_cgroups(),
-            claims: HashMap::new(),
-            next_claim: 1,
+            claims: Claims::default(),
             audio_playback: String::new(),
             active_call: String::new(),
         }
@@ -239,6 +273,7 @@ impl Tasks {
                 .state_changed(&q(app_id), old as i32, State::Killed as i32);
         }
         let mut rust = self.as_mut().rust_mut();
+        rust.lifecycle.claims.revoke(app_id);
         rust.lifecycle.instances.remove(app_id);
         rust.lifecycle.apps.remove(app_id);
         rust.lifecycle.pending_foreground.retain(|a| a != app_id);
@@ -894,37 +929,32 @@ impl Tasks {
     }
 
     /// `AppLifecycle1`'s claims, refcounted per app and category.
-    pub(super) fn begin_claim(mut self: Pin<&mut Self>, app_id: &str, category: &str) -> u32 {
-        let mut rust = self.as_mut().rust_mut();
-        let handle = rust.lifecycle.next_claim;
-        rust.lifecycle.next_claim += 1;
-        rust.lifecycle
-            .claims
-            .insert(handle, (app_id.to_owned(), category.to_owned()));
-        self.add_cap(app_id, category);
-        handle
-    }
-
-    /// Only the app that began it ends it.
-    pub(super) fn end_claim(mut self: Pin<&mut Self>, handle: u32, caller: &str) -> bool {
-        if self
+    pub(super) fn begin_claim(
+        mut self: Pin<&mut Self>,
+        app_id: &str,
+        category: &str,
+    ) -> zbus::fdo::Result<u32> {
+        let handle = self
+            .as_mut()
+            .rust_mut()
             .lifecycle
             .claims
-            .get(&handle)
-            .is_none_or(|c| c.0 != caller)
-        {
-            return false;
-        }
-        let Some((app, category)) = self.as_mut().rust_mut().lifecycle.claims.remove(&handle)
+            .begin(app_id, category)?;
+        self.add_cap(app_id, category);
+        Ok(handle)
+    }
+
+    pub(super) fn end_claim(mut self: Pin<&mut Self>, handle: u32, caller: &str) -> bool {
+        let Some((app, category)) = self
+            .as_mut()
+            .rust_mut()
+            .lifecycle
+            .claims
+            .end(handle, caller)
         else {
             return false;
         };
-        if !self
-            .lifecycle
-            .claims
-            .values()
-            .any(|c| c.0 == app && c.1 == category)
-        {
+        if !self.lifecycle.claims.holds(&app, &category) {
             self.remove_cap(&app, &category);
         }
         true
@@ -999,4 +1029,55 @@ fn stop_processes(pids: &[i32], grace: Duration) -> usize {
         unsafe { libc::close(fd) };
     }
     killed
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::Claims;
+
+    #[test]
+    fn a_gone_apps_claims_do_not_outlive_it() {
+        let mut claims = Claims::default();
+        let old = claims.begin("camera", "recording").unwrap();
+        let music = claims.begin("music", "audio-playback").unwrap();
+        claims.revoke("camera");
+        assert!(!claims.holds("camera", "recording"));
+        assert!(claims.holds("music", "audio-playback"));
+
+        let new = claims.begin("camera", "recording").unwrap();
+        assert_ne!(new, old);
+        assert!(claims.end(old, "camera").is_none());
+        assert!(claims.end(new, "camera").is_some());
+        assert!(!claims.holds("camera", "recording"));
+        assert!(claims.end(music, "camera").is_none());
+        assert!(claims.end(music, "music").is_some());
+    }
+
+    #[test]
+    fn a_category_is_held_until_its_last_claim_ends() {
+        let mut claims = Claims::default();
+        let (a, b) = (
+            claims.begin("clock", "timer").unwrap(),
+            claims.begin("clock", "timer").unwrap(),
+        );
+        assert!(claims.end(a, "clock").is_some());
+        assert!(claims.end(a, "clock").is_none());
+        assert!(claims.holds("clock", "timer"));
+        assert!(claims.end(b, "clock").is_some());
+        assert!(!claims.holds("clock", "timer"));
+    }
+
+    #[test]
+    fn handles_run_out_with_an_error() {
+        let mut claims = Claims {
+            last: u32::MAX - 1,
+            ..Claims::default()
+        };
+        assert_eq!(claims.begin("clock", "timer").unwrap(), u32::MAX);
+        assert!(matches!(
+            claims.begin("clock", "timer"),
+            Err(zbus::fdo::Error::LimitsExceeded(_))
+        ));
+    }
 }
