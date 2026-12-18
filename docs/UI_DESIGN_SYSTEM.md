@@ -467,16 +467,21 @@ springs open or shut from the release velocity (`GestureTracker`).
   (`microPress`).
 - **Cards** (Wi-Fi, mobile, Bluetooth, alarm, next event, battery): the
   disc column is the switch, at least `touchTargetMinimum` wide; the rest
-  of the card, chevron included, opens the page. Alarm and event are links
+  of the card, chevron included, opens the page. A switch card's chevron
+  is centred in its own column behind a hairline, clear of the edge. Alarm and event are links
   (flat disc, no chevron); battery switches the saver.
-- **Sliders** are Silica's `Slider` with a glyph and a value; a haptic tick
-  at either end.
+- **Sliders** are Silica's `Slider` on a card row: the glyph on the discs'
+  centre line, the line from where the cards' names start, the value a
+  large padding in; a haptic tick at either end.
 - **Now playing** appears and leaves with an `entrance` reveal. Tall
   screens get the full card (art or the source app's icon, title, artist,
   the app and "Paused", a seekable scrubber, a centred transport); square
   ones a row with a progress line along its foot. Play/pause is lit while
   playing. Transport and header buttons are `MCircularIconButton`s whose
   hit areas reach `touchTargetMinimum` (7 mm on the device).
+- **Insets:** content keeps the cards' inset everywhere: the header's date
+  and buttons, the cards' discs, the sliders' glyphs; values, the compact
+  transport and the rich card's text end a large padding in.
 - **Radii:** discs are round; cards, the now-playing card and artwork take
   Silica's `paddingMedium` (artwork inside a card `paddingSmall`); sliders
   keep Silica's own.
