@@ -826,7 +826,28 @@ impl Tasks {
         bus_proxy::remove(instance);
     }
 
+    /// How `app` starts; none, and the launch fails, without its sandbox.
+    fn sandbox_policy(mut self: Pin<&mut Self>, app: &App) -> Option<sandbox::Policy> {
+        match sandbox::Policy::current() {
+            Ok(policy) => {
+                if !policy.sandboxed() {
+                    log::warn("tasks", format_args!("{} runs unsandboxed", app.id));
+                }
+                Some(policy)
+            }
+            Err(e) => {
+                log::warn("tasks", format_args!("not launching {}: {e}", app.id));
+                self.as_mut().rust_mut().launching.remove(&app.id);
+                self.app_launch_failed(&q(&app.id), &q(&app.name), &q("No sandbox"));
+                None
+            }
+        }
+    }
+
     fn launch_marathon(mut self: Pin<&mut Self>, app: &App, foreground_generation: u64) -> bool {
+        let Some(policy) = self.as_mut().sandbox_policy(app) else {
+            return false;
+        };
         if !self.background_launches.contains(&app.id) {
             self.as_mut().open(app, false);
             self.as_mut().show(app, &app.kind, -1);
@@ -834,7 +855,7 @@ impl Tasks {
         let mut runner = self.runner(&app.id, &app.permissions, false);
         let webkit = sandbox::uses_webkit(&runner);
         let camera = sandbox::uses_camera(&runner);
-        let mut env = sandbox::environment(&runner);
+        let mut env = sandbox::environment(&runner, &policy);
         // A spare can write every app's data: it takes only Marathon's own,
         // and not a web engine app's, the camera's or a terminal's, whose
         // confinement, environment or home is per app.
@@ -852,7 +873,7 @@ impl Tasks {
             };
             if self
                 .as_mut()
-                .adopt_spare(storage, launch, &app.permissions, &env)
+                .adopt_spare(storage, launch, &app.permissions, &env, &policy)
             {
                 let qt = self.qt_thread();
                 let id = app.id.clone();
@@ -864,7 +885,7 @@ impl Tasks {
             }
         }
         let mut instance = String::new();
-        if sandbox::bwrap().is_some() {
+        if policy.sandboxed() {
             instance = super::launch_uuid();
             if let Some(socket) = self.as_mut().open_sandbox_socket(&app.id, &instance) {
                 runner.wayland_socket = socket;
@@ -890,7 +911,8 @@ impl Tasks {
             }
             runner.bus_dir = bus_proxy::dir(&instance).to_string_lossy().into_owned();
         }
-        let mut command = sandbox::command_line(&sandbox::argv(&runner, &pool::runner_path()));
+        let mut command =
+            sandbox::command_line(&sandbox::argv(&runner, &pool::runner_path(), &policy));
         if let Some((route, params)) = self.as_mut().take_route() {
             command = format!("{command} --route \"{route}\"");
             env.insert(q("MARATHON_APP_ROUTE"), QVariant::from(&q(&route)));

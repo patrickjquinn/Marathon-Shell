@@ -102,8 +102,11 @@ sandbox for each launch and for the warm runner pool (`tasks/pool.rs`):
   has the app's policy. The Keel host follows the ambience from then, and
   `AT_SPI_BUS_ADDRESS` keeps Qt's accessibility bridge off the bus.
 
-`MARATHON_DISABLE_SANDBOX=1` (or a missing `bwrap`) runs apps without any
-of this, and the shell logs a warning for every such launch.
+Only `MARATHON_DISABLE_SANDBOX=1` runs apps without any of this, and the
+shell logs a warning for every such launch. Any other value leaves the
+sandbox on. Without an executable `bwrap` in an absolute `PATH` directory
+no app starts. A warm spare is adopted only by a launch under the same
+`bwrap`.
 
 Gaps:
 

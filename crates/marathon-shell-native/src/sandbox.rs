@@ -12,7 +12,9 @@
 
 use std::collections::HashMap;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
@@ -94,17 +96,47 @@ pub(crate) fn is_user_installed(app_id: &str) -> bool {
         && marathon_apps::paths::receipt(app_id).exists()
 }
 
-/// bubblewrap, or none when apps run unsandboxed.
-pub(crate) fn bwrap() -> Option<String> {
-    if env::var_os("MARATHON_DISABLE_SANDBOX").is_some() {
-        return None;
+/// How apps start: inside bubblewrap at this absolute path, or unconfined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Policy {
+    Bubblewrap(String),
+    Unconfined,
+}
+
+impl Policy {
+    /// Only `MARATHON_DISABLE_SANDBOX=1` runs apps unconfined. Otherwise
+    /// bubblewrap must be found, or no app starts.
+    pub(crate) fn current() -> Result<Self, String> {
+        Self::resolve(
+            env::var_os("MARATHON_DISABLE_SANDBOX").as_deref(),
+            env::var_os("PATH").as_deref(),
+        )
     }
-    let found = env::var_os("PATH").map_or_default(|p| {
-        env::split_paths(&p)
-            .map(|d| d.join("bwrap"))
-            .find(|p| p.is_file())
-    });
-    found.map(|p| p.to_string_lossy().into_owned())
+
+    fn resolve(disable: Option<&OsStr>, path: Option<&OsStr>) -> Result<Self, String> {
+        if disable == Some(OsStr::new("1")) {
+            return Ok(Self::Unconfined);
+        }
+        path.into_iter()
+            .flat_map(env::split_paths)
+            .filter(|dir| dir.is_absolute())
+            .find_map(|dir| executable(&dir.join("bwrap")))
+            .map(Self::Bubblewrap)
+            .ok_or_else(|| "no bubblewrap on PATH: the sandbox is required".to_owned())
+    }
+
+    pub(crate) fn sandboxed(&self) -> bool {
+        matches!(self, Self::Bubblewrap(_))
+    }
+}
+
+/// `path` resolved, when it is an executable file.
+fn executable(path: &Path) -> Option<String> {
+    let path = fs::canonicalize(path).ok()?;
+    let meta = fs::metadata(&path).ok()?;
+    (meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+        .then(|| path.into_os_string().into_string().ok())
+        .flatten()
 }
 
 #[derive(Default, Clone)]
@@ -269,9 +301,9 @@ fn variables(runner: &Runner) -> Vec<(&'static str, String)> {
     vars
 }
 
-pub(crate) fn environment(runner: &Runner) -> QMap<QMapPair_QString_QVariant> {
+pub(crate) fn environment(runner: &Runner, policy: &Policy) -> QMap<QMapPair_QString_QVariant> {
     let mut map = QMap::<QMapPair_QString_QVariant>::default();
-    let sandboxed = bwrap().is_some();
+    let sandboxed = policy.sandboxed();
     for (name, value) in variables(runner)
         .into_iter()
         .chain(sandboxed.then(|| ("MARATHON_SANDBOXED", "1".to_owned())))
@@ -355,7 +387,7 @@ pub(crate) fn session_bus_address() -> String {
 }
 
 /// The program and its arguments.
-pub(crate) fn argv(runner: &Runner, runner_path: &str) -> Vec<String> {
+pub(crate) fn argv(runner: &Runner, runner_path: &str, policy: &Policy) -> Vec<String> {
     let app = app(runner);
     let tail = match &app {
         Some(app) => vec![
@@ -365,9 +397,11 @@ pub(crate) fn argv(runner: &Runner, runner_path: &str) -> Vec<String> {
         ],
         None => vec![runner_path.to_owned(), "--pool".to_owned()],
     };
-    match bwrap() {
-        Some(bwrap) => [vec![bwrap], sandbox(runner, app.as_ref()), tail].concat(),
-        None => tail,
+    match policy {
+        Policy::Bubblewrap(bwrap) => {
+            [vec![bwrap.clone()], sandbox(runner, app.as_ref()), tail].concat()
+        }
+        Policy::Unconfined => tail,
     }
 }
 
@@ -653,7 +687,79 @@ pub(crate) fn command_line(argv: &[String]) -> String {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::storage_file;
+    use std::ffi::OsStr;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::{storage_file, Policy};
+
+    fn bwrap_in(dir: &std::path::Path, mode: u32) -> String {
+        fs::create_dir_all(dir).unwrap();
+        let path = dir.join("bwrap");
+        fs::write(&path, "").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        fs::canonicalize(path)
+            .unwrap()
+            .into_os_string()
+            .into_string()
+            .unwrap()
+    }
+
+    #[test]
+    fn only_one_disables_the_sandbox() {
+        let dir = tempfile::tempdir().unwrap();
+        let bwrap = bwrap_in(dir.path(), 0o755);
+        let path = Some(dir.path().as_os_str());
+        assert_eq!(
+            Policy::resolve(Some(OsStr::new("1")), None),
+            Ok(Policy::Unconfined)
+        );
+        for value in ["0", "", "true", "yes", " 1"] {
+            assert_eq!(
+                Policy::resolve(Some(OsStr::new(value)), path),
+                Ok(Policy::Bubblewrap(bwrap.clone())),
+                "{value:?}"
+            );
+            assert!(
+                Policy::resolve(Some(OsStr::new(value)), None).is_err(),
+                "{value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_bubblewrap_refuses_the_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Policy::resolve(None, None).is_err());
+        assert!(Policy::resolve(None, Some(dir.path().as_os_str())).is_err());
+    }
+
+    #[test]
+    fn bubblewrap_is_an_absolute_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plain, real, link) = (
+            dir.path().join("a"),
+            dir.path().join("b c"),
+            dir.path().join("d"),
+        );
+        bwrap_in(&plain, 0o644);
+        fs::create_dir_all(dir.path().join("e/bwrap")).unwrap();
+        let bwrap = bwrap_in(&real, 0o755);
+        fs::create_dir_all(&link).unwrap();
+        std::os::unix::fs::symlink(real.join("bwrap"), link.join("bwrap")).unwrap();
+        let path = std::env::join_paths([plain, dir.path().join("e"), link]).unwrap();
+        assert_eq!(
+            Policy::resolve(None, Some(&path)),
+            Ok(Policy::Bubblewrap(bwrap))
+        );
+
+        // The same directory, relative to the working directory.
+        let depth = std::env::current_dir().unwrap().components().count() - 1;
+        let mut relative: std::path::PathBuf = std::iter::repeat_n("..", depth).collect();
+        relative.push(real.strip_prefix("/").unwrap());
+        assert!(fs::metadata(relative.join("bwrap")).is_ok());
+        assert!(Policy::resolve(None, Some(relative.as_os_str())).is_err());
+    }
 
     #[test]
     fn only_a_file_in_storage_can_be_opened() {

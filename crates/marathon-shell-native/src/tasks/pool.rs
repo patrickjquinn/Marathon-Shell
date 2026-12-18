@@ -36,6 +36,7 @@ struct Spare {
     pid: i64,
     instance: String,
     started: Instant,
+    policy: sandbox::Policy,
 }
 
 #[derive(Default)]
@@ -164,7 +165,13 @@ impl Tasks {
     }
 
     fn spawn_spare(mut self: Pin<&mut Self>, storage: bool) -> bool {
-        if self.pool.spares[slot(storage)].is_some() || sandbox::bwrap().is_none() {
+        if self.pool.spares[slot(storage)].is_some() {
+            return false;
+        }
+        let Ok(policy) = sandbox::Policy::current() else {
+            return false;
+        };
+        if !policy.sandboxed() {
             return false;
         }
         if self.pool.failures >= MAX_FAILURES {
@@ -190,7 +197,7 @@ impl Tasks {
                 return false;
             }
         }
-        let command = sandbox::argv(&runner, &runner_path());
+        let command = sandbox::argv(&runner, &runner_path(), &policy);
         let Some((program, args)) = command.split_first() else {
             return false;
         };
@@ -245,6 +252,7 @@ impl Tasks {
             pid,
             instance,
             started: Instant::now(),
+            policy,
         });
         true
     }
@@ -321,11 +329,15 @@ impl Tasks {
         mut launch: Launch,
         permissions: &[String],
         env: &Map,
+        policy: &sandbox::Policy,
     ) -> bool {
         self.as_mut().note_launch_shape(storage);
         let Some(spare) = self.pool.spares[slot(storage)].as_ref() else {
             return false;
         };
+        if spare.policy != *policy {
+            return false;
+        }
         let (pid, instance) = (spare.pid, spare.instance.clone());
         if let Err(e) = self
             .as_mut()
@@ -414,6 +426,7 @@ mod tests {
             pid: 1,
             instance: String::new(),
             started,
+            policy: sandbox::Policy::Unconfined,
         }
     }
 
