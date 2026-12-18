@@ -24,7 +24,7 @@ function BootSplash() {
           border: '1px solid rgba(255,255,255,0.15)',
         }}>
           <svg width="56" height="56" viewBox="0 0 56 56" fill="none">
-            <path d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z" fill="#000"/>
+            <path d="M10 43V13h6l12 18 12-18h6v30h-6V23L28 39 16 23v20z" fill="#000"/>
           </svg>
         </div>
         <div style={{
