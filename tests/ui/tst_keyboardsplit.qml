@@ -130,11 +130,12 @@ TestCase {
         mouseClick(key("split"));
         tryCompare(dynamic, "joined", true);
         verify(!dynamic.banks.split);
-        verify(rightOf(key("t")) > 424);
+        // The grid shown is built on the switch and laid out at the next polish.
+        tryVerify(() => rightOf(key("t")) > 424);
         verify(key("left") === null);
         mouseClick(key("split"));
         tryCompare(dynamic, "joined", false);
-        verify(rightOf(key("t")) <= 424);
+        tryVerify(() => rightOf(key("t")) <= 424);
     }
 
     function test_arrowsMoveTheCursor() {
