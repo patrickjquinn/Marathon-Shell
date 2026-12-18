@@ -28,6 +28,9 @@ QtObject {
         calls = calls.concat(["wifi"]);
         isWifiOn = !isWifiOn;
     }
+    function toggleAutoBrightness() {
+        isAutoBrightnessOn = !isAutoBrightnessOn;
+    }
     function toggleLowPowerMode() {
         calls = calls.concat(["lowpower"]);
         isLowPowerMode = !isLowPowerMode;

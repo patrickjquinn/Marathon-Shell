@@ -42,11 +42,15 @@ Item {
     // page; a square or wide one pages them in two rows.
     readonly property bool roomy: width > 0 && availableHeight >= 1.5 * width
 
-    // Switches across: as many as fit at 17 mm or the widest name, whichever
-    // is wider; three on a phone, up to five on a tablet or a monitor.
+    // Switches across: as many as fit two touch targets (a disc's and as much
+    // for its name) or the widest name in the compact type, whichever is
+    // wider: three on a square phone, four on a tall one, up to five on a
+    // tablet or a monitor. The larger type follows where the columns hold it.
     readonly property real contentWidth: Math.max(0, width - Silica.Theme.horizontalPageMargin * 2)
     readonly property real gridGap: Silica.Theme.paddingSmall
     readonly property real compactDisc: Silica.Theme.itemSizeExtraSmall * 0.75
+    // The smallest disc a tall shade draws: Silica's small icon, padded.
+    readonly property real discFloor: Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall
     // A switch's disc inset, the gap to its name and the name's right margin (MQSTile).
     readonly property real tileChrome: Silica.Theme.paddingMedium * 2 + Silica.Theme.paddingSmall
     // A switch card's: the disc's inset and gap, a gap to the hairline and
@@ -56,12 +60,15 @@ Item {
     readonly property real cardNameEms: 5.5
     readonly property real widestSmall: widest(smallMetrics)
     readonly property real widestExtraSmall: widest(extraSmallMetrics)
-    readonly property real tileMinWidth: Math.max(17 * Constants.pixelsPerMm, tileChrome + compactDisc + (roomy ? widestSmall : widestExtraSmall))
+    readonly property real tileMinWidth: Math.max(2 * Constants.touchTargetMinimum, tileChrome + (roomy ? discFloor : compactDisc) + widestExtraSmall)
     readonly property int tileColumns: Math.max(3, Math.min(5, Math.floor((contentWidth + gridGap) / (tileMinWidth + gridGap))))
     readonly property real tileWidth: (contentWidth - (tileColumns - 1) * gridGap) / tileColumns
+    // The cards (connectivity, the info row) and the shortcuts stay three
+    // across, whatever the switches do.
+    readonly property real cardWidth: (contentWidth - 2 * gridGap) / 3
     // The largest disc that leaves a switch its widest name and a card its name's room.
     function discRoom(widestName, labelPx) {
-        return Math.floor(Math.min(tileWidth - tileChrome - widestName, tileWidth - cardChrome - cardNameEms * labelPx));
+        return Math.floor(Math.min(tileWidth - tileChrome - widestName, cardWidth - cardChrome - cardNameEms * labelPx));
     }
     // Every switch, card and row shares one type scale and one disc: the
     // larger text where a tall shade's columns hold it beside the compact
@@ -70,14 +77,14 @@ Item {
     readonly property bool largeText: roomy && discRoom(widestSmall, Silica.Theme.fontSizeSmall) >= compactDisc
     readonly property real labelSize: largeText ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
     readonly property real statusSize: largeText ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
-    readonly property real discSize: roomy ? Math.max(Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall, Math.min(Silica.Theme.itemSizeExtraSmall, discRoom(largeText ? widestSmall : widestExtraSmall, labelSize))) : compactDisc
+    readonly property real discSize: roomy ? Math.max(discFloor, Math.min(Silica.Theme.itemSizeExtraSmall, discRoom(largeText ? widestSmall : widestExtraSmall, labelSize))) : compactDisc
     // Three fifths of the disc, as Silica's small icon in the compact disc.
     readonly property real glyphSize: Math.round(discSize * 0.6)
     // Every row (cards, switches, sliders, now playing) is as tall as a card:
     // the disc or the text, padded.
     // A card's chevron column: what the name's room leaves, from the chevron
     // and a small padding up to a medium padding each side of it.
-    readonly property real chevronColumn: Math.max(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingSmall, Math.min(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingMedium * 2, tileWidth - Silica.Theme.paddingMedium * 2 - Silica.Theme.paddingSmall - discSize - cardNameEms * labelSize))
+    readonly property real chevronColumn: Math.max(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingSmall, Math.min(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingMedium * 2, cardWidth - Silica.Theme.paddingMedium * 2 - Silica.Theme.paddingSmall - discSize - cardNameEms * labelSize))
     readonly property real rowHeight: Math.max(discSize, Math.ceil(labelMetrics.height) + Math.ceil(statusMetrics.height)) + Silica.Theme.paddingMedium * 2
     // Between every two sections, and from the status bar to the date: on a
     // tall shade, which has the height, the page's side margin.
@@ -382,14 +389,6 @@ Item {
                 status: SystemControlStore.isRotationLocked ? qsTr("Locked") : qsTr("Auto"),
                 on: !SystemControlStore.isRotationLocked
             });
-        if (Display.lightAvailable)
-            t.push({
-                id: "autobrightness",
-                route: "display",
-                icon: "sun",
-                label: qsTr("Auto brightness"),
-                on: SystemControlStore.isAutoBrightnessOn
-            });
         if (HapticManager.available)
             t.push({
                 id: "vibration",
@@ -450,6 +449,7 @@ Item {
         return tiles.find(x => x.id === id) || null;
     }
     readonly property bool powerShown: SettingsManagerCpp.enabledQuickSettingsTiles.indexOf("power") >= 0
+    readonly property bool autoBrightnessShown: Display.lightAvailable && SettingsManagerCpp.enabledQuickSettingsTiles.indexOf("autobrightness") >= 0
 
     // ── Now playing ───────────────────────────────────────────
     // As iOS keeps a paused session: shown once a player has played, kept
@@ -909,8 +909,15 @@ Item {
                     width: parent.width
                     iconName: "sun"
                     a11yName: qsTr("Brightness")
+                    // Automatic brightness: the slider's own switch.
+                    checkable: quickSettings.autoBrightnessShown
+                    on: SystemControlStore.isAutoBrightnessOn
+                    switchName: qsTr("Auto brightness")
+                    discSize: quickSettings.discSize
                     value: SystemControlStore.brightness
                     onMoved: v => SystemControlStore.setBrightnessFromUser(v)
+                    onToggled: quickSettings.toggle("autobrightness")
+                    onOpened: quickSettings.openSettings("display")
                 }
                 MQSSlider {
                     objectName: "warmthSlider"
@@ -1050,14 +1057,15 @@ Item {
             Grid {
                 objectName: "shortcutsRow"
                 width: parent.width
-                columns: quickSettings.tileColumns
+                // Under the info row's three cards, on their columns.
+                columns: 3
                 columnSpacing: quickSettings.gridGap
 
                 Repeater {
                     model: quickSettings.shortcuts
                     delegate: MQSTile {
                         required property var modelData
-                        width: quickSettings.tileWidth
+                        width: quickSettings.cardWidth
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
                         glyphSize: quickSettings.glyphSize

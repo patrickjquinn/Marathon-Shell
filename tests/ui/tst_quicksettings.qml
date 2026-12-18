@@ -707,13 +707,13 @@ TestCase {
         compare(launchSpy.signalArguments[0][0].id, "settings");
     }
 
-    // As many switches across as fit at 17 mm or the widest name, at least
-    // three and at most five: three on a phone, more on a tablet or a monitor.
+    // As many switches across as fit two touch targets or the widest name, at
+    // least three and at most five.
     function test_columnsFollowTheWidth() {
         const seen = [];
         for (let w = 360; w <= 2400; w += 20) {
             qs.width = w;
-            const s = Math.max(17 * Constants.pixelsPerMm, qs.tileChrome + qs.compactDisc + qs.widestExtraSmall);
+            const s = Math.max(2 * Constants.touchTargetMinimum, qs.tileChrome + (qs.roomy ? qs.discFloor : qs.compactDisc) + qs.widestExtraSmall);
             compare(qs.tileMinWidth, s);
             compare(qs.tileColumns, Math.max(3, Math.min(5, Math.floor((qs.contentWidth + qs.gridGap) / (s + qs.gridGap)))), "at " + w);
             if (qs.tileColumns > 3)
@@ -724,6 +724,23 @@ TestCase {
         compare(seen, [3, 4, 5]);
         qs.width = 720;
         compare(qs.tileColumns, 3);
+        // A tall phone (the Jolla: 1032 px, 7 mm = 108 px): a tall shade
+        // measures its names beside the smallest disc it draws, and gets four
+        // columns of at least two touch targets each where they fit.
+        const was = Constants.touchTargetMinimum;
+        Constants.touchTargetMinimum = 108;
+        qs.width = 1032;
+        fit.height = 5000;
+        verify(qs.roomy);
+        const tall = Math.max(2 * 108, qs.tileChrome + qs.discFloor + qs.widestExtraSmall);
+        compare(qs.tileMinWidth, tall);
+        compare(qs.tileColumns, Math.max(3, Math.min(5, Math.floor((qs.contentWidth + qs.gridGap) / (tall + qs.gridGap)))));
+        verify(qs.tileWidth >= 2 * 108 || qs.tileColumns === 3, "a switch is two touch targets wide");
+        // The cards and the shortcuts stay three across on the cards' columns.
+        fuzzyCompare(card("wifi").width, qs.cardWidth, 0.5);
+        compare(findChild(qs, "shortcutsRow").columns, 3);
+        Constants.touchTargetMinimum = was;
+        qs.width = 720;
     }
 
     // Every switch and card shares one disc and one type scale; a card
@@ -784,15 +801,39 @@ TestCase {
         return out;
     }
 
-    // Auto brightness is a switch; the slider below shows the level.
-    function test_autoBrightnessIsOnOrOff() {
-        const tile = tiles(qs).find(t => t.iconName === "sun");
-        verify(tile);
-        compare(tile.label, "Auto brightness");
-        SystemControlStore.isAutoBrightnessOn = true;
-        compare(tile.status, "On");
+    // Automatic brightness is the brightness slider's own switch: its disc,
+    // lit when on, a ring when off; not a switch in the grid.
+    function test_autoBrightnessIsTheSlidersSwitch() {
+        verify(!tiles(qs).find(t => t.iconName === "sun"), "no grid switch");
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const slider = brightnessSlider(), disc = findChild(slider, "sliderDisc"), sw = findChild(slider, "sliderSwitch");
+        verify(slider.checkable && disc.visible && sw.visible);
+        compare(sw.Accessible.name, "Auto brightness");
+        fuzzyCompare(disc.width, qs.discSize, 0.5);
         SystemControlStore.isAutoBrightnessOn = false;
-        compare(tile.status, "Off");
+        verify(Qt.colorEqual(disc.color, Silica.Theme.rgba(MColors.accentFill, 0)), "off: a ring");
+        const level = SystemControlStore.brightness;
+        mouseClick(sw);
+        verify(SystemControlStore.isAutoBrightnessOn);
+        compare(SystemControlStore.brightness, level, "a tap on the disc leaves the level");
+        tryVerify(() => Qt.colorEqual(disc.color, MColors.accentFill), 1000, "on: lit");
+        mouseClick(sw);
+        verify(!SystemControlStore.isAutoBrightnessOn);
+        launchSpy.clear();
+        mousePress(sw);
+        tryVerify(() => launchSpy.count === 1, 2000, "holding the disc opens its page");
+        compare(launchSpy.signalArguments[0][0].route, "display");
+        mouseRelease(sw);
+        verify(!SystemControlStore.isAutoBrightnessOn, "a hold doesn't switch");
+        Display.lightAvailable = false;
+        verify(!disc.visible && !sw.visible, "no sensor, no switch");
+        Display.lightAvailable = true;
+        const was = SettingsManagerCpp.enabledQuickSettingsTiles;
+        SettingsManagerCpp.enabledQuickSettingsTiles = was.filter(id => id !== "autobrightness");
+        verify(!disc.visible, "switched off in Settings");
+        SettingsManagerCpp.enabledQuickSettingsTiles = was;
+        verify(!findChild(qs, "volumeSlider").checkable);
     }
 
     // The header's battery only while the battery card is hidden: a short
@@ -1015,11 +1056,11 @@ TestCase {
             const m = item.objectName === "cardSwitch" || item.objectName === "sliderTrack" ? item : item.children.find(c => c.hasOwnProperty("pressAndHoldInterval") && c.anchors.margins !== undefined);
             return m ? Qt.size(m.width, m.height) : Qt.size(0, 0);
         };
-        const targets = [findChild(card("wifi"), "cardSwitch"), findChild(findChild(qs, "batteryCard"), "cardSwitch"), findChild(qs, "settingsButton"), findChild(qs, "powerButton"), findChild(nowPlaying(), "previousButton"), findChild(nowPlaying(), "playPauseButton"), findChild(nowPlaying(), "nextButton"), findChild(brightnessSlider(), "sliderTrack")];
+        const targets = [findChild(card("wifi"), "cardSwitch"), findChild(findChild(qs, "batteryCard"), "cardSwitch"), findChild(qs, "settingsButton"), findChild(qs, "powerButton"), findChild(nowPlaying(), "previousButton"), findChild(nowPlaying(), "playPauseButton"), findChild(nowPlaying(), "nextButton"), findChild(brightnessSlider(), "sliderTrack"), findChild(brightnessSlider(), "sliderSwitch")];
         for (const t of targets) {
             if (!t.visible)
                 continue;
-            const area = t.objectName === "cardSwitch" || t.objectName === "sliderTrack" ? Qt.size(t.width, t.height) : Qt.size(t.width + 2 * t.hitMargin, t.height + 2 * t.hitMargin);
+            const area = t.objectName === "cardSwitch" || t.objectName === "sliderTrack" || t.objectName === "sliderSwitch" ? Qt.size(t.width, t.height) : Qt.size(t.width + 2 * t.hitMargin, t.height + 2 * t.hitMargin);
             verify(area.width >= data.minimum && area.height >= data.minimum, t.objectName + " " + area.width + "x" + area.height);
         }
         // The transport's hit areas meet but don't overlap.
@@ -1095,8 +1136,8 @@ TestCase {
             const prev = findChild(bar, "previousButton");
             verify(titleEnd <= prev.mapToItem(bar, 0, 0).x - prev.hitMargin + 0.5, "clear of previous's hit area");
         }
-        // A switch's name stops short of the next column by a disc's inset and a gap.
-        const tile = tiles(qs).find(t => t.iconName === "sun");
+        // A switch's name stops short of the next column by a small padding.
+        const tile = tiles(qs)[0];
         const tileLabel = findChild(tile, "tileLabel");
         verify(tile.width - tileLabel.mapToItem(tile, tileLabel.width, 0).x >= Silica.Theme.paddingSmall - 0.5);
         CalendarEventsClient.events = [];
