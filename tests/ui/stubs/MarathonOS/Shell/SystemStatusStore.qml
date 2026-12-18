@@ -6,6 +6,9 @@ QtObject {
     property string timeString: "07:00"
     property string dateString: "Monday, October 12"
     property bool isWifiOn: false
+    property bool wifiConnected: false
+    property string wifiNetwork: ""
+    property string carrier: ""
     property int wifiStrength: 80
     property int cellularStrength: 60
     property string dataType: ""
