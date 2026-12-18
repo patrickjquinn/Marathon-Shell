@@ -1,4 +1,4 @@
-From 506c6cb613ad9f5245fa7f5b5a034fc375a4d8d9 Mon Sep 17 00:00:00 2001
+From 74724064f19a48a5e85da754b22aa48981358844 Mon Sep 17 00:00:00 2001
 From: patrickjquinn <patrick.jm.quinn@gmail.com>
 Date: Fri, 18 Dec 2026 14:12:59 +0000
 Subject: [PATCH 11/11] focaltech_ft93xx: Add a driver for the FocalTech FT9392
@@ -22,10 +22,11 @@ less than 35% of it is asked again.
 
 Matching is goodixmilan's matcher, now sized by its images: a print
 keeps every enrolment touch and a probe scores its best one. The
-threshold, 26, comes from synthetic touches (FVC2002 prints through a
-model of the sensor) and has to be set again from real ones.
+threshold, 26, holds against a thumb's real touches and 20 public
+fingers laid over the sensor's own no-finger frames: no impostor reached
+22 in 6672 tries, and touches that overlap a stored one score 38-51.
 ---
- .../focaltech_ft93xx/focaltech_ft93xx.c       |  474 +++++
+ .../focaltech_ft93xx/focaltech_ft93xx.c       |  476 +++++
  .../drivers/focaltech_ft93xx/ft93xx-image.c   |  178 ++
  .../drivers/focaltech_ft93xx/ft93xx-image.h   |   37 +
  .../drivers/focaltech_ft93xx/ft93xx-sensor.c  |  431 +++++
@@ -38,7 +39,7 @@ model of the sensor) and has to be set again from real ones.
  .../drivers/focaltech_ft93xx/fte3600_ft93xx.h |  472 +++++
  libfprint/meson.build                         |    8 +-
  meson.build                                   |    4 +-
- 13 files changed, 3775 insertions(+), 2 deletions(-)
+ 13 files changed, 3777 insertions(+), 2 deletions(-)
  create mode 100644 libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
  create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-image.c
  create mode 100644 libfprint/drivers/focaltech_ft93xx/ft93xx-image.h
@@ -53,10 +54,10 @@ model of the sensor) and has to be set again from real ones.
 
 diff --git a/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c b/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
 new file mode 100644
-index 0000000..c793c69
+index 0000000..f134717
 --- /dev/null
 +++ b/libfprint/drivers/focaltech_ft93xx/focaltech_ft93xx.c
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,476 @@
 +/*
 + * FocalTech FT93xx (FT9392) driver for libfprint
 + *
@@ -91,9 +92,11 @@ index 0000000..c793c69
 +#define DUPLICATE_CHECK_US (15 * G_USEC_PER_SEC)
 +/*
 + * A touch verifies at this score: its best single touch's residue
-+ * correlation plus a quarter of the blocks in place there. On synthetic
-+ * touches (public prints through a model of the sensor) impostors pass
-+ * 26 about once in 10000; to be set again from the sensor's own touches.
++ * correlation plus a quarter of the blocks in place there. Against a
++ * thumb's real touches and 20 public fingers laid over the sensor's own
++ * no-finger frames, no impostor reached 22 in 6672 tries; a fit to their
++ * tail puts 26 at about 2 in 100000. The thumb's own touches that overlap
++ * a stored one score 38 to 51.
 + */
 +#define MATCH_THRESHOLD    26.0
 +#define PRINT_VERSION      1

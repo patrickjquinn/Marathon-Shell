@@ -40,7 +40,7 @@ declares it but stock loads no driver for it.
 | Cameras | S5K3P3SP main (i2c2, 4 lanes), BF2553L front (i2c4, 2 lanes) | not described | No mainline driver for either sensor; Minimal's `mp01-kernel` has both as MTK imgsensor drivers. Rails are GPIO-switched LDOs, not the Q25's WL2868C. The DT has a third sensor (`main_two`, i2c8) that `ProjectConfig.mk` doesn't list, so it is probably not fitted. Plan in "Cameras" below |
 | Flash | LM3643 (i2c6 0x63), OCP81375 (i2c8 0x64) | untested | |
 | Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | work (r17): all probe, compass self-test passes, light reads the firmware's lux | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light follows the vendor firmware: gain switching, dark floor and stock's `als_cali.json` gain. Proximity: no working emitter found, so it is not registered (see "Proximity" below) |
-| Fingerprint | FocalTech FT9392, 40x196 strip, on SPI0's pads (GPIO30-33), IRQ GPIO8, reset GPIO10 | driver opens, calibrates and arms finger detection through fprintd (r21 with the overlay); no finger touched yet, threshold untuned | SPI0 is the TEE's, so the bus is bit-banged (`spi-gpio`) and libfprint's `focaltech_ft93xx` reads it over spidev (`mp01-0056`..`0058`). See "Fingerprint" below |
+| Fingerprint | FocalTech FT9392, 40x196 strip, on SPI0's pads (GPIO30-33), IRQ GPIO8, reset GPIO10 | driver opens, calibrates and arms finger detection through fprintd (r21 with the overlay); real touches captured and matched offline; enrol and verify through fprintd untested | SPI0 is the TEE's, so the bus is bit-banged (`spi-gpio`) and libfprint's `focaltech_ft93xx` reads it over spidev (`mp01-0056`..`0058`). See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 
 ## The system
@@ -164,9 +164,28 @@ open the GPIO lines, starts it at boot and keeps prints on the encrypted
 home; the shell offers the fingerprint in setup and on the lock screen
 once fprintd has a device.
 
-Not yet seen: a real touch. `MATCH_THRESHOLD` (26) and the contact level
-come from synthetic touches; the capture tool, bench and runbook for the
-real ones are in [fingerprint/](fingerprint/README.md).
+First real touches (2026-12-18, nine of one thumb; four were taken
+while the thumb was still on from the one before, against that one's
+background):
+
+- Finger detection fires on a touch. Skin lowers the array by 260-370
+  counts, ridges vary it by about 57 (standard deviation, high-passed),
+  against 13 between two no-finger frames; every touch had skin over 88%
+  or more of the image.
+- Each touch left out in turn and matched against the other eight: the
+  six that overlap another touch score 38-51; three that overlap none
+  score 9-13. With the two later frames of each touch (the thumb pressing
+  or lifting), the 27 frames score 38-51 (12), 20-26 (5) and 9-13 (10).
+  A real print holds 24 touches, not eight.
+- Against 20 public fingers (FVC2002) laid over the phone's own
+  no-finger frames, both ways, no impostor reached 22 in 6672 tries;
+  between the public fingers alone the highest was 21.7. Leftover fixed
+  pattern does not lift impostor scores at the real signal level.
+
+So `MATCH_THRESHOLD` stays 26 and the contact level 100 counts. Nine
+touches of one thumb are a sanity check, not a measured FRR. The
+capture tool, bench and runbook are in
+[fingerprint/](fingerprint/README.md).
 
 ## Shared and board-specific
 
