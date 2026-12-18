@@ -15,6 +15,7 @@ use std::borrow::Cow;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use gpui::{
@@ -30,6 +31,9 @@ const FONTS: [&[u8]; 5] = [
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Semibold.ttf"),
     include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Regular.ttf"),
 ];
+
+/// The window's icon (X11; Wayland takes it from the desktop file's app id).
+const ICON: &[u8] = include_bytes!("../../../docs/brand/assets/app/marathon-flash-icon-256.png");
 
 #[allow(
     clippy::print_stderr,
@@ -80,6 +84,9 @@ fn open(
                 ..TitlebarOptions::default()
             }),
             app_id: Some("marathon-flash".into()),
+            icon: image::load_from_memory(ICON)
+                .ok()
+                .map(|i| Arc::new(i.into_rgba8())),
             ..WindowOptions::default()
         },
         |_, cx| cx.new(|cx| view::MarathonFlash::new(manifests, agent, cx)),

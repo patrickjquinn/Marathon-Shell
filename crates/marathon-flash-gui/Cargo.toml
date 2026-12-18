@@ -15,6 +15,7 @@ anyhow = "1"
 async-channel = "2"
 gpui = "0.3"
 gpui_platform = "0.3"
+image = { version = "0.25", default-features = false, features = ["png"] }
 jiff = "0.2"
 marathon-flash = { path = "../marathon-flash" }
 
