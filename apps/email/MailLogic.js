@@ -208,3 +208,23 @@ const folderIcons = {
 function folderIcon(kind) {
     return folderIcons[kind] || folderIcons.other;
 }
+
+// A mail notification's route parameters: the message by account, folder,
+// UID and UIDVALIDITY, or null.
+function routedMessage(paramsJson) {
+    let p;
+    try {
+        p = JSON.parse(paramsJson || "{}");
+    } catch (e) {
+        return null;
+    }
+    const fields = ["accountId", "folder", "uid", "validity"].map(k => String(p[k] === undefined ? "" : p[k]));
+    if (fields.some(f => f === ""))
+        return null;
+    return {
+        accountId: fields[0],
+        folder: fields[1],
+        uid: fields[2],
+        validity: fields[3]
+    };
+}

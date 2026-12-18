@@ -245,8 +245,12 @@ impl Core {
     async fn notify(&self, ids: &[i64]) {
         for id in ids.iter().take(5) {
             let id = *id;
-            let raw = match self.store.with(move |s| s.raw(id)).await {
-                Ok(Some(raw)) => raw,
+            let found = self
+                .store
+                .with(move |s| Ok::<_, rusqlite::Error>(s.raw(id)?.zip(s.reference(id)?)))
+                .await;
+            let (raw, (account, folder, uid, validity)) = match found {
+                Ok(Some(found)) => found,
                 Ok(None) => continue,
                 Err(e) => {
                     log::warn(
@@ -267,9 +271,20 @@ impl Core {
             } else {
                 m.subject
             };
+            // Its id may be reused once it is gone; the route names it by
+            // what does not change.
+            let params = HashMap::from([
+                ("messageId", id.to_string()),
+                ("accountId", account.to_string()),
+                ("folder", folder),
+                ("uid", uid.to_string()),
+                ("validity", validity.to_string()),
+            ]);
             let hints = HashMap::from([
                 ("category", Value::from("email.arrived")),
                 ("desktop-entry", Value::from("email")),
+                ("route", Value::from("message")),
+                ("routeParams", Value::from(params)),
             ]);
             let sent = self
                 .bus
@@ -486,6 +501,27 @@ impl MailService {
             }
         }
         Ok(store::open(&raw))
+    }
+
+    /// The id of the message a notification named, by its account, folder,
+    /// UID and UIDVALIDITY; empty when it is gone.
+    async fn get_message_in_account(
+        &self,
+        #[zbus(header)] h: Header<'_>,
+        account: String,
+        folder: String,
+        uid: u32,
+        validity: u32,
+    ) -> fdo::Result<String> {
+        admit(&self.0.bus, &h, "Mail", MAIL).await?;
+        let account = id(&account)?;
+        Ok(self
+            .0
+            .store
+            .with(move |s| s.find(account, &folder, uid, validity))
+            .await
+            .map_err(failed)?
+            .map_or_default(|id| id.to_string()))
     }
 
     /// `(syncState, lastError)`: offline, connecting, idle, syncing or error.
