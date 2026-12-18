@@ -1,6 +1,7 @@
 import "PhosphorGlyphs.js" as Phosphor
 import MarathonOS.Shell
 import QtQuick
+import Marathon.Silica 1.0 as Silica
 
 // A notification's icon: its image (data URL, path or URL) or a glyph or
 // theme icon by name; else its freedesktop category's glyph, else fallback.
@@ -15,7 +16,9 @@ Item {
     // Kept through a reload at a new size: the lock screen sizes the icon by it.
     readonly property bool hasImage: _loaded
     property bool _loaded: false
-    readonly property bool isGlyph: !!Phosphor.Glyphs[source]
+    // Marathon OS's own notices (the updater) carry its mark as a glyph.
+    readonly property bool isMark: source === "marathon-mark"
+    readonly property bool isGlyph: !!Phosphor.Glyphs[source] || isMark
     readonly property var categoryGlyphs: ({
             "call": "phone",
             "device": "device-mobile",
@@ -49,9 +52,18 @@ Item {
         }
     }
 
+    Silica.MarathonMark {
+        anchors.centerIn: parent
+        visible: root.isMark
+        // As wide as Phosphor's circled glyphs: 208 of 256.
+        size: Math.round(root.size * 0.8125)
+        monochrome: true
+        color: root.color
+    }
+
     GlyphIcon {
         anchors.centerIn: parent
-        visible: !root.hasImage
+        visible: !root.hasImage && !root.isMark
         name: root.glyph
         size: root.size
         color: root.color

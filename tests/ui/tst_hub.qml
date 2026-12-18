@@ -396,7 +396,7 @@ TestCase {
             appId: "Software update",
             title: "Restart to finish updating",
             body: "",
-            icon: "arrow-circle-up",
+            icon: "marathon-mark",
             timestamp: Date.now(),
             isRead: false
         });
@@ -594,7 +594,7 @@ TestCase {
             appId: "Software update",
             title: "Downloading Marathon OS 26101801",
             body: "42%",
-            icon: "arrow-circle-up",
+            icon: "marathon-mark",
             timestamp: Date.now(),
             isRead: false,
             ongoing: true,
