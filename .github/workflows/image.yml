@@ -34,6 +34,10 @@ on:
         description: A PUBLIC SSH key (one line) for a developer image that is never released; empty for a release image
         type: string
         default: ""
+      layers:
+        description: Also split the Q25's and MP01's roots into the system image and device layers (docs/design/SYSTEM_DEVICE_SPLIT.md)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -257,6 +261,7 @@ jobs:
         env:
           CI_APKS_DIR: ${{ runner.temp }}/apks
           AFTER: ${{ inputs.after }}
+          MARATHON_LAYERS: ${{ inputs.layers && env.DEVICE != 'jolla-jp2601' && '1' || '0' }}
         run: |
           start=$(date +%s)
           case $AFTER in ''|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "after: want YYMMDDNN" >&2; exit 1 ;; esac
@@ -369,3 +374,37 @@ jobs:
         with:
           name: ${{ env.NAME }}${{ env.DEV }}.boot-uboot-mp01.img
           path: ${{ env.OUT }}/boot-uboot-mp01.img
+      # The split: this device's system image and device layer, and a
+      # userdata image that boots them. The layers job checks the MP01's
+      # against the Q25's system image, the one both ship.
+      - if: inputs.layers && env.DEVICE != 'jolla-jp2601'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}${{ env.DEV }}.layers
+          path: |
+            ${{ env.OUT }}/layers
+            !${{ env.OUT }}/layers/*.userdata.img
+          compression-level: 0
+
+  layers:
+    needs: image
+    if: ${{ !cancelled() && inputs.layers && inputs.device == 'all' }}
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "*.layers"
+          path: ${{ runner.temp }}/layers
+      # Stage 1 ships the Q25's system image to both: the MP01's split must
+      # hold nothing it lacks, and both device layers must run on it.
+      - name: One system image for both
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/layers:/l:ro" docker.io/library/alpine:edge sh -euc '
+            apk add -q python3 erofs-utils >/dev/null
+            set -- /l/q25-*.layers/marathon-system_*/*.erofs
+            [ -f "$1" ] || { echo "no Q25 system image" >&2; exit 1; }
+            python3 /src/scripts/layers/marathon-layer check --system "$1" \
+              --subset /l/mp01-*.layers/marathon-system_*/*.erofs /l/*.layers/*-device_*/*.erofs'

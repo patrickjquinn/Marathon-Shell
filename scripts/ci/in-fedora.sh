@@ -16,7 +16,7 @@ set -euo pipefail
 mkdir -p "$RUNNER_TEMP/mb" "$RUNNER_TEMP/vartmp"
 args=()
 [ -z "${CI_APKS_DIR:-}" ] || args+=(-v "$CI_APKS_DIR:/apks")
-for v in MARATHON_ONLY_PACKAGES MARATHON_CCACHE_DIR MARATHON_APK_WORK_DIR MARATHON_DEFAULT_GOOGLE_CLIENT_ID \
+for v in MARATHON_ONLY_PACKAGES MARATHON_LAYERS MARATHON_CCACHE_DIR MARATHON_APK_WORK_DIR MARATHON_DEFAULT_GOOGLE_CLIENT_ID \
     MARATHON_DEFAULT_MICROSOFT_CLIENT_ID; do
     [ -z "${!v:-}" ] || args+=(-e "$v=${!v}")
 done
@@ -30,7 +30,7 @@ exec sudo podman run --rm --privileged --network host \
             systemd-ukify erofs-utils gnupg2 apk-tools android-tools \
             qemu-system-aarch64 edk2-aarch64 rsync cpio xz openssl file \
             which curl patch make sudo distribution-gpg-keys \
-            bubblewrap systemd-container squashfs-tools bc >/dev/null
+            bubblewrap systemd-container squashfs-tools bc veritysetup >/dev/null
         git config --global --add safe.directory "*"
         # Nested containers use the host network: their bridge reached no mirror.
         mkdir -p /etc/containers/containers.conf.d
