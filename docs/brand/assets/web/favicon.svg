@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- Marathon mark, master. Every other mark, lockup and PNG in docs/brand,
+       and every copy in the code, is generated from or checked against this
+       file by docs/brand/build.py. A 96-unit disc on a 16 x 16 grid of
+       6-unit modules; the M is 6 modules wide, 5 tall, 1-module stems,
+       centred on the disc. -->
+  <defs>
+    <linearGradient id="teal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1de9b6"/>
+      <stop offset="1" stop-color="#00bfa5"/>
+    </linearGradient>
+  </defs>
+  <circle id="disc" cx="48" cy="48" r="48" fill="url(#teal)"/>
+  <path id="m" fill="#000000" d="M30 63V33h6l12 18 12-18h6v30h-6V43L48 59 36 43v20z"/>
+</svg>

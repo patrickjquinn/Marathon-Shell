@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <!-- The mark before R1-R3, for comparison: the 56-unit M at 0.58 D, one unit low, with the 1 px rim. -->
+  <defs><linearGradient id="teal" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1de9b6"/><stop offset="1" stop-color="#00bfa5"/></linearGradient></defs>
+  <circle cx="48" cy="48" r="47.5" fill="url(#teal)" stroke="#ffffff" stroke-opacity=".15"/>
+  <path transform="translate(20.16 20.16) scale(0.9942857)" d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z" fill="#000"/>
+</svg>

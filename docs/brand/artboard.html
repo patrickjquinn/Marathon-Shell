@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Marathon brand board</title>
+<!-- The Marathon brand board. Every mark on it is an <img> of a file in
+     assets/, which docs/brand/build.py generates from assets/svg/marathon-mark.svg.
+     Render: docs/brand/render-artboard.sh -->
+<style>
+@font-face{font-family:"Source Sans 3";font-weight:200;src:url(../../marathon-fonts/source-sans-3/SourceSans3-ExtraLight.ttf)}
+@font-face{font-family:"Source Sans 3";font-weight:300;src:url(../../marathon-fonts/source-sans-3/SourceSans3-Light.ttf)}
+@font-face{font-family:"Source Sans 3";font-weight:400;src:url(../../marathon-fonts/source-sans-3/SourceSans3-Regular.ttf)}
+@font-face{font-family:"Source Sans 3";font-weight:600;src:url(../../marathon-fonts/source-sans-3/SourceSans3-Semibold.ttf)}
+@font-face{font-family:"Source Sans 3";font-weight:700;src:url(../../marathon-fonts/source-sans-3/SourceSans3-Bold.ttf)}
+@font-face{font-family:"JetBrains Mono";src:url(../../shell/resources/fonts/JetBrainsMono-Regular.ttf)}
+:root{--ink:#040404;--surface:#0d0d0e;--elevated:#161718;--line:#1a1b1c;--ring:#353536;--text:#f5f5f5;--sec:#9a9a9a;--hint:#5a5a5a;--teal:#1de9b6;--teal2:#00bfa5;--paper:#e8e8e3;--light:#f5f5f5;--err:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font-family:"Source Sans 3",sans-serif;font-weight:300;width:2400px}
+.board{padding:96px 120px 120px}
+.mono{font-family:"JetBrains Mono",monospace;font-size:13px;color:var(--sec)}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.18em;color:var(--teal);text-transform:uppercase}
+h1{font-size:72px;font-weight:200;margin:16px 0 0;letter-spacing:-.01em}
+h2{font-size:44px;font-weight:200;margin:10px 0 8px}
+h3{font-size:20px;font-weight:600;margin:0 0 6px}
+p{margin:0;font-size:18px;line-height:1.5;color:var(--sec);max-width:880px}
+section{border-top:1px solid var(--elevated);padding-top:56px;margin-top:72px}
+.row{display:flex;gap:32px;align-items:flex-start}
+.grid{display:grid;gap:24px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:28px}
+.cap{font-size:15px;color:var(--sec);margin-top:12px;line-height:1.4}
+.cap b{color:var(--text);font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border-radius:3px}
+.tag.now{background:#1a1b1c;color:var(--sec)}
+.tag.prop{background:#0d3d33;color:var(--teal)}
+.tag.no{background:#3a1212;color:#f59a9a}
+.swatch{height:120px;border-radius:4px;display:flex;align-items:flex-end;padding:12px;font-family:"JetBrains Mono",monospace;font-size:13px}
+.bg-dark{background:var(--ink)}.bg-surface{background:#121213}.bg-light{background:var(--light)}.bg-paper{background:var(--paper)}
+.tile{border-radius:6px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line)}
+.pix{image-rendering:pixelated}
+.bg-paper img{mix-blend-mode:multiply}
+/* phones */
+.phone{background:#111;border:2px solid #2a2a2b;border-radius:28px;padding:10px;display:inline-flex;flex-direction:column;align-items:center}
+.phone .screen{border-radius:16px;overflow:hidden;position:relative;background:#000}
+.phone .screen img{display:block;width:100%;height:100%}
+.kb{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;padding:10px 6px 4px;width:100%}
+.kb i{display:block;height:14px;border-radius:3px;background:#2a2a2b}
+.kb.e i{background:#bdbdb8}
+.label{font-size:15px;color:var(--sec);margin-top:14px;text-align:center}
+.x{position:relative}
+.x::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent calc(50% - 1.5px),var(--err) calc(50% - 1.5px),var(--err) calc(50% + 1.5px),transparent calc(50% + 1.5px));opacity:.85;border-radius:6px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+td,th{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--hint)}
+td.n{font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--text)}
+code{font-family:"JetBrains Mono",monospace;font-size:.85em;color:#cfcfcf}
+</style>
+</head>
+<body>
+<div class="board">
+
+<!-- ════════ Header ════════ -->
+<div class="row" style="justify-content:space-between;align-items:flex-end">
+  <div>
+    <img src="assets/svg/marathon-lockup-horizontal.svg" height="72" alt="Marathon">
+    <h1>Brand board</h1>
+    <p style="margin-top:12px">The Marathon mark, its system and where it belongs in the product. Everything on this board is drawn from one master, <code>assets/svg/marathon-mark.svg</code>; approved on 2026-12-18 and applied in the product, which <code>build.py --verify</code> checks against it.</p>
+  </div>
+  <div class="mono" style="text-align:right">docs/brand/artboard.html<br>BRAND_GUIDE.md · v1 approved · 2026-12-18</div>
+</div>
+
+<!-- ════════ 01 The mark ════════ -->
+<section>
+  <div class="eyebrow">01 · The mark</div>
+  <h2>A medal and a course</h2>
+  <p>A teal disc, lit from above, with a black M at its centre. Read it two ways: the disc is the finisher's medal, what you have at the end of a long run; the M is a course profile, two climbs and the valley between, run edge to edge. The mark says the phone lasts, not that it is clever.</p>
+  <div class="row" style="margin-top:40px;gap:48px">
+    <div class="card" style="padding:40px">
+      <svg width="660" height="590" viewBox="-26 -10 130 116" style="display:block">
+        <defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1de9b6"/><stop offset="1" stop-color="#00bfa5"/></linearGradient>
+        <clipPath id="dc"><circle cx="48" cy="48" r="48"/></clipPath></defs>
+        <circle cx="48" cy="48" r="48" fill="url(#t)"/>
+        <g clip-path="url(#dc)" stroke="#000" stroke-opacity=".22" stroke-width=".2">
+          <path d="M6 0V96M12 0V96M18 0V96M24 0V96M30 0V96M36 0V96M42 0V96M48 0V96M54 0V96M60 0V96M66 0V96M72 0V96M78 0V96M84 0V96M90 0V96"/>
+          <path d="M0 6H96M0 12H96M0 18H96M0 24H96M0 30H96M0 36H96M0 42H96M0 48H96M0 54H96M0 60H96M0 66H96M0 72H96M0 78H96M0 84H96M0 90H96"/>
+        </g>
+        <path d="M30 63V33h6l12 18 12-18h6v30h-6V43L48 59 36 43v20z" fill="#000"/>
+        <g fill="none" stroke-width=".35">
+          <rect x="30" y="33" width="36" height="30" stroke="#fff" stroke-dasharray="1.2 1"/>
+          <path d="M-25 48H102M48 -6V100" stroke="#fff" stroke-opacity=".7"/>
+        </g>
+        <g font-family="JetBrains Mono" font-size="2.6" fill="#f5f5f5">
+          <text x="-25" y="46.9">disc centre 48 = M centre</text>
+          <text x="30" y="31">M box 36 × 30 = 6 × 5 modules</text>
+          <text x="50" y="104">D = 96 · 16 × 16 modules of 6</text>
+        </g>
+      </svg>
+    </div>
+    <div style="flex:1">
+      <table>
+        <tr><th>Measure</th><th>Master</th><th>Why it matters</th></tr>
+        <tr><td>Disc</td><td class="n">D = 96 units, gradient #1de9b6 → #00bfa5, top to bottom</td><td>Light from above, as on the app icons. Matte.</td></tr>
+        <tr><td>M box</td><td class="n">36 × 30 units · 0.375 D × 0.313 D, scale 1 on the grid</td><td>Generous field: the disc reads as a medal, not a badge. The same path in QML, GPUI, Plymouth and the JSX, checked by build.py --verify.</td></tr>
+        <tr><td>Stems</td><td class="n">6 units · D / 16</td><td>One module of the 16-module grid.</td></tr>
+        <tr><td>Diagonals</td><td class="n">5.5 at the stems → 4.4 at the vertex</td><td>Taper keeps the V from clotting at large sizes; costs it at 16 px.</td></tr>
+        <tr><td>Vertical position</td><td class="n">M box centre 48.0, on the disc's centre</td><td>Raised one unit (R1): before, it read a touch low on the bright-topped disc.</td></tr>
+        <tr><td>Inner V</td><td class="n">87 % of the M's height</td><td>The valley nearly touches the baseline: the course's long descent.</td></tr>
+      </table>
+      <div class="row" style="margin-top:32px;gap:24px;align-items:stretch">
+        <div class="card" style="flex:1"><span class="tag now">Before</span><div class="row" style="margin-top:16px;align-items:center;gap:24px"><img src="assets/findings/marathon-mark-before-r1.svg" width="180" style="flex-shrink:0"><p style="font-size:16px">The 56-unit M at 0.58 D, one unit low, with a 1 px white rim.</p></div></div>
+        <div class="card" style="flex:1"><span class="tag prop">Approved · R1 R3</span><div class="row" style="margin-top:16px;align-items:center;gap:24px"><img src="assets/svg/marathon-mark.svg" width="180" style="flex-shrink:0"><p style="font-size:16px">The M at scale 1 on the 96 grid (stem exactly D/16), raised 1 unit to sit on the disc's centre. Matte: no rim. Width +0.6 %; nobody sees the change, everybody sees it settle.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════ 02 Variants ════════ -->
+<section>
+  <div class="eyebrow">02 · Variants</div>
+  <h2>Six marks, one geometry</h2>
+  <p>Colour on dark. Ink wherever the surface is light or has no colour. Every variant is the master's disc and M; only the paint changes.</p>
+  <div class="grid" style="grid-template-columns:200px repeat(6,1fr);margin-top:36px;align-items:stretch">
+    <div></div>
+    <div><h3>Colour</h3><div class="cap">Gradient. The default.</div></div>
+    <div><h3>Flat</h3><div class="cap">#1de9b6. Print spot, one-pass screen.</div></div>
+    <div><h3>Ink</h3><div class="cap">#040404, M cut out. Light surfaces.</div></div>
+    <div><h3>Paper</h3><div class="cap">#f5f5f5, M cut out. Dark images.</div></div>
+    <div><h3>E-paper</h3><div class="cap">1-bit black, white M. No grey.</div></div>
+    <div><h3>Glyph</h3><div class="cap">currentColor, M cut out. Symbolic icons.</div></div>
+
+    <div class="cap" style="align-self:center"><b>On dark</b><br>#040404</div>
+    <div class="tile bg-dark" style="height:200px"><img src="assets/svg/marathon-mark.svg" width="120"></div>
+    <div class="tile bg-dark" style="height:200px"><img src="assets/svg/marathon-mark-flat.svg" width="120"></div>
+    <div class="tile bg-dark x" style="height:200px"><img src="assets/svg/marathon-mark-ink.svg" width="120"></div>
+    <div class="tile bg-dark" style="height:200px"><img src="assets/svg/marathon-mark-paper.svg" width="120"></div>
+    <div class="tile bg-dark x" style="height:200px"><img src="assets/svg/marathon-mark-epaper.svg" width="120"></div>
+    <div class="tile bg-dark" style="height:200px"><img src="assets/png/marathon-mark-glyph-white-48.png" width="48"></div>
+
+    <div class="cap" style="align-self:center"><b>On light</b><br>#f5f5f5</div>
+    <div class="tile bg-light x" style="height:200px"><img src="assets/svg/marathon-mark.svg" width="120"></div>
+    <div class="tile bg-light x" style="height:200px"><img src="assets/svg/marathon-mark-flat.svg" width="120"></div>
+    <div class="tile bg-light" style="height:200px"><img src="assets/svg/marathon-mark-ink.svg" width="120"></div>
+    <div class="tile bg-light x" style="height:200px"><img src="assets/svg/marathon-mark-paper.svg" width="120"></div>
+    <div class="tile bg-light" style="height:200px"><img src="assets/svg/marathon-mark-epaper.svg" width="120"></div>
+    <div class="tile bg-light" style="height:200px"><img src="assets/png/marathon-mark-glyph-ink-48.png" width="48"></div>
+
+    <div class="cap" style="align-self:center"><b>On e-paper</b><br>1-bit, 180 dpi</div>
+    <div class="tile bg-paper x" style="height:200px"><img src="assets/svg/marathon-mark.svg" width="120"></div>
+    <div class="tile bg-paper x" style="height:200px"><img src="assets/svg/marathon-mark-flat.svg" width="120"></div>
+    <div class="tile bg-paper" style="height:200px"><img class="pix" src="assets/epaper/marathon-mark-1bit-96.png" width="96"></div>
+    <div class="tile bg-paper x" style="height:200px"><img src="assets/svg/marathon-mark-paper.svg" width="120"></div>
+    <div class="tile bg-paper" style="height:200px"><img class="pix" src="assets/epaper/marathon-mark-1bit-128.png" width="128"></div>
+    <div class="tile bg-paper" style="height:200px"><img class="pix" src="assets/png/marathon-mark-glyph-ink-32.png" width="32"></div>
+  </div>
+  <p style="margin-top:20px">Struck through: the teal disc on light is 1.4–2.1 : 1 against #f5f5f5 and fails the 3 : 1 graphics minimum; the ink disc vanishes on dark; e-paper has no teal and turns antialiased edges into speckle.</p>
+</section>
+
+<!-- ════════ 03 Lockups, clear space, minimum sizes ════════ -->
+<section>
+  <div class="eyebrow">03 · Lockups</div>
+  <h2>The wordmark stands on the M's line</h2>
+  <p>MARATHON in Source Sans 3 Semibold, caps, 0.32 em tracking, the face's kerning, drawn as outlines. In the horizontal lockup its caps are exactly the M's height and baseline, a quarter disc away. Stacked is the boot splash: caps D / 8, half a disc below.</p>
+  <div class="row" style="margin-top:36px;gap:24px;align-items:stretch">
+    <div class="card" style="flex:1.6">
+      <span class="tag now">Horizontal</span>
+      <div style="margin:40px 0 28px;position:relative">
+        <svg width="100%" viewBox="-30 -30 496.2 156" style="display:block">
+          <rect x="-24" y="-24" width="484.2" height="144" fill="none" stroke="#1de9b6" stroke-opacity=".5" stroke-dasharray="4 4"/>
+          <image href="assets/svg/marathon-lockup-horizontal.svg" x="0" y="0" width="436.18" height="96"/>
+          <path d="M20 34.08H440M20 63.91H440" stroke="#ef4444" stroke-width=".5"/>
+          <path d="M96 80V88M120 80V88M96 84H120" stroke="#f5f5f5" stroke-width=".5"/>
+          <text x="100" y="94" font-family="JetBrains Mono" font-size="5" fill="#f5f5f5">D/4</text>
+          <text x="-20" y="-14" font-family="JetBrains Mono" font-size="6" fill="#1de9b6">clear space D/4</text><text x="410" y="31" font-family="JetBrains Mono" font-size="5" fill="#ef4444">cap = M</text>
+        </svg>
+      </div>
+      <div class="row" style="gap:16px">
+        <div class="tile bg-light" style="flex:1;height:140px"><img src="assets/svg/marathon-lockup-horizontal-ink.svg" height="48"></div>
+        <div class="tile bg-dark" style="flex:1;height:140px"><img src="assets/svg/marathon-lockup-horizontal.svg" height="48"></div>
+      </div>
+    </div>
+    <div class="card" style="flex:1">
+      <span class="tag now">Stacked</span>
+      <div class="row" style="margin-top:28px;gap:16px">
+        <div class="tile bg-dark" style="flex:1;height:340px"><img src="assets/svg/marathon-lockup-stacked.svg" height="220"></div>
+        <div class="tile bg-light" style="flex:1;height:340px"><img src="assets/svg/marathon-lockup-stacked-ink.svg" height="220"></div>
+      </div>
+      <div class="cap">The splash signature: small, wide-tracked, far below. Never use the stacked lockup under 64 px of disc.</div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:48px">Minimum sizes</h3>
+  <div class="row" style="gap:24px;align-items:stretch;margin-top:12px">
+    <div class="card" style="flex:1.3">
+      <div class="row" style="align-items:flex-end;gap:36px">
+        <div style="text-align:center"><img class="pix" src="assets/findings/marathon-mark-16-full-cut.png" width="64"><div class="mono">16 px, full cut ×4</div></div>
+        <div style="text-align:center"><img class="pix" src="assets/png/marathon-mark-16.png" width="64"><div class="mono">16 px small cut ×4</div></div>
+        <div style="text-align:center"><img class="pix" src="assets/png/marathon-mark-24.png" width="96"><div class="mono">24 px ×4</div></div>
+        <div style="text-align:center"><img class="pix" src="assets/png/marathon-mark-glyph-white-16.png" width="64"><div class="mono">glyph 16 ×4</div></div>
+        <div style="text-align:center"><img src="assets/findings/marathon-mark-16-full-cut.png" width="16"> <img src="assets/png/marathon-mark-16.png" width="16"><div class="mono">1 : 1</div></div>
+      </div>
+      <div class="cap"><span class="tag prop">R2</span> At 16 px the master's diagonals fall under a pixel and the M reads as an H. The small cut is for 16–20 px only: 8 × 6 px M, 2 px stems, on the pixel grid.</div>
+    </div>
+    <div class="card" style="flex:1">
+      <table>
+        <tr><th>Asset</th><th>Screen</th><th>E-paper</th><th>Print</th></tr>
+        <tr><td>Mark</td><td class="n">24 px (16–20: R2)</td><td class="n">32 px</td><td class="n">6 mm</td></tr>
+        <tr><td>Horizontal lockup</td><td class="n">disc 24 px · 109 px wide</td><td class="n">disc 32 px</td><td class="n">30 mm wide</td></tr>
+        <tr><td>Stacked lockup</td><td class="n">disc 64 px</td><td class="n">disc 96 px</td><td class="n">disc 20 mm</td></tr>
+        <tr><td>Wordmark alone</td><td class="n">cap 8 px</td><td class="n">cap 10 px</td><td class="n">cap 2 mm</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ════════ 04 Colour + type ════════ -->
+<section>
+  <div class="eyebrow">04 · Colour and type</div>
+  <h2>One teal, a ladder of blacks, one face</h2>
+  <p>Brand teal is fixed. The interface's highlight follows the ambience (Meridian's is #7df0d4), so the mark never takes <code>Theme.highlightColor</code> or <code>MColors.accent</code>: it carries its own two stops.</p>
+  <div class="grid" style="grid-template-columns:repeat(6,1fr);margin-top:32px">
+    <div><div class="swatch" style="background:#5dffdc;color:#000">#5DFFDC</div><div class="cap"><b>Teal glow</b> · halo only<br>16.4 : 1 on ink</div></div>
+    <div><div class="swatch" style="background:#1de9b6;color:#000">#1DE9B6</div><div class="cap"><b>Teal bright</b> · disc top, action<br>13.1 : 1 on ink · M 13.4 : 1</div></div>
+    <div><div class="swatch" style="background:#00bfa5;color:#000">#00BFA5</div><div class="cap"><b>Teal</b> · disc bottom<br>8.8 : 1 on ink · M 9.0 : 1</div></div>
+    <div><div class="swatch" style="background:#00897b;color:#000">#00897B</div><div class="cap"><b>Teal dark</b><br>4.0 : 1 on paper</div></div>
+    <div><div class="swatch" style="background:#006b5d;color:#fff">#006B5D</div><div class="cap"><b>Teal darkest</b> · teal on light<br>5.9 : 1 on paper</div></div>
+    <div><div class="swatch" style="background:linear-gradient(#1de9b6,#00bfa5);color:#000">180° gradient</div><div class="cap"><b>Disc gradient</b> · the mark only<br>never reversed, never on light</div></div>
+    <div><div class="swatch" style="background:#000;color:#9a9a9a;border:1px solid #1a1b1c">#000000</div><div class="cap"><b>Black</b> · the M, OLED floor</div></div>
+    <div><div class="swatch" style="background:#040404;color:#9a9a9a;border:1px solid #1a1b1c">#040404</div><div class="cap"><b>Ink</b> · elev 0<br>18.8 : 1 with paper</div></div>
+    <div><div class="swatch" style="background:#121213;color:#9a9a9a">#121213</div><div class="cap"><b>Surface</b> · elev 2</div></div>
+    <div><div class="swatch" style="background:#282829;color:#9a9a9a">#282829</div><div class="cap"><b>Card</b> · elev 4</div></div>
+    <div><div class="swatch" style="background:#9a9a9a;color:#000">#9A9A9A</div><div class="cap"><b>Secondary</b><br>7.3 : 1 on ink</div></div>
+    <div><div class="swatch" style="background:#f5f5f5;color:#000">#F5F5F5</div><div class="cap"><b>Paper</b> · text, light floor</div></div>
+  </div>
+  <div class="row" style="margin-top:40px;gap:24px;align-items:stretch">
+    <div class="card" style="flex:1"><div class="eyebrow" style="color:var(--sec)">Wordmark · UI</div><div style="font-size:84px;font-weight:600;letter-spacing:.32em;margin-top:12px">MARATHON</div><div style="font-size:40px;font-weight:200;margin-top:4px">Source Sans 3 — ExtraLight 200 to Semibold 600</div><div class="cap">The UI face (it stands in for Sailfish's Sail Sans Pro). The wordmark is its Semibold, outlined, so it never depends on a font being installed.</div></div>
+    <div class="card" style="flex:.7"><div class="eyebrow" style="color:var(--sec)">Mono</div><div style="font-family:'JetBrains Mono';font-size:40px;margin-top:20px;color:var(--teal)">26121801</div><div class="cap">JetBrains Mono for versions, sizes, paths and the Flash app's device detail.</div><div class="cap" style="margin-top:24px"><span class="tag no">Retire</span> Sora: still Plymouth.ttf, so the splash says M A R A T H O N in a face the UI no longer uses.</div></div>
+  </div>
+</section>
+
+<!-- ════════ 05 In the product ════════ -->
+<section>
+  <div class="eyebrow">05 · In the product</div>
+  <h2>The mark marks thresholds</h2>
+  <p>It appears where the system speaks for itself: power on, first run, update, the installer, About. It stays off the person's space: lock screen, home, status bar, notifications from apps, the sleep clock.</p>
+
+  <div class="row" style="margin-top:40px;gap:40px;align-items:flex-end">
+    <div style="text-align:center"><div class="phone"><div class="screen" style="width:236px;height:520px"><img src="assets/boot/boot-jolla-jp2601-1032x2272.png"></div></div><div class="label">Jolla · 1032 × 2272 · scale 2</div></div>
+    <div style="text-align:center"><div class="phone" style="border-radius:22px"><div class="screen" style="width:260px;height:260px;border-radius:8px"><img src="assets/boot/boot-zinwa-q25-720x720.png"></div><div class="kb"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="label">Zinwa Q25 · 720 × 720</div></div>
+    <div style="text-align:center"><div class="phone" style="background:#cfcfca;border-color:#b5b5b0;border-radius:22px"><div class="screen" style="width:210px;height:280px;border-radius:4px;background:#fff"><img src="assets/boot/boot-minimal-mp01-600x800.png"></div><div class="kb e"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="label">MP01 e-paper · 600 × 800 · 1-bit</div></div>
+    <div style="text-align:center"><div class="phone"><div class="screen" style="width:236px;height:472px"><img src="assets/boot/boot-purism-librem5-720x1440.png"></div></div><div class="label">Librem 5 · PinePhone · 720 × 1440 · scale 2</div></div>
+    <div style="text-align:center"><div style="background:#111;border:2px solid #2a2a2b;border-radius:8px;padding:10px"><div style="width:480px;height:270px;overflow:hidden;border-radius:2px"><img src="assets/boot/boot-raspberry-pi5-hdmi-1920x1080.png" width="480"></div></div><div class="label">Pi 5 on HDMI · 1920 × 1080</div></div>
+  </div>
+  <p style="margin-top:20px">Boot splash, drawn as Plymouth places it: the 96 px disc at the device scale, 24 px above centre, the stacked lockup's wordmark below. The glow belongs to this moment only.</p>
+
+  <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:48px">
+    <!-- Handover -->
+    <div class="card"><h3>Splash → PIN, one motion</h3>
+      <div class="row" style="gap:10px;margin-top:16px;justify-content:center">
+        <div style="width:110px;height:220px;background:#000;border-radius:10px;position:relative;border:1px solid #2a2a2b"><img src="assets/svg/marathon-mark.svg" width="34" style="position:absolute;left:38px;top:85px"></div>
+        <div style="width:110px;height:220px;background:#000;border-radius:10px;position:relative;border:1px solid #2a2a2b"><img src="assets/svg/marathon-mark.svg" width="26" style="position:absolute;left:42px;top:58px"><div style="position:absolute;left:30px;top:112px;width:50px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;opacity:.5"><i style="height:12px;border-radius:6px;background:#2a2a2b"></i><i style="height:12px;border-radius:6px;background:#2a2a2b"></i><i style="height:12px;border-radius:6px;background:#2a2a2b"></i><i style="height:12px;border-radius:6px;background:#2a2a2b"></i><i style="height:12px;border-radius:6px;background:#2a2a2b"></i><i style="height:12px;border-radius:6px;background:#2a2a2b"></i></div></div>
+        <div style="width:110px;height:220px;background:#000;border-radius:10px;position:relative;border:1px solid #2a2a2b"><img src="assets/svg/marathon-mark.svg" width="22" style="position:absolute;left:44px;top:44px"><div style="position:absolute;left:0;right:0;top:76px;text-align:center;font-size:10px;color:#7df0d4">Enter PIN</div><div style="position:absolute;left:24px;top:100px;width:62px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px"><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i><i style="height:14px;border-radius:7px;background:#2a2a2b"></i></div></div>
+      </div>
+      <div class="cap"><span class="tag prop">Applied</span> MarathonHomeUnlock lifts the splash's logo into the disc above the pad. Keep: the mark becomes the lock you open.</div></div>
+    <!-- OOBE -->
+    <div class="card"><h3>First run: hello and finish</h3>
+      <div class="row" style="gap:16px;margin-top:16px;justify-content:center">
+        <div style="width:150px;height:300px;background:#040404;border-radius:12px;border:1px solid #2a2a2b;display:flex;flex-direction:column;align-items:center;padding-top:56px"><img src="assets/svg/marathon-mark.svg" width="72"><img src="assets/svg/marathon-wordmark.svg" height="7" style="margin-top:18px;opacity:.7"><div style="font-size:26px;font-weight:200;margin-top:22px">Hello</div><div style="margin-top:auto;margin-bottom:22px;width:110px;height:26px;border-radius:4px;background:#1de9b6;color:#000;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center">Get started</div></div>
+        <div style="width:150px;height:300px;background:#040404;border-radius:12px;border:1px solid #2a2a2b;display:flex;flex-direction:column;align-items:center;padding-top:14px;gap:6px"><svg width="0" height="0" style="position:absolute"><defs><linearGradient id="tf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1de9b6"/><stop offset="1" stop-color="#00bfa5"/></linearGradient></defs></svg><svg width="50" height="50" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46.5" fill="none" stroke="#1de9b6" stroke-opacity=".3" stroke-width="3"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M13 44V17L28 36 43 17V44" fill="none" stroke="#1de9b6" stroke-width="6" stroke-dasharray="34 200"/></svg><svg width="50" height="50" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46.5" fill="none" stroke="#1de9b6" stroke-opacity=".3" stroke-width="3"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M13 44V17L28 36 43 17V44" fill="none" stroke="#1de9b6" stroke-width="6" stroke-dasharray="70 200"/></svg><svg width="50" height="50" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46.5" fill="none" stroke="#1de9b6" stroke-opacity=".3" stroke-width="3"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M13 44V17L28 36 43 17V44" fill="none" stroke="#1de9b6" stroke-width="6" stroke-dasharray="103 200"/></svg><svg width="50" height="50" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="url(#tf)"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z" fill="#000"/></svg><div style="font-size:15px;font-weight:200;margin-top:2px">You're all set</div></div>
+      </div>
+      <div class="cap"><span class="tag prop">Applied</span> Hello: the stacked wordmark in place of the ambience-tinted label. Finish: the M's outline draws on, then the disc fills (900 ms). Once in a phone's life; never on e-paper.</div></div>
+    <!-- About -->
+    <div class="card"><h3>About</h3>
+      <div style="margin:16px auto 0;width:220px;height:300px;background:#040404;border-radius:12px;border:1px solid #2a2a2b;padding:18px 16px">
+        <div style="display:flex;flex-direction:column;align-items:center;padding:12px 0 16px;border-bottom:1px solid #1a1b1c"><img src="assets/svg/marathon-mark.svg" width="52"><div style="font-size:17px;font-weight:300;margin-top:10px">Marathon OS</div><div style="font-family:'JetBrains Mono';font-size:10px;color:#9a9a9a;margin-top:2px">26121801</div></div>
+        <div style="font-size:11px;color:#7df0d4;margin-top:12px">Device name</div><div style="font-size:12px">Q25</div>
+        <div style="font-size:11px;color:#7df0d4;margin-top:10px">Model</div><div style="font-size:12px">Zinwa Q25</div>
+        <div style="font-size:11px;color:#7df0d4;margin-top:10px">Kernel</div><div style="font-size:12px;font-family:'JetBrains Mono'">mainline</div>
+      </div>
+      <div class="cap"><span class="tag prop">Applied</span> The mark heads the one page that is about Marathon itself.</div></div>
+    <!-- Updates -->
+    <div class="card"><h3>Updates</h3>
+      <div style="margin:16px auto 0;width:220px;height:180px;background:#000;border-radius:12px;border:1px solid #2a2a2b;position:relative;overflow:hidden"><img src="assets/boot/boot-zinwa-q25-720x720.png" style="width:220px;position:absolute;top:-20px"><div style="position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:11px;color:#f5f5f5">Finishing update…</div></div>
+      <div style="margin:12px auto 0;width:220px;background:#121213;border-radius:6px;padding:10px;display:flex;gap:10px;align-items:center"><img src="assets/png/marathon-mark-glyph-white-24.png" width="20"><div><div style="font-size:12px;font-weight:600">Marathon OS 26121801</div><div style="font-size:11px;color:#9a9a9a">Ready to install · 212 MB</div></div></div>
+      <div class="cap"><span class="tag prop">Applied</span> The splash says "Finishing update…". System-update notifications take the glyph mark; no app's notification ever does.</div></div>
+  </div>
+
+  <div class="grid" style="grid-template-columns:1.25fr 1fr 1fr;margin-top:24px">
+    <!-- Flash -->
+    <div class="card"><h3>Marathon Flash</h3>
+      <div style="margin-top:16px;background:#040404;border:1px solid #1a1b1c;border-radius:6px">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 22px;border-bottom:1px solid #161718"><div style="display:flex;align-items:center;gap:10px"><img src="assets/svg/marathon-lockup-horizontal.svg" height="30"><span style="font-size:17px;color:#9a9a9a;margin-left:6px">Flash</span></div><div style="display:flex;gap:8px;align-items:center;background:#0d0d0e;padding:6px 10px;border-radius:4px;font-size:12px"><span style="width:7px;height:7px;border-radius:9px;background:#1de9b6"></span>Zinwa Q25 connected</div></div>
+        <div style="padding:22px;font-size:26px;font-weight:200">Which phone are you installing on?</div>
+      </div>
+      <div class="row" style="margin-top:16px;gap:18px;align-items:flex-end">
+        <div style="text-align:center"><div style="width:96px;height:96px;border-radius:22px;background:#040404;border:1px solid #2a2a2b;display:flex;align-items:center;justify-content:center"><img src="assets/svg/marathon-mark.svg" width="68"></div><div class="mono" style="margin-top:6px">app icon</div></div>
+        <div style="text-align:center"><div style="width:48px;height:48px;border-radius:11px;background:#040404;border:1px solid #2a2a2b;display:flex;align-items:center;justify-content:center"><img src="assets/svg/marathon-mark.svg" width="34"></div><div class="mono" style="margin-top:6px">48</div></div>
+        <p style="font-size:15px;flex:1"><span class="tag prop">Applied</span> The header uses the lockup as specified: caps as tall as the M, on its baseline. The window icon is the mark on an ink tile.</p>
+      </div></div>
+    <!-- Social + web -->
+    <div class="card"><h3>GitHub and the web</h3>
+      <img src="assets/social/github-social-preview-1280x640.png" width="100%" style="margin-top:16px;border-radius:4px;border:1px solid #1a1b1c">
+      <div style="margin-top:14px;background:#1c1c1d;border-radius:8px 8px 0 0;padding:8px 12px;display:flex;align-items:center;gap:8px;width:260px"><img src="assets/web/favicon-16.png" width="16"><span style="font-size:13px">Marathon OS</span><span style="margin-left:auto;color:#5a5a5a">×</span></div>
+      <div class="cap">Social preview 1280 × 640, favicon set, touch and maskable icons. The README shows the horizontal lockup, ink or colour by the reader's theme.</div></div>
+    <!-- E-paper -->
+    <div class="card"><h3>MP01 when it is off</h3>
+      <div class="row" style="gap:16px;margin-top:16px;justify-content:center">
+        <div style="width:120px;height:160px;background:#fff;border:6px solid #cfcfca;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:34px;font-weight:600;color:#000">9:41</div><div style="font-size:10px;color:#000">Fri 18 Dec</div></div>
+        <div style="width:120px;height:160px;background:#fff;border:6px solid #cfcfca;border-radius:6px;display:flex;align-items:center;justify-content:center"><img src="assets/boot/boot-minimal-mp01-600x800.png" width="108"></div>
+      </div>
+      <div class="cap">Asleep, the panel keeps the person's clock: no mark. <span class="tag no">Not built</span> Powered off, it keeps the last image it was given, so shutdown leaves the ink lockup, not a frozen half-screen.</div></div>
+  </div>
+
+  <div class="card" style="margin-top:24px">
+    <h3>Deliberately without the mark</h3>
+    <div class="grid" style="grid-template-columns:repeat(6,1fr);margin-top:12px;font-size:16px;color:var(--sec)">
+      <div><b style="color:var(--text)">Lock screen.</b> The ambience and the clock are the person's.</div>
+      <div><b style="color:var(--text)">Status bar.</b> It carries state. A logo there is a wasted 24 px.</div>
+      <div><b style="color:var(--text)">Charging when off.</b> The battery is the message.</div>
+      <div><b style="color:var(--text)">Home and switcher.</b> Apps and frames; the system steps back.</div>
+      <div><b style="color:var(--text)">The Store's icon.</b> An app takes its category shape, not the mark.</div>
+      <div><b style="color:var(--text)">AI surfaces.</b> No sparkle, and no mark standing in for one.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ════════ 06 Misuse ════════ -->
+<section>
+  <div class="eyebrow">06 · Misuse</div>
+  <h2>Don't</h2>
+  <div class="grid" style="grid-template-columns:repeat(6,1fr);margin-top:32px">
+    <div><div class="tile bg-dark x" style="height:180px"><img src="assets/svg/marathon-mark.svg" width="100" style="transform:scaleX(1.4)"></div><div class="cap">Stretch or squash it.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><svg width="100" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#a85968"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z"/></svg></div><div class="cap">Recolour it, ambience highlight included.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><img src="assets/svg/marathon-mark.svg" width="100" style="transform:rotate(-18deg)"></div><div class="cap">Rotate it.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><svg width="100" viewBox="0 0 96 96"><circle cx="48" cy="48" r="48" fill="#1de9b6"/><text x="48" y="64" text-anchor="middle" font-family="Source Sans 3" font-weight="700" font-size="46">M</text></svg></div><div class="cap">Set the M in a font.</div></div>
+    <div><div class="tile bg-light x" style="height:180px"><img src="assets/svg/marathon-mark.svg" width="100"></div><div class="cap">Put the teal disc on a light surface.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><svg width="100" viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="none" stroke="#1de9b6" stroke-width="3"/><path transform="translate(20.16 20.16) scale(.9942857)" d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z" fill="#1de9b6"/></svg></div><div class="cap">Outline it as a ring.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><div style="width:100px;height:100px;border-radius:50%;background:radial-gradient(circle at 35% 25%,#b8fff0,#1de9b6 40%,#007a68);box-shadow:0 10px 18px rgba(0,0,0,.8),inset 0 2px 0 #fff;display:flex;align-items:center;justify-content:center"><img src="assets/png/marathon-mark-glyph-ink-48.png" style="display:none"><svg width="58" viewBox="0 0 56 56"><path d="M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z"/></svg></div></div><div class="cap">Gloss, bevel or shadow it. The mark is matte.</div></div>
+    <div><div class="tile bg-light x" style="height:180px"><img src="assets/svg/marathon-mark.svg" width="100" style="filter:drop-shadow(0 0 22px #1de9b6)"></div><div class="cap">Glow it outside the boot splash.</div></div>
+    <div><div class="tile x" style="height:180px;background:repeating-linear-gradient(35deg,#3a6b9c 0 14px,#c89545 14px 28px,#4a8a5e 28px 42px)"><img src="assets/svg/marathon-mark.svg" width="100"></div><div class="cap">Lay it on a busy image without a plate.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px;position:relative"><img src="assets/svg/marathon-mark.svg" width="100"><svg width="34" viewBox="0 0 24 24" style="position:absolute;right:52px;top:30px"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" fill="#f5f5f5"/></svg></div><div class="cap">Add a sparkle, or anything else.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px"><img src="assets/findings/legacy-readme-and-unl0kr-logo.png" width="120"></div><div class="cap">Use the retired striped M.</div></div>
+    <div><div class="tile bg-dark x" style="height:180px;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:10px"><img src="assets/svg/marathon-mark.svg" width="44"><span style="font-size:24px;font-weight:700;font-family:sans-serif">Marathon OS</span></div><div style="font-family:serif;font-size:18px;letter-spacing:.5em">M A R A T H O N</div></div><div class="cap">Rebuild the wordmark in live type.</div></div>
+  </div>
+</section>
+
+<!-- ════════ 07 Today's inconsistencies ════════ -->
+<section>
+  <div class="eyebrow">07 · Audit</div>
+  <h2>What the audit found, and what changed</h2>
+  <div class="row" style="gap:24px;margin-top:28px;align-items:stretch">
+    <div class="card" style="flex:1.7">
+      <table>
+        <tr><th>Where</th><th>What it was</th><th>Fixed by</th></tr>
+        <tr><td class="n">shell/qml/ui/MMarathonMark.qml:99–104</td><td>The M is a 56 × 56 Shape scaled up with <code>layer.enabled</code>: its texture is 56 px, so any mark larger than about 96 px of disc is an upscaled bitmap (OOBE: soft, stepped edges).</td><td>MarathonMark.qml (Marathon.Silica): curve renderer, <code>ShapePath.scale</code>, drawn at size.</td></tr>
+        <tr><td class="n">github-media/marathon.png · packaging/packages/marathon-boot-logo/marathon-logo.png</td><td>The README logo and the unl0kr background are a different, generated mark (striped M in a square, 1.4 MB, C2PA "GPT-4o").</td><td>Lockup in the README; splash render for unl0kr.</td></tr>
+        <tr><td class="n">shell/resources/branding/marathon-boot-splash.svg:40 and boot-splash/*.png</td><td>M at half size and 14 px left, 13.5 px up of the disc's centre; wordmark in Inter.</td><td>Deleted.</td></tr>
+        <tr><td class="n">shell/resources/plymouth/marathon/</td><td>A stale copy of the theme with that same off-centre logo; the packaged theme is right.</td><td>Delete.</td></tr>
+        <tr><td class="n">marathon.script:34 · marathon-epaper.script:19 · MarathonBootSplash.qml:45</td><td>The splash wordmark is "M A R A T H O N" in Sora through Plymouth's text plugin: spaces for tracking, a retired face.</td><td>The wordmark PNG from the master, in Plymouth and the shell.</td></tr>
+        <tr><td class="n">OobeHello.qml:90–95 · MMarathonMark.qml:123–127 · ui.rs:114–125</td><td>Three wordmarks: ambience-tinted Silica label; Light with size-derived tracking; Semibold 0.32 em with hand kerning.</td><td>One outlined wordmark.</td></tr>
+        <tr><td class="n">MMarathonMark.qml:75 · ui.rs:180 · build-marathon-logo.py:106</td><td>A 1 px white rim at 15 %, 15 % and 18 %: a glass edge on a matte mark, 6 % of the disc at 16 px.</td><td>Remove (R3).</td></tr>
+        <tr><td class="n">Plymouth on Jolla, Librem 5, PinePhone</td><td>Device scale 2 doubles the 200 px logo: the first thing the phone shows is an upscaled bitmap.</td><td>DeviceScale=1 and the script's own scale with @2x images.</td></tr>
+        <tr><td class="n">ds-foundations.jsx:22, 71, 150</td><td>Says the label is lowercase (it renders caps) and that the mark is "concentric horizons" (that is the Intelligence mark).</td><td>R1 M, Semibold wordmark, ink on light.</td></tr>
+      </table>
+    </div>
+    <div class="card" style="flex:1">
+      <div class="row" style="gap:16px;flex-wrap:wrap">
+        <div style="text-align:center"><img src="assets/findings/legacy-readme-and-unl0kr-logo.png" width="180"><div class="mono">README, unl0kr</div></div>
+        <div style="text-align:center"><img src="assets/findings/legacy-shell-plymouth-logo.png" width="180"><div class="mono">shell/resources/plymouth</div></div>
+        <div style="text-align:center"><img src="assets/findings/legacy-boot-splash-720.png" width="180"><div class="mono">boot-splash-720.png</div></div>
+      </div>
+      <div style="margin-top:20px"><img src="assets/findings/mmarathonmark-layer-texture.png" width="100%" style="border-radius:4px"><div class="cap">The M as MMarathonMark draws it at 3.4× (left), and with the layer at the drawn size (right). Qt 6 offscreen grab.</div></div>
+    </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>
