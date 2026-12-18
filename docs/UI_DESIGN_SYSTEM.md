@@ -181,10 +181,12 @@ stay crisp, and type stays light.
    when off and faded when unavailable. A tap switches it; holding it opens
    its settings page.
 
-Built this way: Quick Settings (three across, in sideways pages of two rows on
-a square screen and all on one page on a tall one; cards, switches, sliders and
-now playing share one disc, one label and status size and one row height, a
-section's gap apart; shortcuts on the same three columns; §7.5), the Hub (notifications on the
+Built this way: Quick Settings (switches as many across as fit two touch
+targets and their widest name: three on a square screen, four on a tall phone,
+in sideways pages of two rows on a square screen and all on one page on a tall
+one; cards three across; cards, switches, sliders and now playing share one
+disc, one label and status size and one row height, a section's gap apart;
+shortcuts on the cards' three columns; §7.5), the Hub (notifications on the
 ambience: flat tinted avatar, unread dot), the power menu and keypads (flat
 discs), the switcher (flat frames). Flat controls: `MCircularIconButton`,
 Keel `Button` (a pill), Keel `Keypad` (discs), the pressed row
@@ -470,9 +472,16 @@ springs open or shut from the release velocity (`GestureTracker`).
   of the card, chevron included, opens the page. A switch card's chevron
   is centred in its own column behind a hairline, clear of the edge. Alarm and event are links
   (flat disc, no chevron); battery switches the saver.
+- **Switches** sit as many across as fit two touch targets and their
+  widest name (three on a square phone, four on a tall one, up to five);
+  a longer translation drops a column rather than cutting a name. The
+  cards, the info row and the shortcuts stay three across; the grids share
+  their outer edges.
 - **Sliders** are Silica's `Slider` on a card row: the glyph on the discs'
   centre line, the line from where the cards' names start, the value a
-  large padding in; a haptic tick at either end.
+  large padding in; a haptic tick at either end. Brightness carries
+  automatic brightness on its glyph's disc (lit: Auto; ring: Manual), so
+  it is not a switch of its own.
 - **Now playing** appears and leaves with an `entrance` reveal. Tall
   screens get the full card (art or the source app's icon, title, artist,
   the app and "Paused", a seekable scrubber, a centred transport); square
