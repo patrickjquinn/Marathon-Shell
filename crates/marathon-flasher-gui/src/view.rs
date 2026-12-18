@@ -13,16 +13,15 @@ use gpui::{
     FontWeight, HighlightStyle, PathPromptOptions, SharedString, StyledText, Task, Window,
 };
 use marathon_flasher::device::{Manifest, Protocol};
-use marathon_flasher::human_size;
 use marathon_flasher::mtk::brom::chip;
 use marathon_flasher::usb::hex;
 
 use crate::phones::{self, Phone, PHONES};
 use crate::state::{Model, Note, Status, Transfer};
 use crate::ui::{
-    self, ease_out, icon, link, mono, phone_drawing, pill, primary, rail_item, secondary, spaced,
-    text, title, Icon, Mark, Pill, ACCENT, AMBER, AMBER_FLOOR, AMBER_TEXT, ELEVATED, ERROR, FLOOR,
-    HINT, RING, SANS, SECONDARY, SURFACE, TEXT,
+    self, ascent, ease_out, icon, link, mono, mono_ascent, phone_drawing, pill, primary, rail_item,
+    secondary, spaced, text, title, Icon, Mark, Pill, ACCENT, AMBER, AMBER_FLOOR, AMBER_TEXT,
+    ELEVATED, ERROR, FLOOR, HINT, RING, SANS, SECONDARY, SURFACE, TEXT,
 };
 use crate::worker::{self, Command, Event};
 
@@ -320,6 +319,7 @@ impl Flasher {
             .w(px(RAIL))
             .flex_shrink_0()
             .p(px(32.))
+            .pb(px(40.))
             .flex()
             .flex_col()
             .gap(px(4.))
@@ -395,7 +395,7 @@ impl Flasher {
                 PHONES[i].name
             ),
             (Some(id), None) => format!(
-                "The phone on USB has a chip this Flasher does not know ({:#06x}).",
+                "The phone on USB has a chip Marathon Flash does not know ({:#06x}).",
                 id.hwcode
             ),
             (None, _) if self.model.connected() => "A phone is on USB; looking at it now.".into(),
@@ -414,7 +414,7 @@ impl Flasher {
                 SECONDARY,
             ),
             _ => (
-                format!("The Flasher cannot install the {} yet.", p.name),
+                format!("Marathon Flash cannot install the {} yet.", p.name),
                 SECONDARY,
             ),
         };
@@ -454,7 +454,7 @@ impl Flasher {
                 .child(title(
                     format!("Get the {} ready", p.short),
                     format!(
-                        "The {} installs over fastboot, which the Flasher cannot speak yet. Step 4 shows what the install will write.",
+                        "The {} installs over fastboot, which Marathon Flash cannot speak yet. Step 4 shows what the install will write.",
                         p.name
                     ),
                     640.,
@@ -470,7 +470,7 @@ impl Flasher {
                             text(
                                 19.,
                                 TEXT,
-                                "Nothing to do yet. Fastboot support is not yet available in the Flasher.",
+                                "Nothing to do yet. Fastboot support is not yet available in Marathon Flash.",
                             ),
                         ))),
                 )
@@ -495,7 +495,7 @@ impl Flasher {
             .gap(px(28.))
             .child(title(
                 format!("Put the {} in download mode", p.short),
-                "You don't need to unlock anything. The Flasher saves the phone's own startup files to this computer first, so you can go back to Android later.",
+                "You don't need to unlock anything. Marathon Flash saves the phone's own startup files to this computer first, so you can go back to Android later.",
                 640.,
             ))
             .child(
@@ -522,16 +522,17 @@ impl Flasher {
                 "Choose file",
             ),
         };
-        let agent = div()
-            .flex()
-            .flex_wrap()
-            .items_baseline()
-            .gap(px(8.))
-            .child(text(19., TEXT, said))
-            .child(
+        let agent = ui::baseline([
+            (ascent(19.), text(19., TEXT, said).into_any_element()),
+            (
+                ascent(17.),
                 link("choose-agent", 17., ACCENT, action)
-                    .on_click(cx.listener(|_, _, _, cx| Self::choose_agent(cx))),
-            );
+                    .on_click(cx.listener(|_, _, _, cx| Self::choose_agent(cx)))
+                    .into_any_element(),
+            ),
+        ])
+        .flex_wrap()
+        .gap(px(8.));
         div()
             .flex()
             .flex_col()
@@ -559,22 +560,28 @@ impl Flasher {
     }
 
     /// What the phone said about itself, where the steps were.
+    #[allow(clippy::too_many_lines, reason = "one panel's layout")]
     fn details(&self, cx: &mut Context<Self>) -> Div {
         let Some(id) = &self.model.identity else {
             return div();
         };
         let t = id.target;
         let on = |b: bool| if b { "on" } else { "off" };
-        let chip_name = chip(id.hwcode).map_or("unknown to this Flasher", |c| c.description);
-        let row = |k: &'static str, v: AnyElement| {
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(16.))
-                .child(text(15., SECONDARY, k).w(px(96.)).flex_shrink_0())
-                .child(div().min_w(px(0.)).child(v))
+        let chip_name = chip(id.hwcode).map_or("unknown to Marathon Flash", |c| c.description);
+        let row = |k: &'static str, (a, v): (f32, AnyElement)| {
+            ui::baseline([
+                (
+                    ascent(15.),
+                    text(15., SECONDARY, k)
+                        .w(px(96.))
+                        .flex_shrink_0()
+                        .into_any_element(),
+                ),
+                (a, div().min_w(px(0.)).child(v).into_any_element()),
+            ])
+            .gap(px(16.))
         };
-        let plain = |s: String| text(17., TEXT, s).into_any_element();
+        let plain = |s: String| (ascent(17.), text(17., TEXT, s).into_any_element());
         let code = |s: String| mono(13., TEXT, s).into_any_element();
         let partitions = match self.model.status {
             Status::StartingAgent => "Reading the partition table…".to_owned(),
@@ -607,30 +614,58 @@ impl Flasher {
             ))
             .child(row(
                 "ME ID",
-                code(id.meid.as_deref().map_or_else(|| "not given".into(), hex)),
+                (
+                    mono_ascent(13.),
+                    code(id.meid.as_deref().map_or_else(|| "not given".into(), hex)),
+                ),
             ))
             .child(row(
                 "SoC ID",
-                code(id.socid.as_deref().map_or_else(|| "not given".into(), hex)),
+                // Two even lines, not a ragged wrap.
+                (
+                    mono_ascent(13.),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .children(
+                            id.socid
+                                .as_deref()
+                                .map_or_else(
+                                    || vec!["not given".into()],
+                                    |b| b.chunks(16).map(hex).collect(),
+                                )
+                                .into_iter()
+                                .map(code),
+                        )
+                        .into_any_element(),
+                ),
             ))
             .child(row("Partitions", plain(partitions)))
-            .when(self.agent.is_none(), |d| {
-                d.child(
-                    link(
-                        "choose-agent",
-                        17.,
-                        ACCENT,
-                        "Choose the download agent file",
-                    )
-                    .on_click(cx.listener(|_, _, _, cx| Self::choose_agent(cx))),
-                )
-            })
-            .when(self.model.status == Status::Ready, |d| {
-                d.child(
-                    link("restart", 17., ACCENT, "Restart the phone")
-                        .on_click(cx.listener(|this, _, _, _| this.command(Command::Restart))),
-                )
-            })
+            .child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .when(self.agent.is_none(), |d| {
+                        d.child(
+                            link(
+                                "choose-agent",
+                                17.,
+                                ACCENT,
+                                "Choose the download agent file",
+                            )
+                            .on_click(cx.listener(|_, _, _, cx| Self::choose_agent(cx))),
+                        )
+                    })
+                    .when(self.model.status == Status::Ready, |d| {
+                        d.child(
+                            link("restart", 17., ACCENT, "Restart the phone").on_click(
+                                cx.listener(|this, _, _, _| this.command(Command::Restart)),
+                            ),
+                        )
+                    }),
+            )
     }
 
     fn checks(&self) -> Div {
@@ -747,12 +782,20 @@ impl Flasher {
                     .items_end()
                     .gap(px(4.))
                     .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(5.))
-                            .child(text(32., TEXT, gb(d.done)).font_weight(FontWeight::EXTRA_LIGHT))
-                            .child(text(18., SECONDARY, format!("of {} GB", gb(d.total)))),
+                        ui::baseline([
+                            (
+                                ascent(32.),
+                                text(32., TEXT, gb(d.done))
+                                    .font_weight(FontWeight::EXTRA_LIGHT)
+                                    .into_any_element(),
+                            ),
+                            (
+                                ascent(18.),
+                                text(18., SECONDARY, format!("of {} GB", gb(d.total)))
+                                    .into_any_element(),
+                            ),
+                        ])
+                        .gap(px(5.)),
                     )
                     .children(
                         self.model
@@ -783,7 +826,7 @@ impl Flasher {
                     .child(text(
                         15.,
                         SECONDARY,
-                        "The Flasher cannot download releases yet",
+                        "Marathon Flash cannot download releases yet",
                     )),
             ),
         };
@@ -850,7 +893,7 @@ impl Flasher {
                 text(
                     14.,
                     ACCENT,
-                    format!("done · {} · {}", human_size(b.total()), tilde(&b.dir)),
+                    format!("done · {} · {}", size(b.total()), tilde(&b.dir)),
                 ),
             ),
             Some(b) if self.model.status == Status::Reading => file_row(
@@ -872,29 +915,34 @@ impl Flasher {
                 mono(
                     14.,
                     TEXT,
-                    format!("{} / {}", human_size(b.bytes_done()), human_size(b.total())),
+                    format!("{} / {}", size(b.bytes_done()), size(b.total())),
                 ),
             ),
             _ if self.model.can_back_up() => file_row(
                 Icon::Next,
                 text(17., TEXT, label),
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(12.))
-                    .child(text(
-                        14.,
-                        SECONDARY,
-                        format!(
-                            "{} partitions · to {}",
-                            names.len(),
-                            tilde(&Self::backups_root())
-                        ),
-                    ))
-                    .child(
-                        link("back-up", 15., ACCENT, "Back up")
-                            .on_click(cx.listener(|this, _, _, cx| this.back_up(cx))),
+                ui::baseline([
+                    (
+                        ascent(14.),
+                        text(
+                            14.,
+                            SECONDARY,
+                            format!(
+                                "{} partitions · to {}",
+                                names.len(),
+                                tilde(&Self::backups_root())
+                            ),
+                        )
+                        .into_any_element(),
                     ),
+                    (
+                        ascent(15.),
+                        link("back-up", 15., ACCENT, "Back up")
+                            .on_click(cx.listener(|this, _, _, cx| this.back_up(cx)))
+                            .into_any_element(),
+                    ),
+                ])
+                .gap(px(12.)),
             ),
             _ => {
                 let (right, colour) = match &self.model.note {
@@ -926,11 +974,9 @@ impl Flasher {
         let mut rows = Vec::new();
         if !i.backup.is_empty() {
             let (right, colour, fill) = match &self.model.backup {
-                Some(b) if b.finished() => {
-                    (format!("done · {}", human_size(b.total())), ACCENT, 1.)
-                }
+                Some(b) if b.finished() => (format!("done · {}", size(b.total())), ACCENT, 1.),
                 Some(b) if self.model.status == Status::Reading => (
-                    format!("{} / {}", human_size(b.bytes_done()), human_size(b.total())),
+                    format!("{} / {}", size(b.bytes_done()), size(b.total())),
                     TEXT,
                     b.fraction(),
                 ),
@@ -964,25 +1010,32 @@ impl Flasher {
                 _ => (text(16., SECONDARY, right), 0.),
             };
             rows.push(plan_row(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(5.))
-                    .child(text(16., TEXT, g.install_label()))
-                    .child(mono(14., SECONDARY, g.partitions.join(" · "))),
+                ui::baseline([
+                    (
+                        ascent(16.),
+                        text(16., TEXT, g.install_label()).into_any_element(),
+                    ),
+                    (
+                        mono_ascent(14.),
+                        mono(14., SECONDARY, g.partitions.join(" · ")).into_any_element(),
+                    ),
+                ])
+                .gap(px(5.)),
                 right,
                 ui::progress(4., fill, live && g.is_system()),
             ));
         }
         if let Some(slot) = &i.set_active {
             rows.push(plan_row(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(5.))
-                    .child(text(16., TEXT, "Make slot"))
-                    .child(mono(14., SECONDARY, slot.clone()))
-                    .child(text(16., TEXT, "active")),
+                ui::baseline([
+                    (ascent(16.), text(16., TEXT, "Make slot").into_any_element()),
+                    (
+                        mono_ascent(14.),
+                        mono(14., SECONDARY, slot.clone()).into_any_element(),
+                    ),
+                    (ascent(16.), text(16., TEXT, "active").into_any_element()),
+                ])
+                .gap(px(5.)),
                 text(16., SECONDARY, "not yet available"),
                 ui::progress(4., 0., false),
             ));
@@ -1004,17 +1057,22 @@ impl Flasher {
                 .backup
                 .as_ref()
                 .map_or_else(Self::backups_root, |b| b.dir.clone());
-            div()
-                .flex()
-                .flex_wrap()
-                .items_baseline()
-                .child(text(
-                    15.,
-                    SECONDARY,
-                    "If anything stops, your backup is at\u{a0}",
-                ))
-                .child(mono(15., TEXT, tilde(&dir)))
-                .child(text(15., SECONDARY, ". Restore is not yet available."))
+            ui::baseline([
+                (
+                    ascent(15.),
+                    text(15., SECONDARY, "If anything stops, your backup is at\u{a0}")
+                        .into_any_element(),
+                ),
+                (
+                    mono_ascent(15.),
+                    mono(15., TEXT, tilde(&dir)).into_any_element(),
+                ),
+                (
+                    ascent(15.),
+                    text(15., SECONDARY, ". Restore is not yet available.").into_any_element(),
+                ),
+            ])
+            .flex_wrap()
         };
         div()
             .gap(px(28.))
@@ -1040,33 +1098,31 @@ impl Flasher {
                         ),
                         None => title(
                             "Install Marathon",
-                            "Not yet available: the Flasher cannot write to a phone yet.",
+                            "Not yet available: Marathon Flash cannot write to a phone yet.",
                             640.,
                         ),
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .child(
-                                div()
-                                    .text_size(px(96.))
-                                    .line_height(relative(0.9))
-                                    .font_weight(FontWeight::EXTRA_LIGHT)
-                                    .text_color(rgb(if writing.is_some() { TEXT } else { HINT }))
-                                    .child(percent(writing.map_or(0., Transfer::fraction))),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(40.))
-                                    .text_color(rgb(if writing.is_some() {
-                                        SECONDARY
-                                    } else {
-                                        HINT
-                                    }))
-                                    .child("%"),
-                            ),
-                    ),
+                    .child(ui::baseline([
+                        (
+                            // The 0.9 line height trims the box above the line.
+                            ascent(96.) - 96. * (ui::LINE_HEIGHT - 0.9) / 2.,
+                            div()
+                                .text_size(px(96.))
+                                .line_height(relative(0.9))
+                                .font_weight(FontWeight::EXTRA_LIGHT)
+                                .text_color(rgb(if writing.is_some() { TEXT } else { HINT }))
+                                .child(percent(writing.map_or(0., Transfer::fraction)))
+                                .into_any_element(),
+                        ),
+                        (
+                            ascent(40.),
+                            div()
+                                .text_size(px(40.))
+                                .text_color(rgb(if writing.is_some() { SECONDARY } else { HINT }))
+                                .child("%")
+                                .into_any_element(),
+                        ),
+                    ])),
             )
             .child(
                 div()
@@ -1141,7 +1197,7 @@ impl Flasher {
                                 "The first start takes a few minutes longer than usual. When setup appears, you can unplug the phone.".to_owned()
                             } else {
                                 format!(
-                                    "Once Marathon is installed, the Flasher follows the {}'s first start here. Installing is not yet available.",
+                                    "Once Marathon is installed, the {}'s first start shows here.\nInstalling is not yet available.",
                                     p.short
                                 )
                             },
@@ -1183,20 +1239,26 @@ impl Flasher {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .child(text(
-                        15.,
-                        SECONDARY,
-                        if started {
-                            "Updates now arrive over the air. Your Android backup stays in\u{a0}"
-                        } else {
-                            "Once installed, updates arrive over the air. Your Android backup stays in\u{a0}"
-                        },
-                    ))
-                    .child(mono(15., TEXT, "~/Marathon/backups"))
-                    .child(text(15., SECONDARY, ".")),
+                ui::baseline([
+                    (
+                        ascent(15.),
+                        text(
+                            15.,
+                            SECONDARY,
+                            if started {
+                                "Updates now arrive over the air. Your Android backup stays in\u{a0}"
+                            } else {
+                                "Once installed, updates arrive over the air. Your Android backup stays in\u{a0}"
+                            },
+                        )
+                        .into_any_element(),
+                    ),
+                    (
+                        mono_ascent(15.),
+                        mono(15., TEXT, "~/Marathon/backups").into_any_element(),
+                    ),
+                    (ascent(15.), text(15., SECONDARY, ".").into_any_element()),
+                ]),
             )
     }
 
@@ -1500,6 +1562,17 @@ fn gb(bytes: u64) -> String {
     #[allow(clippy::cast_precision_loss, reason = "two decimals")]
     let g = bytes as f64 / 1e9;
     format!("{g:.2}")
+}
+
+/// BYTES in decimal units, as the boards count them.
+fn size(bytes: u64) -> String {
+    #[allow(clippy::cast_precision_loss, reason = "a label")]
+    let b = bytes as f64;
+    match bytes {
+        1_000_000_000.. => format!("{:.2} GB", b / 1e9),
+        1_000_000.. => format!("{:.0} MB", b / 1e6),
+        _ => format!("{:.0} KB", b / 1e3),
+    }
 }
 
 fn percent(fraction: f32) -> String {

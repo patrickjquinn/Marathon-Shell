@@ -76,10 +76,10 @@ fn open(
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(1040.), px(720.))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Marathon Flasher".into()),
+                title: Some("Marathon Flash".into()),
                 ..TitlebarOptions::default()
             }),
-            app_id: Some("marathon-flasher".into()),
+            app_id: Some("marathon-flash".into()),
             ..WindowOptions::default()
         },
         |_, cx| cx.new(|cx| view::Flasher::new(manifests, agent, cx)),
