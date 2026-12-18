@@ -37,6 +37,7 @@
 #include "marathon-shell-native/src/rt.cxxqt.h"
 #include <cstdio>
 #include <cstring>
+#include <sys/prctl.h>
 
 #include <QSocketNotifier>
 #include <csignal>
@@ -150,7 +151,6 @@
 #include <linux/input.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <sys/ioctl.h>
-#include <sys/prctl.h>
 #include "src/wayland/keyrouting.h"
 // Where Qt defines it; outside Qt's build the header declares a global one.
 namespace QtPrivateLogging {
