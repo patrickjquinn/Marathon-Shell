@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Marathon Flash
+GenericName=Phone Installer
+Comment=Install Marathon OS on a phone
+Exec=marathon-flash-gui
+Icon=marathon-flash
+Terminal=false
+Categories=Utility;System;
+Keywords=Marathon;flash;install;phone;
+StartupWMClass=marathon-flash
