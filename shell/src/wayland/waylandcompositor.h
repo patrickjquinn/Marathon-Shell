@@ -25,8 +25,10 @@
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 #include "src/wayland/keyremap.h"
+#include "src/wayland/processcommand.h"
 #include "src/wayland/symcontrol.h"
 
 class KeyboardModifiers;
@@ -135,6 +137,9 @@ class WaylandCompositor : public QWaylandCompositor {
     void             setNativeScale(qreal scale, qreal containerScale);
 
     Q_INVOKABLE void launchApp(const QString &command, const QVariantMap &env = {});
+    // A marathon-app-runner as its argv; command only names it in logs and appLaunched.
+    void launchRunner(const QString &command, const QString &program, const QStringList &arguments,
+                      const QVariantMap &env);
     Q_INVOKABLE void closeWindow(int surfaceId);
     Q_INVOKABLE void activateSurface(int surfaceId);
     // Takes the keyboard from the app windows, so keys reach the shell and the
@@ -273,6 +278,8 @@ class WaylandCompositor : public QWaylandCompositor {
     void coverChanged(const QString &appId);
 
   private:
+    void launchProcess(const QString &command, const QVariantMap &extraEnv,
+                       const std::optional<marathon::ProcessCommand> &runner);
     // The client surface with keyboard focus, if one is on screen.
     QWaylandSurface *focusedClientSurface() const;
     QString          focusedToolkit() const;

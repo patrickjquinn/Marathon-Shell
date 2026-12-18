@@ -182,6 +182,7 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
     QObject::connect(
         tasks, &Tasks::spawnRequested, wc,
         [=](const QString &command, const QVariantMap &env) { wc->launchApp(command, env); });
+    QObject::connect(tasks, &Tasks::spawnRunnerRequested, wc, &WaylandCompositor::launchRunner);
     QObject::connect(tasks, &Tasks::closeWindowRequested, wc, &WaylandCompositor::closeWindow);
     QObject::connect(tasks, &Tasks::sandboxSocketRequested, wc,
                      [=](const QString &appId, const QString &instance) {

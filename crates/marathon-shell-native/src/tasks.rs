@@ -240,6 +240,17 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "spawnRequested"]
         fn spawn_requested(self: Pin<&mut Tasks>, command: &QString, env: &QMap_QString_QVariant);
+        /// A marathon-app-runner, started as `program` and `arguments` with no
+        /// shell; `command` only names it.
+        #[qsignal]
+        #[cxx_name = "spawnRunnerRequested"]
+        fn spawn_runner_requested(
+            self: Pin<&mut Tasks>,
+            command: &QString,
+            program: &QString,
+            arguments: &QStringList,
+            env: &QMap_QString_QVariant,
+        );
         #[qsignal]
         #[cxx_name = "closeWindowRequested"]
         fn close_window_requested(self: Pin<&mut Tasks>, surface_id: i32);

@@ -43,6 +43,12 @@ target_link_libraries(test_shell_keelcover Qt6::Test Qt6::Core)
 target_include_directories(test_shell_keelcover PRIVATE ${CMAKE_SOURCE_DIR}/shell/src/wayland)
 add_test(NAME Shell_KeelCover COMMAND test_shell_keelcover)
 
+# A runner's arguments reach it literally; only a desktop Exec line meets a shell
+add_executable(test_shell_processcommand test_processcommand.cpp)
+target_link_libraries(test_shell_processcommand Qt6::Test Qt6::Core)
+target_include_directories(test_shell_processcommand PRIVATE ${CMAKE_SOURCE_DIR}/shell/src/wayland)
+add_test(NAME Shell_ProcessCommand COMMAND test_shell_processcommand)
+
 find_package(Qt6 REQUIRED COMPONENTS Gui DBus)
 
 add_executable(test_shell_processtree test_processtree.cpp)

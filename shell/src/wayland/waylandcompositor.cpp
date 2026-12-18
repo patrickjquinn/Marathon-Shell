@@ -704,6 +704,16 @@ QQmlListProperty<QObject> WaylandCompositor::surfaces() {
 }
 
 void WaylandCompositor::launchApp(const QString &command, const QVariantMap &extraEnv) {
+    launchProcess(command, extraEnv, std::nullopt);
+}
+
+void WaylandCompositor::launchRunner(const QString &command, const QString &program,
+                                     const QStringList &arguments, const QVariantMap &env) {
+    launchProcess(command, env, marathon::ProcessCommand{program, arguments});
+}
+
+void WaylandCompositor::launchProcess(const QString &command, const QVariantMap &extraEnv,
+                                      const std::optional<marathon::ProcessCommand> &runner) {
     if (!command.isEmpty()) {
         qDebug() << "[WaylandCompositor] Launching app:" << command;
         qDebug() << "[WaylandCompositor] Socket name:" << socketName();
@@ -711,19 +721,19 @@ void WaylandCompositor::launchApp(const QString &command, const QVariantMap &ext
     }
 
     QString     actualCommand = command;
-    bool        isFlatpak     = command.startsWith("FLATPAK:");
-    bool        isSnap        = command.startsWith("SNAP:");
+    bool        isFlatpak     = !runner && command.startsWith("FLATPAK:");
+    bool        isSnap        = !runner && command.startsWith("SNAP:");
     QStringList execPartsOverride;
 
     if (isFlatpak) {
         actualCommand = command.mid(8);
-    } else if (command.startsWith("flatpak run")) {
+    } else if (!runner && command.startsWith("flatpak run")) {
         isFlatpak = true;
     }
 
     if (isSnap) {
         actualCommand = command.mid(5);
-    } else if (command.startsWith("snap run")) {
+    } else if (!runner && command.startsWith("snap run")) {
         isSnap = true;
     }
 
@@ -823,7 +833,7 @@ void WaylandCompositor::launchApp(const QString &command, const QVariantMap &ext
         env.remove("QT_WEBENGINE_DISABLE_SANDBOX");
     }
 
-    const bool isRunner = actualCommand.contains("marathon-app-runner");
+    const bool isRunner = runner || actualCommand.contains("marathon-app-runner");
 
     qint64     timestamp   = QDateTime::currentMSecsSinceEpoch();
     uint       commandHash = qHash(actualCommand);
@@ -1056,16 +1066,8 @@ void WaylandCompositor::launchApp(const QString &command, const QVariantMap &ext
         qDebug() << "[WaylandCompositor] Starting process:" << actualCommand;
     }
 
-    const QStringList parts =
-        execPartsOverride.isEmpty() ? QProcess::splitCommand(actualCommand) : execPartsOverride;
-    const bool        hasParts = !parts.isEmpty();
-    const QString     program  = hasParts ? parts.first() : QString();
-    const QStringList args     = hasParts ? parts.mid(1) : QStringList();
-
-    const bool        needsShell = !hasParts || actualCommand.contains('|') ||
-        actualCommand.contains('&') || actualCommand.contains(';') ||
-        actualCommand.contains("&&") || actualCommand.contains("||") ||
-        actualCommand.contains('>') || actualCommand.contains('<');
+    const marathon::ProcessCommand start =
+        runner ? *runner : marathon::ProcessCommand::desktop(actualCommand, execPartsOverride);
 
     connect(process, &QProcess::started, this, [this, command, process]() {
         const qint64 pid = process ? process->processId() : -1;
@@ -1077,13 +1079,7 @@ void WaylandCompositor::launchApp(const QString &command, const QVariantMap &ext
         }
     });
 
-    if (needsShell) {
-        process->start("/bin/sh", {"-c", actualCommand});
-        return;
-    }
-    process->setProgram(program);
-    process->setArguments(args);
-    process->start();
+    start.start(*process);
 }
 
 void WaylandCompositor::closeWindow(int surfaceId) {

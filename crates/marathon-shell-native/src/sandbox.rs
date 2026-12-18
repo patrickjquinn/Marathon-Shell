@@ -665,25 +665,6 @@ impl Args {
     }
 }
 
-// splitCommand honours double quotes only, and drops an empty argument.
-/// `argv` as one line that `QProcess::splitCommand` gives back whole.
-pub(crate) fn command_line(argv: &[String]) -> String {
-    let quoted: Vec<String> = argv
-        .iter()
-        .cloned()
-        .map(|a| {
-            if a.is_empty() {
-                "\"\"".to_owned()
-            } else if a.contains([' ', '"']) {
-                format!("\"{}\"", a.replace('"', "\\\""))
-            } else {
-                a
-            }
-        })
-        .collect();
-    quoted.join(" ")
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
