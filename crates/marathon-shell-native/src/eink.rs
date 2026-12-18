@@ -7,8 +7,8 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::FileExt as _;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -69,6 +69,10 @@ static FAST: AtomicBool = AtomicBool::new(false);
 static LAST_FRAME: Mutex<Option<Instant>> = Mutex::new(None);
 /// When the last frame was presented.
 static PRESENTED: Mutex<Option<Instant>> = Mutex::new(None);
+/// The panel's thermistor, readable while the display is up.
+static THERMISTOR: OnceLock<PathBuf> = OnceLock::new();
+/// Its last reading in °C; `i32::MIN` before the first.
+static CELSIUS: AtomicI32 = AtomicI32::new(i32::MIN);
 
 fn env_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
     std::env::var(name).ok().and_then(|v| v.parse().ok())
@@ -107,6 +111,7 @@ impl Panel {
             mode: open("refresh_mode")?,
             clear: open("full_refresh")?,
         };
+        THERMISTOR.set(dir.join("temperature")).ok();
         log::warn(
             "eink",
             format_args!("refresh controls at {}", dir.display()),
@@ -302,6 +307,19 @@ fn held_ms() -> u32 {
         u32::try_from(until.saturating_duration_since(Instant::now()).as_millis())
             .unwrap_or(u32::MAX)
     })
+}
+
+/// The panel's temperature: read while the display is up, else the last
+/// reading.
+pub(crate) fn temperature() -> Option<i32> {
+    let read = THERMISTOR
+        .get()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|text| text.trim().parse().ok());
+    if let Some(celsius) = read {
+        CELSIUS.store(celsius, Ordering::Relaxed);
+    }
+    Some(CELSIUS.load(Ordering::Relaxed)).filter(|c| *c != i32::MIN)
 }
 
 pub(crate) fn presented() -> Option<Instant> {

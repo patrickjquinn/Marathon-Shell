@@ -563,6 +563,14 @@ pub fn pace(since_last_frame: Duration, period: Duration) -> Duration {
     period.saturating_sub(since_last_frame)
 }
 
+/// How long a drive that takes `warm` at 20 °C takes at `celsius`: ink
+/// slows in the cold, about twofold for each 10 °C. Unknown is warm, and
+/// below 0 °C counts as 0 °C.
+pub fn cold_drive(warm: Duration, celsius: Option<i32>) -> Duration {
+    let c = celsius.map_or(20, |c| c.clamp(0, 20));
+    warm.mul_f64(2f64.powf(f64::from(20 - c) / 10.0))
+}
+
 /// `vblanks` frames of the link at `refresh_hz`; zero for either zero.
 /// The stock CPLD latches a frame only once scanout has held it for 13
 /// vblanks, so a hold of at least that lets a moving scene reach the ink.
@@ -1256,5 +1264,16 @@ mod tests {
             .all(|w| w[1].saturating_sub(w[0]) >= period));
         // The first at once, then one every 16 vblanks.
         assert_eq!(began.len(), 9);
+    }
+
+    #[test]
+    fn the_cold_lengthens_a_drive() {
+        let warm = Duration::from_millis(1400);
+        assert_eq!(cold_drive(warm, None), warm);
+        assert_eq!(cold_drive(warm, Some(25)), warm);
+        // The MP01's panel read 11 °C on the morning its sleep face went black.
+        assert!(cold_drive(warm, Some(11)) >= Duration::from_millis(2600));
+        assert_eq!(cold_drive(warm, Some(0)), warm * 4);
+        assert_eq!(cold_drive(warm, Some(-10)), warm * 4);
     }
 }
