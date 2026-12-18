@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:32:56 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858: Give the power controller MMSYS
+ and MDPSYS
+
+The display domain's power-up sequence opens SMI clock gates in MMSYS
+and MDPSYS. Describe MDPSYS as a syscon, and add both blocks to the
+power controller's access controllers.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index 1d0965e..ea086de 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1167,7 +1167,8 @@
+ 				#power-domain-cells = <1>;
+ 				access-controllers = <&infracfg_ao>, <&img_sub0_bus>,
+ 						     <&cam_sub1_bus>, <&cam_sub0_bus>,
+-						     <&ipe_sub0_bus>, <&vlpcfg>;
++						     <&ipe_sub0_bus>, <&vlpcfg>,
++						     <&mmsys>, <&mdpsys>;
+ 
+ 				power-domain@MT6858_POWER_DOMAIN_CONN {
+ 					reg = <MT6858_POWER_DOMAIN_CONN>;
+@@ -1437,6 +1438,11 @@
+ 			power-domains = <&spm MT6858_POWER_DOMAIN_MM_INFRA>;
+ 			#iommu-cells = <1>;
+ 		};
++
++		mdpsys: syscon@1f000000 {
++			compatible = "mediatek,mt6858-mdpsys", "syscon";
++			reg = <0 0x1f000000 0 0x1000>;
++		};
+ 	};
+ 
+ 	timer {
+-- 
+2.55.0
+

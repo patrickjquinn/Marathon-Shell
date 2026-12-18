@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:32:22 +0000
+Subject: [PATCH] dt-bindings: mfd: syscon: Add MT6858 MDPSYS
+
+The MT6858 MDPSYS block holds the MDP clock gates, among them the MDP
+SMI gate the display domain's power-up sequence opens. Add its
+compatible so the power controller can reach it as a syscon.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ Documentation/devicetree/bindings/mfd/syscon.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/mfd/syscon.yaml b/Documentation/devicetree/bindings/mfd/syscon.yaml
+index 286a19d..f1fa7ce 100644
+--- a/Documentation/devicetree/bindings/mfd/syscon.yaml
++++ b/Documentation/devicetree/bindings/mfd/syscon.yaml
+@@ -91,6 +91,7 @@ properties:
+               - mediatek,mt6858-hwv
+               - mediatek,mt6858-img-sub0-bus
+               - mediatek,mt6858-ipe-sub0-bus
++              - mediatek,mt6858-mdpsys
+               - mediatek,mt6858-vlpcfg
+               - mediatek,mt7981-topmisc
+               - mediatek,mt7988-topmisc
+-- 
+2.55.0
+

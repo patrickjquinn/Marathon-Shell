@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:31:27 +0000
+Subject: [PATCH] pmdomain: mediatek: Let a domain wait for its first power
+ switch
+
+scpsys_ctl_pwrseq_on() turns on both power switches of a domain back to
+back and then waits for both acknowledges. The MediaTek vendor kernel
+powers some MT6858 domains on in a stricter order: the first switch,
+its acknowledge, 50 us, and only then the second switch.
+
+Add MTK_SCPD_PWR_ON_1ST_ACK for the domains that need that order.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 11 +++++++++++
+ drivers/pmdomain/mediatek/mtk-pm-domains.h |  1 +
+ 2 files changed, 12 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index dbb0c3b..0a8fec3 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -483,6 +483,17 @@ static int scpsys_ctl_pwrseq_on(struct scpsys_domain *pd)
+ 
+ 	/* subsys power on */
+ 	regmap_set_bits(scpsys->base, pd->data->ctl_offs, PWR_ON_BIT);
++	if (MTK_SCPD_CAPS(pd, MTK_SCPD_PWR_ON_1ST_ACK)) {
++		u32 val;
++
++		ret = regmap_read_poll_timeout(scpsys->base, pd->data->pwr_sta_offs, val,
++					       val & pd->data->sta_mask,
++					       MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++		if (ret < 0)
++			return ret;
++
++		udelay(50);
++	}
+ 	regmap_set_bits(scpsys->base, pd->data->ctl_offs, PWR_ON_2ND_BIT);
+ 
+ 	/* wait until PWR_ACK = 1 */
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.h b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+index 45da83e..7ca1027 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+@@ -19,6 +19,7 @@
+ #define MTK_SCPD_INFRA_PWR_CTL		BIT(12)
+ #define MTK_SCPD_SIMPLE_PWRSEQ		BIT(13)
+ #define MTK_SCPD_MODEM_SECURE_PWRSEQ	BIT(14)
++#define MTK_SCPD_PWR_ON_1ST_ACK		BIT(15)
+ #define MTK_SCPD_CAPS(_scpd, _x)	((_scpd)->data ?		\
+ 					 (_scpd)->data->caps & (_x) :	\
+ 					 (_scpd)->hwv_data->caps & (_x))
+-- 
+2.55.0
+

@@ -893,6 +893,19 @@ differently:
     type 0 and id 0. Mainline restores only bank 0. Before r62 MM_INFRA
     never powered off, because the VCP held the IOMMU from attach on.
   - 0404 adds the save and restore; it shipped in r74 (#595).
+- **DIS0 powers off again (r76, 2026-12-18).** r74 kept DIS0 on (0408),
+  because after its own power cycle the mmsys crossbar (0xc04-0xeff and
+  0xfc) read 0 and ignored writes, so the panel came back white; the SPM
+  then never left 26M on at screen-off (vtcxo_dur and 26m_evt stayed 0).
+  - The vendor kernel powers DIS0 on in another order: PWR_ON, its ack,
+    50 us, PWR_ON_2ND; after RST_B and before the SRAM and the bus
+    protection, it opens mm_smi_common (MMSYS 0x108 bit 31) and mdp_smi0
+    (MDPSYS 0x1f000108 bit 2), and closes mdp_smi0 again afterwards.
+  - 0412 puts back mmsys's eleven boot registers and the connected routes
+    at runtime resume; 0413-0418 do the vendor order and drop 0408.
+  - On the phone: five screen-off/on cycles each powered DIS0 off and on,
+    the routes read back after every resume (0xc14 0x40000, 0xd00 0x40000,
+    0xe00 0x30003), and every wake lit the panel cleanly.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first

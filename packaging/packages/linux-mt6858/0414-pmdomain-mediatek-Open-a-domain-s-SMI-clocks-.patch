@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:32:09 +0000
+Subject: [PATCH] pmdomain: mediatek: Open a domain's SMI clocks before its
+ SRAM
+
+On the MT6858 the vendor kernel opens the display domain's SMI clock
+gates (mm_smi_common in MMSYS, mdp_smi0 in MDPSYS) right after the
+domain leaves reset, before its SRAM powers up and its bus protection
+is released, and closes mdp_smi0 again once the domain is up. Those
+gates sit in the MMSYS and MDPSYS clock controllers, and one of them is
+inside the domain being powered, so they cannot be subsystem clocks:
+the clock framework would have to resume a provider whose domain is
+still coming up.
+
+Let a domain list such gates by access controller and register
+offsets. scpsys opens them after the power sequence and closes the ones
+marked reclose that were closed before, once the bus protection is
+released or the power-on fails.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 45 ++++++++++++++++++++++
+ drivers/pmdomain/mediatek/mtk-pm-domains.h | 23 +++++++++++
+ 2 files changed, 68 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index 0a8fec3..a6e4e9a 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -72,6 +72,7 @@ struct scpsys_domain {
+ 	int num_subsys_clks;
+ 	struct clk_bulk_data *subsys_clks;
+ 	struct regulator *supply;
++	u8 smi_cg_closed;
+ };
+ 
+ struct scpsys {
+@@ -304,6 +305,45 @@ static int scpsys_bus_protect_disable(struct scpsys_domain *pd, u8 flags)
+ 	return 0;
+ }
+ 
++static struct regmap *scpsys_smi_cg_get_regmap(struct scpsys_domain *pd,
++					       const struct scpsys_smi_cg *cg)
++{
++	struct scpsys *scpsys = pd->scpsys;
++
++	return scpsys->bus_prot[scpsys->bus_prot_index[cg->block]];
++}
++
++static void scpsys_smi_cg_open(struct scpsys_domain *pd)
++{
++	for (int i = 0; i < SPM_MAX_SMI_CG; i++) {
++		const struct scpsys_smi_cg *cg = &pd->data->smi_cg[i];
++		struct regmap *regmap;
++		u32 val;
++
++		if (!cg->mask)
++			continue;
++
++		regmap = scpsys_smi_cg_get_regmap(pd, cg);
++		regmap_read(regmap, cg->sta, &val);
++		if (val & cg->mask)
++			pd->smi_cg_closed |= BIT(i);
++
++		regmap_write(regmap, cg->clr, cg->mask);
++	}
++}
++
++static void scpsys_smi_cg_restore(struct scpsys_domain *pd)
++{
++	for (int i = 0; i < SPM_MAX_SMI_CG; i++) {
++		const struct scpsys_smi_cg *cg = &pd->data->smi_cg[i];
++
++		if (cg->reclose && (pd->smi_cg_closed & BIT(i)))
++			regmap_write(scpsys_smi_cg_get_regmap(pd, cg), cg->set, cg->mask);
++	}
++
++	pd->smi_cg_closed = 0;
++}
++
+ static int scpsys_regulator_enable(struct regulator *supply)
+ {
+ 	return supply ? regulator_enable(supply) : 0;
+@@ -734,6 +774,8 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
+ 	if (ret)
+ 		goto err_pwr_ack;
+ 
++	scpsys_smi_cg_open(pd);
++
+ 	/*
+ 	 * In MT8189 mminfra power domain, the bus protect policy separates
+ 	 * into two parts, one is set before subsys clocks enabled, and another
+@@ -766,6 +808,8 @@ static int scpsys_power_on(struct generic_pm_domain *genpd)
+ 	if (ret < 0)
+ 		goto err_disable_sram;
+ 
++	scpsys_smi_cg_restore(pd);
++
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_STRICT_BUS_PROTECTION)) {
+ 		ret = clk_bulk_prepare_enable(pd->num_subsys_clks,
+ 					      pd->subsys_clks);
+@@ -786,6 +830,7 @@ err_disable_subsys_clks:
+ 		clk_bulk_disable_unprepare(pd->num_subsys_clks,
+ 					   pd->subsys_clks);
+ err_pwr_ack:
++	scpsys_smi_cg_restore(pd);
+ 	clk_bulk_disable_unprepare(pd->num_clks, pd->clks);
+ err_reg:
+ 	scpsys_regulator_disable(pd->supply);
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.h b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+index 7ca1027..b59df6b 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+@@ -54,6 +54,7 @@
+ #define PWR_STATUS_USB			BIT(25)
+ 
+ #define SPM_MAX_BUS_PROT_DATA		7
++#define SPM_MAX_SMI_CG			2
+ 
+ enum scpsys_bus_prot_flags {
+ 	BUS_PROT_REG_UPDATE = BIT(1),
+@@ -72,6 +73,8 @@ enum scpsys_bus_prot_block {
+ 	BUS_PROT_BLOCK_CAM_SUB0,
+ 	BUS_PROT_BLOCK_IPE_SUB0,
+ 	BUS_PROT_BLOCK_VLP,
++	BUS_PROT_BLOCK_MMSYS,
++	BUS_PROT_BLOCK_MDPSYS,
+ 	BUS_PROT_BLOCK_COUNT,
+ };
+ 
+@@ -125,6 +128,24 @@ struct scpsys_bus_prot_data {
+ 	u8 flags;
+ };
+ 
++/**
++ * struct scpsys_smi_cg - SMI clock gate a domain opens while it powers on
++ * @block: The access controller holding the gate.
++ * @sta: The offset of the gate's status register.
++ * @set: The offset of the register that closes the gate.
++ * @clr: The offset of the register that opens the gate.
++ * @mask: The gate's bit.
++ * @reclose: Close the gate again once the domain is on, if it was closed.
++ */
++struct scpsys_smi_cg {
++	u8 block;
++	u16 sta;
++	u16 set;
++	u16 clr;
++	u32 mask;
++	bool reclose;
++};
++
+ /**
+  * enum scpsys_rtff_type - Type of RTFF Hardware for power domain
+  * @SCPSYS_RTFF_NONE:          RTFF HW not present or domain not RTFF managed
+@@ -166,6 +187,7 @@ enum scpsys_mtcmos_type {
+  * @caps: The flag for active wake-up action.
+  * @rtff_type: The power domain RTFF HW type
+  * @bp_cfg: bus protection configuration for any subsystem
++ * @smi_cg: SMI clock gates to open before the SRAM and the bus protection
+  */
+ struct scpsys_domain_data {
+ 	const char *name;
+@@ -179,6 +201,7 @@ struct scpsys_domain_data {
+ 	u16 caps;
+ 	enum scpsys_rtff_type rtff_type;
+ 	const struct scpsys_bus_prot_data bp_cfg[SPM_MAX_BUS_PROT_DATA];
++	const struct scpsys_smi_cg smi_cg[SPM_MAX_SMI_CG];
+ 	int pwr_sta_offs;
+ 	int pwr_sta2nd_offs;
+ };
+-- 
+2.55.0
+

@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:32:22 +0000
+Subject: [PATCH] dt-bindings: power: mediatek: Add MMSYS and MDPSYS to the
+ MT6858 access controllers
+
+The MT6858 display domain's power-up sequence opens the SMI clock gates
+in MMSYS and MDPSYS before it releases the domain's bus protection.
+Allow two more access controllers, and list those two for the MT6858.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/power/mediatek,power-controller.yaml          | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml b/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
+index d03e4a9..0926993 100644
+--- a/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
++++ b/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
+@@ -55,9 +55,10 @@ properties:
+       A number of phandles to external blocks to set and clear the required
+       bits to enable or disable bus protection, necessary to avoid any bus
+       faults while enabling or disabling a power domain.
+-      For example, this may hold phandles to INFRACFG and SMI.
++      For example, this may hold phandles to INFRACFG and SMI, or to the
++      blocks holding clock gates the power-up sequence opens.
+     minItems: 1
+-    maxItems: 6
++    maxItems: 8
+ 
+ patternProperties:
+   "^power-domain@[0-9a-f]+$":
+@@ -174,6 +175,8 @@ allOf:
+             - description: handle to CAM_SUB0 register block
+             - description: handle to IPE_SUB0 register block
+             - description: handle to VLPCFG register block
++            - description: handle to MMSYS register block
++            - description: handle to MDPSYS register block
+ 
+   - if:
+       properties:
+-- 
+2.55.0
+

@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 11:32:56 +0000
+Subject: [PATCH] pmdomain: mediatek: mt6858: Power the display domain on in
+ the vendor's order
+
+After DIS0 had been powered off and on, the mmsys crossbar (0xc04-0xeff
+and 0xfc) read back 0 and ignored every CPU write, so the display
+routes could not be set again and the panel stayed white from the first
+wake after a screen-off. The PWR_CON value after power-on matched the
+bootloader's, and neither re-applying the routes, the mmsys clock gates,
+the top muxes nor the bus protection brought the crossbar back.
+
+The vendor kernel powers DIS0 on in a different order: PWR_ON, its
+acknowledge, 50 us, then PWR_ON_2ND; and after RST_B, before the SRAM
+and the bus protection are released, it opens mm_smi_common (MMSYS CG0
+bit 31) and mdp_smi0 (MDPSYS CG0 bit 2), closing mdp_smi0 again once
+the domain is up. Do the same.
+
+With this, DIS0 really powers off at screen-off and comes back usable:
+on a Jolla Phone (JP2601), five screen-off/on cycles each powered DIS0
+off and on, the crossbar read back its routes after every resume
+(0xc14 = 0x40000, 0xd00 = 0x40000, 0xe00 = 0x30003), and the panel lit
+correctly every time.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mt6858-pm-domains.h | 26 +++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mt6858-pm-domains.h b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+index 92cb069..f2ea48b 100644
+--- a/drivers/pmdomain/mediatek/mt6858-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+@@ -93,6 +93,13 @@
+ #define MT6858_VLP_AXI_PROT_EN_MM_PROC			BIT(8)
+ #define MT6858_VLP_AXI_PROT_EN_MM_PROC_2ND		(BIT(9) | BIT(10))
+ 
++/* Clock gate registers in MMSYS and MDPSYS */
++#define MT6858_CG_CON0					0x0100
++#define MT6858_CG_SET0					0x0104
++#define MT6858_CG_CLR0					0x0108
++#define MT6858_MMSYS_CG0_SMI_COMMON			BIT(31)
++#define MT6858_MDPSYS_CG0_SMI0				BIT(2)
++
+ /* PWR_CON registers */
+ #define MT6858_PWR_ACK					BIT(30)
+ #define MT6858_PWR_ACK_2ND				BIT(31)
+@@ -104,6 +111,8 @@ static enum scpsys_bus_prot_block scpsys_bus_prot_blocks_mt6858[] = {
+ 	BUS_PROT_BLOCK_CAM_SUB0,
+ 	BUS_PROT_BLOCK_IPE_SUB0,
+ 	BUS_PROT_BLOCK_VLP,
++	BUS_PROT_BLOCK_MMSYS,
++	BUS_PROT_BLOCK_MDPSYS,
+ };
+ 
+ static const struct scpsys_domain_data scpsys_domain_data_mt6858[] = {
+@@ -366,6 +375,23 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6858[] = {
+ 					MT6858_TOP_AXI_PROT_EN_MMSYS_STA_0_CLR,
+ 					MT6858_TOP_AXI_PROT_EN_MMSYS_STA_0_RDY),
+ 		},
++		.smi_cg = {
++			{
++				.block = BUS_PROT_BLOCK_MDPSYS,
++				.sta = MT6858_CG_CON0,
++				.set = MT6858_CG_SET0,
++				.clr = MT6858_CG_CLR0,
++				.mask = MT6858_MDPSYS_CG0_SMI0,
++				.reclose = true,
++			}, {
++				.block = BUS_PROT_BLOCK_MMSYS,
++				.sta = MT6858_CG_CON0,
++				.set = MT6858_CG_SET0,
++				.clr = MT6858_CG_CLR0,
++				.mask = MT6858_MMSYS_CG0_SMI_COMMON,
++			},
++		},
++		.caps = MTK_SCPD_PWR_ON_1ST_ACK,
+ 	},
+ 	[MT6858_POWER_DOMAIN_MM_INFRA] = {
+ 		.name = "mm-infra",
+-- 
+2.55.0
+
