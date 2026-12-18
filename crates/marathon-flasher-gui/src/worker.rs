@@ -137,6 +137,9 @@ fn session(
 /// The partition into FILE, through FILE.part so a cut-short read leaves no FILE.
 fn read_to(da: &mut Da<UsbPipe>, p: &Partition, file: &Path, events: &Sender<Event>) -> Result<()> {
     let part = file.with_extension("part");
+    if let Some(dir) = part.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
     let out = File::create(&part).with_context(|| format!("creating {}", part.display()))?;
     let mut sink = Progress::new(BufWriter::new(out), p.size, |done, total| {
         send(events, Event::Progress { done, total });

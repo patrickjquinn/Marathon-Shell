@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 
-use marathon_flasher::device::Manifest;
 use marathon_flasher::gpt::Partition;
 use marathon_flasher::mtk::brom::Identity;
 use marathon_flasher::usb::Mode;
@@ -27,6 +26,7 @@ pub enum Status {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Note {
+    /// The whole backup is in PATH.
     Saved {
         path: PathBuf,
         bytes: u64,
@@ -37,13 +37,52 @@ pub enum Note {
     Failed(String),
 }
 
+/// The partitions being saved into DIR, one after another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Backup {
+    pub dir: PathBuf,
+    pub parts: Vec<Partition>,
+    pub saved: usize,
+    /// Bytes of the partition being read.
+    pub done: u64,
+}
+
+impl Backup {
+    pub fn finished(&self) -> bool {
+        self.saved == self.parts.len()
+    }
+
+    pub fn current(&self) -> Option<&Partition> {
+        self.parts.get(self.saved)
+    }
+
+    pub fn total(&self) -> u64 {
+        self.parts.iter().map(|p| p.size).sum()
+    }
+
+    pub fn bytes_done(&self) -> u64 {
+        self.parts[..self.saved].iter().map(|p| p.size).sum::<u64>() + self.done
+    }
+
+    /// How far the whole backup is, 0 to 1.
+    pub fn fraction(&self) -> f32 {
+        let total = self.total();
+        #[allow(clippy::cast_precision_loss, reason = "a bar's width")]
+        if total == 0 {
+            1.0
+        } else {
+            (self.bytes_done() as f32 / total as f32).min(1.0)
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Model {
     pub status: Status,
     pub identity: Option<Identity>,
     pub partitions: Vec<Partition>,
-    /// The partition being read, and how far.
-    pub reading: Option<(String, u64, u64)>,
+    /// The last backup; a finished one outlives the session.
+    pub backup: Option<Backup>,
     pub note: Option<Note>,
 }
 
@@ -53,6 +92,7 @@ impl Model {
             Event::Connected(mode) => {
                 *self = Self {
                     status: Status::Connected(mode),
+                    backup: self.finished_backup(),
                     ..Self::default()
                 };
             }
@@ -62,19 +102,26 @@ impl Model {
                 self.partitions = parts;
                 self.status = Status::Ready;
             }
-            Event::Progress { done, total } => {
-                if let Some(r) = &mut self.reading {
-                    (r.1, r.2) = (done, total);
+            Event::Progress { done, .. } => {
+                if let Some(b) = &mut self.backup {
+                    b.done = done;
                 }
             }
-            Event::Saved { path, bytes } => {
-                self.reading = None;
-                self.status = Status::Ready;
-                self.note = Some(Note::Saved { path, bytes });
+            Event::Saved { .. } => {
+                if let Some(b) = &mut self.backup {
+                    b.saved += 1;
+                    b.done = 0;
+                    if b.finished() {
+                        self.status = Status::Ready;
+                        self.note = Some(Note::Saved {
+                            path: b.dir.clone(),
+                            bytes: b.total(),
+                        });
+                    }
+                }
             }
             Event::Ended { restarted } => {
                 self.status = Status::Ended;
-                self.reading = None;
                 if restarted {
                     self.note = Some(Note::Restarted);
                 } else if self.note.is_none() {
@@ -84,21 +131,40 @@ impl Model {
             Event::Gone => {
                 *self = Self {
                     note: self.note.take(),
+                    backup: self.finished_backup(),
                     ..Self::default()
                 };
             }
             Event::Failed(e) => {
                 self.status = Status::Ended;
-                self.reading = None;
                 self.note = Some(Note::Failed(e));
             }
         }
     }
 
-    /// A backup was asked for; the worker reports its progress.
-    pub fn start_reading(&mut self, p: &Partition) {
+    fn finished_backup(&mut self) -> Option<Backup> {
+        self.backup.take().filter(Backup::finished)
+    }
+
+    /// The partitions NAMES names, in that order, as far as the phone has
+    /// them.
+    pub fn named(&self, names: &[String]) -> Vec<Partition> {
+        names
+            .iter()
+            .filter_map(|n| self.partitions.iter().find(|p| &p.name == n))
+            .cloned()
+            .collect()
+    }
+
+    /// A backup of PARTS into DIR was asked for; the worker reports each.
+    pub fn start_backup(&mut self, dir: PathBuf, parts: Vec<Partition>) {
         self.status = Status::Reading;
-        self.reading = Some((p.name.clone(), 0, p.size));
+        self.backup = Some(Backup {
+            dir,
+            parts,
+            saved: 0,
+            done: 0,
+        });
         self.note = None;
     }
 
@@ -106,24 +172,34 @@ impl Model {
         self.status == Status::Ready
     }
 
-    /// How far the current read is, 0 to 1.
-    pub fn fraction(&self) -> Option<f32> {
-        self.reading.as_ref().map(|&(_, done, total)| {
-            #[allow(clippy::cast_precision_loss, reason = "a bar's width")]
-            if total == 0 {
-                0.0
-            } else {
-                (done as f32 / total as f32).min(1.0)
-            }
-        })
+    pub fn connected(&self) -> bool {
+        matches!(
+            self.status,
+            Status::Connected(_) | Status::StartingAgent | Status::Ready | Status::Reading
+        )
     }
 }
 
-/// The manifest that installs the chip with HWCODE.
-pub fn manifest_for(manifests: &[Manifest], hwcode: u16) -> Option<usize> {
-    manifests
-        .iter()
-        .position(|m| m.install.hwcode == Some(hwcode))
+/// Today's date as YYYYMMDD, in UTC.
+pub fn today() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (y, m, d) = civil(i64::try_from(secs / 86_400).unwrap_or_default());
+    format!("{y:04}{m:02}{d:02}")
+}
+
+/// The calendar date DAYS after 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 #[cfg(test)]
@@ -167,34 +243,74 @@ mod tests {
         assert!(m.can_back_up());
     }
 
-    #[test]
-    fn a_backup_shows_progress_then_its_file() {
+    fn backing_up() -> Model {
         let mut m = ready();
-        let p = m.partitions[0].clone();
-        m.start_reading(&p);
+        m.apply(Event::Partitions(vec![
+            part("lk_a", 0x40_0000),
+            part("lk_b", 0x40_0000),
+        ]));
+        let parts = m.named(&["lk_a".into(), "gpt".into(), "lk_b".into()]);
+        assert_eq!(parts.len(), 2, "names the phone lacks are left out");
+        m.start_backup("q25-20261217".into(), parts);
+        m
+    }
+
+    #[test]
+    fn a_backup_counts_partitions_then_names_its_folder() {
+        let mut m = backing_up();
         assert!(!m.can_back_up());
-        assert_eq!(m.fraction(), Some(0.0));
         m.apply(Event::Progress {
             done: 0x10_0000,
             total: 0x40_0000,
         });
-        assert_eq!(m.fraction(), Some(0.25));
+        let b = m.backup.as_ref().unwrap();
+        assert_eq!(b.current().unwrap().name, "lk_a");
+        assert!((b.fraction() - 0.125).abs() < f32::EPSILON);
         m.apply(Event::Saved {
-            path: "lk_a.bin".into(),
+            path: "lk_a.img".into(),
             bytes: 0x40_0000,
         });
-        assert_eq!(m.fraction(), None);
+        assert_eq!(m.backup.as_ref().unwrap().current().unwrap().name, "lk_b");
+        assert_eq!(m.status, Status::Reading);
+        m.apply(Event::Saved {
+            path: "lk_b.img".into(),
+            bytes: 0x40_0000,
+        });
         assert!(m.can_back_up());
-        assert!(matches!(m.note, Some(Note::Saved { .. })));
+        assert_eq!(
+            m.note,
+            Some(Note::Saved {
+                path: "q25-20261217".into(),
+                bytes: 0x80_0000
+            })
+        );
+    }
+
+    #[test]
+    fn a_finished_backup_outlives_the_phone_and_an_unfinished_one_does_not() {
+        let mut m = backing_up();
+        m.apply(Event::Failed("the phone went away".into()));
+        m.apply(Event::Gone);
+        assert_eq!(m.backup, None);
+
+        let mut m = backing_up();
+        for p in ["lk_a.img", "lk_b.img"] {
+            m.apply(Event::Saved {
+                path: p.into(),
+                bytes: 0x40_0000,
+            });
+        }
+        m.apply(Event::Ended { restarted: true });
+        m.apply(Event::Gone);
+        m.apply(Event::Connected(Mode::Brom));
+        assert!(m.backup.as_ref().unwrap().finished());
     }
 
     #[test]
     fn a_failure_ends_the_session_and_keeps_what_was_learnt() {
-        let mut m = ready();
-        m.start_reading(&m.partitions[0].clone());
+        let mut m = backing_up();
         m.apply(Event::Failed("the phone went away".into()));
         assert_eq!(m.status, Status::Ended);
-        assert_eq!(m.reading, None);
         assert!(m.identity.is_some());
         assert_eq!(m.note, Some(Note::Failed("the phone went away".into())));
     }
@@ -228,10 +344,9 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_q25_by_its_chip() {
-        let manifests = marathon_flasher::device::manifests().unwrap();
-        let i = manifest_for(&manifests, 0x1208).unwrap();
-        assert_eq!(manifests[i].id, "zinwa-q25");
-        assert_eq!(manifest_for(&manifests, 0xffff), None);
+    fn dates() {
+        assert_eq!(civil(0), (1970, 1, 1));
+        assert_eq!(civil(20_804), (2026, 12, 17));
+        assert_eq!(civil(11_016), (2000, 2, 29));
     }
 }
