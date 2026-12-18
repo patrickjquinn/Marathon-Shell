@@ -348,6 +348,20 @@ TestCase {
         verify(high + handle.width < edge && high + handle.width > edge - 40, "at the fill's edge");
     }
 
+    // The fill's edge at the handle is flat; it rounds only when full, to meet the track's end.
+    function test_sliderFillEdgeIsFlat() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const slider = findChild(qs, "volumeSlider");
+        const fill = findChild(slider, "sliderHandle").parent;
+        SystemControlStore.volume = 50;
+        compare(fill.topRightRadius, 0);
+        compare(fill.bottomRightRadius, 0);
+        verify(fill.topLeftRadius > 0, "rounded at the start");
+        SystemControlStore.volume = 100;
+        compare(fill.topRightRadius, fill.radius);
+    }
+
     // The night light warms a front light by the warmth under brightness,
     // shown only on a device with one and while the night light is on.
     function test_warmthSliderWithAWarmLightAtNight() {

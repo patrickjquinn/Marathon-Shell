@@ -42,7 +42,12 @@ Item {
             width: Math.max(parent.height, glyph.x + glyph.width + Silica.Theme.paddingSmall * 2 + handle.width, parent.width * root.fraction)
             height: parent.height
             radius: parent.radius
+            // A flat edge at the handle; rounded only where it meets the track's end.
+            topRightRadius: full ? radius : 0
+            bottomRightRadius: full ? radius : 0
             color: MColors.accentFill
+
+            readonly property bool full: width >= parent.width - 0.5
 
             // The handle, as Silica's slider: an upright bar of light at the fill's edge.
             Rectangle {
