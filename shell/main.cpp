@@ -1896,11 +1896,16 @@ int main(int argc, char *argv[]) {
                 appeared = appeared || QFileInfo::exists(icon);
             }
             // Written between the scan and the watch.
-            if (appeared)
+            if (appeared) {
+                marathon::desktop::forget_icons();
                 userAppsDebounce->start();
+            }
         };
         QObject::connect(iconWatcher, &QFileSystemWatcher::directoryChanged, userAppsDebounce,
-                         qOverload<>(&QTimer::start));
+                         [userAppsDebounce]() {
+                             marathon::desktop::forget_icons();
+                             userAppsDebounce->start();
+                         });
 
 #ifdef HAVE_QT_CONCURRENT
         auto *watcher = new QFutureWatcher<QVariantList>(&app);
@@ -2009,8 +2014,12 @@ int main(int argc, char *argv[]) {
             debounce->setSingleShot(true);
             debounce->setInterval(500);
 
+            // An install exports its icons too.
             QObject::connect(flatpakWatcher, &QFileSystemWatcher::directoryChanged, debounce,
-                             qOverload<>(&QTimer::start));
+                             [debounce]() {
+                                 marathon::desktop::forget_icons();
+                                 debounce->start();
+                             });
 
             QObject::connect(debounce, &QTimer::timeout, &app,
                              [scanDesktopApps, replaceApps, flatpakDirs, settingsManager,

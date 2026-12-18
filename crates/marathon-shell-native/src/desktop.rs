@@ -4,6 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 use freedesktop_entry_parser::Entry;
@@ -35,6 +36,8 @@ mod ffi {
         fn is_keel_hosted(command: &QString) -> bool;
         /// The app lays out for a desktop: an Electron Flatpak.
         fn lays_out_for_desktop(app_id: &QString) -> bool;
+        /// Icons on disk changed: look them up afresh.
+        fn forget_icons();
     }
 }
 
@@ -201,15 +204,17 @@ fn scan(paths: &QStringList, phone_only: bool) -> QList<QVariant> {
         .map(|p| PathBuf::from(p.to_string()))
         .collect();
     let phone_apps = read_phone_apps(&cached_phone_apps());
-    let mut icons = Icons::new();
-    scan_apps(&paths, &mut icons)
-        .filter(|app| app.listed(phone_only, &phone_apps))
-        .map(|app| QVariant::from(&app.to_qt()))
-        .collect()
+    with_icons(|icons| {
+        scan_apps(&paths, icons)
+            .filter(|app| app.listed(phone_only, &phone_apps))
+            .map(|app| QVariant::from(&app.to_qt()))
+            .collect()
+    })
 }
 
 pub(crate) fn parse(path: &QString) -> QMap<QMapPair_QString_QVariant> {
-    read_app(Path::new(&path.to_string()), &mut Icons::new()).map_or_default(|app| app.to_qt())
+    with_icons(|icons| read_app(Path::new(&path.to_string()), icons))
+        .map_or_default(|app| app.to_qt())
 }
 
 /// The desktop file for an app id, even one kept off the grid.
@@ -264,7 +269,7 @@ fn wm_class_of(text: &str) -> Option<&str> {
 
 /// The name and icon of the app `<id>.desktop` describes.
 pub(crate) fn name_and_icon(id: &str) -> Option<(String, String)> {
-    let app = read_app(&find(id)?, &mut Icons::new())?;
+    let app = with_icons(|icons| read_app(&find(id)?, icons))?;
     Some((app.name, app.icon))
 }
 
@@ -425,7 +430,19 @@ fn clean_exec(exec: &str) -> Option<String> {
     Some(cleaned)
 }
 
-/// Icon names to files, looked up once per scan.
+static ICONS: Mutex<Option<Icons>> = Mutex::new(None);
+
+/// The process's icon lookups, kept until [`forget_icons`].
+fn with_icons<R>(f: impl FnOnce(&mut Icons) -> R) -> R {
+    let mut icons = ICONS.lock().unwrap_or_else(PoisonError::into_inner);
+    f(icons.get_or_insert_with(Icons::new))
+}
+
+fn forget_icons() {
+    *ICONS.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+/// Icon names to files, misses included.
 struct Icons {
     dirs: Vec<PathBuf>,
     found: HashMap<String, String>,
@@ -744,6 +761,20 @@ mod tests {
             read_phone_apps(&dir.path().join("missing.json")),
             HashSet::new()
         );
+    }
+
+    #[test]
+    fn icons_are_looked_up_once_until_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let icon = dir.path().join("late.svg").to_string_lossy().into_owned();
+        let dirs = || with_icons(|i| i.dirs.as_ptr());
+        assert_eq!(with_icons(|i| i.resolve(&icon)), FALLBACK_ICON);
+        let indexed = dirs();
+        entry(dir.path(), "late.svg", "<svg/>");
+        assert_eq!(with_icons(|i| i.resolve(&icon)), FALLBACK_ICON);
+        assert_eq!(dirs(), indexed);
+        forget_icons();
+        assert_eq!(with_icons(|i| i.resolve(&icon)), icon);
     }
 
     #[test]
