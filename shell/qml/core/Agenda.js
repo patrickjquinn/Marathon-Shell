@@ -47,3 +47,21 @@ function forDay(events, day) {
         return (a.time || "").localeCompare(b.time || "");
     });
 }
+
+// The next event from `now` within `days` days, with the day it falls on:
+// today's timed ones still to start, then each later day's in its order.
+// One already under way, from an earlier day, is not next.
+function next(events, now, days) {
+    const nowTime = pad(now.getHours()) + ":" + pad(now.getMinutes());
+    for (let i = 0; i < days; ++i) {
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+        const key = isoDate(day);
+        const found = forDay(events, day).find(e => !(e.date !== key && spans(e, key)) && (i > 0 || (!e.allDay && (e.time || "") >= nowTime)));
+        if (found)
+            return {
+                event: found,
+                day: day
+            };
+    }
+    return null;
+}

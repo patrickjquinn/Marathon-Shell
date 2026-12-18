@@ -108,6 +108,31 @@ TestCase {
         compare(Agenda.forDay(synced, new Date(2026, 9, 14)).length, 0);
     }
 
+    function test_nextEvent() {
+        // 12 Oct, 09:00: Standup at 09:30 is next; Pills at 07:00 is past.
+        let n = Agenda.next(events, new Date(2026, 9, 12, 9, 0), 7);
+        compare(n.event.title, "Standup");
+        compare(n.day.getDate(), 12);
+        // After the evening's Gym, tomorrow's first: Pills, daily at 07:00.
+        n = Agenda.next(events, new Date(2026, 9, 12, 18, 30), 7);
+        compare(n.event.title, "Pills");
+        compare(n.day.getDate(), 13);
+        compare(Agenda.next([], new Date(2026, 9, 12), 7), null);
+        // A conference under way since yesterday is not next.
+        const conf = [
+            {
+                title: "Conference",
+                date: "2026-10-11",
+                time: "09:00",
+                endDate: "2026-10-14",
+                endTime: "17:00",
+                allDay: false,
+                recurring: "none"
+            }
+        ];
+        compare(Agenda.next(conf, new Date(2026, 9, 12, 8, 0), 7), null);
+    }
+
     function test_emptyDay() {
         compare(Agenda.forDay([], new Date(2026, 9, 12)).length, 0);
         compare(Agenda.forDay(undefined, new Date(2026, 9, 12)).length, 0);
