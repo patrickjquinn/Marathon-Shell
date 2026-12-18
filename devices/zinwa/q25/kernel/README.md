@@ -4,6 +4,10 @@ phone's configuration. The series is kept as clean, atomic patches for the
 MT6789 tree and mainline; each patch's commit message carries its rationale.
 docs/roadmap/Q25-UPSTREAM-PLAN.md lists what each patch replaces.
 
+Device kernel series (this one, linux-mt6858 and the other ports) merge only
+after a device boot: the PR records a `Tested-on-device:` line with the build
+and what was checked, since CI builds kernels but boots none.
+
 | Patches | What | Where it goes |
 |---|---|---|
 | `drm/mediatek: Add MT6789 display support` | MT6789 mmsys/DSI data on the MT8186 tables. | MT6789 tree, with linux-mediatek `880bc1cbf3a3` (W5). |

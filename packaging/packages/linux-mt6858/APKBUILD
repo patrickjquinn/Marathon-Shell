@@ -63,11 +63,12 @@
 # 0409-0411 (the boot framebuffer gets the panel's size, so the splash
 # draws at scale 2), then 0412-0418 (DIS0 powers off at screen-off again:
 # it powers on in the vendor's order, opening its SMI gates before its
-# SRAM, and mmsys puts back its boot settings and routes)
+# SRAM, and mmsys puts back its boot settings and routes; MMSYS is a
+# post-init provider of the power controller, so mmsys still waits for it)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=76
+pkgrel=77
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -1033,8 +1034,8 @@ cc70fca85246d21610c03399848e2b49e5b280551317eddeead25b902603190c61cc25419ec46635
 6738387922bca9960256a9d8d4c5832ec2bead192e0edd08c0236eecd228de3cd3d78e836faa93ea8c85fedaea6d3ce4abec1eebeb22696f2a343ef1148535c0  0413-pmdomain-mediatek-Let-a-domain-wait-for-its-f.patch
 ae7e48c3bf230490f46efadb4027bbd02372a446eb47a9c27156fd05425f72a70a9367a605e0a836006ea497821b6c63a779ebd80873b8817c37f3e9935075b4  0414-pmdomain-mediatek-Open-a-domain-s-SMI-clocks-.patch
 14544887e9d47db8e88c2759ea9b718bcb8a7130be2d9e032e3ef196a5aaa71605167cbc61d47fdf0dcecc631e1066836df55a2df5ab4999659b0f3a75eb27f2  0415-dt-bindings-mfd-syscon-Add-MT6858-MDPSYS.patch
-913a0d9c8bd1458e8bd5134578e86717e5873fc2dc527b50588c866a2575933e4080f51b330a8a30dad0700c38dcd940c653415dc0275b4d21a7a29aa355aaf2  0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
+642f7a1c49f89e02e616adf37932750e646cb38017bb691c7b91d4131c07376b3660f693dd5e6a9b89f940e948bcea6c0a9b29f4da5711f028a9de1112be132b  0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
 82bdb35596a0280e54e6f2f772f8e97fdbe7656752881848cbaf23410cd525c68ebe8642f6e815184adc30d8577eed0cddf1c7438cd9511d42fd2ab8623d552b  0417-pmdomain-mediatek-mt6858-Power-the-display-do.patch
-a2125d1d2925dbedc676292a391a03ae84ff32143db6b05c3b2190ca82c723f87a0b41c74aa99b901a8e74977adf3db3ce6a5a07595f0e1ee004fc91a4f55450  0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
+667869196c363c5406f3cff101d363ff93330fb12ec3b2e8a5f11a559561f6b2eb121a21413d537f3cf9a69d05fb8fe394458e2a39aa7dacecce7331dbb1c762  0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
 b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "

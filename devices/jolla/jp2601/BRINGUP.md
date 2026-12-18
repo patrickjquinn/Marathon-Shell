@@ -906,6 +906,14 @@ differently:
   - On the phone: five screen-off/on cycles each powered DIS0 off and on,
     the routes read back after every resume (0xc14 0x40000, 0xd00 0x40000,
     0xe00 0x30003), and every wake lit the panel cleanly.
+  - The r76 series itself (#652) merged unbooted and never brought the
+    display up: with MMSYS as an access controller, fw_devlink saw a cycle
+    between it and the power controller and relaxed both links. mmsys then
+    probed before the power controller (which waits for the driverless
+    syscons until the 10 s deferred probe timeout), and failed for good with
+    -ETIMEDOUT at that timeout; the panel supplies were cut at 31.7 s.
+    r77 marks MMSYS a post-init provider of the power controller (0416,
+    0418), so mmsys waits for it again.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first

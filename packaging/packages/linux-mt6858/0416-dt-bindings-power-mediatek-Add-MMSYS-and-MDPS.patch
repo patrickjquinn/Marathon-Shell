@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Patrick Quinn <patrick.jm.quinn@gmail.com>
-Date: Fri, 18 Dec 2026 11:32:22 +0000
+Date: Fri, 18 Dec 2026 12:14:15 +0000
 Subject: [PATCH] dt-bindings: power: mediatek: Add MMSYS and MDPSYS to the
  MT6858 access controllers
 
@@ -8,16 +8,20 @@ The MT6858 display domain's power-up sequence opens the SMI clock gates
 in MMSYS and MDPSYS before it releases the domain's bus protection.
 Allow two more access controllers, and list those two for the MT6858.
 
+MMSYS is also a consumer of the display domain, so the two form a
+dependency cycle. Allow post-init-providers, so that a devicetree can
+say the power controller does not need MMSYS to initialize.
+
 Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
 ---
- .../bindings/power/mediatek,power-controller.yaml          | 7 +++++--
- 1 file changed, 5 insertions(+), 2 deletions(-)
+ .../bindings/power/mediatek,power-controller.yaml  | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml b/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
-index d03e4a9..0926993 100644
+index d03e4a9..b5efe54 100644
 --- a/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
 +++ b/Documentation/devicetree/bindings/power/mediatek,power-controller.yaml
-@@ -55,9 +55,10 @@ properties:
+@@ -55,9 +55,17 @@ properties:
        A number of phandles to external blocks to set and clear the required
        bits to enable or disable bus protection, necessary to avoid any bus
        faults while enabling or disabling a power domain.
@@ -27,10 +31,17 @@ index d03e4a9..0926993 100644
      minItems: 1
 -    maxItems: 6
 +    maxItems: 8
++
++  post-init-providers:
++    description:
++      An access controller that is itself in one of this controller's power
++      domains. Only its registers are used, so it is not needed to initialize
++      this controller.
++    maxItems: 1
  
  patternProperties:
    "^power-domain@[0-9a-f]+$":
-@@ -174,6 +175,8 @@ allOf:
+@@ -174,6 +182,8 @@ allOf:
              - description: handle to CAM_SUB0 register block
              - description: handle to IPE_SUB0 register block
              - description: handle to VLPCFG register block
