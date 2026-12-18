@@ -22,8 +22,8 @@ Page {
         if (noteId < 0) {
             if (body.trim() === "")
                 return;
-            store.save(Store.create(store.notes, body, Date.now()));
-            noteId = store.notes[0].id;
+            if (store.save(Store.create(store.notes, body, Date.now(), store.nextId)))
+                noteId = store.notes[0].id;
         } else if (note && body !== Store.text(note)) {
             store.save(Store.update(store.notes, noteId, body, Date.now()));
         }

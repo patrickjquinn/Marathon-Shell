@@ -42,6 +42,15 @@ TestCase {
         }
     }
 
+    function note(id, title) {
+        return {
+            id: id,
+            title: title,
+            content: "",
+            timestamp: id
+        };
+    }
+
     function makeApp(stored, legacyData, granted, imported) {
         const store = createTemporaryObject(valueStub, this, {
             value: stored === undefined ? "[]" : stored
@@ -69,8 +78,57 @@ TestCase {
         };
     }
 
-    function test_corruptDataStartsEmpty() {
-        compare(makeApp("{not json").app.notes.length, 0);
+    function test_corruptDataIsNeverSavedOver() {
+        const t = makeApp("{not json", undefined, true, true);
+        compare(t.app.notes.length, 0);
+        verify(!t.app.save([note(1, "X")]));
+        compare(t.store.value, "{not json");
+        t.app.receiveShare([
+            {
+                name: "",
+                data: "shared"
+            }
+        ]);
+        compare(t.store.value, "{not json");
+        compare(t.app.pageStack.depth, 1);
+    }
+
+    function test_aNewerStoreIsNeverSavedOver() {
+        const newer = JSON.stringify({
+            version: 3,
+            notes: []
+        });
+        const t = makeApp(newer, undefined, true, true);
+        verify(!t.app.save([note(1, "X")]));
+        compare(t.store.value, newer);
+    }
+
+    function test_aLegacyStoreIsMigrated() {
+        const t = makeApp(JSON.stringify([note(3, "A")]), undefined, true, true);
+        const saved = JSON.parse(t.store.value);
+        compare(saved.version, 2);
+        compare(saved.nextId, 4);
+        compare(saved.notes.map(n => n.title), ["A"]);
+    }
+
+    function test_aDeletedNotesIdIsNeverReused() {
+        const t = makeApp("", undefined, true, true);
+        t.app.receiveShare([
+            {
+                name: "",
+                data: "first"
+            }
+        ]);
+        const id = t.app.notes[0].id;
+        verify(t.app.save([]));
+        compare(t.app.notes.length, 0);
+        t.app.receiveShare([
+            {
+                name: "",
+                data: "second"
+            }
+        ]);
+        verify(t.app.notes[0].id > id);
     }
 
     function test_loadsStoredNotes() {
@@ -96,7 +154,7 @@ TestCase {
                 timestamp: 1
             }
         ]);
-        compare(JSON.parse(t.store.value)[0].title, "X");
+        compare(JSON.parse(t.store.value).notes[0].title, "X");
         compare(t.app.notes[0].title, "X");
     }
 
@@ -165,10 +223,10 @@ TestCase {
     }
 
     function test_emptyLegacyStoreMarksImported() {
-        const t = makeApp("[]", "[]");
+        const t = makeApp("", "[]");
         compare(t.legacy.reads, 1);
         verify(t.flag.value);
-        compare(t.store.value, "[]");
+        compare(t.store.value, "");
     }
 
     function test_alreadyImportedSkipsLegacy() {

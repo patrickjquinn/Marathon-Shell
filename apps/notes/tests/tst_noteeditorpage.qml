@@ -17,10 +17,12 @@ TestCase {
         id: storeStub
         QtObject {
             property var notes: []
+            property int nextId: 1
             property int saves: 0
             function save(next) {
                 notes = next;
                 saves++;
+                return true;
             }
         }
     }
