@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-boot-logo
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Marathon OS boot logo for unl0kr"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -28,5 +28,5 @@ package() {
 	EOF
 }
 
-sha512sums="11150b37277bebc91826c05a7a26a3ea483640c85ea00b3e20658116570230f238aed6be9c47db820eff6ae3ad0a3857c32d50e34ed981898c609507f23cca01  marathon-logo.png"
+sha512sums="96f7b2dba0b253cdc1db50f9f802bbc8941b14d8fbe866d37b8430b208a5f098db48b1987314f9ccc8e72cfb823cb93eb6c923666a1636f5067e4cd43bffa429  marathon-logo.png"
 
