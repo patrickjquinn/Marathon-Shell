@@ -79,20 +79,11 @@ Item {
         transformOrigin: Item.Top
         spacing: Silica.Theme.paddingMedium
 
-        MMarathonMark {
+        Silica.MarathonMark {
             anchors.horizontalCenter: parent.horizontalCenter
-            size: Silica.Theme.itemSizeHuge * 1.5
-            showLabel: false
-            glow: false
-        }
-
-        Silica.Label {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: "MARATHON" // i18n: literal
-            color: Silica.Theme.secondaryHighlightColor
-            font.pixelSize: Silica.Theme.fontSizeSmall
-            font.letterSpacing: Silica.Theme.paddingSmall
+            size: Math.round(Silica.Theme.itemSizeHuge * 0.65)
+            showLabel: true
+            monochrome: MColors.eink
         }
 
         Item {

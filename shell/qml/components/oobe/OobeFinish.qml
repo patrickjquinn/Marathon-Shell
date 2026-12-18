@@ -20,6 +20,30 @@ Item {
         failedTries = 0;
         if (visible)
             forceActiveFocus();
+        drawOn.stop();
+        mark.reveal = MMotion.instant || MMotion.reduceMotion ? 1 : 0;
+        if (visible && mark.reveal < 1)
+            drawOn.start();
+    }
+
+    // The mark draws on once, the M's outline then the disc; still on e-paper.
+    SequentialAnimation {
+        id: drawOn
+
+        NumberAnimation {
+            target: mark
+            property: "reveal"
+            to: 0.65
+            duration: MMotion.dur(MMotion.slow * 2)
+            easing.type: Easing.InOutCubic
+        }
+        NumberAnimation {
+            target: mark
+            property: "reveal"
+            to: 1
+            duration: MMotion.dur(MMotion.slow)
+            easing.type: Easing.OutCubic
+        }
     }
 
     Column {
@@ -27,6 +51,14 @@ Item {
         width: parent.width - 2 * x
         anchors.verticalCenter: parent.verticalCenter
         spacing: Silica.Theme.paddingMedium
+
+        Silica.MarathonMark {
+            id: mark
+
+            anchors.horizontalCenter: parent.horizontalCenter
+            size: Math.round(Silica.Theme.itemSizeHuge * 0.65)
+            monochrome: MColors.eink
+        }
 
         Silica.Label {
             width: parent.width
