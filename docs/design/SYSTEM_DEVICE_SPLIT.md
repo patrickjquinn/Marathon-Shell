@@ -493,9 +493,9 @@ until it moves to `marathon-carrier`.
 1. **Build** (on the maintainer's go):
    `gh workflow run image.yml -f device=all -f layers=true -f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"`.
    The `layers` job must pass. From the `<name>.layers` artifact, take:
-   - `layers/marathon-system_marathon_edge/*.erofs`;
-   - `layers/minimal-mp01-device_marathon_edge/*.erofs`;
-   - `<name>.layers.userdata.img.zst`.
+   - `marathon-system_marathon_edge/*.erofs`;
+   - `minimal-mp01-device_marathon_edge/*.erofs`;
+   - `<name>.userdata.img.zst`, checked against its `SHA256SUMS`.
 
    For the Q25, take its artifact instead. In stage 1 both phones run the
    Q25 job's system image. The MP01's own split userdata image holds the
@@ -521,7 +521,7 @@ until it moves to `marathon-carrier`.
 4. **System-only update.** Build a second time (`after=` the first
    version) and publish only the system image to a local feed that also
    holds the device feed. Run
-   `scripts/ota/marathon-ota publish --image-dir <dest>/layers/minimal-mp01-device_marathon_edge --version <v1> --feed <feeds>/test`,
+   `scripts/ota/marathon-ota publish --image-dir <artifact>/minimal-mp01-device_marathon_edge --version <v1> --feed <feeds>/test`,
    then the same with `marathon-system_marathon_edge` and `<v2>`. Point the
    phone at it (RELEASING.md step 5), then install from Settings and
    restart. Check:
