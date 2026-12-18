@@ -96,6 +96,8 @@ packages = [
     "device-zinwa-q25",
     "device-zinwa-q25-marathon",
 ]
+# U-Boot for lk_a, which build-zinwa-q25-image.sh writes into the root.
+paths = ["/usr/lib/q25"]
 
 [display]
 interface = "dsi"
