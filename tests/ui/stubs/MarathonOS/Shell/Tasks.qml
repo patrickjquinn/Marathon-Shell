@@ -1,7 +1,10 @@
 pragma Singleton
 import QtQml
+import QtQml.Models
 
-QtObject {
+// A model, as the switcher's GridView reads it.
+ListModel {
+    readonly property int taskCount: count
     property bool androidStarting: false
     property var secureApps: []
     property string foregroundAppId: ""
