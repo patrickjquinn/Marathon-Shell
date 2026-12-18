@@ -653,8 +653,8 @@ class LayerPublishTest(LayerFeed):
         system = {"VERSION": "26121902", "PLATFORM_LEVEL": "1"}
         device = {"PLATFORM_LEVEL": "1", "SYSTEM_MIN": "26121901", "REQUIRES": "mesa=26.2.8-r100"}
         packages = {"mesa": {"version": "26.2.8-r100"}}
-        self.assertIsNone(module.fits(system, device, packages, layer))
-        self.assertEqual(module.fits(system, device, {"mesa": {"version": "26.3.2-r0"}}, layer),
+        self.assertIsNone(layer.fits(system, device, packages))
+        self.assertEqual(layer.fits(system, device, {"mesa": {"version": "26.3.2-r0"}}),
                          "it needs mesa=26.2.8-r100; the system has 26.3.2-r0")
 
 

@@ -227,28 +227,12 @@ def layer_fields(feed_dir, image_id, version):
     return dict(line.split("=", 1) for line in f.read_text().splitlines()) if f.is_file() else None
 
 
-def fits(system, device, system_packages, layer):
-    """Why device layer `device` cannot run on system image `system`, or None."""
-    if device is None:
-        return "it has no .layer file"
-    if int(device["PLATFORM_LEVEL"]) < int(system["PLATFORM_LEVEL"]):
-        return f"its platform level {device['PLATFORM_LEVEL']} is below the system's {system['PLATFORM_LEVEL']}"
-    if version_key(system["VERSION"]) < version_key(device["SYSTEM_MIN"]):
-        return f"it needs system {device['SYSTEM_MIN']} or newer"
-    for req in device.get("REQUIRES", "").split():
-        m = re.fullmatch(r"([A-Za-z0-9._+-]+?)(>=|<=|=|>|<|~)(\S+)", req)
-        have = system_packages.get(m.group(1), {}).get("version")
-        if have is None or not layer.satisfies(have, m.group(2), m.group(3)):
-            return f"it needs {req}; the system has {have or 'none'}"
-    return None
-
-
 def check_device_feeds(image, fields, feed_root):
     """Refuse a system image that a device feed beside it has no layer for."""
     layer = layer_tool()
     packages = layer.apk_db(image_cat(image, "/usr/lib/apk/db/installed", True).decode())
     for feed in sorted(feed_root.glob("*-device_*")):
-        why = {v: fits(fields, layer_fields(feed, feed.name, v), packages, layer)
+        why = {v: layer.fits(fields, layer_fields(feed, feed.name, v), packages)
                for v in versions_in(feed, feed.name)}
         if why and all(why.values()):
             fail(f"no {feed.name} layer runs system {fields['VERSION']}; publish one first: "
