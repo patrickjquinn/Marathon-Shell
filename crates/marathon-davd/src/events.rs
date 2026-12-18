@@ -154,13 +154,12 @@ impl Event {
                 zone.clone()
             };
             tz::DateTime::from_timespec(ms.div_euclid(1000), 0, zone.as_ref())
-                .map(|t| {
+                .map_or_default(|t| {
                     (
                         format!("{:04}-{:02}-{:02}", t.year(), t.month(), t.month_day()),
                         format!("{:02}:{:02}", t.hour(), t.minute()),
                     )
                 })
-                .unwrap_or_default()
         };
         let (date, time) = at(self.start_ms);
         let (end_date, end_time) = at(self.end_ms);
