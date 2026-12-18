@@ -26,8 +26,10 @@ QtObject {
     function hasPermission(appId, permission) {
         return !!granted[appId + "/" + permission];
     }
-    function setPermission(appId, permission, value) {
-        calls = calls.concat([[appId, permission, value]]);
+    function setPermission(appId, permission, value, remember) {
+        if (arguments.length !== 4)
+            throw new TypeError("Insufficient arguments");
+        calls = calls.concat([[appId, permission, value, remember]]);
         if (fail)
             return false;
         const next = Object.assign({}, granted);
