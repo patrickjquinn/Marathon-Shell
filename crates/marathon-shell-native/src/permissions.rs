@@ -252,16 +252,9 @@ impl Core {
 
     fn save(&self) {
         let Some(path) = &self.path else { return };
-        let written = path
-            .parent()
-            .map(fs::create_dir_all)
-            .transpose()
-            .and_then(|_| {
-                fs::write(
-                    path,
-                    serde_json::to_vec_pretty(&self.stored).unwrap_or_default(),
-                )
-            });
+        let written = serde_json::to_vec_pretty(&self.stored)
+            .map_err(std::io::Error::other)
+            .and_then(|json| marathon_rt::fs::write_atomic(path, &json));
         if let Err(e) = written {
             log::warn(
                 "permissions",

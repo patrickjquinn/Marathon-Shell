@@ -120,12 +120,7 @@ impl Accounts {
     pub fn save(&self) {
         let written = serde_json::to_string_pretty(&self.saved)
             .map_err(std::io::Error::other)
-            .and_then(|json| {
-                if let Some(dir) = self.file.parent() {
-                    fs::create_dir_all(dir)?;
-                }
-                fs::write(&self.file, json)
-            });
+            .and_then(|json| marathon_rt::fs::write_atomic(&self.file, json.as_bytes()));
         if let Err(e) = written {
             marathon_rt::log::warn(
                 "Dav",

@@ -131,15 +131,12 @@ impl Numbers {
             Some(n) => self.given.insert(sim, n),
             None => self.given.remove(&sim),
         };
-        if let Some(dir) = self.file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         let text: String = self
             .given
             .iter()
             .flat_map(|(sim, n)| [sim, " ", n, "\n"])
             .collect();
-        std::fs::write(&self.file, text)
+        marathon_rt::fs::write_atomic(&self.file, text.as_bytes())
     }
 }
 
