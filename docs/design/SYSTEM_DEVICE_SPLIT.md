@@ -53,10 +53,14 @@ The split tool enforces each one and names the file that breaks it:
    script that adds a user or group rewrites `/etc/passwd` and `/etc/group`,
    and the layer's copies would hide the system's next change. Device
    accounts go in `sysusers.d`.
-3. **No exact pins on system packages.** `q25-gpu-render` and the MP01
-   overlay depend on `mesa=26.2.8-r100`; in a split a device layer cannot
-   hold the system's Mesa back. `>=` constraints are recorded in the layer
-   and checked when a system is published.
+3. **Its dependencies on system packages hold.** The layer records every
+   versioned dependency its packages have on the system
+   (`/usr/lib/marathon/layer/requires`). The split checks them against the
+   system image it will run on, and so does `marathon-ota` when a system
+   is published. `q25-gpu-render` and the MP01 overlay pin
+   `mesa=26.2.8-r100` so that a build takes Marathon's Mesa, not Alpine's
+   newer one. While they do, every Mesa update needs new device layers.
+   The pins become `>=` once Mesa is one set (stage 2).
 4. **Device-specific userland in the system starts only on its device.**
    #589's rule: every unit of such a package carries
    `ConditionFirmware=device-tree-compatible(<board>)`, or is started by a
@@ -130,6 +134,13 @@ late-merged layer miss the boot that needs them. A layer merged in the
 initramfs is there from PID 1's first instruction. The device layer still
 carries an `extension-release` file (`ID=marathon`, `ARCHITECTURE=arm64`)
 so `systemd-dissect` can inspect it.
+
+Files that no package owns stay in the system image: the build's
+presets, `/etc/machine-info`, and what install scripts create. A device
+package's install script therefore has to make nothing the device needs.
+Stage 1 has two such scripts. `q25-gpu-render`'s and
+`device-*-marathon`'s post-install scripts are checked by hand. The split
+tool should learn an allowlist, as stage 2 work for the image pipeline.
 
 ## Layout per device class
 
