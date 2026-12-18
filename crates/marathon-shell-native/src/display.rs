@@ -264,7 +264,8 @@ const SLEEP_SCREEN_DRAWN: Duration = Duration::from_millis(400);
 const SLEEP_SCREEN_CLEARED: Duration = Duration::from_millis(1600);
 /// With the screen off, how long an update's last frame stays up: latched
 /// (13 vblanks), then driven by the resting waveform to full black (GC16,
-/// 450-750 ms; cut short, the ink stays grey).
+/// 450-750 ms at 20 °C, longer in the cold; cut short, the ink stays
+/// grey or black).
 const SLEEP_SCREEN_LATCHED: Duration = Duration::from_millis(300);
 const SLEEP_SCREEN_DRIVEN: Duration = Duration::from_millis(1400);
 /// An update that draws nothing by then gives up.
@@ -924,7 +925,7 @@ impl Display {
             if cleared.is_err() {
                 return;
             }
-            Timer::after(SLEEP_SCREEN_CLEARED).await;
+            Timer::after(cold(SLEEP_SCREEN_CLEARED)).await;
             qt.queue(move |obj| {
                 if obj.sleeps == sleep && obj.sleep_screen {
                     obj.set_screen(false);
@@ -970,7 +971,7 @@ impl Display {
         self.as_mut().rust_mut().sleep_screen_stale = None;
         crate::power::hold_wakelock(
             "sleep screen",
-            SLEEP_SCREEN_NO_FRAME + SLEEP_SCREEN_DRIVEN + SLEEP_SCREEN_CLEARED,
+            SLEEP_SCREEN_NO_FRAME + cold(SLEEP_SCREEN_DRIVEN) + cold(SLEEP_SCREEN_CLEARED),
         );
         log::warn(
             "display",
@@ -982,7 +983,7 @@ impl Display {
         let qt = self.qt_thread();
         io::spawn(async move {
             if clear {
-                held(changed, SLEEP_SCREEN_LATCHED).await;
+                held(changed, || SLEEP_SCREEN_LATCHED).await;
                 let cleared = qt.queue(move |mut obj| {
                     if obj.sleeps == sleep && obj.sleep_screen_update {
                         eink::clear_asleep();
@@ -992,9 +993,9 @@ impl Display {
                 if cleared.is_err() {
                     return;
                 }
-                Timer::after(SLEEP_SCREEN_CLEARED).await;
+                Timer::after(cold(SLEEP_SCREEN_CLEARED)).await;
             } else {
-                held(changed, SLEEP_SCREEN_DRIVEN).await;
+                held(changed, || cold(SLEEP_SCREEN_DRIVEN)).await;
             }
             qt.queue(move |mut obj| {
                 if obj.sleeps != sleep || !obj.sleep_screen_update {
@@ -1165,11 +1166,19 @@ impl Display {
 /// Every keyboard light full on, or out. Nothing sets their level, so on is
 /// the keyboard's own: its `max_brightness`.
 /// Until the last frame presented since `since` has been up for `hold`, or
-/// none came within `SLEEP_SCREEN_NO_FRAME`.
-async fn held(since: Instant, hold: Duration) {
+/// none came within `SLEEP_SCREEN_NO_FRAME`. `hold` is asked once a frame is
+/// up, when the panel's thermistor can be read.
+async fn held(since: Instant, hold: impl FnOnce() -> Duration) {
+    let mut hold = Some(hold);
+    let mut span = Duration::ZERO;
     loop {
         let wait = match eink::presented() {
-            Some(at) if at >= since => hold.saturating_sub(at.elapsed()),
+            Some(at) if at >= since => {
+                if let Some(hold) = hold.take() {
+                    span = hold();
+                }
+                span.saturating_sub(at.elapsed())
+            }
             _ if since.elapsed() < SLEEP_SCREEN_NO_FRAME => Duration::from_millis(20),
             _ => return,
         };
@@ -1178,6 +1187,11 @@ async fn held(since: Instant, hold: Duration) {
         }
         Timer::after(wait).await;
     }
+}
+
+/// A sleep-screen drive's span at the panel's temperature.
+fn cold(warm: Duration) -> Duration {
+    marathon_eink::cold_drive(warm, eink::temperature())
 }
 
 fn light_keyboards(leds: &Path, on: bool) {
