@@ -62,7 +62,9 @@ Item {
     property var pendingNotification: null
     property IncomingCallOverlay incomingCallOverlay: null
     property var shellWindow: Window.window
-    readonly property real maxQuickSettingsHeight: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
+    // A tall shade opens only as far as its content.
+    readonly property real quickSettingsSpace: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
+    readonly property real maxQuickSettingsHeight: Math.min(quickSettingsSpace, quickSettings.fitHeight)
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
@@ -2515,6 +2517,7 @@ Item {
         y: Constants.statusBarHeight
         height: drawnHeight
         maxHeight: shell.maxQuickSettingsHeight
+        availableHeight: shell.quickSettingsSpace
         visible: drawnHeight > 0
         z: Constants.zIndexQuickSettings
         clip: true

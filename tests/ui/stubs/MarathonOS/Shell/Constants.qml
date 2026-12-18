@@ -5,6 +5,7 @@ QtObject {
     readonly property real scaleFactor: 1
     readonly property real touchTargetMinimum: 44
     readonly property real dpi: 160
+    readonly property real pixelsPerMm: dpi / 25.4
     readonly property real spacingSmall: 10
     property real screenWidth: 360
     readonly property real screenHeight: 1140

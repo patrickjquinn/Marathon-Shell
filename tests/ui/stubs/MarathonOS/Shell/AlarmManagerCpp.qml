@@ -4,6 +4,7 @@ import QtQml
 QtObject {
     property var activeAlarms: []
     property bool hasActiveAlarm: false
+    property real nextAlarm: 0
     property var dismissed: []
     property var snoozed: []
     function dismissAlarm(id) {

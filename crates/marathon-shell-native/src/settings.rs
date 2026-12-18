@@ -687,7 +687,6 @@ fn tiles() -> Vec<String> {
         "nightlight",
         "rotation",
         "autobrightness",
-        "lowpower",
         "trackpad",
         "vibration",
         "power",
