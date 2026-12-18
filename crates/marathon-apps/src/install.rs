@@ -566,13 +566,20 @@ pub fn migrate_legacy_installs() -> Vec<String> {
         {
             continue;
         }
-        let copied = fs::create_dir_all(paths::install_dir(&id)).is_ok()
-            && copy_tree(&entry.path(), &paths::files_dir(&id)).is_ok()
-            && write_receipt(&manifest, "", true, &paths::receipt(&id)).is_ok();
+        // Staged and synced first, so the install dir only exists whole; a
+        // migration cut short leaves just the staging dir and starts over.
+        let root = paths::user_installs();
+        let staged = root.join(format!(".{id}.new-migration"));
+        let copied = remove(&staged).is_ok()
+            && copy_tree(&entry.path(), &staged.join("files")).is_ok()
+            && write_receipt(&manifest, "", true, &staged.join("receipt.json")).is_ok()
+            && sync(&root).is_ok()
+            && fs::rename(&staged, paths::install_dir(&id)).is_ok();
         if !copied {
-            remove(&paths::install_dir(&id)).ok();
+            remove(&staged).ok();
             continue;
         }
+        sync(&root).ok();
         audit(
             libc::LOG_NOTICE,
             &format!("[SECURITY] Install moved out of its data directory: app={id}"),
