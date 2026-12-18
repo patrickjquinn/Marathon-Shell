@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Choose your phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@200;300;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#040404}
+a{color:#1de9b6}a:hover{color:#7ff5d6}
+@keyframes mf-pulse{0%{box-shadow:0 0 0 0 rgba(29,233,182,.55)}70%{box-shadow:0 0 0 10px rgba(29,233,182,0)}100%{box-shadow:0 0 0 0 rgba(29,233,182,0)}}
+@keyframes mf-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.mf-dot{animation:mf-pulse 1.8s ease-out infinite}
+.mf-card{animation:mf-rise .5s cubic-bezier(.2,.8,.2,1) both}
+.mf-card:nth-child(2){animation-delay:.05s}.mf-card:nth-child(3){animation-delay:.1s}.mf-card:nth-child(4){animation-delay:.15s}.mf-card:nth-child(5){animation-delay:.2s}.mf-card:nth-child(6){animation-delay:.25s}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #040404; color: #f5f5f5; font-family: 'Source Sans 3', sans-serif; font-weight: 300; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 32px; border-bottom: 1px solid #161718">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-size: 22px; font-weight: 600; letter-spacing: 0.32em">MARATHON</span>
+      <span style="font-size: 18px; color: #9a9a9a">Flasher</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #0d0d0e; padding: 8px 14px; border-radius: 4px">
+      <span class="mf-dot" style="width: 8px; height: 8px; border-radius: 999px; background: #1de9b6"></span>
+      <span style="font-size: 15px">Zinwa Q25 connected</span>
+      <span style="font-size: 13px; color: #9a9a9a; font-family: 'JetBrains Mono', monospace">USB · download mode</span>
+    </div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <nav aria-label="Steps" style="flex: 1 1 240px; max-width: 280px; padding: 32px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #1de9b6"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">1</span><span style="font-size: 17px">Choose your phone</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">2</span><span style="font-size: 17px">Get it ready</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">3</span><span style="font-size: 17px">Download and check</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">4</span><span style="font-size: 17px">Install</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">5</span><span style="font-size: 17px">First start</span></div>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 40px; font-weight: 200">Which phone are you installing on?</h1>
+        <p style="margin: 0; font-size: 17px; color: #9a9a9a; max-width: 640px">We found a Zinwa Q25 on USB. Plug in a different phone and it shows up here on its own.</p>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px">
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #161718; border: 1px solid #1de9b6; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="4" y="2" width="48" height="68" rx="6" fill="none" stroke="#1de9b6" stroke-width="1.5"/><rect x="10" y="8" width="36" height="32" fill="#0d3d33"/><g fill="#1de9b6" opacity=".7"><rect x="10" y="48" width="6" height="4"/><rect x="18" y="48" width="6" height="4"/><rect x="26" y="48" width="6" height="4"/><rect x="34" y="48" width="6" height="4"/><rect x="10" y="55" width="6" height="4"/><rect x="18" y="55" width="6" height="4"/><rect x="26" y="55" width="6" height="4"/><rect x="34" y="55" width="6" height="4"/></g></svg>
+          <span style="font-size: 20px">Zinwa Q25</span>
+          <span style="font-size: 14px; color: #1de9b6">Connected · ready</span>
+        </button>
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #0d0d0e; border: 1px solid #1a1b1c; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="12" y="2" width="32" height="68" rx="5" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><rect x="16" y="7" width="24" height="56" fill="#161718"/></svg>
+          <span style="font-size: 20px">Jolla Phone (2026)</span>
+          <span style="font-size: 14px; color: #9a9a9a">Supported · fastboot</span>
+        </button>
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #0d0d0e; border: 1px solid #1a1b1c; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="8" y="2" width="40" height="68" rx="5" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><rect x="13" y="7" width="30" height="34" fill="#e8e8e3"/><g fill="#9a9a9a" opacity=".6"><rect x="13" y="47" width="5" height="4"/><rect x="21" y="47" width="5" height="4"/><rect x="29" y="47" width="5" height="4"/><rect x="37" y="47" width="5" height="4"/><rect x="13" y="54" width="5" height="4"/><rect x="21" y="54" width="5" height="4"/><rect x="29" y="54" width="5" height="4"/><rect x="37" y="54" width="5" height="4"/></g></svg>
+          <span style="font-size: 20px">Minimal Phone MP01</span>
+          <span style="font-size: 14px; color: #9a9a9a">Supported · e-paper</span>
+        </button>
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #0d0d0e; border: 1px solid #1a1b1c; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="12" y="2" width="32" height="68" rx="4" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><rect x="16" y="8" width="24" height="54" fill="#161718"/></svg>
+          <span style="font-size: 20px">Librem 5</span>
+          <span style="font-size: 14px; color: #9a9a9a">Supported · USB recovery</span>
+        </button>
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #0d0d0e; border: 1px solid #1a1b1c; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="12" y="2" width="32" height="68" rx="5" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><rect x="16" y="7" width="24" height="56" fill="#161718"/></svg>
+          <span style="font-size: 20px">PinePhone</span>
+          <span style="font-size: 14px; color: #9a9a9a">Experimental · microSD</span>
+        </button>
+        <button class="mf-card" style="all: unset; cursor: pointer; background: #0d0d0e; border: 1px solid #1a1b1c; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+          <svg width="56" height="72" viewBox="0 0 56 72" aria-hidden="true"><rect x="4" y="14" width="48" height="44" rx="4" fill="none" stroke="#9a9a9a" stroke-width="1.5"/><rect x="10" y="20" width="36" height="22" fill="#161718"/><g fill="#9a9a9a" opacity=".6"><rect x="10" y="47" width="36" height="5"/></g></svg>
+          <span style="font-size: 20px">HackberryPi · Pi 5</span>
+          <span style="font-size: 14px; color: #9a9a9a">Supported · SD or NVMe</span>
+        </button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 16px; border-top: 1px solid #161718">
+        <p style="margin: 0; font-size: 15px; color: #9a9a9a">Installing erases everything on the phone. The next steps say exactly what to back up.</p>
+        <a href="Prepare.dc.html" style="background: #1de9b6; color: #000; text-decoration: none; font-size: 17px; font-weight: 600; padding: 14px 28px; border-radius: 4px">Continue with the Q25</a>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

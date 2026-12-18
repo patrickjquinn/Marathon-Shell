@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@200;300;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#040404}
+a{color:#1de9b6}a:hover{color:#7ff5d6}
+@keyframes mf-in{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+@keyframes mf-glow{0%,100%{border-color:#1de9b6}50%{border-color:#0d3d33}}
+.mf-line{animation:mf-in .4s cubic-bezier(.2,.8,.2,1) both}
+.mf-line:nth-child(2){animation-delay:.1s}.mf-line:nth-child(3){animation-delay:.2s}.mf-line:nth-child(4){animation-delay:.3s}.mf-line:nth-child(5){animation-delay:.4s}
+.mf-ask{animation:mf-glow 1.8s ease-in-out infinite}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #040404; color: #f5f5f5; font-family: 'Source Sans 3', sans-serif; font-weight: 300; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 32px; border-bottom: 1px solid #161718">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-size: 22px; font-weight: 600; letter-spacing: 0.32em">MARATHON</span>
+      <span style="font-size: 18px; color: #9a9a9a">Flasher</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #0d0d0e; padding: 8px 14px; border-radius: 4px">
+      <span style="width: 8px; height: 8px; border-radius: 999px; background: #1de9b6"></span>
+      <span style="font-size: 15px">An agent is driving · MCP</span>
+      <span style="font-size: 13px; color: #9a9a9a; font-family: 'JetBrains Mono', monospace">stdio</span>
+    </div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <main style="flex: 999 1 520px; min-width: 0; padding: 32px 40px; display: flex; flex-direction: column; gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 40px; font-weight: 200">The same steps, for agents</h1>
+        <p style="margin: 0; font-size: 17px; color: #9a9a9a; max-width: 560px">Each step is an MCP tool. You see every call as it happens, and anything that erases a phone waits for you.</p>
+      </div>
+      <section aria-label="Agent activity" style="display: flex; flex-direction: column; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 14px">
+        <div class="mf-line" style="display: flex; gap: 14px; padding: 12px 16px; background: #0d0d0e; border-radius: 4px"><span style="color: #1de9b6">✓</span><span style="flex: 1">list_devices</span><span style="color: #9a9a9a">zinwa-q25 · download mode</span></div>
+        <div class="mf-line" style="display: flex; gap: 14px; padding: 12px 16px; background: #0d0d0e; border-radius: 4px"><span style="color: #1de9b6">✓</span><span style="flex: 1">prepare_host</span><span style="color: #9a9a9a">usb access ok · modemmanager paused</span></div>
+        <div class="mf-line" style="display: flex; gap: 14px; padding: 12px 16px; background: #0d0d0e; border-radius: 4px"><span style="color: #1de9b6">✓</span><span style="flex: 1">fetch_release(channel: "stable")</span><span style="color: #9a9a9a">26121503 · signature good</span></div>
+        <div class="mf-line" style="display: flex; gap: 14px; padding: 12px 16px; background: #0d0d0e; border-radius: 4px"><span style="color: #1de9b6">✓</span><span style="flex: 1">backup_device</span><span style="color: #9a9a9a">612 MB saved</span></div>
+        <div class="mf-line" style="display: flex; gap: 14px; padding: 12px 16px; background: #0d0d0e; border-radius: 4px"><span style="color: #f5a524">◷</span><span style="flex: 1">install(device: "zinwa-q25")</span><span style="color: #f5c26b">waiting for you</span></div>
+      </section>
+      <section class="mf-ask" aria-label="Approval" style="border: 1px solid #1de9b6; border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 16px; background: #0d0d0e">
+        <h2 style="margin: 0; font-size: 24px; font-weight: 300">Erase the Zinwa Q25 and install Marathon 26121503?</h2>
+        <p style="margin: 0; font-size: 16px; color: #9a9a9a">Android and everything on the phone go. The startup-file backup is already on this computer.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 12px">
+          <button style="all: unset; cursor: pointer; background: #1de9b6; color: #000; font-size: 17px; font-weight: 600; padding: 12px 24px; border-radius: 4px">Allow</button>
+          <button style="all: unset; cursor: pointer; color: #f5f5f5; font-size: 17px; padding: 12px 24px; border: 1px solid #353536; border-radius: 4px">Don't allow</button>
+        </div>
+      </section>
+    </main>
+    <aside aria-label="MCP tools" style="flex: 1 1 300px; max-width: 380px; padding: 32px; border-left: 1px solid #161718; display: flex; flex-direction: column; gap: 16px">
+      <h2 style="margin: 0; font-size: 14px; font-weight: 600; color: #9a9a9a; letter-spacing: 0.12em">TOOLS</h2>
+      <div style="display: flex; flex-direction: column; gap: 12px; font-size: 15px">
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">list_devices</span><span style="color: #9a9a9a">Supported phones, and which is plugged in, in what mode</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">get_instructions</span><span style="color: #9a9a9a">The human steps for a device, to read out</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">prepare_host</span><span style="color: #9a9a9a">USB access and services in the way</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">fetch_release</span><span style="color: #9a9a9a">Download and verify against the signed list</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">backup_device</span><span style="color: #9a9a9a">Save the phone's own startup files</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">install <span style="color: #f5a524">· asks you</span></span><span style="color: #9a9a9a">Erase and write; progress streams back</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">restore <span style="color: #f5a524">· asks you</span></span><span style="color: #9a9a9a">Put the backup back</span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">status</span><span style="color: #9a9a9a">Where the install is, as data</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
