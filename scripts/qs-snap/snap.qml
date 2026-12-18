@@ -1,15 +1,22 @@
 import "../../shell/qml/components"
+import "../../shell/qml/core" as Core
 import MarathonOS.Shell
 import QtQuick
 import QtQuick.Window
 
 // The shade open over the home wallpaper under the real status bar, as
-// MarathonShell.qml places them, with sample state. Args: device state out.
+// MarathonShell.qml places them, with sample state. Args: device state out;
+// the state is a comma-separated list: playing or paused, and any of art,
+// long, nosim, radiosoff, empty, charging, saver, eink; openN draws the
+// shade dragged open to N% of its content, as a frame of the pull.
 Window {
     id: win
 
     readonly property var args: Qt.application.arguments.slice(Qt.application.arguments.indexOf("--") + 1)
-    readonly property string mode: args[1]
+    readonly property var flags: args[1].split(",")
+    function has(flag) {
+        return flags.indexOf(flag) >= 0;
+    }
     readonly property var spec: args[0] === "jolla" ? {
         "w": 1032,
         "h": 2272,
@@ -47,6 +54,7 @@ Window {
         Constants.scaleFactor = spec.sf;
         Constants.dpi = spec.dpi;
         Constants.pixelsPerMm = spec.dpi / 25.4;
+        Constants.touchTargetMinimum = Math.round(7 * Constants.pixelsPerMm);
         Constants.screenWidth = width;
         Constants.screenHeight = height;
         Constants.isSquareScreen = width === height;
@@ -94,23 +102,86 @@ Window {
             "allDay": false,
             "recurring": "none"
         }];
-        if (mode === "playing" || mode === "paused") {
+        if (has("playing") || has("paused")) {
             MPRIS2Controller.hasActivePlayer = true;
             MPRIS2Controller.trackTitle = "Teardrop";
             MPRIS2Controller.trackArtist = "Massive Attack";
             MPRIS2Controller.trackAlbum = "Mezzanine";
             MPRIS2Controller.playerName = "Music";
+            MPRIS2Controller.desktopEntry = "music";
             MPRIS2Controller.canGoPrevious = true;
             MPRIS2Controller.canGoNext = true;
+            MPRIS2Controller.canSeek = true;
+            MPRIS2Controller.trackLength = 331 * 1e6;
+            MPRIS2Controller.position = 102 * 1e6;
             MPRIS2Controller.isPlaying = true;
         }
+        if (has("art"))
+            MPRIS2Controller.albumArtUrl = Qt.resolvedUrl("../../shell/resources/wallpapers/meridian.jpg");
+        if (has("long")) {
+            SystemStatusStore.wifiNetwork = "Quinn Home Extended Mesh 5 GHz";
+            BluetoothManagerCpp.pairedDevices = [{
+                "name": "Patrick's WH-1000XM5 Headphones",
+                "alias": "Patrick's WH-1000XM5 Headphones",
+                "connected": true
+            }];
+            SystemStatusStore.carrier = "Tesco Mobile Ireland";
+            MPRIS2Controller.trackTitle = "Unfinished Sympathy (Paul Oakenfold Mix, 2012 Remaster)";
+            MPRIS2Controller.trackArtist = "Massive Attack featuring Shara Nelson";
+            MPRIS2Controller.trackAlbum = "Blue Lines (2012 Mix/Master)";
+        }
+        if (has("nosim")) {
+            Modem.modemEnabled = true;
+            Modem.simPresent = false;
+            SystemControlStore.isCellularDataOn = false;
+        }
+        if (has("radiosoff")) {
+            SystemControlStore.isWifiOn = false;
+            SystemStatusStore.wifiConnected = false;
+            SystemControlStore.isBluetoothOn = false;
+        }
+        if (has("empty"))
+            AlarmManagerCpp.nextAlarm = 0;
+        if (has("charging")) {
+            Power.isCharging = true;
+            Power.estimatedBatteryTime = 75;
+        }
+        if (has("saver"))
+            SystemControlStore.isLowPowerMode = true;
+        if (has("eink")) {
+            MColors.eink = true;
+            MMotion.instant = true;
+        }
+        ambience.active = true;
         UIStore.quickSettingsOpen = true;
         loader.active = true;
-        if (mode === "paused")
+        if (has("empty"))
+            CalendarEventsClient.events = [];
+        if (has("paused"))
             MPRIS2Controller.isPlaying = false;
-
-        UIStore.quickSettingsHeight = loader.item.qs.maxHeight;
+        const open = flags.find((f) => {
+            return f.startsWith("open");
+        });
+        pull.fraction = open ? Number(open.slice(4)) / 100 : 1;
         shot.start();
+    }
+
+    // Publishes the palette to Silica's Theme, as the shell does.
+    Loader {
+        id: ambience
+
+        active: false
+        sourceComponent: Core.AmbienceController {
+            service: QtObject {
+                property color baseColor: "#3fb8af"
+                property bool light: false
+                property string wallpaperUrl: ""
+                property real pixelRatio: 0
+                signal seedChanged
+                function publish(map) {
+                }
+            }
+        }
     }
 
     Image {
@@ -130,20 +201,21 @@ Window {
         sourceComponent: Item {
             readonly property alias qs: qs
 
-            MarathonStatusBar {
-                width: parent.width
-                height: Constants.statusBarHeight
-            }
-
             MarathonQuickSettings {
                 id: qs
 
                 y: Constants.statusBarHeight
                 width: parent.width
                 availableHeight: parent.height - Constants.statusBarHeight
-                maxHeight: Math.min(availableHeight, fitHeight)
-                height: maxHeight
-                clip: true
+                maxHeight: availableHeight
+                surfaceTop: Constants.statusBarHeight
+                height: drawnHeight
+            }
+
+            MarathonStatusBar {
+                width: parent.width
+                height: Constants.statusBarHeight
+                underlay: 1
             }
             // MarathonShell.qml's quickSettingsOverlay, open.
 
@@ -152,17 +224,33 @@ Window {
                 width: parent.width
                 height: parent.height - y
                 color: "#000000"
-                opacity: 0.6
+                visible: !MColors.eink
+                opacity: 0.6 * Math.min(1, qs.height / Math.max(1, qs.maxHeight * Constants.quickSettingsDismissThreshold))
             }
 
         }
 
     }
 
+    // Once laid out, so the sizes are the window's and the content's.
+    Timer {
+        id: pull
+
+        property real fraction: 0
+
+        running: fraction > 0
+        interval: 500
+        onTriggered: {
+            const qs = loader.item.qs;
+            UIStore.quickSettingsDragging = fraction < 1;
+            UIStore.quickSettingsHeight = fraction < 1 ? qs.contentFit * fraction : qs.maxHeight;
+        }
+    }
+
     Timer {
         id: shot
 
-        interval: 1500
+        interval: 2000
         onTriggered: {
             const qs = loader.item.qs;
             console.warn("qs-snap", JSON.stringify({
@@ -172,7 +260,8 @@ Window {
                 "label": qs.labelSize,
                 "status": qs.statusSize,
                 "roomy": qs.roomy,
-                "fit": qs.fitHeight,
+                "content": qs.contentFit,
+                "drawn": qs.drawnHeight,
                 "available": qs.availableHeight
             }));
             win.dump(win.contentItem);
