@@ -571,6 +571,8 @@ class SignInstallCase(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.sign()
         self.assertEqual(self.uploaded, {})
+
+
 LAYER_TOOL = Path(__file__).resolve().parents[1] / "layers" / "marathon-layer"
 LAYER_TRANSFERS = Path(__file__).resolve().parents[2] / "packaging" / "ota" / "layers"
 SYSTEM_ID = "marathon-system_marathon_edge"

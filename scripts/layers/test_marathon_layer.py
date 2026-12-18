@@ -109,6 +109,7 @@ class LayerCase(unittest.TestCase):
                                  "usr/lib/modules/6.18.0/kernel/x.ko.zst", "usr/lib/modules/6.18.0/modules.dep",
                                  "usr/share/marathon/device.conf", "usr/lib/firmware/acme.bin",
                                  "usr/libexec/acme-modem", "usr/lib/marathon/layer/requires",
+                                 "usr/lib/marathon/layer/packages",
                                  "usr/lib/sysupdate.d/marathon-10-system.transfer",
                                  "usr/lib/sysupdate.device.d/marathon-10-device.transfer",
                                  "usr/lib/extension-release.d/extension-release.acme-phone-device"})
@@ -178,15 +179,23 @@ class LayerCase(unittest.TestCase):
         self.split(make_root(self.tmp / "root", BASE), "--system")
         system = next((self.tmp / "out/marathon-system_marathon_edge").glob("*.erofs"))
         device = next((self.tmp / "out/acme-phone-device_marathon_edge").glob("*.erofs"))
-        newer = {**BASE, "mesa": ("26.3.2-r0", *BASE["mesa"][1:])}
-        self.run_tool("split", "--root", make_root(self.tmp / "other", newer), "--manifest", self.manifest,
-                      "--version", "26121901", "--out", self.tmp / "other-out", "--system")
-        other = next((self.tmp / "other-out/marathon-system_marathon_edge").glob("*.erofs"))
+        def other_split(name, packages):
+            self.run_tool("split", "--root", make_root(self.tmp / name, packages), "--manifest", self.manifest,
+                          "--version", "26121901", "--out", self.tmp / f"{name}-out", "--system")
+            return [next((self.tmp / f"{name}-out/{d}").glob("*.erofs"))
+                    for d in ("marathon-system_marathon_edge", "acme-phone-device_marathon_edge")]
+
         self.assertIn("1 device layer(s) and 0 system image(s) fit",
                       self.run_tool("check", "--system", system, device).stdout)
-        r = self.run_tool("check", "--system", system, "--subset", other, device, check=False)
+        kernel = {**BASE, "linux-acme": ("6.19.0-r0", *BASE["linux-acme"][1:])}
+        other, other_device = other_split("kernel", kernel)
+        self.assertIn("2 device layer(s) and 1 system image(s) fit",
+                      self.run_tool("check", "--system", system, "--subset", other, device, other_device).stdout)
+        other, other_device = other_split("mesa", {**kernel, "mesa": ("26.3.2-r0", *BASE["mesa"][1:])})
+        r = self.run_tool("check", "--system", system, "--subset", other, other_device, check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn(f"{other.name}: mesa 26.3.2-r0, the system has 26.2.8-r100", r.stderr)
+        self.assertNotIn("linux-acme", r.stderr)
 
     def system_image(self):
         self.split(make_root(self.tmp / "sysroot", BASE), "--system")
