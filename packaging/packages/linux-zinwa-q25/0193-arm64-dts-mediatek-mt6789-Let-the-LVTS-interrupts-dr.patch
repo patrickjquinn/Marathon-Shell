@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 17:49:05 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6789: Let the LVTS interrupts drive
+ the thermal zones
+
+The LVTS controller raises an interrupt when a sensor crosses the
+thresholds the thermal core programs through set_trips, so the CPU, GPU,
+SoC and modem zones need no periodic polling. Polling each of the 13
+zones every 2 s woke the SoC about 7 times a second with the screen off.
+Passive polling still runs once a passive trip is crossed.
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 26 ++++++++++++------------
+ 1 file changed, 13 insertions(+), 13 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+index d93e4fbee..579f3533f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -1778,7 +1778,7 @@ auxadc: adc@11001000 {
+ 
+ 	thermal_zones: thermal-zones {
+ 		cpu-little0-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_LITTLE_CPU0>;
+ 
+@@ -1816,7 +1816,7 @@ map0 {
+ 		};
+ 
+ 		cpu-little1-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_LITTLE_CPU1>;
+ 
+@@ -1854,7 +1854,7 @@ map0 {
+ 		};
+ 
+ 		cpu-little2-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_LITTLE_CPU2>;
+ 
+@@ -1892,7 +1892,7 @@ map0 {
+ 		};
+ 
+ 		cpu-little3-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_LITTLE_CPU3>;
+ 
+@@ -1930,7 +1930,7 @@ map0 {
+ 		};
+ 
+ 		cpu-big0-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_BIG_CPU0>;
+ 
+@@ -1964,7 +1964,7 @@ map0 {
+ 		};
+ 
+ 		cpu-big1-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_BIG_CPU1>;
+ 
+@@ -1998,7 +1998,7 @@ map0 {
+ 		};
+ 
+ 		cpu-big2-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_BIG_CPU2>;
+ 
+@@ -2032,7 +2032,7 @@ map0 {
+ 		};
+ 
+ 		cpu-big3-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_BIG_CPU3>;
+ 
+@@ -2066,7 +2066,7 @@ map0 {
+ 		};
+ 
+ 		gpu0-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_GPU0>;
+ 
+@@ -2099,7 +2099,7 @@ map0 {
+ 		};
+ 
+ 		gpu1-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_GPU1>;
+ 
+@@ -2132,7 +2132,7 @@ map0 {
+ 		};
+ 
+ 		soc0-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_SOC0>;
+ 
+@@ -2173,7 +2173,7 @@ map0 {
+ 		};
+ 
+ 		soc1-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <150>;
+ 			thermal-sensors = <&lvts MT6789_SOC1>;
+ 
+@@ -2214,7 +2214,7 @@ map0 {
+ 		};
+ 
+ 		md-thermal {
+-			polling-delay = <2000>;
++			polling-delay = <0>;
+ 			polling-delay-passive = <0>;
+ 			thermal-sensors = <&lvts MT6789_MD>;
+ 
+-- 
+2.55.0
+

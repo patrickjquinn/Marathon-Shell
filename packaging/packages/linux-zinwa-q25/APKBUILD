@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=89
+pkgrel=90
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -256,6 +256,7 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 	0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
 	0192-tools-include-Define-__s128-and-__u128.patch
+	0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -535,6 +536,7 @@ c26de581c5434adad0b506b2cb1656880a055c07866b03856852224b9d4096bf912b88b437f0ef5d
 d367af203cfcbbf6a8f9e4abe7a41770f3d8f8d3c60f2a3b7f0d9477c2bae71f842b4a99db0735ed4f3329b3fcdea5997fb962c61c797001ed68f68026ffa22b  0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 219caa92f30294f65dc81a4bfb15c8980a61a3f9ddaec2af66f609f1cab85a3424931359776dd1ceaae964ae673dd5dec93ac752a36a69d3d9243bc6f5cb2439  0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
 ec2e108ae9d71c3bf7539deabd7ba05e6a8053cf106a0e1ae12a99040eb24c02077c0bdd1b44f274238584ffe0c1c0081a752d45e160f327e2842b6a19c46615  0192-tools-include-Define-__s128-and-__u128.patch
+ed90a626d2fd21f7b1a4826cd0dce07d6419f1f7f7d6ce1074c5f4fadae95ed730f1b07316b4deeab8142b514492c038ff943c36b62d11e2269e322cd036191a  0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
