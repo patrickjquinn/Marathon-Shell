@@ -702,6 +702,21 @@ TestCase {
         qs.width = 720;
     }
 
+    // The header's battery only while the battery card is hidden: a short
+    // shade playing music.
+    function test_headerBatteryOnlyWithoutTheCard() {
+        const line = findChild(qs, "batteryLine");
+        verify(!qs.roomy);
+        verify(findChild(qs, "infoRow").visible);
+        verify(!line.visible, "the card shows it");
+        MPRIS2Controller.hasActivePlayer = true;
+        MPRIS2Controller.isPlaying = true;
+        verify(!findChild(qs, "infoRow").visible);
+        verify(line.visible, "music took the card's place");
+        fit.height = 5000;
+        verify(!line.visible, "a tall shade shows the card");
+    }
+
     // Today, tomorrow, the weekday within the week, else the date.
     function test_daysReadRelative() {
         const alarm = findChild(qs, "alarmCard");

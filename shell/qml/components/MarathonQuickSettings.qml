@@ -736,8 +736,8 @@ Item {
 
                     Silica.Label {
                         objectName: "batteryLine"
-                        // A tall shade has the battery card.
-                        visible: !quickSettings.roomy
+                        // Only while the battery card is not shown.
+                        visible: !infoRow.visible
                         anchors.left: parent.left
                         anchors.leftMargin: parent.contentWidth + Silica.Theme.paddingSmall
                         anchors.baseline: parent.baseline
@@ -981,6 +981,8 @@ Item {
             // ── Next alarm, next event, battery ──────────────────
             // A short shade shows them in now playing's place.
             Row {
+                id: infoRow
+
                 objectName: "infoRow"
                 width: parent.width
                 spacing: quickSettings.gridGap
