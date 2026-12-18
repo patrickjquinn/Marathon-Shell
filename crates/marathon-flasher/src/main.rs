@@ -10,20 +10,21 @@
     reason = "a command-line tool"
 )]
 
-use std::fs::{self, File};
-use std::io::{BufWriter, Write as _};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
+use marathon_flasher::backup;
 use marathon_flasher::device::{self, Protocol};
 use marathon_flasher::human_size as size;
 use marathon_flasher::mtk::brom::{chip, Brom, Identity};
 use marathon_flasher::mtk::loader::Loader;
 use marathon_flasher::mtk::xml::{Area, Da};
 use marathon_flasher::usb::{self, hex, Phone, UsbPipe};
+use marathon_flasher::Table;
 
 #[derive(Parser)]
 #[command(version, about = "Install Marathon on phones over USB")]
@@ -44,7 +45,7 @@ enum Command {
     Info(Session),
     /// Print the phone's partition table, then restart it.
     Gpt(Agent),
-    /// Read a partition ("preloader": the first boot area) to a file, then restart the phone.
+    /// Read a partition ("preloader": the first boot area; "gpt": the partition table) to a new file, then restart the phone.
     Read {
         partition: String,
         file: PathBuf,
@@ -96,9 +97,9 @@ fn run(command: Command) -> Result<ExitCode> {
         }
         Command::Gpt(agent) => {
             let mut da = start_agent(&agent)?;
-            let parts = marathon_flasher::partitions(&mut da)?;
+            let table = marathon_flasher::table(&mut da)?;
             println!("{:<24} {:>14} {:>12}", "partition", "offset", "size");
-            for p in &parts {
+            for p in &table.partitions {
                 println!("{:<24} {:>#14x} {:>12}", p.name, p.offset, size(p.size));
             }
             restart(da)
@@ -109,17 +110,22 @@ fn run(command: Command) -> Result<ExitCode> {
             agent,
         } => {
             let mut da = start_agent(&agent)?;
-            let (area, offset, len) = if partition == "preloader" {
-                (Area::Boot1, 0, da.storage.area(Area::Boot1).1)
+            let table = if partition == "preloader" {
+                Table::default()
             } else {
-                let parts = marathon_flasher::partitions(&mut da)?;
-                let p = parts
-                    .iter()
-                    .find(|p| p.name == partition)
-                    .with_context(|| format!("the phone has no partition {partition}"))?;
-                (Area::User, p.offset, p.size)
+                marathon_flasher::table(&mut da)?
             };
-            read_to(&mut da, area, offset, len, &file)?;
+            let boot = da.storage.area(Area::Boot1).1;
+            let image = backup::plan(&[partition], &table, boot)?.remove(0);
+            let started = Instant::now();
+            let sha256 = backup::read_image(&mut da, &table, &image, &file, &mut |_| {})?;
+            eprintln!(
+                "Read {} in {:.0} s to {}.",
+                size(image.size),
+                started.elapsed().as_secs_f64(),
+                file.display()
+            );
+            println!("{sha256}  {}", file.display());
             restart(da)
         }
         Command::Write { .. } => {
@@ -188,29 +194,6 @@ fn start_agent(agent: &Agent) -> Result<Da<UsbPipe>> {
 fn load(path: &Path) -> Result<Loader> {
     let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     Ok(Loader::parse(data)?)
-}
-
-fn read_to(da: &mut Da<UsbPipe>, area: Area, offset: u64, len: u64, file: &Path) -> Result<()> {
-    let started = Instant::now();
-    let part = file.with_extension("part");
-    let mut out = BufWriter::new(
-        File::create(&part).with_context(|| format!("creating {}", part.display()))?,
-    );
-    da.read_flash(area, offset, len, &mut out)?;
-    out.flush()?;
-    drop(out);
-    let got = fs::metadata(&part)?.len();
-    if got != len {
-        bail!("the phone sent {got} of {len} bytes");
-    }
-    fs::rename(&part, file)?;
-    eprintln!(
-        "Read {} in {:.0} s to {}.",
-        size(len),
-        started.elapsed().as_secs_f64(),
-        file.display()
-    );
-    Ok(())
 }
 
 fn restart(da: Da<UsbPipe>) -> Result<ExitCode> {

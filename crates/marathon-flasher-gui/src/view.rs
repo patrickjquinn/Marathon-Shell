@@ -18,7 +18,7 @@ use marathon_flasher::mtk::brom::chip;
 use marathon_flasher::usb::hex;
 
 use crate::phones::{self, Phone, PHONES};
-use crate::state::{today, Model, Note, Status, Transfer};
+use crate::state::{Model, Note, Status, Transfer};
 use crate::ui::{
     self, ease_out, icon, link, mono, phone_drawing, pill, primary, rail_item, secondary, spaced,
     text, title, Icon, Mark, Pill, ACCENT, AMBER, AMBER_FLOOR, AMBER_TEXT, ELEVATED, ERROR, FLOOR,
@@ -121,26 +121,23 @@ impl Flasher {
         cx.notify();
     }
 
-    fn backup_dir(&self) -> PathBuf {
+    fn backups_root() -> PathBuf {
         std::env::home_dir()
             .unwrap_or_default()
             .join("Marathon/backups")
-            .join(format!("{}-{}", self.phone().tag, today()))
     }
 
     fn back_up(&mut self, cx: &mut Context<Self>) {
         let Some(names) = self.manifest().map(|m| m.install.backup.clone()) else {
             return;
         };
-        let parts = self.model.named(&names);
-        let dir = self.backup_dir();
-        for p in &parts {
-            self.command(Command::Backup {
-                partition: p.clone(),
-                path: dir.join(format!("{}.img", p.name)),
-            });
-        }
-        self.model.start_backup(dir, parts);
+        let root = Self::backups_root();
+        self.command(Command::Backup {
+            names,
+            root: root.clone(),
+            tag: self.phone().tag.into(),
+        });
+        self.model.start_backup(root);
         cx.notify();
     }
 
@@ -861,12 +858,16 @@ impl Flasher {
                 text(
                     17.,
                     TEXT,
-                    format!(
-                        "Backing up {} ({} of {})",
-                        b.current().map_or("", |p| p.name.as_str()),
-                        b.saved + 1,
-                        b.parts.len()
-                    ),
+                    match b.current() {
+                        _ if b.parts.is_empty() => "Starting the backup".to_owned(),
+                        Some(p) => format!(
+                            "Backing up {} ({} of {})",
+                            p.name,
+                            b.saved + 1,
+                            b.parts.len()
+                        ),
+                        None => "Checking the backup".to_owned(),
+                    },
                 ),
                 mono(
                     14.,
@@ -886,8 +887,8 @@ impl Flasher {
                         SECONDARY,
                         format!(
                             "{} partitions · to {}",
-                            self.model.named(&names).len(),
-                            tilde(&self.backup_dir())
+                            names.len(),
+                            tilde(&Self::backups_root())
                         ),
                     ))
                     .child(
@@ -1002,7 +1003,7 @@ impl Flasher {
                 .model
                 .backup
                 .as_ref()
-                .map_or_else(|| self.backup_dir(), |b| b.dir.clone());
+                .map_or_else(Self::backups_root, |b| b.dir.clone());
             div()
                 .flex()
                 .flex_wrap()

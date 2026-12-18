@@ -15,6 +15,7 @@ anyhow = "1"
 async-channel = "2"
 gpui = "0.3"
 gpui_platform = "0.3"
+jiff = "0.2"
 marathon-flasher = { path = "../marathon-flasher" }
 
 [features]

@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use marathon_flasher::backup::Image;
 use marathon_flasher::gpt::Partition;
 use marathon_flasher::mtk::brom::Identity;
 use marathon_flasher::usb::Mode;
@@ -38,22 +39,25 @@ pub enum Note {
     Failed(String),
 }
 
-/// The partitions being saved into DIR, one after another.
+/// The images being saved into DIR, one after another.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Backup {
     pub dir: PathBuf,
-    pub parts: Vec<Partition>,
+    /// Empty until the core has planned the backup.
+    pub parts: Vec<Image>,
     pub saved: usize,
-    /// Bytes of the partition being read.
+    /// Bytes of the image being read.
     pub done: u64,
+    /// The core checked every image and gave DIR its final name.
+    pub verified: bool,
 }
 
 impl Backup {
     pub fn finished(&self) -> bool {
-        self.saved == self.parts.len()
+        self.verified
     }
 
-    pub fn current(&self) -> Option<&Partition> {
+    pub fn current(&self) -> Option<&Image> {
         self.parts.get(self.saved)
     }
 
@@ -177,17 +181,30 @@ impl Model {
                     b.done = done;
                 }
             }
-            Event::Saved { .. } => {
+            Event::BackupStarted { dir, images } => {
+                self.backup = Some(Backup {
+                    dir,
+                    parts: images,
+                    saved: 0,
+                    done: 0,
+                    verified: false,
+                });
+            }
+            Event::Saved => {
                 if let Some(b) = &mut self.backup {
                     b.saved += 1;
                     b.done = 0;
-                    if b.finished() {
-                        self.status = Status::Ready;
-                        self.note = Some(Note::Saved {
-                            path: b.dir.clone(),
-                            bytes: b.total(),
-                        });
-                    }
+                }
+            }
+            Event::BackedUp { dir } => {
+                if let Some(b) = &mut self.backup {
+                    b.dir.clone_from(&dir);
+                    b.verified = true;
+                    self.status = Status::Ready;
+                    self.note = Some(Note::Saved {
+                        path: dir,
+                        bytes: b.total(),
+                    });
                 }
             }
             Event::Ended { restarted } => {
@@ -230,24 +247,16 @@ impl Model {
         self.backup.take().filter(Backup::finished)
     }
 
-    /// The partitions NAMES names, in that order, as far as the phone has
-    /// them.
-    pub fn named(&self, names: &[String]) -> Vec<Partition> {
-        names
-            .iter()
-            .filter_map(|n| self.partitions.iter().find(|p| &p.name == n))
-            .cloned()
-            .collect()
-    }
-
-    /// A backup of PARTS into DIR was asked for; the worker reports each.
-    pub fn start_backup(&mut self, dir: PathBuf, parts: Vec<Partition>) {
+    /// A backup into a new folder in ROOT was asked for; the worker reports
+    /// its plan, each image, then whether it checked out.
+    pub fn start_backup(&mut self, root: PathBuf) {
         self.status = Status::Reading;
         self.backup = Some(Backup {
-            dir,
-            parts,
+            dir: root,
+            parts: Vec::new(),
             saved: 0,
             done: 0,
+            verified: false,
         });
         self.note = None;
     }
@@ -264,31 +273,11 @@ impl Model {
     }
 }
 
-/// Today's date as YYYYMMDD, in UTC.
-pub fn today() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let (y, m, d) = civil(i64::try_from(secs / 86_400).unwrap_or_default());
-    format!("{y:04}{m:02}{d:02}")
-}
-
-/// The calendar date DAYS after 1970-01-01 (Howard Hinnant's `civil_from_days`).
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
+
+    use marathon_flasher::backup::Region;
 
     use super::*;
 
@@ -327,20 +316,31 @@ mod tests {
         assert!(m.can_back_up());
     }
 
+    fn image(name: &str, size: u64) -> Image {
+        Image {
+            name: name.into(),
+            size,
+            region: Region::Table,
+        }
+    }
+
     fn backing_up() -> Model {
         let mut m = ready();
-        m.apply(Event::Partitions(vec![
-            part("lk_a", 0x40_0000),
-            part("lk_b", 0x40_0000),
-        ]));
-        let parts = m.named(&["lk_a".into(), "gpt".into(), "lk_b".into()]);
-        assert_eq!(parts.len(), 2, "names the phone lacks are left out");
-        m.start_backup("q25-20261217".into(), parts);
+        m.start_backup("backups".into());
+        m.apply(Event::BackupStarted {
+            dir: "backups/q25-20261217-093005.incomplete".into(),
+            images: vec![image("lk_a", 0x40_0000), image("lk_b", 0x40_0000)],
+        });
         m
     }
 
+    fn save_both(m: &mut Model) {
+        m.apply(Event::Saved);
+        m.apply(Event::Saved);
+    }
+
     #[test]
-    fn a_backup_counts_partitions_then_names_its_folder() {
+    fn a_backup_counts_images_then_is_backed_up_only_once_verified() {
         let mut m = backing_up();
         assert!(!m.can_back_up());
         m.apply(Event::Progress {
@@ -350,24 +350,53 @@ mod tests {
         let b = m.backup.as_ref().unwrap();
         assert_eq!(b.current().unwrap().name, "lk_a");
         assert!((b.fraction() - 0.125).abs() < f32::EPSILON);
-        m.apply(Event::Saved {
-            path: "lk_a.img".into(),
-            bytes: 0x40_0000,
-        });
+        m.apply(Event::Saved);
         assert_eq!(m.backup.as_ref().unwrap().current().unwrap().name, "lk_b");
+        m.apply(Event::Saved);
+        let b = m.backup.as_ref().unwrap();
+        assert!(
+            b.current().is_none() && !b.finished(),
+            "saved is not verified"
+        );
         assert_eq!(m.status, Status::Reading);
-        m.apply(Event::Saved {
-            path: "lk_b.img".into(),
-            bytes: 0x40_0000,
+        assert_eq!(m.note, None);
+        m.apply(Event::BackedUp {
+            dir: "backups/q25-20261217-093005".into(),
         });
+        assert!(m.backup.as_ref().unwrap().finished());
         assert!(m.can_back_up());
         assert_eq!(
             m.note,
             Some(Note::Saved {
-                path: "q25-20261217".into(),
+                path: "backups/q25-20261217-093005".into(),
                 bytes: 0x80_0000
             })
         );
+    }
+
+    #[test]
+    fn a_backup_that_fails_its_check_is_not_backed_up() {
+        let mut m = backing_up();
+        save_both(&mut m);
+        m.apply(Event::Failed(
+            "the backup failed its check: lk_b (damaged)".into(),
+        ));
+        assert!(!m.backup.as_ref().unwrap().finished());
+        assert!(matches!(m.note, Some(Note::Failed(_))));
+        m.apply(Event::Gone);
+        assert_eq!(m.backup, None);
+    }
+
+    #[test]
+    fn a_backup_refused_up_front_keeps_its_reason() {
+        let mut m = ready();
+        m.start_backup("backups".into());
+        m.apply(Event::Failed(
+            "the phone has no preloader; nothing was read".into(),
+        ));
+        let b = m.backup.as_ref().unwrap();
+        assert!(b.parts.is_empty() && !b.finished());
+        assert_eq!(m.status, Status::Ended);
     }
 
     #[test]
@@ -378,12 +407,10 @@ mod tests {
         assert_eq!(m.backup, None);
 
         let mut m = backing_up();
-        for p in ["lk_a.img", "lk_b.img"] {
-            m.apply(Event::Saved {
-                path: p.into(),
-                bytes: 0x40_0000,
-            });
-        }
+        save_both(&mut m);
+        m.apply(Event::BackedUp {
+            dir: "backups/q25-20261217-093005".into(),
+        });
         m.apply(Event::Ended { restarted: true });
         m.apply(Event::Gone);
         m.apply(Event::Connected(Mode::Brom));
@@ -467,12 +494,5 @@ mod tests {
         assert!((rate - 50.).abs() < 1.);
         assert!((8..=9).contains(&left), "400 bytes at 50 a second");
         assert_eq!(m.pace(&t(100)), None, "nothing moved");
-    }
-
-    #[test]
-    fn dates() {
-        assert_eq!(civil(0), (1970, 1, 1));
-        assert_eq!(civil(20_804), (2026, 12, 17));
-        assert_eq!(civil(11_016), (2000, 2, 29));
     }
 }
