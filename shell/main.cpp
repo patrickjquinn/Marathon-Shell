@@ -1946,17 +1946,7 @@ int main(int argc, char *argv[]) {
                 }));
             };
         const auto replaceApps = [appModel](const QVariantList &apps, const QStringList &types) {
-            QSet<QString> seen;
-            for (const QVariant &v : apps)
-                seen.insert(v.toMap().value(QStringLiteral("id")).toString());
-            for (const QString &type : types) {
-                const QStringList existing = appModel->appIdsByType(type);
-                for (const QString &id : existing) {
-                    if (!seen.contains(id))
-                        appModel->removeApp(id);
-                }
-            }
-            appModel->addApps(apps);
+            appModel->replaceApps(apps, types);
         };
         const auto rescanDesktopApps = [scanDesktopApps, replaceApps, watchMissingIcons,
                                         settingsManager, searchPaths,

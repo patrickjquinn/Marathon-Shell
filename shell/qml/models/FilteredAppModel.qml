@@ -144,6 +144,15 @@ Item {
             filteredModel.requestRebuild();
         }
 
+        // An app swapped for another keeps the count.
+        function onRowsInserted() {
+            filteredModel.requestRebuild();
+        }
+
+        function onRowsRemoved() {
+            filteredModel.requestRebuild();
+        }
+
         target: AppModel
     }
 
