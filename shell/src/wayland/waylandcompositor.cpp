@@ -1061,6 +1061,8 @@ void WaylandCompositor::launchProcess(const QString &command, const QVariantMap 
     });
 
     m_processes[process] = actualCommand;
+    // The command Tasks asked for, which it matches a start or failure by.
+    process->setProperty("marathonCommand", command);
 
     if (wlVerbose()) {
         qDebug() << "[WaylandCompositor] Starting process:" << actualCommand;
@@ -2258,6 +2260,7 @@ void WaylandCompositor::handleProcessError(QProcess::ProcessError error) {
     if (error == QProcess::FailedToStart) {
         m_processes.remove(process);
         process->deleteLater();
+        emit appStartFailed(process->property("marathonCommand").toString());
     }
 }
 

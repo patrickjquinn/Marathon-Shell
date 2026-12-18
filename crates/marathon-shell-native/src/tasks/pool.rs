@@ -4,7 +4,8 @@
 //! folders or not, and becomes only an app that needs the same.
 
 use std::collections::HashMap;
-use std::io::Write as _;
+use std::io::{Error, ErrorKind};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::process::CommandExt as _;
 use std::pin::Pin;
 use std::process::{ChildStdin, Command, Stdio};
@@ -31,6 +32,63 @@ const RECENT: usize = 5;
 /// Spares that die before getting warm this many times turn the pool off.
 const MAX_FAILURES: u32 = 3;
 
+/// The adoption line, whole or not at all: nonblocking, so a runner that
+/// stopped reading can't hold the GUI thread, and with SIGPIPE held on this
+/// thread, so one that died can't end the shell.
+fn write_line(stdin: &ChildStdin, line: &[u8]) -> std::io::Result<()> {
+    // Up to PIPE_BUF a pipe write is atomic: all of it, or EAGAIN.
+    if line.len() > libc::PIPE_BUF {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "adoption line too long",
+        ));
+    }
+    let fd = stdin.as_raw_fd();
+    // SAFETY: fd is the live pipe `stdin` owns; fcntl keeps nothing.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    // SAFETY: as above, adding O_NONBLOCK to its own flags.
+    if flags == -1 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } == -1 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: sigset_t is plain data, initialised by sigemptyset.
+    let (mut pipe, mut old) = unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+    // SAFETY: both sets are valid, writable sigset_t.
+    unsafe {
+        libc::sigemptyset(&raw mut pipe);
+        libc::sigaddset(&raw mut pipe, libc::SIGPIPE);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &raw const pipe, &raw mut old);
+    }
+    let result = loop {
+        // SAFETY: line is readable for its length; fd is live.
+        let n = unsafe { libc::write(fd, line.as_ptr().cast(), line.len()) };
+        if usize::try_from(n).ok() == Some(line.len()) {
+            break Ok(());
+        }
+        let error = if n < 0 {
+            Error::last_os_error()
+        } else {
+            Error::new(ErrorKind::WriteZero, "adoption line cut short")
+        };
+        if error.kind() != ErrorKind::Interrupted {
+            break Err(error);
+        }
+    };
+    if result
+        .as_ref()
+        .is_err_and(|e| e.kind() == ErrorKind::BrokenPipe)
+    {
+        let now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: takes the SIGPIPE this write raised, if one is pending.
+        unsafe { libc::sigtimedwait(&raw const pipe, std::ptr::null_mut(), &raw const now) };
+    }
+    // SAFETY: old is the mask pthread_sigmask filled above.
+    unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &raw const old, std::ptr::null_mut()) };
+    result
+}
+
 struct Spare {
     stdin: Option<ChildStdin>,
     pid: i64,
@@ -53,6 +111,9 @@ pub(super) struct Pool {
     refill_at: Option<Instant>,
     /// Spares told to leave (EOF on stdin), by pid: their sandbox's socket.
     retired: HashMap<i64, String>,
+    /// Adopted runners' stdin, open while they run: EOF would be a drain
+    /// request.
+    adopted: HashMap<i64, ChildStdin>,
 }
 
 impl Pool {
@@ -381,37 +442,44 @@ impl Tasks {
         launch.pid = pid;
         launch.sandbox_instance.clone_from(&instance);
         let app_id = launch.app_id.clone();
-        self.as_mut()
-            .sandbox_app_assigned(&QString::from(&instance), &QString::from(&app_id));
+        // Used once, whatever happens next.
+        let Some(spare) = self.as_mut().rust_mut().pool.spares[slot(storage)].take() else {
+            return false;
+        };
         self.as_mut().rust_mut().active_by_pid.insert(pid, launch);
         self.as_mut().register_pid(pid, &app_id);
         let line = format!("{message}\n");
-        let mut rust = self.as_mut().rust_mut();
-        let written = rust.pool.spares[slot(storage)]
-            .as_mut()
-            .and_then(|s| s.stdin.as_mut())
-            .is_some_and(|stdin| {
-                stdin
-                    .write_all(line.as_bytes())
-                    .and_then(|()| stdin.flush())
-                    .is_ok()
-            });
-        if !written {
+        let written = spare.stdin.as_ref().map_or_else(
+            || Err(Error::new(ErrorKind::BrokenPipe, "no stdin")),
+            |stdin| write_line(stdin, line.as_bytes()),
+        );
+        if let Err(e) = written {
             log::warn(
                 "tasks",
-                format_args!("pool adopt write failed for {app_id}"),
+                format_args!("pool adopt write failed for {app_id}: {e}"),
             );
-            rust.active_by_pid.remove(&pid);
-            rust.bus_proxies.remove(&instance);
+            // Undone, for a cold start: the spare drains on its stdin's
+            // EOF, and its exit closes its sandbox.
+            self.as_mut().rust_mut().active_by_pid.remove(&pid);
+            self.as_mut().forget_registered_pid(&app_id, pid);
+            self.as_mut().rust_mut().pool.retired.insert(pid, instance);
+            self.as_mut().refill_later(REFILL_DELAY);
             return false;
         }
-        if let Some(spare) = rust.pool.spares[slot(storage)].take() {
-            // Its stdin stays open: closing it is a spare's drain request.
-            std::mem::forget(spare.stdin);
+        self.as_mut()
+            .sandbox_app_assigned(&QString::from(&instance), &QString::from(&app_id));
+        let mut rust = self.as_mut().rust_mut();
+        if let Some(stdin) = spare.stdin {
+            rust.pool.adopted.insert(pid, stdin);
         }
         rust.pending_route = None;
         self.as_mut().refill_later(REFILL_DELAY);
         true
+    }
+
+    /// An adopted runner exited: its stdin closes.
+    pub(super) fn release_adopted(mut self: Pin<&mut Self>, pid: i64) {
+        self.as_mut().rust_mut().pool.adopted.remove(&pid);
     }
 }
 
@@ -428,6 +496,73 @@ mod tests {
             started,
             policy: sandbox::Policy::Unconfined,
         }
+    }
+
+    fn runner(program: &str, args: &[&str]) -> std::process::Child {
+        Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_line_arrives_whole() {
+        let mut cat = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = cat.stdin.take().unwrap();
+        write_line(&stdin, b"{\"appId\":\"notes\"}\n").unwrap();
+        drop(stdin);
+        let out = cat.wait_with_output().unwrap();
+        assert_eq!(out.stdout, b"{\"appId\":\"notes\"}\n");
+    }
+
+    #[test]
+    fn a_line_past_pipe_buf_is_refused_unsent() {
+        let mut sleeper = runner("cat", &[]);
+        let stdin = sleeper.stdin.take().unwrap();
+        let long = vec![b'x'; libc::PIPE_BUF + 1];
+        assert_eq!(
+            write_line(&stdin, &long).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
+        drop(stdin);
+        sleeper.wait().unwrap();
+    }
+
+    #[test]
+    fn a_runner_that_stopped_reading_does_not_block() {
+        let mut sleeper = runner("sleep", &["30"]);
+        let stdin = sleeper.stdin.take().unwrap();
+        let chunk = vec![b'x'; libc::PIPE_BUF];
+        let started = Instant::now();
+        let error = loop {
+            if let Err(e) = write_line(&stdin, &chunk) {
+                break e;
+            }
+            assert!(started.elapsed() < Duration::from_secs(5));
+        };
+        assert_eq!(error.kind(), ErrorKind::WouldBlock);
+        sleeper.kill().unwrap();
+        sleeper.wait().unwrap();
+    }
+
+    #[test]
+    fn a_runner_that_died_is_an_error_not_a_sigpipe() {
+        let mut gone = runner("true", &[]);
+        let stdin = gone.stdin.take().unwrap();
+        gone.wait().unwrap();
+        // The shell's own disposition: SIGPIPE ends the process.
+        // SAFETY: restores the default handler; no handler runs Rust code.
+        let previous = unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+        let result = write_line(&stdin, b"{}\n");
+        // SAFETY: puts back the handler the test harness had.
+        unsafe { libc::signal(libc::SIGPIPE, previous) };
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::BrokenPipe);
     }
 
     #[test]

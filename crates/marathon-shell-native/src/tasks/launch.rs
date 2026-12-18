@@ -188,6 +188,12 @@ pub(super) fn descends_from(pid: i64, ancestor: i64) -> bool {
 }
 
 /// Whether any of `commands` is Deckard's launcher.
+/// A launch of the app not yet started or still running: it owns the app's
+/// card and registration, whatever an older process of the app does.
+fn has_launch<'a>(mut launches: impl Iterator<Item = &'a Launch>, app_id: &str) -> bool {
+    launches.any(|launch| launch.app_id == app_id)
+}
+
 fn android_launcher_runs<'a>(mut commands: impl Iterator<Item = &'a String>) -> bool {
     commands.any(|command| command.starts_with(app_ids::LAUNCHER))
 }
@@ -969,7 +975,7 @@ impl Tasks {
         self.as_mut().pid_registered(pid, &q(&app_id));
     }
 
-    fn forget_registered_pid(mut self: Pin<&mut Self>, app_id: &str, pid: i64) -> bool {
+    pub(super) fn forget_registered_pid(mut self: Pin<&mut Self>, app_id: &str, pid: i64) -> bool {
         let (current, reverse) = {
             let mut rust = self.as_mut().rust_mut();
             let current = rust.app_to_pid.get(app_id) == Some(&pid);
@@ -993,6 +999,7 @@ impl Tasks {
     }
 
     pub(super) fn app_closed(mut self: Pin<&mut Self>, pid: i64) {
+        self.as_mut().release_adopted(pid);
         let Some(launch) = self.as_mut().rust_mut().active_by_pid.remove(&pid) else {
             return;
         };
@@ -1027,8 +1034,14 @@ impl Tasks {
                 }
             });
         }
-        // The app runs on in a newer launch, whose card this exit is not.
-        if replacement_active {
+        // The app runs on in a newer launch, started or not, whose card
+        // this exit is not.
+        if has_launch(
+            self.pending_by_command
+                .values()
+                .chain(self.active_by_pid.values()),
+            &launch.app_id,
+        ) {
             return;
         }
         // Exited before any window: a launcher, unless no window comes.
@@ -1046,7 +1059,12 @@ impl Tasks {
                 {
                     obj.as_mut().rust_mut().exited_launches.remove(&app_id);
                     // Closed from the switcher and opened again meanwhile.
-                    if !obj.active_by_pid.values().any(|l| l.app_id == app_id) {
+                    if !has_launch(
+                        obj.pending_by_command
+                            .values()
+                            .chain(obj.active_by_pid.values()),
+                        &app_id,
+                    ) {
                         obj.finish_exit(&app_id);
                     }
                 }
@@ -1054,6 +1072,40 @@ impl Tasks {
             return;
         }
         self.finish_exit(&launch.app_id);
+    }
+
+    /// The process never started: what its launch held goes, and the app
+    /// with it unless another launch or a window keeps it.
+    pub(super) fn app_start_failed(mut self: Pin<&mut Self>, command: &QString) {
+        let Some(launch) = self
+            .as_mut()
+            .rust_mut()
+            .pending_by_command
+            .remove(&command.to_string())
+        else {
+            return;
+        };
+        if launch.command.starts_with(app_ids::LAUNCHER) {
+            self.as_mut().refresh_android_starting();
+        }
+        if !launch.sandbox_instance.is_empty() {
+            self.as_mut().close_sandbox(&launch.sandbox_instance);
+        }
+        self.as_mut().rust_mut().launching.remove(&launch.app_id);
+        self.as_mut().app_launch_failed(
+            &q(&launch.app_id),
+            &q(&launch.name),
+            &q("Failed to start"),
+        );
+        if !has_launch(
+            self.pending_by_command
+                .values()
+                .chain(self.active_by_pid.values()),
+            &launch.app_id,
+        ) && !self.windows.contains_key(&launch.app_id)
+        {
+            self.finish_exit(&launch.app_id);
+        }
     }
 
     fn finish_exit(mut self: Pin<&mut Self>, app_id: &str) {
@@ -1561,9 +1613,24 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        android_launcher_runs, discard_app_windows, electron_base, flatpak_exec, is_android_app_id,
-        is_foreground_flatpak_run, AndroidHandoff, ForegroundLaunches,
+        android_launcher_runs, discard_app_windows, electron_base, flatpak_exec, has_launch,
+        is_android_app_id, is_foreground_flatpak_run, AndroidHandoff, ForegroundLaunches, Launch,
     };
+
+    #[test]
+    fn a_pending_replacement_owns_the_app() {
+        let launch = |app: &str| Launch {
+            app_id: app.to_owned(),
+            ..Launch::default()
+        };
+        let pending: HashMap<String, Launch> =
+            HashMap::from([("/usr/bin/notes".to_owned(), launch("notes"))]);
+        let active: HashMap<i64, Launch> = HashMap::from([(42, launch("clock"))]);
+        let all = || pending.values().chain(active.values());
+        assert!(has_launch(all(), "notes"));
+        assert!(has_launch(all(), "clock"));
+        assert!(!has_launch(all(), "mail"));
+    }
 
     #[test]
     fn android_starts_while_its_launcher_runs() {
