@@ -218,6 +218,8 @@ fn ids(dir: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
+        // An install being staged, a replaced version, one being removed.
+        .filter(|name| !name.starts_with('.'))
         .collect();
     ids.sort();
     ids

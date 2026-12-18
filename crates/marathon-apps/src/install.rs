@@ -1,8 +1,16 @@
 //! Installing and removing the user's apps: a signed `.marathon` package (or,
 //! for development, a directory) becomes `<user_installs>/<id>/files` plus a
 //! receipt of the permissions the user approved.
+//!
+//! An install or update is staged beside the app, synced, and swapped in
+//! with one atomic exchange, one at a time per app. The version it replaced
+//! stays until the next boot: a running app's sandbox still binds it. An
+//! uninstall records itself first, so one cut short finishes at boot.
 
+use std::ffi::CString;
 use std::fs;
+use std::os::fd::AsRawFd as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -178,13 +186,17 @@ fn plan(manifest: &Value, signer: &str, approved: &[String]) -> Result<Plan, Ref
 
 /// The receipt is what the user approved: the permissions the plan disclosed
 /// and, for an update, consented to. The scanner trusts it, not the manifest.
-fn write_receipt(manifest: &Value, signer: &str, migrated: bool) -> std::io::Result<()> {
+fn write_receipt(
+    manifest: &Value,
+    signer: &str,
+    migrated: bool,
+    path: &Path,
+) -> std::io::Result<()> {
     let id = text(manifest, "id");
     let mut receipt = json!({"id": id, "version": text(manifest, "version"), "signer": signer, "permissions": permissions_of(manifest)});
     if migrated {
         receipt["migrated"] = Value::Bool(true);
     }
-    let path = paths::receipt(id);
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().unwrap_or_else(|| Path::new(".")))?;
     serde_json::to_writer_pretty(&mut file, &receipt)?;
@@ -241,25 +253,91 @@ fn may_replace_os_app(id: &str, version: &str, signer: &str) -> Result<(), Strin
     Ok(())
 }
 
+/// Held while an app is installed, updated or removed, by any process.
+struct AppLock {
+    _file: fs::File,
+}
+
+impl AppLock {
+    fn take(id: &str) -> std::io::Result<Self> {
+        let root = paths::user_installs();
+        fs::create_dir_all(&root)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join(format!(".{id}.lock")))?;
+        // SAFETY: the descriptor is the file's own, open for the call.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { _file: file })
+    }
+}
+
+/// Everything written so far on the install root's filesystem is on disk.
+fn sync(root: &Path) -> std::io::Result<()> {
+    let dir = fs::File::open(root)?;
+    // SAFETY: the descriptor is the directory's own, open for the call.
+    if unsafe { libc::syncfs(dir.as_raw_fd()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Swaps two directories in one step: neither is ever missing.
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    let a = CString::new(a.as_os_str().as_bytes())?;
+    let b = CString::new(b.as_os_str().as_bytes())?;
+    // SAFETY: both are NUL-terminated paths that live through the call.
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            a.as_ptr(),
+            libc::AT_FDCWD,
+            b.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    if done != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn place(manifest: &Value, source: &Path, signer: &str, moved: bool) -> Result<(), Refusal> {
     let id = text(manifest, "id");
     if paths::system_app(id).join("manifest.json").exists() {
         may_replace_os_app(id, text(manifest, "version"), signer)?;
     }
-    let dest = paths::install_dir(id);
-    remove(&dest).map_err(|e| format!("Failed to remove existing installation: {e}"))?;
-    fs::create_dir_all(&dest).map_err(|e| format!("Failed to create {}: {e}", dest.display()))?;
-    let files = paths::files_dir(id);
+    let root = paths::user_installs();
+    let _lock = AppLock::take(id).map_err(|e| format!("Failed to lock {id}: {e}"))?;
+    // An uninstall cut short goes first, or it would take this install.
+    if !finish_uninstall(id) {
+        return Err(format!("Failed to finish removing {id}").into());
+    }
+    let staged = tempfile::Builder::new()
+        .prefix(&format!(".{id}.new-"))
+        .tempdir_in(&root)
+        .map_err(|e| format!("Failed to stage {id}: {e}"))?;
+    let files = staged.path().join("files");
     let placed = (moved && fs::rename(source, &files).is_ok()) || copy_tree(source, &files).is_ok();
-    if !placed || write_receipt(manifest, signer, false).is_err() {
-        remove(&dest).ok();
-        return Err(if placed {
-            "Failed to record the installation"
-        } else {
-            "Failed to copy app files"
-        }
-        .to_owned()
-        .into());
+    if !placed {
+        return Err("Failed to copy app files".to_owned().into());
+    }
+    write_receipt(manifest, signer, false, &staged.path().join("receipt.json"))
+        .and_then(|()| sync(&root))
+        .map_err(|e| format!("Failed to record the installation: {e}"))?;
+    let dest = paths::install_dir(id);
+    if dest.exists() {
+        exchange(staged.path(), &dest).map_err(|e| format!("Failed to replace {id}: {e}"))?;
+        // The old version, until the next boot.
+        let old = staged.keep();
+        fs::rename(&old, root.join(format!(".{id}.old-{}", std::process::id()))).ok();
+    } else {
+        fs::rename(staged.path(), &dest).map_err(|e| format!("Failed to install {id}: {e}"))?;
+        drop(staged.keep());
     }
     Ok(())
 }
@@ -398,13 +476,69 @@ pub fn uninstall(app_id: &str) -> Result<bool, String> {
     let keep = read_json(&paths::files_dir(app_id).join("manifest.json")).is_some_and(|m| {
         m.pointer("/dataLifecycle/appData").and_then(Value::as_str) == Some("keep")
     });
-    remove(&paths::install_dir(app_id)).map_err(|e| format!("Failed to remove app files: {e}"))?;
+    let _lock = AppLock::take(app_id).map_err(|e| format!("Failed to lock {app_id}: {e}"))?;
+    let root = paths::user_installs();
+    fs::write(intent(app_id), if keep { "keep" } else { "drop" })
+        .and_then(|()| sync(&root))
+        .map_err(|e| format!("Failed to remove app files: {e}"))?;
+    if !finish_uninstall(app_id) {
+        return Err("Failed to remove app files".to_owned());
+    }
+    Ok(!keep)
+}
+
+fn intent(app_id: &str) -> PathBuf {
+    paths::user_installs().join(format!(".{app_id}.uninstall"))
+}
+
+/// Carries out a recorded uninstall, again if it was cut short; true once
+/// nothing of it is left to do.
+fn finish_uninstall(app_id: &str) -> bool {
+    let Ok(recorded) = fs::read_to_string(intent(app_id)) else {
+        return true;
+    };
+    let removing = paths::user_installs().join(format!(".{app_id}.removing"));
+    let dest = paths::install_dir(app_id);
+    if dest.exists() && fs::rename(&dest, &removing).is_err() {
+        return false;
+    }
+    if remove(&removing).is_err() {
+        return false;
+    }
     remove(&paths::cache_dir(app_id)).ok();
-    if !keep {
+    if recorded != "keep" {
         remove(&paths::data_dir(app_id)).ok();
         remove(&paths::config_dir(app_id)).ok();
     }
-    Ok(!keep)
+    fs::remove_file(intent(app_id)).is_ok()
+}
+
+/// At boot, before any app runs: finishes uninstalls cut short, and clears
+/// staged installs that never landed and the versions updates replaced.
+pub fn finish_interrupted() {
+    let root = paths::user_installs();
+    for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix('.') else {
+            continue;
+        };
+        if let Some(id) = rest.strip_suffix(".uninstall") {
+            if let Ok(_lock) = AppLock::take(id) {
+                finish_uninstall(id);
+            }
+            continue;
+        }
+        let id = [".new-", ".old-", ".removing"]
+            .iter()
+            .find_map(|mark| rest.rfind(mark).map(|at| &rest[..at]));
+        if let Some(id) = id {
+            if let Ok(_lock) = AppLock::take(id) {
+                remove(&entry.path()).ok();
+            }
+        }
+    }
 }
 
 /// Installs used to live in the directory that is also the app's writable
@@ -434,7 +568,7 @@ pub fn migrate_legacy_installs() -> Vec<String> {
         }
         let copied = fs::create_dir_all(paths::install_dir(&id)).is_ok()
             && copy_tree(&entry.path(), &paths::files_dir(&id)).is_ok()
-            && write_receipt(&manifest, "", true).is_ok();
+            && write_receipt(&manifest, "", true, &paths::receipt(&id)).is_ok();
         if !copied {
             remove(&paths::install_dir(&id)).ok();
             continue;
