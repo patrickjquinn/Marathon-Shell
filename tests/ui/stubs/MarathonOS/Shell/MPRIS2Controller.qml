@@ -8,6 +8,7 @@ QtObject {
     property string desktopEntry: ""
     property string trackTitle: ""
     property string trackArtist: ""
+    property string trackAlbum: ""
     property string albumArtUrl: ""
     property real position: 0
     property real trackLength: 0

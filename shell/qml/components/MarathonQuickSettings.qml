@@ -3,10 +3,13 @@ pragma ComponentBehavior: Bound
 import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
+import "../core/Agenda.js" as Agenda
+import "../core/Clock.js" as Clock
 
-// Quick Settings, laid out as a top menu: Settings and Power, a grid
-// of switches, the sliders, now playing and shortcuts. Ambiences are picked in
-// Settings > Ambience; notifications live in the Hub.
+// Quick Settings, laid out as a top menu: the date, Settings and Power; cards
+// for Wi-Fi, mobile data and Bluetooth; a grid of switches; the sliders; now
+// playing; the next alarm, the next event and the battery; and shortcuts.
+// Ambiences are picked in Settings > Ambience; notifications live in the Hub.
 Item {
     id: quickSettings
 
@@ -18,18 +21,58 @@ Item {
     // the content overflows -- every open would briefly look like overflow
     // at every scale.
     property real maxHeight: 0
+    // The most the shade may take; the layout is chosen from it. A tall
+    // shade opens only as far as its content (fitHeight).
+    property real availableHeight: maxHeight
+    readonly property real fitHeight: roomy ? Math.ceil(shadeScroll.contentHeight) : availableHeight
 
     // What the shade frosts, bottom to top: the open app, or the wallpaper
     // and the home screen.
     property var backdrops: []
 
-    // A tall screen (a phone upright) has the height for two switches across,
-    // all on one page, and larger discs; a square or wide one keeps three
-    // across in pages of nine.
-    readonly property bool roomy: width > 0 && maxHeight >= 1.5 * width
-    // The switches', the shortcuts' and the media row's disc, and its glyph.
-    readonly property real discSize: roomy ? Silica.Theme.itemSizeSmall : Silica.Theme.itemSizeExtraSmall * 0.75
-    readonly property real glyphSize: roomy ? Math.round(discSize * 0.44) : Silica.Theme.iconSizeSmall
+    // A tall screen (a phone upright) has the height for every switch on one
+    // page, and larger discs and text; a square or wide one pages them in
+    // two rows.
+    readonly property bool roomy: width > 0 && availableHeight >= 1.5 * width
+
+    // Switches across: as many as fit at 17 mm or the widest name, whichever
+    // is wider; three on a phone, up to five on a tablet or a monitor.
+    readonly property real contentWidth: Math.max(0, width - Silica.Theme.horizontalPageMargin * 2)
+    readonly property real gridGap: Silica.Theme.paddingSmall
+    readonly property real compactDisc: Silica.Theme.itemSizeExtraSmall * 0.75
+    // A switch's disc inset, the gap to its name and the name's right margin (MQSTile).
+    readonly property real tileChrome: Silica.Theme.paddingMedium * 2 + Silica.Theme.paddingSmall
+    readonly property real widestSmall: widest(smallMetrics)
+    readonly property real widestExtraSmall: widest(extraSmallMetrics)
+    readonly property real tileMinWidth: Math.max(17 * Constants.pixelsPerMm, tileChrome + compactDisc + (roomy ? widestSmall : widestExtraSmall))
+    readonly property int tileColumns: Math.max(3, Math.min(5, Math.floor((contentWidth + gridGap) / (tileMinWidth + gridGap))))
+    readonly property real tileWidth: (contentWidth - (tileColumns - 1) * gridGap) / tileColumns
+    // Tall: the larger text where the names fit beside a disc, and the
+    // largest disc up to Silica's small item that leaves them room.
+    readonly property bool largeText: roomy && tileWidth - tileChrome - compactDisc >= widestSmall
+    readonly property real labelSize: largeText ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
+    readonly property real statusSize: largeText ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
+    readonly property real discSize: roomy ? Math.max(compactDisc, Math.floor(Math.min(Silica.Theme.itemSizeExtraSmall, tileWidth - tileChrome - (largeText ? widestSmall : widestExtraSmall)))) : compactDisc
+    readonly property real glyphSize: Silica.Theme.iconSizeSmall
+    readonly property real rowHeight: roomy ? discSize + Silica.Theme.paddingLarge * 2 : Silica.Theme.itemSizeSmall
+    // Cards carry names that vary (a network, a device, an event): a
+    // compact disc and the smaller text leave them the room.
+    readonly property real cardHeight: roomy ? Silica.Theme.itemSizeMedium : Silica.Theme.itemSizeSmall
+
+    // Reads the metrics' font, so it is measured again when the font changes.
+    function widest(metrics) {
+        return metrics.font.pixelSize > 0 ? gridTiles.reduce((w, t) => Math.max(w, Math.ceil(metrics.advanceWidth(t.label))), 0) : 0;
+    }
+    FontMetrics {
+        id: smallMetrics
+        font.family: Silica.Theme.fontFamily
+        font.pixelSize: Silica.Theme.fontSizeSmall
+    }
+    FontMetrics {
+        id: extraSmallMetrics
+        font.family: Silica.Theme.fontFamily
+        font.pixelSize: Silica.Theme.fontSizeExtraSmall
+    }
 
     signal closed
     signal launchApp(var app)
@@ -39,8 +82,14 @@ Item {
 
     // Long-press on Hotspot shows what a client needs to join.
     property bool hotspotDetailsShown: false
-    onVisibleChanged: if (!visible)
-        hotspotDetailsShown = false
+    onVisibleChanged: {
+        if (!visible) {
+            hotspotDetailsShown = false;
+            return;
+        }
+        refreshAgenda();
+        CalendarEventsClient.refresh();
+    }
 
     // How far the shade is open, 0..1; drives the content reveal so it
     // follows the finger.
@@ -302,13 +351,6 @@ Item {
                 status: (SystemControlStore.isAutoBrightnessOn ? qsTr("Auto · %1%") : qsTr("Manual · %1%")).arg(Math.round(SystemControlStore.brightness)),
                 on: SystemControlStore.isAutoBrightnessOn
             });
-        t.push({
-            id: "lowpower",
-            route: "battery",
-            icon: "battery-low",
-            label: qsTr("Saver"),
-            on: SystemControlStore.isLowPowerMode
-        });
         if (HapticManager.available)
             t.push({
                 id: "vibration",
@@ -339,17 +381,24 @@ Item {
         ] : [];
         return refresh.concat(enabledOnly(t));
     }
-    // Switches in pages of three across by three, or two across by seven on a
-    // tall screen. Paged by id: statuses change every few seconds, and a page
-    // made of the tiles themselves would rebuild every tile on it each time.
-    readonly property int tileColumns: roomy ? 2 : 3
-    readonly property int tilesPerPage: (roomy ? 7 : 3) * tileColumns
-    readonly property var tileIds: tiles.map(t => t.id)
+    // Wi-Fi, mobile data and Bluetooth are cards; the rest are switches.
+    readonly property var cardIds: ["wifi", "cellular", "bluetooth"]
+    readonly property var cards: tiles.filter(t => cardIds.indexOf(t.id) >= 0)
+    readonly property var gridTiles: tiles.filter(t => cardIds.indexOf(t.id) < 0)
+    // Switches all on one page on a tall screen, else in pages of two rows.
+    // Paged by id: statuses change every few seconds, and a page made of
+    // the tiles themselves would rebuild every tile on it each time.
+    readonly property int tilesPerPage: roomy ? Math.max(1, gridTiles.length) : 2 * tileColumns
+    readonly property var tileIds: gridTiles.map(t => t.id)
     property var tilePages: []
     onTileIdsChanged: repage()
-    // Turned, the shade can change between three and two across.
+    // Turned, the shade changes between one page and pages of two rows.
     onTilesPerPageChanged: repage()
-    Component.onCompleted: repage()
+    Component.onCompleted: {
+        repage();
+        refreshAgenda();
+        followPlayer();
+    }
     function repage() {
         const ids = tileIds;
         const pages = [];
@@ -362,6 +411,112 @@ Item {
         return tiles.find(x => x.id === id) || null;
     }
     readonly property bool powerShown: SettingsManagerCpp.enabledQuickSettingsTiles.indexOf("power") >= 0
+
+    // ── Now playing ───────────────────────────────────────────
+    // As iOS keeps a paused session: shown once a player has played, kept
+    // while it is paused or stopped, gone when its app quits or ten
+    // minutes after it stopped playing.
+    property bool mediaPlayed: false
+    readonly property bool mediaShown: mediaPlayed && MPRIS2Controller.hasActivePlayer
+    function followPlayer() {
+        if (!MPRIS2Controller.hasActivePlayer) {
+            mediaPlayed = false;
+            mediaExpiry.stop();
+        } else if (MPRIS2Controller.isPlaying) {
+            mediaPlayed = true;
+            mediaExpiry.stop();
+        } else if (mediaPlayed) {
+            mediaExpiry.restart();
+        }
+    }
+    Connections {
+        target: MPRIS2Controller
+        function onIsPlayingChanged() {
+            quickSettings.followPlayer();
+        }
+        function onHasActivePlayerChanged() {
+            quickSettings.followPlayer();
+        }
+    }
+    Timer {
+        id: mediaExpiry
+
+        objectName: "mediaExpiry"
+        interval: 10 * 60 * 1000
+        onTriggered: quickSettings.mediaPlayed = false
+    }
+
+    // ── Next alarm, next event, battery ───────────────────────
+    // Re-read as the shade opens: what is next moves with the clock.
+    property date now: new Date()
+    property var nextEvent: null
+    function refreshAgenda() {
+        now = new Date();
+        let events = SettingsManagerCpp.get("calendar/events", []);
+        if (typeof events === "string") {
+            try {
+                events = JSON.parse(events);
+            } catch (e) {
+                events = [];
+            }
+        }
+        nextEvent = Agenda.next((events || []).concat(CalendarEventsClient.events || []), now, 7);
+    }
+    Connections {
+        target: CalendarEventsClient
+        function onEventsChanged() {
+            quickSettings.refreshAgenda();
+        }
+    }
+
+    // "Today" or the weekday, for a day within the week.
+    function dayWord(day) {
+        return day.toDateString() === now.toDateString() ? qsTr("Today") : Qt.locale().dayName(day.getDay(), Locale.ShortFormat);
+    }
+    function clockTime(date) {
+        return Clock.format(date, SettingsManagerCpp.timeFormat);
+    }
+    readonly property var alarmCard: {
+        const at = AlarmManagerCpp.nextAlarm || 0;
+        if (at <= 0)
+            return {
+                label: qsTr("Alarm"),
+                status: qsTr("None set")
+            };
+        const d = new Date(at);
+        return {
+            label: clockTime(d),
+            //: Quick settings next alarm, e.g. "Alarm · Sat"
+            status: qsTr("Alarm · %1").arg(dayWord(d))
+        };
+    }
+    readonly property var eventCard: {
+        if (!nextEvent)
+            return {
+                label: qsTr("Calendar"),
+                status: qsTr("No events")
+            };
+        const e = nextEvent.event;
+        const m = /^(\d{1,2}):(\d{2})$/.exec(e.time || "");
+        const at = new Date(nextEvent.day);
+        if (m)
+            at.setHours(Number(m[1]), Number(m[2]));
+        return {
+            label: e.title || qsTr("Event"),
+            //: Quick settings next event's day and time, e.g. "Today 10:30"
+            status: e.allDay || !m ? qsTr("%1 · All day").arg(dayWord(nextEvent.day)) : qsTr("%1 %2").arg(dayWord(nextEvent.day)).arg(clockTime(at))
+        };
+    }
+    // "9 h left", "40 min left", "full in 1 h", or nothing when unknown.
+    readonly property string batteryTime: {
+        const minutes = Power.estimatedBatteryTime;
+        if (!(minutes > 0))
+            return Power.isCharging ? qsTr("charging") : "";
+        const span = minutes >= 60 ? qsTr("%1 h").arg(Math.floor(minutes / 60)) : qsTr("%1 min").arg(minutes);
+        return Power.isCharging ? qsTr("full in %1").arg(span) : qsTr("%1 left").arg(span);
+    }
+    //: Quick settings battery, e.g. "64% · 9 h left"
+    readonly property string batteryText: batteryTime !== "" ? qsTr("%1% · %2").arg(Power.batteryLevel).arg(batteryTime) : qsTr("%1%").arg(Power.batteryLevel)
 
     // ── Shortcuts row: one-shot actions and apps ──────────────
     readonly property var shortcuts: [
@@ -563,11 +718,12 @@ Item {
 
                     Silica.Label {
                         objectName: "batteryLine"
+                        // A tall shade has the battery card.
+                        visible: !quickSettings.roomy
                         anchors.left: parent.left
                         anchors.leftMargin: parent.contentWidth + Silica.Theme.paddingSmall
                         anchors.baseline: parent.baseline
-                        //: Quick settings date line battery, e.g. "· 98% charging"
-                        text: (SystemStatusStore.isCharging ? qsTr("· %1% charging") : qsTr("· %1%")).arg(SystemStatusStore.batteryLevel)
+                        text: "· " + quickSettings.batteryText
                         color: Silica.Theme.secondaryColor
                         font.pixelSize: Silica.Theme.fontSizeExtraSmall
                     }
@@ -591,6 +747,34 @@ Item {
                         iconName: "power"
                         a11yName: qsTr("Power")
                         onClicked: quickSettings.doAction("power")
+                    }
+                }
+            }
+
+            // ── Wi-Fi, mobile data and Bluetooth ─────────────────
+            Row {
+                objectName: "cardRow"
+                width: parent.width
+                spacing: quickSettings.gridGap
+                visible: quickSettings.cards.length > 0
+
+                Repeater {
+                    model: quickSettings.cards.map(c => c.id)
+                    delegate: MQSCard {
+                        required property string modelData
+                        readonly property var t: quickSettings.tileById(modelData) || ({})
+                        objectName: "card_" + modelData
+                        width: (parent.width - (quickSettings.cards.length - 1) * parent.spacing) / quickSettings.cards.length
+                        height: quickSettings.cardHeight
+                        discSize: quickSettings.compactDisc
+                        iconName: t.icon || ""
+                        label: t.label || ""
+                        status: t.status || ""
+                        checkable: t.available !== false
+                        on: t.on === true
+                        busy: SystemControlStore.pendingSwitches.indexOf(modelData) >= 0
+                        onToggled: quickSettings.toggle(modelData)
+                        onOpened: quickSettings.openSettings(t.route)
                     }
                 }
             }
@@ -620,8 +804,7 @@ Item {
                     required property int index
                     width: tilePager.width
                     columns: quickSettings.tileColumns
-                    rowSpacing: quickSettings.roomy ? Silica.Theme.paddingMedium : Silica.Theme.paddingSmall
-                    columnSpacing: quickSettings.roomy ? Silica.Theme.paddingLarge : Silica.Theme.paddingSmall
+                    columnSpacing: quickSettings.gridGap
 
                     Repeater {
                         model: quickSettings.tilePages[page.index] || []
@@ -629,10 +812,12 @@ Item {
                             required property var modelData
                             // Its live state, rebound in place as it changes.
                             readonly property var t: quickSettings.tileById(modelData) || ({})
-                            width: (page.width - (page.columns - 1) * page.columnSpacing) / page.columns
-                            height: quickSettings.roomy ? Silica.Theme.itemSizeLarge : implicitHeight
+                            width: quickSettings.tileWidth
+                            height: quickSettings.rowHeight
                             discSize: quickSettings.discSize
                             glyphSize: quickSettings.glyphSize
+                            labelSize: quickSettings.labelSize
+                            statusSize: quickSettings.statusSize
                             iconName: t.icon || ""
                             label: t.label || ""
                             status: t.status !== undefined ? t.status : t.id === "hotspot" && t.on ? SystemControlStore.hotspotSsid : quickSettings.onOff(t.on)
@@ -731,25 +916,25 @@ Item {
 
             MNowBar {
                 objectName: "nowPlaying"
-                readonly property bool active: MPRIS2Controller.hasActivePlayer
+                visible: quickSettings.mediaShown
                 width: parent.width
-                height: Math.max(implicitHeight, quickSettings.roomy ? Silica.Theme.itemSizeLarge : Silica.Theme.itemSizeSmall)
-                badgeSize: quickSettings.roomy ? quickSettings.discSize : Silica.Theme.iconSizeMedium
-                badgeGlyphSize: quickSettings.roomy ? Silica.Theme.iconSizeSmall : Silica.Theme.iconSizeExtraSmall
+                height: quickSettings.rowHeight
+                badgeSize: quickSettings.discSize
+                badgeGlyphSize: quickSettings.glyphSize
                 variant: "music"
                 iconName: "music-note"
                 // A radio stream may have no title; its station is the artist.
-                label: active ? (MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName) : qsTr("Music")
-                sublabel: active ? (MPRIS2Controller.trackTitle ? MPRIS2Controller.trackArtist : MPRIS2Controller.playerName) : qsTr("Nothing playing · tap to open")
+                label: MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName
+                sublabel: MPRIS2Controller.trackTitle ? [MPRIS2Controller.trackArtist, MPRIS2Controller.trackAlbum].filter(Boolean).join(" · ") : MPRIS2Controller.playerName
                 playing: MPRIS2Controller.isPlaying
-                controls: active
+                controls: true
                 canGoPrevious: MPRIS2Controller.canGoPrevious
                 canGoNext: MPRIS2Controller.canGoNext
-                artworkSource: active ? MPRIS2Controller.albumArtUrl : ""
+                artworkSource: MPRIS2Controller.albumArtUrl
                 onActivated: {
                     quickSettings.closed();
                     quickSettings.launchApp({
-                        "id": active && MPRIS2Controller.desktopEntry ? MPRIS2Controller.desktopEntry : "music"
+                        "id": MPRIS2Controller.desktopEntry || "music"
                     });
                 }
                 onPreviousClicked: {
@@ -769,6 +954,52 @@ Item {
                     if (MPRIS2Controller.desktopEntry)
                         Tasks.wakeApp(MPRIS2Controller.desktopEntry);
                     MPRIS2Controller.next();
+                }
+            }
+
+            // ── Next alarm, next event, battery ──────────────────
+            // A short shade shows them in now playing's place.
+            Row {
+                objectName: "infoRow"
+                width: parent.width
+                spacing: quickSettings.gridGap
+                visible: quickSettings.roomy || !quickSettings.mediaShown
+
+                MQSCard {
+                    objectName: "alarmCard"
+                    width: (parent.width - 2 * parent.spacing) / 3
+                    height: quickSettings.cardHeight
+                    discSize: quickSettings.compactDisc
+                    iconName: "alarm"
+                    label: quickSettings.alarmCard.label
+                    status: quickSettings.alarmCard.status
+                    onOpened: quickSettings.doAction("app:clock")
+                }
+                MQSCard {
+                    objectName: "eventCard"
+                    width: (parent.width - 2 * parent.spacing) / 3
+                    height: quickSettings.cardHeight
+                    discSize: quickSettings.compactDisc
+                    iconName: "calendar-blank"
+                    label: quickSettings.eventCard.label
+                    status: quickSettings.eventCard.status
+                    onOpened: quickSettings.doAction("app:calendar")
+                }
+                // A tap switches the battery saver; the chevron opens Battery.
+                MQSCard {
+                    objectName: "batteryCard"
+                    readonly property int level: Power.batteryLevel
+                    width: (parent.width - 2 * parent.spacing) / 3
+                    height: quickSettings.cardHeight
+                    discSize: quickSettings.compactDisc
+                    iconName: Power.isCharging ? "battery-charging" : level >= 90 ? "battery-full" : level >= 60 ? "battery-high" : level >= 30 ? "battery-medium" : level >= 10 ? "battery-low" : "battery-empty"
+                    label: quickSettings.batteryText
+                    status: SystemControlStore.isLowPowerMode ? qsTr("Saver on") : qsTr("Saver off")
+                    checkable: true
+                    bodyToggles: true
+                    on: SystemControlStore.isLowPowerMode
+                    onToggled: quickSettings.toggle("lowpower")
+                    onOpened: quickSettings.openSettings("battery")
                 }
             }
 

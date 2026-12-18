@@ -49,6 +49,7 @@ singleton FlashlightManagerCpp 1.0 FlashlightManagerCpp.qml
 singleton BluetoothManagerCpp 1.0 BluetoothManagerCpp.qml
 singleton MPRIS2Controller 1.0 MPRIS2Controller.qml
 MQSTile 1.0 ../../../../../shell/qml/ui/MQSTile.qml
+MQSCard 1.0 ../../../../../shell/qml/ui/MQSCard.qml
 MQSSlider 1.0 ../../../../../shell/qml/ui/MQSSlider.qml
 MEinkSwipe 1.0 ../../../../../shell/qml/ui/MEinkSwipe.qml
 MEinkScroll 1.0 ../../../../../shell/qml/ui/MEinkScroll.qml

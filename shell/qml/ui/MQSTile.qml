@@ -23,6 +23,8 @@ Item {
     property bool busy: false
     property real discSize: Silica.Theme.itemSizeExtraSmall * 0.75
     property real glyphSize: Silica.Theme.iconSizeSmall
+    property real labelSize: Silica.Theme.fontSizeExtraSmall
+    property real statusSize: Silica.Theme.fontSizeTiny
 
     signal toggled
     signal held
@@ -91,7 +93,7 @@ Item {
         id: textColumn
 
         anchors.left: disc.right
-        anchors.leftMargin: Silica.Theme.paddingLarge
+        anchors.leftMargin: Silica.Theme.paddingMedium
         anchors.right: parent.right
         anchors.rightMargin: Silica.Theme.paddingSmall
         anchors.verticalCenter: parent.verticalCenter
@@ -102,7 +104,7 @@ Item {
             text: tile.label
             color: Silica.Theme.primaryColor
             font.family: Silica.Theme.fontFamily
-            font.pixelSize: Silica.Theme.fontSizeExtraSmall
+            font.pixelSize: tile.labelSize
             elide: Text.ElideRight
         }
         Text {
@@ -113,7 +115,7 @@ Item {
             // Silica's highlight for what is on, as Settings shows a chosen value.
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
             font.family: Silica.Theme.fontFamily
-            font.pixelSize: Silica.Theme.fontSizeTiny
+            font.pixelSize: tile.statusSize
             elide: Text.ElideRight
         }
     }

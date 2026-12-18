@@ -3,6 +3,7 @@ import QtQuick.Window
 import QtTest
 import MarathonOS.Shell
 import "../../shell/qml/components"
+import "../../shell/qml/core/Clock.js" as Clock
 
 TestCase {
     name: "QuickSettings"
@@ -441,14 +442,44 @@ TestCase {
         MPRIS2Controller.isPlaying = false;
     }
 
-    function test_nothingPlayingOpensMusic() {
+    // Hidden until something plays; a paused player keeps its card until
+    // its app quits or ten minutes pass.
+    function test_mediaCardFollowsThePlayer() {
         resetPlayer(false);
-        verify(!findChild(nowPlaying(), "playPauseButton").visible);
-        compare(nowPlaying().label, "Music");
-        launchSpy.clear();
-        mouseClick(findChild(nowPlaying(), "nowBarArea"));
-        compare(launchSpy.count, 1);
-        compare(launchSpy.signalArguments[0][0].id, "music");
+        verify(!nowPlaying().visible, "never played");
+        MPRIS2Controller.hasActivePlayer = true;
+        verify(!nowPlaying().visible, "a player that hasn't played");
+        MPRIS2Controller.isPlaying = true;
+        verify(nowPlaying().visible, "playing");
+        MPRIS2Controller.isPlaying = false;
+        verify(nowPlaying().visible, "paused");
+        const expiry = findChild(qs, "mediaExpiry");
+        verify(expiry.running);
+        compare(expiry.interval, 10 * 60 * 1000);
+        expiry.triggered();
+        verify(!nowPlaying().visible, "paused too long");
+        MPRIS2Controller.isPlaying = true;
+        verify(nowPlaying().visible, "playing again");
+        verify(!expiry.running);
+        MPRIS2Controller.isPlaying = false;
+        MPRIS2Controller.hasActivePlayer = false;
+        verify(!nowPlaying().visible, "its app quit");
+        MPRIS2Controller.hasActivePlayer = true;
+        verify(!nowPlaying().visible, "back, but not played since");
+    }
+
+    // A short shade shows the alarm, event and battery in the music's place.
+    function test_infoRowTakesTheMusicPlaceOnAShortShade() {
+        const info = findChild(qs, "infoRow");
+        verify(!qs.roomy);
+        verify(info.visible);
+        MPRIS2Controller.hasActivePlayer = true;
+        MPRIS2Controller.isPlaying = true;
+        verify(nowPlaying().visible);
+        verify(!info.visible);
+        fit.height = 5000;
+        verify(qs.roomy);
+        verify(info.visible && nowPlaying().visible, "a tall shade shows both");
     }
 
     // A radio station: no title, the station is the artist.
@@ -636,5 +667,143 @@ TestCase {
         mouseClick(findChild(qs, "settingsButton"));
         compare(launchSpy.count, 1);
         compare(launchSpy.signalArguments[0][0].id, "settings");
+    }
+
+    // As many switches across as fit at 17 mm or the widest name, at least
+    // three and at most five: three on a phone, more on a tablet or a monitor.
+    function test_columnsFollowTheWidth() {
+        const seen = [];
+        for (let w = 360; w <= 2400; w += 20) {
+            qs.width = w;
+            const s = Math.max(17 * Constants.pixelsPerMm, qs.tileChrome + qs.compactDisc + qs.widestExtraSmall);
+            compare(qs.tileMinWidth, s);
+            compare(qs.tileColumns, Math.max(3, Math.min(5, Math.floor((qs.contentWidth + qs.gridGap) / (s + qs.gridGap)))), "at " + w);
+            if (qs.tileColumns > 3)
+                verify(qs.tileWidth >= s, "a switch is at least " + s);
+            if (seen.indexOf(qs.tileColumns) < 0)
+                seen.push(qs.tileColumns);
+        }
+        compare(seen, [3, 4, 5]);
+        qs.width = 720;
+        compare(qs.tileColumns, 3);
+    }
+
+    // A tall shade takes the larger text only where the names fit beside the disc.
+    function test_namesFitTheirSwitches() {
+        fit.height = 5000;
+        verify(qs.roomy);
+        verify(qs.widestSmall > 0 && qs.widestExtraSmall > 0);
+        const widest = qs.largeText ? qs.widestSmall : qs.widestExtraSmall;
+        verify(qs.tileChrome + qs.discSize + widest <= qs.tileWidth + 1 || qs.discSize === qs.compactDisc);
+        verify(qs.discSize >= qs.compactDisc, "a tall shade's discs are no smaller");
+        qs.width = 1600;
+        verify(qs.largeText, "room for the larger text");
+        verify(qs.tileChrome + qs.discSize + qs.widestSmall <= qs.tileWidth);
+        qs.width = 720;
+    }
+
+    // A tall shade opens as far as its content; a short one fills the space.
+    function test_tallShadeFitsItsContent() {
+        fit.height = 5000;
+        compare(qs.fitHeight, Math.ceil(scroll().contentHeight));
+        verify(qs.fitHeight < 5000);
+        fit.height = 400;
+        compare(qs.fitHeight, 400);
+    }
+
+    function card(id) {
+        return findChild(qs, "card_" + id);
+    }
+
+    // A card's disc switches it; the rest of it opens its settings page.
+    function test_cardDiscTogglesAndBodyOpens() {
+        fit.height = 5000;
+        verify(card("wifi"));
+        verify(!qs.tileIds.includes("wifi"), "Wi-Fi is a card, not a switch");
+        const was = SystemControlStore.isWifiOn;
+        SystemControlStore.calls = [];
+        launchSpy.clear();
+        mouseClick(findChild(card("wifi"), "cardToggle"));
+        compare(SystemControlStore.calls, ["wifi"]);
+        compare(launchSpy.count, 0);
+        mouseClick(card("wifi"), card("wifi").width / 2, card("wifi").height / 2);
+        compare(SystemControlStore.calls, ["wifi"], "the body doesn't switch");
+        compare(launchSpy.count, 1);
+        compare(launchSpy.signalArguments[0][0].id, "settings");
+        compare(launchSpy.signalArguments[0][0].route, "wifi");
+        SystemControlStore.isWifiOn = was;
+    }
+
+    // The battery saver is on the Battery card: a tap switches it, the
+    // chevron opens Battery.
+    function test_batteryCardSwitchesTheSaver() {
+        verify(!qs.tileIds.includes("lowpower"));
+        fit.height = 5000;
+        const battery = findChild(qs, "batteryCard");
+        SystemControlStore.calls = [];
+        SystemControlStore.isLowPowerMode = false;
+        launchSpy.clear();
+        mouseClick(battery, battery.width / 3, battery.height / 2);
+        compare(SystemControlStore.calls, ["lowpower"]);
+        verify(battery.on);
+        compare(battery.status, "Saver on");
+        compare(launchSpy.count, 0);
+        const chevron = findChild(battery, "cardChevron");
+        mouseClick(chevron, chevron.width / 2, chevron.height / 2);
+        compare(SystemControlStore.calls, ["lowpower"]);
+        compare(launchSpy.count, 1);
+        compare(launchSpy.signalArguments[0][0].route, "battery");
+        SystemControlStore.isLowPowerMode = false;
+    }
+
+    function test_batteryShowsTimeLeftOrToFull() {
+        const battery = findChild(qs, "batteryCard");
+        Power.batteryLevel = 64;
+        Power.isCharging = false;
+        Power.estimatedBatteryTime = 9 * 60 + 20;
+        compare(battery.label, "64% · 9 h left");
+        Power.estimatedBatteryTime = 40;
+        compare(battery.label, "64% · 40 min left");
+        Power.isCharging = true;
+        Power.estimatedBatteryTime = 75;
+        compare(battery.label, "64% · full in 1 h");
+        Power.estimatedBatteryTime = -1;
+        compare(battery.label, "64% · charging");
+        Power.isCharging = false;
+        compare(battery.label, "64%");
+        Power.batteryLevel = 82;
+    }
+
+    function test_nextAlarmAndEvent() {
+        fit.height = 5000;
+        const alarm = findChild(qs, "alarmCard");
+        const event = findChild(qs, "eventCard");
+        AlarmManagerCpp.nextAlarm = 0;
+        compare(alarm.status, "None set");
+        const now = new Date();
+        const later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 3, 7, 0);
+        AlarmManagerCpp.nextAlarm = later.getTime();
+        compare(alarm.label, Clock.format(later, SettingsManagerCpp.timeFormat));
+        compare(alarm.status, "Alarm · " + Qt.locale().dayName(later.getDay(), Locale.ShortFormat));
+        AlarmManagerCpp.nextAlarm = 0;
+
+        const pad = n => (n < 10 ? "0" : "") + n;
+        CalendarEventsClient.events = [
+            {
+                title: "Team stand-up",
+                date: later.getFullYear() + "-" + pad(later.getMonth() + 1) + "-" + pad(later.getDate()),
+                time: "10:30",
+                allDay: false,
+                recurring: "none"
+            }
+        ];
+        compare(event.label, "Team stand-up");
+        later.setHours(10, 30);
+        compare(event.status, Qt.locale().dayName(later.getDay(), Locale.ShortFormat) + " " + Clock.format(later, SettingsManagerCpp.timeFormat));
+        launchSpy.clear();
+        mouseClick(event);
+        compare(launchSpy.signalArguments[0][0].id, "calendar");
+        CalendarEventsClient.events = [];
+        compare(event.status, "No events");
     }
 }

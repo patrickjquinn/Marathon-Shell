@@ -104,7 +104,7 @@ Page {
                 width: 1
                 height: Theme.paddingLarge
             }
-            // Power saver is the power-saver profile plus the top menu's Battery saver tile state.
+            // Power saver is the power-saver profile plus the top menu's Battery card state.
             ComboBox {
                 objectName: "profileCombo"
                 width: parent.width

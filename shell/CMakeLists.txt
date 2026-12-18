@@ -239,6 +239,7 @@ set(QML_FILES
     qml/ui/MMarathonMark.qml
     qml/ui/MNowBar.qml
     qml/ui/MPhoneNumber.qml
+    qml/ui/MQSCard.qml
     qml/ui/MQSSlider.qml
     qml/ui/MQSTile.qml
     qml/ui/MRipple.qml
