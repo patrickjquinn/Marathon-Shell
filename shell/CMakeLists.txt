@@ -236,7 +236,6 @@ set(QML_FILES
     qml/ui/MPressHighlight.qml
     qml/ui/MHaptics.qml
     qml/ui/MHubRow.qml
-    qml/ui/MMarathonMark.qml
     qml/ui/MNowBar.qml
     qml/ui/MPhoneNumber.qml
     qml/ui/MQSCard.qml
