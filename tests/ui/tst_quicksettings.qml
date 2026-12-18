@@ -702,6 +702,55 @@ TestCase {
         qs.width = 720;
     }
 
+    // Today, tomorrow, the weekday within the week, else the date.
+    function test_daysReadRelative() {
+        const alarm = findChild(qs, "alarmCard");
+        const now = new Date();
+        const day = n => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 23, 59);
+        AlarmManagerCpp.nextAlarm = day(0).getTime();
+        compare(alarm.status, "Alarm · Today");
+        AlarmManagerCpp.nextAlarm = day(1).getTime();
+        compare(alarm.status, "Alarm · Tomorrow");
+        AlarmManagerCpp.nextAlarm = day(2).getTime();
+        compare(alarm.status, "Alarm · " + Qt.locale().dayName(day(2).getDay(), Locale.ShortFormat));
+        AlarmManagerCpp.nextAlarm = day(6).getTime();
+        compare(alarm.status, "Alarm · " + Qt.locale().dayName(day(6).getDay(), Locale.ShortFormat));
+        AlarmManagerCpp.nextAlarm = day(7).getTime();
+        compare(alarm.status, "Alarm · " + Qt.formatDate(day(7), "d MMM"));
+        AlarmManagerCpp.nextAlarm = 0;
+    }
+
+    // Alarm and event times follow the 12/24-hour setting.
+    function test_timesFollowTheClockSetting() {
+        const alarm = findChild(qs, "alarmCard");
+        const event = findChild(qs, "eventCard");
+        const was = SettingsManagerCpp.timeFormat;
+        const now = new Date();
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 7, 5);
+        AlarmManagerCpp.nextAlarm = tomorrow.getTime();
+        const pad = n => (n < 10 ? "0" : "") + n;
+        CalendarEventsClient.events = [
+            {
+                title: "Stand-up",
+                date: tomorrow.getFullYear() + "-" + pad(tomorrow.getMonth() + 1) + "-" + pad(tomorrow.getDate()),
+                time: "14:30",
+                allDay: false,
+                recurring: "none"
+            }
+        ];
+        SettingsManagerCpp.timeFormat = "24h";
+        compare(alarm.label, "07:05");
+        compare(event.status, "Tomorrow 14:30");
+        SettingsManagerCpp.timeFormat = "12h";
+        compare(alarm.label, Clock.format(tomorrow, "12h"));
+        verify(/^7:05\s?AM$/.test(alarm.label), alarm.label);
+        tomorrow.setHours(14, 30);
+        compare(event.status, "Tomorrow " + Clock.format(tomorrow, "12h"));
+        SettingsManagerCpp.timeFormat = was;
+        AlarmManagerCpp.nextAlarm = 0;
+        CalendarEventsClient.events = [];
+    }
+
     // A tall shade opens as far as its content; a short one fills the space.
     function test_tallShadeFitsItsContent() {
         fit.height = 5000;

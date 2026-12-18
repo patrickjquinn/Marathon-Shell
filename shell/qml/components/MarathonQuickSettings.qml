@@ -481,9 +481,15 @@ Item {
         }
     }
 
-    // "Today" or the weekday, for a day within the week.
+    // "Today", "Tomorrow", the weekday within the week, else the date.
     function dayWord(day) {
-        return day.toDateString() === now.toDateString() ? qsTr("Today") : Qt.locale().dayName(day.getDay(), Locale.ShortFormat);
+        const days = Math.round((new Date(day.getFullYear(), day.getMonth(), day.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+        if (days === 0)
+            return qsTr("Today");
+        if (days === 1)
+            return qsTr("Tomorrow");
+        //: Qt date format pattern: keep the letters d and M. Day and month for a quick settings alarm or event over a week away, e.g. 26 Oct
+        return days > 1 && days < 7 ? Qt.locale().dayName(day.getDay(), Locale.ShortFormat) : Qt.formatDate(day, qsTr("d MMM"));
     }
     function clockTime(date) {
         return Clock.format(date, SettingsManagerCpp.timeFormat);
