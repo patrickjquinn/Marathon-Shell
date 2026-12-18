@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Marathon layer images: the system image every device shares, and each
+device's layer over it (docs/design/SYSTEM_DEVICE_SPLIT.md).
+
+  marathon-layer split --root DIR --manifest devices/<vendor>/<codename>/device.toml
+                       --version V --out DIR [--system | --system-image FILE]
+  marathon-layer make  --tree DIR --kind system|device --id ID --version V --out FILE
+                       [--system-min V]
+  marathon-layer info  FILE
+
+split takes a device's built root (its ext4, mounted) and writes its device
+layer: the files of the manifest's [layer] packages, /boot, the kernel's
+modules and the manifest's [layer] paths. With --system it also writes the
+rest as the system image. With --system-image it checks that the root's
+other packages, users and groups are all in that image, so the device can
+run on it. Either way it refuses a device layer with an ELF that links a
+system library, or that needs a system package the system does not have.
+
+A layer image is an erofs, a 4 KiB trailer of KEY=VALUE lines after it, and
+a dm-verity hash area over the erofs after that. `mount -t erofs` reads the
+file as it is; the initramfs reads the trailer to set up verity.
+"""
+
+import argparse
+import hashlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tomllib
+import uuid
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+PLATFORM_LEVEL = REPO / "packaging/layers/platform-level"
+MAGIC = b"MARATHON-LAYER 1\n"
+BLOCK = 4096
+ARCH = "arm64"
+SYSTEM_ID = "marathon-system"
+# The device's, whoever owns them: the kernel, initramfs and DTBs, the
+# modules with depmod's indexes, and the carrier build-image.sh describes.
+DEVICE_TREES = ("boot", "usr/lib/modules", "usr/share/marathon/carrier.conf")
+# Kernel and firmware blobs: not userland, so not held to the ELF rule.
+NOT_USERLAND = ("boot/", "usr/lib/modules/", "usr/lib/firmware/")
+LIBC = "libc.musl-aarch64.so.1"
+SBIN = os.pathsep.join([os.environ.get("PATH", ""), "/usr/sbin", "/sbin"])
+MKFS = ["mkfs.erofs", "--quiet", "-b", str(BLOCK), "-zlz4hc", "-C65536", "-Eall-fragments,dedupe"]
+
+
+def fail(message):
+    print(f"marathon-layer: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def platform_level():
+    return int(PLATFORM_LEVEL.read_text().strip())
+
+
+# Packages -----------------------------------------------------------------
+
+def apk_db(text):
+    """{package: {"version", "depends", "files"}} from apk's installed db."""
+    packages = {}
+    for block in text.split("\n\n"):
+        pkg = {"files": [], "depends": []}
+        name = directory = None
+        for line in block.splitlines():
+            key, _, value = line.partition(":")
+            if key == "P":
+                name = value
+            elif key == "V":
+                pkg["version"] = value
+            elif key == "D":
+                pkg["depends"] = value.split()
+            elif key == "F":
+                directory = value
+            elif key == "R":
+                pkg["files"].append(f"{directory}/{value}" if directory else value)
+        if name:
+            packages[name] = pkg
+    return packages
+
+
+def read_db(root):
+    for rel in ("usr/lib/apk/db/installed", "lib/apk/db/installed"):
+        if (root / rel).is_file():
+            return apk_db((root / rel).read_text())
+    fail(f"{root} has no apk database")
+
+
+_SUFFIX = {"alpha": -4, "beta": -3, "pre": -2, "rc": -1, "cvs": 1, "svn": 2, "git": 3, "hg": 4, "p": 5}
+
+
+def version_key(version):
+    """apk's version order: digits, a letter, suffixes, then -rN."""
+    version, _, rel = version.partition("-r")
+    main, *suffixes = version.split("_")
+    m = re.fullmatch(r"([0-9.]+)([a-z]?)", main)
+    if not m:
+        return ((), 0, (), int(rel or 0), version)
+    nums = tuple(int(n) for n in m.group(1).split(".") if n)
+    tail = tuple((_SUFFIX.get(re.sub(r"\d+$", "", s), 0), int(re.sub(r"^\D+", "", s) or 0)) for s in suffixes)
+    return (nums, ord(m.group(2)) if m.group(2) else 0, tail + ((0, 0),), int(rel or 0), "")
+
+
+def satisfies(have, op, want):
+    a, b = version_key(have), version_key(want)
+    return {"=": a == b, ">=": a >= b, ">": a > b, "<=": a <= b, "<": a < b, "~": have.startswith(want)}[op]
+
+
+def constraints(db, layer):
+    """The [layer] packages' versioned dependencies on packages outside it."""
+    found = []
+    for name in sorted(layer):
+        for dep in db[name]["depends"]:
+            m = re.fullmatch(r"([A-Za-z0-9._+-]+?)(>=|<=|=|>|<|~)(\S+)", dep)
+            if m and m.group(1) not in layer:
+                found.append((name, m.group(1), m.group(2), m.group(3)))
+    return found
+
+
+# Rules --------------------------------------------------------------------
+
+def needed(path):
+    out = subprocess.run(["readelf", "-d", "-W", str(path)], capture_output=True, text=True).stdout
+    return re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", out)
+
+
+def is_elf(path):
+    with open(path, "rb") as f:
+        return f.read(4) == b"\x7fELF"
+
+
+def elf_problems(root, files, owner):
+    """Device-layer ELF that needs a library the layer does not carry."""
+    elves = [f for f in files if not f.startswith(NOT_USERLAND)
+             and (root / f).is_file() and not (root / f).is_symlink() and is_elf(root / f)]
+    provided = {LIBC} | {Path(f).name for f in files if re.search(r"\.so(\.|$)", f)}
+    return [f"{owner.get(f, '?')}: /{f} needs {lib}, which the system has"
+            for f in elves for lib in needed(root / f) if lib not in provided]
+
+
+def names(text):
+    return {line.split(":", 1)[0] for line in text.splitlines() if line and not line.startswith("#")}
+
+
+# Images -------------------------------------------------------------------
+
+def trailer(fields):
+    text = MAGIC + "".join(f"{k}={v}\n" for k, v in fields.items()).encode()
+    if len(text) > BLOCK:
+        fail("trailer over 4 KiB")
+    return text.ljust(BLOCK, b"\0")
+
+
+def read_trailer(path):
+    with open(path, "rb") as f:
+        f.seek(1024 + 12)
+        blkszbits = f.read(1)[0]
+        f.seek(1024 + 36)
+        blocks = int.from_bytes(f.read(4), "little")
+        f.seek(blocks << blkszbits)
+        block = f.read(BLOCK)
+    if not block.startswith(MAGIC):
+        fail(f"{path}: no layer trailer after the erofs")
+    return dict(line.split("=", 1) for line in block[len(MAGIC):].rstrip(b"\0").decode().splitlines())
+
+
+def seal(path, fields):
+    """Append the trailer and the verity hash area; return the root hash."""
+    size = path.stat().st_size
+    if size % BLOCK:
+        fail(f"{path}: erofs is not a whole number of blocks")
+    seed = hashlib.sha256(f"{fields['ID']}_{fields['VERSION']}".encode()).hexdigest()
+    hash_offset = size + BLOCK
+    out = subprocess.run([shutil.which("veritysetup", path=SBIN), "format", f"--hash-offset={hash_offset}",
+                          f"--data-blocks={size // BLOCK}", f"--salt={seed}",
+                          f"--uuid={uuid.UUID(seed[:32])}", str(path), str(path)],
+                         capture_output=True, text=True, check=True).stdout
+    root_hash = re.search(r"Root hash:\s+([0-9a-f]{64})", out).group(1)
+    fields = {**fields, "DATA_BLOCKS": size // BLOCK, "HASH_OFFSET": hash_offset, "ROOT_HASH": root_hash}
+    with open(path, "r+b") as f:
+        f.seek(size)
+        f.write(trailer(fields))
+    return root_hash
+
+
+def tar_members(root):
+    """The root as a stream of tar members, ownership and xattrs kept."""
+    proc = subprocess.Popen(["tar", "--create", "--file=-", f"--directory={root}", "--format=posix",
+                             "--numeric-owner", "--xattrs", "--xattrs-include=*", "--one-file-system",
+                             "--sort=name", "--pax-option=delete=atime,delete=ctime", "."],
+                            stdout=subprocess.PIPE)
+    with tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
+        for member in tar:
+            member.name = os.path.normpath(member.name)
+            yield tar, member
+    if proc.wait():
+        fail(f"tar of {root} failed")
+
+
+def build(root, out, keep, extra, fields):
+    """An erofs of the members of root that keep() selects, extra {path:
+    bytes} added or replacing, then sealed as a layer image."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".part")
+    mkfs = subprocess.Popen([*MKFS, "--tar=f", f"-U{uuid.UUID(hashlib.sha256(out.name.encode()).hexdigest()[:32])}",
+                             str(tmp)], stdin=subprocess.PIPE)
+    with tarfile.open(fileobj=mkfs.stdin, mode="w|", format=tarfile.PAX_FORMAT) as dest:
+        for tar, member in tar_members(root):
+            if member.name == "." or member.name in extra or not keep(member.name, member.isdir()):
+                continue
+            if member.islnk() and not keep(os.path.normpath(member.linkname), False):
+                fail(f"/{member.name} is a hard link to /{member.linkname}, which is in the other layer")
+            dest.addfile(member, tar.extractfile(member) if member.isfile() else None)
+        for path, data in sorted(extra.items()):
+            info = tarfile.TarInfo(path)
+            info.size, info.mode, info.mtime = len(data), 0o644, 0
+            dest.addfile(info, io.BytesIO(data))
+    mkfs.stdin.close()
+    if mkfs.wait():
+        fail(f"mkfs.erofs failed for {out}")
+    seal(tmp, fields)
+    os.replace(tmp, out)
+    print(f"{out}: {out.stat().st_size} bytes")
+
+
+def os_release(text, **changes):
+    lines = [line for line in text.splitlines() if line.split("=", 1)[0] not in changes]
+    return "\n".join(lines + [f"{k}={v}" for k, v in changes.items()]) + "\n"
+
+
+def field(text, key):
+    m = re.search(rf"^{key}=\"?([^\"\n]*)", text, re.M)
+    return m.group(1) if m else ""
+
+
+def image_cat(image, path):
+    r = subprocess.run(["dump.erofs", "--cat", f"--path={path}", str(image)], capture_output=True, text=True)
+    if r.returncode:
+        fail(f"{image} has no {path}")
+    return r.stdout
+
+
+# Commands -----------------------------------------------------------------
+
+def split(args):
+    root = Path(args.root)
+    manifest = tomllib.loads(Path(args.manifest).read_text())
+    device = manifest["id"]
+    layer = manifest.get("layer", {})
+    db = read_db(root)
+    missing = sorted(set(layer.get("packages", [])) - set(db))
+    if not layer.get("packages") or missing:
+        fail(f"{device}: [layer] packages not installed in {root}: {missing or 'none listed'}")
+    packages = set(layer["packages"])
+    owner = {f: name for name, pkg in db.items() for f in pkg["files"]}
+    files = {f for name in packages for f in db[name]["files"]}
+    trees = DEVICE_TREES + tuple(p.strip("/") for p in layer.get("paths", []))
+
+    def is_device(path):
+        return path in files or any(path == t or path.startswith(t + "/") for t in trees)
+
+    device_extra = {f"usr/lib/extension-release.d/extension-release.{device}-device",
+                    "usr/lib/marathon/layer/requires"}
+    parents = {str(p) for f in files | set(trees) | device_extra for p in Path(f).parents if str(p) != "."}
+    walked = [str(p.relative_to(root)) for p in root.rglob("*") if not p.is_dir() or p.is_symlink()]
+    device_files = sorted(f for f in walked if is_device(f))
+
+    problems = elf_problems(root, device_files, owner)
+    if args.system_image:
+        system_db = apk_db(image_cat(args.system_image, "/usr/lib/apk/db/installed"))
+        lacking = sorted(set(db) - packages - set(system_db))
+        problems += [f"{name} {db[name]['version']} is in {device}'s root but not in the system image"
+                     for name in lacking]
+        for f in ("etc/passwd", "etc/group"):
+            gone = names((root / f).read_text()) - names(image_cat(args.system_image, f"/{f}"))
+            problems += [f"/{f}: {n} is not in the system image; make it with sysusers.d" for n in sorted(gone)]
+    else:
+        system_db = db
+    for name, dep, op, want in constraints(db, packages):
+        have = system_db.get(dep, {}).get("version")
+        if have is None or not satisfies(have, op, want):
+            problems.append(f"{name} needs {dep}{op}{want}; the system has {have or 'none'}")
+    if problems:
+        fail(f"{device}'s layer breaks the split rules:\n  " + "\n  ".join(problems))
+
+    release = (root / "usr/lib/os-release").read_text()
+    variant, release_id = field(release, "VARIANT_ID"), field(release, "VERSION_ID")
+    level = platform_level()
+    out = Path(args.out)
+    requires = "".join(f"{dep}{op}{want}\n" for _, dep, op, want in constraints(db, packages))
+    image_id = f"{device}-device_{variant}_{release_id}"
+    extension = (f"ID={field(release, 'ID')}\nVERSION_ID={release_id}\nARCHITECTURE={ARCH}\n"
+                 f"MARATHON_DEVICE={device}\nMARATHON_LAYER_VERSION={args.version}\n"
+                 f"MARATHON_PLATFORM_LEVEL={level}\nMARATHON_SYSTEM_MIN={args.version}\n")
+    build(root, out / image_id / f"{image_id}_{args.version}.erofs",
+          lambda p, is_dir: is_device(p) or (is_dir and p in parents),
+          {f"usr/lib/extension-release.d/extension-release.{device}-device": extension.encode(),
+           "usr/lib/marathon/layer/requires": requires.encode()},
+          {"KIND": "device", "ID": device, "VERSION": args.version, "ARCH": ARCH,
+           "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version})
+    if args.system:
+        image_id = f"{SYSTEM_ID}_{variant}_{release_id}"
+        system_release = os_release(release, IMAGE_ID=SYSTEM_ID, IMAGE_VERSION=args.version,
+                                    MARATHON_PLATFORM_LEVEL=level).encode()
+        build(root, out / image_id / f"{image_id}_{args.version}.erofs",
+              lambda p, is_dir: not is_device(p),
+              {p: system_release for p in ("usr/lib/os-release", "etc/os-release")
+               if (root / p).is_file() and not (root / p).is_symlink()},
+              {"KIND": "system", "ID": SYSTEM_ID, "VERSION": args.version, "ARCH": ARCH,
+               "PLATFORM_LEVEL": level})
+
+
+def make(args):
+    fields = {"KIND": args.kind, "ID": args.id, "VERSION": args.version, "ARCH": ARCH,
+              "PLATFORM_LEVEL": platform_level()}
+    if args.kind == "device":
+        fields["SYSTEM_MIN"] = args.system_min or args.version
+    build(Path(args.tree), Path(args.out), lambda p, is_dir: True, {}, fields)
+
+
+def info(args):
+    for key, value in read_trailer(args.file).items():
+        print(f"{key}={value}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    s = sub.add_parser("split", help="split a device's root into its device layer (and the system image)")
+    s.add_argument("--root", required=True, help="the device's root tree, e.g. its ext4 mounted read-only")
+    s.add_argument("--manifest", required=True, help="devices/<vendor>/<codename>/device.toml")
+    s.add_argument("--version", required=True, help="the build's IMAGE_VERSION")
+    s.add_argument("--out", required=True, help="output directory, one subdirectory per image id")
+    which = s.add_mutually_exclusive_group()
+    which.add_argument("--system", action="store_true", help="also write the system image")
+    which.add_argument("--system-image", help="the system image this device will run on, to check against")
+    s.set_defaults(run=split)
+    m = sub.add_parser("make", help="make a layer image from a tree")
+    m.add_argument("--tree", required=True)
+    m.add_argument("--kind", required=True, choices=("system", "device"))
+    m.add_argument("--id", required=True)
+    m.add_argument("--version", required=True)
+    m.add_argument("--system-min", help="device layers: the oldest system version it runs on (default --version)")
+    m.add_argument("--out", required=True)
+    m.set_defaults(run=make)
+    i = sub.add_parser("info", help="print a layer image's trailer")
+    i.add_argument("file")
+    i.set_defaults(run=info)
+    args = parser.parse_args()
+    for tool in ("mkfs.erofs", "veritysetup", "tar") + (("readelf",) if args.command == "split" else ()) \
+            + (("dump.erofs",) if getattr(args, "system_image", None) else ()):
+        if args.command != "info" and not shutil.which(tool, path=SBIN):
+            fail(f"{tool} is not installed")
+    # Busybox tar keeps no xattrs, so file capabilities would be lost.
+    if args.command != "info" and b"GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True).stdout:
+        fail("tar must be GNU tar")
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()
