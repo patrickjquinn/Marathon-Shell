@@ -91,7 +91,16 @@ build)
 	rm -rf "$MODS"
 	eval "$MAKE INSTALL_MOD_PATH=$MODS INSTALL_MOD_STRIP=1 modules_install"
 	rm -f "$MODS/lib/modules/$rel/build"
-	install -Dm644 -t "$MODS/lib/modules/$rel/extra" "$KDEV/extra"/modules/*.ko
+	# Where the package puts them: q25-modem-up loads by path.
+	eval "$(sed -n '/^_extra="/,/^_modem=/p' "$PKG/APKBUILD")"
+	for d in extra connsys audio camera modem; do
+		list= && eval "list=\$_$d"
+		dir=$MODS/lib/modules/$rel/extra/q25-$d
+		[ "$d" = extra ] && dir=${dir%/q25-extra}
+		for m in $list; do
+			install -Dm644 "$KDEV/extra/modules/$m.ko" "$dir/$m.ko"
+		done
+	done
 	depmod -b "$MODS" -F "$OUT/System.map" "$rel"
 	;;
 deploy)
