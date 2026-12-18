@@ -25,6 +25,7 @@ mod backdrop;
 pub mod bluetooth;
 mod boost;
 mod bus_proxy;
+pub mod calendar_events;
 mod cgroup;
 pub mod clipboard;
 mod clock;

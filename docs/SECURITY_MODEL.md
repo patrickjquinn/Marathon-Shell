@@ -84,7 +84,8 @@ sandbox for each launch and for the warm runner pool (`tasks/pool.rs`):
   `org.freedesktop.Notifications`, `ca.desrt.dconf` and
   `org.sailfishos.share`, and owns `org.marathonos.AppRunner.<id>` and
   `org.marathonos.<id>`; "telephony" or "sms" adds
-  `org.marathonos.Telephony`, "contacts" or "system" `org.marathonos.Dav`,
+  `org.marathonos.Telephony`, "contacts", "calendar" or "system"
+  `org.marathonos.Dav`,
   "storage" `org.marathonos.MediaLibrary`; an OS app's manifest `dbus`
   adds the services it alone uses (Mail, Radio, Pilot, Deckard, mmsd) and
   names it owns (Music's MPRIS player). On the system bus every app talks

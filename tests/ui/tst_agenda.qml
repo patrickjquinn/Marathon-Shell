@@ -69,6 +69,45 @@ TestCase {
         compare(day.map(e => e.title), ["Holiday", "Pills", "Rent", "Standup", "Gym"]);
     }
 
+    function test_syncedEventsSpanTheirDays() {
+        const synced = [
+            {
+                title: "Conference",
+                date: "2026-10-11",
+                time: "09:00",
+                endDate: "2026-10-13",
+                endTime: "17:00",
+                allDay: false,
+                recurring: "none",
+                readOnly: true
+            },
+            {
+                title: "Trip",
+                date: "2026-10-10",
+                time: "00:00",
+                endDate: "2026-10-12",
+                endTime: "00:00",
+                allDay: true,
+                recurring: "none",
+                readOnly: true
+            },
+            {
+                title: "Late",
+                date: "2026-10-11",
+                time: "22:00",
+                endDate: "2026-10-12",
+                endTime: "00:00",
+                allDay: false,
+                recurring: "none",
+                readOnly: true
+            }
+        ];
+        compare(Agenda.forDay(synced, new Date(2026, 9, 11)).map(e => e.title), ["Trip", "Conference", "Late"]);
+        compare(Agenda.forDay(synced, new Date(2026, 9, 12)).map(e => e.title), ["Conference"]);
+        compare(Agenda.forDay(synced, new Date(2026, 9, 13)).map(e => e.title), ["Conference"]);
+        compare(Agenda.forDay(synced, new Date(2026, 9, 14)).length, 0);
+    }
+
     function test_emptyDay() {
         compare(Agenda.forDay([], new Date(2026, 9, 12)).length, 0);
         compare(Agenda.forDay(undefined, new Date(2026, 9, 12)).length, 0);

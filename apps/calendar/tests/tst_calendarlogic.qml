@@ -41,6 +41,35 @@ TestCase {
         });
     }
 
+    function test_syncedSpans() {
+        const allDay = {
+            date: "2026-10-10",
+            endDate: "2026-10-12",
+            endTime: "00:00",
+            allDay: true
+        };
+        verify(Logic.occursOn(allDay, new Date(2026, 9, 11)));
+        verify(!Logic.occursOn(allDay, new Date(2026, 9, 12)));
+        compare(Logic.lastDay(allDay), "2026-10-11");
+        const timed = {
+            date: "2026-10-10",
+            time: "09:00",
+            endDate: "2026-10-12",
+            endTime: "17:00",
+            allDay: false
+        };
+        verify(Logic.occursOn(timed, new Date(2026, 9, 12)));
+        verify(!Logic.occursOn(timed, new Date(2026, 9, 13)));
+        verify(Logic.endsLater(timed));
+        verify(!Logic.endsLater({
+            date: "2026-10-10",
+            time: "22:00",
+            endDate: "2026-10-11",
+            endTime: "01:00",
+            allDay: false
+        }));
+    }
+
     function test_recurrence() {
         const base = {
             date: "2026-10-12",

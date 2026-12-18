@@ -471,6 +471,71 @@ TestCase {
         verify(item.Accessible.name.indexOf(app.timeRangeText(Calendar.events[0])) !== -1);
     }
 
+    function synced(extra) {
+        return Object.assign({
+            id: "dav:[\"a\",\"cal\",\"u1\",\"\"]",
+            source: "caldav",
+            title: "Synced review",
+            date: todayKey,
+            time: "09:00",
+            endDate: todayKey,
+            endTime: "10:00",
+            allDay: false,
+            recurring: "none",
+            reminder: -1,
+            accountLabel: "Work",
+            readOnly: true
+        }, extra || {});
+    }
+
+    function test_syncedEventsShowReadOnly() {
+        const app = makeApp([ev(1)]);
+        Calendar.synced = [synced()];
+        const page = app.pageStack.currentPage;
+        tryCompare(page.dayEvents, "length", 2);
+        let syncedItem = null;
+        tryVerify(() => {
+            const list = child(page, "dayEvents");
+            for (let i = 0; i < list.count; ++i) {
+                const it = list.itemAt(i);
+                if (it && it.modelData.readOnly)
+                    syncedItem = it;
+            }
+            return syncedItem !== null;
+        });
+        compare(syncedItem.menu, null);
+        compare(syncedItem.details, "Work");
+        verify(!app.saveEvent(Object.assign(synced(), {
+            title: "Changed"
+        })));
+        verify(!app.deleteEvent(synced().id));
+        compare(app.editEvent(synced()), null);
+        compare(Calendar.events.length, 1);
+
+        const shown = app.openEvent(synced());
+        pushed(app, 2);
+        compare(child(shown, "eventHeader").title, "Synced review");
+        verify(child(shown, "accountDetail").visible);
+        compare(child(shown, "accountDetail").value, "Work");
+        compare(child(shown, "reminderDetail").value, "None");
+        const pulley = findChild(shown, "eventView").pullDownMenu;
+        verify(!pulley.visible);
+    }
+
+    function test_syncedEventSpanningDaysShowsItsRange() {
+        const app = makeApp([]);
+        Calendar.synced = [synced({
+                date: "2026-03-14",
+                endDate: "2026-03-16",
+                endTime: "17:00"
+            })];
+        const e = Calendar.synced[0];
+        verify(app.dateText(e).indexOf("–") !== -1);
+        verify(app.timeRangeText(e).indexOf("–") !== -1);
+        compare(app.eventsOn(new Date(2026, 2, 15)).length, 1);
+        compare(app.eventsOn(new Date(2026, 2, 17)).length, 0);
+    }
+
     function test_eventItemOpensAndDeletes() {
         const app = makeApp([ev(1)]);
         const item = child(app.pageStack.currentPage, "eventItem");

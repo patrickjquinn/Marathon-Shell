@@ -72,7 +72,7 @@ Rectangle {
                 events = [];
             }
         }
-        hub.agenda = Agenda.forDay(events, new Date());
+        hub.agenda = Agenda.forDay(events.concat(CalendarEventsClient.events), new Date());
     }
 
     onVisibleChanged: {
@@ -81,6 +81,7 @@ Rectangle {
             list.atTop = true;
             refreshAgenda();
             WeatherClient.refresh();
+            CalendarEventsClient.refresh();
         } else {
             dismissOverlay();
         }
@@ -89,6 +90,13 @@ Rectangle {
         refreshAgenda();
         WeatherClient.refresh();
         refreshSources();
+    }
+
+    Connections {
+        target: CalendarEventsClient
+        function onEventsChanged() {
+            hub.refreshAgenda();
+        }
     }
 
     Connections {

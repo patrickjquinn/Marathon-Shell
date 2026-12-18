@@ -112,3 +112,44 @@ fn the_address_book_answers_permitted_callers() {
             if matches!(error.as_ref(), zbus::fdo::Error::AccessDenied(text) if text == "Missing permission: system")));
     });
 }
+
+#[test]
+fn synced_events_answer_callers_with_calendar() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&[]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-davd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let events: Vec<OwnedValue> = call(&app, "CalendarEvents", "ListEvents", &())
+            .await
+            .unwrap();
+        assert_eq!(events.len(), 0);
+        assert!(home
+            .path()
+            .join("data/Marathon OS/Marathon Shell/marathon/dav-events.db")
+            .exists());
+    });
+}
+
+#[test]
+fn synced_events_refuse_callers_without_calendar() {
+    let Some(mut bus) = PrivateBus::start() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    async_io::block_on(async {
+        let _shell = bus.shell(&["calendar"]).await.unwrap();
+        bus.run(env!("CARGO_BIN_EXE_marathon-davd"), home.path(), BUS)
+            .await
+            .unwrap();
+        let app = bus.connect().await.unwrap();
+        let refused = call::<Vec<OwnedValue>>(&app, "CalendarEvents", "ListEvents", &()).await;
+        assert!(matches!(refused, Err(zbus::Error::FDO(error))
+            if matches!(error.as_ref(), zbus::fdo::Error::AccessDenied(_))));
+    });
+}

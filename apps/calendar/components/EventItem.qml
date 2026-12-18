@@ -15,11 +15,15 @@ ListItem {
     objectName: "eventItem"
     width: parent ? parent.width : 0
     contentHeight: Theme.itemSizeMedium
-    readonly property string details: [showDate ? app.dateText(modelData) : modelData.recurring && modelData.recurring !== "none" ? app.repeatText(modelData.recurring) : "", modelData.location || ""].filter(s => s !== "").join(" · ")
+    readonly property string details: [showDate ? app.dateText(modelData) : modelData.recurring && modelData.recurring !== "none" ? app.repeatText(modelData.recurring) : "", modelData.location || "", modelData.accountLabel || ""].filter(s => s !== "").join(" · ")
 
     Accessible.name: [modelData.title || qsTr("Untitled event"), showDate ? app.dateText(modelData) : "", app.timeRangeText(modelData), modelData.location || ""].filter(s => s !== "").join(", ")
     onClicked: app.openEvent(modelData)
-    menu: Component {
+    menu: modelData.readOnly ? null : eventMenu
+
+    Component {
+        id: eventMenu
+
         ContextMenu {
             MenuItem {
                 objectName: "editItem"
