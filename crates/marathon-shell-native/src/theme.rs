@@ -344,19 +344,7 @@ fn replace(path: &Path, content: &str) -> std::io::Result<()> {
     if !ours(path) || std::fs::read_to_string(path).is_ok_and(|s| s == content) {
         return Ok(());
     }
-    path.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| {
-            tempfile::NamedTempFile::new_in(path.parent().unwrap_or_else(|| Path::new("/")))
-        })
-        .and_then(|mut f| {
-            std::io::Write::write_all(&mut f, content.as_bytes())?;
-            std::fs::set_permissions(
-                f.path(),
-                std::os::unix::fs::PermissionsExt::from_mode(0o644),
-            )?;
-            f.persist(path).map(drop).map_err(|e| e.error)
-        })
+    marathon_rt::fs::write_atomic(path, content.as_bytes())
 }
 
 fn clear(path: &Path) -> std::io::Result<()> {

@@ -302,15 +302,6 @@ pub(crate) fn cache_dir() -> PathBuf {
     marathon_rt::dirs::cache().join("marathon-store")
 }
 
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(bytes)?;
-    tmp.persist(path).map_err(|e| e.error)?;
-    Ok(())
-}
-
 pub(crate) fn http() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent("Marathon Store")
@@ -411,7 +402,7 @@ pub fn sync(state: &StateDir) -> io::Result<()> {
             return Err(io::Error::other("index doesn't match the signed entry"));
         }
         let catalogue = json!({ "index": sha256, "ts": now(), "apps": rows });
-        write_atomic(&cached, catalogue.to_string().as_bytes())?;
+        marathon_rt::fs::write_atomic(&cached, catalogue.to_string().as_bytes())?;
     }
     fs::copy(&cached, state.dir().join("fdroid.json"))?;
     refresh(state)

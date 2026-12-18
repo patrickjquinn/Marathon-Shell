@@ -997,8 +997,7 @@ fn activation_socket() -> Option<UnixListener> {
 }
 
 fn write_atomic(path: &str, text: &str) {
-    let tmp = format!("{path}.new");
-    if let Err(e) = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path)) {
+    if let Err(e) = marathon_rt::fs::write_atomic(path.as_ref(), text.as_bytes()) {
         log(&format!("{path}: {e}"));
     }
 }

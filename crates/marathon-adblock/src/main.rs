@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use std::{env, fs, io};
+use std::{env, fs};
 
 use async_io::Timer;
 use zbus::message::Header;
@@ -144,7 +144,7 @@ impl AdBlock {
     fn save(&self) {
         let allowed = self.allowed.join("\n");
         for (name, text) in [("mode", self.mode.as_str()), ("allowed", allowed.as_str())] {
-            if let Err(e) = write_atomic(&self.state.join(name), text) {
+            if let Err(e) = marathon_rt::fs::write_atomic(&self.state.join(name), text.as_bytes()) {
                 log(&format!("cannot save {name}: {e}"));
             }
         }
@@ -199,12 +199,6 @@ fn modified(path: &Path) -> i64 {
 
 fn age(updated: i64) -> Duration {
     Duration::from_secs(u64::try_from(now() - updated).unwrap_or(0))
-}
-
-fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
-    let tmp = path.with_extension("new");
-    fs::write(&tmp, text)?;
-    fs::rename(tmp, path)
 }
 
 async fn authorized(conn: &zbus::Connection, header: &Header<'_>) -> fdo::Result<()> {
@@ -307,7 +301,7 @@ async fn update(iface: InterfaceRef<AdBlock>) {
     a.problem = match fetched {
         Ok(list) => {
             let file = a.list_file(&mode);
-            match write_atomic(&file, list.text()) {
+            match marathon_rt::fs::write_atomic(&file, list.text().as_bytes()) {
                 Ok(()) => String::new(),
                 Err(e) => {
                     log(&format!("cannot save {}: {e}", file.display()));
