@@ -1,0 +1,220 @@
+From 72f96ef1a18a295a7991b608983f63b8851ecd54 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 15:57:58 +0000
+Subject: [PATCH 204/204] arm64: dts: mediatek: mt6789: Scale the GPU's
+ bandwidth with its frequency
+
+Give the GPU its path to the EMI interconnect and each GPU operating
+point a peak bandwidth of 4 bytes per clock, so the OPP core asks the
+DVFSRC for DRAM bandwidth as devfreq raises the GPU's frequency, rather
+than waiting for the DVFSRC to see the traffic itself. Mark the lowest
+point as the suspend one: a runtime-suspended GPU drops to it and its
+request with it, and resumes at the frequency it had.
+
+On the Zinwa Q25, a sweep of the peak request in 400 MB/s steps moves
+DRAM up a level at 2.8, 4.0, 5.2, 6.0, 7.6 and 10.4 GB/s. 4 bytes per
+clock keeps the lowest GPU point (1.56 GB/s) at the lowest DRAM level
+and takes the top one (4.4 GB/s) to the third.
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 38 ++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+index acc387051..152586515 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -378,146 +378,183 @@ gpu_opp_table: opp-table-gpu {
+ 		opp-390000000 {
+ 			opp-hz = /bits/ 64 <390000000>;
+ 			opp-microvolt = <675000>;
++			opp-peak-kBps = <1560000>;
++			opp-suspend;
+ 		};
+ 		opp-467000000 {
+ 			opp-hz = /bits/ 64 <467000000>;
+ 			opp-microvolt = <681250>;
++			opp-peak-kBps = <1868000>;
+ 		};
+ 		opp-545000000 {
+ 			opp-hz = /bits/ 64 <545000000>;
+ 			opp-microvolt = <687500>;
++			opp-peak-kBps = <2180000>;
+ 		};
+ 		opp-622000000 {
+ 			opp-hz = /bits/ 64 <622000000>;
+ 			opp-microvolt = <693750>;
++			opp-peak-kBps = <2488000>;
+ 		};
+ 		opp-700000000 {
+ 			opp-hz = /bits/ 64 <700000000>;
+ 			opp-microvolt = <700000>;
++			opp-peak-kBps = <2800000>;
+ 		};
+ 		opp-711000000 {
+ 			opp-hz = /bits/ 64 <711000000>;
+ 			opp-microvolt = <706250>;
++			opp-peak-kBps = <2844000>;
+ 		};
+ 		opp-722000000 {
+ 			opp-hz = /bits/ 64 <722000000>;
+ 			opp-microvolt = <712500>;
++			opp-peak-kBps = <2888000>;
+ 		};
+ 		opp-733000000 {
+ 			opp-hz = /bits/ 64 <733000000>;
+ 			opp-microvolt = <718750>;
++			opp-peak-kBps = <2932000>;
+ 		};
+ 		opp-745000000 {
+ 			opp-hz = /bits/ 64 <745000000>;
+ 			opp-microvolt = <725000>;
++			opp-peak-kBps = <2980000>;
+ 		};
+ 		opp-756000000 {
+ 			opp-hz = /bits/ 64 <756000000>;
+ 			opp-microvolt = <731250>;
++			opp-peak-kBps = <3024000>;
+ 		};
+ 		opp-767000000 {
+ 			opp-hz = /bits/ 64 <767000000>;
+ 			opp-microvolt = <737500>;
++			opp-peak-kBps = <3068000>;
+ 		};
+ 		opp-778000000 {
+ 			opp-hz = /bits/ 64 <778000000>;
+ 			opp-microvolt = <743750>;
++			opp-peak-kBps = <3112000>;
+ 		};
+ 		opp-790000000 {
+ 			opp-hz = /bits/ 64 <790000000>;
+ 			opp-microvolt = <750000>;
++			opp-peak-kBps = <3160000>;
+ 		};
+ 		opp-812000000 {
+ 			opp-hz = /bits/ 64 <812000000>;
+ 			opp-microvolt = <756250>;
++			opp-peak-kBps = <3248000>;
+ 		};
+ 		opp-823000000 {
+ 			opp-hz = /bits/ 64 <823000000>;
+ 			opp-microvolt = <762500>;
++			opp-peak-kBps = <3292000>;
+ 		};
+ 		opp-835000000 {
+ 			opp-hz = /bits/ 64 <835000000>;
+ 			opp-microvolt = <768750>;
++			opp-peak-kBps = <3340000>;
+ 		};
+ 		opp-846000000 {
+ 			opp-hz = /bits/ 64 <846000000>;
+ 			opp-microvolt = <775000>;
++			opp-peak-kBps = <3384000>;
+ 		};
+ 		opp-857000000 {
+ 			opp-hz = /bits/ 64 <857000000>;
+ 			opp-microvolt = <781250>;
++			opp-peak-kBps = <3428000>;
+ 		};
+ 		opp-868000000 {
+ 			opp-hz = /bits/ 64 <868000000>;
+ 			opp-microvolt = <787500>;
++			opp-peak-kBps = <3472000>;
+ 		};
+ 		opp-880000000 {
+ 			opp-hz = /bits/ 64 <880000000>;
+ 			opp-microvolt = <793750>;
++			opp-peak-kBps = <3520000>;
+ 		};
+ 		opp-893000000 {
+ 			opp-hz = /bits/ 64 <893000000>;
+ 			opp-microvolt = <800000>;
++			opp-peak-kBps = <3572000>;
+ 		};
+ 		opp-907000000 {
+ 			opp-hz = /bits/ 64 <907000000>;
+ 			opp-microvolt = <806250>;
++			opp-peak-kBps = <3628000>;
+ 		};
+ 		opp-921000000 {
+ 			opp-hz = /bits/ 64 <921000000>;
+ 			opp-microvolt = <812500>;
++			opp-peak-kBps = <3684000>;
+ 		};
+ 		opp-935000000 {
+ 			opp-hz = /bits/ 64 <935000000>;
+ 			opp-microvolt = <818750>;
++			opp-peak-kBps = <3740000>;
+ 		};
+ 		opp-948000000 {
+ 			opp-hz = /bits/ 64 <948000000>;
+ 			opp-microvolt = <825000>;
++			opp-peak-kBps = <3792000>;
+ 		};
+ 		opp-962000000 {
+ 			opp-hz = /bits/ 64 <962000000>;
+ 			opp-microvolt = <831250>;
++			opp-peak-kBps = <3848000>;
+ 		};
+ 		opp-976000000 {
+ 			opp-hz = /bits/ 64 <976000000>;
+ 			opp-microvolt = <843750>;
++			opp-peak-kBps = <3904000>;
+ 		};
+ 		opp-990000000 {
+ 			opp-hz = /bits/ 64 <990000000>;
+ 			opp-microvolt = <850000>;
++			opp-peak-kBps = <3960000>;
+ 		};
+ 		opp-1003000000 {
+ 			opp-hz = /bits/ 64 <1003000000>;
+ 			opp-microvolt = <856250>;
++			opp-peak-kBps = <4012000>;
+ 		};
+ 		opp-1017000000 {
+ 			opp-hz = /bits/ 64 <1017000000>;
+ 			opp-microvolt = <862500>;
++			opp-peak-kBps = <4068000>;
+ 		};
+ 		opp-1031000000 {
+ 			opp-hz = /bits/ 64 <1031000000>;
+ 			opp-microvolt = <868750>;
++			opp-peak-kBps = <4124000>;
+ 		};
+ 		opp-1045000000 {
+ 			opp-hz = /bits/ 64 <1045000000>;
+ 			opp-microvolt = <875000>;
++			opp-peak-kBps = <4180000>;
+ 		};
+ 		opp-1058000000 {
+ 			opp-hz = /bits/ 64 <1058000000>;
+ 			opp-microvolt = <881250>;
++			opp-peak-kBps = <4232000>;
+ 		};
+ 		opp-1072000000 {
+ 			opp-hz = /bits/ 64 <1072000000>;
+ 			opp-microvolt = <887500>;
++			opp-peak-kBps = <4288000>;
+ 		};
+ 		opp-1086000000 {
+ 			opp-hz = /bits/ 64 <1086000000>;
+ 			opp-microvolt = <893750>;
++			opp-peak-kBps = <4344000>;
+ 		};
+ 		opp-1100000000 {
+ 			opp-hz = /bits/ 64 <1100000000>;
+ 			opp-microvolt = <900000>;
++			opp-peak-kBps = <4400000>;
+ 		};
+ 	};
+ 
+@@ -1200,6 +1237,7 @@ gpu: gpu@13000000 {
+ 			             <GIC_SPI 397 IRQ_TYPE_LEVEL_HIGH &ppi_cluster0>,
+ 			             <GIC_SPI 396 IRQ_TYPE_LEVEL_HIGH &ppi_cluster0>;
+ 			interrupt-names = "job", "mmu", "gpu";
++			interconnects = <&emi_icc MASTER_GPUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			operating-points-v2 = <&gpu_opp_table>;
+ 			power-domains = <&spm MT6789_POWER_DOMAIN_MFG2>,
+ 			                <&spm MT6789_POWER_DOMAIN_MFG3>;
+-- 
+2.55.0
+

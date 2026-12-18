@@ -1,0 +1,40 @@
+From 15629e012ce3cc633342c9027216e58be7125415 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 15:57:52 +0000
+Subject: [PATCH 203/204] arm64: dts: mediatek: mt6789: Give the display its
+ memory path
+
+Point ovl0 at the EMI interconnect's real-time display path, so the OVL
+requests its scanout bandwidth from the DVFSRC as HRT bandwidth.
+
+On the Zinwa Q25 (720x720 at 71 Hz, four layers) that is 589 MB/s, held
+while the display runs and dropped when it stops. A sweep of the HRT
+request first raised DRAM at 2.7 GB/s, so the display alone leaves it
+at the lowest level.
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+index ae4fcdf7b..acc387051 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -14,6 +14,7 @@
+ #include <dt-bindings/thermal/mediatek,lvts-thermal.h>
+ #include <dt-bindings/thermal/thermal.h>
+ #include <dt-bindings/gce/mediatek,mt6789-gce.h>
++#include <dt-bindings/interconnect/mediatek,mt6789.h>
+ 
+ / {
+ 	compatible = "mediatek,mt6789";
+@@ -1240,6 +1241,7 @@ ovl0: ovl@14005000 {
+ 			interrupts = <GIC_SPI 287 IRQ_TYPE_LEVEL_HIGH &ppi_cluster0>;
+ 			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+ 			clocks = <&mmsys CLK_MM_DISP_OVL0>;
++			interconnects = <&emi_icc MASTER_HRT_MM_DISP &emi_icc SLAVE_HRT_DDR_EMI>;
+ 			mediatek,gce-client-reg = <&gce0 SUBSYS_1400XXXX 0x5000 0x1000>;
+ 			mediatek,larb = <&larb0>;
+ 			status = "disabled";
+-- 
+2.55.0
+
