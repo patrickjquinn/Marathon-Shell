@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList, QVariant};
 
-use super::{dbus, later, pool, q, Launch, Map, Tasks};
+use super::{dbus, later, pool, q, Launch, Map, Tasks, TasksRust};
 use crate::apps::{self, App};
 use crate::{app_ids, bus_proxy, desktop, io, log, sandbox};
 
@@ -187,13 +187,39 @@ pub(super) fn descends_from(pid: i64, ancestor: i64) -> bool {
     false
 }
 
-/// Whether any of `commands` is Deckard's launcher.
 /// A launch of the app not yet started or still running: it owns the app's
 /// card and registration, whatever an older process of the app does.
 fn has_launch<'a>(mut launches: impl Iterator<Item = &'a Launch>, app_id: &str) -> bool {
     launches.any(|launch| launch.app_id == app_id)
 }
 
+impl TasksRust {
+    fn launch_of(&self, app_id: &str) -> bool {
+        has_launch(
+            self.pending_by_command
+                .values()
+                .chain(self.active_by_pid.values()),
+            app_id,
+        )
+    }
+
+    /// `pid` exited: its launch, and whether a newer launch keeps its app.
+    fn end_launch(&mut self, pid: i64) -> Option<(Launch, bool)> {
+        let launch = self.active_by_pid.remove(&pid)?;
+        let kept = self.launch_of(&launch.app_id);
+        Some((launch, kept))
+    }
+
+    /// `command` never started: its launch, and whether the app stays.
+    fn fail_launch(&mut self, command: &str) -> Option<(Launch, bool)> {
+        let launch = self.pending_by_command.remove(command)?;
+        self.launching.remove(&launch.app_id);
+        let kept = self.launch_of(&launch.app_id) || self.windows.contains_key(&launch.app_id);
+        Some((launch, kept))
+    }
+}
+
+/// Whether any of `commands` is Deckard's launcher.
 fn android_launcher_runs<'a>(mut commands: impl Iterator<Item = &'a String>) -> bool {
     commands.any(|command| command.starts_with(app_ids::LAUNCHER))
 }
@@ -1000,7 +1026,7 @@ impl Tasks {
 
     pub(super) fn app_closed(mut self: Pin<&mut Self>, pid: i64) {
         self.as_mut().release_adopted(pid);
-        let Some(launch) = self.as_mut().rust_mut().active_by_pid.remove(&pid) else {
+        let Some((launch, kept)) = self.as_mut().rust_mut().end_launch(pid) else {
             return;
         };
         if launch.command.starts_with(app_ids::LAUNCHER) {
@@ -1036,12 +1062,7 @@ impl Tasks {
         }
         // The app runs on in a newer launch, started or not, whose card
         // this exit is not.
-        if has_launch(
-            self.pending_by_command
-                .values()
-                .chain(self.active_by_pid.values()),
-            &launch.app_id,
-        ) {
+        if kept {
             return;
         }
         // Exited before any window: a launcher, unless no window comes.
@@ -1059,12 +1080,7 @@ impl Tasks {
                 {
                     obj.as_mut().rust_mut().exited_launches.remove(&app_id);
                     // Closed from the switcher and opened again meanwhile.
-                    if !has_launch(
-                        obj.pending_by_command
-                            .values()
-                            .chain(obj.active_by_pid.values()),
-                        &app_id,
-                    ) {
+                    if !obj.launch_of(&app_id) {
                         obj.finish_exit(&app_id);
                     }
                 }
@@ -1077,11 +1093,7 @@ impl Tasks {
     /// The process never started: what its launch held goes, and the app
     /// with it unless another launch or a window keeps it.
     pub(super) fn app_start_failed(mut self: Pin<&mut Self>, command: &QString) {
-        let Some(launch) = self
-            .as_mut()
-            .rust_mut()
-            .pending_by_command
-            .remove(&command.to_string())
+        let Some((launch, kept)) = self.as_mut().rust_mut().fail_launch(&command.to_string())
         else {
             return;
         };
@@ -1091,19 +1103,12 @@ impl Tasks {
         if !launch.sandbox_instance.is_empty() {
             self.as_mut().close_sandbox(&launch.sandbox_instance);
         }
-        self.as_mut().rust_mut().launching.remove(&launch.app_id);
         self.as_mut().app_launch_failed(
             &q(&launch.app_id),
             &q(&launch.name),
             &q("Failed to start"),
         );
-        if !has_launch(
-            self.pending_by_command
-                .values()
-                .chain(self.active_by_pid.values()),
-            &launch.app_id,
-        ) && !self.windows.contains_key(&launch.app_id)
-        {
+        if !kept {
             self.finish_exit(&launch.app_id);
         }
     }
@@ -1615,7 +1620,76 @@ mod tests {
     use super::{
         android_launcher_runs, discard_app_windows, electron_base, flatpak_exec, has_launch,
         is_android_app_id, is_foreground_flatpak_run, AndroidHandoff, ForegroundLaunches, Launch,
+        TasksRust,
     };
+
+    const NOTES: &str = "/usr/bin/marathon-notes";
+
+    fn notes() -> Launch {
+        Launch {
+            app_id: "notes".to_owned(),
+            command: NOTES.to_owned(),
+            ..Launch::default()
+        }
+    }
+
+    /// Notes runs as pid 42 and is opened again before 42 has exited.
+    fn relaunching() -> TasksRust {
+        let mut tasks = TasksRust::default();
+        tasks
+            .active_by_pid
+            .insert(42, Launch { pid: 42, ..notes() });
+        tasks.pending_by_command.insert(NOTES.to_owned(), notes());
+        tasks.launching.insert("notes".to_owned());
+        tasks
+    }
+
+    /// The exited pid, and whether its app stays.
+    fn end(tasks: &mut TasksRust, pid: i64) -> Option<(i64, bool)> {
+        tasks
+            .end_launch(pid)
+            .map(|(launch, kept)| (launch.pid, kept))
+    }
+
+    /// The failed launch's app, and whether it stays.
+    fn fail(tasks: &mut TasksRust) -> Option<(String, bool)> {
+        tasks
+            .fail_launch(NOTES)
+            .map(|(launch, kept)| (launch.app_id, kept))
+    }
+
+    #[test]
+    fn an_old_exit_leaves_a_pending_relaunch_its_app() {
+        let mut tasks = relaunching();
+        assert_eq!(end(&mut tasks, 42), Some((42, true)));
+        assert!(tasks.pending_by_command.contains_key(NOTES));
+        assert_eq!(end(&mut tasks, 42), None);
+    }
+
+    #[test]
+    fn a_failed_relaunch_lets_the_app_go() {
+        let mut tasks = relaunching();
+        assert_eq!(end(&mut tasks, 42), Some((42, true)));
+        assert_eq!(fail(&mut tasks), Some(("notes".to_owned(), false)));
+        assert!(tasks.pending_by_command.is_empty());
+        assert!(!tasks.launching.contains("notes"));
+        assert_eq!(fail(&mut tasks), None);
+    }
+
+    #[test]
+    fn a_failed_relaunch_leaves_the_running_process_its_app() {
+        let mut tasks = relaunching();
+        assert_eq!(fail(&mut tasks), Some(("notes".to_owned(), true)));
+        assert_eq!(end(&mut tasks, 42), Some((42, false)));
+    }
+
+    #[test]
+    fn a_window_keeps_an_app_whose_relaunch_failed() {
+        let mut tasks = relaunching();
+        end(&mut tasks, 42);
+        tasks.windows.insert("notes".to_owned(), vec![7]);
+        assert_eq!(fail(&mut tasks), Some(("notes".to_owned(), true)));
+    }
 
     #[test]
     fn a_pending_replacement_owns_the_app() {
