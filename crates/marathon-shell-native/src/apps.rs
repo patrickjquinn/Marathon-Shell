@@ -170,6 +170,7 @@ impl cxx_qt::Initialize for Apps {
         let qt = self.qt_thread();
         crate::io::spawn(async move {
             let found = blocking::unblock(|| {
+                marathon_apps::install::finish_interrupted();
                 // Grants a legacy install's manifest claimed as "protected"
                 // came from that claim, which a user install never has.
                 for id in marathon_apps::install::migrate_legacy_installs() {
