@@ -4,6 +4,7 @@ import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
+import "../core/OverviewGrid.js" as OverviewGrid
 
 Item {
     id: taskSwitcher
@@ -36,7 +37,7 @@ Item {
         for (var i = 0; i < taskGrid.count; ++i) {
             var card = taskGrid.itemAtIndex(i) as TaskCard;
             if (card && card.appId === appId) {
-                taskGrid.showPage(Math.floor(i / (2 * taskGrid.pageRows)));
+                taskGrid.showPage(Math.floor(i / taskGrid.perPage));
                 return;
             }
         }
@@ -137,7 +138,7 @@ Item {
     // The trackpad's selection: a card, -1 for none.
     property int selected: -1
 
-    // One step of the trackpad, two cards a row. The first only shows the
+    // One step of the trackpad across the rows of cards. The first only shows the
     // selection, on the near side of the first row; past the left or right
     // side it returns -1 or 1 for the page view to move on, else 0.
     function trackpadStep(dx, dy, fromRight) {
@@ -145,17 +146,18 @@ Item {
         if (count === 0)
             return dx;
         if (selected < 0 || selected >= count) {
-            selected = fromRight ? Math.min(1, count - 1) : 0;
+            selected = fromRight ? Math.min(taskGrid.columns - 1, count - 1) : 0;
             taskGrid.showPage(0);
             return 0;
         }
-        const col = selected % 2;
-        if ((dx < 0 && col === 0) || (dx > 0 && (col === 1 || selected + 1 >= count)))
+        const columns = taskGrid.columns;
+        const col = selected % columns;
+        if ((dx < 0 && col === 0) || (dx > 0 && (col === columns - 1 || selected + 1 >= count)))
             return dx;
-        const next = Math.max(0, Math.min(count - 1, selected + dx + 2 * dy));
+        const next = Math.max(0, Math.min(count - 1, selected + dx + columns * dy));
         if (next !== selected) {
             selected = next;
-            taskGrid.showPage(Math.floor(Math.floor(next / 2) / taskGrid.pageRows));
+            taskGrid.showPage(Math.floor(next / taskGrid.perPage));
             HapticManager.light();
         }
         return 0;
@@ -174,23 +176,36 @@ Item {
     GridView {
         id: taskGrid
 
-        // Two cards a row, as BB10's active frames, filling their cells;
-        // pages scroll vertically. Two rows a page, three where two would
-        // make the cards taller than 1.4 times their width. The gap between
-        // cards and at the edges is paddingMedium.
+        objectName: "taskGrid"
+
+        // Two cards a row, as BB10's active frames, three or four on wide
+        // screens (OverviewGrid), filling their cells; pages scroll
+        // vertically. The gap between cards and at the edges is
+        // paddingMedium.
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
-        readonly property int pageRows: height > 1.4 * width ? 3 : 2
-        readonly property int rows: Math.ceil(count / 2)
+        readonly property int columns: OverviewGrid.columns(width, Silica.Theme.pixelRatio)
+        readonly property int pageRows: OverviewGrid.rows(width, height, columns)
+        readonly property int perPage: columns * pageRows
+        readonly property int rows: Math.ceil(count / columns)
         readonly property int pages: Math.max(1, Math.ceil(rows / pageRows))
         readonly property real pageHeight: pageRows * cellHeight
+        // The first card of the page last turned to. A new layout (a turn,
+        // a resize, another screen) shows the page that holds it.
+        property int viewedIndex: 0
         // Every card's cover area; Keel covers are laid out at this size.
         readonly property size coverSize: Qt.size(Math.max(0, cellWidth - gap), Math.max(0, cellHeight - gap - bannerHeight))
         property int dragStartPage: 0
 
         function showPage(page) {
+            const shown = Math.max(0, Math.min(page, pages - 1));
+            viewedIndex = shown * perPage;
+            align();
+        }
+
+        function align() {
             pageAnimation.stop();
-            contentY = originY + Math.max(0, Math.min(page, pages - 1)) * pageHeight;
+            contentY = originY + Math.max(0, Math.min(Math.floor(viewedIndex / perPage), pages - 1)) * pageHeight;
         }
 
         function settle() {
@@ -201,6 +216,7 @@ Item {
             else if (verticalVelocity < -500 || moved < -pageHeight * 0.25)
                 page--;
             page = Math.max(0, Math.min(page, pages - 1));
+            viewedIndex = page * perPage;
             pageAnimation.to = originY + page * pageHeight;
             pageAnimation.restart();
         }
@@ -208,7 +224,7 @@ Item {
         anchors.fill: parent
         anchors.margins: gap / 2
         anchors.bottomMargin: Constants.bottomBarHeight + gap / 2
-        cellWidth: Math.floor(width / 2)
+        cellWidth: Math.floor(width / columns)
         cellHeight: Math.floor(height / pageRows)
         // Pads a part-filled last page so it can be paged to.
         footer: Item {
@@ -238,6 +254,12 @@ Item {
             dragStartPage = Math.round((contentY - originY) / pageHeight);
         }
         onDragEnded: settle()
+        onPerPageChanged: align()
+        onPageHeightChanged: align()
+        // The grid clamps contentY to its old height before a new layout
+        // grows it.
+        onContentHeightChanged: if (!dragging)
+            align()
 
         MEinkSwipe {
             id: einkPages
