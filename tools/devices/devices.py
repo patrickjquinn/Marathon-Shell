@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import tomllib
@@ -475,6 +476,7 @@ class Checker:
         if apkbuild:
             self.check_overlay(tree, where, device, apkbuild)
         self.check_scale_dpi(at, device, profile)
+        self.check_splash_scale(at, device)
         self.check_pinned_versions(at, device)
 
     def check_overlay(self, tree: Tree, where: str, device: dict, apkbuild: Apkbuild) -> None:
@@ -513,6 +515,18 @@ class Checker:
             found |= {float(v) for v in re.findall(r"MARATHON_FORCE_DPI=([0-9.]+)", (self.root / source).read_text())}
         if float(want) not in found:
             self.error(at, f"display.scale_dpi {want} is set neither by profile.force_dpi nor MARATHON_FORCE_DPI in {source}")
+
+    def check_splash_scale(self, at: str, device: dict) -> None:
+        """marathon.script's 2x rule, upright from 1200 lines, stands in for
+        Plymouth's physical one (after Mutter's), which the script can't see."""
+        display = device["display"]
+        if not {"width", "height", "diagonal_in"} <= display.keys():
+            return
+        width, height, inches = display["width"], display["height"], display["diagonal_in"]
+        dense = math.hypot(width, height) / inches / (110 if inches >= 20 else 135) > 1.625
+        if height >= 1200 and (height > width) != dense:
+            self.error(at, f"the boot splash's 2x rule (upright from 1200 lines) gets this {width}x{height} "
+                           f"{inches}\" panel wrong: it is {'' if dense else 'not '}dense")
 
     def check_pinned_versions(self, at: str, device: dict) -> None:
         entries = [("kernel", device["kernel"])] if "kernel" in device else []

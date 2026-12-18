@@ -238,8 +238,8 @@ Do not:
 
 | Surface | Mark? | How it is built |
 |---|---|---|
-| **Boot splash** | Yes: stacked lockup with glow | `marathon-plymouth-theme/marathon.script`: the 200 px logo and the wordmark PNG from `build-marathon-logo.py`. Plymouth runs at device scale 1; from 1200 lines up the script uses the @2x images and doubles its layout, so dense panels get sharp pixels. |
-| **Splash → PIN handover** | Yes | `MarathonBootSplash.qml` draws the same images at the script's pixels (`PlymouthScale` follows the same 1200-line rule); `MarathonHomeUnlock.qml` lifts the logo into the disc above the PIN pad. The mark becomes the lock you open. |
+| **Boot splash** | Yes: stacked lockup with glow | `marathon-plymouth-theme/marathon.script`: the 200 px logo and the wordmark PNG from `build-marathon-logo.py`. Plymouth runs at device scale 1; on an upright screen from 1200 lines up the script uses the @2x images and doubles its layout, so dense phone panels get sharp pixels and a desktop monitor, which lies landscape, stays at 1×. |
+| **Splash → PIN handover** | Yes | `MarathonBootSplash.qml` draws the same images at the script's pixels (`PlymouthScale` follows the same rule); `MarathonHomeUnlock.qml` lifts the logo into the disc above the PIN pad. The mark becomes the lock you open. |
 | **E-paper boot** (MP01) | Yes: 1-bit stacked lockup | `marathon-epaper.script`: `epaper-logo.png` and `epaper-wordmark.png`, black and white only, at whole pixels. |
 | **OOBE welcome** | Yes, no glow | `OobeHello.qml`: `MarathonMark` with the stacked wordmark (ink on e-paper). |
 | **OOBE finish** | Yes, once | `OobeFinish.qml`: the draw-on (9.2). |

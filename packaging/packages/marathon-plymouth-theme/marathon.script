@@ -15,11 +15,14 @@ screen_height = Window.GetHeight();
 
 // Plymouth runs at device scale 1 (plymouthd.defaults) and the script
 // plugin draws images 1:1, so dense panels get the @2x images and every
-// length doubled. shell/main.cpp splashScale() uses the same rule; the
-// shell's first frame draws this splash at the same pixels.
+// length doubled. A phone's panel stands upright; a monitor lies on its
+// side. That stands in for the physical size, which neither the script nor
+// the frame-buffer renderer knows: devices.py checks it against every
+// device's panel. shell/main.cpp plymouthDeviceScale() uses the same rule;
+// the shell's first frame draws this splash at the same pixels.
 ui = 1;
 suffix = "";
-if (screen_height >= 1200) {
+if (screen_height >= 1200 && screen_height > screen_width) {
     ui = 2;
     suffix = "@2x";
 }

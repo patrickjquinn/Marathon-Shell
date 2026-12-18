@@ -66,6 +66,10 @@ class Check(unittest.TestCase):
         self.edit("packaging/packages/device-minimal-mp01/kernel-cmdline.conf", "plymouth.splash=marathon-epaper\n", "")
         self.assertError("lacks plymouth.splash=marathon-epaper")
 
+    def test_splash_scale_follows_the_panels_density(self):
+        self.edit("devices/purism/librem5/device.toml", "diagonal_in = 5.7", "diagonal_in = 15.6")
+        self.assertError("the boot splash's 2x rule (upright from 1200 lines) gets this 720x1440")
+
     def test_turned_panel_without_the_boot_framebuffer_orientation(self):
         self.edit("packaging/packages/device-minimal-mp01/kernel-cmdline.conf",
                   "video=Unknown-1:panel_orientation=left_side_up\n", "")

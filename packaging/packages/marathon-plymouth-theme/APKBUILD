@@ -1,7 +1,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-plymouth-theme
 pkgver=1.0.0
-pkgrel=16
+pkgrel=17
 pkgdesc="Marathon OS boot splash for plymouth"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="Apache-2.0"
@@ -124,7 +124,7 @@ package() {
 
 sha512sums="
 9f3b0121725bbf40cbe6288c6dd83807ea0175c3944694ac1bb01cb0e4d4aca67741a46664720aa55ae5d1ad0abbe8aeaa9502babef8e9d07495d91e0b48aebc  marathon.plymouth
-c487019f660259f8a422f43a123fd84dd7ffb4c55e1eee98eb3f5778fe84105f78b28c7d04f9530f30e0676e703be12cf474001861ded10c88cab31f02d624ec  marathon.script
+077e3ec7db6ecc098fe52dbf77e5533b2081b58f067bac6a5ee9cd6a599a6a8e92aa913efe2f4ddbd5131da2667cef5e942f19e4be8456c4094a0b3d3107f84c  marathon.script
 a59afeb161a984c09c97263b86f92f37b1549aa77c9477e805e1ced4c866de33bee78bfbd9543e130db32713b8afd49f3bdc4be7085e9f9c827fd89c4d62ece6  marathon-logo.png
 ca383d6b3e39f7db78eb9b5132a1198d5645fcfc27c2248a4a2c0b324a93def12a1956369ec8dd14a32e0ea270fdf28276e94fc249d75a422bd5859f8ac0cdc4  marathon-logo@2x.png
 5549ff676067de0ac4617dff69e08fc11038b8e00ea14c2b93ce9eb83310ca44dd4881c558a8d6b2a8c18e474721c08a1b64ddbd87f4e6827ee4c9bbec030446  marathon-wordmark.png
