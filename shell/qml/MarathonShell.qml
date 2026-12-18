@@ -2643,10 +2643,13 @@ Item {
             UIStore.closeQuickSettings();
         }
 
+        // As Keel dialogs dim the app; e-paper could only dither it.
         Rectangle {
+            objectName: "quickSettingsDim"
             anchors.fill: parent
+            visible: !MColors.eink
             color: "#000000"
-            opacity: 0.3 * Math.min(1, quickSettings.drawnHeight / Math.max(1, shell.quickSettingsThreshold))
+            opacity: 0.6 * Math.min(1, quickSettings.drawnHeight / Math.max(1, shell.quickSettingsThreshold))
         }
     }
 
