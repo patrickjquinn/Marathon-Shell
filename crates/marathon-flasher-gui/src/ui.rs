@@ -53,6 +53,27 @@ pub fn rgba(colour: u32, alpha: f32) -> Rgba {
     }
 }
 
+/// How far below its line box's top a line's baseline sits.
+pub fn ascent(size: f32) -> f32 {
+    size * 1.024
+}
+
+pub fn mono_ascent(size: f32) -> f32 {
+    size * 1.02
+}
+
+/// A row whose children share a baseline, given each child's ascent.
+/// GPUI's `items_baseline` meets them at their bottom edges instead.
+pub fn baseline(parts: impl IntoIterator<Item = (f32, AnyElement)>) -> Div {
+    let parts: Vec<_> = parts.into_iter().collect();
+    let top = parts.iter().map(|p| p.0).fold(0., f32::max);
+    div().flex().items_start().children(
+        parts
+            .into_iter()
+            .map(|(a, e)| div().mt(px(top - a)).child(e)),
+    )
+}
+
 pub fn text(size: f32, colour: u32, s: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(size))
@@ -117,12 +138,76 @@ pub fn header(pill: Div) -> Div {
         .child(
             div()
                 .flex()
-                .items_baseline()
+                .items_center()
                 .gap(px(12.))
-                .child(wordmark())
-                .child(text(18., SECONDARY, "Flasher")),
+                .child(logo_mark(26.))
+                .child(
+                    baseline([
+                        (ascent(22.), wordmark().into_any_element()),
+                        (
+                            ascent(18.),
+                            text(18., SECONDARY, "Flash").into_any_element(),
+                        ),
+                    ])
+                    .gap(px(12.)),
+                ),
         )
         .child(pill)
+}
+
+/// MMarathonMark.qml's disc and M, SIZE across.
+pub fn logo_mark(size: f32) -> Div {
+    const M: [(f32, f32); 12] = [
+        (10., 44.),
+        (10., 14.),
+        (16., 14.),
+        (28., 32.),
+        (40., 14.),
+        (46., 14.),
+        (46., 44.),
+        (40., 44.),
+        (40., 24.),
+        (28., 40.),
+        (16., 24.),
+        (16., 44.),
+    ];
+    let stop = |c: u32, at: f32| linear_color_stop(rgb(c), at);
+    border(
+        div()
+            .size(px(size))
+            .flex_shrink_0()
+            .rounded(px(999.))
+            .border_color(rgba(0x00ff_ffff, 0.15))
+            .bg(linear_gradient(
+                180.,
+                stop(ACCENT, 0.),
+                stop(0x0000_bfa5, 1.),
+            )),
+        1.,
+    )
+    .child(
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, _| {
+                let scale = size * 0.58 / 56.;
+                let inset = (f32::from(bounds.size.width) - size * 0.58) / 2.;
+                let mut b = PathBuilder::fill();
+                for (i, &(x, y)) in M.iter().enumerate() {
+                    let p = bounds.origin + point(px(inset + x * scale), px(inset + y * scale));
+                    if i == 0 {
+                        b.move_to(p);
+                    } else {
+                        b.line_to(p);
+                    }
+                }
+                b.close();
+                if let Ok(path) = b.build() {
+                    window.paint_path(path, rgb(0));
+                }
+            },
+        )
+        .size_full(),
+    )
 }
 
 pub struct Pill {
