@@ -3,6 +3,7 @@
 # sectors, as the phone's chain-loaded U-Boot and initramfs expect.
 #
 #   carrier-userdata-image.sh ROOT.ext4 OUT.img
+#   carrier-userdata-image.sh SYSTEM.erofs DEVICE.erofs OUT.img
 #
 #   p1  pmOS_boot  FAT32 ESP: systemd-boot, the kernel, initramfs and DTB
 #                  from ROOT's /boot, and one loader entry
@@ -14,6 +15,11 @@
 # DTB, the kernel command-line file, and the carrier's name, which names
 # the kernel argument <name>.rootfs_file= the initramfs hook boots by.
 #
+# With a system image and a device layer (docs/design/SYSTEM_DEVICE_SPLIT.md)
+# the carrier holds both and an empty state directory for the pair, the
+# boot files come from the device layer, and the entry names both with
+# their verity hashes.
+#
 # OUT is an Android sparse image for `fastboot flash userdata`. The carrier
 # is just big enough for ROOT; the initramfs grows it into the rest of
 # userdata on first boot.
@@ -21,8 +27,14 @@
 # Env: PODMAN, where the host's mke2fs is 1.47.3 (default podman)
 set -euo pipefail
 
-ROOT=$(realpath "${1:?usage: carrier-userdata-image.sh ROOT.ext4 OUT.img}")
-OUT=$(realpath -m "${2:?usage: carrier-userdata-image.sh ROOT.ext4 OUT.img}")
+USAGE="usage: carrier-userdata-image.sh ROOT.ext4 OUT.img | SYSTEM.erofs DEVICE.erofs OUT.img"
+DEVICE=
+if [ $# -eq 3 ]; then
+    DEVICE=$(realpath "$2")
+    set -- "$1" "$3"
+fi
+ROOT=$(realpath "${1:?$USAGE}")
+OUT=$(realpath -m "${2:?$USAGE}")
 
 # mke2fs 1.47.3's -d stops with "Ext2 file too big" on an 8 GiB root whose
 # data runs to its end; 1.47.4 copies it. Alpine's does: run there, with
@@ -33,19 +45,35 @@ if [ "$(mke2fs -V 2>&1 | sed -n 's/^mke2fs \([0-9.]*\).*/\1/p')" = 1.47.3 ]; the
         exit 1
     fi
     common=$(dirname "$OUT")
-    while [ "${ROOT#"$common"/}" = "$ROOT" ]; do common=$(dirname "$common"); done
+    while [ "${ROOT#"$common"/}" = "$ROOT" ] || { [ -n "$DEVICE" ] && [ "${DEVICE#"$common"/}" = "$DEVICE" ]; }; do
+        common=$(dirname "$common")
+    done
     [ "$common" != / ] || { echo "error: $ROOT and $OUT share no directory to mount" >&2; exit 1; }
     mkdir -p "$(dirname "$OUT")"
+    args=("${ROOT#"$common"/}" "${OUT#"$common"/}")
+    [ -z "$DEVICE" ] || args=("${ROOT#"$common"/}" "${DEVICE#"$common"/}" "${OUT#"$common"/}")
     # shellcheck disable=SC2016
     exec "${PODMAN:-podman}" run --rm --security-opt label=disable -e MARATHON_CARRIER_CONTAINER=1 \
         -v "$common:/c" -v "$(dirname "$(realpath "$0")"):/s:ro" docker.io/library/alpine:edge sh -euc '
-apk add -q bash coreutils e2fsprogs e2fsprogs-extra dosfstools mtools sfdisk android-tools
-bash /s/carrier-userdata-image.sh "/c/$1" "/c/$2"' sh "${ROOT#"$common"/}" "${OUT#"$common"/}"
+apk add -q bash coreutils e2fsprogs e2fsprogs-extra dosfstools mtools sfdisk android-tools erofs-utils
+for a; do set -- "$@" "/c/$a"; shift; done
+bash /s/carrier-userdata-image.sh "$@"' sh "${args[@]}"
 fi
 
-NAME=$(basename "$ROOT" .ext4)
-case $NAME in *[!A-Za-z0-9._-]* | '') echo "error: $ROOT: name must be [A-Za-z0-9._-]" >&2; exit 1 ;; esac
 IMAGES=/var/lib/marathon/images
+STATE=
+if [ -n "$DEVICE" ]; then
+    FILES=("$ROOT" "$DEVICE")
+    NAME=$(basename "$ROOT" .erofs)
+    NAME=${NAME##*_}_$(basename "$DEVICE" .erofs | sed 's/.*_//')
+    STATE=/var/lib/marathon/state/$NAME
+else
+    FILES=("$ROOT")
+    NAME=$(basename "$ROOT" .ext4)
+fi
+for f in "${FILES[@]}"; do
+    case $(basename "$f") in *[!A-Za-z0-9._-]* | .*) echo "error: $f: name must be [A-Za-z0-9._-]" >&2; exit 1 ;; esac
+done
 SECTOR=4096
 ESP_START=2048
 ESP_SECTORS=60416
@@ -55,10 +83,22 @@ GPT_TAIL=256
 WORK=$(mktemp -d -p "$(dirname "$ROOT")" .carrier-userdata.XXXXXX)
 trap 'rm -rf "$WORK"' EXIT
 
-# Files from ROOT, as its packages installed them.
+# Files from ROOT, as its packages installed them: the device's from the
+# device layer.
 take() {
-    debugfs -R "dump $1 $WORK/$2" "$ROOT" 2> /dev/null
-    [ -s "$WORK/$2" ] || { echo "error: $ROOT has no $1" >&2; exit 1; }
+    local from=${3:-${DEVICE:-$ROOT}}
+    if [ -n "$DEVICE" ]; then
+        dump.erofs --cat --path="$1" "$from" > "$WORK/$2" 2> /dev/null || true
+    else
+        debugfs -R "dump $1 $WORK/$2" "$from" 2> /dev/null
+    fi
+    [ -s "$WORK/$2" ] || { echo "error: $from has no $1" >&2; exit 1; }
+}
+# Field $2 of layer image $1's trailer (scripts/layers/marathon-layer).
+trailer() {
+    local blocks
+    blocks=$(od -An -tu4 -j1060 -N4 "$1" | tr -d ' ')
+    dd if="$1" bs=4096 skip="$blocks" count=1 2> /dev/null | tr -d '\000' | sed -n "s/^$2=//p"
 }
 take /usr/share/marathon/carrier.conf carrier.conf
 conf() { sed -n "s/^$1=//p" "$WORK/carrier.conf" | tail -n 1; }
@@ -71,7 +111,7 @@ case $CMDLINE_FILE in /usr/lib/kernel-cmdline.d/*.conf) ;; *) echo "error: carri
 take /boot/linux.efi linux.efi
 take /boot/initramfs initramfs
 take "/boot/dtbs/$DTB" board.dtb
-take /usr/lib/systemd/boot/efi/systemd-bootaa64.efi BOOTAA64.EFI
+take /usr/lib/systemd/boot/efi/systemd-bootaa64.efi BOOTAA64.EFI "$ROOT"
 take "$CMDLINE_FILE" cmdline.conf
 CMDLINE=$(sed 's/#.*//' "$WORK/cmdline.conf" | xargs)
 # The carrier boot as the Q25 proved it: the root keeps its own /etc
@@ -90,12 +130,23 @@ truncate -s $((ESP_SECTORS * SECTOR)) "$ESP"
 # is what the phone was installed with.
 mkfs.vfat -F 32 -S $SECTOR -n pmOS_boot -i "$BOOT_ID" "$ESP" > /dev/null 2>&1
 ENTRY=marathon-$CARRIER-$NAME.conf
+ROOT_ARGS="$CARRIER.rootfs_file=$IMAGES/$NAME.ext4"
+if [ -n "$DEVICE" ]; then
+    ROOT_ARGS=
+    for l in system:"$ROOT" device:"$DEVICE"; do
+        f=${l#*:}
+        [ "$(trailer "$f" KIND)" = "${l%%:*}" ] || { echo "error: $f is no ${l%%:*} layer image" >&2; exit 1; }
+        ROOT_ARGS="$ROOT_ARGS $CARRIER.${l%%:*}=$IMAGES/$(basename "$f")"
+        ROOT_ARGS="$ROOT_ARGS $CARRIER.${l%%:*}_hash=$(trailer "$f" ROOT_HASH):$(trailer "$f" HASH_OFFSET)"
+    done
+    ROOT_ARGS="${ROOT_ARGS# } $CARRIER.state=$STATE"
+fi
 cat > "$WORK/$ENTRY" << EOF
 title Marathon
 linux /linux.efi
 initrd /initramfs
 devicetree /dtbs/$DTB
-options $CMDLINE pmos_boot_uuid=$BOOT_UUID pmos_root_uuid=$ROOT_UUID $CARRIER.rootfs_file=$IMAGES/$NAME.ext4
+options $CMDLINE pmos_boot_uuid=$BOOT_UUID pmos_root_uuid=$ROOT_UUID $ROOT_ARGS
 EOF
 echo "default $ENTRY" > "$WORK/loader.conf"
 DTB_DIRS=()
@@ -115,8 +166,21 @@ TREE=$WORK/carrier
 mkdir -p "$TREE$IMAGES" "$TREE/boot" "$TREE/usr/lib"
 printf 'NAME="Marathon %s carrier"\nID=marathon-%s-carrier\n' "${CARRIER^^}" "$CARRIER" > "$TREE/usr/lib/os-release"
 chmod 700 "$TREE/var/lib/marathon" "$TREE$IMAGES"
-ln "$ROOT" "$TREE$IMAGES/$NAME.ext4" 2> /dev/null || cp --sparse=always "$ROOT" "$TREE$IMAGES/$NAME.ext4"
-CARRIER_SECTORS=$((($(stat -c %s "$ROOT") + (256 << 20)) / SECTOR))
+OWNED=(/boot /usr /usr/lib /usr/lib/os-release /var /var/lib /var/lib/marathon "$IMAGES")
+if [ -n "$DEVICE" ]; then
+    mkdir -p "$TREE$STATE/upper" "$TREE$STATE/work"
+    chmod 700 "$TREE/var/lib/marathon/state"
+    OWNED+=(/var/lib/marathon/state "$STATE" "$STATE/upper" "$STATE/work")
+fi
+# Where each of FILES lives on the carrier.
+dest() { if [ -n "$DEVICE" ]; then echo "$IMAGES/$(basename "$1")"; else echo "$IMAGES/$NAME.ext4"; fi; }
+BYTES=0
+for f in "${FILES[@]}"; do
+    ln "$f" "$TREE$(dest "$f")" 2> /dev/null || cp --sparse=always "$f" "$TREE$(dest "$f")"
+    OWNED+=("$(dest "$f")")
+    BYTES=$((BYTES + $(stat -c %s "$f")))
+done
+CARRIER_SECTORS=$(((BYTES + (256 << 20)) / SECTOR))
 
 DISK=$WORK/userdata.img
 truncate -s $(((CARRIER_START + CARRIER_SECTORS + GPT_TAIL) * SECTOR)) "$DISK"
@@ -131,14 +195,18 @@ mke2fs -q -t ext4 -b $SECTOR -L pmOS_root -U "$ROOT_UUID" -E offset=$OFFSET,root
     -d "$TREE" "$DISK" $CARRIER_SECTORS
 # mke2fs -d keeps the builder's ownership, and the root file may be a
 # hard link to ROOT.
-for p in /boot /usr /usr/lib /usr/lib/os-release /var /var/lib /var/lib/marathon $IMAGES "$IMAGES/$NAME.ext4"; do
+for p in "${OWNED[@]}"; do
     printf 'sif %s uid 0\nsif %s gid 0\n' "$p" "$p"
 done | debugfs -w -f - "$DISK?offset=$OFFSET" > /dev/null 2>&1
-debugfs -w -R "sif $IMAGES/$NAME.ext4 mode 0100600" "$DISK?offset=$OFFSET" > /dev/null 2>&1
+for f in "${FILES[@]}"; do
+    debugfs -w -R "sif $(dest "$f") mode 0100600" "$DISK?offset=$OFFSET" > /dev/null 2>&1
+done
 e2fsck -fn "$DISK?offset=$OFFSET" > /dev/null 2>&1 || { echo "error: the carrier fails e2fsck" >&2; exit 1; }
 # e2fsck sees the carrier's metadata only: a disk that filled during the
 # copy left holes in the root file, and the phone could not run its init.
-debugfs -R "cat $IMAGES/$NAME.ext4" "$DISK?offset=$OFFSET" 2> /dev/null | cmp -s - "$ROOT" ||
-	{ echo "error: the root file on the carrier differs from $ROOT" >&2; exit 1; }
+for f in "${FILES[@]}"; do
+    debugfs -R "cat $(dest "$f")" "$DISK?offset=$OFFSET" 2> /dev/null | cmp -s - "$f" ||
+        { echo "error: $(dest "$f") on the carrier differs from $f" >&2; exit 1; }
+done
 img2simg "$DISK" "$OUT" $SECTOR
 echo "==> $OUT ($NAME, pmos_boot_uuid=$BOOT_UUID pmos_root_uuid=$ROOT_UUID)"
