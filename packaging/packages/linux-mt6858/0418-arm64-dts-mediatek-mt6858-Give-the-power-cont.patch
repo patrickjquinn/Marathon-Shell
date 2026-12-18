@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Patrick Quinn <patrick.jm.quinn@gmail.com>
-Date: Fri, 18 Dec 2026 11:32:56 +0000
+Date: Fri, 18 Dec 2026 12:14:15 +0000
 Subject: [PATCH] arm64: dts: mediatek: mt6858: Give the power controller MMSYS
  and MDPSYS
 
@@ -8,26 +8,35 @@ The display domain's power-up sequence opens SMI clock gates in MMSYS
 and MDPSYS. Describe MDPSYS as a syscon, and add both blocks to the
 power controller's access controllers.
 
+MMSYS sits in the display domain, so with it as an access controller
+fw_devlink sees a cycle between the two and relaxes both links. MMSYS
+then no longer waits for the power controller: it probes early, finds
+no power domain provider, and when the deferred probe timeout runs out
+it fails for good with -ETIMEDOUT, which leaves the whole display
+pipeline unbound. The power controller only uses MMSYS's registers, so
+mark MMSYS as a post-init provider of it.
+
 Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
 ---
- arch/arm64/boot/dts/mediatek/mt6858.dtsi | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
-index 1d0965e..ea086de 100644
+index 1d0965e..b5372bc 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
 +++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
-@@ -1167,7 +1167,8 @@
+@@ -1167,7 +1167,9 @@
  				#power-domain-cells = <1>;
  				access-controllers = <&infracfg_ao>, <&img_sub0_bus>,
  						     <&cam_sub1_bus>, <&cam_sub0_bus>,
 -						     <&ipe_sub0_bus>, <&vlpcfg>;
 +						     <&ipe_sub0_bus>, <&vlpcfg>,
 +						     <&mmsys>, <&mdpsys>;
++				post-init-providers = <&mmsys>;
  
  				power-domain@MT6858_POWER_DOMAIN_CONN {
  					reg = <MT6858_POWER_DOMAIN_CONN>;
-@@ -1437,6 +1438,11 @@
+@@ -1437,6 +1439,11 @@
  			power-domains = <&spm MT6858_POWER_DOMAIN_MM_INFRA>;
  			#iommu-cells = <1>;
  		};
