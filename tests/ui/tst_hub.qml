@@ -12,6 +12,8 @@ TestCase {
     when: windowShown
 
     Window {
+        id: window
+
         width: 540
         height: 1140
         visible: true
@@ -44,6 +46,8 @@ TestCase {
         closedSpy.clear();
         hub.isInPeekMode = false;
         hub.filterApp = "";
+        hub.unreadOnly = false;
+        window.width = 540;
     }
 
     // Every role the delegate reads, since a ListView sees only the roles
@@ -145,6 +149,88 @@ TestCase {
         NotificationService.remove(1);
         hub.refreshSources();
         compare(hub.filterApp, "");
+    }
+
+    function markRead(id) {
+        for (let i = 0; i < NotificationService.count; i++) {
+            if (NotificationService.get(i).id === id)
+                NotificationService.setProperty(i, "isRead", true);
+        }
+        hub.refreshSources();
+    }
+
+    function test_unreadCombinesWithTheSource() {
+        addNotification(1, "mail");
+        addNotification(2, "messages");
+        addNotification(3, "mail");
+        markRead(3);
+        const list = findChild(hub, "hubList");
+        hub.unreadOnly = true;
+        tryCompare(list, "count", 2);
+        hub.filterApp = "mail";
+        tryCompare(list, "count", 1);
+        hub.unreadOnly = false;
+        tryCompare(list, "count", 2);
+    }
+
+    function test_unreadIsOfferedForOneAppWithSomethingRead() {
+        const filters = findChild(hub, "hubFilters");
+        addNotification(1, "mail");
+        addNotification(2, "mail");
+        verify(!filters.visible);
+        markRead(1);
+        verify(filters.visible);
+        const chip = findChild(hub, "unreadChip");
+        chip.clicked(null);
+        verify(hub.unreadOnly);
+        tryCompare(findChild(hub, "hubList"), "count", 1);
+    }
+
+    function test_nothingUnreadSaysSo() {
+        addNotification(1, "mail");
+        markRead(1);
+        hub.unreadOnly = true;
+        const empty = findChild(hub, "hubEmpty");
+        tryVerify(() => empty.visible);
+        compare(empty.text, "Nothing unread");
+    }
+
+    function test_newestNotificationsReturnsToTheTop() {
+        for (let i = 1; i <= 30; i++)
+            addNotification(i, i % 2 ? "mail" : "messages");
+        const list = findChild(hub, "hubList");
+        const newest = findChild(hub, "newestNotifications");
+        list.forceLayout();
+        verify(!newest.visible);
+        list.contentY = list.originY + list.contentHeight - list.height;
+        tryVerify(() => newest.visible);
+        newest.clicked(null);
+        tryCompare(list, "contentY", list.originY);
+        verify(!newest.visible);
+        list.forceLayout();
+        compare(list.itemAtIndex(0).y - list.contentY >= 0, true);
+    }
+
+    function test_aTabletShowsASourceRail() {
+        addNotification(1, "mail");
+        addNotification(2, "messages");
+        const rail = findChild(hub, "hubRail");
+        verify(!rail.visible);
+        window.width = 1280;
+        tryVerify(() => hub.showRail);
+        verify(rail.visible);
+        verify(!findChild(hub, "hubFilters").visible);
+        const list = findChild(hub, "hubList");
+        compare(list.x, rail.width);
+        const sources = findChild(hub, "railSources");
+        tryCompare(sources, "count", 2);
+        sources.itemAt(1).clicked(null);
+        compare(hub.filterApp, "messages");
+        tryCompare(list, "count", 1);
+        findChild(hub, "railUnread").clicked(null);
+        verify(hub.unreadOnly);
+        hub.isInPeekMode = true;
+        verify(!rail.visible);
     }
 
     readonly property string redPixels: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQVR4nGP4z8DwHxkzkC4AADxAH+HggXe0AAAAAElFTkSuQmCC"
@@ -556,12 +642,16 @@ TestCase {
         verify(NotificationService.dismissedAll);
     }
 
-    function visibleSeparators(item) {
+    function visibleSeparators(item, count) {
         let n = 0;
         for (const child of item.children) {
+            // Rows in the reuse pool, or of a model cleared a moment ago,
+            // are culled, not hidden.
+            if (child.index !== undefined && (child.index < 0 || child.index >= count))
+                continue;
             if (child.objectName === "hubRowSeparator" && child.visible)
                 n++;
-            n += visibleSeparators(child);
+            n += visibleSeparators(child, count);
         }
         return n;
     }
@@ -573,7 +663,7 @@ TestCase {
         addNotification(3, "mail", "", 1);
         const list = findChild(hub, "hubList");
         tryCompare(list, "count", 3);
-        tryVerify(() => visibleSeparators(list.contentItem) === 1, 2000, "one line, between today's two rows");
+        tryVerify(() => visibleSeparators(list.contentItem, list.count) === 1, 2000, "one line, between today's two rows");
     }
 
     // The trackpad steps down the rows, opens the selected one, and hands a

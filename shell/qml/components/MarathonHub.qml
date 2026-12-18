@@ -11,7 +11,8 @@ import "../ui/PhosphorGlyphs.js" as Phosphor
 
 // The Hub: today's date and calendar agenda,
 // then the notifications by day, on the lightly frosted ambience. Like
-// BB10's Hub it narrows to one source, here with a row of filter chips.
+// BB10's Hub it narrows to one source, here with a row of filter chips, or
+// on a tablet a rail of sources beside the list.
 Rectangle {
     id: hub
 
@@ -23,8 +24,13 @@ Rectangle {
     property var agenda: []
     // An app id narrows the list to that app; "" shows everything.
     property string filterApp: ""
+    // Only what hasn't been read; with filterApp, that app's.
+    property bool unreadOnly: false
     // The apps with notifications, newest first: { app, label, unread }.
     property var sources: []
+    readonly property bool hasRead: NotificationService.count > sources.reduce((n, s) => n + s.unread, 0)
+    // Wide enough for the sources to stay beside the list.
+    readonly property bool showRail: !isInPeekMode && width >= 680 * Constants.scaleFactor && (sources.length > 1 || hasRead || unreadOnly)
 
     function refreshSources() {
         const apps = NotificationService.sources();
@@ -129,11 +135,18 @@ Rectangle {
         id: shownNotifications
 
         model: NotificationService
-        filters: ValueFilter {
-            roleName: "appId"
-            value: hub.filterApp
-            enabled: hub.filterApp !== ""
-        }
+        filters: [
+            ValueFilter {
+                roleName: "appId"
+                value: hub.filterApp
+                enabled: hub.filterApp !== ""
+            },
+            ValueFilter {
+                roleName: "isRead"
+                value: false
+                enabled: hub.unreadOnly
+            }
+        ]
         // Newest first; the same second, the later one first.
         sorters: [
             RoleSorter {
@@ -222,11 +235,101 @@ Rectangle {
         darkest: AmbienceService.darkest
     }
 
+    component RailItem: Silica.BackgroundItem {
+        id: railItem
+
+        property alias text: railLabel.text
+        property int unread: 0
+        property bool chosen: false
+
+        width: parent.width
+        Accessible.name: unread > 0 ? text + " " + unread : text
+        Accessible.selected: chosen
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: Silica.Theme.paddingSmall
+            anchors.rightMargin: Silica.Theme.paddingSmall
+            radius: Silica.Theme.paddingMedium
+            visible: railItem.chosen
+            color: railItem.highlightedColor
+        }
+
+        Silica.Label {
+            id: railLabel
+
+            x: Silica.Theme.horizontalPageMargin
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - 2 * x - (railCount.visible ? railCount.width + Silica.Theme.paddingSmall : 0)
+            truncationMode: Silica.TruncationMode.Fade
+            color: railItem.chosen ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
+        }
+        Silica.Label {
+            id: railCount
+
+            anchors.right: parent.right
+            anchors.rightMargin: Silica.Theme.horizontalPageMargin
+            anchors.verticalCenter: parent.verticalCenter
+            visible: railItem.unread > 0
+            text: railItem.unread
+            font.pixelSize: Silica.Theme.fontSizeSmall
+            color: Silica.Theme.highlightColor
+        }
+    }
+
+    // On a tablet the sources stay put beside the list: the same filters
+    // as the chips.
+    Flickable {
+        id: rail
+
+        objectName: "hubRail"
+        visible: hub.showRail
+        width: visible ? Math.min(hub.width * 0.3, 4 * Silica.Theme.itemSizeLarge) : 0
+        height: parent.height
+        topMargin: Constants.statusBarHeight + Silica.Theme.paddingLarge
+        contentHeight: railColumn.height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+
+        Column {
+            id: railColumn
+
+            width: rail.width
+
+            RailItem {
+                objectName: "railUnread"
+                text: qsTr("Unread")
+                chosen: hub.unreadOnly
+                onClicked: hub.unreadOnly = !hub.unreadOnly
+            }
+            RailItem {
+                text: qsTr("All")
+                chosen: hub.filterApp === ""
+                onClicked: hub.filterApp = ""
+            }
+            Repeater {
+                objectName: "railSources"
+                model: hub.showRail ? hub.sources.length : 0
+
+                RailItem {
+                    required property int index
+                    readonly property var source: hub.sources[index]
+
+                    text: source?.label ?? ""
+                    unread: source?.unread ?? 0
+                    chosen: hub.filterApp === source?.app
+                    onClicked: hub.filterApp = chosen ? "" : source.app
+                }
+            }
+        }
+    }
+
     Silica.SilicaListView {
         id: list
 
         objectName: "hubList"
         anchors.fill: parent
+        anchors.leftMargin: rail.width
         clip: true
         model: shownNotifications
         spacing: 0
@@ -359,7 +462,7 @@ Rectangle {
             }
 
             // BB10's account list as chips: one per app, with what is
-            // unread. Only when there is more than one app to choose from.
+            // unread, after Unread. Only when there is something to choose.
             Flickable {
                 objectName: "hubFilters"
                 width: parent.width + Silica.Theme.horizontalPageMargin
@@ -368,10 +471,18 @@ Rectangle {
                 flickableDirection: Flickable.HorizontalFlick
                 boundsBehavior: Flickable.DragAndOvershootBounds
                 clip: true
-                visible: hub.sources.length > 1
+                visible: !hub.showRail && (hub.sources.length > 1 || hub.hasRead || hub.unreadOnly)
 
                 Row {
                     id: chips
+
+                    Silica.FilterChip {
+                        objectName: "unreadChip"
+                        text: qsTr("Unread")
+                        checked: hub.unreadOnly
+                        automaticCheck: false
+                        onClicked: hub.unreadOnly = !hub.unreadOnly
+                    }
 
                     Silica.FilterChip {
                         text: qsTr("All")
@@ -403,8 +514,9 @@ Rectangle {
             // Only when there is nothing at all: one quiet line.
             Silica.Label {
                 width: parent.width
-                visible: hub.agenda.length === 0 && list.count === 0
-                text: qsTr("Nothing new")
+                objectName: "hubEmpty"
+                visible: list.count === 0 && (hub.unreadOnly || hub.agenda.length === 0)
+                text: hub.unreadOnly ? qsTr("Nothing unread") : qsTr("Nothing new")
                 color: Silica.Theme.secondaryColor
                 font.pixelSize: Silica.Theme.fontSizeSmall
             }
@@ -508,6 +620,25 @@ Rectangle {
             }
         }
         visible: !hub.isInPeekMode && !list.atYEnd
+    }
+
+    // Back to the top, once the newest notification has scrolled away.
+    Silica.Button {
+        objectName: "newestNotifications"
+        anchors.horizontalCenter: list.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: (hub.isInPeekMode ? 0 : Silica.Theme.itemSizeMedium) + Silica.Theme.paddingLarge
+        visible: !hub.overlayOpen && list.count > 0 && list.headerItem !== null && list.contentY > list.originY + list.headerItem.height
+        preferredWidth: Silica.Theme.buttonWidthLarge
+        text: qsTr("Newest notifications")
+        // Solid, over the rows it floats above.
+        backgroundColor: Silica.Theme.highlightDimmerColor
+        onClicked: {
+            list.cancelFlick();
+            list.atTop = true;
+            list.positionViewAtBeginning();
+            list.contentY = list.originY;
+        }
     }
 
     WeatherSheet {
