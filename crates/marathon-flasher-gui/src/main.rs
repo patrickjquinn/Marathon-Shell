@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Marathon Flasher's desktop app: finds a phone in MediaTek download mode,
-//! identifies it, reads its partition table and backs partitions up, and
-//! shows a device's install plan. Writing comes later.
+//! identifies it, reads its partition table and backs its startup partitions
+//! up, and shows a device's install plan. Writing comes later.
 
+mod phones;
 mod state;
+mod ui;
 mod view;
 mod worker;
 
@@ -21,10 +23,12 @@ use gpui::{
 };
 use marathon_flasher::device::{self, Manifest};
 
-const FONTS: [&[u8]; 3] = [
+const FONTS: [&[u8]; 5] = [
+    include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-ExtraLight.ttf"),
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Light.ttf"),
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Regular.ttf"),
-    include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Semibold.ttf"),
+    include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Regular.ttf"),
 ];
 
 #[allow(
@@ -66,11 +70,11 @@ fn open(
         .add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect())
         .context("loading the fonts")?;
     cx.on_window_closed(|cx, _| cx.quit()).detach();
-    let bounds = Bounds::centered(None, size(px(1000.), px(720.)), cx);
+    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
     let window = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(760.), px(520.))),
+            window_min_size: Some(size(px(1040.), px(720.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Marathon Flasher".into()),
                 ..TitlebarOptions::default()

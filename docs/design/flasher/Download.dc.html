@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Download and check</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@200;300;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#040404}
+a{color:#1de9b6}a:hover{color:#7ff5d6}
+@keyframes mf-sheen{from{background-position:-200px 0}to{background-position:600px 0}}
+@keyframes mf-dot{0%,100%{opacity:1}50%{opacity:.3}}
+.mf-bar{background:linear-gradient(90deg,#1de9b6 0,#1de9b6 40%,#a8f7e3 50%,#1de9b6 60%,#1de9b6 100%);background-size:400px 100%;animation:mf-sheen 1.6s linear infinite}
+.mf-live{animation:mf-dot 1.2s ease-in-out infinite}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #040404; color: #f5f5f5; font-family: 'Source Sans 3', sans-serif; font-weight: 300; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 32px; border-bottom: 1px solid #161718">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-size: 22px; font-weight: 600; letter-spacing: 0.32em">MARATHON</span>
+      <span style="font-size: 18px; color: #9a9a9a">Flasher</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #0d0d0e; padding: 8px 14px; border-radius: 4px">
+      <span style="width: 8px; height: 8px; border-radius: 999px; background: #1de9b6"></span>
+      <span style="font-size: 15px">Zinwa Q25 · download mode</span>
+    </div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <nav aria-label="Steps" style="flex: 1 1 240px; max-width: 280px; padding: 32px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">Zinwa Q25</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">Ready</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #1de9b6"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">3</span><span style="font-size: 17px">Download and check</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">4</span><span style="font-size: 17px">Install</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">5</span><span style="font-size: 17px">First start</span></div>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 40px; font-weight: 200">Downloading Marathon</h1>
+        <p style="margin: 0; font-size: 17px; color: #9a9a9a; max-width: 640px">Every file is checked against Marathon's signed list before anything touches your phone.</p>
+      </div>
+      <section aria-label="Release" style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-end; justify-content: space-between">
+        <div style="display: flex; flex-direction: column; gap: 4px">
+          <span style="font-size: 14px; color: #9a9a9a">Release</span>
+          <span style="font-size: 48px; font-weight: 200; font-family: 'JetBrains Mono', monospace; letter-spacing: -0.02em">26121503</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-end">
+          <span style="font-size: 32px; font-weight: 200">1.21 <span style="font-size: 18px; color: #9a9a9a">of 1.88 GB</span></span>
+          <span style="font-size: 15px; color: #9a9a9a">14.2 MB/s · about 50 seconds left</span>
+        </div>
+      </section>
+      <div role="progressbar" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100" aria-label="Download" style="height: 6px; background: #161718; border-radius: 2px; overflow: hidden">
+        <div class="mf-bar" style="width: 64%; height: 100%"></div>
+      </div>
+      <section aria-label="Files" style="display: flex; flex-direction: column">
+        <div style="display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid #161718"><span style="color: #1de9b6; width: 18px">✓</span><span style="font-size: 17px; flex: 1">Release list</span><span style="font-size: 14px; color: #1de9b6">signature good · Marathon OS updates</span></div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid #161718"><span style="color: #1de9b6; width: 18px">✓</span><span style="font-size: 17px; flex: 1">Bootloader (U-Boot)</span><span style="font-size: 14px; color: #9a9a9a; font-family: 'JetBrains Mono', monospace">1.2 MB · sha256 ok</span></div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid #161718"><span class="mf-live" style="color: #1de9b6; width: 18px">●</span><span style="font-size: 17px; flex: 1">Marathon system</span><span style="font-size: 14px; color: #f5f5f5; font-family: 'JetBrains Mono', monospace">1.21 / 1.87 GB</span></div>
+        <div style="display: flex; align-items: center; gap: 16px; padding: 14px 0"><span style="color: #5a5a5a; width: 18px">○</span><span style="font-size: 17px; flex: 1; color: #9a9a9a">Back up the phone's startup files</span><span style="font-size: 14px; color: #9a9a9a">next · to ~/Marathon/backups</span></div>
+      </section>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto">
+        <button style="all: unset; cursor: pointer; color: #9a9a9a; font-size: 17px">Pause</button>
+        <span style="font-size: 15px; color: #9a9a9a">A cut connection resumes where it stopped</span>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

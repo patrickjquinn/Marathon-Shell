@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@200;300;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#040404}
+a{color:#1de9b6}a:hover{color:#7ff5d6}
+@keyframes mf-flow{to{stroke-dashoffset:-40}}
+@keyframes mf-sheen{from{background-position:-200px 0}to{background-position:600px 0}}
+@keyframes mf-breathe{0%,100%{opacity:.35}50%{opacity:1}}
+.mf-flow{stroke-dasharray:6 14;animation:mf-flow .8s linear infinite}
+.mf-bar{background:linear-gradient(90deg,#1de9b6 0,#1de9b6 40%,#a8f7e3 50%,#1de9b6 60%,#1de9b6 100%);background-size:400px 100%;animation:mf-sheen 1.6s linear infinite}
+.mf-screen{animation:mf-breathe 2.4s ease-in-out infinite}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #040404; color: #f5f5f5; font-family: 'Source Sans 3', sans-serif; font-weight: 300; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 32px; border-bottom: 1px solid #161718">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-size: 22px; font-weight: 600; letter-spacing: 0.32em">MARATHON</span>
+      <span style="font-size: 18px; color: #9a9a9a">Flasher</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #2a1f0a; padding: 8px 14px; border-radius: 4px">
+      <span style="width: 8px; height: 8px; border-radius: 999px; background: #f5a524"></span>
+      <span style="font-size: 15px; color: #f5c26b">Writing · keep the cable in</span>
+    </div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <nav aria-label="Steps" style="flex: 1 1 240px; max-width: 280px; padding: 32px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">Zinwa Q25</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">Ready</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">26121503, checked</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #1de9b6"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">4</span><span style="font-size: 17px">Install</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">5</span><span style="font-size: 17px">First start</span></div>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <h1 style="margin: 0; font-size: 40px; font-weight: 200">Installing Marathon</h1>
+          <p style="margin: 0; font-size: 17px; color: #9a9a9a">About 6 minutes left. Don't unplug the phone.</p>
+        </div>
+        <span style="font-size: 96px; font-weight: 200; line-height: 0.9; font-family: 'Source Sans 3', sans-serif">58<span style="font-size: 40px; color: #9a9a9a">%</span></span>
+      </div>
+      <figure style="margin: 0; background: #0d0d0e; border-radius: 6px; padding: 24px; display: flex; justify-content: center">
+        <svg width="560" height="150" viewBox="0 0 560 150" role="img" aria-label="Data flowing from this computer to the phone">
+          <rect x="20" y="30" width="150" height="96" rx="4" fill="none" stroke="#9a9a9a" stroke-width="1.5"/>
+          <rect x="8" y="126" width="174" height="8" rx="2" fill="#353536"/>
+          <text x="95" y="84" text-anchor="middle" fill="#9a9a9a" font-family="Source Sans 3, sans-serif" font-size="14">This computer</text>
+          <path class="mf-flow" d="M 182 78 C 260 78, 300 78, 400 78" fill="none" stroke="#1de9b6" stroke-width="2"/>
+          <rect x="410" y="10" width="96" height="130" rx="10" fill="#040404" stroke="#1de9b6" stroke-width="1.5"/>
+          <rect class="mf-screen" x="420" y="22" width="76" height="62" fill="#0d3d33"/>
+          <text x="458" y="58" text-anchor="middle" fill="#1de9b6" font-family="Source Sans 3, sans-serif" font-size="13">Q25</text>
+          <g fill="#282829"><rect x="420" y="94" width="16" height="9"/><rect x="440" y="94" width="16" height="9"/><rect x="460" y="94" width="16" height="9"/><rect x="480" y="94" width="16" height="9"/><rect x="420" y="108" width="16" height="9"/><rect x="440" y="108" width="16" height="9"/><rect x="460" y="108" width="16" height="9"/><rect x="480" y="108" width="16" height="9"/></g>
+        </svg>
+      </figure>
+      <section aria-label="What is being written" style="display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; justify-content: space-between; font-size: 16px"><span>Phone's startup files backed up</span><span style="color: #1de9b6">done · 612 MB</span></div>
+          <div style="height: 4px; background: #1de9b6; border-radius: 2px"></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; justify-content: space-between; font-size: 16px"><span>Bootloader <span style="color: #9a9a9a; font-family: 'JetBrains Mono', monospace; font-size: 14px">lk_a · lk_b</span></span><span style="color: #1de9b6">written · verified</span></div>
+          <div style="height: 4px; background: #1de9b6; border-radius: 2px"></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; justify-content: space-between; font-size: 16px"><span>Marathon <span style="color: #9a9a9a; font-family: 'JetBrains Mono', monospace; font-size: 14px">userdata</span></span><span style="color: #f5f5f5; font-family: 'JetBrains Mono', monospace; font-size: 14px">1.04 / 1.87 GB</span></div>
+          <div style="height: 4px; background: #161718; border-radius: 2px; overflow: hidden"><div class="mf-bar" style="width: 56%; height: 100%"></div></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 8px">
+          <div style="display: flex; justify-content: space-between; font-size: 16px; color: #9a9a9a"><span>Restart into Marathon</span><span>last</span></div>
+          <div style="height: 4px; background: #161718; border-radius: 2px"></div>
+        </div>
+      </section>
+      <p style="margin: 0; margin-top: auto; font-size: 15px; color: #9a9a9a">If anything stops, your backup is at <span style="font-family: 'JetBrains Mono', monospace; color: #f5f5f5">~/Marathon/backups/q25-20261215</span> and Restore puts Android back.</p>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

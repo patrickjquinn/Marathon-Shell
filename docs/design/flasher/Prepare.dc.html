@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Get it ready</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@200;300;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#040404}
+a{color:#1de9b6}a:hover{color:#7ff5d6}
+@keyframes mf-press{0%,100%{fill:#1de9b6;opacity:1}50%{opacity:.25}}
+@keyframes mf-plug{0%{transform:translateY(26px);opacity:0}40%,100%{transform:none;opacity:1}}
+@keyframes mf-spin{to{transform:rotate(360deg)}}
+.mf-key{animation:mf-press 1.4s ease-in-out infinite}
+.mf-plug{animation:mf-plug 2.8s cubic-bezier(.2,.8,.2,1) infinite}
+.mf-spin{animation:mf-spin 1s linear infinite;transform-origin:center}
+</style>
+</helmet>
+<div style="min-height: 800px; background: #040404; color: #f5f5f5; font-family: 'Source Sans 3', sans-serif; font-weight: 300; display: flex; flex-direction: column">
+  <header style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 32px; border-bottom: 1px solid #161718">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-size: 22px; font-weight: 600; letter-spacing: 0.32em">MARATHON</span>
+      <span style="font-size: 18px; color: #9a9a9a">Flasher</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; background: #0d0d0e; padding: 8px 14px; border-radius: 4px">
+      <span style="width: 8px; height: 8px; border-radius: 999px; background: #f5a524"></span>
+      <span style="font-size: 15px">Waiting for download mode</span>
+    </div>
+  </header>
+  <div style="display: flex; flex-wrap: wrap; flex: 1">
+    <nav aria-label="Steps" style="flex: 1 1 240px; max-width: 280px; padding: 32px; display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #9a9a9a"><span style="width: 24px; height: 24px; border-radius: 999px; background: #0d3d33; color: #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">✓</span><span style="font-size: 17px">Zinwa Q25</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #1de9b6"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #1de9b6; display: flex; align-items: center; justify-content: center; font-size: 13px">2</span><span style="font-size: 17px">Get it ready</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">3</span><span style="font-size: 17px">Download and check</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">4</span><span style="font-size: 17px">Install</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #8a8a8a"><span style="width: 24px; height: 24px; border-radius: 999px; border: 1px solid #353536; display: flex; align-items: center; justify-content: center; font-size: 13px">5</span><span style="font-size: 17px">First start</span></div>
+    </nav>
+    <main style="flex: 999 1 560px; min-width: 0; padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 28px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 40px; font-weight: 200">Put the Q25 in download mode</h1>
+        <p style="margin: 0; font-size: 17px; color: #9a9a9a; max-width: 640px">You don't need to unlock anything. The Flasher saves the phone's own startup files to this computer first, so you can go back to Android later.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
+        <figure style="margin: 0; flex: 0 0 260px; height: 300px; background: #0d0d0e; border-radius: 6px; display: flex; align-items: center; justify-content: center">
+          <svg width="200" height="260" viewBox="0 0 200 260" role="img" aria-label="Phone switched off, Volume Down held while the USB cable goes in">
+            <rect x="40" y="10" width="120" height="200" rx="14" fill="#0d0d0e" stroke="#9a9a9a" stroke-width="1.5"/>
+            <rect x="52" y="24" width="96" height="92" fill="#040404"/>
+            <g fill="#353536"><rect x="52" y="130" width="20" height="12"/><rect x="76" y="130" width="20" height="12"/><rect x="100" y="130" width="20" height="12"/><rect x="124" y="130" width="20" height="12"/><rect x="52" y="148" width="20" height="12"/><rect x="76" y="148" width="20" height="12"/><rect x="100" y="148" width="20" height="12"/><rect x="124" y="148" width="20" height="12"/><rect x="52" y="166" width="92" height="12"/></g>
+            <rect class="mf-key" x="160" y="60" width="6" height="30" rx="2" fill="#1de9b6"/>
+            <text x="172" y="80" fill="#1de9b6" font-family="Source Sans 3, sans-serif" font-size="12">hold</text>
+            <g class="mf-plug"><rect x="92" y="222" width="16" height="22" rx="2" fill="#9a9a9a"/><rect x="98" y="244" width="4" height="14" fill="#9a9a9a"/></g>
+          </svg>
+        </figure>
+        <ol style="margin: 0; padding: 0; list-style: none; flex: 1 1 320px; display: flex; flex-direction: column; gap: 18px">
+          <li style="display: flex; gap: 16px"><span style="font-family: 'JetBrains Mono', monospace; color: #1de9b6; font-size: 15px; padding-top: 2px">01</span><span style="font-size: 19px">Switch the phone off completely.</span></li>
+          <li style="display: flex; gap: 16px"><span style="font-family: 'JetBrains Mono', monospace; color: #1de9b6; font-size: 15px; padding-top: 2px">02</span><span style="font-size: 19px">Hold <strong style="font-weight: 600">Volume Down</strong>.</span></li>
+          <li style="display: flex; gap: 16px"><span style="font-family: 'JetBrains Mono', monospace; color: #1de9b6; font-size: 15px; padding-top: 2px">03</span><span style="font-size: 19px">Keep holding it and plug in the USB cable. The screen stays dark; that's expected.</span></li>
+        </ol>
+      </div>
+      <section aria-label="Checks" style="background: #0d0d0e; border-radius: 6px; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; align-items: center; gap: 14px"><span style="color: #1de9b6; font-size: 17px; width: 18px">✓</span><span style="font-size: 17px; flex: 1">This computer may talk to the phone over USB</span><span style="font-size: 14px; color: #9a9a9a">set up</span></div>
+        <div style="display: flex; align-items: center; gap: 14px"><span style="color: #1de9b6; font-size: 17px; width: 18px">✓</span><span style="font-size: 17px; flex: 1">ModemManager is paused while we install</span><span style="font-size: 14px; color: #9a9a9a">resumes after</span></div>
+        <div style="display: flex; align-items: center; gap: 14px"><svg class="mf-spin" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="#1de9b6" stroke-width="2" stroke-dasharray="30 14"/></svg><span style="font-size: 17px; flex: 1">Looking for the phone in download mode…</span><span style="font-size: 14px; color: #9a9a9a; font-family: 'JetBrains Mono', monospace">0e8d:2000</span></div>
+      </section>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto">
+        <a href="Main.dc.html" style="color: #9a9a9a; text-decoration: none; font-size: 17px">Back</a>
+        <span style="font-size: 15px; color: #9a9a9a">Continues by itself when the phone appears</span>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

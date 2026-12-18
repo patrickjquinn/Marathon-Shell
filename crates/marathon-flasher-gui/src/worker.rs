@@ -19,6 +19,8 @@ use marathon_flasher::mtk::loader::Loader;
 use marathon_flasher::mtk::xml::{Area, Da};
 use marathon_flasher::usb::{self, Mode, UsbPipe};
 
+use crate::state::Transfer;
+
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,15 @@ pub enum Event {
     /// The phone has left the bus; the next session can start.
     Gone,
     Failed(String),
+    /// How far the release download is.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the core cannot download yet"))]
+    Downloading(Transfer),
+    /// How far writing the phone is.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the core cannot write yet"))]
+    Writing(Transfer),
+    /// The phone started the release it was given.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the core cannot write yet"))]
+    Started(String),
 }
 
 #[derive(Debug)]
@@ -137,6 +148,9 @@ fn session(
 /// The partition into FILE, through FILE.part so a cut-short read leaves no FILE.
 fn read_to(da: &mut Da<UsbPipe>, p: &Partition, file: &Path, events: &Sender<Event>) -> Result<()> {
     let part = file.with_extension("part");
+    if let Some(dir) = part.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
     let out = File::create(&part).with_context(|| format!("creating {}", part.display()))?;
     let mut sink = Progress::new(BufWriter::new(out), p.size, |done, total| {
         send(events, Event::Progress { done, total });
