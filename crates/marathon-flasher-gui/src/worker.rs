@@ -5,14 +5,14 @@
 //! it, starts the download agent, reads the partition table, then takes
 //! commands until the phone restarts or leaves.
 
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Context as _, Result};
+use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
+use marathon_flasher::backup::{self, Attempt, Image, Step};
 use marathon_flasher::gpt::Partition;
 use marathon_flasher::mtk::brom::{Brom, Identity};
 use marathon_flasher::mtk::loader::Loader;
@@ -33,9 +33,17 @@ pub enum Event {
         done: u64,
         total: u64,
     },
-    Saved {
-        path: PathBuf,
-        bytes: u64,
+    /// A backup's new `.incomplete` folder, and the images it will hold.
+    BackupStarted {
+        dir: PathBuf,
+        images: Vec<Image>,
+    },
+    /// One more image of the backup is on disk.
+    Saved,
+    /// Every image re-read with its manifest's size and hash, and the folder
+    /// has its final name, DIR.
+    BackedUp {
+        dir: PathBuf,
     },
     /// The session is over; RESTARTED when the phone was told to restart.
     Ended {
@@ -59,9 +67,11 @@ pub enum Event {
 pub enum Command {
     /// The download agent file for the next session.
     Agent(PathBuf),
+    /// Back up the manifest's NAMES into a new folder for TAG in ROOT.
     Backup {
-        partition: Partition,
-        path: PathBuf,
+        names: Vec<String>,
+        root: PathBuf,
+        tag: String,
     },
     Restart,
 }
@@ -122,46 +132,46 @@ fn session(
         Loader::parse(fs::read(&path).with_context(|| format!("reading {}", path.display()))?)?;
     send(events, Event::StartingAgent);
     let mut da = Da::start(brom, &id, &loader)?;
-    let parts = marathon_flasher::partitions(&mut da)?;
-    send(events, Event::Partitions(parts));
+    let table = marathon_flasher::table(&mut da)?;
+    send(events, Event::Partitions(table.partitions.clone()));
     while let Ok(command) = commands.recv_blocking() {
         match command {
             Command::Agent(path) => *agent = Some(path),
-            Command::Backup { partition, path } => {
-                read_to(&mut da, &partition, &path, events)?;
+            Command::Backup { names, root, tag } => {
+                let images = backup::plan(&names, &table, da.storage.area(Area::Boot1).1)?;
+                let attempt = Attempt::create(&root, &tag, jiff::Timestamp::now())?;
                 send(
                     events,
-                    Event::Saved {
-                        path,
-                        bytes: partition.size,
+                    Event::BackupStarted {
+                        dir: attempt.dir().into(),
+                        images: images.clone(),
                     },
                 );
+                let mut last: Option<Instant> = None;
+                let dir = backup::run(
+                    attempt,
+                    &mut da,
+                    &table,
+                    &images,
+                    &id,
+                    &mut |step| match step {
+                        Step::Reading { image, done } => {
+                            let total = images[image].size;
+                            if done >= total || last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                                last = Some(Instant::now());
+                                send(events, Event::Progress { done, total });
+                            }
+                        }
+                        Step::Saved { .. } => send(events, Event::Saved),
+                    },
+                )?;
+                send(events, Event::BackedUp { dir });
             }
             Command::Restart => break,
         }
     }
     da.reboot()?;
     send(events, Event::Ended { restarted: true });
-    Ok(())
-}
-
-/// The partition into FILE, through FILE.part so a cut-short read leaves no FILE.
-fn read_to(da: &mut Da<UsbPipe>, p: &Partition, file: &Path, events: &Sender<Event>) -> Result<()> {
-    let part = file.with_extension("part");
-    if let Some(dir) = part.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let out = File::create(&part).with_context(|| format!("creating {}", part.display()))?;
-    let mut sink = Progress::new(BufWriter::new(out), p.size, |done, total| {
-        send(events, Event::Progress { done, total });
-    });
-    da.read_flash(Area::User, p.offset, p.size, &mut sink)?;
-    sink.flush()?;
-    if sink.done != p.size {
-        bail!("the phone sent {} of {} bytes", sink.done, p.size);
-    }
-    drop(sink);
-    fs::rename(&part, file).with_context(|| format!("renaming {}", part.display()))?;
     Ok(())
 }
 
@@ -193,76 +203,11 @@ fn send(events: &Sender<Event>, event: Event) {
     events.send_blocking(event).ok();
 }
 
-/// A writer that counts what passes through and reports it at most every
-/// `PROGRESS_EVERY`, and always at the end.
-pub struct Progress<W, F> {
-    inner: W,
-    pub done: u64,
-    total: u64,
-    last: Option<Instant>,
-    report: F,
-}
-
-impl<W: Write, F: FnMut(u64, u64)> Progress<W, F> {
-    pub fn new(inner: W, total: u64, report: F) -> Self {
-        Self {
-            inner,
-            done: 0,
-            total,
-            last: None,
-            report,
-        }
-    }
-}
-
-impl<W: Write, F: FnMut(u64, u64)> Write for Progress<W, F> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let n = self.inner.write(buf)?;
-        self.done += n as u64;
-        if self.done >= self.total || self.last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
-            self.last = Some(Instant::now());
-            (self.report)(self.done, self.total);
-        }
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::*;
-
-    #[test]
-    fn progress_counts_and_reports_the_end() {
-        let mut seen = Vec::new();
-        let mut out = Vec::new();
-        {
-            let mut p = Progress::new(&mut out, 6, |done, total| seen.push((done, total)));
-            p.write_all(b"abc").unwrap();
-            p.write_all(b"def").unwrap();
-            assert_eq!(p.done, 6);
-        }
-        assert_eq!(out, b"abcdef");
-        assert_eq!(seen.first(), Some(&(3, 6)), "the first write reports");
-        assert_eq!(seen.last(), Some(&(6, 6)), "the end always reports");
-    }
-
-    #[test]
-    fn progress_is_throttled() {
-        let mut seen = 0;
-        {
-            let mut p = Progress::new(io::sink(), 1000, |_, _| seen += 1);
-            for _ in 0..999 {
-                p.write_all(b"x").unwrap();
-            }
-        }
-        assert_eq!(seen, 1, "999 quick writes report once");
-    }
 
     #[test]
     fn agent_commands_wait_for_the_next_session() {

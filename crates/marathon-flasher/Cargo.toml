@@ -14,8 +14,12 @@ futures-lite = "2"
 jiff = "0.2"
 nusb = "0.2"
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
 thiserror = "2"
 toml = "1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

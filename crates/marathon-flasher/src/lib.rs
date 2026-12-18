@@ -7,6 +7,7 @@
 //! (<https://github.com/bkerler/mtkclient>, GPL-3.0), which is why the crate
 //! is GPL-3.0 too.
 
+pub mod backup;
 pub mod device;
 pub mod gpt;
 pub mod mtk;
@@ -25,18 +26,32 @@ pub enum Error {
     Usb(#[from] std::io::Error),
     #[error("{0}")]
     Protocol(String),
+    #[error("{}: {source}", path.display())]
+    File {
+        path: std::path::PathBuf,
+        source: std::io::Error,
+    },
     #[error("a size out of range: {0}")]
     Size(#[from] std::num::TryFromIntError),
 }
 
-/// The phone's partition table, from its user area.
-pub fn partitions<P: Pipe>(da: &mut Da<P>) -> Result<Vec<gpt::Partition>, Error> {
+/// The phone's partition table: its raw bytes, sector 0 through the
+/// entries, and the partitions they list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Table {
+    pub raw: Vec<u8>,
+    pub partitions: Vec<gpt::Partition>,
+}
+
+/// The partition table in the phone's user area.
+pub fn table<P: Pipe>(da: &mut Da<P>) -> Result<Table, Error> {
     let sector = da.storage.page_size();
     let head = da.read(Area::User, 0, 2 * sector)?;
     let sector = usize::try_from(sector)?;
     let header = gpt::Header::parse(&head, sector)?;
-    let data = da.read(Area::User, 0, header.end(sector))?;
-    gpt::partitions(&header, &data, sector)
+    let raw = da.read(Area::User, 0, header.end(sector))?;
+    let partitions = gpt::partitions(&header, &raw, sector)?;
+    Ok(Table { raw, partitions })
 }
 
 /// BYTES for people to read: "512 B", "4.0 KiB", "1.5 GiB".
