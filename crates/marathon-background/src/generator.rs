@@ -113,7 +113,7 @@ fn read_tasks(sources: &Sources, app_dir: &Path) -> Option<Vec<Task>> {
         tasks
             .into_iter()
             .filter(|t| {
-                let declared = task::keel_declares(&keel, &t.action);
+                let declared = task::keel_declares(&keel, &app_id, &t.action);
                 if !declared {
                     log(&format!(
                         "{app_id}: task {:?} names action {:?}, which {} does not declare as unattended",
@@ -164,10 +164,13 @@ pub fn generate(sources: &Sources, out: &Path) -> io::Result<usize> {
 mod tests {
     use super::*;
 
-    const KEEL: &str = r#"{"tools": [{"_meta": {"org.shipwright.keel/action": "mail.sync"}}]}"#;
+    const KEEL: &str = r#"{"appId": "org.marathonos.email", "tools": [{"inputSchema": {"type": "object"},
+        "_meta": {"org.shipwright.keel/action": "mail.sync"}}]}"#;
 
     fn task(json: &str) -> Task {
-        let manifest = format!(r#"{{"id": "email", "name": "Mail", "backgroundTasks": [{json}]}}"#);
+        let manifest = format!(
+            r#"{{"id": "email", "name": "Mail", "permissions": ["network"], "backgroundTasks": [{json}]}}"#
+        );
         task::parse(&manifest).unwrap().0.remove(0)
     }
 

@@ -43,13 +43,16 @@ running the task is invoking that action.
 | Field | Required | Meaning |
 |---|---|---|
 | `id` | yes | `[a-z0-9-]`, at most 32 characters, unique in the app |
-| `action` | yes | A Keel action the app declares (`_meta."org.shipwright.keel/action"`), `[A-Za-z0-9._-]`, not marked `org.shipwright.keel/confirm` (nobody is there to confirm) |
+| `action` | yes | A Keel action the app's own actions.json (`appId` `org.marathonos.<id>`) declares once (`_meta."org.shipwright.keel/action"`), `[A-Za-z0-9._-]`, not marked `org.shipwright.keel/confirm` (nobody is there to confirm), whose `inputSchema` accepts `{}`, the arguments the timer passes |
 | `intervalMinutes` | yes | One of 15, 30, 60, 120, 240, 360, 480, 720, 1440 |
-| `network` | no | `"any"` (online) or `"unmetered"`; absent means no network needed |
+| `network` | no | `"any"` (online) or `"unmetered"`; absent means no network needed. Needs the `network` permission |
 | `requiresCharging` | no | Run only on external power. Default `false` |
 | `requiresBatteryNotLow` | no | Skip below 20 % on battery (the shell's low warning). Default `false` |
 | `wake` | no | May wake a suspended device. Needs `intervalMinutes` ≥ 60. Default `false` |
 | `timeoutSeconds` | no | 1–600, default 60. The call is abandoned after this |
+
+An app declares at most 8 tasks. More than 8, or one id twice, refuses all of
+the app's tasks; a field not in this table refuses its task.
 
 The app id must be dot-separated `[A-Za-z_][A-Za-z0-9_-]*` elements, so that
 `org.marathonos.<id>` is a bus name. This field is for the manifest schema

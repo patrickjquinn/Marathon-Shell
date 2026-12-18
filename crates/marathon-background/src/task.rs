@@ -20,6 +20,7 @@ const INTERVALS: [(u32, &str); 9] = [
 ];
 const MIN_WAKE_INTERVAL: u32 = 60;
 const MAX_TIMEOUT: u32 = 600;
+const MAX_TASKS: usize = 8;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,11 +28,13 @@ struct Manifest {
     id: String,
     name: String,
     #[serde(default)]
+    permissions: Vec<String>,
+    #[serde(default)]
     background_tasks: Vec<Value>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Declared {
     id: String,
     action: String,
@@ -114,19 +117,38 @@ fn plain_name(name: &str) -> String {
 }
 
 /// The app's tasks, and one message for each declaration that was refused.
+/// Too many tasks, or one id twice, refuse them all: which of two
+/// declarations was meant cannot be known.
 pub fn parse(manifest: &str) -> Result<(Vec<Task>, Vec<String>), String> {
     let manifest: Manifest =
         serde_json::from_str(manifest).map_err(|e| format!("manifest: {e}"))?;
     if !valid_app_id(&manifest.id) {
         return Err(format!("app id {:?} cannot name a unit", manifest.id));
     }
+    if manifest.background_tasks.len() > MAX_TASKS {
+        return Err(format!("an app declares at most {MAX_TASKS} tasks"));
+    }
+    let ids: Vec<&str> = manifest
+        .background_tasks
+        .iter()
+        .filter_map(|t| t["id"].as_str())
+        .collect();
+    if let Some((_, id)) = ids
+        .iter()
+        .enumerate()
+        .find(|(i, id)| ids[..*i].contains(id))
+    {
+        return Err(format!("task {id:?} is declared twice"));
+    }
+    let network = manifest.permissions.iter().any(|p| p == "network");
     let mut tasks: Vec<Task> = Vec::new();
     let mut refused = Vec::new();
     for value in manifest.background_tasks {
         match validate(&manifest.id, &manifest.name, value) {
-            Ok(task) if tasks.iter().any(|t| t.id == task.id) => {
-                refused.push(format!("task {:?} is declared twice", task.id));
-            }
+            Ok(task) if task.network.is_some() && !network => refused.push(format!(
+                "task {:?}: a network constraint needs the network permission",
+                task.id
+            )),
             Ok(task) => tasks.push(task),
             Err(e) => refused.push(e),
         }
@@ -174,19 +196,28 @@ fn validate(app_id: &str, app_name: &str, value: Value) -> Result<Task, String> 
     })
 }
 
-/// Whether the app's Keel Actions manifest (actions.json) declares `action`
-/// as one that runs unattended: no one is there to confirm it.
-pub fn keel_declares(keel_manifest: &str, action: &str) -> bool {
+/// Whether `app_id`'s own Keel Actions manifest (actions.json) declares
+/// `action` once, as one that runs unattended (no one is there to confirm
+/// it) on the empty arguments the timer passes.
+pub fn keel_declares(keel_manifest: &str, app_id: &str, action: &str) -> bool {
     let Ok(value) = serde_json::from_str::<Value>(keel_manifest) else {
         return false;
     };
-    value["tools"].as_array().is_some_and(|tools| {
-        tools.iter().any(|tool| {
-            let meta = &tool["_meta"];
-            meta["org.shipwright.keel/action"] == action
-                && meta["org.shipwright.keel/confirm"] != true
-        })
-    })
+    if value["appId"] != format!("org.marathonos.{app_id}") {
+        return false;
+    }
+    let Some(tools) = value["tools"].as_array() else {
+        return false;
+    };
+    let mut named = tools
+        .iter()
+        .filter(|tool| tool["_meta"]["org.shipwright.keel/action"] == action);
+    let (Some(tool), None) = (named.next(), named.next()) else {
+        return false;
+    };
+    tool["_meta"]["org.shipwright.keel/confirm"] != true
+        && keel_actions_schema::validate::validate(&tool["inputSchema"], &serde_json::json!({}))
+            .is_ok()
 }
 
 #[cfg(test)]
@@ -195,7 +226,9 @@ mod tests {
     use super::*;
 
     fn manifest(tasks: &str) -> String {
-        format!(r#"{{"id": "email", "name": "Mail", "backgroundTasks": [{tasks}]}}"#)
+        format!(
+            r#"{{"id": "email", "name": "Mail", "permissions": ["network"], "backgroundTasks": [{tasks}]}}"#
+        )
     }
 
     #[test]
@@ -311,12 +344,56 @@ mod tests {
         let (tasks, refused) = parse(&manifest(
             r#"{"id": "a", "action": "x", "intervalMinutes": 60},
                {"id": "b", "action": "x", "intervalMinutes": 7},
-               {"id": "a", "action": "y", "intervalMinutes": 30},
+               {"id": "c", "action": "y", "intervalMinutes": 30, "timeoutSeconds": 0},
                {"action": "x"}"#,
         ))
         .unwrap();
         assert_eq!(tasks.len(), 1);
         assert_eq!(refused.len(), 3);
+    }
+
+    #[test]
+    fn a_duplicate_id_refuses_every_task() {
+        let error = parse(&manifest(
+            r#"{"id": "a", "action": "x", "intervalMinutes": 60},
+               {"id": "b", "action": "x", "intervalMinutes": 60},
+               {"id": "a", "action": "y", "intervalMinutes": 7}"#,
+        ))
+        .unwrap_err();
+        assert!(error.contains("declared twice"), "{error}");
+    }
+
+    #[test]
+    fn at_most_eight_tasks() {
+        let task = |i: usize| format!(r#"{{"id": "t{i}", "action": "x", "intervalMinutes": 60}}"#);
+        let declare = |n: usize| manifest(&(0..n).map(task).collect::<Vec<_>>().join(","));
+        assert_eq!(parse(&declare(8)).unwrap().0.len(), 8);
+        assert!(parse(&declare(9)).is_err());
+    }
+
+    #[test]
+    fn an_unknown_field_refuses_the_task() {
+        let (tasks, refused) = parse(&manifest(
+            r#"{"id": "a", "action": "x", "intervalMinutes": 60, "requiresWifi": true}"#,
+        ))
+        .unwrap();
+        assert_eq!(tasks.len(), 0);
+        assert!(refused[0].contains("requiresWifi"), "{refused:?}");
+    }
+
+    #[test]
+    fn a_network_constraint_needs_the_network_permission() {
+        let (tasks, refused) = parse(
+            r#"{"id": "email", "name": "Mail", "backgroundTasks": [
+                {"id": "a", "action": "x", "intervalMinutes": 60, "network": "any"},
+                {"id": "b", "action": "x", "intervalMinutes": 60}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert!(refused[0].contains("network permission"), "{refused:?}");
     }
 
     #[test]
@@ -329,22 +406,66 @@ mod tests {
         assert_eq!(tasks[0].app_name, "Mail100");
     }
 
+    fn keel(app: &str, tools: &str) -> String {
+        format!(r#"{{"appId": "org.marathonos.{app}", "tools": [{tools}]}}"#)
+    }
+
+    const SYNC: &str = r#"{"inputSchema": {"type": "object"},
+                           "_meta": {"org.shipwright.keel/action": "mail.sync"}}"#;
+
     #[test]
     fn keel_manifests_are_searched_for_the_action() {
-        let keel = r#"{"tools": [{"_meta": {"org.shipwright.keel/action": "mail.sync"}}]}"#;
-        assert!(keel_declares(keel, "mail.sync"));
-        assert!(!keel_declares(keel, "mail.send"));
-        assert!(!keel_declares("not json", "mail.sync"));
-        assert!(!keel_declares(r#"{"tools": 3}"#, "mail.sync"));
+        let keel = keel("email", SYNC);
+        assert!(keel_declares(&keel, "email", "mail.sync"));
+        assert!(!keel_declares(&keel, "email", "mail.send"));
+        assert!(!keel_declares("not json", "email", "mail.sync"));
+        assert!(!keel_declares(
+            r#"{"appId": "org.marathonos.email", "tools": 3}"#,
+            "email",
+            "mail.sync"
+        ));
+    }
+
+    #[test]
+    fn the_action_belongs_to_the_app() {
+        assert!(!keel_declares(&keel("notes", SYNC), "email", "mail.sync"));
+        assert!(!keel_declares(
+            &format!(r#"{{"tools": [{SYNC}]}}"#),
+            "email",
+            "mail.sync"
+        ));
+    }
+
+    #[test]
+    fn an_action_declared_twice_is_ambiguous() {
+        assert!(!keel_declares(
+            &keel("email", &format!("{SYNC},{SYNC}")),
+            "email",
+            "mail.sync"
+        ));
+    }
+
+    #[test]
+    fn the_action_takes_no_arguments() {
+        let needs = keel(
+            "email",
+            r#"{"inputSchema": {"type": "object", "required": ["folder"],
+                                "properties": {"folder": {"type": "string"}}},
+                "_meta": {"org.shipwright.keel/action": "mail.sync"}}"#,
+        );
+        assert!(!keel_declares(&needs, "email", "mail.sync"));
     }
 
     #[test]
     fn actions_that_ask_for_confirmation_cannot_run_in_the_background() {
-        let keel = r#"{"tools": [{"_meta": {"org.shipwright.keel/action": "mail.purge",
+        let keel = keel(
+            "email",
+            r#"{"inputSchema": {"type": "object"}, "_meta": {"org.shipwright.keel/action": "mail.purge",
                                             "org.shipwright.keel/confirm": true}},
-                                 {"_meta": {"org.shipwright.keel/action": "mail.sync",
-                                            "org.shipwright.keel/confirm": false}}]}"#;
-        assert!(!keel_declares(keel, "mail.purge"));
-        assert!(keel_declares(keel, "mail.sync"));
+               {"inputSchema": {"type": "object"}, "_meta": {"org.shipwright.keel/action": "mail.sync",
+                                            "org.shipwright.keel/confirm": false}}"#,
+        );
+        assert!(!keel_declares(&keel, "email", "mail.purge"));
+        assert!(keel_declares(&keel, "email", "mail.sync"));
     }
 }
