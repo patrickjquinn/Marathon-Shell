@@ -54,6 +54,25 @@ Page {
             PageHeader {
                 title: qsTr("About device")
             }
+            // The one page about Marathon itself opens on its mark.
+            Column {
+                width: parent.width
+                bottomPadding: Theme.paddingLarge
+                spacing: Theme.paddingMedium
+
+                MarathonMark {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    size: Theme.itemSizeLarge
+                    monochrome: Theme.colorScheme === Theme.DarkOnLight
+                }
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Marathon OS" // i18n: literal
+                    color: Theme.primaryColor
+                    font.pixelSize: Theme.fontSizeLarge
+                    font.weight: Font.Light
+                }
+            }
             ValueButton {
                 objectName: "nameButton"
                 label: qsTr("Device name")
