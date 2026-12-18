@@ -1,6 +1,6 @@
 [package]
-name = "marathon-flasher-gui"
-description = "Marathon Flasher's desktop app"
+name = "marathon-flash-gui"
+description = "Marathon Flash's desktop app"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
@@ -16,7 +16,7 @@ async-channel = "2"
 gpui = "0.3"
 gpui_platform = "0.3"
 jiff = "0.2"
-marathon-flasher = { path = "../marathon-flasher" }
+marathon-flash = { path = "../marathon-flash" }
 
 [features]
 default = ["wayland", "x11"]

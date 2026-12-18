@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The pieces docs/design/flasher/*.dc.html are built from: its colours,
+//! The pieces docs/design/flash/*.dc.html are built from: its colours,
 //! type, rows and drawings. The drawings are the boards' SVGs, rect for rect.
 
 use std::f32::consts::TAU;

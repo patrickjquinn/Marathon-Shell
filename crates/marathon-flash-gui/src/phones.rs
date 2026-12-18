@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The phones on the first screen, as docs/design/flasher/Main.dc.html shows
+//! The phones on the first screen, as docs/design/flash/Main.dc.html shows
 //! them. A phone installs only if devices/ has an [install] table for it.
 
-use marathon_flasher::device::Manifest;
+use marathon_flash::device::Manifest;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drawing {
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn every_manifest_has_a_card() {
-        let manifests = marathon_flasher::device::manifests().unwrap();
+        let manifests = marathon_flash::device::manifests().unwrap();
         for m in &manifests {
             assert!(PHONES.iter().any(|p| p.id == m.id), "{} has no card", m.id);
         }
@@ -108,14 +108,14 @@ mod tests {
 
     #[test]
     fn the_q25_is_found_by_its_chip() {
-        let manifests = marathon_flasher::device::manifests().unwrap();
+        let manifests = marathon_flash::device::manifests().unwrap();
         assert_eq!(by_hwcode(&manifests, 0x1208), Some(0));
         assert_eq!(by_hwcode(&manifests, 0xffff), None);
     }
 
     #[test]
     fn only_some_phones_install() {
-        let manifests = marathon_flasher::device::manifests().unwrap();
+        let manifests = marathon_flash::device::manifests().unwrap();
         let installs: Vec<_> = PHONES
             .iter()
             .filter(|p| manifest(&manifests, p).is_some())

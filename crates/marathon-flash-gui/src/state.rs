@@ -6,10 +6,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use marathon_flasher::backup::Image;
-use marathon_flasher::gpt::Partition;
-use marathon_flasher::mtk::brom::Identity;
-use marathon_flasher::usb::Mode;
+use marathon_flash::backup::Image;
+use marathon_flash::gpt::Partition;
+use marathon_flash::mtk::brom::Identity;
+use marathon_flash::usb::Mode;
 
 use crate::worker::Event;
 
@@ -277,7 +277,7 @@ impl Model {
 mod tests {
     #![allow(clippy::unwrap_used, reason = "tests")]
 
-    use marathon_flasher::backup::Region;
+    use marathon_flash::backup::Region;
 
     use super::*;
 

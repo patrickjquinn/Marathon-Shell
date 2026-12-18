@@ -33,7 +33,7 @@ target = "jolla-jp2601"
 wrapper = "scripts/build-jolla-jp2601-image.sh"
 bootloader = "none"
 
-# marathon-flasher's install, as docs/install/JOLLA_JP2601.md does it from
+# marathon-flash's install, as docs/install/JOLLA_JP2601.md does it from
 # the stock LK's fastboot. Slot A keeps Sailfish's boot image.
 [install]
 protocol = "fastboot"

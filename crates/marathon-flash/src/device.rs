@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The devices the flasher installs: the [install] tables of
+//! The devices Marathon Flash installs: the [install] tables of
 //! devices/<vendor>/<codename>/device.toml (devices/device.schema.json).
 
 use serde::Deserialize;

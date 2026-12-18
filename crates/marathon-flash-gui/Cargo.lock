@@ -2967,7 +2967,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 
 [[package]]
-name = "marathon-flasher"
+name = "marathon-flash"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2983,7 +2983,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "marathon-flasher-gui"
+name = "marathon-flash-gui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2991,7 +2991,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "jiff",
- "marathon-flasher",
+ "marathon-flash",
 ]
 
 [[package]]

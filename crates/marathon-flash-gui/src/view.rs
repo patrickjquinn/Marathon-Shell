@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The window: docs/design/flasher's five steps and its agent screen. What
+//! The window: docs/design/flash's five steps and its agent screen. What
 //! the core cannot do yet keeps its place on screen, disabled and labelled.
 
 use std::path::{Path, PathBuf};
@@ -12,9 +12,9 @@ use gpui::{
     div, prelude::*, px, relative, rgb, Animation, AnimationExt as _, AnyElement, Context, Div,
     FontWeight, HighlightStyle, PathPromptOptions, SharedString, StyledText, Task, Window,
 };
-use marathon_flasher::device::{Manifest, Protocol};
-use marathon_flasher::mtk::brom::chip;
-use marathon_flasher::usb::hex;
+use marathon_flash::device::{Manifest, Protocol};
+use marathon_flash::mtk::brom::chip;
+use marathon_flash::usb::hex;
 
 use crate::phones::{self, Phone, PHONES};
 use crate::state::{Model, Note, Status, Transfer};
@@ -45,7 +45,7 @@ const STEPS: [(Screen, &str); 5] = [
 
 const RAIL: f32 = 304.;
 
-pub struct Flasher {
+pub struct MarathonFlash {
     manifests: Vec<Manifest>,
     selected: usize,
     screen: Screen,
@@ -57,7 +57,7 @@ pub struct Flasher {
     _events: Task<()>,
 }
 
-impl Flasher {
+impl MarathonFlash {
     pub fn new(manifests: Vec<Manifest>, agent: Option<PathBuf>, cx: &mut Context<Self>) -> Self {
         let (commands, events) = worker::spawn(agent.clone());
         let events = cx.spawn(async move |this, cx| {
@@ -170,7 +170,7 @@ impl Flasher {
     }
 }
 
-impl Render for Flasher {
+impl Render for MarathonFlash {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.screen {
             Screen::FirstStart => self.first_start(cx).into_any_element(),
@@ -226,7 +226,7 @@ impl Render for Flasher {
     }
 }
 
-impl Flasher {
+impl MarathonFlash {
     fn pill(&self) -> Pill {
         let plain = |dot: u32, label: SharedString| Pill {
             dot,

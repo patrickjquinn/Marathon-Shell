@@ -55,12 +55,12 @@ add_test(NAME Rust_PacificCore COMMAND cargo test --workspace --locked
 add_test(NAME Rust_PacificApp COMMAND cargo test --workspace --locked
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/apps/pacific/app)
 
-# Marathon Flasher's desktop app, its own workspace on GPUI. CI's flasher-gui
+# Marathon Flash's desktop app, its own workspace on GPUI. CI's flash-gui
 # job runs it; here it is opt-in, as it builds GPUI.
-option(MARATHON_FLASHER_GUI_TESTS "Run marathon-flasher-gui's tests (builds GPUI)" OFF)
-if(MARATHON_FLASHER_GUI_TESTS)
-    add_test(NAME Rust_FlasherGui COMMAND cargo test --workspace --locked
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/crates/marathon-flasher-gui)
+option(MARATHON_FLASH_GUI_TESTS "Run marathon-flash-gui's tests (builds GPUI)" OFF)
+if(MARATHON_FLASH_GUI_TESTS)
+    add_test(NAME Rust_FlashGui COMMAND cargo test --workspace --locked
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/crates/marathon-flash-gui)
 endif()
 
 # QML suites that need Keel's Silica: set KEEL_QML to a Keel build's qml dir,
