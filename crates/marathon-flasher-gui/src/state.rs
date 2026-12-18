@@ -4,6 +4,7 @@
 //! What the window shows, as the worker's events change it.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use marathon_flasher::gpt::Partition;
 use marathon_flasher::mtk::brom::Identity;
@@ -76,6 +77,64 @@ impl Backup {
     }
 }
 
+/// A release on its way: to this computer, or onto the phone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transfer {
+    pub release: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// When a transfer was first seen, and how far it was then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meter {
+    pub since: Instant,
+    pub from: u64,
+}
+
+impl Meter {
+    fn start(t: &Transfer) -> Self {
+        Self {
+            since: Instant::now(),
+            from: t.done,
+        }
+    }
+
+    /// Bytes a second and seconds left, once there is a second to go on.
+    pub fn pace(&self, t: &Transfer) -> Option<(f64, u64)> {
+        let secs = self.since.elapsed().as_secs_f64();
+        #[allow(clippy::cast_precision_loss, reason = "a rate")]
+        let rate = t.done.saturating_sub(self.from) as f64 / secs;
+        if secs < 1. || rate <= 0. {
+            return None;
+        }
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "whole seconds"
+        )]
+        let left = (t.total.saturating_sub(t.done) as f64 / rate).ceil() as u64;
+        Some((rate, left))
+    }
+}
+
+impl Transfer {
+    pub fn finished(&self) -> bool {
+        self.done >= self.total
+    }
+
+    /// 0 to 1.
+    pub fn fraction(&self) -> f32 {
+        #[allow(clippy::cast_precision_loss, reason = "a bar's width")]
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.done as f32 / self.total as f32).min(1.0)
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Model {
     pub status: Status,
@@ -84,6 +143,12 @@ pub struct Model {
     /// The last backup; a finished one outlives the session.
     pub backup: Option<Backup>,
     pub note: Option<Note>,
+    pub download: Option<Transfer>,
+    pub download_meter: Option<Meter>,
+    pub writing: Option<Transfer>,
+    pub writing_meter: Option<Meter>,
+    /// The release the phone started after the install.
+    pub started: Option<String>,
 }
 
 impl Model {
@@ -93,6 +158,11 @@ impl Model {
                 *self = Self {
                     status: Status::Connected(mode),
                     backup: self.finished_backup(),
+                    download: self.download.take(),
+                    download_meter: self.download_meter.take(),
+                    writing: self.writing.take(),
+                    writing_meter: self.writing_meter.take(),
+                    started: self.started.take(),
                     ..Self::default()
                 };
             }
@@ -132,6 +202,11 @@ impl Model {
                 *self = Self {
                     note: self.note.take(),
                     backup: self.finished_backup(),
+                    download: self.download.take(),
+                    download_meter: self.download_meter.take(),
+                    writing: self.writing.take(),
+                    writing_meter: self.writing_meter.take(),
+                    started: self.started.take(),
                     ..Self::default()
                 };
             }
@@ -139,6 +214,15 @@ impl Model {
                 self.status = Status::Ended;
                 self.note = Some(Note::Failed(e));
             }
+            Event::Downloading(t) => {
+                self.download_meter.get_or_insert_with(|| Meter::start(&t));
+                self.download = Some(t);
+            }
+            Event::Writing(t) => {
+                self.writing_meter.get_or_insert_with(|| Meter::start(&t));
+                self.writing = Some(t);
+            }
+            Event::Started(release) => self.started = Some(release),
         }
     }
 
@@ -341,6 +425,48 @@ mod tests {
         assert_eq!(m.status, Status::Waiting);
         assert!(m.identity.is_none() && m.partitions.is_empty());
         assert_eq!(m.note, Some(Note::Restarted));
+    }
+
+    #[test]
+    fn a_release_is_downloaded_written_then_started_and_outlives_the_phone() {
+        let t = |done| Transfer {
+            release: "26121503".into(),
+            done,
+            total: 4,
+        };
+        let mut m = ready();
+        m.apply(Event::Downloading(t(1)));
+        assert!((m.download.as_ref().unwrap().fraction() - 0.25).abs() < f32::EPSILON);
+        m.apply(Event::Downloading(t(4)));
+        assert!(m.download.as_ref().unwrap().finished());
+        m.apply(Event::Writing(t(2)));
+        m.apply(Event::Ended { restarted: true });
+        m.apply(Event::Gone);
+        m.apply(Event::Started("26121503".into()));
+        m.apply(Event::Connected(Mode::Brom));
+        assert!(m.download.is_some() && m.writing.is_some());
+        assert_eq!(m.started.as_deref(), Some("26121503"));
+    }
+
+    #[test]
+    fn a_meter_waits_a_second_then_tells_the_pace() {
+        let t = |done| Transfer {
+            release: String::new(),
+            done,
+            total: 1000,
+        };
+        let m = Meter::start(&t(100));
+        assert_eq!(m.pace(&t(200)), None, "under a second");
+        let m = Meter {
+            since: Instant::now()
+                .checked_sub(std::time::Duration::from_secs(10))
+                .unwrap(),
+            from: 100,
+        };
+        let (rate, left) = m.pace(&t(600)).unwrap();
+        assert!((rate - 50.).abs() < 1.);
+        assert!((8..=9).contains(&left), "400 bytes at 50 a second");
+        assert_eq!(m.pace(&t(100)), None, "nothing moved");
     }
 
     #[test]

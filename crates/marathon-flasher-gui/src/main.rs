@@ -28,7 +28,7 @@ const FONTS: [&[u8]; 5] = [
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Light.ttf"),
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Regular.ttf"),
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-Semibold.ttf"),
-    include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../../../shell/resources/fonts/JetBrainsMono-Regular.ttf"),
 ];
 
 #[allow(

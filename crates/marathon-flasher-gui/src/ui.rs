@@ -8,8 +8,9 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, point, prelude::*, px, relative, rgb, Animation, AnimationExt as _, AnyElement,
-    BoxShadow, Div, EdgesRefinement, FontWeight, Hsla, PathBuilder, Rgba, SharedString, Stateful,
+    canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
+    Animation, AnimationExt as _, AnyElement, Div, EdgesRefinement, FontWeight, PathBuilder, Rgba,
+    SharedString, Stateful,
 };
 
 use crate::phones::Drawing;
@@ -34,6 +35,7 @@ pub const AMBER: u32 = 0x00f5_a524;
 pub const AMBER_TEXT: u32 = 0x00f5_c26b;
 pub const AMBER_FLOOR: u32 = 0x002a_1f0a;
 pub const PAPER: u32 = 0x00e8_e8e3;
+pub const SHEEN: u32 = 0x00a8_f7e3;
 pub const ERROR: u32 = 0x00ef_4444;
 
 /// CSS's `line-height: normal` for the boards' Source Sans 3 (hhea 1024 + 400).
@@ -61,6 +63,7 @@ pub fn text(size: f32, colour: u32, s: impl Into<SharedString>) -> Div {
 pub fn mono(size: f32, colour: u32, s: impl Into<SharedString>) -> Div {
     text(size, colour, s)
         .font_family(MONO)
+        .font_weight(FontWeight::NORMAL)
         .line_height(relative(1.32))
 }
 
@@ -86,6 +89,22 @@ pub fn spaced(s: &str, size: f32, em: f32) -> Div {
         .children(s.chars().map(|c| div().child(c.to_string())))
 }
 
+/// MARATHON at 0.32 em, each pair nudged to the board's kerned advances.
+fn wordmark() -> Div {
+    const KERN: [f32; 8] = [-1., -1., 0., -2., -2., 0., 0., 0.];
+    let gap = 22. * 0.32;
+    div()
+        .flex()
+        .text_size(px(22.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .children(
+            "MARATHON"
+                .chars()
+                .zip(KERN)
+                .map(|(c, k)| div().mr(px(gap + k)).child(c.to_string())),
+        )
+}
+
 pub fn header(pill: Div) -> Div {
     div()
         .flex()
@@ -100,7 +119,7 @@ pub fn header(pill: Div) -> Div {
                 .flex()
                 .items_baseline()
                 .gap(px(12.))
-                .child(spaced("MARATHON", 22., 0.32).font_weight(FontWeight::SEMIBOLD))
+                .child(wordmark())
                 .child(text(18., SECONDARY, "Flasher")),
         )
         .child(pill)
@@ -116,27 +135,38 @@ pub struct Pill {
 }
 
 pub fn pill(p: Pill) -> Div {
-    let dot = div().size(px(8.)).rounded(px(999.)).bg(rgb(p.dot));
-    let dot = if p.pulse {
-        let colour = p.dot;
-        dot.with_animation(
-            "pulse",
-            Animation::new(Duration::from_millis(1800)).repeat(),
-            move |d, t| {
-                let t = (t / 0.7).min(1.);
-                d.shadow(vec![BoxShadow {
-                    color: Hsla::from(rgba(colour, 0.55 * (1. - t))),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(0.),
-                    spread_radius: px(10. * t),
-                    inset: false,
-                }])
-            },
-        )
-        .into_any_element()
-    } else {
-        dot.into_any_element()
-    };
+    let colour = p.dot;
+    // mf-pulse: a halo 0 to 10 px out, fading, over the first 70 % of 1.8 s.
+    // A disc, not a box-shadow: GPUI's spread keeps the dot's 4 px corners.
+    let halo = div().absolute().size_full().with_animation(
+        "pulse",
+        Animation::new(Duration::from_millis(1800)).repeat(),
+        move |d, t| {
+            let t = (t / 0.7).min(1.);
+            let spread = 10. * t;
+            d.child(
+                div()
+                    .absolute()
+                    .left(px(-spread))
+                    .top(px(-spread))
+                    .size(px(8. + 2. * spread))
+                    .rounded(px(999.))
+                    .bg(rgba(colour, 0.55 * (1. - t))),
+            )
+        },
+    );
+    let dot = div()
+        .relative()
+        .size(px(8.))
+        .flex_shrink_0()
+        .when(p.pulse, |d| d.child(halo))
+        .child(
+            div()
+                .absolute()
+                .size_full()
+                .rounded(px(999.))
+                .bg(rgb(colour)),
+        );
     div()
         .flex()
         .items_center()
@@ -190,7 +220,8 @@ pub fn rail_item(id: usize, n: usize, label: SharedString, mark: Mark) -> Statef
         .text_color(rgb(colour))
         .child(
             circle
-                .size(px(26.))
+                // CSS content-box: the 1 px ring sits outside the 24 px.
+                .size(px(if mark == Mark::Done { 24. } else { 26. }))
                 .flex_shrink_0()
                 .rounded(px(999.))
                 .flex()
@@ -271,6 +302,8 @@ pub enum Icon {
     Done,
     Busy,
     Live,
+    /// A steady ●: happening now, nothing to wait on.
+    Now,
     Next,
     Failed,
 }
@@ -287,6 +320,7 @@ pub fn icon(i: Icon, size: f32) -> AnyElement {
     match i {
         Icon::Done => glyph("✓", ACCENT).into_any_element(),
         Icon::Next => glyph("○", HINT).into_any_element(),
+        Icon::Now => glyph("●", ACCENT).into_any_element(),
         Icon::Failed => glyph("✕", ERROR).into_any_element(),
         Icon::Live => glyph("●", ACCENT)
             .with_animation(
@@ -519,4 +553,131 @@ pub fn install_drawing(phone: &'static str, live: bool) -> Div {
                 .child(text(13., if live { ACCENT } else { SECONDARY }, phone)),
         )
         .children(keys)
+}
+
+/// The boards' progress bar; a LIVE one carries the moving sheen.
+pub fn progress(height: f32, fraction: f32, live: bool) -> Div {
+    let tile = |_| {
+        let stop = |c: u32, at: f32| linear_color_stop(rgb(c), at);
+        div()
+            .flex()
+            .flex_shrink_0()
+            .w(px(400.))
+            .h_full()
+            .child(div().w(px(160.)).h_full().bg(rgb(ACCENT)))
+            .child(div().w(px(40.)).h_full().bg(linear_gradient(
+                90.,
+                stop(ACCENT, 0.),
+                stop(SHEEN, 1.),
+            )))
+            .child(div().w(px(40.)).h_full().bg(linear_gradient(
+                90.,
+                stop(SHEEN, 0.),
+                stop(ACCENT, 1.),
+            )))
+            .child(div().w(px(160.)).h_full().bg(rgb(ACCENT)))
+    };
+    let fill = div().h_full().w(relative(fraction)).bg(rgb(ACCENT));
+    let fill = if live {
+        fill.relative().overflow_hidden().child(
+            div()
+                .absolute()
+                .top(px(0.))
+                .h_full()
+                .flex()
+                .children((0..5).map(tile))
+                .with_animation(
+                    "sheen",
+                    Animation::new(Duration::from_millis(1600)).repeat(),
+                    |d, t| d.left(px((800. * t - 200.).rem_euclid(400.) - 400.)),
+                ),
+        )
+    } else {
+        fill
+    };
+    div()
+        .h(px(height))
+        .rounded(px(2.))
+        .bg(rgb(ELEVATED))
+        .overflow_hidden()
+        .child(fill)
+}
+
+/// Done.dc.html's tick: drawn in once, with a ring that keeps widening.
+pub fn done_mark() -> Div {
+    const TICK: [(f32, f32); 3] = [(42., 61.), (55., 74.), (79., 48.)];
+    let ring = div()
+        .absolute()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .with_animation(
+            "ring",
+            Animation::new(Duration::from_secs(2))
+                .repeat()
+                .with_easing(ease_out),
+            |d, t| {
+                let r = 40. * (0.6 + 0.9 * t);
+                d.child(
+                    div()
+                        .size(px(2. * r))
+                        .rounded(px(999.))
+                        .border_1()
+                        .border_color(rgba(ACCENT, 0.8 * (1. - t))),
+                )
+            },
+        );
+    let tick = div().absolute().size_full().with_animation(
+        "tick",
+        Animation::new(Duration::from_millis(900)),
+        |d, t| {
+            let t = ease_out(((t * 900. - 200.) / 700.).clamp(0., 1.));
+            d.child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, (), window, _| {
+                        let legs = [
+                            (TICK[1].0 - TICK[0].0).hypot(TICK[1].1 - TICK[0].1),
+                            (TICK[2].0 - TICK[1].0).hypot(TICK[2].1 - TICK[1].1),
+                        ];
+                        let mut left = t * (legs[0] + legs[1]);
+                        let mut b = PathBuilder::stroke(px(3.));
+                        b.move_to(bounds.origin + point(px(TICK[0].0), px(TICK[0].1)));
+                        for (i, leg) in legs.iter().enumerate() {
+                            let part = (left / leg).min(1.);
+                            let (from, to) = (TICK[i], TICK[i + 1]);
+                            b.line_to(
+                                bounds.origin
+                                    + point(
+                                        px(from.0 + (to.0 - from.0) * part),
+                                        px(from.1 + (to.1 - from.1) * part),
+                                    ),
+                            );
+                            left -= leg;
+                            if left <= 0. {
+                                break;
+                            }
+                        }
+                        if t > 0. {
+                            if let Ok(path) = b.build() {
+                                window.paint_path(path, rgb(ACCENT));
+                            }
+                        }
+                    },
+                )
+                .size_full(),
+            )
+        },
+    );
+    div()
+        .relative()
+        .size(px(120.))
+        .child(ring)
+        .child(
+            at(1., 20., 20., 80., 80.)
+                .rounded(px(999.))
+                .bg(rgb(ACCENT_DEEP)),
+        )
+        .child(tick)
 }
