@@ -448,7 +448,8 @@ fi
 EXTRA="$DURANIUM_DIR/mkosi.extra"
 CARRIER_CONF="$EXTRA/usr/share/marathon/carrier.conf"
 rm -f "$CARRIER_CONF" "$EXTRA/usr/share/mkinitfs/hooks-cleanup/50-marathon-carrier.sh" \
-    "$EXTRA/usr/share/mkinitfs/files/50-marathon-carrier.files"
+    "$EXTRA/usr/share/mkinitfs/files/50-marathon-carrier.files" \
+    "$EXTRA/usr/share/mkinitfs/modules/50-marathon-carrier.modules"
 if [ -n "$CARRIER" ]; then
     if [ "$MARATHON_IMAGE_LAYOUT" != single ]; then
         echo "error: $MARATHON_TARGET_DEVICE boots its root from a userdata carrier, not MARATHON_IMAGE_LAYOUT=$MARATHON_IMAGE_LAYOUT" >&2
@@ -460,6 +461,8 @@ if [ -n "$CARRIER" ]; then
         "$MARATHON_IMAGE_SRC/carrier/mkinitfs/hooks-cleanup/50-marathon-carrier.sh"
     install -Dm644 -t "$EXTRA/usr/share/mkinitfs/files" \
         "$MARATHON_IMAGE_SRC/carrier/mkinitfs/files/50-marathon-carrier.files"
+    install -Dm644 -t "$EXTRA/usr/share/mkinitfs/modules" \
+        "$MARATHON_IMAGE_SRC/carrier/mkinitfs/modules/50-marathon-carrier.modules"
     echo "==> userdata carrier: $(sed -n 's/^CARRIER_NAME=//p' "$CARRIER_CONF").rootfs_file="
 fi
 
