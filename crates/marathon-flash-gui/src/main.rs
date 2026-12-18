@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Marathon Flash's desktop app: finds a phone in MediaTek download mode,
+//! Marathon Flash's desktop app: finds a phone in `MediaTek` download mode,
 //! identifies it, reads its partition table and backs its startup partitions
 //! up, and shows a device's install plan. Writing comes later.
 
