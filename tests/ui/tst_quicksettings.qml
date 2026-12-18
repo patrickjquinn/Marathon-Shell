@@ -715,19 +715,24 @@ TestCase {
         return findChild(qs, "card_" + id);
     }
 
-    // A card's disc switches it; the rest of it opens its settings page.
-    function test_cardDiscTogglesAndBodyOpens() {
+    // A tap on a card switches it; the chevron's column, past a hairline,
+    // opens its settings page, its hit area at least the touch minimum.
+    function test_cardTogglesAndChevronOpens() {
         fit.height = 5000;
-        verify(card("wifi"));
+        const wifi = card("wifi");
+        verify(wifi);
         verify(!qs.tileIds.includes("wifi"), "Wi-Fi is a card, not a switch");
+        verify(findChild(wifi, "cardDivider").visible);
+        const chevron = findChild(wifi, "cardChevron");
+        verify(chevron.width >= Constants.touchTargetMinimum);
         const was = SystemControlStore.isWifiOn;
         SystemControlStore.calls = [];
         launchSpy.clear();
-        mouseClick(findChild(card("wifi"), "cardToggle"));
+        mouseClick(wifi, wifi.width / 3, wifi.height / 2);
         compare(SystemControlStore.calls, ["wifi"]);
         compare(launchSpy.count, 0);
-        mouseClick(card("wifi"), card("wifi").width / 2, card("wifi").height / 2);
-        compare(SystemControlStore.calls, ["wifi"], "the body doesn't switch");
+        mouseClick(chevron, chevron.width - 4, chevron.height / 2);
+        compare(SystemControlStore.calls, ["wifi"], "the chevron doesn't switch");
         compare(launchSpy.count, 1);
         compare(launchSpy.signalArguments[0][0].id, "settings");
         compare(launchSpy.signalArguments[0][0].route, "wifi");

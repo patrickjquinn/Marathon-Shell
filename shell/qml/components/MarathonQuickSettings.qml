@@ -55,9 +55,21 @@ Item {
     readonly property real discSize: roomy ? Math.max(compactDisc, Math.floor(Math.min(Silica.Theme.itemSizeExtraSmall, tileWidth - tileChrome - (largeText ? widestSmall : widestExtraSmall)))) : compactDisc
     readonly property real glyphSize: Silica.Theme.iconSizeSmall
     readonly property real rowHeight: roomy ? discSize + Silica.Theme.paddingLarge * 2 : Silica.Theme.itemSizeSmall
-    // Cards carry names that vary (a network, a device, an event): a
-    // compact disc and the smaller text leave them the room.
-    readonly property real cardHeight: roomy ? Silica.Theme.itemSizeMedium : Silica.Theme.itemSizeSmall
+    // Cards carry names that vary (a network, a device, an event). A tall
+    // shade stacks the disc over them for the card's width, and takes the
+    // larger text where a row's names fit it.
+    readonly property real cardHeight: Silica.Theme.itemSizeSmall
+    readonly property real cardRoom: (contentWidth - 2 * gridGap) / 3 - Silica.Theme.paddingMedium * 3 - Silica.Theme.paddingSmall - Silica.Theme.iconSizeExtraSmall
+    function cardsLarge(texts) {
+        return roomy && smallMetrics.font.pixelSize > 0 && texts.every(t => smallMetrics.advanceWidth(t.label) <= cardRoom && extraSmallMetrics.advanceWidth(t.status) <= cardRoom);
+    }
+    readonly property bool cardRowLarge: cardsLarge(cards)
+    readonly property bool infoRowLarge: cardsLarge([alarmCard, eventCard,
+        {
+            label: batteryText,
+            status: qsTr("Saver off")
+        }
+    ])
 
     // Reads the metrics' font, so it is measured again when the font changes.
     function widest(metrics) {
@@ -765,8 +777,11 @@ Item {
                         readonly property var t: quickSettings.tileById(modelData) || ({})
                         objectName: "card_" + modelData
                         width: (parent.width - (quickSettings.cards.length - 1) * parent.spacing) / quickSettings.cards.length
-                        height: quickSettings.cardHeight
+                        height: stacked ? implicitHeight : quickSettings.cardHeight
+                        stacked: quickSettings.roomy
                         discSize: quickSettings.compactDisc
+                        labelSize: quickSettings.cardRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
+                        statusSize: quickSettings.cardRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
                         iconName: t.icon || ""
                         label: t.label || ""
                         status: t.status || ""
@@ -968,8 +983,11 @@ Item {
                 MQSCard {
                     objectName: "alarmCard"
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.cardHeight
+                    height: stacked ? implicitHeight : quickSettings.cardHeight
+                    stacked: quickSettings.roomy
                     discSize: quickSettings.compactDisc
+                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
+                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
                     iconName: "alarm"
                     label: quickSettings.alarmCard.label
                     status: quickSettings.alarmCard.status
@@ -978,8 +996,11 @@ Item {
                 MQSCard {
                     objectName: "eventCard"
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.cardHeight
+                    height: stacked ? implicitHeight : quickSettings.cardHeight
+                    stacked: quickSettings.roomy
                     discSize: quickSettings.compactDisc
+                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
+                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
                     iconName: "calendar-blank"
                     label: quickSettings.eventCard.label
                     status: quickSettings.eventCard.status
@@ -990,13 +1011,15 @@ Item {
                     objectName: "batteryCard"
                     readonly property int level: Power.batteryLevel
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.cardHeight
+                    height: stacked ? implicitHeight : quickSettings.cardHeight
+                    stacked: quickSettings.roomy
                     discSize: quickSettings.compactDisc
+                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
+                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
                     iconName: Power.isCharging ? "battery-charging" : level >= 90 ? "battery-full" : level >= 60 ? "battery-high" : level >= 30 ? "battery-medium" : level >= 10 ? "battery-low" : "battery-empty"
                     label: quickSettings.batteryText
                     status: SystemControlStore.isLowPowerMode ? qsTr("Saver on") : qsTr("Saver off")
                     checkable: true
-                    bodyToggles: true
                     on: SystemControlStore.isLowPowerMode
                     onToggled: quickSettings.toggle("lowpower")
                     onOpened: quickSettings.openSettings("battery")

@@ -2,10 +2,11 @@ import QtQuick
 import MarathonOS.Shell
 import Sailfish.Silica 1.0 as Silica
 
-// Quick Settings card: a disc, what it shows over how it stands, and a
-// chevron to its page. A switch card's disc toggles and the rest opens its
-// page; `bodyToggles` makes the whole card the switch and leaves the chevron
-// to open. A card that isn't a switch opens wherever it is tapped.
+// Quick Settings card: a disc and what it shows over how it stands; a switch
+// card adds a hairline and a chevron in a column of its own at the right.
+// A tap on a switch card switches it and the chevron's column opens its
+// page; a card that isn't a switch opens wherever it is tapped. Stacked, the
+// disc sits over the text, leaving the text the card's width.
 Item {
     id: card
 
@@ -14,17 +15,21 @@ Item {
     property string status: ""
     property bool checkable: false
     property bool on: false
-    property bool bodyToggles: false
     property bool busy: false
+    property bool stacked: false
     property real discSize: Silica.Theme.itemSizeExtraSmall * 0.75
     property real glyphSize: Silica.Theme.iconSizeSmall
     property real labelSize: Silica.Theme.fontSizeExtraSmall
     property real statusSize: Silica.Theme.fontSizeTiny
+    // The chevron's column; its hit area reaches the touch minimum.
+    readonly property real columnWidth: checkable ? chevron.size + Silica.Theme.paddingMedium * 2 : 0
+    // Where the text may run to.
+    readonly property real textRoom: width - (stacked ? 0 : discSize + Silica.Theme.paddingMedium) - Silica.Theme.paddingMedium - Silica.Theme.paddingSmall - columnWidth
 
     signal toggled
     signal opened
 
-    implicitHeight: Math.max(discSize + Silica.Theme.paddingMedium * 2, textColumn.implicitHeight + Silica.Theme.paddingMedium * 2)
+    implicitHeight: stacked ? discSize + Silica.Theme.paddingSmall + textColumn.implicitHeight + Silica.Theme.paddingLarge * 2 : Math.max(discSize, textColumn.implicitHeight) + Silica.Theme.paddingMedium * 2
 
     Accessible.role: Accessible.Button
     Accessible.name: status !== "" ? label + ", " + status : label
@@ -40,8 +45,15 @@ Item {
         border.color: MColors.border
     }
     MPressHighlight {
-        anchors.fill: parent
-        down: bodyMouse.pressed || discMouse.pressed || chevronMouse.pressed
+        width: parent.width - card.columnWidth
+        height: parent.height
+        down: bodyMouse.pressed
+    }
+    MPressHighlight {
+        x: parent.width - card.columnWidth
+        width: card.columnWidth
+        height: parent.height
+        down: chevronMouse.pressed
     }
 
     Rectangle {
@@ -51,7 +63,7 @@ Item {
 
         objectName: "cardDisc"
         x: Silica.Theme.paddingMedium
-        anchors.verticalCenter: parent.verticalCenter
+        y: card.stacked ? Silica.Theme.paddingLarge : (parent.height - height) / 2
         width: card.discSize
         height: width
         radius: width / 2
@@ -71,11 +83,9 @@ Item {
     Column {
         id: textColumn
 
-        anchors.left: disc.right
-        anchors.leftMargin: Silica.Theme.paddingMedium
-        anchors.right: chevron.visible ? chevron.left : parent.right
-        anchors.rightMargin: chevron.visible ? 0 : Silica.Theme.paddingSmall
-        anchors.verticalCenter: parent.verticalCenter
+        x: card.stacked ? Silica.Theme.paddingMedium : disc.x + disc.width + Silica.Theme.paddingMedium
+        y: card.stacked ? disc.y + disc.height + Silica.Theme.paddingSmall : (parent.height - height) / 2
+        width: card.textRoom
 
         // A network's or a device's name can be any length: it fades out.
         Silica.Label {
@@ -89,7 +99,6 @@ Item {
         Silica.Label {
             objectName: "cardStatus"
             width: parent.width
-            visible: text !== ""
             text: card.status
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
             font.pixelSize: card.statusSize
@@ -97,17 +106,24 @@ Item {
         }
     }
 
+    Rectangle {
+        objectName: "cardDivider"
+        visible: card.checkable
+        x: parent.width - card.columnWidth
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1
+        height: parent.height - Silica.Theme.paddingMedium * 2
+        color: MColors.whiteOverlay16
+    }
     GlyphIcon {
         id: chevron
 
-        // Where a tap opens a page, beside a switch.
         visible: card.checkable
-        anchors.right: parent.right
-        anchors.rightMargin: Silica.Theme.paddingSmall / 2
+        x: parent.width - card.columnWidth + (card.columnWidth - width) / 2
         anchors.verticalCenter: parent.verticalCenter
         name: "caret-right"
-        size: Math.round(Silica.Theme.iconSizeExtraSmall * 0.75)
-        color: Silica.Theme.secondaryColor
+        size: Silica.Theme.iconSizeExtraSmall
+        color: chevronMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
     }
 
     Timer {
@@ -129,28 +145,16 @@ Item {
         anchors.fill: parent
         onClicked: {
             MHaptics.light();
-            card.checkable && card.bodyToggles ? card.toggled() : card.opened();
-        }
-    }
-    MouseArea {
-        id: discMouse
-
-        objectName: "cardToggle"
-        visible: card.checkable && !card.bodyToggles
-        width: disc.x * 2 + disc.width
-        height: parent.height
-        onClicked: {
-            MHaptics.light();
-            card.toggled();
+            card.checkable ? card.toggled() : card.opened();
         }
     }
     MouseArea {
         id: chevronMouse
 
         objectName: "cardChevron"
-        visible: card.bodyToggles
+        visible: card.checkable
         anchors.right: parent.right
-        width: chevron.width + Silica.Theme.paddingLarge * 2
+        width: Math.max(card.columnWidth, Constants.touchTargetMinimum)
         height: parent.height
         onClicked: {
             MHaptics.light();
