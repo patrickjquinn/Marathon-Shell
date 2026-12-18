@@ -181,9 +181,10 @@ stay crisp, and type stays light.
    when off and faded when unavailable. A tap switches it; holding it opens
    its settings page.
 
-Built this way: Quick Settings (three across in sideways pages of nine on a
-square screen; two across, all on one page, with larger discs on a tall one;
-flat pill sliders, shortcuts as a row of discs), the Hub (notifications on the
+Built this way: Quick Settings (three across, in sideways pages of two rows on
+a square screen and all on one page on a tall one; cards, switches, sliders and
+now playing share one disc, one label and status size and one row height, a
+section's gap apart; shortcuts as a row of discs), the Hub (notifications on the
 ambience: flat tinted avatar, unread dot), the power menu and keypads (flat
 discs), the switcher (flat frames). Flat controls: `MCircularIconButton`,
 Keel `Button` (a pill), Keel `Keypad` (discs), the pressed row

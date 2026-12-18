@@ -13,10 +13,14 @@ Item {
     property real from: 0
     property real to: 100
     property string a11yName: ""
+    property real glyphSize: Silica.Theme.iconSizeSmall
+    // From the track's left end to the glyph's centre.
+    property real glyphCentre: Silica.Theme.paddingLarge + glyphSize / 2
+    property real valueSize: Silica.Theme.fontSizeSmall
 
     signal moved(real value)
 
-    implicitHeight: Silica.Theme.itemSizeExtraSmall + Silica.Theme.paddingSmall
+    implicitHeight: Silica.Theme.itemSizeExtraSmall
 
     Accessible.role: Accessible.Slider
     Accessible.name: a11yName
@@ -28,8 +32,6 @@ Item {
 
         objectName: "sliderTrack"
         anchors.fill: parent
-        anchors.topMargin: Silica.Theme.paddingSmall / 2
-        anchors.bottomMargin: Silica.Theme.paddingSmall / 2
         radius: height / 2
         color: trackHit.pressed ? MColors.whiteOverlay16 : MColors.controlFill
         border.width: MColors.eink ? 1 : 0
@@ -66,22 +68,23 @@ Item {
         GlyphIcon {
             id: glyph
 
-            x: Silica.Theme.paddingLarge
+            x: root.glyphCentre - width / 2
             anchors.verticalCenter: parent.verticalCenter
             name: root.iconName
-            size: Silica.Theme.iconSizeSmall
+            size: root.glyphSize
             // Over the fill: paper on e-paper's black, light on the deep fill.
             color: MColors.eink ? MColors.textOnAccent : Silica.Theme.lightPrimaryColor
         }
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: Silica.Theme.paddingLarge
+            // Mirrors the glyph.
+            anchors.rightMargin: glyph.x
             anchors.verticalCenter: parent.verticalCenter
             text: Math.round(root.value)
             color: Silica.Theme.secondaryColor
             font.family: Silica.Theme.fontFamily
-            font.pixelSize: Silica.Theme.fontSizeSmall
+            font.pixelSize: root.valueSize
             font.features: ({
                     "tnum": 1
                 })

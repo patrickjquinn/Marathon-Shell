@@ -31,7 +31,7 @@ Item {
     signal opened
 
     implicitWidth: Silica.Theme.itemSizeExtraLarge * 2
-    implicitHeight: Math.max(Silica.Theme.itemSizeSmall, textColumn.implicitHeight + Silica.Theme.paddingMedium * 2)
+    implicitHeight: Math.max(discSize, textColumn.implicitHeight) + Silica.Theme.paddingMedium * 2
 
     Accessible.role: Accessible.Button
     Accessible.name: status !== "" ? label + ", " + status : label

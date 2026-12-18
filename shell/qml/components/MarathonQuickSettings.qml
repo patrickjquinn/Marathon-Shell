@@ -31,8 +31,7 @@ Item {
     property var backdrops: []
 
     // A tall screen (a phone upright) has the height for every switch on one
-    // page, and larger discs and text; a square or wide one pages them in
-    // two rows.
+    // page; a square or wide one pages them in two rows.
     readonly property bool roomy: width > 0 && availableHeight >= 1.5 * width
 
     // Switches across: as many as fit at 17 mm or the widest name, whichever
@@ -42,34 +41,34 @@ Item {
     readonly property real compactDisc: Silica.Theme.itemSizeExtraSmall * 0.75
     // A switch's disc inset, the gap to its name and the name's right margin (MQSTile).
     readonly property real tileChrome: Silica.Theme.paddingMedium * 2 + Silica.Theme.paddingSmall
+    // A switch card's: the same, and its chevron's column (MQSCard).
+    readonly property real cardChrome: tileChrome + Silica.Theme.iconSizeExtraSmall
+    // What a card keeps for its name: 5.5 ems, a name such as "WH-1000XM5".
+    readonly property real cardNameEms: 5.5
     readonly property real widestSmall: widest(smallMetrics)
     readonly property real widestExtraSmall: widest(extraSmallMetrics)
     readonly property real tileMinWidth: Math.max(17 * Constants.pixelsPerMm, tileChrome + compactDisc + (roomy ? widestSmall : widestExtraSmall))
     readonly property int tileColumns: Math.max(3, Math.min(5, Math.floor((contentWidth + gridGap) / (tileMinWidth + gridGap))))
     readonly property real tileWidth: (contentWidth - (tileColumns - 1) * gridGap) / tileColumns
-    // Tall: the larger text where the names fit beside a disc, and the
-    // largest disc up to Silica's small item that leaves them room.
-    readonly property bool largeText: roomy && tileWidth - tileChrome - compactDisc >= widestSmall
+    // The largest disc that leaves a switch its widest name and a card its name's room.
+    function discRoom(widestName, labelPx) {
+        return Math.floor(Math.min(tileWidth - tileChrome - widestName, tileWidth - cardChrome - cardNameEms * labelPx));
+    }
+    // Every switch, card and row shares one type scale and one disc: the
+    // larger text where a tall shade's columns hold it beside the compact
+    // disc, and on a tall shade the largest disc up to Silica's small item
+    // that leaves the names their room.
+    readonly property bool largeText: roomy && discRoom(widestSmall, Silica.Theme.fontSizeSmall) >= compactDisc
     readonly property real labelSize: largeText ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
     readonly property real statusSize: largeText ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
-    readonly property real discSize: roomy ? Math.max(compactDisc, Math.floor(Math.min(Silica.Theme.itemSizeExtraSmall, tileWidth - tileChrome - (largeText ? widestSmall : widestExtraSmall)))) : compactDisc
-    readonly property real glyphSize: Silica.Theme.iconSizeSmall
-    readonly property real rowHeight: roomy ? discSize + Silica.Theme.paddingLarge * 2 : Silica.Theme.itemSizeSmall
-    // Cards carry names that vary (a network, a device, an event). A tall
-    // shade stacks the disc over them for the card's width, and takes the
-    // larger text where a row's names fit it.
-    readonly property real cardHeight: Silica.Theme.itemSizeSmall
-    readonly property real cardRoom: (contentWidth - 2 * gridGap) / 3 - Silica.Theme.paddingMedium * 3 - Silica.Theme.paddingSmall - Silica.Theme.iconSizeExtraSmall
-    function cardsLarge(texts) {
-        return roomy && smallMetrics.font.pixelSize > 0 && texts.every(t => smallMetrics.advanceWidth(t.label) <= cardRoom && extraSmallMetrics.advanceWidth(t.status) <= cardRoom);
-    }
-    readonly property bool cardRowLarge: cardsLarge(cards)
-    readonly property bool infoRowLarge: cardsLarge([alarmCard, eventCard,
-        {
-            label: batteryText,
-            status: qsTr("Saver off")
-        }
-    ])
+    readonly property real discSize: roomy ? Math.max(Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall * 2, Math.min(Silica.Theme.itemSizeExtraSmall, discRoom(largeText ? widestSmall : widestExtraSmall, labelSize))) : compactDisc
+    // Three fifths of the disc, as Silica's small icon in the compact disc.
+    readonly property real glyphSize: Math.round(discSize * 0.6)
+    // Every row (cards, switches, sliders, now playing) is as tall as a card:
+    // the disc or the text, padded.
+    readonly property real rowHeight: Math.max(discSize, Math.ceil(labelMetrics.height) + Math.ceil(statusMetrics.height)) + Silica.Theme.paddingMedium * 2
+    // Between every two sections, and from the status bar to the date.
+    readonly property real sectionGap: Silica.Theme.paddingLarge
 
     // Reads the metrics' font, so it is measured again when the font changes.
     function widest(metrics) {
@@ -84,6 +83,16 @@ Item {
         id: extraSmallMetrics
         font.family: Silica.Theme.fontFamily
         font.pixelSize: Silica.Theme.fontSizeExtraSmall
+    }
+    FontMetrics {
+        id: labelMetrics
+        font.family: Silica.Theme.fontFamily
+        font.pixelSize: quickSettings.labelSize
+    }
+    FontMetrics {
+        id: statusMetrics
+        font.family: Silica.Theme.fontFamily
+        font.pixelSize: quickSettings.statusSize
     }
 
     signal closed
@@ -289,7 +298,7 @@ Item {
             const dataOn = SystemControlStore.shown("cellular", SystemControlStore.isCellularDataOn);
             t.push({
                 id: "cellular",
-                icon: "cell-signal-high",
+                icon: "cell-signal-full",
                 route: "cellular",
                 label: SystemStatusStore.carrier || qsTr("Mobile"),
                 //: Quick settings mobile tile status: network type and signal, e.g. "LTE · good"
@@ -598,7 +607,7 @@ Item {
                 text: shortcut.label
                 color: shortcutMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
                 font.family: Silica.Theme.fontFamily
-                font.pixelSize: Silica.Theme.fontSizeTiny
+                font.pixelSize: quickSettings.statusSize
             }
         }
         MouseArea {
@@ -701,9 +710,9 @@ Item {
             id: content
 
             x: Silica.Theme.horizontalPageMargin
-            y: Silica.Theme.paddingMedium
+            y: quickSettings.sectionGap
             width: shadeScroll.width - Silica.Theme.horizontalPageMargin * 2
-            spacing: quickSettings.roomy ? Silica.Theme.paddingLarge : Silica.Theme.paddingMedium
+            spacing: quickSettings.sectionGap
 
             // Flattened only while it fades, so it fades as one piece; open,
             // a slider drag doesn't re-render an offscreen copy every frame.
@@ -717,11 +726,14 @@ Item {
             }
 
             // ── Date, Settings and Power ─────────────────────────
+            // As tall as the date; the buttons' hit areas reach past it.
             Item {
                 width: parent.width
-                height: quickSettings.roomy ? Silica.Theme.itemSizeSmall : Silica.Theme.itemSizeExtraSmall
+                height: date.implicitHeight
 
                 Silica.Label {
+                    id: date
+
                     anchors.left: parent.left
                     anchors.right: headerButtons.left
                     anchors.verticalCenter: parent.verticalCenter
@@ -748,8 +760,10 @@ Item {
                     id: headerButtons
 
                     anchors.right: parent.right
-                    // Glyphs flush with the page margin.
-                    anchors.rightMargin: -(Silica.Theme.itemSizeExtraSmall - Silica.Theme.iconSizeSmall) / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    // The last glyph's ink flush with the cards: Phosphor's
+                    // power ring keeps 1/6 of its box clear at each side, the gear 3/32.
+                    anchors.rightMargin: -(Silica.Theme.itemSizeExtraSmall - Silica.Theme.iconSizeSmall) / 2 - Silica.Theme.iconSizeSmall * (quickSettings.powerShown ? 1 / 6 : 3 / 32)
 
                     HeaderButton {
                         objectName: "settingsButton"
@@ -781,11 +795,11 @@ Item {
                         readonly property var t: quickSettings.tileById(modelData) || ({})
                         objectName: "card_" + modelData
                         width: (parent.width - (quickSettings.cards.length - 1) * parent.spacing) / quickSettings.cards.length
-                        height: stacked ? implicitHeight : quickSettings.cardHeight
-                        stacked: quickSettings.roomy
-                        discSize: quickSettings.compactDisc
-                        labelSize: quickSettings.cardRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
-                        statusSize: quickSettings.cardRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
+                        height: quickSettings.rowHeight
+                        discSize: quickSettings.discSize
+                        glyphSize: quickSettings.glyphSize
+                        labelSize: quickSettings.labelSize
+                        statusSize: quickSettings.statusSize
                         iconName: t.icon || ""
                         label: t.label || ""
                         status: t.status || ""
@@ -799,54 +813,62 @@ Item {
             }
 
             // ── Switches: pages swiped sideways, as on BB10 ──
-            ListView {
-                id: tilePager
-
-                objectName: "tilePager"
+            // Their padding reaches into the gaps around them, so their text
+            // sits a section's gap from the cards and the sliders.
+            Item {
                 width: parent.width
-                height: contentItem.childrenRect.height
-                orientation: ListView.Horizontal
-                snapMode: ListView.SnapOneItem
-                highlightRangeMode: ListView.StrictlyEnforceRange
-                boundsBehavior: Flickable.StopAtBounds
-                // Every page stays built: few, and switches off-screen keep their state.
-                cacheBuffer: Math.max(1, width) * quickSettings.tilePages.length
-                // The neighbouring pages would show in the page margins.
-                clip: true
-                // The page count, not the pages: live statuses rebuild the
-                // tiles every few seconds, and a new model would reset the page.
-                model: quickSettings.tilePages.length
+                height: Math.max(0, tilePager.height - Silica.Theme.paddingMedium * 2)
 
-                delegate: Grid {
-                    id: page
+                ListView {
+                    id: tilePager
 
-                    required property int index
-                    width: tilePager.width
-                    columns: quickSettings.tileColumns
-                    columnSpacing: quickSettings.gridGap
+                    objectName: "tilePager"
+                    y: -Silica.Theme.paddingMedium
+                    width: parent.width
+                    height: contentItem.childrenRect.height
+                    orientation: ListView.Horizontal
+                    snapMode: ListView.SnapOneItem
+                    highlightRangeMode: ListView.StrictlyEnforceRange
+                    boundsBehavior: Flickable.StopAtBounds
+                    // Every page stays built: few, and switches off-screen keep their state.
+                    cacheBuffer: Math.max(1, width) * quickSettings.tilePages.length
+                    // The neighbouring pages would show in the page margins.
+                    clip: true
+                    // The page count, not the pages: live statuses rebuild the
+                    // tiles every few seconds, and a new model would reset the page.
+                    model: quickSettings.tilePages.length
 
-                    Repeater {
-                        model: quickSettings.tilePages[page.index] || []
-                        delegate: MQSTile {
-                            required property var modelData
-                            // Its live state, rebound in place as it changes.
-                            readonly property var t: quickSettings.tileById(modelData) || ({})
-                            width: quickSettings.tileWidth
-                            height: quickSettings.rowHeight
-                            discSize: quickSettings.discSize
-                            glyphSize: quickSettings.glyphSize
-                            labelSize: quickSettings.labelSize
-                            statusSize: quickSettings.statusSize
-                            iconName: t.icon || ""
-                            label: t.label || ""
-                            status: t.status !== undefined ? t.status : t.id === "hotspot" && t.on ? SystemControlStore.hotspotSsid : quickSettings.onOff(t.on)
-                            hasPage: t.route !== undefined
-                            on: t.on === true
-                            available: t.available !== false
-                            busy: SystemControlStore.pendingSwitches.indexOf(modelData) >= 0
-                            onToggled: quickSettings.toggle(modelData)
-                            onHeld: quickSettings.hold(modelData)
-                            onOpened: quickSettings.openSettings(t.route)
+                    delegate: Grid {
+                        id: page
+
+                        required property int index
+                        width: tilePager.width
+                        columns: quickSettings.tileColumns
+                        columnSpacing: quickSettings.gridGap
+
+                        Repeater {
+                            model: quickSettings.tilePages[page.index] || []
+                            delegate: MQSTile {
+                                required property var modelData
+                                // Its live state, rebound in place as it changes.
+                                readonly property var t: quickSettings.tileById(modelData) || ({})
+                                width: quickSettings.tileWidth
+                                height: quickSettings.rowHeight
+                                discSize: quickSettings.discSize
+                                glyphSize: quickSettings.glyphSize
+                                labelSize: quickSettings.labelSize
+                                statusSize: quickSettings.statusSize
+                                iconName: t.icon || ""
+                                label: t.label || ""
+                                status: t.status !== undefined ? t.status : t.id === "hotspot" && t.on ? SystemControlStore.hotspotSsid : quickSettings.onOff(t.on)
+                                hasPage: t.route !== undefined
+                                on: t.on === true
+                                available: t.available !== false
+                                busy: SystemControlStore.pendingSwitches.indexOf(modelData) >= 0
+                                onToggled: quickSettings.toggle(modelData)
+                                onHeld: quickSettings.hold(modelData)
+                                onOpened: quickSettings.openSettings(t.route)
+                            }
                         }
                     }
                 }
@@ -901,11 +923,14 @@ Item {
             // ── Brightness and volume ────────────────────────────
             Column {
                 width: parent.width
-                spacing: Silica.Theme.paddingSmall
+                spacing: Silica.Theme.paddingMedium
 
                 MQSSlider {
                     objectName: "brightnessSlider"
-                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
+                    height: quickSettings.rowHeight
+                    glyphSize: quickSettings.glyphSize
+                    glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    valueSize: quickSettings.labelSize
                     width: parent.width
                     iconName: "sun"
                     a11yName: qsTr("Brightness")
@@ -914,7 +939,10 @@ Item {
                 }
                 MQSSlider {
                     objectName: "warmthSlider"
-                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
+                    height: quickSettings.rowHeight
+                    glyphSize: quickSettings.glyphSize
+                    glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    valueSize: quickSettings.labelSize
                     visible: SystemControlStore.hasWarmLight && SystemControlStore.isNightLightOn
                     width: parent.width
                     iconName: "moon"
@@ -924,7 +952,10 @@ Item {
                 }
                 MQSSlider {
                     objectName: "volumeSlider"
-                    height: quickSettings.roomy ? Silica.Theme.itemSizeSmall + Silica.Theme.paddingSmall : implicitHeight
+                    height: quickSettings.rowHeight
+                    glyphSize: quickSettings.glyphSize
+                    glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    valueSize: quickSettings.labelSize
                     width: parent.width
                     iconName: "speaker-high"
                     a11yName: qsTr("Volume")
@@ -933,6 +964,7 @@ Item {
                 }
             }
 
+            // On a card, as the rows above and below it.
             MNowBar {
                 objectName: "nowPlaying"
                 visible: quickSettings.mediaShown
@@ -940,6 +972,12 @@ Item {
                 height: quickSettings.rowHeight
                 badgeSize: quickSettings.discSize
                 badgeGlyphSize: quickSettings.glyphSize
+                labelSize: quickSettings.labelSize
+                sublabelSize: quickSettings.statusSize
+                // Next's ink as far in from the edge as the disc: the glyph
+                // keeps a quarter of its box clear at each side.
+                controlsMargin: Silica.Theme.paddingMedium - (Silica.Theme.itemSizeExtraSmall - quickSettings.glyphSize) / 2 - quickSettings.glyphSize / 4
+
                 variant: "music"
                 iconName: "music-note"
                 // A radio stream may have no title; its station is the artist.
@@ -974,6 +1012,16 @@ Item {
                         Tasks.wakeApp(MPRIS2Controller.desktopEntry);
                     MPRIS2Controller.next();
                 }
+
+                Rectangle {
+                    objectName: "nowPlayingCard"
+                    anchors.fill: parent
+                    z: -1
+                    radius: Silica.Theme.paddingMedium
+                    color: MColors.controlFill
+                    border.width: MColors.eink ? 1 : 0
+                    border.color: MColors.border
+                }
             }
 
             // ── Next alarm, next event, battery ──────────────────
@@ -989,11 +1037,11 @@ Item {
                 MQSCard {
                     objectName: "alarmCard"
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: stacked ? implicitHeight : quickSettings.cardHeight
-                    stacked: quickSettings.roomy
-                    discSize: quickSettings.compactDisc
-                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
-                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
+                    height: quickSettings.rowHeight
+                    discSize: quickSettings.discSize
+                    glyphSize: quickSettings.glyphSize
+                    labelSize: quickSettings.labelSize
+                    statusSize: quickSettings.statusSize
                     iconName: "alarm"
                     label: quickSettings.alarmCard.label
                     status: quickSettings.alarmCard.status
@@ -1002,11 +1050,11 @@ Item {
                 MQSCard {
                     objectName: "eventCard"
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: stacked ? implicitHeight : quickSettings.cardHeight
-                    stacked: quickSettings.roomy
-                    discSize: quickSettings.compactDisc
-                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
-                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
+                    height: quickSettings.rowHeight
+                    discSize: quickSettings.discSize
+                    glyphSize: quickSettings.glyphSize
+                    labelSize: quickSettings.labelSize
+                    statusSize: quickSettings.statusSize
                     iconName: "calendar-blank"
                     label: quickSettings.eventCard.label
                     status: quickSettings.eventCard.status
@@ -1017,11 +1065,11 @@ Item {
                     objectName: "batteryCard"
                     readonly property int level: Power.batteryLevel
                     width: (parent.width - 2 * parent.spacing) / 3
-                    height: stacked ? implicitHeight : quickSettings.cardHeight
-                    stacked: quickSettings.roomy
-                    discSize: quickSettings.compactDisc
-                    labelSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
-                    statusSize: quickSettings.infoRowLarge ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
+                    height: quickSettings.rowHeight
+                    discSize: quickSettings.discSize
+                    glyphSize: quickSettings.glyphSize
+                    labelSize: quickSettings.labelSize
+                    statusSize: quickSettings.statusSize
                     iconName: Power.isCharging ? "battery-charging" : level >= 90 ? "battery-full" : level >= 60 ? "battery-high" : level >= 30 ? "battery-medium" : level >= 10 ? "battery-low" : "battery-empty"
                     label: quickSettings.batteryText
                     status: SystemControlStore.isLowPowerMode ? qsTr("Saver on") : qsTr("Saver off")
@@ -1032,11 +1080,10 @@ Item {
                 }
             }
 
-            // ── Shortcuts, on the switch columns ─────────────────
+            // ── Shortcuts, each centred in a quarter ─────────────
             Row {
                 objectName: "shortcutsRow"
                 width: parent.width
-                topPadding: Silica.Theme.paddingLarge
 
                 Repeater {
                     model: quickSettings.shortcuts

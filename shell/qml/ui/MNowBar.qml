@@ -9,7 +9,7 @@ import Sailfish.Silica 1.0 as Silica
 Item {
     id: root
 
-    implicitHeight: Math.max(Silica.Theme.itemSizeSmall, textColumn.implicitHeight + Silica.Theme.paddingMedium * 2)
+    implicitHeight: Math.max(badgeSize, textColumn.implicitHeight) + Silica.Theme.paddingMedium * 2
 
     property string variant: "music"          // "music" | "call" | "nav" | "timer"
     property string iconName: "music"
@@ -29,6 +29,9 @@ Item {
     // The glyph's disc, or the artwork, and the glyph.
     property real badgeSize: Silica.Theme.iconSizeMedium
     property real badgeGlyphSize: Silica.Theme.iconSizeExtraSmall
+    property real labelSize: Silica.Theme.fontSizeSmall
+    property real sublabelSize: Silica.Theme.fontSizeExtraSmall
+    property real controlsMargin: Silica.Theme.paddingSmall
 
     readonly property bool down: area.pressed && area.containsMouse
 
@@ -54,7 +57,7 @@ Item {
         GlyphIcon {
             anchors.centerIn: parent
             name: button.iconName
-            size: Silica.Theme.iconSizeSmall
+            size: root.badgeGlyphSize
             color: button.pressed ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
         }
     }
@@ -67,8 +70,8 @@ Item {
     Row {
         anchors.fill: parent
         anchors.leftMargin: Silica.Theme.paddingMedium
-        anchors.rightMargin: Silica.Theme.paddingSmall
-        spacing: Silica.Theme.paddingLarge
+        anchors.rightMargin: root.controlsMargin
+        spacing: Silica.Theme.paddingMedium
 
         Item {
             id: badgeWrap
@@ -138,14 +141,14 @@ Item {
                 width: parent.width
                 text: root.label
                 color: root.down ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
-                font.pixelSize: Silica.Theme.fontSizeSmall
+                font.pixelSize: root.labelSize
                 truncationMode: Silica.TruncationMode.Fade
             }
             Silica.Label {
                 width: parent.width
                 text: root.sublabel
                 color: root.down ? Silica.Theme.secondaryHighlightColor : Silica.Theme.secondaryColor
-                font.pixelSize: Silica.Theme.fontSizeExtraSmall
+                font.pixelSize: root.sublabelSize
                 truncationMode: Silica.TruncationMode.Fade
                 visible: text.length > 0
             }

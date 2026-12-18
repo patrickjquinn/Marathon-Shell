@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import MarathonOS.Shell
+import Sailfish.Silica 1.0 as Silica
 import "../../shell/qml/components"
 import "../../shell/qml/core/Clock.js" as Clock
 
@@ -688,18 +689,44 @@ TestCase {
         compare(qs.tileColumns, 3);
     }
 
-    // A tall shade takes the larger text only where the names fit beside the disc.
-    function test_namesFitTheirSwitches() {
+    // Every switch and card shares one disc and one type scale; a card
+    // keeps its name's room beside the disc and its chevron's column, and a
+    // switch its widest name.
+    function test_oneDiscAndOneTypeScale() {
         fit.height = 5000;
         verify(qs.roomy);
         verify(qs.widestSmall > 0 && qs.widestExtraSmall > 0);
+        const floor = Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall * 2;
         const widest = qs.largeText ? qs.widestSmall : qs.widestExtraSmall;
-        verify(qs.tileChrome + qs.discSize + widest <= qs.tileWidth + 1 || qs.discSize === qs.compactDisc);
-        verify(qs.discSize >= qs.compactDisc, "a tall shade's discs are no smaller");
+        verify(qs.discSize === floor || qs.tileChrome + qs.discSize + widest <= qs.tileWidth + 1, "the widest name fits beside the disc");
+        const wifi = card("wifi");
+        verify(qs.discSize === floor || wifi.textRoom >= qs.cardNameEms * qs.labelSize - 1, "a card keeps its name's room");
+        const discs = [findChild(wifi, "cardDisc"), findChild(findChild(qs, "batteryCard"), "cardDisc"), findChild(qs, "ring")];
+        for (const d of discs)
+            compare(d.width, qs.discSize);
+        compare(wifi.labelSize, qs.labelSize);
+        compare(wifi.statusSize, qs.statusSize);
+        compare(findChild(qs, "batteryCard").labelSize, qs.labelSize);
+        compare(nowPlaying().labelSize, qs.labelSize);
+        compare(nowPlaying().sublabelSize, qs.statusSize);
+        compare(wifi.height, qs.rowHeight);
+        compare(nowPlaying().height, qs.rowHeight);
+        compare(brightnessSlider().height, qs.rowHeight);
         qs.width = 1600;
         verify(qs.largeText, "room for the larger text");
+        compare(qs.labelSize, Silica.Theme.fontSizeSmall);
         verify(qs.tileChrome + qs.discSize + qs.widestSmall <= qs.tileWidth);
         qs.width = 720;
+    }
+
+    // Now playing sits on a card, as the rows above and below it.
+    function test_nowPlayingSitsOnACard() {
+        MPRIS2Controller.hasActivePlayer = true;
+        MPRIS2Controller.isPlaying = true;
+        const surface = findChild(nowPlaying(), "nowPlayingCard");
+        verify(surface.visible);
+        compare(surface.width, nowPlaying().width);
+        compare(surface.radius, Silica.Theme.paddingMedium);
     }
 
     function tiles(item, out) {
@@ -737,6 +764,26 @@ TestCase {
         verify(line.visible, "music took the card's place");
         fit.height = 5000;
         verify(!line.visible, "a tall shade shows the card");
+    }
+
+    // Alarm and event, which aren't switches, have a tinted disc; the
+    // battery card switches the saver, so its disc is a switch's: lit when
+    // on, a ring when off.
+    function test_infoDiscsTintedOrSwitched() {
+        const tinted = Silica.Theme.rgba(Silica.Theme.highlightColor, 0.16);
+        for (const name of ["alarmCard", "eventCard"]) {
+            const disc = findChild(findChild(qs, name), "cardDisc");
+            verify(Qt.colorEqual(disc.color, tinted), name);
+            compare(disc.border.width, 0);
+        }
+        const battery = findChild(findChild(qs, "batteryCard"), "cardDisc");
+        SystemControlStore.isLowPowerMode = false;
+        verify(Qt.colorEqual(battery.color, "transparent"));
+        verify(battery.border.width > 0);
+        SystemControlStore.isLowPowerMode = true;
+        verify(Qt.colorEqual(battery.color, MColors.accentFill));
+        compare(battery.border.width, 0);
+        SystemControlStore.isLowPowerMode = false;
     }
 
     // Today, tomorrow, the weekday within the week, else the date.
