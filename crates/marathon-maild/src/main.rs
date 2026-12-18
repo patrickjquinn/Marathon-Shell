@@ -521,8 +521,7 @@ impl MailService {
             .with(move |s| s.find(account, &folder, uid, validity))
             .await
             .map_err(failed)?
-            .map(|id| id.to_string())
-            .unwrap_or_default())
+            .map_or_default(|id| id.to_string()))
     }
 
     /// `(syncState, lastError)`: offline, connecting, idle, syncing or error.

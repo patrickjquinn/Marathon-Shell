@@ -717,8 +717,7 @@ impl MailService {
             "GetMessageInAccount",
             &(account_id.to_string(), folder.to_string(), uid, validity),
         )
-        .map(|id| QString::from(&id))
-        .unwrap_or_default()
+        .map_or_default(|id| QString::from(&id))
     }
 
     fn open_message(&self, message_id: &QString) -> Map {
