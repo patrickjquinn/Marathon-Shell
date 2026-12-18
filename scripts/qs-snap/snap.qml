@@ -267,6 +267,7 @@ Window {
                 "roomy": qs.roomy,
                 "content": qs.contentFit,
                 "drawn": qs.drawnHeight,
+                "chevronColumn": qs.chevronColumn,
                 "available": qs.availableHeight
             }));
             win.dump(win.contentItem);
