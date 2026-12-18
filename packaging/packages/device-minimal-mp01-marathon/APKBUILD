@@ -5,16 +5,19 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=16
+pkgrel=17
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
 # Marathon's Mesa, as the Q25's: Panfrost without importing every client
-# buffer into mediatek-drm.
+# buffer into mediatek-drm. UPower and ModemManager are the Q25's too, so
+# the MP01 runs the system image the Q25 builds; both behave as upstream's
+# here (no UPOWER_IGNORE tags, no modem).
 depends="device-minimal-mp01 marathon-android marathon-phone>=1.0.0-r3 marathon-carrier mp01-kernel-modules
- q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100"
+ q25-connsys-firmware mt6789-platform mesa=26.2.8-r100 mesa-dri-gallium=26.2.8-r100
+ upower-q25 modemmanager-mtk-ccci"
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env

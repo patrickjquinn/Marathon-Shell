@@ -81,9 +81,9 @@ GROUPS = {
     ], device_inputs("jolla/jp2601", "mt6858") + ["packaging/packages/q25-modem"], [], False),
     "linux-zinwa-q25": (["linux-zinwa-q25"], [], [], True),
     "mesa": (["mesa"], [], [], True),
-    "mt6789": (["mt6789-platform", "q25-connsys-firmware"], [], [], False),
+    "mt6789": (["mt6789-platform", "q25-connsys-firmware", "upower-q25"], [], [], False),
     "q25": ([
-        "device-zinwa-q25", "q25-gnss-firmware", "q25-gpu-render", "q25-modem", "upower-q25",
+        "device-zinwa-q25", "q25-gnss-firmware", "q25-gpu-render", "q25-modem",
         "device-zinwa-q25-marathon",
     ], device_inputs("zinwa/q25", "mt6789"), [], False),
     # The MP01's kernel takes the Q25's SoC series, config and modules.
