@@ -132,7 +132,20 @@ fn session(
         Loader::parse(fs::read(&path).with_context(|| format!("reading {}", path.display()))?)?;
     send(events, Event::StartingAgent);
     let mut da = Da::start(brom, &id, &loader)?;
-    let table = marathon_flasher::table(&mut da)?;
+    da.restart_after(|da| serve(da, &id, agent, events, commands))?;
+    send(events, Event::Ended { restarted: true });
+    Ok(())
+}
+
+/// Takes commands until the phone is to restart, or the window has gone.
+fn serve(
+    da: &mut Da<UsbPipe>,
+    id: &Identity,
+    agent: &mut Option<PathBuf>,
+    events: &Sender<Event>,
+    commands: &Receiver<Command>,
+) -> Result<(), marathon_flasher::Error> {
+    let table = marathon_flasher::table(da)?;
     send(events, Event::Partitions(table.partitions.clone()));
     while let Ok(command) = commands.recv_blocking() {
         match command {
@@ -148,30 +161,21 @@ fn session(
                     },
                 );
                 let mut last: Option<Instant> = None;
-                let dir = backup::run(
-                    attempt,
-                    &mut da,
-                    &table,
-                    &images,
-                    &id,
-                    &mut |step| match step {
-                        Step::Reading { image, done } => {
-                            let total = images[image].size;
-                            if done >= total || last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
-                                last = Some(Instant::now());
-                                send(events, Event::Progress { done, total });
-                            }
+                let dir = backup::run(attempt, da, &table, &images, id, &mut |step| match step {
+                    Step::Reading { image, done } => {
+                        let total = images[image].size;
+                        if done >= total || last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                            last = Some(Instant::now());
+                            send(events, Event::Progress { done, total });
                         }
-                        Step::Saved { .. } => send(events, Event::Saved),
-                    },
-                )?;
+                    }
+                    Step::Saved { .. } => send(events, Event::Saved),
+                })?;
                 send(events, Event::BackedUp { dir });
             }
             Command::Restart => break,
         }
     }
-    da.reboot()?;
-    send(events, Event::Ended { restarted: true });
     Ok(())
 }
 

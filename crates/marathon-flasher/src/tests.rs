@@ -14,6 +14,7 @@ use crate::mtk::loader::Loader;
 use crate::mtk::xml::{self, cmd, create_cmd, get_field, Area, Da, Storage};
 use crate::replay::Replay;
 use crate::usb::Mode;
+use crate::{backup, Error};
 
 const HANDSHAKE: &str = "
     > a0
@@ -592,4 +593,122 @@ fn sizes_for_people() {
     assert_eq!(crate::human_size(4096), "4.0 KiB");
     assert_eq!(crate::human_size(3 << 19), "1.5 MiB");
     assert_eq!(crate::human_size(64 << 30), "64.0 GiB");
+}
+
+/// A phone with only `lk_a`, 0x200 bytes at 0x1000 of the user area.
+fn lk_table() -> crate::Table {
+    crate::Table {
+        raw: Vec::new(),
+        partitions: vec![gpt::Partition {
+            name: "lk_a".into(),
+            offset: 0x1000,
+            size: 0x200,
+        }],
+    }
+}
+
+/// Backs up `lk_a` into a new attempt in ROOT, then restarts the phone.
+fn back_up_lk(da: &mut Da<Replay>, root: &std::path::Path) -> Result<std::path::PathBuf, Error> {
+    let table = lk_table();
+    da.restart_after(|da| {
+        let images = backup::plan(&["lk_a".into()], &table, 0)?;
+        let time = "2026-12-18T09:30:05Z".parse().unwrap();
+        let attempt = backup::Attempt::create(root, "q25", time)?;
+        backup::run(
+            attempt,
+            da,
+            &table,
+            &images,
+            &Identity::default(),
+            &mut |_| {},
+        )
+    })
+}
+
+#[test]
+fn restarts_after_a_refused_backup() {
+    let mut s = Session::default();
+    s.command(&cmd::reboot());
+    let mut da = ufs_da(&s.0);
+    let e = da
+        .restart_after(|_| backup::plan(&["boot_a".into()], &lk_table(), 0))
+        .unwrap_err();
+    assert_eq!(e.to_string(), "the phone has no boot_a; nothing was read");
+    da.pipe.assert_done();
+}
+
+#[test]
+fn restarts_after_a_failed_read() {
+    let root = tempfile::tempdir().unwrap();
+    let mut s = Session::default();
+    s.host(&cmd::read_flash("UFS-LUA2", 0x1000, 0x200))
+        .phone("ERR");
+    s.command(&cmd::reboot());
+    let mut da = ufs_da(&s.0);
+    let e = back_up_lk(&mut da, root.path()).unwrap_err();
+    assert_eq!(e.to_string(), "the download agent does not read flash");
+    da.pipe.assert_done();
+}
+
+#[test]
+fn restarts_after_a_backup_that_fails_its_check() {
+    let root = tempfile::tempdir().unwrap();
+    let data = vec![0x5a; 0x200];
+    let mut s = Session::default();
+    s.host(&cmd::read_flash("UFS-LUA2", 0x1000, 0x200))
+        .phone("OK");
+    s.reply("CMD:UPLOAD-FILE", "<arg><checksum>CHK_NO</checksum></arg>")
+        .ack();
+    s.phone("OK@0x200").ack().phone("OK").ack();
+    s.phone_bytes(&data).ack();
+    s.end_ok().ack().start();
+    s.command(&cmd::reboot());
+    let mut da = ufs_da(&s.0);
+    let table = lk_table();
+    let e = da
+        .restart_after(|da| {
+            let images = backup::plan(&["lk_a".into()], &table, 0)?;
+            let time = "2026-12-18T09:30:05Z".parse().unwrap();
+            let mut attempt = backup::Attempt::create(root.path(), "q25", time)?;
+            attempt.save(da, &table, &images[0], &mut |_| {})?;
+            std::fs::write(attempt.dir().join("lk_a.img"), [0; 0x200]).unwrap();
+            attempt.finish(&Identity::default(), &images)
+        })
+        .unwrap_err();
+    assert_eq!(e.to_string(), "the backup failed its check: lk_a (damaged)");
+    da.pipe.assert_done();
+}
+
+#[test]
+fn restarts_after_a_backup() {
+    let root = tempfile::tempdir().unwrap();
+    let data = vec![0x5a; 0x200];
+    let mut s = Session::default();
+    s.host(&cmd::read_flash("UFS-LUA2", 0x1000, 0x200))
+        .phone("OK");
+    s.reply("CMD:UPLOAD-FILE", "<arg><checksum>CHK_NO</checksum></arg>")
+        .ack();
+    s.phone("OK@0x200").ack().phone("OK").ack();
+    s.phone_bytes(&data).ack();
+    s.end_ok().ack().start();
+    s.command(&cmd::reboot());
+    let mut da = ufs_da(&s.0);
+    let dir = back_up_lk(&mut da, root.path()).unwrap();
+    assert_eq!(std::fs::read(dir.join("lk_a.img")).unwrap(), data);
+    da.pipe.assert_done();
+}
+
+#[test]
+fn a_failed_restart_is_reported_after_the_failure_it_follows() {
+    let mut s = Session::default();
+    s.host(&cmd::reboot()).phone("ERR");
+    let mut da = ufs_da(&s.0);
+    let e = da
+        .restart_after(|_| backup::plan(&["boot_a".into()], &lk_table(), 0))
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "the phone has no boot_a; nothing was read; the phone did not restart: Failed(\"ERR\")"
+    );
+    da.pipe.assert_done();
 }

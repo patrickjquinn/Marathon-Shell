@@ -754,12 +754,26 @@ impl<P: Pipe> Da<P> {
     }
 
     /// `shutdown` with the normal boot mode: the phone restarts.
-    pub fn reboot(mut self) -> Result<(), Error> {
+    pub fn reboot(&mut self) -> Result<(), Error> {
         match self.send_command(&cmd::reboot(), false)? {
             Sent::Ok => Ok(()),
             other => Err(Error::Protocol(format!(
                 "the phone did not restart: {other:?}"
             ))),
+        }
+    }
+
+    /// WORK, then the restart, however WORK ends: a phone is never left in
+    /// download mode. WORK's error comes first.
+    pub fn restart_after<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let result = work(self);
+        match (result, self.reboot()) {
+            (Ok(v), Ok(())) => Ok(v),
+            (Ok(_), Err(e)) | (Err(e), Ok(())) => Err(e),
+            (Err(e), Err(r)) => Err(Error::Protocol(format!("{e}; {r}"))),
         }
     }
 }

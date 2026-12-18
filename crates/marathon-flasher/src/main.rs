@@ -95,30 +95,28 @@ fn run(command: Command) -> Result<ExitCode> {
             print_identity(&id);
             Ok(ExitCode::SUCCESS)
         }
-        Command::Gpt(agent) => {
-            let mut da = start_agent(&agent)?;
-            let table = marathon_flasher::table(&mut da)?;
+        Command::Gpt(agent) => restart_after(start_agent(&agent)?, |da| {
+            let table = marathon_flasher::table(da)?;
             println!("{:<24} {:>14} {:>12}", "partition", "offset", "size");
             for p in &table.partitions {
                 println!("{:<24} {:>#14x} {:>12}", p.name, p.offset, size(p.size));
             }
-            restart(da)
-        }
+            Ok(())
+        }),
         Command::Read {
             partition,
             file,
             agent,
-        } => {
-            let mut da = start_agent(&agent)?;
+        } => restart_after(start_agent(&agent)?, |da| {
             let table = if partition == "preloader" {
                 Table::default()
             } else {
-                marathon_flasher::table(&mut da)?
+                marathon_flasher::table(da)?
             };
             let boot = da.storage.area(Area::Boot1).1;
             let image = backup::plan(&[partition], &table, boot)?.remove(0);
             let started = Instant::now();
-            let sha256 = backup::read_image(&mut da, &table, &image, &file, &mut |_| {})?;
+            let sha256 = backup::read_image(da, &table, &image, &file, &mut |_| {})?;
             eprintln!(
                 "Read {} in {:.0} s to {}.",
                 size(image.size),
@@ -126,8 +124,8 @@ fn run(command: Command) -> Result<ExitCode> {
                 file.display()
             );
             println!("{sha256}  {}", file.display());
-            restart(da)
-        }
+            Ok(())
+        }),
         Command::Write { .. } => {
             eprintln!(
                 "marathon-flasher write is not implemented yet: writes come with device testing."
@@ -196,8 +194,12 @@ fn load(path: &Path) -> Result<Loader> {
     Ok(Loader::parse(data)?)
 }
 
-fn restart(da: Da<UsbPipe>) -> Result<ExitCode> {
-    da.reboot()?;
+/// WORK, then the phone restarts, also when WORK fails.
+fn restart_after(
+    mut da: Da<UsbPipe>,
+    work: impl FnOnce(&mut Da<UsbPipe>) -> Result<(), marathon_flasher::Error>,
+) -> Result<ExitCode> {
+    da.restart_after(work)?;
     eprintln!("The phone restarts.");
     Ok(ExitCode::SUCCESS)
 }
