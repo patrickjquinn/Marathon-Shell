@@ -16,8 +16,8 @@
 # installed kernel's, and the initramfs gets the build's copy of each module
 # it carries.
 #
-# Env: KDEV (default ~/q25-build/kdev), Q25_HOST, SSHPASS (user's password;
-# also used for sudo), CCACHE_DIR, KDEV_CMDLINE (extra options for the boot),
+# Env: KDEV (default ~/q25-build/kdev), Q25_HOST (reached as root with the
+# dev SSH key), CCACHE_DIR, KDEV_CMDLINE (extra options for the boot),
 # KDEV_CONFIG (the config to build with, default the package's; a build
 # refuses a config that differs from the one it was made with unless
 # KDEV_RECONFIG is set), JOBS (default nproc),
@@ -40,10 +40,10 @@ patches() { grep -oE '^[[:space:]]+0[0-9]{3}-[^ ]+\.patch' "$PKG/APKBUILD" | tr 
 git_() { git -C "$SRC" -c user.name="$(git -C "$REPO" config user.name)" -c user.email="$(git -C "$REPO" config user.email)" "$@"; }
 
 ssh_() {
-	sshpass -e ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-		-o LogLevel=ERROR -o ConnectTimeout=20 -o PubkeyAuthentication=no "user@$Q25_HOST" "$@"
+	ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+		-o LogLevel=ERROR -o ConnectTimeout=20 "root@$Q25_HOST" "$@"
 }
-sudo_() { ssh_ "printf '%s\n' '$SUDO_PW' | sudo -S -p '' sh -c '$1'"; }
+sudo_() { ssh_ "sh -c '$1'"; }
 
 case "${1:-}" in
 init)
@@ -104,8 +104,7 @@ build)
 	depmod -b "$MODS" -F "$OUT/System.map" "$rel"
 	;;
 deploy)
-	: "${Q25_HOST:?set Q25_HOST}" "${SSHPASS:?set SSHPASS}"
-	export SUDO_PW="$SSHPASS"
+	: "${Q25_HOST:?set Q25_HOST}"
 	stage=$KDEV/stage
 	rm -rf "$stage" && mkdir -p "$stage/root"
 	# The entry the phone boots by default: the newest updated root (b-), else
@@ -178,7 +177,7 @@ deploy)
 	fi
 	;;
 check)
-	: "${Q25_HOST:?set Q25_HOST}" "${SSHPASS:?set SSHPASS}"
+	: "${Q25_HOST:?set Q25_HOST}"
 	built=$(sed -n 's/^#define UTS_VERSION "\(.*\)"$/\1/p' "$OUT/include/generated/utsversion.h")
 	running=$(ssh_ 'uname -v')
 	if [ "$running" = "$built" ]; then
@@ -186,7 +185,7 @@ check)
 		exit 0
 	fi
 	echo "kdev: the phone runs $running, not the build ($built): the one-shot fell back" >&2
-	case $(sudo_ 'dd if=/dev/disk/by-partlabel/misc bs=4096 skip=127 count=1 status=none | head -c 8 | tr -c "[:alnum:]" .') in
+	case $(sudo_ 'dd if=/dev/sdc1 bs=4096 skip=127 count=1 status=none | head -c 8 | tr -c "[:alnum:]" .') in
 	Q25ONCE1) echo "kdev: the hand-off failed before the restarted U-Boot" >&2 ;;
 	Q25OGOT1) echo "kdev: the restarted U-Boot could not load the entry or set LoaderEntryOneShot" >&2 ;;
 	Q25OSET1) echo "kdev: LoaderEntryOneShot was set; systemd-boot booted the default anyway" >&2 ;;
