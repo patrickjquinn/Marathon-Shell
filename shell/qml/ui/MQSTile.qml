@@ -5,7 +5,8 @@ import Sailfish.Silica 1.0 as Silica
 // Quick Settings switch, as BB10's: a disc with the glyph at the left, lit
 // when on, a ring when off and faded when unavailable, as Silica's switches;
 // what it is and how it stands at the right ("SKYZMTGV" over "Wi-Fi · good").
-// A tap switches it; holding it opens its settings page.
+// A tap switches it; holding it opens its settings page. A one-shot action
+// has a flat disc and its name alone.
 Item {
     id: tile
 
@@ -31,7 +32,7 @@ Item {
     signal opened
 
     implicitWidth: Silica.Theme.itemSizeExtraLarge * 2
-    implicitHeight: Math.max(Silica.Theme.itemSizeSmall, textColumn.implicitHeight + Silica.Theme.paddingMedium * 2)
+    implicitHeight: Math.max(discSize, textColumn.implicitHeight) + Silica.Theme.paddingMedium * 2
 
     Accessible.role: Accessible.Button
     Accessible.name: status !== "" ? label + ", " + status : label
@@ -76,16 +77,34 @@ Item {
         width: tile.discSize
         height: width
         radius: width / 2
-        color: lit ? MColors.accentFill : "transparent"
+        color: lit ? MColors.accentFill : tile.checkable ? Silica.Theme.rgba(MColors.accentFill, 0) : MColors.controlFill
         opacity: (tile.available ? 1 : Silica.Theme.opacityLow) * (pressed ? 0.6 : 1)
-        border.width: lit ? 0 : Math.max(1, Math.round(Silica.Theme.paddingSmall / 4))
-        border.color: MColors.eink ? MColors.border : Silica.Theme.secondaryColor
+        // The ring fills into the disc as it lights.
+        border.width: tile.checkable ? Math.max(1, Math.round(Silica.Theme.paddingSmall / 4)) : 0
+        border.color: lit ? MColors.accentFill : MColors.eink ? MColors.border : Silica.Theme.secondaryColor
+
+        Behavior on color {
+            ColorAnimation {
+                duration: MMotion.durationFor("tap")
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: MMotion.durationFor("tap")
+            }
+        }
 
         GlyphIcon {
             anchors.centerIn: parent
             name: tile.iconName
             size: tile.glyphSize
             color: parent.lit ? "white" : Silica.Theme.primaryColor
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: MMotion.durationFor("tap")
+                }
+            }
         }
     }
 
@@ -99,24 +118,30 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         opacity: tile.available ? 1 : Silica.Theme.opacityLow
 
-        Text {
+        // As a card's: a long name fades out.
+        Silica.Label {
+            objectName: "tileLabel"
             width: parent.width
             text: tile.label
             color: Silica.Theme.primaryColor
-            font.family: Silica.Theme.fontFamily
             font.pixelSize: tile.labelSize
-            elide: Text.ElideRight
+            truncationMode: Silica.TruncationMode.Fade
         }
-        Text {
+        Silica.Label {
             objectName: "status"
             width: parent.width
             visible: text !== ""
             text: tile.status
             // Silica's highlight for what is on, as Settings shows a chosen value.
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
-            font.family: Silica.Theme.fontFamily
             font.pixelSize: tile.statusSize
-            elide: Text.ElideRight
+            truncationMode: Silica.TruncationMode.Fade
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: MMotion.durationFor("tap")
+                }
+            }
         }
     }
 

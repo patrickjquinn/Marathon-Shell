@@ -1,0 +1,53 @@
+#!/bin/sh
+# Renders Quick Settings offscreen as a phone shows it, on the UI test stubs.
+#   scripts/qs-snap/qs-snap <jolla|q25> <playing|paused|idle> <out.png>
+# Writes <out>.geom, each named item's rectangle on screen.
+# Needs Qt 6's qml and a Keel build (KEEL_QML, default ~/.cache/keel-host-build/qml).
+set -eu
+[ $# -eq 3 ] || { sed -n 2,5p "$0"; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=${QS_SNAP_DIR:-${XDG_RUNTIME_DIR:-/tmp}/qs-snap}
+stubs=$work/stubs/MarathonOS/Shell
+
+# The test stubs, with Constants writable and paths made absolute.
+rm -rf "$work/stubs"
+mkdir -p "$stubs" "$work/fc"
+cp "$repo"/tests/ui/stubs/MarathonOS/Shell/* "$stubs"/
+sed -i 's/readonly property/property/' "$stubs/Constants.qml"
+rel=$(realpath --relative-to="$stubs" "$repo")
+sed -i "s#\.\./\.\./\.\./\.\./\.\./#$rel/#" "$stubs"/*.qml "$stubs/qmldir"
+sed -i "s#^GlyphIcon 1.0 GlyphIcon.qml#GlyphIcon 1.0 $rel/shell/qml/ui/GlyphIcon.qml#" "$stubs/qmldir"
+
+cat >"$work/fonts.conf" <<EOF
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <dir>$repo/marathon-fonts/source-sans-3</dir>
+  <include>$repo/marathon-fonts/60-marathon-sail-sans.conf</include>
+  <cachedir>$work/fc</cachedir>
+</fontconfig>
+EOF
+
+case $1 in
+jolla) w=1032 h=2272 ratio=1.3125 dpi=392 ;;
+q25) w=720 h=720 ratio=0.75 dpi=295 ;;
+*) echo "device: jolla or q25" >&2; exit 2 ;;
+esac
+echo "{\"screens\":[{\"name\":\"$1\",\"x\":0,\"y\":0,\"width\":$w,\"height\":$h,\"logicalDpi\":96,\"logicalBaseDpi\":96,\"dpr\":1}]}" >"$work/screen-$1.json"
+echo "{\"/desktop/sailfish/silica/theme_pixel_ratio\": $ratio}" >"$work/dconf-$1.json"
+
+# As main.cpp sets it from the panel's dpi.
+diagonal=$(awk "BEGIN { print sqrt($w * $w + $h * $h) / $dpi }")
+out=$(realpath -m "$3")
+unset WAYLAND_DISPLAY DISPLAY
+LANG=${QS_SNAP_LANG:-en_IE.UTF-8} FONTCONFIG_FILE=$work/fonts.conf KEEL_THEME_pixelRatio=$ratio KEEL_SCREEN_DIAGONAL=$diagonal \
+    KEEL_THEME_highlightColor="#7df0d4" KEEL_DCONF_FILE=$work/dconf-$1.json QT_FORCE_STDERR_LOGGING=1 \
+    QT_QPA_PLATFORM="offscreen:configfile=$work/screen-$1.json" \
+    timeout 60 "${QML:-$(qtpaths6 --query QT_INSTALL_BINS)/qml}" -I "$work/stubs" -I "$repo/marathon-silica" -I "${KEEL_QML:-$HOME/.cache/keel-host-build/qml}" \
+    "$here/snap.qml" -- "$1" "$2" "$out" >"$work/log" 2>&1 || true
+# Each named item's place on screen, for measuring.
+sed -n 's/^qml: geom //p' "$work/log" >"${out%.png}.geom"
+grep -v '^qml: geom \|^$\|non-relative URL' "$work/log" | tail -20
+test -s "$out"

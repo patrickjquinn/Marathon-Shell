@@ -13,6 +13,12 @@ S.Slider {
     }
 
     activeFocusOnTab: true
+    // Light glass shows on a light palette only against its dark dimmer glow;
+    // where the dimmer is as light as the page (e-paper), the light is ink.
+    color: colorScheme === S.Theme.DarkOnLight && palette.highlightDimmerColor.hslLightness > 0.5 ? palette.primaryColor : S.Theme.lightPrimaryColor
+    // The handle stays under the finger: a smoothed drag starts from where it
+    // passed the threshold, leaving the handle behind by the first move.
+    drag.smoothed: false
     Accessible.role: Accessible.Slider
     Accessible.name: label
     Accessible.description: valueText

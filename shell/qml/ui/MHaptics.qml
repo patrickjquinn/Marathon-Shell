@@ -16,6 +16,12 @@ QtObject {
         light();
     }
 
+    // A soft tick, as at a slider's end.
+    function tick() {
+        if (backend && backend.enabled)
+            backend.tick();
+    }
+
     function medium() {
         if (backend && backend.enabled)
             backend.medium();

@@ -181,9 +181,12 @@ stay crisp, and type stays light.
    when off and faded when unavailable. A tap switches it; holding it opens
    its settings page.
 
-Built this way: Quick Settings (three across in sideways pages of nine on a
-square screen; two across, all on one page, with larger discs on a tall one;
-flat pill sliders, shortcuts as a row of discs), the Hub (notifications on the
+Built this way: Quick Settings (switches as many across as fit two touch
+targets and their widest name: three on a square screen, four on a tall phone,
+in sideways pages of two rows on a square screen and all on one page on a tall
+one; cards three across; cards, switches, sliders and now playing share one
+disc, one label and status size and one row height, a section's gap apart;
+shortcuts on the cards' three columns; §7.5), the Hub (notifications on the
 ambience: flat tinted avatar, unread dot), the power menu and keypads (flat
 discs), the switcher (flat frames). Flat controls: `MCircularIconButton`,
 Keel `Button` (a pill), Keel `Keypad` (discs), the pressed row
@@ -451,13 +454,48 @@ the `hover` role.
 
 ### 7.5 Quick Settings shade
 
-Pulled down from the top by the status bar's vertical gesture (or
-swiped down on the nav-bar pill — that path is shared between QS dismiss
-and minimize, disambiguated by start-Y). Two-stage shade: condensed
-"split-shade" (brightness slider + 4 toggles) above 50% pull;
-full-page chips + media controls below. Inspired by OneUI 7's
-split-shade pattern — premium feel without the chrome cost of two
-separate panels.
+Pulled down from the top by the status bar's vertical gesture (or swiped
+down on the nav-bar pill — that path is shared between QS dismiss and
+minimize, disambiguated by start-Y). The shade follows the finger and
+springs open or shut from the release velocity (`GestureTracker`).
+
+- **One surface, the whole screen.** Open, the shade frosts everything
+  below the status bar and under it (the status bar's cutout band fades
+  out), so it has no edge mid-screen; `MGlowLine` lights its foot while
+  it is pulled. Its content fades in over the first part of the pull.
+- **Discs say what a tap does.** Lit (`accentFill`): on, or playing. Ring:
+  a switch that is off. Flat (`controlFill`): an action or a link. A
+  switch crossfades between lit and ring (`tap`) and its disc presses in
+  (`microPress`).
+- **Cards** (Wi-Fi, mobile, Bluetooth, alarm, next event, battery): the
+  disc column is the switch, at least `touchTargetMinimum` wide; the rest
+  of the card, chevron included, opens the page. A switch card's chevron
+  is centred in its own column behind a hairline, clear of the edge. Alarm and event are links
+  (flat disc, no chevron); battery switches the saver.
+- **Switches** sit as many across as fit two touch targets and their
+  widest name (three on a square phone, four on a tall one, up to five);
+  a longer translation drops a column rather than cutting a name. The
+  cards, the info row and the shortcuts stay three across; the grids share
+  their outer edges.
+- **Sliders** are Silica's `Slider` on a card row: the glyph on the discs'
+  centre line, the line from where the cards' names start, the value a
+  large padding in; a haptic tick at either end. Brightness carries
+  automatic brightness on its glyph's disc (lit: Auto; ring: Manual), so
+  it is not a switch of its own.
+- **Now playing** appears and leaves with an `entrance` reveal. Tall
+  screens get the full card (art or the source app's icon, title, artist,
+  the app and "Paused", a seekable scrubber, a centred transport); square
+  ones a row with a progress line along its foot. Play/pause is lit while
+  playing. Transport and header buttons are `MCircularIconButton`s whose
+  hit areas reach `touchTargetMinimum` (7 mm on the device).
+- **Insets:** content keeps the cards' inset everywhere: the header's date
+  and buttons, the cards' discs, the sliders' glyphs; values, the compact
+  transport and the rich card's text end a large padding in.
+- **Radii:** discs are round; cards, the now-playing card and artwork take
+  Silica's `paddingMedium` (artwork inside a card `paddingSmall`); sliders
+  keep Silica's own.
+- **E-paper:** no frost or dim; lit discs are ink, rings are outlines and
+  Silica's slider draws its light in ink.
 
 ### 7.6 Home grid: app management
 

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import QtTest
 import MarathonOS.Shell
+import Sailfish.Silica 1.0 as Silica
 import "../../shell/qml/components"
 import "../../shell/qml/core/Clock.js" as Clock
 
@@ -41,6 +42,7 @@ TestCase {
 
     function init() {
         fit.height = 400;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         UIStore.quickSettingsDragging = false;
         UIStore.quickSettingsOpen = true;
         UIStore.quickSettingsHeight = qs.maxHeight;
@@ -235,8 +237,8 @@ TestCase {
     function sliderDrag(touch, wobble, steps) {
         const s = brightnessSlider();
         const track = findChild(s, "sliderTrack");
-        const p0 = track.mapToItem(qs, track.width * 0.2, track.height / 2);
-        const dx = track.width * 0.6;
+        const p0 = track.mapToItem(qs, track.leftMargin + track._grooveWidth * 0.2, track.height / 2);
+        const dx = track._grooveWidth * 0.6;
         steps = steps || 20;
         const seen = [];
         const seq = touch ? touchEvent(qs) : null;
@@ -268,7 +270,7 @@ TestCase {
             return;
         const end = f.contentHeight - f.height;
         const y = brightnessSlider().mapToItem(f.contentItem, 0, 0).y;
-        f.contentY = toEnd ? end : Math.max(0, Math.min(end - 1, y - f.height / 2));
+        f.contentY = toEnd ? end : Math.round(Math.max(0, Math.min(end - 1, y - f.height / 2)));
     }
 
     function test_sliderDrags_data() {
@@ -332,35 +334,67 @@ TestCase {
         compare(slider.value, SystemControlStore.volume);
     }
 
-    // The handle is a bar of light at the fill's edge, clear of the glyph.
-    function test_sliderHandleFollowsTheValue() {
-        fit.height = 5000;
-        UIStore.quickSettingsHeight = qs.maxHeight;
-        const slider = findChild(qs, "volumeSlider");
-        const handle = findChild(slider, "sliderHandle");
-        const glyph = findChild(slider, "sliderTrack").children.find(c => c.name !== undefined);
-        SystemControlStore.volume = 0;
-        verify(handle.mapToItem(slider, 0, 0).x > glyph.x + glyph.width, "clear of the glyph at 0");
-        const low = handle.mapToItem(slider, 0, 0).x;
-        SystemControlStore.volume = 80;
-        const high = handle.mapToItem(slider, 0, 0).x;
-        verify(high > low, "moves with the value");
-        const edge = slider.width * 0.8;
-        verify(high + handle.width < edge && high + handle.width > edge - 40, "at the fill's edge");
+    // Where along the groove a value sits: Silica's handle centre.
+    function grooveX(track, fraction) {
+        return track.leftMargin + track._highlightPadding + fraction * (track._grooveWidth - 2 * track._highlightPadding);
     }
 
-    // The fill's edge at the handle is flat; it rounds only when full, to meet the track's end.
-    function test_sliderFillEdgeIsFlat() {
+    // Silica's handle covers the end of the lit line at every value: no
+    // line past it, none short of it.
+    function test_sliderHandleCoversTheFillEnd_data() {
+        return [0, 1, 50, 99, 100].map(v => ({
+                    tag: "volume " + v,
+                    volume: v
+                }));
+    }
+    function test_sliderHandleCoversTheFillEnd(data) {
         fit.height = 5000;
         UIStore.quickSettingsHeight = qs.maxHeight;
-        const slider = findChild(qs, "volumeSlider");
-        const fill = findChild(slider, "sliderHandle").parent;
-        SystemControlStore.volume = 50;
-        compare(fill.topRightRadius, 0);
-        compare(fill.bottomRightRadius, 0);
-        verify(fill.topLeftRadius > 0, "rounded at the start");
-        SystemControlStore.volume = 100;
-        compare(fill.topRightRadius, fill.radius);
+        const track = findChild(findChild(qs, "volumeSlider"), "sliderTrack");
+        SystemControlStore.volume = data.volume;
+        tryCompare(track, "sliderValue", data.volume);
+        const handle = track._highlightItem, line = track._progressBarItem;
+        // Both glide to a new value.
+        tryVerify(() => Math.abs(handle.x + handle.width / 2 - grooveX(track, data.volume / 100)) < 0.5, 2000, "handle at the value");
+        tryVerify(() => Math.abs(line.width - (data.volume / 100 * (track._backgroundItem.width - line.height) + line.height)) < 0.5, 2000);
+        const centre = handle.x + handle.width / 2;
+        // The line's lit end is its cap's centre.
+        const end = line.x + line.width - line.height / 2;
+        // The handle is turned upright: its height lies along the groove.
+        verify(Math.abs(end - centre) < handle.height / 2, "line ends under the handle: " + end + " vs " + centre);
+    }
+
+    // A soft tick at either end of a drag, and none between.
+    function test_sliderTicksAtTheEnds() {
+        fit.height = 1300;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const ticks = [];
+        const was = MHaptics.backend;
+        MHaptics.backend = {
+            enabled: true,
+            tick: () => ticks.push("tick"),
+            light: () => {}
+        };
+        waitForRendering(qs);
+        revealSliders();
+        const track = findChild(brightnessSlider(), "sliderTrack");
+        SystemControlStore.brightness = 0;
+        const at = f => track.mapToItem(qs, track.leftMargin + f * track._grooveWidth, track.height / 2);
+        mousePress(qs, at(0.5).x, at(0.5).y);
+        // A finger's first move comes a frame after it lands.
+        wait(20);
+        const path = [];
+        for (let i = 1; i <= 12; ++i)
+            path.push(0.5 + 0.6 * i / 12);
+        for (let i = 1; i <= 24; ++i)
+            path.push(1.1 - 1.2 * i / 24);
+        for (const f of path) {
+            mouseMove(qs, at(f).x, at(f).y);
+            wait(20);
+        }
+        mouseRelease(qs, at(0).x, at(0).y);
+        MHaptics.backend = was;
+        compare(ticks.length, 2, "one at 100, one at 0");
     }
 
     // The night light warms a front light by the warmth under brightness,
@@ -378,7 +412,8 @@ TestCase {
         // The column places it on the next polish.
         wait(50);
         const track = findChild(slider, "sliderTrack");
-        mouseClick(track, track.width * 0.25, track.height / 2);
+        // Silica reads a press along the groove from its margin.
+        mouseClick(track, track.leftMargin + 0.25 * track._grooveWidth, track.height / 2);
         compare(SystemControlStore.nightLightWarmth, 25);
         compare(slider.value, 25);
         SystemControlStore.isNightLightOn = false;
@@ -478,6 +513,7 @@ TestCase {
         verify(nowPlaying().visible);
         verify(!info.visible);
         fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         verify(qs.roomy);
         verify(info.visible && nowPlaying().visible, "a tall shade shows both");
     }
@@ -490,13 +526,15 @@ TestCase {
         compare(bar.sublabel, "Shortwave");
         const play = findChild(bar, "playPauseButton");
         verify(play.visible);
-        compare(play.iconName, "pause");
+        compare(play.glyph, "pause");
+        compare(play.variant, "primary", "lit while it plays");
         verify(!findChild(bar, "previousButton").visible);
         verify(!findChild(bar, "nextButton").visible);
 
         mouseClick(play);
         compare(MPRIS2Controller.calls, ["playPause"]);
-        compare(play.iconName, "play");
+        compare(play.glyph, "play");
+        compare(play.variant, "secondary", "flat while paused");
         verify(play.visible, "controls stay while paused");
         compare(bar.label, "CJME News/Talk 980");
 
@@ -669,13 +707,13 @@ TestCase {
         compare(launchSpy.signalArguments[0][0].id, "settings");
     }
 
-    // As many switches across as fit at 17 mm or the widest name, at least
-    // three and at most five: three on a phone, more on a tablet or a monitor.
+    // As many switches across as fit two touch targets or the widest name, at
+    // least three and at most five.
     function test_columnsFollowTheWidth() {
         const seen = [];
         for (let w = 360; w <= 2400; w += 20) {
             qs.width = w;
-            const s = Math.max(17 * Constants.pixelsPerMm, qs.tileChrome + qs.compactDisc + qs.widestExtraSmall);
+            const s = Math.max(2 * Constants.touchTargetMinimum, qs.tileChrome + (qs.roomy ? qs.discFloor : qs.compactDisc) + qs.widestExtraSmall);
             compare(qs.tileMinWidth, s);
             compare(qs.tileColumns, Math.max(3, Math.min(5, Math.floor((qs.contentWidth + qs.gridGap) / (s + qs.gridGap)))), "at " + w);
             if (qs.tileColumns > 3)
@@ -686,79 +724,453 @@ TestCase {
         compare(seen, [3, 4, 5]);
         qs.width = 720;
         compare(qs.tileColumns, 3);
-    }
-
-    // A tall shade takes the larger text only where the names fit beside the disc.
-    function test_namesFitTheirSwitches() {
+        // A tall phone (the Jolla: 1032 px, 7 mm = 108 px): a tall shade
+        // measures its names beside the smallest disc it draws, and gets four
+        // columns of at least two touch targets each where they fit.
+        const was = Constants.touchTargetMinimum;
+        Constants.touchTargetMinimum = 108;
+        qs.width = 1032;
         fit.height = 5000;
         verify(qs.roomy);
+        const tall = Math.max(2 * 108, qs.tileChrome + qs.discFloor + qs.widestExtraSmall);
+        compare(qs.tileMinWidth, tall);
+        compare(qs.tileColumns, Math.max(3, Math.min(5, Math.floor((qs.contentWidth + qs.gridGap) / (tall + qs.gridGap)))));
+        verify(qs.tileWidth >= 2 * 108 || qs.tileColumns === 3, "a switch is two touch targets wide");
+        // The cards and the shortcuts stay three across on the cards' columns.
+        fuzzyCompare(card("wifi").width, qs.cardWidth, 0.5);
+        compare(findChild(qs, "shortcutsRow").columns, 3);
+        Constants.touchTargetMinimum = was;
+        qs.width = 720;
+    }
+
+    // Every switch and card shares one disc and one type scale; a card
+    // keeps its name's room beside the disc and its chevron's column, and a
+    // switch its widest name.
+    function test_oneDiscAndOneTypeScale() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        verify(qs.roomy);
         verify(qs.widestSmall > 0 && qs.widestExtraSmall > 0);
+        const floor = Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall;
         const widest = qs.largeText ? qs.widestSmall : qs.widestExtraSmall;
-        verify(qs.tileChrome + qs.discSize + widest <= qs.tileWidth + 1 || qs.discSize === qs.compactDisc);
-        verify(qs.discSize >= qs.compactDisc, "a tall shade's discs are no smaller");
+        verify(qs.discSize === floor || qs.tileChrome + qs.discSize + widest <= qs.tileWidth + 1, "the widest name fits beside the disc");
+        const wifi = card("wifi");
+        verify(qs.discSize === floor || wifi.textRoom >= qs.cardNameEms * qs.labelSize - 1, "a card keeps its name's room");
+        const discs = [findChild(wifi, "cardDisc"), findChild(findChild(qs, "batteryCard"), "cardDisc"), findChild(qs, "ring")];
+        for (const d of discs)
+            compare(d.width, qs.discSize);
+        compare(wifi.labelSize, qs.labelSize);
+        compare(wifi.statusSize, qs.statusSize);
+        compare(findChild(qs, "batteryCard").labelSize, qs.labelSize);
+        compare(nowPlaying().labelSize, qs.labelSize);
+        compare(nowPlaying().sublabelSize, qs.statusSize);
+        compare(wifi.height, qs.rowHeight);
+        compare(brightnessSlider().height, qs.rowHeight);
+        verify(nowPlaying().rich, "a tall shade's now playing is rich");
+        fit.height = 400;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        verify(!nowPlaying().rich);
+        compare(nowPlaying().height, qs.rowHeight);
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         qs.width = 1600;
         verify(qs.largeText, "room for the larger text");
+        compare(qs.labelSize, Silica.Theme.fontSizeSmall);
         verify(qs.tileChrome + qs.discSize + qs.widestSmall <= qs.tileWidth);
         qs.width = 720;
     }
 
-    // A tall shade opens as far as its content; a short one fills the space.
-    function test_tallShadeFitsItsContent() {
+    // Now playing sits on a card, as the rows above and below it.
+    function test_nowPlayingSitsOnACard() {
+        MPRIS2Controller.hasActivePlayer = true;
+        MPRIS2Controller.isPlaying = true;
+        const surface = findChild(nowPlaying(), "nowPlayingCard");
+        verify(surface.visible);
+        compare(surface.width, nowPlaying().width);
+        compare(surface.radius, Silica.Theme.paddingMedium);
+    }
+
+    function tiles(item, out) {
+        out = out || [];
+        for (let i = 0; i < item.children.length; ++i) {
+            const c = item.children[i];
+            if (c.hasPage !== undefined && c.label !== undefined)
+                out.push(c);
+            tiles(c, out);
+        }
+        return out;
+    }
+
+    // Automatic brightness is the brightness slider's own switch: its disc,
+    // lit when on, a ring when off; not a switch in the grid.
+    function test_autoBrightnessIsTheSlidersSwitch() {
+        verify(!tiles(qs).find(t => t.iconName === "sun"), "no grid switch");
         fit.height = 5000;
-        compare(qs.fitHeight, Math.ceil(scroll().contentHeight));
-        verify(qs.fitHeight < 5000);
-        fit.height = 400;
-        compare(qs.fitHeight, 400);
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        const slider = brightnessSlider(), disc = findChild(slider, "sliderDisc"), sw = findChild(slider, "sliderSwitch");
+        verify(slider.checkable && disc.visible && sw.visible);
+        compare(sw.Accessible.name, "Auto brightness");
+        fuzzyCompare(disc.width, qs.discSize, 0.5);
+        SystemControlStore.isAutoBrightnessOn = false;
+        verify(Qt.colorEqual(disc.color, Silica.Theme.rgba(MColors.accentFill, 0)), "off: a ring");
+        const level = SystemControlStore.brightness;
+        mouseClick(sw);
+        verify(SystemControlStore.isAutoBrightnessOn);
+        compare(SystemControlStore.brightness, level, "a tap on the disc leaves the level");
+        tryVerify(() => Qt.colorEqual(disc.color, MColors.accentFill), 1000, "on: lit");
+        mouseClick(sw);
+        verify(!SystemControlStore.isAutoBrightnessOn);
+        launchSpy.clear();
+        mousePress(sw);
+        tryVerify(() => launchSpy.count === 1, 2000, "holding the disc opens its page");
+        compare(launchSpy.signalArguments[0][0].route, "display");
+        mouseRelease(sw);
+        verify(!SystemControlStore.isAutoBrightnessOn, "a hold doesn't switch");
+        Display.lightAvailable = false;
+        verify(!disc.visible && !sw.visible, "no sensor, no switch");
+        Display.lightAvailable = true;
+        const was = SettingsManagerCpp.enabledQuickSettingsTiles;
+        SettingsManagerCpp.enabledQuickSettingsTiles = was.filter(id => id !== "autobrightness");
+        verify(!disc.visible, "switched off in Settings");
+        SettingsManagerCpp.enabledQuickSettingsTiles = was;
+        verify(!findChild(qs, "volumeSlider").checkable);
+    }
+
+    // The header's battery only while the battery card is hidden: a short
+    // shade playing music.
+    function test_headerBatteryOnlyWithoutTheCard() {
+        const line = findChild(qs, "batteryLine");
+        verify(!qs.roomy);
+        verify(findChild(qs, "infoRow").visible);
+        verify(!line.visible, "the card shows it");
+        MPRIS2Controller.hasActivePlayer = true;
+        MPRIS2Controller.isPlaying = true;
+        verify(!findChild(qs, "infoRow").visible);
+        verify(line.visible, "music took the card's place");
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        verify(!line.visible, "a tall shade shows the card");
+    }
+
+    // Alarm and event, which aren't switches, have a flat disc, as the
+    // shortcuts; the battery card switches the saver, so its disc is a
+    // switch's: lit when on, a ring when off.
+    function test_infoDiscsFlatOrSwitched() {
+        for (const name of ["alarmCard", "eventCard"]) {
+            const disc = findChild(findChild(qs, name), "cardDisc");
+            verify(Qt.colorEqual(disc.color, MColors.controlFill), name);
+            compare(disc.border.width, 0);
+        }
+        const battery = findChild(findChild(qs, "batteryCard"), "cardDisc");
+        SystemControlStore.isLowPowerMode = false;
+        compare(battery.color.a, 0);
+        verify(battery.border.width > 0);
+        SystemControlStore.isLowPowerMode = true;
+        verify(Qt.colorEqual(battery.color, MColors.accentFill));
+        verify(Qt.colorEqual(battery.border.color, MColors.accentFill), "the ring fills in");
+        SystemControlStore.isLowPowerMode = false;
+    }
+
+    // A switch's disc and status cross-fade as it switches.
+    function test_switchCrossFades() {
+        MMotion.durations = {
+            tap: 400
+        };
+        const ring = findChild(qs, "ring");
+        const tile = ring.parent;
+        const was = tile.on;
+        SystemControlStore.isAirplaneModeOn = false;
+        wait(450);
+        const off = Qt.rgba(ring.color.r, ring.color.g, ring.color.b, ring.color.a);
+        SystemControlStore.isAirplaneModeOn = true;
+        wait(150);
+        verify(!Qt.colorEqual(ring.color, off) && !Qt.colorEqual(ring.color, MColors.accentFill), "between: " + ring.color);
+        tryVerify(() => Qt.colorEqual(ring.color, MColors.accentFill), 1000);
+        MMotion.durations = {};
+        SystemControlStore.isAirplaneModeOn = false;
+    }
+
+    // Today, tomorrow, the weekday within the week, else the date.
+    function test_daysReadRelative() {
+        const alarm = findChild(qs, "alarmCard");
+        const now = new Date();
+        const day = n => new Date(now.getFullYear(), now.getMonth(), now.getDate() + n, 23, 59);
+        AlarmManagerCpp.nextAlarm = day(0).getTime();
+        compare(alarm.status, "Alarm · Today");
+        AlarmManagerCpp.nextAlarm = day(1).getTime();
+        compare(alarm.status, "Alarm · Tomorrow");
+        AlarmManagerCpp.nextAlarm = day(2).getTime();
+        compare(alarm.status, "Alarm · " + Qt.locale().dayName(day(2).getDay(), Locale.ShortFormat));
+        AlarmManagerCpp.nextAlarm = day(6).getTime();
+        compare(alarm.status, "Alarm · " + Qt.locale().dayName(day(6).getDay(), Locale.ShortFormat));
+        AlarmManagerCpp.nextAlarm = day(7).getTime();
+        compare(alarm.status, "Alarm · " + Qt.formatDate(day(7), "d MMM"));
+        AlarmManagerCpp.nextAlarm = 0;
+    }
+
+    // Alarm and event times follow the 12/24-hour setting.
+    function test_timesFollowTheClockSetting() {
+        const alarm = findChild(qs, "alarmCard");
+        const event = findChild(qs, "eventCard");
+        const was = SettingsManagerCpp.timeFormat;
+        const now = new Date();
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 7, 5);
+        AlarmManagerCpp.nextAlarm = tomorrow.getTime();
+        const pad = n => (n < 10 ? "0" : "") + n;
+        CalendarEventsClient.events = [
+            {
+                title: "Stand-up",
+                date: tomorrow.getFullYear() + "-" + pad(tomorrow.getMonth() + 1) + "-" + pad(tomorrow.getDate()),
+                time: "14:30",
+                allDay: false,
+                recurring: "none"
+            }
+        ];
+        SettingsManagerCpp.timeFormat = "24h";
+        compare(alarm.label, "07:05");
+        compare(event.status, "Tomorrow 14:30");
+        SettingsManagerCpp.timeFormat = "12h";
+        compare(alarm.label, Clock.format(tomorrow, "12h"));
+        verify(/^7:05\s?AM$/.test(alarm.label), alarm.label);
+        tomorrow.setHours(14, 30);
+        compare(event.status, "Tomorrow " + Clock.format(tomorrow, "12h"));
+        SettingsManagerCpp.timeFormat = was;
+        AlarmManagerCpp.nextAlarm = 0;
+        CalendarEventsClient.events = [];
+    }
+
+    // The shade frosts the whole space it is given, tall or short: no edge
+    // part-way down the screen. The content's reach paces its reveal.
+    function test_shadeFillsTheScreen() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        compare(qs.height, 5000);
+        compare(qs.contentFit, Math.min(5000, scroll().contentHeight));
+        verify(qs.contentFit < 5000);
+        UIStore.quickSettingsDragging = true;
+        UIStore.quickSettingsHeight = qs.contentFit;
+        tryCompare(qs, "openProgress", 1);
+        UIStore.quickSettingsDragging = false;
+        UIStore.quickSettingsHeight = qs.maxHeight;
     }
 
     function card(id) {
         return findChild(qs, "card_" + id);
     }
 
-    // A tap on a card switches it; the chevron's column, past a hairline,
-    // opens its settings page, its hit area at least the touch minimum.
-    function test_cardTogglesAndChevronOpens() {
+    // A card's disc is its switch; the rest of it, with its chevron, opens
+    // its settings page.
+    function test_cardDiscSwitchesAndBodyOpens() {
         fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         const wifi = card("wifi");
         verify(wifi);
         verify(!qs.tileIds.includes("wifi"), "Wi-Fi is a card, not a switch");
-        verify(findChild(wifi, "cardDivider").visible);
-        const chevron = findChild(wifi, "cardChevron");
-        verify(chevron.width >= Constants.touchTargetMinimum);
+        verify(findChild(wifi, "cardChevron").visible);
+        const toggle = findChild(wifi, "cardSwitch");
         const was = SystemControlStore.isWifiOn;
         SystemControlStore.calls = [];
         launchSpy.clear();
-        mouseClick(wifi, wifi.width / 3, wifi.height / 2);
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2);
         compare(SystemControlStore.calls, ["wifi"]);
         compare(launchSpy.count, 0);
-        mouseClick(chevron, chevron.width - 4, chevron.height / 2);
-        compare(SystemControlStore.calls, ["wifi"], "the chevron doesn't switch");
+        mouseClick(wifi, wifi.width * 0.6, wifi.height / 2);
+        compare(SystemControlStore.calls, ["wifi"], "the text doesn't switch");
         compare(launchSpy.count, 1);
         compare(launchSpy.signalArguments[0][0].id, "settings");
         compare(launchSpy.signalArguments[0][0].route, "wifi");
         SystemControlStore.isWifiOn = was;
     }
 
-    // The battery saver is on the Battery card: a tap switches it, the
-    // chevron opens Battery.
+    // The battery saver is on the Battery card: its disc switches it, the
+    // rest opens Battery.
     function test_batteryCardSwitchesTheSaver() {
         verify(!qs.tileIds.includes("lowpower"));
         fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         const battery = findChild(qs, "batteryCard");
         SystemControlStore.calls = [];
         SystemControlStore.isLowPowerMode = false;
         launchSpy.clear();
-        mouseClick(battery, battery.width / 3, battery.height / 2);
+        const toggle = findChild(battery, "cardSwitch");
+        mouseClick(toggle, toggle.width / 2, toggle.height / 2);
         compare(SystemControlStore.calls, ["lowpower"]);
         verify(battery.on);
         compare(battery.status, "Saver on");
         compare(launchSpy.count, 0);
-        const chevron = findChild(battery, "cardChevron");
-        mouseClick(chevron, chevron.width / 2, chevron.height / 2);
+        mouseClick(battery, battery.width * 0.7, battery.height / 2);
         compare(SystemControlStore.calls, ["lowpower"]);
         compare(launchSpy.count, 1);
         compare(launchSpy.signalArguments[0][0].route, "battery");
         SystemControlStore.isLowPowerMode = false;
+    }
+
+    // Every control's hit area is at least the 7 mm minimum, at the Q25's
+    // and the Jolla's density, however small it is drawn.
+    // Sliders sit on cards as the cards above them: the glyph on the discs'
+    // centre line, the line from where the names start, the value as far in
+    // as the slider's value inset. The header keeps the cards' content inset.
+    function test_slidersAndHeaderKeepTheCardsInsets() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        waitForRendering(qs);
+        const wifi = card("wifi"), disc = findChild(wifi, "cardDisc"), label = findChild(wifi, "cardLabel");
+        const slider = brightnessSlider(), back = findChild(slider, "sliderCard"), track = findChild(slider, "sliderTrack");
+        const value = findChild(slider, "sliderValue");
+        fuzzyCompare(back.mapToItem(qs, 0, 0).x, wifi.mapToItem(qs, 0, 0).x, 0.5);
+        fuzzyCompare(slider.glyphCentre, disc.x + disc.width / 2, 0.5);
+        fuzzyCompare(slider.trackStart, label.mapToItem(wifi, 0, 0).x, 0.5);
+        fuzzyCompare(track._backgroundItem.x, slider.trackStart, 0.5);
+        fuzzyCompare(slider.width - value.x - value.width, Silica.Theme.paddingLarge, 0.5);
+        verify(value.x - (track._backgroundItem.x + track._backgroundItem.width) >= Silica.Theme.paddingSmall, "the line stops short of the value");
+        const date = findChild(qs, "dateLabel"), power = findChild(qs, "powerButton");
+        const cardLeft = wifi.mapToItem(qs, 0, 0).x;
+        fuzzyCompare(date.mapToItem(qs, 0, 0).x, cardLeft + disc.x, 0.5);
+        const lastCard = card("bluetooth");
+        fuzzyCompare(lastCard.mapToItem(qs, lastCard.width, 0).x - power.mapToItem(qs, power.width, 0).x, disc.x, 0.5);
+    }
+
+    function test_touchTargets_data() {
+        return [
+            {
+                tag: "Q25 295 dpi",
+                minimum: Math.round(7 * 295 / 25.4),
+                tall: false
+            },
+            {
+                tag: "Jolla 392 dpi",
+                minimum: Math.round(7 * 392 / 25.4),
+                tall: true
+            }
+        ];
+    }
+    function test_touchTargets(data) {
+        resetPlayer(true);
+        MPRIS2Controller.canGoPrevious = true;
+        MPRIS2Controller.canGoNext = true;
+        fit.height = data.tall ? 5000 : 400;
+        const was = Constants.touchTargetMinimum;
+        Constants.touchTargetMinimum = data.minimum;
+        wait(0);
+        const hit = item => {
+            const m = item.objectName === "cardSwitch" || item.objectName === "sliderTrack" ? item : item.children.find(c => c.hasOwnProperty("pressAndHoldInterval") && c.anchors.margins !== undefined);
+            return m ? Qt.size(m.width, m.height) : Qt.size(0, 0);
+        };
+        const targets = [findChild(card("wifi"), "cardSwitch"), findChild(findChild(qs, "batteryCard"), "cardSwitch"), findChild(qs, "settingsButton"), findChild(qs, "powerButton"), findChild(nowPlaying(), "previousButton"), findChild(nowPlaying(), "playPauseButton"), findChild(nowPlaying(), "nextButton"), findChild(brightnessSlider(), "sliderTrack"), findChild(brightnessSlider(), "sliderSwitch")];
+        for (const t of targets) {
+            if (!t.visible)
+                continue;
+            const area = t.objectName === "cardSwitch" || t.objectName === "sliderTrack" || t.objectName === "sliderSwitch" ? Qt.size(t.width, t.height) : Qt.size(t.width + 2 * t.hitMargin, t.height + 2 * t.hitMargin);
+            verify(area.width >= data.minimum && area.height >= data.minimum, t.objectName + " " + area.width + "x" + area.height);
+        }
+        // The transport's hit areas meet but don't overlap.
+        const prev = findChild(nowPlaying(), "previousButton"), play = findChild(nowPlaying(), "playPauseButton");
+        waitForItemPolished(play.parent);
+        const gap = play.mapToItem(qs, 0, 0).x - play.hitMargin - (prev.mapToItem(qs, 0, 0).x + prev.width + prev.hitMargin);
+        verify(gap >= -0.5, "previous and play overlap by " + -gap);
+        Constants.touchTargetMinimum = was;
+    }
+
+    // Long names fade inside their room: a disc's gap clear of the chevron
+    // or the card's edge, of the next column, and of the transport.
+    function test_longNamesFadeInTheirRoom_data() {
+        return [
+            {
+                tag: "short shade",
+                tall: false
+            },
+            {
+                tag: "tall shade",
+                tall: true
+            }
+        ];
+    }
+    function test_longNamesFadeInTheirRoom(data) {
+        resetPlayer(true);
+        MPRIS2Controller.trackTitle = "Unfinished Sympathy (Paul Oakenfold Mix, 2012 Remaster) — Extended";
+        MPRIS2Controller.trackArtist = "Massive Attack featuring Shara Nelson and the Orchestra";
+        fit.height = data.tall ? 5000 : 400;
+        SystemControlStore.isWifiOn = true;
+        SystemStatusStore.wifiConnected = true;
+        SystemStatusStore.wifiNetwork = "Quinn Home Extended Mesh Network 5 GHz";
+        SystemControlStore.isBluetoothOn = true;
+        BluetoothManagerCpp.pairedDevices = [
+            {
+                name: "Patrick's WH-1000XM5 Wireless Headphones",
+                alias: "Patrick's WH-1000XM5 Wireless Headphones",
+                connected: true
+            }
+        ];
+        const now = new Date();
+        const pad = n => (n < 10 ? "0" : "") + n;
+        CalendarEventsClient.events = [
+            {
+                title: "Quarterly planning review with the whole design team",
+                date: now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate() + (now.getHours() >= 23 ? 0 : 0)),
+                time: "23:59",
+                allDay: false,
+                recurring: "none"
+            }
+        ];
+        qs.refreshAgenda();
+        wait(0);
+        const gap = Silica.Theme.paddingMedium;
+        for (const id of ["wifi", "bluetooth"]) {
+            const c = card(id), label = findChild(c, "cardLabel"), divider = findChild(c, "cardDivider"), chevron = findChild(c, "cardChevron");
+            verify(label.implicitWidth > label.width, id + " fades");
+            const end = label.mapToItem(c, label.width, 0).x;
+            verify(end <= divider.x - Silica.Theme.paddingSmall + 0.5, id + " ends " + (divider.x - end) + " from the hairline");
+            // The chevron centred in its column, clear of the card's edge.
+            fuzzyCompare(chevron.x + chevron.width / 2, (divider.x + c.width) / 2, 0.5);
+            verify(c.width - chevron.x - chevron.width >= Silica.Theme.paddingSmall / 2 - 0.5);
+        }
+        const event = findChild(qs, "eventCard"), eventLabel = findChild(event, "cardLabel");
+        verify(eventLabel.implicitWidth > eventLabel.width, "the event fades");
+        verify(eventLabel.mapToItem(event, eventLabel.width, 0).x <= event.width - gap + 0.5);
+        const bar = nowPlaying(), title = findChild(bar, "nowPlayingTitle"), artist = findChild(bar, "nowPlayingArtist");
+        verify(title.implicitWidth > title.width && artist.implicitWidth > artist.width, "track and artist fade");
+        const titleEnd = title.mapToItem(bar, title.width, 0).x;
+        if (data.tall) {
+            verify(titleEnd <= bar.width - gap + 0.5);
+        } else {
+            const prev = findChild(bar, "previousButton");
+            verify(titleEnd <= prev.mapToItem(bar, 0, 0).x - prev.hitMargin + 0.5, "clear of previous's hit area");
+        }
+        // A switch's name stops short of the next column by a small padding.
+        const tile = tiles(qs)[0];
+        const tileLabel = findChild(tile, "tileLabel");
+        verify(tile.width - tileLabel.mapToItem(tile, tileLabel.width, 0).x >= Silica.Theme.paddingSmall - 0.5);
+        CalendarEventsClient.events = [];
+        BluetoothManagerCpp.pairedDevices = [];
+    }
+
+    // Rich, on a tall shade: the app, the position, the transport in a row of
+    // its own. Compact: one row and a line for the position. Paused reads
+    // paused.
+    function test_nowPlayingRichAndCompact() {
+        resetPlayer(true);
+        MPRIS2Controller.trackTitle = "Teardrop";
+        MPRIS2Controller.trackArtist = "Massive Attack";
+        MPRIS2Controller.playerName = "Music";
+        MPRIS2Controller.trackLength = 331e6;
+        MPRIS2Controller.position = 102e6;
+        MPRIS2Controller.canSeek = true;
+        const bar = nowPlaying();
+        verify(bar.rich);
+        verify(findChild(bar, "positionSlider").visible);
+        compare(findChild(bar, "nowPlayingSource").text, "Music");
+        compare(findChild(bar, "positionSlider").value, 102);
+        MPRIS2Controller.isPlaying = false;
+        compare(findChild(bar, "nowPlayingSource").text, "Music · Paused");
+        fit.height = 400;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        verify(!bar.rich);
+        verify(!findChild(bar, "positionSlider").visible);
+        verify(findChild(bar, "progressLine").visible);
+        MPRIS2Controller.trackLength = 0;
+        verify(!findChild(bar, "progressLine").visible, "a stream has no position");
+        MPRIS2Controller.position = 0;
+        MPRIS2Controller.canSeek = false;
     }
 
     function test_batteryShowsTimeLeftOrToFull() {
@@ -781,6 +1193,7 @@ TestCase {
 
     function test_nextAlarmAndEvent() {
         fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
         const alarm = findChild(qs, "alarmCard");
         const event = findChild(qs, "eventCard");
         AlarmManagerCpp.nextAlarm = 0;
@@ -809,6 +1222,6 @@ TestCase {
         mouseClick(event);
         compare(launchSpy.signalArguments[0][0].id, "calendar");
         CalendarEventsClient.events = [];
-        compare(event.status, "No events");
+        compare(event.status, "Nothing this week");
     }
 }

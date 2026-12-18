@@ -54,7 +54,8 @@ MQSSlider 1.0 ../../../../../shell/qml/ui/MQSSlider.qml
 MEinkSwipe 1.0 ../../../../../shell/qml/ui/MEinkSwipe.qml
 MEinkScroll 1.0 ../../../../../shell/qml/ui/MEinkScroll.qml
 MAxisDrag 1.0 ../../../../../shell/qml/ui/MAxisDrag.qml
-MNowBar 1.0 ../../../../../shell/qml/ui/MNowBar.qml
+MMediaGlyph 1.0 ../../../../../shell/qml/ui/MMediaGlyph.qml
+MQSNowPlaying 1.0 ../../../../../shell/qml/ui/MQSNowPlaying.qml
 singleton WindowOrigins 1.0 ../../../../../shell/qml/core/WindowOrigins.qml
 GestureTracker 1.0 GestureTracker.qml
 WindowTextureItem 1.0 WindowTextureItem.qml
