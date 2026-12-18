@@ -9,7 +9,7 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QString, QVariant};
+use cxx_qt_lib::{QString, QStringList, QVariant};
 
 use super::{dbus, later, pool, q, Launch, Map, Tasks};
 use crate::apps::{self, App};
@@ -911,15 +911,15 @@ impl Tasks {
             }
             runner.bus_dir = bus_proxy::dir(&instance).to_string_lossy().into_owned();
         }
-        let mut command =
-            sandbox::command_line(&sandbox::argv(&runner, &pool::runner_path(), &policy));
+        let mut argv = sandbox::argv(&runner, &pool::runner_path(), &policy);
         if let Some((route, params)) = self.as_mut().take_route() {
-            command = format!("{command} --route \"{route}\"");
+            argv.extend(["--route".to_owned(), route.clone()]);
             env.insert(q("MARATHON_APP_ROUTE"), QVariant::from(&q(&route)));
             if !params.is_empty() {
                 env.insert(q("MARATHON_APP_ROUTE_PARAMS"), QVariant::from(&q(&params)));
             }
         }
+        let command = argv.join(" ");
         let launch = Launch {
             app_id: app.id.clone(),
             name: app.name.clone(),
@@ -934,7 +934,9 @@ impl Tasks {
             .rust_mut()
             .pending_by_command
             .insert(command.clone(), launch);
-        self.as_mut().spawn_requested(&q(&command), &env);
+        let arguments: QStringList = argv[1..].iter().map(|a| q(a)).collect();
+        self.as_mut()
+            .spawn_runner_requested(&q(&command), &q(&argv[0]), &arguments, &env);
         let id = app.id.clone();
         later(self.qt_thread(), LAUNCH_HOLD, move |mut obj| {
             obj.as_mut().rust_mut().launching.remove(&id);
