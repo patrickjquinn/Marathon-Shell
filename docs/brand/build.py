@@ -42,11 +42,8 @@ TAGLINE = "Mainline Linux, built for the long run."
 def read_master():
     svg = MASTER.read_text()
     circle = re.search(r'<circle id="disc" cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"', svg)
-    m = re.search(r'<path id="m" transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)"'
-                  r'[^>]*\bd="([^"]+)"', svg, re.S)
-    cx, cy, r = map(float, circle.groups())
-    tx, ty, s, d = float(m.group(1)), float(m.group(2)), float(m.group(3)), m.group(4)
-    return (cx, cy, r), d, [(tx + x * s, ty + y * s) for x, y in path_points(d)]
+    d = re.search(r'<path id="m"[^>]*\bd="([^"]+)"', svg, re.S).group(1)
+    return tuple(map(float, circle.groups())), d, path_points(d)
 
 
 def path_points(d):
@@ -87,7 +84,7 @@ def circle_d(cx, cy, r):
             f"A{fmt(r)} {fmt(r)} 0 1 1 {fmt(cx)} {fmt(cy - r)}Z")
 
 
-# ── The proposed cuts (docs/brand/BRAND_GUIDE.md, "Proposed refinements") ──
+# ── The small cut ──────────────────────────────────────────────────────
 
 def m_cut(cx, cy, w, h, stem, outer, inner, joint):
     """An M of the master's construction: stems `stem` wide, the outer V's
@@ -99,13 +96,18 @@ def m_cut(cx, cy, w, h, stem, outer, inner, joint):
             (cx, y0 + inner * h), (x0 + stem, y0 + joint * h), (x0 + stem, y1)]
 
 
-# R1: the master's M at scale 1 on the 96 grid (stem = 1/16 of the disc) and
-# centred on the disc, not one unit low.
-R1 = m_cut(48, 48, 36, 30, 6, 18 / 30, 26 / 30, 10 / 30)
-# R2, the small cut for 16-20 px: a bigger, heavier M on the 16 px pixel
-# grid (6 units a pixel): 8 px wide, 6 px tall, 2 px stems, so the V still
-# shows at favicon size.
-R2 = m_cut(48, 48, 48, 36, 12, 0.55, 0.92, 0.30)
+# For 16-20 px: a bigger, heavier M on the 16 px pixel grid (6 units a
+# pixel): 8 px wide, 6 px tall, 2 px stems, so the V still shows.
+SMALL = m_cut(48, 48, 48, 36, 12, 0.55, 0.92, 0.30)
+
+
+def small_d():
+    return path_d(SMALL)
+
+
+def path_d(pts):
+    """The SVG path the code copies: absolute, on the 96 grid."""
+    return "M" + " ".join(f"{fmt(x)} {fmt(y)}" for x, y in pts) + "z"
 
 
 # ── Marks ──────────────────────────────────────────────────────────────
@@ -298,9 +300,10 @@ def boot_svg(w, h, scale, disc, m, epaper=False):
     return svg_doc(w, h, body, defs)
 
 
-# Panel, Plymouth device scale (shell/main.cpp plymouthDeviceScale): 2 from
-# 1200 lines up when both axes pass 192 dpi.
+# Panel and the splash's layout scale (marathon.script, shell/main.cpp
+# splashScale): 2 from 1200 lines up. Plymouth itself runs at scale 1.
 DEVICES = [
+    ("oneplus-enchilada", 1080, 2280, 2, False),
     ("jolla-jp2601", 1032, 2272, 2, False),
     ("zinwa-q25", 720, 720, 1, False),
     ("hackberrypi-cm5", 720, 720, 1, False),
@@ -339,32 +342,33 @@ def build():
         if name != "marathon-mark":  # the master is hand-kept
             (svg_dir / f"{name}.svg").write_text(text)
 
-    prop = ASSETS / "proposal"
-    prop.mkdir(exist_ok=True)
-    (prop / "marathon-mark-r1.svg").write_text(mark_svg("colour", disc, R1))
-    (prop / "marathon-mark-r2-small.svg").write_text(mark_svg("colour", disc, R2))
-    (prop / "marathon-mark-r2-small-glyph.svg").write_text(mark_svg("glyph", disc, R2))
+    out["marathon-mark-small"] = mark_svg("colour", disc, SMALL)
+    out["marathon-mark-small-glyph"] = mark_svg("glyph", disc, SMALL)
+    out["marathon-mark-small-epaper"] = mark_svg("epaper", disc, SMALL)
+    for name in ("marathon-mark-small", "marathon-mark-small-glyph", "marathon-mark-small-epaper"):
+        (svg_dir / f"{name}.svg").write_text(out[name])
+
     # Marathon Flash's desktop icon: the mark on an ink tile.
+    app = ASSETS / "app"
+    app.mkdir(exist_ok=True)
     flash = svg_doc(96, 96, f'<rect x="1" y="1" width="94" height="94" rx="21" fill="{INK}" stroke="#2a2a2b" stroke-width="1"/>'
                     + mark_body("colour", disc, m, 14, 14, 68 / 96), GRADIENT)
-    (prop / "marathon-flash-icon.svg").write_text(flash)
+    (app / "marathon-flash-icon.svg").write_text(flash)
     for s in (32, 48, 128, 256, 512, 1024):
-        rsvg(flash, prop / f"marathon-flash-icon-{s}.png", s, s)
-    subprocess.run(["magick"] + [str(prop / f"marathon-flash-icon-{s}.png") for s in (32, 48, 256)]
-                   + [str(prop / "marathon-flash-icon.ico")], check=True)
-    for s in (16, 20):
-        rsvg(mark_svg("colour", disc, R2), prop / f"marathon-mark-r2-small-{s}.png", s, s)
-        rsvg(mark_svg("glyph", disc, R2).replace("currentColor", "#ffffff"),
-             prop / f"marathon-mark-r2-small-glyph-white-{s}.png", s, s)
+        rsvg(flash, app / f"marathon-flash-icon-{s}.png", s, s)
+    subprocess.run(["magick"] + [str(app / f"marathon-flash-icon-{s}.png") for s in (32, 48, 256)]
+                   + [str(app / "marathon-flash-icon.ico")], check=True)
 
     master = MASTER.read_text()
     # Marks at the launcher and app sizes.
-    for s in (16, 24, 32, 48, 64, 96, 128, 256, 512, 1024):
-        rsvg(master, png_dir / f"marathon-mark-{s}.png", s, s)
-    for s in (16, 24, 32, 48):
-        rsvg(out["marathon-mark-glyph"].replace("currentColor", "#ffffff"),
+    # 16 and 20 px take the small cut.
+    sized = lambda s, v: out[("marathon-mark-small" if s <= 20 else "marathon-mark") + v]
+    for s in (16, 20, 24, 32, 48, 64, 96, 128, 256, 512, 1024):
+        rsvg(sized(s, ""), png_dir / f"marathon-mark-{s}.png", s, s)
+    for s in (16, 20, 24, 32, 48):
+        rsvg(sized(s, "-glyph").replace("currentColor", "#ffffff"),
              png_dir / f"marathon-mark-glyph-white-{s}.png", s, s)
-        rsvg(out["marathon-mark-glyph"].replace("currentColor", INK),
+        rsvg(sized(s, "-glyph").replace("currentColor", INK),
              png_dir / f"marathon-mark-glyph-ink-{s}.png", s, s)
     for name in ("marathon-lockup-horizontal", "marathon-lockup-horizontal-ink"):
         rsvg(out[name], png_dir / f"{name}-1200.png", 1200)
@@ -376,7 +380,7 @@ def build():
     web.mkdir(exist_ok=True)
     (web / "favicon.svg").write_text(master)
     for s in (16, 32, 48, 192, 512):
-        rsvg(master, web / f"favicon-{s}.png", s, s)
+        rsvg(sized(s, ""), web / f"favicon-{s}.png", s, s)
     subprocess.run(["magick"] + [str(web / f"favicon-{s}.png") for s in (16, 32, 48)]
                    + [str(web / "favicon.ico")], check=True)
     tile = lambda pad: svg_doc(96, 96, f'<rect width="96" height="96" fill="{INK}"/>'
@@ -407,45 +411,56 @@ def build():
 
 # ── Verification: the copies in the code against the master ────────────
 
+JSX_M = re.compile(r'"(M10 43V13[^"]*)"')
+QML_PATH = re.compile(r'"(M[\d. ]+V[^"]*z)"')
+WORDMARK_CAP = 30  # the M's height on the 96 grid: MarathonWordmark.qml's units
+
+
 def verify(disc, m):
-    master_d = re.search(r'\bd="([^"]+)"', MASTER.read_text().split('id="m"')[1]).group(1)
-    sources = {
-        "shell/qml/ui/MMarathonMark.qml": r'path: "([^"]+)"',
-        "docs/redesign/marathonos/project/design-system/ds-foundations.jsx": r'M_PATH = "([^"]+)"',
-        "shell/resources/branding/marathon-boot-splash.svg": r'<path d="(M10[^"]+)"',
-    }
     ok = True
-    for rel, rx in sources.items():
+
+    def check(rel, same, what=""):
+        nonlocal ok
+        ok &= same
+        print(f"  {'same' if same else 'DIFFERS'}  {rel}{what}")
+
+    def read(rel):
         p = ROOT / rel
         if not p.exists():
             print(f"  skip {rel} (not checked out)")
-            continue
-        got = re.search(rx, p.read_text()).group(1)
-        same = got == master_d
-        ok &= same
-        print(f"  {'same' if same else 'DIFFERS'}  {rel}")
-    want = path_points(master_d)
-    for rel, rx in {
-        "crates/marathon-flasher-gui/src/ui.rs": r"\((\d+)\., (\d+)\.\)",
-    }.items():
-        p = ROOT / rel
-        if p.exists():
-            got = [(float(a), float(b)) for a, b in re.findall(rx, p.read_text())[:12]]
-            same = got == want
-            ok &= same
-            print(f"  {'same' if same else 'DIFFERS'}  {rel} (points)")
-    py = ROOT / "packaging/packages/marathon-plymouth-theme/build-marathon-logo.py"
-    if py.exists():
-        cmds = re.findall(r'\("([MLHVlhvZ])"(?:, (-?\d+))?(?:, (-?\d+))?\)', py.read_text())
-        d = "".join(c + " ".join(n for n in (a, b) if n) for c, a, b in cmds)
-        same = path_points(d) == want
-        ok &= same
-        print(f"  {'same' if same else 'DIFFERS'}  {py.relative_to(ROOT)} (points)")
-    # The shipped Plymouth PNG: the M's ink box against the master's.
-    png = ROOT / "packaging/packages/marathon-plymouth-theme/marathon-logo.png"
-    if png.exists():
-        print("  plymouth marathon-logo.png M box (px):", m_box(Image.open(png)),
-              "master:", master_box(disc, m, 96, 200))
+            return None
+        return p.read_text()
+
+    want, small = m, SMALL
+    pts = lambda d: [(round(x, 3), round(y, 3)) for x, y in path_points(d)]
+    rnd = lambda ps: [(round(x, 3), round(y, 3)) for x, y in ps]
+
+    qml = read("marathon-silica/Marathon/Silica/MarathonMark.qml")
+    if qml is not None:
+        found = [pts(d) for d in QML_PATH.findall(qml)]
+        check("MarathonMark.qml", rnd(want) in found and rnd(small) in found, " (mark, small cut)")
+    word = read("marathon-silica/Marathon/Silica/MarathonWordmark.qml")
+    if word is not None:
+        check("MarathonWordmark.qml", f'"{wordmark(WORDMARK_CAP)[0]}"' in word, " (outlines)")
+    rs = read("crates/marathon-flash-gui/src/ui.rs")
+    if rs is not None:
+        got = [(float(a), float(b)) for a, b in re.findall(r"\((\d+)\., (\d+)\.\)", rs)[:12]]
+        check("ui.rs", rnd(got) == rnd(want), " (M points)")
+        check("ui.rs", f'"{wordmark(WORDMARK_CAP)[0]}"' in rs, " (wordmark outlines)")
+    for rel in ("docs/redesign/marathonos/project/design-system/ds-foundations.jsx",
+                "docs/redesign/marathonos/project/screens-shell.jsx",
+                "docs/redesign/marathonos/project/site/Marathon OS - Website.html"):
+        text = read(rel)
+        if text is not None:
+            found = JSX_M.findall(text)
+            check(rel, bool(found) and all(rnd([(x + 20, y + 20) for x, y in pts(d)]) == rnd(want) for d in found))
+    # Plymouth's PNGs, made by build-marathon-logo.py from the master: the
+    # M's ink box against the master's.
+    theme = ROOT / "packaging/packages/marathon-plymouth-theme"
+    for name, k in (("marathon-logo.png", 1), ("marathon-logo@2x.png", 2)):
+        if (theme / name).exists():
+            got, exp = m_box(Image.open(theme / name)), master_box(disc, m, 96 * k, 200 * k)
+            check(f"plymouth {name}", all(abs(g - e) <= 0.5 for g, e in zip(got, exp)), f" M box {got} vs {exp}")
     return ok
 
 
