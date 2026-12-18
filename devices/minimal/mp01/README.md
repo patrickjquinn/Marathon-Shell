@@ -40,7 +40,7 @@ declares it but stock loads no driver for it.
 | Cameras | S5K3P3SP main (i2c2, 4 lanes), BF2553L front (i2c4, 2 lanes) | not described | No mainline driver for either sensor; Minimal's `mp01-kernel` has both as MTK imgsensor drivers. Rails are GPIO-switched LDOs, not the Q25's WL2868C. The DT has a third sensor (`main_two`, i2c8) that `ProjectConfig.mk` doesn't list, so it is probably not fitted. Plan in "Cameras" below |
 | Flash | LM3643 (i2c6 0x63), OCP81375 (i2c8 0x64) | untested | |
 | Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | work (r17): all probe, compass self-test passes, light reads the firmware's lux | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light follows the vendor firmware: gain switching, dark floor and stock's `als_cali.json` gain. Proximity: no working emitter found, so it is not registered (see "Proximity" below) |
-| Fingerprint | FocalTech FT9392, 40x196 strip, on SPI0's pads (GPIO30-33), IRQ GPIO8, reset GPIO10 | chip ID and raw frames read (as an overlay on r21; the DT node is r22); no libfprint driver yet | SPI0 is the TEE's, so the bus is bit-banged (`spi-gpio`) and libfprint reads it over spidev (`mp01-0056`..`0058`). Open host driver: fte3600. See "Fingerprint" below |
+| Fingerprint | FocalTech FT9392, 40x196 strip, on SPI0's pads (GPIO30-33), IRQ GPIO8, reset GPIO10 | driver opens, calibrates and arms finger detection through fprintd (r21 with the overlay); no finger touched yet, threshold untuned | SPI0 is the TEE's, so the bus is bit-banged (`spi-gpio`) and libfprint's `focaltech_ft93xx` reads it over spidev (`mp01-0056`..`0058`). See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 
 ## The system
@@ -149,10 +149,24 @@ What the MP01 does (2026-12-18, unit on `7.0.0-mp01`):
 
 `mp01-0056`..`0058` add the `focaltech,ft9392` binding, its spidev entry
 and the DT node; the reset and interrupt lines are named `FP_RST_N` and
-`FP_INT` for userspace. Left to do: a libfprint driver (fte3600's FT93xx
-path behind our devicetree spidev lookup, as the Jolla's GF3956), a
-matcher for the strip, fprintd and the lock screen. Stock's navigation
-keys (`ff_key`) are out of scope.
+`FP_INT` for userspace. Stock's navigation keys (`ff_key`) are out of
+scope.
+
+libfprint's `focaltech_ft93xx` (`libfprint` 0011) is fte3600's FT93xx
+core behind the Jolla's spidev lookup. It calibrates finger detection on
+first open (FDT DAC 122/123 on this unit; about 1.1 s, then 80 ms a
+re-open), holds the image DAC at 118, and takes each touch against a
+no-finger frame from just before it arms detection. The frame minus that
+background, flattened and contrast-stretched, is a 196 x 36 ridge image
+for goodixmilan's matcher, now sized by its images (0010).
+`device-minimal-mp01-marathon` loads the bus and spidev, lets fprintd
+open the GPIO lines, starts it at boot and keeps prints on the encrypted
+home; the shell offers the fingerprint in setup and on the lock screen
+once fprintd has a device.
+
+Not yet seen: a real touch. `MATCH_THRESHOLD` (26) and the contact level
+come from synthetic touches; the capture tool, bench and runbook for the
+real ones are in [fingerprint/](fingerprint/README.md).
 
 ## Shared and board-specific
 
