@@ -1578,7 +1578,7 @@ impl Notifier {
                 .notify(
                     &fl!("update-app"),
                     self.id,
-                    "arrow-circle-up",
+                    "marathon-mark",
                     summary,
                     body,
                     actions,
