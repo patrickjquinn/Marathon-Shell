@@ -152,8 +152,8 @@ Item {
 
         x: art.x + art.width + Silica.Theme.paddingMedium
         y: root.rich ? art.y + (art.height - height) / 2 : (root.rowHeight - height) / 2
-        // Clear of the transport's hit areas.
-        width: root.rich ? root.width - x - Silica.Theme.paddingMedium : transport.x - x - Math.max(Silica.Theme.paddingMedium, (Constants.touchTargetMinimum - root.discSize) / 2)
+        // As far in as the sliders' values; compact, clear of the transport's hit areas.
+        width: root.rich ? root.width - x - Silica.Theme.paddingLarge : transport.x - x - Math.max(Silica.Theme.paddingMedium, (Constants.touchTargetMinimum - root.discSize) / 2)
 
         Silica.Label {
             objectName: "nowPlayingTitle"
@@ -199,9 +199,14 @@ Item {
             height: root.length > 0 ? scrubber.height : Silica.Theme.paddingMedium
             visible: root.rich
 
+            // As a slider row: the elapsed time on the discs' centre line, the
+            // line from the text's start, the time left as far in as a value.
             Silica.Label {
+                id: elapsed
+
+                x: Math.max(Silica.Theme.paddingMedium, Silica.Theme.paddingMedium + root.discSize / 2 - width / 2)
                 anchors.verticalCenter: scrubber.verticalCenter
-                width: scrubber.leftMargin
+                width: timeMetrics.advanceWidth("-" + root.clock(root.length))
                 horizontalAlignment: Text.AlignHCenter
                 visible: root.length > 0
                 text: root.clock(scrubber.down ? scrubber.value : root.position)
@@ -217,8 +222,9 @@ Item {
                 objectName: "positionSlider"
                 visible: root.length > 0
                 width: parent.width
-                leftMargin: Silica.Theme.paddingMedium * 2 + timeMetrics.advanceWidth("-" + root.clock(root.length))
-                rightMargin: leftMargin
+                // Silica paints its line a paddingMedium past each margin.
+                leftMargin: Math.max(Silica.Theme.paddingMedium * 2 + root.discSize, elapsed.x + elapsed.width + Silica.Theme.paddingMedium) + Silica.Theme.paddingMedium
+                rightMargin: Silica.Theme.paddingLarge + elapsed.width + Silica.Theme.paddingMedium * 2
                 minimumValue: 0
                 maximumValue: Math.max(1, root.length)
                 handleVisible: root.canSeek
@@ -235,9 +241,10 @@ Item {
             }
             Silica.Label {
                 anchors.right: parent.right
+                anchors.rightMargin: Silica.Theme.paddingLarge
                 anchors.verticalCenter: scrubber.verticalCenter
-                width: scrubber.rightMargin
-                horizontalAlignment: Text.AlignHCenter
+                width: elapsed.width
+                horizontalAlignment: Text.AlignRight
                 visible: root.length > 0
                 text: "-" + root.clock(root.length - (scrubber.down ? scrubber.value : root.position))
                 color: Silica.Theme.secondaryColor
@@ -259,12 +266,12 @@ Item {
         }
     }
 
-    // Previous, play or pause, next: on the compact card's right, or centred
-    // in the rich card's own row.
+    // Previous, play or pause, next: on the compact card's right, as far in
+    // as the sliders' values, or centred in the rich card's own row.
     Row {
         id: transport
 
-        x: root.rich ? (root.width - width) / 2 : root.width - width - Silica.Theme.paddingMedium
+        x: root.rich ? (root.width - width) / 2 : root.width - width - Silica.Theme.paddingLarge
         y: root.rich ? richColumn.y + richColumn.height - Math.max(Constants.touchTargetMinimum, root.playSize) / 2 - height / 2 : (root.rowHeight - height) / 2
         spacing: root.transportPitch - (root.discSize + root.playSize) / 2
 

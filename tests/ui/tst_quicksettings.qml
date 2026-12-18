@@ -966,6 +966,29 @@ TestCase {
 
     // Every control's hit area is at least the 7 mm minimum, at the Q25's
     // and the Jolla's density, however small it is drawn.
+    // Sliders sit on cards as the cards above them: the glyph on the discs'
+    // centre line, the line from where the names start, the value as far in
+    // as the slider's value inset. The header keeps the cards' content inset.
+    function test_slidersAndHeaderKeepTheCardsInsets() {
+        fit.height = 5000;
+        UIStore.quickSettingsHeight = qs.maxHeight;
+        waitForRendering(qs);
+        const wifi = card("wifi"), disc = findChild(wifi, "cardDisc"), label = findChild(wifi, "cardLabel");
+        const slider = brightnessSlider(), back = findChild(slider, "sliderCard"), track = findChild(slider, "sliderTrack");
+        const value = findChild(slider, "sliderValue");
+        fuzzyCompare(back.mapToItem(qs, 0, 0).x, wifi.mapToItem(qs, 0, 0).x, 0.5);
+        fuzzyCompare(slider.glyphCentre, disc.x + disc.width / 2, 0.5);
+        fuzzyCompare(slider.trackStart, label.mapToItem(wifi, 0, 0).x, 0.5);
+        fuzzyCompare(track._backgroundItem.x, slider.trackStart, 0.5);
+        fuzzyCompare(slider.width - value.x - value.width, Silica.Theme.paddingLarge, 0.5);
+        verify(value.x - (track._backgroundItem.x + track._backgroundItem.width) >= Silica.Theme.paddingSmall, "the line stops short of the value");
+        const date = findChild(qs, "dateLabel"), power = findChild(qs, "powerButton");
+        const cardLeft = wifi.mapToItem(qs, 0, 0).x;
+        fuzzyCompare(date.mapToItem(qs, 0, 0).x, cardLeft + disc.x, 0.5);
+        const lastCard = card("bluetooth");
+        fuzzyCompare(lastCard.mapToItem(qs, lastCard.width, 0).x - power.mapToItem(qs, power.width, 0).x, disc.x, 0.5);
+    }
+
     function test_touchTargets_data() {
         return [
             {
@@ -1052,10 +1075,13 @@ TestCase {
         wait(0);
         const gap = Silica.Theme.paddingMedium;
         for (const id of ["wifi", "bluetooth"]) {
-            const c = card(id), label = findChild(c, "cardLabel"), chevron = findChild(c, "cardChevron");
+            const c = card(id), label = findChild(c, "cardLabel"), divider = findChild(c, "cardDivider"), chevron = findChild(c, "cardChevron");
             verify(label.implicitWidth > label.width, id + " fades");
             const end = label.mapToItem(c, label.width, 0).x;
-            verify(end <= chevron.x - gap + 0.5, id + " ends " + (chevron.x - end) + " from the chevron");
+            verify(end <= divider.x - Silica.Theme.paddingSmall + 0.5, id + " ends " + (divider.x - end) + " from the hairline");
+            // The chevron centred in its column, clear of the card's edge.
+            fuzzyCompare(chevron.x + chevron.width / 2, (divider.x + c.width) / 2, 0.5);
+            verify(c.width - chevron.x - chevron.width >= Silica.Theme.paddingSmall / 2 - 0.5);
         }
         const event = findChild(qs, "eventCard"), eventLabel = findChild(event, "cardLabel");
         verify(eventLabel.implicitWidth > eventLabel.width, "the event fades");

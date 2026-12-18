@@ -75,6 +75,9 @@ Item {
     readonly property real glyphSize: Math.round(discSize * 0.6)
     // Every row (cards, switches, sliders, now playing) is as tall as a card:
     // the disc or the text, padded.
+    // A card's chevron column: what the name's room leaves, from the chevron
+    // and a small padding up to a medium padding each side of it.
+    readonly property real chevronColumn: Math.max(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingSmall, Math.min(Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingMedium * 2, tileWidth - Silica.Theme.paddingMedium * 2 - Silica.Theme.paddingSmall - discSize - cardNameEms * labelSize))
     readonly property real rowHeight: Math.max(discSize, Math.ceil(labelMetrics.height) + Math.ceil(statusMetrics.height)) + Silica.Theme.paddingMedium * 2
     // Between every two sections, and from the status bar to the date: on a
     // tall shade, which has the height, the page's side margin.
@@ -693,9 +696,11 @@ Item {
             }
 
             // ── Date, Settings and Power ─────────────────────────
-            // A row as tall as a disc: the date on the discs' centre line.
+            // A row as tall as a disc: the date on the discs' centre line,
+            // inset as the cards' content is.
             Item {
-                width: parent.width
+                x: Silica.Theme.paddingMedium
+                width: parent.width - Silica.Theme.paddingMedium * 2
                 height: quickSettings.discSize
 
                 Silica.Label {
@@ -765,6 +770,7 @@ Item {
                         width: (parent.width - (quickSettings.cards.length - 1) * parent.spacing) / quickSettings.cards.length
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
+                        chevronColumn: quickSettings.chevronColumn
                         glyphSize: quickSettings.glyphSize
                         labelSize: quickSettings.labelSize
                         statusSize: quickSettings.statusSize
@@ -898,6 +904,7 @@ Item {
                     height: quickSettings.rowHeight
                     glyphSize: quickSettings.glyphSize
                     glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    trackStart: Silica.Theme.paddingMedium * 2 + quickSettings.discSize
                     valueSize: quickSettings.labelSize
                     width: parent.width
                     iconName: "sun"
@@ -910,6 +917,7 @@ Item {
                     height: quickSettings.rowHeight
                     glyphSize: quickSettings.glyphSize
                     glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    trackStart: Silica.Theme.paddingMedium * 2 + quickSettings.discSize
                     valueSize: quickSettings.labelSize
                     visible: SystemControlStore.hasWarmLight && SystemControlStore.isNightLightOn
                     width: parent.width
@@ -923,6 +931,7 @@ Item {
                     height: quickSettings.rowHeight
                     glyphSize: quickSettings.glyphSize
                     glyphCentre: Silica.Theme.paddingMedium + quickSettings.discSize / 2
+                    trackStart: Silica.Theme.paddingMedium * 2 + quickSettings.discSize
                     valueSize: quickSettings.labelSize
                     width: parent.width
                     iconName: "speaker-high"
@@ -992,6 +1001,7 @@ Item {
                         width: (parent.width - 2 * parent.spacing) / 3
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
+                        chevronColumn: quickSettings.chevronColumn
                         glyphSize: quickSettings.glyphSize
                         labelSize: quickSettings.labelSize
                         statusSize: quickSettings.statusSize
@@ -1005,6 +1015,7 @@ Item {
                         width: (parent.width - 2 * parent.spacing) / 3
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
+                        chevronColumn: quickSettings.chevronColumn
                         glyphSize: quickSettings.glyphSize
                         labelSize: quickSettings.labelSize
                         statusSize: quickSettings.statusSize
@@ -1020,6 +1031,7 @@ Item {
                         width: (parent.width - 2 * parent.spacing) / 3
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
+                        chevronColumn: quickSettings.chevronColumn
                         glyphSize: quickSettings.glyphSize
                         labelSize: quickSettings.labelSize
                         statusSize: quickSettings.statusSize

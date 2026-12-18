@@ -3,8 +3,9 @@ import MarathonOS.Shell
 import Sailfish.Silica 1.0 as Silica
 import Marathon.Silica 1.0 as Silica
 
-// Quick Settings slider: Silica's slider, as Settings shows brightness and
-// volume, between its glyph and its value. A tick at either end.
+// Quick Settings slider: a card row as the cards around it, its glyph where
+// their discs sit, Silica's slider from where their text starts, and the
+// value at the right, as far in as the cards' chevrons. A tick at either end.
 Item {
     id: root
 
@@ -14,13 +15,25 @@ Item {
     property real to: 100
     property string a11yName: ""
     property real glyphSize: Silica.Theme.iconSizeSmall
-    // From the row's ends to the glyph's and the value's centres.
+    // From the row's left to the glyph's centre, and to where the line starts.
     property real glyphCentre: Silica.Theme.paddingLarge + glyphSize / 2
+    property real trackStart: glyphCentre * 2
+    // From the row's right to the value's right.
+    property real valueInset: Silica.Theme.paddingLarge
     property real valueSize: Silica.Theme.fontSizeSmall
 
     signal moved(real value)
 
     implicitHeight: Silica.Theme.itemSizeExtraSmall
+
+    Rectangle {
+        objectName: "sliderCard"
+        anchors.fill: parent
+        radius: Silica.Theme.paddingMedium
+        color: MColors.controlFill
+        border.width: MColors.eink ? 1 : 0
+        border.color: MColors.border
+    }
 
     GlyphIcon {
         x: root.glyphCentre - width / 2
@@ -33,13 +46,16 @@ Item {
     Silica.Slider {
         id: slider
 
+        // Silica paints its line this far past each margin.
+        readonly property real glass: Silica.Theme.paddingMedium
+
         objectName: "sliderTrack"
         anchors.verticalCenter: parent.verticalCenter
         width: parent.width
         // The whole row, and at least the 7 mm minimum.
         height: Math.max(parent.height, Constants.touchTargetMinimum)
-        leftMargin: root.glyphCentre * 2
-        rightMargin: root.glyphCentre * 2
+        leftMargin: root.trackStart + glass
+        rightMargin: root.valueInset + valueMetrics.advanceWidth("100") + Silica.Theme.paddingMedium + glass
         minimumValue: root.from
         maximumValue: root.to
         // Whole values: the stores take an int.
@@ -63,11 +79,16 @@ Item {
     Text {
         objectName: "sliderValue"
         anchors.right: parent.right
+        anchors.rightMargin: root.valueInset
         anchors.verticalCenter: parent.verticalCenter
-        width: root.glyphCentre * 2
-        horizontalAlignment: Text.AlignHCenter
+        horizontalAlignment: Text.AlignRight
         text: Math.round(slider.sliderValue)
         color: slider.highlighted ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
+        font: valueMetrics.font
+    }
+    FontMetrics {
+        id: valueMetrics
+
         font.family: Silica.Theme.fontFamily
         font.pixelSize: root.valueSize
         font.features: ({

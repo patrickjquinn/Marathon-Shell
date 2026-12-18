@@ -4,8 +4,9 @@ import Sailfish.Silica 1.0 as Silica
 
 // Quick Settings card: a disc and text on a card. A tap on the card opens
 // what it shows. A switch card's disc is its switch, lit when on and a ring
-// when off, and a chevron at the right says the rest opens; a card that
-// isn't a switch has a flat disc, as the shade's other actions.
+// when off, and a hairline and a chevron in a column of their own say the
+// rest opens; a card that isn't a switch has a flat disc, as the shade's
+// other actions.
 Item {
     id: card
 
@@ -19,10 +20,11 @@ Item {
     property real glyphSize: Silica.Theme.iconSizeSmall
     property real labelSize: Silica.Theme.fontSizeExtraSmall
     property real statusSize: Silica.Theme.fontSizeTiny
-    // The chevron's column: its glyph's box.
-    readonly property real columnWidth: checkable ? chevron.size : 0
-    // Where the text may run to: a disc's gap short of the hairline or the edge.
-    readonly property real textRoom: width - textColumn.x - columnWidth - Silica.Theme.paddingMedium
+    // The chevron's column, past the hairline, the chevron centred in it.
+    property real chevronColumn: Silica.Theme.iconSizeExtraSmall + Silica.Theme.paddingSmall
+    readonly property real columnWidth: checkable ? chevronColumn : 0
+    // Where the text may run to: short of the hairline, or the edge.
+    readonly property real textRoom: width - textColumn.x - (checkable ? columnWidth + Silica.Theme.paddingSmall : Silica.Theme.paddingMedium)
 
     signal toggled
     signal opened
@@ -127,12 +129,21 @@ Item {
         }
     }
 
+    Rectangle {
+        objectName: "cardDivider"
+        visible: card.checkable
+        x: parent.width - card.columnWidth
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1
+        height: parent.height - Silica.Theme.paddingMedium * 2
+        color: MColors.whiteOverlay16
+    }
     GlyphIcon {
         id: chevron
 
         objectName: "cardChevron"
         visible: card.checkable
-        x: parent.width - card.columnWidth
+        x: parent.width - card.columnWidth + (card.columnWidth - size) / 2
         anchors.verticalCenter: parent.verticalCenter
         name: "caret-right"
         size: Silica.Theme.iconSizeExtraSmall
