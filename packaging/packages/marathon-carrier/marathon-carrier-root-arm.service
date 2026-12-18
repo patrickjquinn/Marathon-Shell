@@ -1,7 +1,8 @@
 [Unit]
 Description=Boot the root image a system update installed
 Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/OTA.md
-ConditionPathExists=/usr/lib/sysupdate.d/marathon-10-carrier-root.transfer
+ConditionPathExists=|/usr/lib/sysupdate.d/marathon-10-carrier-root.transfer
+ConditionPathExists=|/usr/lib/sysupdate.d/marathon-10-system.transfer
 RequiresMountsFor=/boot
 After=local-fs.target marathon-carrier-esp-readonly.service
 # Stopped after these at shutdown, so the state it carries is final and no

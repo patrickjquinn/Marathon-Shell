@@ -2,6 +2,7 @@
 """marathon-carrier-root-install: the Q25's q25-root-install tests, run on the
 carrier one with the Q25's carrier.conf, and its names on another carrier."""
 import importlib.util
+import os
 import subprocess
 import tempfile
 import unittest
@@ -70,6 +71,165 @@ class OtherCarrier(unittest.TestCase):
             r = subprocess.run(['sh', str(SCRIPT), '--conf', str(conf), 'arm'], capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0)
             self.assertIn('CARRIER_NAME', r.stderr)
+
+
+MP01_CONF = ('CARRIER_NAME=mp01\nCARRIER_DTB=mediatek/mp01.dtb\n'
+             'CARRIER_CMDLINE=/usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf\n'
+             'CARRIER_LAYER=minimal-mp01-device\n')
+SYS = 'marathon-system_marathon_edge_'
+DEV = 'minimal-mp01-device_marathon_edge_'
+LEGACY = ('title Marathon\nlinux /mp01-boot/old/linux.efi\ninitrd /mp01-boot/old/initramfs\n'
+          'options console=tty0 pmos_boot_uuid=F362 mp01.rootfs_file=/var/lib/marathon/images/old.ext4\n')
+# A layer image's erofs mounts as its stand-in tree; umount takes several.
+LAYER_MOUNT = ('#!/bin/sh\ncase "$1 $2" in\n'
+               '"-t erofs") rmdir "$6" && ln -s "$5.d" "$6" ;;\n'
+               '"--bind --make-private") rmdir "$4" && ln -s "$3" "$4" ;;\n'
+               '*) exit 1 ;;\nesac\n')
+LAYER_UMOUNT = '#!/bin/sh\nfor m; do rm "$m"; done\n'
+
+
+def layer_image(path, **fields):
+    """An erofs of two blocks and its trailer, as marathon-layer writes them."""
+    head = bytearray(8192)
+    head[1060:1064] = (2).to_bytes(4, 'little')
+    text = 'MARATHON-LAYER 1\n' + ''.join(f'{k}={v}\n' for k, v in fields.items())
+    path.write_bytes(bytes(head) + text.encode().ljust(4096, b'\0'))
+
+
+class LayerArm(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        top = Path(self.tmp.name)
+        self.conf = top / 'carrier.conf'
+        self.conf.write_text(MP01_CONF)
+        self.esp, self.carrier, self.root, self.bin = top / 'esp', top / 'carrier', top / 'root', top / 'bin'
+        self.entries = self.esp / 'loader/entries'
+        self.entries.mkdir(parents=True)
+        (self.esp / 'loader/loader.conf').write_text('default marathon-mp01-*\n')
+        (self.entries / 'marathon-mp01-a-old.conf').write_text(LEGACY)
+        self.images = self.carrier / 'var/lib/marathon/images'
+        self.images.mkdir(parents=True)
+        (self.images / 'old.ext4').write_bytes(b'running')
+        self.bin.mkdir()
+        for name, text in (('mount', LAYER_MOUNT), ('umount', LAYER_UMOUNT)):
+            (self.bin / name).write_text(text)
+            (self.bin / name).chmod(0o755)
+        self.boot(LEGACY)
+        for rel, text in (('etc/os-release', 'IMAGE_ID=minimal-mp01\nVARIANT_ID=marathon\nVERSION_ID=edge\n'
+                                              'IMAGE_VERSION=26121801\n'),
+                          ('etc/machine-id', 'a' * 32 + '\n'),
+                          ('etc/shadow', 'root:$6$pw:1::::::\nmarathon:!:1::::::\n'),
+                          ('var/lib/bluetooth/0A:91/info', 'paired\n')):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text(text)
+        (self.root / 'var/lib/bluetooth').chmod(0o700)
+        (self.root / 'run').mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def boot(self, entry):
+        options = next(line for line in entry.splitlines() if line.startswith('options '))
+        (self.root / 'proc').mkdir(parents=True, exist_ok=True)
+        (self.root / 'proc/cmdline').write_text('initrd=\\initramfs ' + options.removeprefix('options ') + '\n')
+
+    def system(self, version, level=1):
+        path = self.images / f'{SYS}{version}.erofs'
+        layer_image(path, KIND='system', VERSION=version, PLATFORM_LEVEL=level, HASH_OFFSET=12288,
+                    ROOT_HASH='5' * 64)
+        tree = Path(f'{path}.d')
+        (tree / 'etc').mkdir(parents=True)
+        (tree / 'etc/shadow').write_text('root:*:1::::::\nmarathon:!:1::::::\n')
+        return tree
+
+    def device(self, version, level=1, system_min=None, kernel=True):
+        path = self.images / f'{DEV}{version}.erofs'
+        layer_image(path, KIND='device', VERSION=version, PLATFORM_LEVEL=level,
+                    SYSTEM_MIN=system_min or version, HASH_OFFSET=12288, ROOT_HASH='d' * 64)
+        tree = Path(f'{path}.d')
+        tree.mkdir()
+        if kernel:
+            for rel in ('boot/linux.efi', 'boot/initramfs', 'boot/dtbs/mediatek/mp01.dtb'):
+                (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tree / rel).write_bytes(b'k')
+            (tree / 'usr/lib/kernel-cmdline.d').mkdir(parents=True)
+            (tree / 'usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf').write_text('console=tty0 quiet\n')
+        return tree
+
+    def arm(self, check=True):
+        cmd = ['sh', str(SCRIPT), '--conf', str(self.conf), '--esp', str(self.esp), '--carrier', str(self.carrier),
+               '--root', str(self.root), '--no-remount', 'arm']
+        env = dict(os.environ, PATH=f'{self.bin}:{os.environ["PATH"]}')
+        return subprocess.run(cmd, check=check, capture_output=True, text=True, env=env)
+
+    def test_arms_the_newest_pair_with_the_phones_state(self):
+        self.system('26121902')
+        self.device('26121901')
+        self.device('26121801')
+        self.arm()
+        name = '26121902_26121901'
+        entry = (self.entries / f'marathon-mp01-b-{name}+3.conf').read_text()
+        self.assertEqual(entry, (
+            f'title Marathon\nlinux /mp01-boot/{name}/linux.efi\ninitrd /mp01-boot/{name}/initramfs\n'
+            f'devicetree /mp01-boot/{name}/mp01.dtb\noptions console=tty0 quiet pmos_boot_uuid=F362 '
+            f'mp01.system=/var/lib/marathon/images/{SYS}26121902.erofs mp01.system_hash={"5" * 64}:12288 '
+            f'mp01.device=/var/lib/marathon/images/{DEV}26121901.erofs mp01.device_hash={"d" * 64}:12288 '
+            f'mp01.state=/var/lib/marathon/state/{name}\nsort-key marathon-mp01\nversion {name}\n'))
+        self.assertIn('mp01.rootfs_file=/var/lib/marathon/images/old.ext4',
+                      (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertTrue((self.esp / f'mp01-boot/{name}/linux.efi').is_file())
+        upper = self.carrier / f'var/lib/marathon/state/{name}/upper'
+        self.assertTrue((self.carrier / f'var/lib/marathon/state/{name}/work').is_dir())
+        self.assertEqual((upper / 'etc/machine-id').read_text(), 'a' * 32 + '\n')
+        self.assertEqual((upper / 'var/lib/bluetooth/0A:91/info').read_text(), 'paired\n')
+        self.assertEqual((upper / 'var/lib/bluetooth').stat().st_mode & 0o777, 0o700)
+        self.assertEqual((upper / 'etc/shadow').read_text(), 'root:$6$pw:1::::::\nmarathon:!:1::::::\n')
+        self.assertFalse((upper / 'etc/os-release').exists())
+
+    def test_a_system_no_device_layer_fits_is_not_armed(self):
+        self.system('26121902', level=2)
+        self.device('26121901', level=1)
+        before = sorted(p.name for p in self.entries.iterdir())
+        self.arm()
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()), before)
+        self.assertEqual((self.root / 'run/marathon-update-arm-failed').read_text(),
+                         'version=26121902\nreason=device\n')
+
+    def test_a_device_layer_built_for_a_newer_system_is_passed_over(self):
+        self.system('26121902')
+        self.device('26121903', system_min='26121903')
+        self.device('26121801')
+        self.arm()
+        self.assertTrue((self.entries / 'marathon-mp01-b-26121902_26121801+3.conf').exists())
+
+    def test_the_running_pair_is_not_armed_again_and_stale_state_goes(self):
+        self.system('26121902')
+        self.device('26121901')
+        self.arm()
+        name = '26121902_26121901'
+        entry = (self.entries / f'marathon-mp01-b-{name}+3.conf').read_text()
+        self.boot(entry)
+        (self.carrier / 'var/lib/marathon/state/26121801_26121801/upper').mkdir(parents=True)
+        self.system('26121903')
+        self.arm()
+        new = f'marathon-mp01-b-26121903_26121901+3.conf'
+        self.assertTrue((self.entries / new).exists())
+        self.assertIn(f'mp01.state=/var/lib/marathon/state/{name}',
+                      (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertEqual(sorted(p.name for p in (self.carrier / 'var/lib/marathon/state').iterdir()),
+                         [name, '26121903_26121901'])
+        self.boot((self.entries / new).read_text())
+        out = self.arm().stdout
+        self.assertEqual(out, '')
+
+    def test_a_device_layer_without_a_kernel_is_not_armed(self):
+        self.system('26121902')
+        self.device('26121901', kernel=False)
+        r = self.arm(check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('the device layer has none', r.stderr)
+        self.assertFalse((self.carrier / 'var/lib/marathon/state/26121902_26121901').exists())
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()), ['marathon-mp01-a-old.conf'])
 
 
 if __name__ == '__main__':
