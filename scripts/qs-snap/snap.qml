@@ -142,6 +142,8 @@ Window {
             Modem.simPresent = false;
             SystemControlStore.isCellularDataOn = false;
         }
+        if (has("manual"))
+            SystemControlStore.isAutoBrightnessOn = false;
         if (has("radiosoff")) {
             SystemControlStore.isWifiOn = false;
             SystemStatusStore.wifiConnected = false;
@@ -268,6 +270,8 @@ Window {
                 "content": qs.contentFit,
                 "drawn": qs.drawnHeight,
                 "chevronColumn": qs.chevronColumn,
+                "tileMinWidth": qs.tileMinWidth,
+                "widestName": qs.widestExtraSmall,
                 "available": qs.availableHeight
             }));
             win.dump(win.contentItem);
