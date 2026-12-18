@@ -1,188 +1,105 @@
 #!/usr/bin/env python3
-# Generate marathon-logo.png for the Plymouth boot splash. Produces a
-# 200x200 RGBA PNG with:
-#   • subtle teal halo (radial fade) behind the disc
-#   • teal-gradient disc, ~96 px diameter
-#   • black "M" path centred inside the disc, sized to 58 % of disc
-# All per docs/redesign/marathonos/project/design-system/ds-foundations.jsx.
+# The splash's images, from the brand master (docs/brand/assets/svg/
+# marathon-mark.svg) and docs/brand/build.py's wordmark. Needs Pillow,
+# fontTools and rsvg-convert.
 #
-# Run from this directory: ./build-marathon-logo.py (--epaper for the
-# e-paper theme's logo and PIN dot)
-# Output: marathon-logo.png
+#   ./build-marathon-logo.py            the colour theme: logo, wordmark, PIN dot, @2x
+#   ./build-marathon-logo.py --epaper   the e-paper theme, 1-bit
+#
+# @2x files are the same images at twice the pixels, for panels the script
+# lays out at scale 2 (marathon.script, ui).
 
-import cairo
-import math
-import os
+import io
+import random
+import subprocess
+import sys
+from pathlib import Path
 
-SIZE = 200
-DISC_R = 48          # disc radius (matches the 96 px diameter spec)
-HALO_R = DISC_R + 22 # halo outer radius
-M_HEIGHT_FRAC = 0.58 # M = 58 % of disc per the DS spec
-CX = CY = SIZE / 2
+from PIL import Image
 
-# M path in its own 56x56 viewBox per the JSX spec. Translated to render
-# centred on (0,0) — we Cairo-translate to disc centre before drawing.
-M_PATH_VIEWBOX = 56
-M_PATH = [
-    ("M", 10, 44),
-    ("V", 14),
-    ("h", 6),
-    ("l", 12, 18),
-    ("l", 12, -18),
-    ("h", 6),
-    ("v", 30),
-    ("h", -6),
-    ("V", 24),
-    ("L", 28, 40),
-    ("L", 16, 24),
-    ("v", 20),
-    ("Z",),
-]
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "docs" / "brand"))
+import build as brand  # noqa: E402
+
+CANVAS = 200  # the logo image; the disc is 96 across at its centre
+CAP = 12      # the wordmark's cap height: the stacked lockup's D / 8
 
 
-def draw_path(ctx, cmds):
-    """Replay an SVG-style path on a Cairo context.
+def png(svg, width, height):
+    out = subprocess.run(["rsvg-convert", "-w", str(width), "-h", str(height)],
+                         input=svg.encode(), capture_output=True, check=True).stdout
+    return Image.open(io.BytesIO(out)).convert("RGBA")
 
-    The path d-string is parsed into absolute/relative segments in M_PATH
-    above; this dispatcher walks each segment. M / L are absolute moves /
-    lines; m / l are relative; H/V/h/v are horizontal / vertical lines.
-    Z closes the subpath.
-    """
-    x = y = 0
-    for cmd in cmds:
-        op = cmd[0]
-        if op == "M":
-            x, y = cmd[1], cmd[2]
-            ctx.move_to(x, y)
-        elif op == "m":
-            x, y = x + cmd[1], y + cmd[2]
-            ctx.move_to(x, y)
-        elif op == "L":
-            x, y = cmd[1], cmd[2]
-            ctx.line_to(x, y)
-        elif op == "l":
-            x, y = x + cmd[1], y + cmd[2]
-            ctx.line_to(x, y)
-        elif op == "H":
-            x = cmd[1]
-            ctx.line_to(x, y)
-        elif op == "h":
-            x += cmd[1]
-            ctx.line_to(x, y)
-        elif op == "V":
-            y = cmd[1]
-            ctx.line_to(x, y)
-        elif op == "v":
-            y += cmd[1]
-            ctx.line_to(x, y)
-        elif op in ("Z", "z"):
-            ctx.close_path()
+
+def logo_svg(disc, m):
+    pad = (CANVAS - 96) / 2
+    r0, r1 = 48 - 4, 48 + 22
+    c = CANVAS / 2
+    halo = (f'<radialGradient id="halo" cx="{c}" cy="{c}" r="{r1}" gradientUnits="userSpaceOnUse">'
+            f'<stop offset="{r0 / r1}" stop-color="#1ce8b5" stop-opacity="0.55"/>'
+            f'<stop offset="{(r0 + r1) / 2 / r1}" stop-color="#1ce8b5" stop-opacity="0.18"/>'
+            f'<stop offset="1" stop-color="#1ce8b5" stop-opacity="0"/></radialGradient>')
+    body = (f'<circle cx="{c}" cy="{c}" r="{r1}" fill="url(#halo)"/>'
+            + brand.mark_body("colour", disc, m, pad, pad))
+    return brand.svg_doc(CANVAS, CANVAS, body, brand.GRADIENT + halo)
+
+
+def dither(im):
+    # The HyperPixel's 18-bit bus bands the gradient and Plymouth cannot
+    # dither: ±2 LSB of fixed noise, invisible at 8 bits.
+    px = im.load()
+    rand = random.Random(42)
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = px[x, y]
+            if a:
+                px[x, y] = tuple(max(0, min(255, v + rand.randint(-2, 2))) for v in (r, g, b)) + (a,)
+    return im
+
+
+def wordmark_svg(k, fill):
+    """The wordmark at cap CAP * k with a pixel to spare all round (the O
+    overshoots), on a canvas whose 1x width is whole, so @2x is exactly
+    twice the 1x image."""
+    d, w = brand.wordmark(CAP * k)
+    width = (int(w / k) + 2) * k
+    return brand.svg_doc(width, (CAP + 2) * k, f'<path transform="translate({k} {k})" d="{d}" fill="{fill}"/>'), width
+
+
+def dot_svg(k, fill):
+    return brand.svg_doc(12 * k, 12 * k, f'<circle cx="{6 * k}" cy="{6 * k}" r="{6 * k}" fill="{fill}"/>')
+
+
+def one_bit(im):
+    """Ink where the image is more than half covered: no grey edges, which
+    an e-paper panel shows as speckle."""
+    grey = Image.new("L", im.size, 255)
+    grey.paste(im.convert("L"), mask=im.getchannel("A"))
+    return grey.point(lambda p: 0 if p < 128 else 255).convert("1")
 
 
 def render():
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, SIZE, SIZE)
-    ctx = cairo.Context(surface)
-
-    # ─ Halo: radial gradient teal → transparent. Soft outer glow that
-    #   matches the JSX `boxShadow: 0 0 24px var(--teal-halo)` plus the
-    #   broader ambient fade in the BootSplash mockup.
-    halo = cairo.RadialGradient(CX, CY, DISC_R - 4, CX, CY, HALO_R)
-    halo.add_color_stop_rgba(0.0, 0.11, 0.91, 0.71, 0.55)
-    halo.add_color_stop_rgba(0.5, 0.11, 0.91, 0.71, 0.18)
-    halo.add_color_stop_rgba(1.0, 0.11, 0.91, 0.71, 0.0)
-    ctx.set_source(halo)
-    ctx.arc(CX, CY, HALO_R, 0, 2 * math.pi)
-    ctx.fill()
-
-    # ─ Disc: vertical teal gradient #1de9b6 → #00bfa5
-    disc = cairo.LinearGradient(CX, CY - DISC_R, CX, CY + DISC_R)
-    disc.add_color_stop_rgba(0.0, 0x1d / 255, 0xe9 / 255, 0xb6 / 255, 1.0)
-    disc.add_color_stop_rgba(1.0, 0x00 / 255, 0xbf / 255, 0xa5 / 255, 1.0)
-    ctx.set_source(disc)
-    ctx.arc(CX, CY, DISC_R, 0, 2 * math.pi)
-    ctx.fill_preserve()
-    # Subtle 1 px white border for the JSX "inset 0 1px 0 rgba(255,255,255,0.3)"
-    # glassy lift; render as a thin stroke INSIDE the disc.
-    ctx.set_source_rgba(1, 1, 1, 0.18)
-    ctx.set_line_width(1)
-    ctx.stroke()
-
-    # ─ Black M, centred in the disc and sized to M_HEIGHT_FRAC of disc.
-    m_target = DISC_R * 2 * M_HEIGHT_FRAC
-    scale = m_target / M_PATH_VIEWBOX
-    ctx.save()
-    # Translate to disc centre, then move back by half-scaled-viewbox so
-    # the (0..56, 0..56) path renders centred on (CX, CY).
-    ctx.translate(CX - (M_PATH_VIEWBOX * scale) / 2, CY - (M_PATH_VIEWBOX * scale) / 2)
-    ctx.scale(scale, scale)
-    draw_path(ctx, M_PATH)
-    ctx.set_source_rgb(0, 0, 0)
-    ctx.fill()
-    ctx.restore()
-
-    # Bake ordered dither into the PNG. HyperPixel 4.0 Square drives the
-    # panel over an 18-bpp DPI bus and quantises the smooth disc gradient
-    # to 6 bpc per channel WITHOUT dithering, producing the visible Mach
-    # bands the user reported. We add ±1-LSB random noise per pixel
-    # *inside the disc + halo region* — invisible on higher-bit panels,
-    # breaks the banding on 18-bit ones. Plymouth doesn't have a runtime
-    # dither shader so it has to be baked into the asset.
-    from PIL import Image
-    import random
-    import io
-    buf = io.BytesIO()
-    surface.write_to_png(buf)
-    buf.seek(0)
-    im = Image.open(buf).convert("RGBA")
-    px = im.load()
-    rand = random.Random(42)  # deterministic — same output every build
-    for y in range(SIZE):
-        for x in range(SIZE):
-            r, g, b, a = px[x, y]
-            if a == 0:
-                continue
-            # ±1 jitter on each colour channel. ~1 LSB on 6-bpc; invisible
-            # on 8-bpc, breaks the banding on 6-bpc panels.
-            jr = max(0, min(255, r + rand.randint(-2, 2)))
-            jg = max(0, min(255, g + rand.randint(-2, 2)))
-            jb = max(0, min(255, b + rand.randint(-2, 2)))
-            px[x, y] = (jr, jg, jb, a)
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "marathon-logo.png")
-    im.save(out, "PNG")
-    print(f"wrote {out} ({SIZE}x{SIZE}) with ordered dither")
+    disc, _, m = brand.read_master()
+    for k, suffix in ((1, ""), (2, "@2x")):
+        dither(png(logo_svg(disc, m), CANVAS * k, CANVAS * k)).save(HERE / f"marathon-logo{suffix}.png", optimize=True)
+        svg, w = wordmark_svg(k, "#ffffff")
+        png(svg, w, (CAP + 2) * k).save(HERE / f"marathon-wordmark{suffix}.png", optimize=True)
+        png(dot_svg(k, brand.TEAL_BOTTOM), 12 * k, 12 * k).save(HERE / f"pin-dot{suffix}.png", optimize=True)
+    print("wrote marathon-logo, marathon-wordmark and pin-dot, 1x and @2x")
 
 
 def render_epaper():
-    """The e-paper theme's logo and PIN dot: flat black on white, no halo
-    or dither, which an e-paper panel shows as grey speckle."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, SIZE, SIZE)
-    ctx = cairo.Context(surface)
-    ctx.arc(CX, CY, DISC_R, 0, 2 * math.pi)
-    ctx.set_source_rgb(0, 0, 0)
-    ctx.fill()
-    m_target = DISC_R * 2 * M_HEIGHT_FRAC
-    scale = m_target / M_PATH_VIEWBOX
-    ctx.translate(CX - (M_PATH_VIEWBOX * scale) / 2, CY - (M_PATH_VIEWBOX * scale) / 2)
-    ctx.scale(scale, scale)
-    draw_path(ctx, M_PATH)
-    ctx.set_source_rgb(1, 1, 1)
-    ctx.fill()
-    surface.write_to_png(os.path.join(here, "epaper-logo.png"))
-
-    dot = cairo.ImageSurface(cairo.FORMAT_ARGB32, 12, 12)
-    ctx = cairo.Context(dot)
-    ctx.arc(6, 6, 6, 0, 2 * math.pi)
-    ctx.set_source_rgb(0, 0, 0)
-    ctx.fill()
-    dot.write_to_png(os.path.join(here, "epaper-pin-dot.png"))
-    black = cairo.ImageSurface(cairo.FORMAT_RGB24, 4, 4)
-    black.write_to_png(os.path.join(here, "epaper-black.png"))
-    print("wrote epaper-logo.png, epaper-pin-dot.png and epaper-black.png")
+    disc, _, m = brand.read_master()
+    save = lambda im, name: im.convert("1").save(HERE / name, optimize=True)
+    save(brand.one_bit(CANVAS, disc, m, scale_to=96), "epaper-logo.png")
+    svg, w = wordmark_svg(1, "#000000")
+    save(one_bit(png(svg, w, CAP + 2)), "epaper-wordmark.png")
+    save(one_bit(png(dot_svg(1, "#000000"), 12, 12)), "epaper-pin-dot.png")
+    save(Image.new("1", (4, 4), 0), "epaper-black.png")
+    print("wrote epaper-logo, epaper-wordmark, epaper-pin-dot and epaper-black, 1-bit")
 
 
 if __name__ == "__main__":
-    import sys
     if sys.argv[1:] == ["--epaper"]:
         render_epaper()
     else:
