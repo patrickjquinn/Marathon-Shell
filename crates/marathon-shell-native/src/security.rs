@@ -7,7 +7,6 @@
 use crate::i18n::fl;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -1467,20 +1466,8 @@ fn write_secret(path: &Path, pin: &str) -> std::io::Result<()> {
     let mut salt = [0u8; 16];
     fs::File::open("/dev/urandom")?.read_exact(&mut salt)?;
     let hash = argon2_hash(pin, &salt).ok_or_else(|| std::io::Error::other("argon2"))?;
-    let path = path.to_path_buf();
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    file.write_all(format!("argon2id:{}:{}", hex(&salt), hex(&hash)).as_bytes())?;
-    file.sync_all()?;
-    fs::rename(tmp, path)
+    let secret = format!("argon2id:{}:{}", hex(&salt), hex(&hash));
+    marathon_rt::fs::write_private(path, secret.as_bytes())
 }
 
 /// Checks a PIN against any format the shell has stored: Argon2id, the

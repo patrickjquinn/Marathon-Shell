@@ -5,8 +5,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Mutex, OnceLock};
@@ -938,22 +936,8 @@ fn file() -> PathBuf {
     dirs::config().join("marathon-os/Marathon Shell.conf")
 }
 
-/// As `QSaveFile`: a full new file, then a rename over the old one.
 fn write(text: &str) -> std::io::Result<()> {
-    let path = file();
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let temp = path.with_extension("conf.new");
-    let mut out = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&temp)?;
-    out.write_all(text.as_bytes())?;
-    out.sync_all()?;
-    fs::rename(&temp, &path)
+    marathon_rt::fs::write_private(&file(), text.as_bytes())
 }
 
 impl Drop for SettingsRust {
