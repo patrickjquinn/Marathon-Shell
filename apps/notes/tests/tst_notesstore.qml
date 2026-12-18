@@ -53,6 +53,44 @@ TestCase {
         compare(Store.parse("{\"a\":1}"), []);
     }
 
+    function test_decode() {
+        compare(Store.decode(""), {
+            notes: [],
+            nextId: 1,
+            legacy: false
+        });
+        compare(Store.decode(JSON.stringify([note(2), note(7)])).nextId, 8);
+        verify(Store.decode("[]").legacy);
+        compare(Store.decode("{oops"), null);
+        compare(Store.decode("{\"a\":1}"), null);
+        compare(Store.decode(JSON.stringify({
+            version: 3,
+            nextId: 1,
+            notes: []
+        })), null);
+        compare(Store.decode(JSON.stringify({
+            version: 2,
+            notes: []
+        })), null);
+    }
+
+    function test_idsOutliveTheirNotes() {
+        const saved = Store.decode(Store.encode([note(4)], 1));
+        compare(saved.nextId, 5);
+        const emptied = Store.decode(Store.encode([], saved.nextId));
+        compare(emptied.nextId, 5);
+        compare(Store.create(emptied.notes, "x", 1, emptied.nextId)[0].id, 5);
+        compare(Store.decode(JSON.stringify({
+            version: 2,
+            nextId: 2,
+            notes: [note(6)]
+        })).nextId, 7);
+    }
+
+    function test_mergeSkipsUsedIds() {
+        compare(Store.merge([], [note(2), note(9)], 5).map(n => n.id), [5, 9]);
+    }
+
     function test_create() {
         const n = Store.create([], "", 1000);
         compare(n.length, 1);

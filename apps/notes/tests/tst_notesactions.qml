@@ -9,8 +9,10 @@ TestCase {
     QtObject {
         id: store
         property var notes: []
+        property int nextId: 1
         function save(next) {
             notes = next;
+            return true;
         }
     }
 

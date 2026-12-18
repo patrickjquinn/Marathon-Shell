@@ -2,17 +2,37 @@
 
 const taskLine = /^(\s*[-*]?\s*\[)([ xX])(\]\s*(.+))$/;
 
-function parse(json) {
+// A store is { version: 2, nextId, notes }; before that, a bare array.
+// nextId only grows, so a deleted note's id is never handed out again.
+// Undecodable data gives null: saving over it would lose it.
+function decode(json) {
+    if (json === undefined || json === null || json === "")
+        return { notes: [], nextId: 1, legacy: false };
+    let v;
     try {
-        const v = JSON.parse(json);
-        return Array.isArray(v) ? v : [];
+        v = JSON.parse(json);
     } catch (e) {
-        return [];
+        return null;
     }
+    if (Array.isArray(v))
+        return { notes: v, nextId: nextId(v), legacy: true };
+    if (v && v.version === 2 && Array.isArray(v.notes) && Number.isSafeInteger(v.nextId))
+        return { notes: v.notes, nextId: Math.max(v.nextId, nextId(v.notes)), legacy: false };
+    return null;
 }
 
-function nextId(notes) {
-    return notes.reduce((m, n) => Math.max(m, n.id), 0) + 1;
+function encode(notes, first) {
+    return JSON.stringify({ version: 2, nextId: nextId(notes, first), notes: notes });
+}
+
+// The notes of a store, none when it cannot be read.
+function parse(json) {
+    const store = decode(json);
+    return store ? store.notes : [];
+}
+
+function nextId(notes, first) {
+    return notes.reduce((m, n) => Math.max(m, n.id + 1), first || 1);
 }
 
 // The first non-blank line names the note.
@@ -44,8 +64,8 @@ function when(timestamp, now) {
     return Qt.formatDate(d, d.getFullYear() === now.getFullYear() ? "d MMM" : "d MMM yyyy");
 }
 
-function create(notes, content, now) {
-    const note = { id: nextId(notes), title: titleOf(content), content: content || "", timestamp: now };
+function create(notes, content, now, first) {
+    const note = { id: nextId(notes, first), title: titleOf(content), content: content || "", timestamp: now };
     return [note].concat(notes);
 }
 
@@ -124,8 +144,9 @@ function toggleTask(notes, id, line, now) {
     return edit(notes, id, { content: lines.join("\n"), timestamp: now });
 }
 
-// Appends notes from the pre-Keel store, renumbering ids that clash.
-function merge(current, legacy) {
+// Appends notes from the pre-Keel store, renumbering ids that clash or
+// were once used.
+function merge(current, legacy, first) {
     const out = current.slice();
     const taken = new Set(current.map(n => n.id));
     for (const old of legacy) {
@@ -136,8 +157,8 @@ function merge(current, legacy) {
             content: old.content ? String(old.content) : "",
             timestamp: Number(old.timestamp) || 0
         });
-        if (typeof note.id !== "number" || taken.has(note.id))
-            note.id = nextId(out);
+        if (typeof note.id !== "number" || taken.has(note.id) || note.id < (first || 1))
+            note.id = nextId(out, first);
         taken.add(note.id);
         out.push(note);
     }

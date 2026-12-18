@@ -53,8 +53,11 @@ Item {
         }
         onInvoked: (args, call) => {
             const title = String(args.title || "").trim();
-            const next = Store.create(root.store.notes, title ? title + "\n" + args.body : args.body, Date.now());
-            root.store.save(next);
+            const next = Store.create(root.store.notes, title ? title + "\n" + args.body : args.body, Date.now(), root.store.nextId);
+            if (!root.store.save(next)) {
+                call.fail("Failed", "The saved notes cannot be read");
+                return;
+            }
             call.reply({
                 id: next[0].id
             });
