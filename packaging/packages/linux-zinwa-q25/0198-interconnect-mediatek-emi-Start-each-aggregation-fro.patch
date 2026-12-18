@@ -1,0 +1,55 @@
+From cd00cae31bcdc22c617febe4309e0a0dd829a389 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 10:51:53 +0000
+Subject: [PATCH 198/199] interconnect: mediatek: emi: Start each aggregation
+ from zero
+
+mtk_emi_icc_aggregate() accumulates into the node's sum_avg and
+max_peak, and mtk_emi_icc_set() sends those, but nothing resets them:
+the core only calls aggregate() for each request on the node. A node
+with no requests keeps whatever was last aggregated, which at sync
+state is the INT_MAX boot floor icc_node_add() put there, so
+icc_sync_state() sends the floor to the DVFSRC again and DRAM stays at
+its top operating point for good.
+
+On the Zinwa Q25 (MT6789), with no consumers yet, the DVFSRC bandwidth
+registers still read 0xc5, 0xe2 and 0x3ff long after sync state: the
+two INT_MAX requests icc_node_add() made, truncated to the 8-bit
+registers, and the HRT maximum.
+
+Reset both in a pre_aggregate() callback, which the core calls before
+every aggregation pass.
+---
+ drivers/interconnect/mediatek/icc-emi.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/interconnect/mediatek/icc-emi.c b/drivers/interconnect/mediatek/icc-emi.c
+index dfa3a9cd9..32b139d50 100644
+--- a/drivers/interconnect/mediatek/icc-emi.c
++++ b/drivers/interconnect/mediatek/icc-emi.c
+@@ -18,6 +18,14 @@
+ 
+ #include "icc-emi.h"
+ 
++static void mtk_emi_icc_pre_aggregate(struct icc_node *node)
++{
++	struct mtk_icc_node *in = node->data;
++
++	in->sum_avg = 0;
++	in->max_peak = 0;
++}
++
+ static int mtk_emi_icc_aggregate(struct icc_node *node, u32 tag, u32 avg_bw,
+ 				 u32 peak_bw, u32 *agg_avg, u32 *agg_peak)
+ {
+@@ -102,6 +110,7 @@ int mtk_emi_icc_probe(struct platform_device *pdev)
+ 
+ 	provider->dev = dev;
+ 	provider->set = mtk_emi_icc_set;
++	provider->pre_aggregate = mtk_emi_icc_pre_aggregate;
+ 	provider->aggregate = mtk_emi_icc_aggregate;
+ 	provider->xlate = of_icc_xlate_onecell;
+ 	INIT_LIST_HEAD(&provider->nodes);
+-- 
+2.55.0
+

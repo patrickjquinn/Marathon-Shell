@@ -1,0 +1,75 @@
+From 528e0877f8986d3449428ae2bfa2a631aca3d551 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 10:52:07 +0000
+Subject: [PATCH 199/199] soc: mediatek: mtk-dvfsrc: Check the DRAM type
+ against the OPP tables
+
+The DRAM type comes from the DVFSRC_INIT SMC and indexes opps_desc
+unchecked. The MT6789, MT6893 and MT8195 have one table each, so any
+type but 0 from firmware reads past the array. Record how many tables
+each SoC has and fall back to the first one, with a warning, for a type
+outside them.
+---
+ drivers/soc/mediatek/mtk-dvfsrc.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/soc/mediatek/mtk-dvfsrc.c b/drivers/soc/mediatek/mtk-dvfsrc.c
+index f8d8d7074..94db743ed 100644
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -92,6 +92,7 @@ struct dvfsrc_soc_data {
+ 	const u8 *bw_units;
+ 	const bool has_emi_ddr;
+ 	const struct dvfsrc_opp_desc *opps_desc;
++	u32 num_opp_desc;
+ 	u32 (*calc_dram_bw)(struct mtk_dvfsrc *dvfsrc, enum mtk_dvfsrc_bw_type type, u64 bw);
+ 	u32 (*get_target_level)(struct mtk_dvfsrc *dvfsrc);
+ 	u32 (*get_current_level)(struct mtk_dvfsrc *dvfsrc);
+@@ -683,6 +684,12 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
+ 		if (ret)
+ 			return ret;
+ 	} else {
++		if (dvfsrc->dram_type < 0 ||
++		    dvfsrc->dram_type >= dvfsrc->dvd->num_opp_desc) {
++			dev_warn(&pdev->dev, "No OPP table for DRAM type %d, using type 0\n",
++				 dvfsrc->dram_type);
++			dvfsrc->dram_type = 0;
++		}
+ 		dvfsrc->curr_opps = &dvfsrc->dvd->opps_desc[dvfsrc->dram_type];
+ 	}
+ 	platform_set_drvdata(pdev, dvfsrc);
+@@ -748,6 +755,7 @@ static const struct dvfsrc_opp_desc dvfsrc_opp_mt6789_desc[] = {
+ 
+ static const struct dvfsrc_soc_data mt6789_data = {
+ 	.opps_desc = dvfsrc_opp_mt6789_desc,
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt6789_desc),
+ 	.regs = dvfsrc_mt8195_regs,
+ 	.get_target_level = dvfsrc_get_target_level_v2,
+ 	.get_current_level = dvfsrc_get_current_level_v2,
+@@ -784,6 +792,7 @@ static const struct dvfsrc_opp_desc dvfsrc_opp_mt6893_desc[] = {
+ 
+ static const struct dvfsrc_soc_data mt6893_data = {
+ 	.opps_desc = dvfsrc_opp_mt6893_desc,
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt6893_desc),
+ 	.regs = dvfsrc_mt8195_regs,
+ 	.get_target_level = dvfsrc_get_target_level_v2,
+ 	.get_current_level = dvfsrc_get_current_level_v2,
+@@ -826,6 +835,7 @@ static const struct dvfsrc_opp_desc dvfsrc_opp_mt8183_desc[] = {
+ 
+ static const struct dvfsrc_soc_data mt8183_data = {
+ 	.opps_desc = dvfsrc_opp_mt8183_desc,
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt8183_desc),
+ 	.regs = dvfsrc_mt8183_regs,
+ 	.calc_dram_bw = dvfsrc_calc_dram_bw_v1,
+ 	.get_target_level = dvfsrc_get_target_level_v1,
+@@ -858,6 +868,7 @@ static const struct dvfsrc_opp_desc dvfsrc_opp_mt8195_desc[] = {
+ 
+ static const struct dvfsrc_soc_data mt8195_data = {
+ 	.opps_desc = dvfsrc_opp_mt8195_desc,
++	.num_opp_desc = ARRAY_SIZE(dvfsrc_opp_mt8195_desc),
+ 	.regs = dvfsrc_mt8195_regs,
+ 	.calc_dram_bw = dvfsrc_calc_dram_bw_v1,
+ 	.get_target_level = dvfsrc_get_target_level_v2,
+-- 
+2.55.0
+

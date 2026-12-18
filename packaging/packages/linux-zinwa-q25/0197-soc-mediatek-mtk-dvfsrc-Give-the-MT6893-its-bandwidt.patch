@@ -1,0 +1,29 @@
+From 47865c7f37f48445e82a20ef64ef326370cae98c Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 09:43:59 +0000
+Subject: [PATCH 197/199] soc: mediatek: mtk-dvfsrc: Give the MT6893 its
+ bandwidth conversion
+
+mt6893_data sets the v1 bandwidth setters but no calc_dram_bw, which
+__dvfsrc_set_dram_bw_v1 calls unconditionally: the first bandwidth
+request from the EMI interconnect jumps to address 0. Use the v1
+conversion, as the MT8183 and MT8195 do.
+---
+ drivers/soc/mediatek/mtk-dvfsrc.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/soc/mediatek/mtk-dvfsrc.c b/drivers/soc/mediatek/mtk-dvfsrc.c
+index 869f4a1e3..f8d8d7074 100644
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -789,6 +789,7 @@ static const struct dvfsrc_soc_data mt6893_data = {
+ 	.get_current_level = dvfsrc_get_current_level_v2,
+ 	.get_vcore_level = dvfsrc_get_vcore_level_v2,
+ 	.get_vscp_level = dvfsrc_get_vscp_level_v2,
++	.calc_dram_bw = dvfsrc_calc_dram_bw_v1,
+ 	.set_dram_bw = dvfsrc_set_dram_bw_v1,
+ 	.set_dram_peak_bw = dvfsrc_set_dram_peak_bw_v1,
+ 	.set_dram_hrt_bw = dvfsrc_set_dram_hrt_bw_v1,
+-- 
+2.55.0
+

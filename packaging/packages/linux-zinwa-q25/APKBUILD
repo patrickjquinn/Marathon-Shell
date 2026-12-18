@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=90
+pkgrel=91
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -257,6 +257,12 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
 	0192-tools-include-Define-__s128-and-__u128.patch
 	0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+	0194-dt-bindings-soc-mediatek-dvfsrc-Add-MT6789.patch
+	0195-soc-mediatek-mtk-dvfsrc-Add-support-for-MT6789.patch
+	0196-arm64-dts-mediatek-mt6789-Add-the-DVFSRC.patch
+	0197-soc-mediatek-mtk-dvfsrc-Give-the-MT6893-its-bandwidt.patch
+	0198-interconnect-mediatek-emi-Start-each-aggregation-fro.patch
+	0199-soc-mediatek-mtk-dvfsrc-Check-the-DRAM-type-against-.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -537,6 +543,12 @@ d367af203cfcbbf6a8f9e4abe7a41770f3d8f8d3c60f2a3b7f0d9477c2bae71f842b4a99db0735ed
 219caa92f30294f65dc81a4bfb15c8980a61a3f9ddaec2af66f609f1cab85a3424931359776dd1ceaae964ae673dd5dec93ac752a36a69d3d9243bc6f5cb2439  0191-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-CPU.patch
 ec2e108ae9d71c3bf7539deabd7ba05e6a8053cf106a0e1ae12a99040eb24c02077c0bdd1b44f274238584ffe0c1c0081a752d45e160f327e2842b6a19c46615  0192-tools-include-Define-__s128-and-__u128.patch
 ed90a626d2fd21f7b1a4826cd0dce07d6419f1f7f7d6ce1074c5f4fadae95ed730f1b07316b4deeab8142b514492c038ff943c36b62d11e2269e322cd036191a  0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+5093d46b8ae627a945434d81fe3d2881611a511814335c7ef393d0738a990bb7efe4e12b8f28f4990b4691b5589e4b7729f438e9af2f7c845306cb56f8452b40  0194-dt-bindings-soc-mediatek-dvfsrc-Add-MT6789.patch
+c7f57d415e4f0c812490c37797edc093099de546db4c5c0a213d4c9aea143b3f0f318a13b414ef97d8a25b58950202098efc2d4902455fa052ca5c5550a818e9  0195-soc-mediatek-mtk-dvfsrc-Add-support-for-MT6789.patch
+4bcbcd7f9a5cc8b225863af27ae50c2d5e53bae89dbf26ad611e3fd20e8ed5e121a5b59ae8fe925b585fac210f2ab8fc88e232aeb8cecd2896b435d6d8311123  0196-arm64-dts-mediatek-mt6789-Add-the-DVFSRC.patch
+13a6ebe4d99fa0841ee37a2be340021b07f5d9bf18536bc2b67adf3bb06206291e8512036050fec6de703c1bf6f572ad90d5d67b40656c607d7fc271bc2b86b6  0197-soc-mediatek-mtk-dvfsrc-Give-the-MT6893-its-bandwidt.patch
+ef2e4bec5df06eacfb68c425c1350bd956a6078516066dee4b3db0bd4e090e4fd3081ed81242c4f976a9e19aa5efb6a67dd613226eeddf046b649fbcf2f66a7e  0198-interconnect-mediatek-emi-Start-each-aggregation-fro.patch
+1eb283106610951d57d90516154fc5ccb21e593408cfa9a3f6b7ef836c9ce9ab842ce05c7b125575d835c2ff36b9b5792743b8839d7a72cf1ea49b8a19861252  0199-soc-mediatek-mtk-dvfsrc-Check-the-DRAM-type-against-.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
