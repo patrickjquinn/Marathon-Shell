@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 
 class QKeyEvent;
 namespace marathon {
@@ -78,7 +79,7 @@ class MarathonInputMethodEngine : public QObject {
     // The hardware key typed as a capital, whose release and repeats the app must not see.
     quint32 m_heldCapital = 0;
     // The text before the cursor at the last capital: a field reporting it still has not caught up.
-    QString                        m_capitalisedAt;
+    std::optional<QString>         m_capitalisedAt;
     std::function<bool(QObject *)> m_inputMethodDecides;
 };
 

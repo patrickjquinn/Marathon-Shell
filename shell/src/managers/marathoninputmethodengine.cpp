@@ -7,6 +7,7 @@
 #include <QInputMethodEvent>
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
+#include <QWindow>
 
 #include <utility>
 
@@ -21,6 +22,8 @@ MarathonInputMethodEngine::MarathonInputMethodEngine(const marathon::Settings *s
     if (m_inputMethod) {
         connectToInputMethod();
     }
+    connect(qGuiApp, &QGuiApplication::focusObjectChanged, this,
+            [this] { m_capitalisedAt.reset(); });
 
     QCoreApplication::instance()->installEventFilter(this);
 }
@@ -137,7 +140,7 @@ bool MarathonInputMethodEngine::capitalise(QObject *obj, const QKeyEvent *key) {
     if (text.size() != 1 || !text.front().isLower() || (key->modifiers() & ~Qt::KeypadModifier) ||
         !m_settings->getKeyboardAutoCapitalize()) {
         if (text.isEmpty() || !text.front().isPrint())
-            m_capitalisedAt.clear();
+            m_capitalisedAt.reset();
         return false;
     }
     QInputMethodQueryEvent query(Qt::ImEnabled | Qt::ImHints | Qt::ImSurroundingText |
@@ -168,10 +171,14 @@ bool MarathonInputMethodEngine::capitalise(QObject *obj, const QKeyEvent *key) {
 }
 
 bool MarathonInputMethodEngine::eventFilter(QObject *obj, QEvent *event) {
+    // Qt Quick hands the window's key to its focused item as a non-spontaneous event.
     if ((event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) &&
-        event->spontaneous() && obj == QGuiApplication::focusObject() &&
-        capitalise(obj, static_cast<QKeyEvent *>(event)))
-        return true;
+        event->spontaneous()) {
+        QObject *focus = QGuiApplication::focusObject();
+        if (focus && (obj == focus || obj == QGuiApplication::focusWindow()) &&
+            capitalise(focus, static_cast<QKeyEvent *>(event)))
+            return true;
+    }
     if (event->type() == QEvent::FocusIn && !(m_inputMethodDecides && m_inputMethodDecides(obj))) {
 
         QInputMethodQueryEvent query(Qt::ImEnabled | Qt::ImHints);
