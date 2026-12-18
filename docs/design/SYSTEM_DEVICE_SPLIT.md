@@ -77,7 +77,7 @@ D + 4096               dm-verity hash area (veritysetup format) over [0, D)
 ```
 
 The trailer holds `KIND` (`system` or `device`), `ID`, `VERSION`,
-`ARCH`, `PLATFORM_LEVEL`, `SYSTEM_MIN` (device only), `ROOT_HASH`,
+`ARCH`, `PLATFORM_LEVEL`, `SYSTEM_MIN` and `REQUIRES` (device only), `ROOT_HASH`,
 `HASH_OFFSET` and `DATA_BLOCKS`. Code that boots or pairs layers reads
 the trailer and needs no erofs tools. `mount -t erofs` still mounts the
 file as it is, for debugging, because erofs ignores what follows its last
@@ -173,7 +173,8 @@ ESP
 
 The entry's options are the device layer's kernel command line plus
 `<name>.system=`, `<name>.device=`, `<name>.state=`,
-`<name>.system_hash=` and `<name>.device_hash=`. With `<name>.rootfs_file=`
+`<name>.system_hash=` and `<name>.device_hash=` (each `ROOT_HASH:HASH_OFFSET`
+from the trailer). With `<name>.rootfs_file=`
 instead, the same hook boots a legacy root file, so a fallback to the
 root a phone had before still works.
 
@@ -235,9 +236,10 @@ Until then a test phone takes a device layer with
 
 The system image's `os-release` says `IMAGE_ID=marathon-system`, so the
 existing `%M_%W_%w` pattern names the system feed. Each catalog release
-carries its levels as AppStream custom values
-(`marathon:platform-level`, and `marathon:system-min` for a device
-layer). The shell reads them to tell whether a system needs a device
+carries its levels as AppStream custom values on the component, one per
+release (`marathon:platform-level:<version>`, and
+`marathon:system-min:<version>` for a device layer). The trailer itself is
+published beside each image as `<stem>.layer`, covered by `SHA256SUMS`. The shell reads them to tell whether a system needs a device
 layer first, before it downloads anything. The repository's `validate`
 CI checks the new feeds as it checks the old.
 
@@ -272,8 +274,12 @@ The rule is checked in three places:
 2. **The shell** (stage 2) reads the levels from both catalogs and installs
    the device layer first, or does not offer the system at all.
 3. **`marathon-ota publish`** refuses a system that would leave a device
-   feed in that channel with no layer that fits it. So a level bump goes
-   out device layers first, then the system.
+   feed in that channel with no layer that fits it. "Fits" covers the
+   platform level, `SYSTEM_MIN`, and the layer's recorded package
+   requirements against the system's apk database. So a level bump goes
+   out device layers first, then the system. The check sees only the
+   device feeds in the local feed directory, so publish from a directory
+   that holds every device feed of the channel.
 
 A phone never pairs a stale kernel with a system that needs a newer one.
 The arm will not build such a pair, and the publish check makes sure one
@@ -338,7 +344,9 @@ root before it. The bridge then installs a system image and a device
 layer, and its arm boots the pair, counted, with the bridge root as the
 fallback. If the first split boot fails its tries, the phone is back on
 the bridge root, which retries at the next update. Once a pair is
-blessed, the next arm removes the bridge root and its entries. Space is
+blessed, the next arm removes the bridge root and its entries. That
+removal, and a bridge build (a whole root with `CARRIER_LAYER` and the
+split transfers, published on the legacy feed), are stage 3 work. Space is
 ample (above). The Q25 can take this only after it moves to
 `marathon-carrier` (#589, stage 2): it still runs its own
 `q25-root-install`.
@@ -437,7 +445,7 @@ build time, about 15 MB.
 
 | Stage | Work | Owner, next step |
 |---|---|---|
-| 1 | Layer images; `[layer]` in manifests; the split tool with the four rules; the carrier hook and arm for pairs; `carrier-userdata-image.sh` for pairs; the transfers; `marathon-ota` publishing layers with the compatibility check; `image.yml layers=true`; QEMU and offline tests | this work, in review |
+| 1 | Layer images and the split tool, with `[layer]` in manifests (#669). The carrier hook, pair arming and a userdata image for pairs (#670). The transfers (#671). `marathon-ota` publishing layers, with the compatibility check (#672). `image.yml layers=true` (#673). | in review; offline proofs below |
 | 2 | Shell: the `device` component in Settings' update flow; the levels from the catalogs | shell updates owner; spec in this doc |
 | 2 | Q25 on `marathon-carrier` | #589 stage 2, Q25 boot agent |
 | 2 | One userland set (the table above) | per package; Mesa first |
@@ -446,6 +454,35 @@ build time, about 15 MB.
 | 3 | QEMU dev-sim device layer | image pipeline |
 | 4 | Pi and HackberryPi on layers (reflash) | Pi owner |
 
+## What stage 1 proved offline
+
+- **The real kernel boots a pair.** `scripts/layers/qemu-boot-test.py`
+  boots Alpine's linux-virt 7.3.9 in QEMU/KVM with the real carrier hook,
+  against an ext4 carrier that holds a system image and a device layer.
+  The root comes up as their overlay, with the device layer on top. The
+  system's data reads back through dm-verity, and writes land in the
+  pair's upper. A corrupted image is not read, and a wrong root hash
+  leaves the carrier as it was.
+- **The split works on real packages.** It ran on CI's packages for the
+  Q25 26121801 image. The device layer is 54 MB without the initramfs,
+  and every device binary passed the ELF rule. The split recorded the
+  real pins, such as `mesa=26.2.8-r100`.
+- **sysupdate installs the two parts separately.** Host systemd-sysupdate
+  259 ran the rendered transfers against a signed local feed. It installed
+  the system image as the host target, and the device layer separately
+  with `--component=device`. A new device layer replaced the never-booted
+  one, never the running one.
+- **The arm pairs layers.** Pair arming, the refused pair, the passed-over
+  device layer, re-arming and state pruning are unit-tested.
+  - The upper keeps the running root's directory owners and modes, so
+    `/root` and `/var/lib/bluetooth` stay private.
+  - `/etc/shadow` comes from the new layers, with the phone's passwords
+    merged in.
+
+Not proven: a full image build with `MARATHON_LAYERS=1`. The wrapper path
+that mounts the ext4 runs only in CI, which waits for the maintainer's go.
+Also not proven: anything on a phone.
+
 ## Device test plan (stage 1, needs the maintainer)
 
 Nothing in stage 1 has touched a phone. Run these steps, in this order,
@@ -453,12 +490,21 @@ on a phone with its PIN. MP01 first, because it already runs
 `marathon-carrier`. The Q25 runs steps 1 to 3 only, from a fresh install,
 until it moves to `marathon-carrier`.
 
-1. **Build** (on the maintainer's go): `gh workflow run image.yml -f
-   device=minimal-mp01 -f layers=true -f dev_ssh_key=...`, and the same for
-   `zinwa-q25`. Download `marathon-system_*.erofs`,
-   `minimal-mp01-device_*.erofs`, and the split userdata image.
-2. **Fresh install, split layout.** Flash the split userdata image
-   (`scripts/flash/flash-minimal-mp01.sh`). Then check:
+1. **Build** (on the maintainer's go):
+   `gh workflow run image.yml -f device=all -f layers=true -f dev_ssh_key="$(cat ~/.ssh/id_ed25519.pub)"`.
+   The `layers` job must pass. From the `<name>.layers` artifact, take:
+   - `layers/marathon-system_marathon_edge/*.erofs`;
+   - `layers/minimal-mp01-device_marathon_edge/*.erofs`;
+   - `<name>.layers.userdata.img.zst`.
+
+   For the Q25, take its artifact instead. In stage 1 both phones run the
+   Q25 job's system image. The MP01's own split userdata image holds the
+   MP01 job's system image, which the `layers` job showed to be a subset.
+   For a test of the shipped pairing, rebuild the MP01's userdata image:
+   `scripts/carrier/carrier-userdata-image.sh <Q25 system>.erofs <MP01 device>.erofs out.img`.
+2. **Fresh install, split layout.** Flash the split userdata image:
+   `zstd -d` it, then run `scripts/flash/flash-minimal-mp01.sh` with it in
+   place of the usual one. Then check:
    - `findmnt /` is `overlay`;
    - `/.marathon/system` and `/.marathon/device` are mounted;
    - `dmsetup table` shows two `verity` targets;
@@ -472,19 +518,24 @@ until it moves to `marathon-carrier`.
 3. **State.** Add a Wi-Fi network, pair Bluetooth, set the remote-login
    password, put a file in `~`. Reboot twice: everything is unchanged,
    and `/var/lib/marathon/state/<sv>_<dv>/upper` holds the changes.
-4. **System-only update.** Build a second system image only (`--bump`).
-   Publish it to a local feed: `marathon-ota publish --image-dir
-   <dir>/marathon-system_marathon_edge --version <v2> --feed <feeds>/test`.
-   Point the phone at it (RELEASING.md step 5), then install from
-   Settings and restart. Check:
-   - the pair is `<v2>_<dv>` and blessed;
+4. **System-only update.** Build a second time (`after=` the first
+   version) and publish only the system image to a local feed that also
+   holds the device feed. Run
+   `scripts/ota/marathon-ota publish --image-dir <dest>/layers/minimal-mp01-device_marathon_edge --version <v1> --feed <feeds>/test`,
+   then the same with `marathon-system_marathon_edge` and `<v2>`. Point the
+   phone at it (RELEASING.md step 5), then install from Settings and
+   restart. Check:
+   - the pair is `<v2>_<v1>` and blessed;
    - step 3's state carried over;
-   - `<v1>_<dv>` is the fallback.
+   - `<v1>_<v1>` is the fallback.
 5. **Device-only update.** Publish a rebuilt device layer, then run
    `systemd-sysupdate --component=device update` and restart. The pair is
-   `<v2>_<dv2>`, and the fallback is `<v2>_<dv>`.
+   `<v2>_<dv2>`, and the fallback is `<v2>_<v1>`.
 6. **Refused pair.** Publish a system whose platform level is above the
-   device layer's. Install it: nothing is armed, and
+   device layer's. To build one, bump `packaging/layers/platform-level`
+   for a system-only build. `marathon-ota` refuses it beside a device feed
+   with no fitting layer, so publish it from a feed directory without the
+   device feed, then copy its feed in. Install it: nothing is armed, and
    `/run/marathon-update-arm-failed` says `reason=device`. Then publish a
    device layer at that level. Both arm together, as one pair.
 7. **Rollback.** Publish a system that never starts a shell (the OTA.md
