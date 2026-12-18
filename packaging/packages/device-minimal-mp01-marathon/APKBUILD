@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -19,7 +19,8 @@ source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
  mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
- deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list"
+ deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list
+ mp01-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-home.conf mp01-fprint-home.service"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
     install -Dm755 "$srcdir/mp01-shell-session" "$pkgdir/usr/libexec/marathon/mp01-shell-session"
@@ -47,6 +48,16 @@ package() {
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
     install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
+    # Fingerprint: the side key's FT9392, on a bit-banged bus. fprintd may
+    # open the sensor's GPIO lines, runs from boot for the lock screen, and
+    # keeps its prints on the encrypted home.
+    install -Dm644 "$srcdir/mp01-fprint.modules-load.conf" "$pkgdir/usr/lib/modules-load.d/mp01-fprint.conf"
+    install -Dm644 "$srcdir/fprintd-gpio.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-gpio.conf"
+    install -Dm644 "$srcdir/fprintd-resident.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-resident.conf"
+    install -Dm644 "$srcdir/fprintd-home.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-mp01-home.conf"
+    install -Dm644 "$srcdir/mp01-fprint-home.service" "$pkgdir/usr/lib/systemd/system/mp01-fprint-home.service"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../fprintd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/fprintd.service"
     local t
     for t in reboot poweroff halt; do
         install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
@@ -75,4 +86,9 @@ b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a1
 22b135c74daf5f99ecb4574676d16945a468aed902b49272b6ca9147af903ed40ed4b8c74db7b80cad6de4eb4cd5b05e5435327674b6483bc389eb7ba48794a3  deckard.cfg
 9dd8fe561453fa8f098348b19d415e6b4ad984cee7edebf3841b707501e055c64e2313adf683f39d4f3d1cb7e9adcd1e0f876c7d0649bbac31c262615da10b06  mp01-deckard-keyboard.conf
 34760a12f8e606529079c505e7d1ecd42a30ebdbf8f465995aa4ef09b880d80fe92c1df3095eed9de2d3db3731cfb78a03a24466c090f12fa66af51c42006f4b  stock-firmware.list
+718047e87e3c5378dc4a258610a6378b96a64a43de48c59af0e00b408f9657dedd5a94aa04d96801315d9a419ec684cb70480522382843852163993db80d702e  mp01-fprint.modules-load.conf
+3b99a1c3846b207b286cd5f72dcff6c08fbdd8cf5f77964167a96f0a7e302f3bfdfb1238ea5bb0d26c9249276314a561d09aa33bdbc778cf8fb870883303a537  fprintd-gpio.conf
+807b64794b18f74aca86823a8c1589b398d9a19425675010ea17a9f5d3097e45de124afedfab64572f7b5dde94c47064c479771e7051e755a78863f910c2c7cc  fprintd-resident.conf
+588fe5b0b095ef29c905894bb376fcbbe0cf8c48f210d22f6a0230e992687587a388f241e05e77aef47870a29536133ec68e8fffc4e59a06a59ef950785420f8  fprintd-home.conf
+9b21397a2a40d972a2587b7a1cca2a0e7c6fe53bd5d85fcf30edcc93242a323ee57154e2fe6b75b5b08c59904128a3da6e1a17e5912236e67971a5fbc3ebfc8b  mp01-fprint-home.service
 "

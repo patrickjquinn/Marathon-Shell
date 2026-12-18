@@ -1,0 +1,451 @@
+From e53ff98155f9a1828cb1d59882a6b647dc2e11e7 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 14:00:35 +0000
+Subject: [PATCH 10/11] goodixmilan: Size the matcher by its images
+
+The matcher took its image size, 132 x 33, from compile-time constants,
+the GF3956's. Views now carry their own size, given to milan_view_new(),
+so a strip sensor of another size can use the matcher. Everything derived
+from the size follows it: the half-resolution search, the turned probe's
+frame, the transform lengths and the residue's blocks, which stay about
+22 x 11 pixels (six by three at the GF3956's size). The GF3956's image
+size moves to milan-sensor.h.
+
+At the GF3956's size nothing changes. Built with -ffp-contract=off, the
+matcher before and after gives bit-identical scores and poses for 730
+probe-template matches of synthetic 132 x 33 touches (FVC2002 DB1 and
+DB3 crops). With the default contraction, 3 of 730 impostor scores
+differ, by float rounding where two candidates tie: fused multiply-adds
+form differently once the size is no longer a constant. A further
+128 matches agree bit for bit even with the default contraction.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c  |   8 +-
+ libfprint/drivers/goodixmilan/milan-match.c  | 126 +++++++++++--------
+ libfprint/drivers/goodixmilan/milan-match.h  |  18 +--
+ libfprint/drivers/goodixmilan/milan-sensor.h |   4 +-
+ 4 files changed, 93 insertions(+), 63 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index c852922..aaaa2ef 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -238,7 +238,7 @@ add_views (GPtrArray *out, GVariant *images, GPtrArray *keep)
+ 
+       if (n == MILAN_IMAGE_SIZE)
+         {
+-          g_ptr_array_add (out, milan_view_new (data));
++          g_ptr_array_add (out, milan_view_new (data, MILAN_MATCH_W, MILAN_MATCH_H));
+           if (keep)
+             g_ptr_array_add (keep, g_memdup2 (data, n));
+         }
+@@ -516,7 +516,7 @@ learn (FpPrint *print, Touches *t, const guint8 *img)
+   guint enrolled = t->views->len - t->learned, added, i, worst = enrolled;
+   gint64 zero = 0;
+ 
+-  g_ptr_array_add (t->views, milan_view_new (img));
++  g_ptr_array_add (t->views, milan_view_new (img, MILAN_MATCH_W, MILAN_MATCH_H));
+   g_ptr_array_add (t->learned_images, g_memdup2 (img, MILAN_IMAGE_SIZE));
+   g_array_append_val (t->hits, zero);
+   t->learned++;
+@@ -548,7 +548,7 @@ static double
+ touches_score (Touches *t, const guint8 *img, float *new_share, int *best, struct milan_pose *pose, gboolean hits)
+ {
+   struct milan_template *tm = touches_template (t);
+-  struct milan_view *probe = milan_view_new (img);
++  struct milan_view *probe = milan_view_new (img, MILAN_MATCH_W, MILAN_MATCH_H);
+   int view = -1;
+   double score = milan_template_match (tm, probe, new_share, &view, pose);
+   guint enrolled = t->views->len - t->learned;
+@@ -681,7 +681,7 @@ add_sample (FpiDeviceGoodixMilan *self, const guint8 *img)
+ 
+   g_ptr_array_add (self->samples, g_variant_ref_sink (g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, img,
+                                                                                  MILAN_IMAGE_SIZE, 1)));
+-  g_ptr_array_add (self->views, milan_view_new (img));
++  g_ptr_array_add (self->views, milan_view_new (img, MILAN_MATCH_W, MILAN_MATCH_H));
+   link_view (self->views, self->views->len - 1, self->links);
+   fp_dbg ("touch %u: %u new links, %u in all, %" G_GINT64_FORMAT " ms", self->views->len,
+           self->links->len - before, self->links->len, (g_get_monotonic_time () - start) / 1000);
+diff --git a/libfprint/drivers/goodixmilan/milan-match.c b/libfprint/drivers/goodixmilan/milan-match.c
+index 2e86c7a..7301e78 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.c
++++ b/libfprint/drivers/goodixmilan/milan-match.c
+@@ -8,7 +8,8 @@
+  * License as published by the Free Software Foundation; either
+  * version 2.1 of the License, or (at your option) any later version.
+  *
+- * The sensor sees 132 x 33 pixels of finger, about 6.7 x 1.7 mm, of
++ * A strip sensor sees a narrow band of finger: the GF3956 132 x 33 pixels,
++ * about 6.7 x 1.7 mm, the FT9392 196 x 36, about 10 x 1.8 mm. That is
+  * mostly parallel ridges: too few minutiae for a minutiae matcher, and
+  * too little texture for keypoints to survive a touch landing elsewhere.
+  * Touches are registered densely instead. A pose comes from the masked
+@@ -43,11 +44,6 @@
+ 
+ #include "milan-match.h"
+ 
+-#define W               MILAN_MATCH_W
+-#define H               MILAN_MATCH_H
+-/* Half resolution, for the pose search */
+-#define W2              (W / 2)
+-#define H2              (H / 2)
+ /*
+  * Turns are tried ROT_STEP apart, within ROT_SPAN of the one that brings
+  * the probe's ridge direction onto the touch's, either way round, and only
+@@ -61,8 +57,6 @@
+ #define N_SPAN          (2 * (ROT_SPAN / ROT_STEP) + 1)
+ /* A turned probe's frame: room above and below for its ends */
+ #define TPAD            24
+-#define TH              (H + 2 * TPAD)
+-#define TH2             (TH / 2)
+ /* A pose needs this share of a touch's area in common */
+ #define MIN_OVERLAP     0.25f
+ #define PROPOSALS       3
+@@ -81,9 +75,9 @@
+  * touches held upright
+  */
+ #define ROW_SIGMA       8.0f
+-/* The residue is compared in blocks, each free to move ELASTIC pixels */
+-#define BLOCKS_X        6
+-#define BLOCKS_Y        3
++/* The residue is compared in blocks of about BLOCK_W x BLOCK_H, each free to move ELASTIC pixels */
++#define BLOCK_W         22
++#define BLOCK_H         11
+ #define ELASTIC         1
+ /* Pixels per independent sample of the residue */
+ #define SAMPLE_AREA     4.0f
+@@ -109,17 +103,31 @@
+ 
+ struct milan_view
+ {
+-  float f[H * W];       /* (image - 128) / 48 under skin, else 0 */
+-  float m[H * W];       /* 1 under skin */
+-  float d[H * W];       /* the ridges' residue */
+-  float ori;            /* the ridges' mean gradient direction, in degrees */
++  int    w, h;
++  float *f;             /* (image - 128) / 48 under skin, else 0 */
++  float *m;             /* 1 under skin */
++  float *d;             /* the ridges' residue */
++  float  ori;           /* the ridges' mean gradient direction, in degrees */
+ };
+ 
+-/* Rotation about the touch's centre, as OpenCV's getRotationMatrix2D: x' = M x */
++static struct milan_view *
++view_alloc (int w, int h)
++{
++  struct milan_view *v = calloc (1, sizeof (*v) + 3 * sizeof (float) * w * h);
++
++  v->w = w;
++  v->h = h;
++  v->f = (float *) (v + 1);
++  v->m = v->f + w * h;
++  v->d = v->m + w * h;
++  return v;
++}
++
++/* Rotation about the centre of a w x h touch, as OpenCV's getRotationMatrix2D: x' = M x */
+ static void
+-rotation (float a, double *M)
++rotation (float a, int w, int h, double *M)
+ {
+-  double r = a * M_PI / 180, c = cos (r), s = sin (r), cx = W / 2.0, cy = H / 2.0;
++  double r = a * M_PI / 180, c = cos (r), s = sin (r), cx = w / 2.0, cy = h / 2.0;
+ 
+   M[0] = c; M[1] = s; M[2] = (1 - c) * cx - s * cy;
+   M[3] = -s; M[4] = c; M[5] = s * cx + (1 - c) * cy;
+@@ -138,11 +146,11 @@ inv3 (const double *A, double *B)
+   memcpy (B, T, sizeof (T));
+ }
+ 
+-/* The map a pose makes: x' = R(a) x - d */
++/* The map a pose of a w x h touch makes: x' = R(a) x - d */
+ static void
+-pose_map (const struct milan_pose *p, double *M)
++pose_map (const struct milan_pose *p, int w, int h, double *M)
+ {
+-  rotation (p->a, M);
++  rotation (p->a, w, h, M);
+   M[2] -= p->dx;
+   M[5] -= p->dy;
+ }
+@@ -192,7 +200,7 @@ warp (const float *f, const float *m, int sw, int sh, const double *M, float *df
+ 
+ /* Separable Gaussian blur, mirrored at the edges as OpenCV's default */
+ static void
+-gauss (const float *src, float *dst, float sigma)
++gauss (const float *src, float *dst, int W, int H, float sigma)
+ {
+   int r = (int) lrintf (sigma * 4 * 2 + 1) / 2, x, y, k;
+   float *tmp = malloc (sizeof (float) * W * H), kern[64], sum = 0;
+@@ -233,11 +241,11 @@ gauss (const float *src, float *dst, float sigma)
+ }
+ 
+ struct milan_view *
+-milan_view_new (const uint8_t *img)
++milan_view_new (const uint8_t *img, int W, int H)
+ {
+-  struct milan_view *v = calloc (1, sizeof (*v));
++  struct milan_view *v = view_alloc (W, H);
+   float *gxx = calloc (W * H, sizeof (float)), *gyy = calloc (W * H, sizeof (float));
+-  float *gxy = calloc (W * H, sizeof (float)), *res = malloc (sizeof (float) * W * H), wt[32], rw[64];
++  float *gxy = calloc (W * H, sizeof (float)), *res = calloc (W * H, sizeof (float)), wt[32], rw[64];
+   double sxx = 0, syy = 0, sxy = 0;
+   int i, x, y, t, R = (int) ceilf (2.5f * RES_ALONG), RR = (int) lrintf (3 * ROW_SIGMA);
+ 
+@@ -261,9 +269,9 @@ milan_view_new (const uint8_t *img)
+         sxx += gxx[k]; syy += gyy[k]; sxy += gxy[k];
+       }
+   v->ori = 0.5 * atan2 (2 * sxy, sxx - syy) * 180 / M_PI;
+-  gauss (gxx, gxx, ORI_SIGMA);
+-  gauss (gyy, gyy, ORI_SIGMA);
+-  gauss (gxy, gxy, ORI_SIGMA);
++  gauss (gxx, gxx, W, H, ORI_SIGMA);
++  gauss (gyy, gyy, W, H, ORI_SIGMA);
++  gauss (gxy, gxy, W, H, ORI_SIGMA);
+   for (t = -R; t <= R; t++)
+     wt[t + R] = expf (-t * t / (2 * RES_ALONG * RES_ALONG));
+   /* each pixel less the skin's mean along the ridge through it */
+@@ -283,7 +291,7 @@ milan_view_new (const uint8_t *img)
+           }
+         res[k] = v->f[k] - (ws > 1e-3 ? acc / ws : 0);
+       }
+-  gauss (res, res, RES_BLUR);
++  gauss (res, res, W, H, RES_BLUR);
+   for (t = -RR; t <= RR; t++)
+     rw[t + RR] = expf (-t * t / (2 * ROW_SIGMA * ROW_SIGMA));
+   for (y = 0; y < H; y++)
+@@ -555,7 +563,7 @@ halve (const float *f, const float *m, int w, int h, float *f2, float *m2)
+ static void
+ component_build (Component *c, const struct milan_view *v)
+ {
+-  int x, y;
++  int x, y, W = v->w, H = v->h, W2 = W / 2, TH2 = (H + 2 * TPAD) / 2;
+ 
+   c->ori = v->ori;
+   c->ox = -MARGIN;
+@@ -597,8 +605,9 @@ component_free (Component *c)
+ typedef struct
+ {
+   float   a;
+-  float   f[TH * W], m[TH * W];
+-  float   f2[TH2 * W2], m2[TH2 * W2];
++  int     w, h;     /* the turned frame's size, at full resolution */
++  float  *f, *m;
++  float  *f2, *m2;
+   Spectra s2;
+ } Turn;
+ 
+@@ -621,14 +630,21 @@ slot_of (float a)
+ static void
+ turn_make (Turns *ts, int k)
+ {
++  int W = ts->p->w, H = ts->p->h, W2 = W / 2, TH = H + 2 * TPAD, TH2 = TH / 2;
+   Turn *t;
+   double M[9];
+ 
+   if (ts->slot[k])
+     return;
+-  t = malloc (sizeof (*t));
++  t = malloc (sizeof (*t) + sizeof (float) * (2 * TH * W + 2 * TH2 * W2));
++  t->w = W;
++  t->h = TH;
++  t->f = (float *) (t + 1);
++  t->m = t->f + TH * W;
++  t->f2 = t->m + TH * W;
++  t->m2 = t->f2 + TH2 * W2;
+   t->a = k * ROT_STEP > 180 ? k * ROT_STEP - 360 : k * ROT_STEP;
+-  rotation (t->a, M);
++  rotation (t->a, W, H, M);
+   M[5] += TPAD;
+   warp (ts->p->f, ts->p->m, W, H, M, t->f, t->m, W, TH);
+   halve (t->f, t->m, W, TH, t->f2, t->m2);
+@@ -673,7 +689,7 @@ static float
+ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+ {
+   double sf = 0, sg = 0, sff = 0, sgg = 0, sfg = 0, n = 0, den;
+-  int x, y;
++  int x, y, W = t->w, TH = t->h;
+ 
+   for (y = 0; y < TH; y++)
+     for (x = 0; x < W; x++)
+@@ -699,16 +715,25 @@ shift_ncc (const Turn *t, const Component *c, int dx, int dy, float *overlap)
+  * block free to move ELASTIC pixels: atanh of their correlation, weighed
+  * by the root of the samples it rests on
+  */
++static int
++blocks (int n, int size)
++{
++  int k = (int) lrint ((double) n / size);
++
++  return k > 0 ? k : 1;
++}
++
+ static float
+ verify (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
+ {
++  int W = p->w, H = p->h, BLOCKS_X = blocks (W, BLOCK_W), BLOCKS_Y = blocks (H, BLOCK_H);
+   float *td = malloc (sizeof (float) * W * H), *tm = malloc (sizeof (float) * W * H);
+   float *ca = malloc (sizeof (float) * W * H), *cb = malloc (sizeof (float) * W * H);
+   double M[9], sab = 0, saa = 0, sbb = 0, r;
+   int x, y, bx, by, n = 0, ov = 0;
+ 
+   /* the canvas sampled in the probe's frame: q = M p - origin */
+-  pose_map (pose, M);
++  pose_map (pose, W, H, M);
+   M[2] -= c->ox;
+   M[5] -= c->oy;
+   for (y = 0; y < H; y++)
+@@ -818,7 +843,7 @@ score_component (Turns *ts, const struct milan_view *p, const Component *c, cons
+                  const Proposal *known, int nk, struct milan_pose *best)
+ {
+   Proposal prop[2 * N_SPAN];
+-  int r, k, n = 0;
++  int r, k, n = 0, W = p->w, H = p->h;
+   float top = -9;
+ 
+   for (r = 0; r < ns; r++)
+@@ -833,7 +858,7 @@ score_component (Turns *ts, const struct milan_view *p, const Component *c, cons
+             seen = 1;
+           }
+       if (!seen)
+-        q.z = best_shift (&ts->slot[slots[r]]->s2, &c->s2, H2 * W2, &q.dx, &q.dy);
++        q.z = best_shift (&ts->slot[slots[r]]->s2, &c->s2, (H / 2) * (W / 2), &q.dx, &q.dy);
+       if (q.z > -2)
+         prop[n++] = q;
+     }
+@@ -931,9 +956,9 @@ static void
+ cover (const struct milan_view *p, const Component *c, const struct milan_pose *pose, uint8_t *covered)
+ {
+   double M[9];
+-  int x, y;
++  int x, y, W = p->w, H = p->h;
+ 
+-  pose_map (pose, M);
++  pose_map (pose, W, H, M);
+   M[2] -= c->ox;
+   M[5] -= c->oy;
+   for (y = 0; y < H; y++)
+@@ -951,9 +976,9 @@ static int
+ consistent_blocks (const struct milan_view *p, const Component *c, const struct milan_pose *pose)
+ {
+   double M[9];
+-  int bx, by, n = 0;
++  int bx, by, n = 0, W = p->w, H = p->h;
+ 
+-  pose_map (pose, M);
++  pose_map (pose, W, H, M);
+   M[2] -= c->ox;
+   M[5] -= c->oy;
+   for (by = 0; by + CHECK_H <= H; by += CHECK_H)
+@@ -1041,7 +1066,8 @@ match_worker (void *data)
+               Proposal *kn = &m->known[i][q];
+ 
+               *kn = (Proposal) { -2, slots[q * N_SPAN + N_SPAN / 2], 0, 0 };
+-              kn->z = best_shift (&m->turns.slot[kn->r]->s2, &c->s2, H2 * W2, &kn->dx, &kn->dy);
++              kn->z = best_shift (&m->turns.slot[kn->r]->s2, &c->s2, (m->probe->h / 2) * (m->probe->w / 2),
++                                  &kn->dx, &kn->dy);
+               if (kn->z > m->rank[i].z)
+                 m->rank[i].z = kn->z;
+             }
+@@ -1106,14 +1132,14 @@ static float
+ finish_pose (const struct milan_view *probe, const Component *c, const struct milan_pose *pose,
+              struct milan_pose *out)
+ {
+-  float best = pose->z;
+-  int sc;
++  float best = pose->z, *tmp = malloc (sizeof (float) * probe->w * probe->h);
++  int sc, W = probe->w, H = probe->h;
+ 
+   *out = *pose;
+   for (sc = -1; sc <= 1; sc++)
+     {
+-      struct milan_view *q = calloc (1, sizeof (*q));
+-      float s = 1 + 0.02f * sc, tmp[W * H];
++      struct milan_view *q = view_alloc (W, H);
++      float s = 1 + 0.02f * sc;
+       double S[9] = { s, 0, (1 - s) * W / 2.0, 0, s, (1 - s) * H / 2.0, 0, 0, 1 };
+       float da, ex, ey;
+ 
+@@ -1134,6 +1160,7 @@ finish_pose (const struct milan_view *probe, const Component *c, const struct mi
+             }
+       free (q);
+     }
++  free (tmp);
+   return best + CHECK_WEIGHT * consistent_blocks (probe, c, pose);
+ }
+ 
+@@ -1144,7 +1171,7 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+   Match m = { t, probe };
+   int keep = t->n < KEEP ? t->n : KEEP, i, k, top = -1, skin = 0, held = 0, finish[FINISH], nf = 0;
+   float best = -9;
+-  uint8_t covered[W * H] = { 0 };
++  uint8_t *covered = calloc (probe->w * probe->h, 1);
+ 
+   m.turns.p = probe;
+   if (t->n)
+@@ -1202,7 +1229,7 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+       for (k = 0; k < keep; k++)
+         if (m.z[k] >= COVER_Z)
+           cover (probe, &t->c[m.rank[k].r], &m.pose[k], covered);
+-      for (i = 0; i < W * H; i++)
++      for (i = 0; i < probe->w * probe->h; i++)
+         if (probe->m[i] > 0)
+           {
+             skin++;
+@@ -1212,6 +1239,7 @@ milan_template_match (const struct milan_template *t, const struct milan_view *p
+         *new_share = skin ? 1 - (float) held / skin : 0;
+     }
+   pthread_mutex_destroy (&m.lock);
++  free (covered);
+   turns_free (&m.turns);
+   free (m.pose);
+   free (m.z);
+diff --git a/libfprint/drivers/goodixmilan/milan-match.h b/libfprint/drivers/goodixmilan/milan-match.h
+index 7365c0d..553735c 100644
+--- a/libfprint/drivers/goodixmilan/milan-match.h
++++ b/libfprint/drivers/goodixmilan/milan-match.h
+@@ -14,18 +14,18 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+-/*
+- * A ridge image at the sensor's true pitch, 8-bit and row-major, followed
+- * by a mask of the same size, nonzero where skin touches
+- */
+-#define MILAN_MATCH_W    132
+-#define MILAN_MATCH_H    33
+-#define MILAN_MATCH_SIZE (2 * MILAN_MATCH_W * MILAN_MATCH_H)
+-
+ /* A touch, ready to be registered */
+ struct milan_view;
+ 
+-struct milan_view *milan_view_new (const uint8_t *img);
++/*
++ * img is a w x h ridge image at the sensor's true pitch, 8-bit and
++ * row-major, with its long side across, followed by a mask of the same
++ * size, nonzero where skin touches. Views registered or matched together
++ * are all the same size.
++ */
++struct milan_view *milan_view_new (const uint8_t *img,
++                                   int            w,
++                                   int            h);
+ void milan_view_free (struct milan_view *v);
+ 
+ /*
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.h b/libfprint/drivers/goodixmilan/milan-sensor.h
+index 6c339c4..8c9161f 100644
+--- a/libfprint/drivers/goodixmilan/milan-sensor.h
++++ b/libfprint/drivers/goodixmilan/milan-sensor.h
+@@ -21,7 +21,9 @@
+ #define MILAN_ACTIVE_WIDTH	132
+ #define MILAN_ZONES		10
+ /* A capture: the ridge image and its skin mask, as the matcher takes them */
+-#define MILAN_IMAGE_SIZE	MILAN_MATCH_SIZE
++#define MILAN_MATCH_W		132
++#define MILAN_MATCH_H		33
++#define MILAN_IMAGE_SIZE	(2 * MILAN_MATCH_W * MILAN_MATCH_H)
+ 
+ struct milan_sensor
+ {
+-- 
+2.55.0
+
