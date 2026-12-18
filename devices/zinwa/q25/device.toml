@@ -80,6 +80,19 @@ dtb = "mediatek/mt8781-zinwa-q25.dtb"
 package = "linux-zinwa-q25"
 version = "7.0.0"
 
+[layer]
+packages = [
+    "linux-zinwa-q25",
+    "q25-kernel-modules",
+    "q25-connsys-firmware",
+    "q25-gnss-firmware",
+    "q25-modem",
+    "q25-gpu-render",
+    "mt6789-platform",
+    "device-zinwa-q25",
+    "device-zinwa-q25-marathon",
+]
+
 [display]
 interface = "dsi"
 width = 720

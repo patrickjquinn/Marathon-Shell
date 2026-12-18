@@ -103,6 +103,14 @@ class Check(unittest.TestCase):
         self.assertTrue(caps["deckard"])
         self.assertEqual(caps["ota"], "pi")
 
+    def test_layer_without_the_kernel(self):
+        self.edit("devices/zinwa/q25/device.toml", '    "linux-zinwa-q25",\n', "")
+        self.assertError("layer.packages must carry the device's own packages: ['linux-zinwa-q25']")
+
+    def test_layer_package_with_no_aport(self):
+        self.edit("devices/minimal/mp01/device.toml", '    "mp01-kernel-modules",\n', '    "mp01-kernel-modulez",\n')
+        self.assertError("layer.packages: mp01-kernel-modulez is no aport or subpackage")
+
     def test_new_port_scaffolds_a_manifest_and_overlay(self):
         self.assertEqual(devices.new_port(self.root, "acme/rocket"), 0)
         self.assertTrue((self.root / "devices/acme/rocket/device.toml").is_file())
