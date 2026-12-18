@@ -64,7 +64,12 @@ Item {
     property var shellWindow: Window.window
     // A tall shade opens only as far as its content.
     readonly property real quickSettingsSpace: shell.height - Constants.statusBarHeight - Constants.safeAreaBottom
-    readonly property real maxQuickSettingsHeight: Math.min(quickSettingsSpace, quickSettings.fitHeight)
+    // The shade frosts the whole screen: no edge part-way down it.
+    readonly property real maxQuickSettingsHeight: quickSettingsSpace
+    // How far the shade covers: the status bar's band gives way to it as the dim comes in.
+    readonly property real quickSettingsCover: Math.min(1, quickSettings.drawnHeight / Math.max(1, quickSettingsThreshold))
+    // Over the shade, which reaches under it.
+    readonly property int statusBarZ: quickSettings.visible ? Constants.zIndexQuickSettings + 1 : Constants.zIndexStatusBarApp
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
     property bool volumeUpPressed: false
@@ -998,7 +1003,7 @@ Item {
 
             PropertyChanges {
                 statusBar.visible: true
-                statusBar.z: Constants.zIndexStatusBarApp
+                statusBar.z: shell.statusBarZ
             }
 
             PropertyChanges {
@@ -1822,7 +1827,8 @@ Item {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        z: Constants.zIndexStatusBarApp
+        z: shell.statusBarZ
+        underlay: shell.quickSettingsCover
     }
 
     // Who is using the microphone, camera or location: the privacy dot's tap.
@@ -2518,9 +2524,9 @@ Item {
         height: drawnHeight
         maxHeight: shell.maxQuickSettingsHeight
         availableHeight: shell.quickSettingsSpace
+        surfaceTop: Constants.statusBarHeight
         visible: drawnHeight > 0
         z: Constants.zIndexQuickSettings
-        clip: true
         // Over the lock screen it frosts the lock screen, not the home behind it.
         backdrops: SessionStore.isLocked ? [lockScreen] : UIStore.appWindowOpen ? [appWindowContainer] : [wallpaperImage, mainContent]
         onClosed: {
@@ -2649,7 +2655,7 @@ Item {
             anchors.fill: parent
             visible: !MColors.eink
             color: "#000000"
-            opacity: 0.6 * Math.min(1, quickSettings.drawnHeight / Math.max(1, shell.quickSettingsThreshold))
+            opacity: 0.6 * shell.quickSettingsCover
         }
     }
 

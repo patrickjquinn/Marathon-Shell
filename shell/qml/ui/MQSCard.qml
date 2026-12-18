@@ -2,12 +2,10 @@ import QtQuick
 import MarathonOS.Shell
 import Sailfish.Silica 1.0 as Silica
 
-// Quick Settings card: a switch's disc and text on a card; a switch card adds
-// a hairline and a chevron in a column of its own at the right. A tap on a
-// switch card switches it and the chevron's column opens its page; a card
-// that isn't a switch opens wherever it is tapped. As on a switch, the disc
-// is lit when on and a ring when off; a card that isn't a switch has a
-// tinted disc.
+// Quick Settings card: a disc and text on a card. A tap on the card opens
+// what it shows. A switch card's disc is its switch, lit when on and a ring
+// when off, and a chevron at the right says the rest opens; a card that
+// isn't a switch has a flat disc, as the shade's other actions.
 Item {
     id: card
 
@@ -21,10 +19,10 @@ Item {
     property real glyphSize: Silica.Theme.iconSizeSmall
     property real labelSize: Silica.Theme.fontSizeExtraSmall
     property real statusSize: Silica.Theme.fontSizeTiny
-    // The chevron's column: its glyph's box; its hit area reaches the touch minimum.
+    // The chevron's column: its glyph's box.
     readonly property real columnWidth: checkable ? chevron.size : 0
-    // Where the text may run to.
-    readonly property real textRoom: width - textColumn.x - (checkable ? columnWidth + Silica.Theme.paddingSmall : Silica.Theme.paddingMedium)
+    // Where the text may run to: a disc's gap short of the hairline or the edge.
+    readonly property real textRoom: width - textColumn.x - columnWidth - Silica.Theme.paddingMedium
 
     signal toggled
     signal opened
@@ -33,9 +31,7 @@ Item {
 
     Accessible.role: Accessible.Button
     Accessible.name: status !== "" ? label + ", " + status : label
-    Accessible.checkable: checkable
-    Accessible.checked: checkable && on
-    Accessible.onPressAction: checkable ? toggled() : opened()
+    Accessible.onPressAction: opened()
 
     Rectangle {
         anchors.fill: parent
@@ -45,15 +41,8 @@ Item {
         border.color: MColors.border
     }
     MPressHighlight {
-        width: parent.width - card.columnWidth
-        height: parent.height
-        down: bodyMouse.pressed
-    }
-    MPressHighlight {
-        x: parent.width - card.columnWidth
-        width: card.columnWidth
-        height: parent.height
-        down: chevronMouse.pressed
+        anchors.fill: parent
+        down: bodyMouse.pressed && !switchMouse.pressed
     }
 
     Rectangle {
@@ -67,16 +56,42 @@ Item {
         width: card.discSize
         height: width
         radius: width / 2
-        color: lit ? MColors.accentFill : card.checkable ? "transparent" : Silica.Theme.rgba(Silica.Theme.highlightColor, 0.16)
+        color: lit ? MColors.accentFill : card.checkable ? Silica.Theme.rgba(MColors.accentFill, 0) : MColors.controlFill
         opacity: card.busy && busyPulse.dim ? 0.6 : 1
-        border.width: card.checkable && !lit ? Math.max(1, Math.round(Silica.Theme.paddingSmall / 4)) : 0
-        border.color: MColors.eink ? MColors.border : Silica.Theme.secondaryColor
+        scale: switchMouse.pressed ? 0.94 : 1
+
+        Behavior on scale {
+            NumberAnimation {
+                duration: MMotion.durationFor("microPress")
+                easing.type: MMotion.easingFor("microPress")
+            }
+        }
+        // The ring fills into the disc as it lights.
+        border.width: card.checkable ? Math.max(1, Math.round(Silica.Theme.paddingSmall / 4)) : 0
+        border.color: lit ? MColors.accentFill : MColors.eink ? MColors.border : Silica.Theme.secondaryColor
+
+        Behavior on color {
+            ColorAnimation {
+                duration: MMotion.durationFor("tap")
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: MMotion.durationFor("tap")
+            }
+        }
 
         GlyphIcon {
             anchors.centerIn: parent
             name: card.iconName
             size: card.glyphSize
-            color: disc.lit ? "white" : card.checkable ? Silica.Theme.primaryColor : Silica.Theme.highlightColor
+            color: disc.lit ? "white" : Silica.Theme.primaryColor
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: MMotion.durationFor("tap")
+                }
+            }
         }
     }
 
@@ -103,27 +118,25 @@ Item {
             color: disc.lit ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
             font.pixelSize: card.statusSize
             truncationMode: Silica.TruncationMode.Fade
+
+            Behavior on color {
+                ColorAnimation {
+                    duration: MMotion.durationFor("tap")
+                }
+            }
         }
     }
 
-    Rectangle {
-        objectName: "cardDivider"
-        visible: card.checkable
-        x: parent.width - card.columnWidth
-        anchors.verticalCenter: parent.verticalCenter
-        width: 1
-        height: parent.height - Silica.Theme.paddingMedium * 2
-        color: MColors.whiteOverlay16
-    }
     GlyphIcon {
         id: chevron
 
+        objectName: "cardChevron"
         visible: card.checkable
         x: parent.width - card.columnWidth
         anchors.verticalCenter: parent.verticalCenter
         name: "caret-right"
         size: Silica.Theme.iconSizeExtraSmall
-        color: chevronMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
+        color: bodyMouse.pressed && !switchMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
     }
 
     Timer {
@@ -145,20 +158,26 @@ Item {
         anchors.fill: parent
         onClicked: {
             MHaptics.light();
-            card.checkable ? card.toggled() : card.opened();
+            card.opened();
         }
     }
+    // The disc's column, out to the touch minimum each way.
     MouseArea {
-        id: chevronMouse
+        id: switchMouse
 
-        objectName: "cardChevron"
+        objectName: "cardSwitch"
         visible: card.checkable
-        anchors.right: parent.right
-        width: Math.max(card.columnWidth, Constants.touchTargetMinimum)
-        height: parent.height
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(textColumn.x, Constants.touchTargetMinimum)
+        height: Math.max(parent.height, Constants.touchTargetMinimum)
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: card.label
+        Accessible.checked: card.on
+        Accessible.onToggleAction: card.toggled()
+        Accessible.onPressAction: card.toggled()
         onClicked: {
             MHaptics.light();
-            card.opened();
+            card.toggled();
         }
     }
 }

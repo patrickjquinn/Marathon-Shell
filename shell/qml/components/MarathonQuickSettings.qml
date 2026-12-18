@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import MarathonOS.Shell 1.0
 import QtQuick
 import Sailfish.Silica 1.0 as Silica
+import Marathon.Silica 1.0 as Silica
 import "../core/Agenda.js" as Agenda
 import "../core/Clock.js" as Clock
 
@@ -10,6 +11,11 @@ import "../core/Clock.js" as Clock
 // for Wi-Fi, mobile data and Bluetooth; a grid of switches; the sliders; now
 // playing; the next alarm, the next event and the battery; and shortcuts.
 // Ambiences are picked in Settings > Ambience; notifications live in the Hub.
+// It frosts the whole screen below the status bar, which sits on it.
+//
+// Discs: lit, a switch that is on (or music playing); a ring, a switch that
+// is off; flat, an action or a link. Corners: discs round, cards and
+// artwork by Silica's padding, sliders Silica's own.
 Item {
     id: quickSettings
 
@@ -21,10 +27,12 @@ Item {
     // the content overflows -- every open would briefly look like overflow
     // at every scale.
     property real maxHeight: 0
-    // The most the shade may take; the layout is chosen from it. A tall
-    // shade opens only as far as its content (fitHeight).
+    // The most the shade may take; the layout is chosen from it.
     property real availableHeight: maxHeight
-    readonly property real fitHeight: roomy ? Math.ceil(shadeScroll.contentHeight) : availableHeight
+    // The status bar's height above the shade: its surface reaches under it.
+    property real surfaceTop: 0
+    // How far down the content reaches, within the open shade.
+    readonly property real contentFit: Math.max(1, Math.min(maxHeight, shadeScroll.contentHeight))
 
     // What the shade frosts, bottom to top: the open app, or the wallpaper
     // and the home screen.
@@ -41,8 +49,9 @@ Item {
     readonly property real compactDisc: Silica.Theme.itemSizeExtraSmall * 0.75
     // A switch's disc inset, the gap to its name and the name's right margin (MQSTile).
     readonly property real tileChrome: Silica.Theme.paddingMedium * 2 + Silica.Theme.paddingSmall
-    // A switch card's: the same, and its chevron's column (MQSCard).
-    readonly property real cardChrome: tileChrome + Silica.Theme.iconSizeExtraSmall
+    // A switch card's: the disc's inset and gap, a gap to the hairline and
+    // the chevron's column (MQSCard).
+    readonly property real cardChrome: Silica.Theme.paddingMedium * 3 + Silica.Theme.iconSizeExtraSmall
     // What a card keeps for its name: 5.5 ems, a name such as "WH-1000XM5".
     readonly property real cardNameEms: 5.5
     readonly property real widestSmall: widest(smallMetrics)
@@ -61,14 +70,15 @@ Item {
     readonly property bool largeText: roomy && discRoom(widestSmall, Silica.Theme.fontSizeSmall) >= compactDisc
     readonly property real labelSize: largeText ? Silica.Theme.fontSizeSmall : Silica.Theme.fontSizeExtraSmall
     readonly property real statusSize: largeText ? Silica.Theme.fontSizeExtraSmall : Silica.Theme.fontSizeTiny
-    readonly property real discSize: roomy ? Math.max(Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall * 2, Math.min(Silica.Theme.itemSizeExtraSmall, discRoom(largeText ? widestSmall : widestExtraSmall, labelSize))) : compactDisc
+    readonly property real discSize: roomy ? Math.max(Silica.Theme.iconSizeSmall + Silica.Theme.paddingSmall, Math.min(Silica.Theme.itemSizeExtraSmall, discRoom(largeText ? widestSmall : widestExtraSmall, labelSize))) : compactDisc
     // Three fifths of the disc, as Silica's small icon in the compact disc.
     readonly property real glyphSize: Math.round(discSize * 0.6)
     // Every row (cards, switches, sliders, now playing) is as tall as a card:
     // the disc or the text, padded.
     readonly property real rowHeight: Math.max(discSize, Math.ceil(labelMetrics.height) + Math.ceil(statusMetrics.height)) + Silica.Theme.paddingMedium * 2
-    // Between every two sections, and from the status bar to the date.
-    readonly property real sectionGap: Silica.Theme.paddingLarge
+    // Between every two sections, and from the status bar to the date: on a
+    // tall shade, which has the height, the page's side margin.
+    readonly property real sectionGap: roomy ? Math.max(Silica.Theme.paddingLarge, Silica.Theme.horizontalPageMargin) : Silica.Theme.paddingLarge
 
     // Reads the metrics' font, so it is measured again when the font changes.
     function widest(metrics) {
@@ -112,35 +122,42 @@ Item {
         CalendarEventsClient.refresh();
     }
 
-    // How far the shade is open, 0..1; drives the content reveal so it
+    // How far the content is uncovered, 0..1; drives its reveal so it
     // follows the finger.
-    readonly property real openProgress: Math.min(1, height / Math.max(1, maxHeight))
+    readonly property real openProgress: Math.min(1, height / contentFit)
 
-    // What is behind the shade, frosted live, over the open shade's region,
-    // so a drag does not redraw it. Where the GPU is too weak, the ambience
-    // at the open shade's size, so a drag doesn't reload it; the shade clips it.
-    FrostedBackdrop {
-        id: frost
+    // What is behind the shade, frosted live, over the open shade's region
+    // and the status bar's, so a drag does not redraw it. Where the GPU is
+    // too weak, the ambience at that size, so a drag doesn't reload it.
+    Item {
+        id: surface
 
-        anchors.fill: parent
-        visible: supported && quickSettings.backdrops.length > 0
-        sources: quickSettings.backdrops
-        region: Qt.rect(quickSettings.x, quickSettings.y, quickSettings.width, quickSettings.maxHeight)
-        light: AmbienceService.light
-        tone: ambience.tone
-    }
-    KeelAmbienceBackground {
-        id: ambience
+        y: -quickSettings.surfaceTop
+        width: parent.width
+        height: quickSettings.height > 0 ? quickSettings.height + quickSettings.surfaceTop : 0
+        clip: true
 
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        height: quickSettings.maxHeight
-        visible: !frost.visible
-        wallpaper: AmbienceService.wallpaperUrl
-        light: AmbienceService.light
-        brightest: AmbienceService.brightest
-        darkest: AmbienceService.darkest
+        FrostedBackdrop {
+            id: frost
+
+            anchors.fill: parent
+            visible: supported && quickSettings.backdrops.length > 0
+            sources: quickSettings.backdrops
+            region: Qt.rect(quickSettings.x, quickSettings.y - quickSettings.surfaceTop, quickSettings.width, quickSettings.maxHeight + quickSettings.surfaceTop)
+            light: AmbienceService.light
+            tone: ambience.tone
+        }
+        KeelAmbienceBackground {
+            id: ambience
+
+            width: parent.width
+            height: quickSettings.maxHeight + quickSettings.surfaceTop
+            visible: !frost.visible
+            wallpaper: AmbienceService.wallpaperUrl
+            light: AmbienceService.light
+            brightest: AmbienceService.brightest
+            darkest: AmbienceService.darkest
+        }
     }
 
     // The drawn height: follows UIStore while a finger drags the shade and
@@ -172,7 +189,7 @@ Item {
     GestureTracker {
         id: shadeDrag
 
-        commitDistance: quickSettings.maxHeight * Constants.quickSettingsDismissThreshold
+        commitDistance: quickSettings.contentFit * Constants.quickSettingsDismissThreshold
         settleDuration: MMotion.reduceMotion ? MMotion.micro : Constants.animationSlow
     }
 
@@ -235,8 +252,8 @@ Item {
                         UIStore.closeQuickSettings();
                     return;
                 }
-                // Fling up OR more than a third of the shade swept up → close.
-                if (vy < -800 || -dy > startHeight * 0.33)
+                // Fling up OR more than a third of the content swept up → close.
+                if (vy < -800 || -dy > Math.min(startHeight, quickSettings.contentFit) * 0.33)
                     UIStore.closeQuickSettings();
                 else
                     UIStore.openQuickSettings();
@@ -519,7 +536,7 @@ Item {
         if (!nextEvent)
             return {
                 label: qsTr("Calendar"),
-                status: qsTr("No events")
+                status: qsTr("Nothing this week")
             };
         const e = nextEvent.event;
         const m = /^(\d{1,2}):(\d{2})$/.exec(e.time || "");
@@ -543,7 +560,8 @@ Item {
     //: Quick settings battery, e.g. "64% · 9 h left"
     readonly property string batteryText: batteryTime !== "" ? qsTr("%1% · %2").arg(Power.batteryLevel).arg(batteryTime) : qsTr("%1%").arg(Power.batteryLevel)
 
-    // ── Shortcuts row: one-shot actions and apps ──────────────
+    // ── Shortcuts: one-shot actions and apps ──────────────────
+    // Three, on the switches' three columns; the alarm card opens Clock.
     readonly property var shortcuts: [
         {
             id: "screenshot",
@@ -556,108 +574,58 @@ Item {
             label: qsTr("Camera")
         },
         {
-            id: "app:clock",
-            icon: "alarm",
-            label: qsTr("Alarm")
-        },
-        {
             id: "app:notes",
             icon: "note-pencil",
             label: qsTr("Note")
         }
     ]
 
-    // A one-shot action: a flat disc with its glyph, the name under it.
-    component QSShortcut: Item {
-        id: shortcut
+    // An action: a flat disc, as the shortcuts' and the transport's.
+    component QSAction: MCircularIconButton {
+        required property string a11y
 
-        property string iconName
-        property string label
-        signal activated
+        width: quickSettings.discSize
+        height: width
+        glyphSize: quickSettings.glyphSize
+        variant: "secondary"
+        a11yName: a11y
+        hitMargin: Math.max(0, (Constants.touchTargetMinimum - width) / 2)
+    }
 
-        height: shortcutColumn.height
-        Accessible.role: Accessible.Button
-        Accessible.name: label
-        Accessible.onPressAction: activated()
+    // A section that comes and goes: it grows from nothing, its gap with
+    // it, and fades in, so what is below moves rather than jumps.
+    component Reveal: Item {
+        id: reveal
 
-        Column {
-            id: shortcutColumn
+        property bool shown
+        property real progress: shown ? 1 : 0
+        default property alias body: holder.data
+
+        Behavior on progress {
+            enabled: MMotion.durationFor("entrance") > 0
+            NumberAnimation {
+                duration: MMotion.durationFor("entrance")
+                easing.type: MMotion.easingFor("entrance")
+            }
+        }
+        width: parent.width
+        height: progress * (holder.height + quickSettings.sectionGap) - quickSettings.sectionGap
+        visible: progress > 0
+        opacity: progress
+        clip: progress < 1
+
+        Item {
+            id: holder
 
             width: parent.width
-            spacing: Silica.Theme.paddingSmall
-
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: quickSettings.discSize
-                height: width
-                radius: width / 2
-                color: shortcutMouse.pressed ? MColors.whiteOverlay16 : MColors.controlFill
-
-                GlyphIcon {
-                    anchors.centerIn: parent
-                    name: shortcut.iconName
-                    size: quickSettings.glyphSize
-                    color: Silica.Theme.primaryColor
-                }
-            }
-            Text {
-                width: parent.width
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                text: shortcut.label
-                color: shortcutMouse.pressed ? Silica.Theme.highlightColor : Silica.Theme.secondaryColor
-                font.family: Silica.Theme.fontFamily
-                font.pixelSize: quickSettings.statusSize
-            }
-        }
-        MouseArea {
-            id: shortcutMouse
-
-            anchors.fill: parent
-            onClicked: {
-                MHaptics.light();
-                shortcut.activated();
-            }
+            height: childrenRect.height
         }
     }
 
-    // A bare glyph, as Silica's IconButton.
-    component HeaderButton: MouseArea {
-        id: headerButton
-
-        property string iconName
-        property string a11yName
-
-        width: Silica.Theme.itemSizeExtraSmall
-        height: width
-        Accessible.role: Accessible.Button
-        Accessible.name: a11yName
-        Accessible.onPressAction: clicked(null)
-
-        GlyphIcon {
-            anchors.centerIn: parent
-            name: headerButton.iconName
-            size: Silica.Theme.iconSizeSmall
-            color: headerButton.pressed ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
-        }
-    }
-
-    // ── Bottom edge terminus — soft hairline + shadow line ───
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
+    // The shade's edge, Sailfish's glow line: lit along its foot.
+    MGlowLine {
         anchors.bottom: parent.bottom
-        height: 1
-        color: MColors.whiteOverlay16
-        z: 2
-    }
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 1
-        height: 1
-        color: Qt.rgba(0, 0, 0, 0.45)
+        width: parent.width
         z: 2
     }
 
@@ -670,10 +638,9 @@ Item {
         objectName: "shadeScroll"
 
         anchors.fill: parent
-        // Clipping forces a scissor and breaks batching across the whole
-        // shade, and `content` animates its opacity while the shade opens.
-        clip: overflows
-        contentHeight: content.y + content.height + Silica.Theme.paddingLarge
+        // The shade grows over its content as it opens.
+        clip: true
+        contentHeight: content.y + content.height + quickSettings.sectionGap
         boundsBehavior: Flickable.StopAtBounds
         flickDeceleration: MMotion.flickDecelerationFast
         maximumFlickVelocity: MMotion.flickVelocity
@@ -726,23 +693,25 @@ Item {
             }
 
             // ── Date, Settings and Power ─────────────────────────
-            // As tall as the date; the buttons' hit areas reach past it.
+            // A row as tall as a disc: the date on the discs' centre line.
             Item {
                 width: parent.width
-                height: date.implicitHeight
+                height: quickSettings.discSize
 
                 Silica.Label {
                     id: date
 
+                    objectName: "dateLabel"
                     anchors.left: parent.left
                     anchors.right: headerButtons.left
+                    anchors.rightMargin: Silica.Theme.paddingMedium
                     anchors.verticalCenter: parent.verticalCenter
                     // As the Hub and lock screen write it; re-read at midnight.
                     //: Qt date format pattern: keep the letters d, M, y; reorder or add separators only. Weekday, day and month for the quick settings date, e.g. Monday, 26 October
                     text: Qt.formatDate(SystemStatusStore.dateString ? new Date() : new Date(), qsTr("dddd, d MMMM"))
                     truncationMode: Silica.TruncationMode.Fade
-                    color: Silica.Theme.secondaryHighlightColor
-                    font.pixelSize: Silica.Theme.fontSizeSmall
+                    color: Silica.Theme.highlightColor
+                    font.pixelSize: quickSettings.labelSize
 
                     Silica.Label {
                         objectName: "batteryLine"
@@ -753,29 +722,28 @@ Item {
                         anchors.baseline: parent.baseline
                         text: "· " + quickSettings.batteryText
                         color: Silica.Theme.secondaryColor
-                        font.pixelSize: Silica.Theme.fontSizeExtraSmall
+                        font.pixelSize: quickSettings.statusSize
                     }
                 }
+                // Their hit areas meet, at the touch minimum.
                 Row {
                     id: headerButtons
 
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    // The last glyph's ink flush with the cards: Phosphor's
-                    // power ring keeps 1/6 of its box clear at each side, the gear 3/32.
-                    anchors.rightMargin: -(Silica.Theme.itemSizeExtraSmall - Silica.Theme.iconSizeSmall) / 2 - Silica.Theme.iconSizeSmall * (quickSettings.powerShown ? 1 / 6 : 3 / 32)
+                    spacing: Math.max(Silica.Theme.paddingMedium, Constants.touchTargetMinimum - quickSettings.discSize)
 
-                    HeaderButton {
+                    QSAction {
                         objectName: "settingsButton"
                         iconName: "gear"
-                        a11yName: qsTr("Settings")
+                        a11y: qsTr("Settings")
                         onClicked: quickSettings.toggle("settings")
                     }
-                    HeaderButton {
+                    QSAction {
                         objectName: "powerButton"
                         visible: quickSettings.powerShown
                         iconName: "power"
-                        a11yName: qsTr("Power")
+                        a11y: qsTr("Power")
                         onClicked: quickSettings.doAction("power")
                     }
                 }
@@ -965,138 +933,142 @@ Item {
             }
 
             // On a card, as the rows above and below it.
-            MNowBar {
-                objectName: "nowPlaying"
-                visible: quickSettings.mediaShown
-                width: parent.width
-                height: quickSettings.rowHeight
-                badgeSize: quickSettings.discSize
-                badgeGlyphSize: quickSettings.glyphSize
-                labelSize: quickSettings.labelSize
-                sublabelSize: quickSettings.statusSize
-                // Next's ink as far in from the edge as the disc: the glyph
-                // keeps a quarter of its box clear at each side.
-                controlsMargin: Silica.Theme.paddingMedium - (Silica.Theme.itemSizeExtraSmall - quickSettings.glyphSize) / 2 - quickSettings.glyphSize / 4
+            Reveal {
+                shown: quickSettings.mediaShown
 
-                variant: "music"
-                iconName: "music-note"
-                // A radio stream may have no title; its station is the artist.
-                label: MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName
-                sublabel: MPRIS2Controller.trackTitle ? [MPRIS2Controller.trackArtist, MPRIS2Controller.trackAlbum].filter(Boolean).join(" · ") : MPRIS2Controller.playerName
-                playing: MPRIS2Controller.isPlaying
-                controls: true
-                canGoPrevious: MPRIS2Controller.canGoPrevious
-                canGoNext: MPRIS2Controller.canGoNext
-                artworkSource: MPRIS2Controller.albumArtUrl
-                onActivated: {
-                    quickSettings.closed();
-                    quickSettings.launchApp({
-                        "id": MPRIS2Controller.desktopEntry || "music"
-                    });
-                }
-                onPreviousClicked: {
-                    MHaptics.light();
-                    if (MPRIS2Controller.desktopEntry)
-                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
-                    MPRIS2Controller.previous();
-                }
-                onPlayPauseClicked: {
-                    MHaptics.light();
-                    if (MPRIS2Controller.desktopEntry)
-                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
-                    MPRIS2Controller.playPause();
-                }
-                onNextClicked: {
-                    MHaptics.light();
-                    if (MPRIS2Controller.desktopEntry)
-                        Tasks.wakeApp(MPRIS2Controller.desktopEntry);
-                    MPRIS2Controller.next();
-                }
+                MQSNowPlaying {
+                    objectName: "nowPlaying"
+                    width: parent.width
+                    height: implicitHeight
+                    rich: quickSettings.roomy
+                    discSize: quickSettings.discSize
+                    glyphSize: quickSettings.glyphSize
+                    labelSize: quickSettings.labelSize
+                    sublabelSize: quickSettings.statusSize
+                    rowHeight: quickSettings.rowHeight
 
-                Rectangle {
-                    objectName: "nowPlayingCard"
-                    anchors.fill: parent
-                    z: -1
-                    radius: Silica.Theme.paddingMedium
-                    color: MColors.controlFill
-                    border.width: MColors.eink ? 1 : 0
-                    border.color: MColors.border
+                    // A radio stream may have no title; its station is the artist.
+                    label: MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName
+                    sublabel: MPRIS2Controller.trackTitle ? [MPRIS2Controller.trackArtist, MPRIS2Controller.trackAlbum].filter(Boolean).join(" · ") : MPRIS2Controller.trackArtist ? MPRIS2Controller.playerName : ""
+                    source: MPRIS2Controller.playerName
+                    sourceId: MPRIS2Controller.desktopEntry
+                    artworkSource: MPRIS2Controller.albumArtUrl
+                    playing: MPRIS2Controller.isPlaying
+                    canGoPrevious: MPRIS2Controller.canGoPrevious
+                    canGoNext: MPRIS2Controller.canGoNext
+                    canSeek: MPRIS2Controller.canSeek === true
+                    // MPRIS counts in microseconds.
+                    position: MPRIS2Controller.position / 1e6
+                    length: MPRIS2Controller.trackLength / 1e6
+                    onActivated: {
+                        quickSettings.closed();
+                        quickSettings.launchApp({
+                            "id": MPRIS2Controller.desktopEntry || "music"
+                        });
+                    }
+                    onPreviousClicked: quickSettings.control(() => MPRIS2Controller.previous())
+                    onPlayPauseClicked: quickSettings.control(() => MPRIS2Controller.playPause())
+                    onNextClicked: quickSettings.control(() => MPRIS2Controller.next())
+                    onSeekRequested: seconds => quickSettings.control(() => MPRIS2Controller.setPosition(Math.round(seconds * 1e6)))
                 }
             }
 
             // ── Next alarm, next event, battery ──────────────────
             // A short shade shows them in now playing's place.
-            Row {
-                id: infoRow
+            Reveal {
+                shown: infoRow.wanted
 
-                objectName: "infoRow"
-                width: parent.width
-                spacing: quickSettings.gridGap
-                visible: quickSettings.roomy || !quickSettings.mediaShown
+                Row {
+                    id: infoRow
 
-                MQSCard {
-                    objectName: "alarmCard"
-                    width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.rowHeight
-                    discSize: quickSettings.discSize
-                    glyphSize: quickSettings.glyphSize
-                    labelSize: quickSettings.labelSize
-                    statusSize: quickSettings.statusSize
-                    iconName: "alarm"
-                    label: quickSettings.alarmCard.label
-                    status: quickSettings.alarmCard.status
-                    onOpened: quickSettings.doAction("app:clock")
-                }
-                MQSCard {
-                    objectName: "eventCard"
-                    width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.rowHeight
-                    discSize: quickSettings.discSize
-                    glyphSize: quickSettings.glyphSize
-                    labelSize: quickSettings.labelSize
-                    statusSize: quickSettings.statusSize
-                    iconName: "calendar-blank"
-                    label: quickSettings.eventCard.label
-                    status: quickSettings.eventCard.status
-                    onOpened: quickSettings.doAction("app:calendar")
-                }
-                // A tap switches the battery saver; the chevron opens Battery.
-                MQSCard {
-                    objectName: "batteryCard"
-                    readonly property int level: Power.batteryLevel
-                    width: (parent.width - 2 * parent.spacing) / 3
-                    height: quickSettings.rowHeight
-                    discSize: quickSettings.discSize
-                    glyphSize: quickSettings.glyphSize
-                    labelSize: quickSettings.labelSize
-                    statusSize: quickSettings.statusSize
-                    iconName: Power.isCharging ? "battery-charging" : level >= 90 ? "battery-full" : level >= 60 ? "battery-high" : level >= 30 ? "battery-medium" : level >= 10 ? "battery-low" : "battery-empty"
-                    label: quickSettings.batteryText
-                    status: SystemControlStore.isLowPowerMode ? qsTr("Saver on") : qsTr("Saver off")
-                    checkable: true
-                    on: SystemControlStore.isLowPowerMode
-                    onToggled: quickSettings.toggle("lowpower")
-                    onOpened: quickSettings.openSettings("battery")
+                    readonly property bool wanted: quickSettings.roomy || !quickSettings.mediaShown
+
+                    objectName: "infoRow"
+                    width: parent.width
+                    spacing: quickSettings.gridGap
+
+                    MQSCard {
+                        objectName: "alarmCard"
+                        width: (parent.width - 2 * parent.spacing) / 3
+                        height: quickSettings.rowHeight
+                        discSize: quickSettings.discSize
+                        glyphSize: quickSettings.glyphSize
+                        labelSize: quickSettings.labelSize
+                        statusSize: quickSettings.statusSize
+                        iconName: "alarm"
+                        label: quickSettings.alarmCard.label
+                        status: quickSettings.alarmCard.status
+                        onOpened: quickSettings.doAction("app:clock")
+                    }
+                    MQSCard {
+                        objectName: "eventCard"
+                        width: (parent.width - 2 * parent.spacing) / 3
+                        height: quickSettings.rowHeight
+                        discSize: quickSettings.discSize
+                        glyphSize: quickSettings.glyphSize
+                        labelSize: quickSettings.labelSize
+                        statusSize: quickSettings.statusSize
+                        iconName: "calendar-blank"
+                        label: quickSettings.eventCard.label
+                        status: quickSettings.eventCard.status
+                        onOpened: quickSettings.doAction("app:calendar")
+                    }
+                    // The battery saver's switch, as the Wi-Fi card is Wi-Fi's:
+                    // its disc switches it; the rest opens Battery.
+                    MQSCard {
+                        objectName: "batteryCard"
+                        width: (parent.width - 2 * parent.spacing) / 3
+                        height: quickSettings.rowHeight
+                        discSize: quickSettings.discSize
+                        glyphSize: quickSettings.glyphSize
+                        labelSize: quickSettings.labelSize
+                        statusSize: quickSettings.statusSize
+                        iconName: "leaf"
+                        label: quickSettings.batteryText
+                        status: SystemControlStore.isLowPowerMode ? qsTr("Saver on") : qsTr("Saver off")
+                        checkable: true
+                        on: SystemControlStore.isLowPowerMode
+                        onToggled: quickSettings.toggle("lowpower")
+                        onOpened: quickSettings.openSettings("battery")
+                    }
                 }
             }
 
-            // ── Shortcuts, each centred in a quarter ─────────────
-            Row {
+            // ── Shortcuts: one-shot actions on the switches' columns ──
+            Grid {
                 objectName: "shortcutsRow"
                 width: parent.width
+                columns: quickSettings.tileColumns
+                columnSpacing: quickSettings.gridGap
 
                 Repeater {
                     model: quickSettings.shortcuts
-                    delegate: QSShortcut {
+                    delegate: MQSTile {
                         required property var modelData
-                        width: parent.width / quickSettings.shortcuts.length
+                        width: quickSettings.tileWidth
+                        height: quickSettings.rowHeight
+                        discSize: quickSettings.discSize
+                        glyphSize: quickSettings.glyphSize
+                        labelSize: quickSettings.labelSize
+                        statusSize: quickSettings.statusSize
+                        checkable: false
                         iconName: modelData.icon
                         label: modelData.label
-                        onActivated: quickSettings.doAction(modelData.id)
+                        onToggled: {
+                            MHaptics.light();
+                            quickSettings.doAction(modelData.id);
+                        }
                     }
                 }
             }
         }
+    }
+
+    // A paused player in the background is frozen and can't answer: wake it first.
+    function control(command) {
+        if (MPRIS2Controller.desktopEntry)
+            Tasks.wakeApp(MPRIS2Controller.desktopEntry);
+        command();
     }
 
     // ── Behaviour hooks ─────────────────────────────────────

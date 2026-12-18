@@ -14,6 +14,7 @@ QtObject {
     property real trackLength: 0
     property bool canGoPrevious: false
     property bool canGoNext: false
+    property bool canSeek: false
     property var calls: []
 
     function playPause() {

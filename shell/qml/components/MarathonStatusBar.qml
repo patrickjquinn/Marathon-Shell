@@ -12,6 +12,9 @@ Item {
 
     readonly property bool aroundCutout: Constants.displayCutout.width > 0 && Constants.displayCutout.x < width / 2 && Constants.displayCutout.x + Constants.displayCutout.width > width / 2
     readonly property real cutoutGap: Silica.Theme.paddingMedium
+    // How far a surface drawn under it (the shade) covers it, 0..1: the
+    // cutout's band gives way to it, so the bar sits on the shade.
+    property real underlay: 0
     readonly property int iconSize: Silica.Theme.iconSizeExtraSmall
 
     // The modes in force, in the order shown.
@@ -167,7 +170,8 @@ Item {
         objectName: "cutoutBand"
         anchors.fill: parent
         color: MColors.cutoutBand
-        visible: Constants.displayCutout.width > 0
+        opacity: 1 - statusBar.underlay
+        visible: Constants.displayCutout.width > 0 && opacity > 0
     }
 
     Tone {

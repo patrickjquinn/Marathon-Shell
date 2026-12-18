@@ -46,7 +46,17 @@ TestCase {
         verify(ring.border.width > 0, "off: a ring");
         tile.on = true;
         compare(ring.color, MColors.accentFill);
+        // The ring fills into the disc: its edge takes the fill's colour.
+        verify(Qt.colorEqual(ring.border.color, MColors.accentFill));
+    }
+
+    // A one-shot action has a flat disc, no ring.
+    function test_actionIsFlat() {
+        tile.checkable = false;
+        const ring = findChild(tile, "ring");
+        verify(Qt.colorEqual(ring.color, MColors.controlFill));
         compare(ring.border.width, 0);
+        tile.checkable = true;
     }
 
     function test_unavailableFadesAndIgnoresTaps() {
