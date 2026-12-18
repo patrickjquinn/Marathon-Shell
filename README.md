@@ -1,5 +1,8 @@
 <div align="center">
-  <img src="github-media/marathon.png" alt="Marathon Shell Logo" width="200"/>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/assets/png/marathon-lockup-horizontal-1200.png">
+    <img src="docs/brand/assets/png/marathon-lockup-horizontal-ink-1200.png" alt="Marathon" width="360">
+  </picture>
 
   # Marathon Shell
 
