@@ -5,7 +5,7 @@
 # layout are separate.
 pkgname=device-minimal-mp01-marathon
 pkgver=1.0.0
-pkgrel=14
+pkgrel=15
 pkgdesc="Minimal Phone MP01 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -18,7 +18,7 @@ depends="device-minimal-mp01 marathon-android marathon-phone>=1.0.0-r3 marathon-
 source="device-profile.conf mp01-shell-session greetd-mp01.toml 50-mp01-session.conf eglfs-kms.json eglfs-kms-direct.json
  60-mp01-display.rules 60-mp01-keyboard.rules 61-mp01-sensors.rules mp01-mt6366.conf HiFi.conf
  50-mp01-shutdown.conf mp01-audio.modprobe.conf mp01.xkb-symbols mp01-keyboard-layout.env
- mp01-boot-check.conf mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
+ mp01.preset mp01-vconsole.conf mp01-plymouth-keyboard.conf mp01-plymouth.files
  deckard.cfg mp01-deckard-keyboard.conf stock-firmware.list"
 package() {
     install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
@@ -47,8 +47,6 @@ package() {
     # The phone's own CONNSYS firmware, where it is the pinned build
     # (marathon-phone's marathon-stock-firmware).
     install -Dm644 "$srcdir/stock-firmware.list" "$pkgdir/usr/lib/marathon/stock-firmware.list"
-    # A boot whose panel never finished a page flip is not good.
-    install -Dm644 "$srcdir/mp01-boot-check.conf" "$pkgdir/usr/lib/systemd/system/marathon-carrier-boot-check.service.d/50-mp01-display.conf"
     local t
     for t in reboot poweroff halt; do
         install -Dm644 "$srcdir/50-mp01-shutdown.conf" "$pkgdir/usr/lib/systemd/system/$t.target.d/50-mp01-shutdown.conf"
@@ -70,7 +68,6 @@ a1bc3bd426b8500d5050a53e05f6b18a20a355f138718e6978cbacfb61f393ae8115dd7489358f9b
 6c02885180c51f5e735aa48b67fe5e79b519a00f490ed57ca3a3ef10ec8440d82a90277e27f58c0804fd038d056257bce13d2cbc2b08df81dd341360ea50061d  mp01-audio.modprobe.conf
 a91b81744fe34ecbda444273e1db11070f455b1da45c7be7d4ef22f92c9cdd2b16f3d2aa1957b95551612b8b4142f8e584c8d517c95ef8bb3780d4e5bf5a2d2a  mp01.xkb-symbols
 ead97bdad03ac1f3628a9728308844babf7de176760524a7d985172fb366fd0a65dceaf2aa310001b0cfb70dc3f96139e8cc6574180d2d93145c3f348a16b576  mp01-keyboard-layout.env
-1dcf79301ac0575b661ccad7094e656b338d63c3fef7e9e5eb8441c9ddab439cb8899def304991454facb1083ad5cfb7789ed28c7b83dab6ca100fa84b22529d  mp01-boot-check.conf
 00995019e5a83c41ca205cf295e75c7815e32e9a963768ee4d428f4be4d6679fc5119ca3a3a6334026da58100209132537d4063ea86cb4fdbf379a593d824830  mp01.preset
 7d340c76e1802f068b5f10a0d558d86b6be810dd057edd4eca183dd29fa3b5a5aad81d08c4c8d591f9c3ff8d37989b5aae9eb0fe7c2ae766f30be97aeb8bd7b5  mp01-vconsole.conf
 b5c6e65788a2bddc04747826d8a637f0f4b1ff7f70e2816eac502e672cb78e2bbabc5cb90574e3a17222783672c77418583ab2f026e30410131e8fa78ca5c762  mp01-plymouth-keyboard.conf

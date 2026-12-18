@@ -462,7 +462,8 @@ copy-on-write images as files in `/data`.
 3. systemd-boot boots the newest `marathon-q25` entry with tries left,
    renaming it `+2-1`, `+1-2`, `+0-3` (U-Boot has `CONFIG_FAT_WRITE` and
    renames files). Once `q25-boot-check` passes (greetd and the GPU guard
-   active), `q25-boot-bless` drops the counter. An entry at `+0-3` sorts
+   active, and the shell drawing on the panel's own DRM driver, steady for
+   20 s past a minute of uptime), `q25-boot-bless` drops the counter. An entry at `+0-3` sorts
    last and the fallback boots; Settings shows the version as rolled back,
    and it is never armed again.
 

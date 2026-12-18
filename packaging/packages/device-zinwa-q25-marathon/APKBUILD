@@ -1,7 +1,7 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=95
+pkgrel=96
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -18,7 +18,7 @@ source="device-profile.conf q25-shell-session q25-shell-session.software greetd-
  q25-md1-off.service q25-audio.modprobe.conf q25-mt6366.conf HiFi.conf VoiceCall.conf q25-mic-gain.conf
  61-q25-sensor-local.rules q25.preset q25-root-dio.service q25-root-grow q25-root-grow.service q25-home-crypt
  q25-home-crypt.service q25-platform-prepare q25-platform-prepare.service q25-carrier-root q25-zram-swap.service q25-esp-readonly.service
- q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update
+ q25-boot-check q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update
  q25-lk-update.service q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-deckard-display.conf q25-vconsole.conf
  q25-plymouth-keyboard.conf q25-plymouth.files 90-q25-recovery-console.rules q25-power-supply-ignore 99-q25-upower-duplicate.rules 90-q25-battery-model.conf
  61-q25-charge-voltage.rules q25-haptic.modules-load.conf q25-camera.modules-load.conf q25-camera.modprobe.conf deckard.cfg q25-geoclue.conf
@@ -122,6 +122,7 @@ package() {
     # q25-boot-check has passed.
     install -Dm644 "$srcdir/q25-esp-readonly.service" "$pkgdir/usr/lib/systemd/system/q25-esp-readonly.service"
     ln -s ../q25-esp-readonly.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/q25-esp-readonly.service"
+    install -Dm755 "$srcdir/q25-boot-check" "$pkgdir/usr/libexec/marathon/q25-boot-check"
     install -Dm755 "$srcdir/q25-boot-bless" "$pkgdir/usr/libexec/marathon/q25-boot-bless"
     # Over the air, systemd-sysupdate writes the next root beside the running
     # one; q25-root-arm boots it, counted, at the next restart (docs/OTA.md).
@@ -169,7 +170,8 @@ a5a216437d1d62c296b584e620373797cf1cbf9c4588f969b3b9456645d79942a5340a69cafb7415
 c95e3e6281e0a842a1102b617e8cbe9be4a44be91193190bc9565fd2b064c2a52fb494b1d72ae4f2d50af666f6aa83d20be9e3d8c92f36d4caf8b94c015dde5d  q25-carrier-root
 99e1359ac17cf5a8e7758222314e5c6f2d6e0c8125972e038b1188c392fd9c3a0d9d1d8d1cb49b435e2497af4fa057ef826ef5c939d5ed743a6e36a2df020348  q25-zram-swap.service
 ac6802cd8209d3890212f3402777bf3756decb9a1154f5934917611c36512d9136d2bd3eb61852891aedc72de91333e6f515674c6fcedb3186f3616c07facca3  q25-esp-readonly.service
-3d0ec90e93cbc9b7eb1ffc74eadf6d48d50b8c71b06b74e5203ec20596459effb2633d07f14c2a94a3ad4d98f4638666e2ae29a04e9409124b4cd4aeaa1f33c1  q25-boot-check.service
+a2afe5fdc1301196c6e50ae3a0d8ea2efba07e39ed158e9ee7b9566784be59fa0878c27293d5ccdfa8e8472b1f134ba38c4fe64e07d16d24222ba7d8c05dc192  q25-boot-check
+bad403480c6b13139a7fb3a07af661508bdbb08e94169362f0ceeb3be06450901fedacdb50b501e8f248a73242a37458587288552f61823de43b0504d51d065f  q25-boot-check.service
 48f3e1f77e861aabce440ed4101a4ac05ac1b01d2b7ba4251f61935db6adf2b4d85902614afea662482b83f6ffd3998e4a230789d8112b9ba43d499d2a98c588  q25-boot-bless.service
 33c25690010d2d4812b58e52356f85ccdec29e798446722c5b45e686f3104c8eb9aadbc61e59950994500b21f12d733736f76f423c0a517a9fab8f9c72a7e413  q25-boot-bless
 7b784c147a76ebd4f449d05780ea2b536e8cf9508fe64b7179c3bbc137e98a1a2dbc4a5fef2d2862703e0a85108351367608f557b3118871854fc2aa4f78f299  q25-root-install

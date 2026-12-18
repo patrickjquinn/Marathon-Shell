@@ -124,7 +124,7 @@ profile, splash, USB networking, Deckard's settings).
 | Root growth, direct I/O, read-only ESP | yes | `marathon-carrier` |
 | Deckard (Android) | yes, unverified | `deckard` and `deckard-images`, Rust binder (mainline's), legacy iptables; Android renders without the GPU |
 | Vulkan | yes, unverified in the image | PanVK (`mesa-vulkan-panfrost`); an offscreen render test passes on the phone from the bring-up initramfs |
-| Slot kept (LK's A/B tries) | yes | `marathon-carrier-slot-success` (marathon-carrier) marks slot B successful in misc a minute into the session; without it LK falls back to slot A after seven boots |
+| Slot kept (LK's A/B tries) | yes | `marathon-carrier-slot-success` (marathon-carrier) marks slot B successful in misc once `marathon-carrier-boot-check` has seen the shell on the panel; without it LK falls back to slot A after seven boots |
 | U-Boot update from the root | yes, unverified | `devices/jolla/jp2601/u-boot` built by `scripts/jolla/build-jp2601-uboot.sh` into the root; `jp2601-uboot-update` rewrites `boot_b`'s boot image (kernel only; the rescue FIT and alive marker stay) once a boot is blessed, keeping the old head in `/var/lib/marathon/boot_b-head.prev` |
 | Q25 hardware services (modem, Wi-Fi, BT, GNSS, audio, camera, NFC, haptics, charger, zram after boot) | no | no drivers on this SoC yet; zram comes from `marathon-base-config` |
 | Firewall, hardening sysctl, logind policy | yes, unverified | `marathon-base-config`, every device's base (docs/PORTING.md) |

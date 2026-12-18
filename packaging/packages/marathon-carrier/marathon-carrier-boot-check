@@ -1,0 +1,78 @@
+#!/bin/sh
+# A boot is good once the shell has drawn and a display shows it, both held
+# for $settle seconds and past the panel supplies' cleanup at ~31 s. With a
+# panel in the DT the display must be its own driver, not the boot
+# framebuffer left on screen. Fails after $timeout seconds, so the boot
+# stays counted.
+set -u
+root=${BOOT_CHECK_ROOT-}
+settle=${BOOT_CHECK_SETTLE-20}
+timeout=${BOOT_CHECK_TIMEOUT-120}
+klog=${BOOT_CHECK_KLOG-journalctl -b -k -q -o cat}
+min_uptime=60
+me=${0##*/}
+dt=$root/sys/firmware/devicetree/base
+
+enabled() {
+	n=$1
+	while [ "$n" != "$dt" ]; do
+		[ ! -f "$n/status" ] || case $(tr -d '\0' < "$n/status") in okay | ok) ;; *) return 1 ;; esac
+		n=${n%/*}
+	done
+}
+
+dt_panel() {
+	find "$dt" -type d \( -name panel -o -name 'panel@*' \) 2> /dev/null |
+		while read -r node; do enabled "$node" && echo "$node"; done | grep -q .
+}
+
+display() {
+	for c in "$root"/sys/class/drm/card*-*; do
+		[ "$(cat "$c/status" 2> /dev/null)" = connected ] && [ "$(cat "$c/enabled" 2> /dev/null)" = enabled ] || continue
+		card=${c##*/}
+		driver=$(readlink "$root/sys/class/drm/${card%%-*}/device/driver" 2> /dev/null)
+		case ${driver##*/} in
+		simple-framebuffer | simpledrm | efi-framebuffer | efidrm | vesa-framebuffer | vesadrm | ofdrm)
+			[ -z "$panel" ] && return 0 ;;
+		*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
+shell() {
+	for p in "$root"/proc/[0-9]*; do
+		exe=$(readlink "$p/exe" 2> /dev/null) || continue
+		[ "${exe##*/}" = marathon-shell-bin ] || continue
+		uid=$(sed -n 's/^Uid:[[:space:]]*\([0-9]*\).*/\1/p' "$p/status" 2> /dev/null)
+		[ -e "$root/run/user/$uid/marathon-shell-ready" ] && { echo "${p##*/}"; return; }
+	done
+}
+
+panel=
+dt_panel && panel=1
+held=0 last='' i=0
+while [ "$i" -lt "$timeout" ]; do
+	why=
+	pid=$(shell)
+	if [ -z "$pid" ]; then
+		why="no shell has drawn a frame"
+	elif ! display; then
+		why="no connected, enabled display${panel:+ on the panel driver}"
+	fi
+	if [ -n "$pid" ] && [ "$pid" = "$last" ] && [ -z "$why" ]; then held=$((held + 1)); else held=0; fi
+	last=$pid
+	if [ "$held" -ge "$settle" ] && [ "$(cut -d. -f1 "$root/proc/uptime")" -ge "$min_uptime" ]; then
+		# shellcheck disable=SC2086 # a command and its arguments
+		if $klog 2> /dev/null | grep -q 'flip_done timed out'; then
+			echo "$me: a page flip timed out, so the panel is not showing frames" >&2
+			exit 1
+		fi
+		echo "$me: the shell ($pid) is on the display"
+		exit 0
+	fi
+	sleep 1
+	i=$((i + 1))
+done
+echo "$me: ${why:-the shell and display were not steady for ${settle}s past ${min_uptime}s of uptime} after ${timeout}s; this boot stays counted" >&2
+exit 1
