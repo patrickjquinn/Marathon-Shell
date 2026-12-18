@@ -21,6 +21,8 @@ QtObject {
     property string lastError: ""
     property bool fail: false
     property var bodies: ({})
+    // "account/folder/uid/validity" to the message id it names now.
+    property var located: ({})
     property var calls: []
 
     signal oauthAuthUrlReady(string url)
@@ -63,6 +65,7 @@ QtObject {
         syncState = "idle";
         fail = false;
         bodies = {};
+        located = {};
         calls = [];
     }
 
@@ -154,6 +157,11 @@ QtObject {
     function saveAttachment(id, location) {
         log("saveAttachment", [id, location]);
         return !fail;
+    }
+
+    function findMessage(account, folder, uid, validity) {
+        log("findMessage", [account, folder, uid, validity]);
+        return located[[account, folder, uid, validity].join("/")] || "";
     }
 
     function openMessage(id) {

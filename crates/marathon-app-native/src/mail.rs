@@ -169,6 +169,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openMessage"]
         fn open_message(self: &MailService, message_id: &QString) -> QMap_QString_QVariant;
+        /// The id of the message a notification named; empty when it is gone.
+        #[qinvokable]
+        #[cxx_name = "findMessage"]
+        fn find_message(
+            self: &MailService,
+            account_id: &QString,
+            folder: &QString,
+            uid: &QString,
+            validity: &QString,
+        ) -> QString;
         #[qinvokable]
         #[cxx_name = "saveAttachment"]
         fn save_attachment(self: &MailService, message_id: &QString, location: &QString) -> bool;
@@ -688,6 +698,27 @@ impl MailService {
             wire,
         );
         MAIL.ask_now::<_, bool>("Send", &body).unwrap_or(false)
+    }
+
+    fn find_message(
+        &self,
+        account_id: &QString,
+        folder: &QString,
+        uid: &QString,
+        validity: &QString,
+    ) -> QString {
+        let (Ok(uid), Ok(validity)) = (
+            uid.to_string().parse::<u32>(),
+            validity.to_string().parse::<u32>(),
+        ) else {
+            return QString::default();
+        };
+        MAIL.ask_now::<_, String>(
+            "GetMessageInAccount",
+            &(account_id.to_string(), folder.to_string(), uid, validity),
+        )
+        .map(|id| QString::from(&id))
+        .unwrap_or_default()
     }
 
     fn open_message(&self, message_id: &QString) -> Map {

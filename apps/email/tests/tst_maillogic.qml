@@ -171,4 +171,24 @@ TestCase {
         compare(Logic.folderIcon("trash"), "image://theme/icon-m-delete");
         compare(Logic.folderIcon("whatever"), "image://theme/icon-m-folder");
     }
+
+    function test_routedMessage() {
+        compare(Logic.routedMessage(JSON.stringify({
+            accountId: "1",
+            folder: "INBOX",
+            uid: "42",
+            validity: "7",
+            messageId: "9"
+        })), {
+            accountId: "1",
+            folder: "INBOX",
+            uid: "42",
+            validity: "7"
+        });
+        compare(Logic.routedMessage(JSON.stringify({
+            messageId: "9"
+        })), null);
+        compare(Logic.routedMessage("{"), null);
+        compare(Logic.routedMessage(""), null);
+    }
 }

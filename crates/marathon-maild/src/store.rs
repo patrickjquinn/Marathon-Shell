@@ -368,6 +368,38 @@ impl Store {
             .optional()
     }
 
+    /// The message's reference that outlives its id: account, folder, UID
+    /// and the folder's UIDVALIDITY.
+    pub fn reference(&self, id: i64) -> rusqlite::Result<Option<(i64, String, u32, u32)>> {
+        self.db
+            .query_row(
+                "SELECT m.account, m.folder, m.uid, f.validity FROM messages m
+                 JOIN folders f ON f.account = m.account AND f.path = m.folder WHERE m.id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+    }
+
+    /// The id the message `reference` names now, if it is still here.
+    pub fn find(
+        &self,
+        account: i64,
+        folder: &str,
+        uid: u32,
+        validity: u32,
+    ) -> rusqlite::Result<Option<i64>> {
+        self.db
+            .query_row(
+                "SELECT m.id FROM messages m
+                 JOIN folders f ON f.account = m.account AND f.path = m.folder
+                 WHERE m.account = ?1 AND m.folder = ?2 AND m.uid = ?3 AND f.validity = ?4",
+                params![account, folder, uid, validity],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
     pub fn raw(&self, id: i64) -> rusqlite::Result<Option<Vec<u8>>> {
         self.db
             .query_row("SELECT raw FROM messages WHERE id = ?1", [id], |r| r.get(0))
@@ -619,6 +651,30 @@ Content-Transfer-Encoding: base64\r\n\r\nAAEC/w==\r\n--root--\r\n";
             recipients,
             ["Bob <bob@example.com>", "Carol <carol@example.com>"]
         );
+    }
+
+    #[test]
+    fn a_reference_finds_its_message_until_the_folder_is_renumbered() {
+        let mut store = Store::open(Path::new(":memory:")).unwrap();
+        store
+            .set_folders(1, &[("INBOX".to_owned(), "inbox")])
+            .unwrap();
+        store.validate(1, "INBOX", 7).unwrap();
+        let raw = b"From: a@example.com\r\nSubject: Hi\r\n\r\nBody";
+        let id = store.insert(1, "INBOX", 42, false, raw).unwrap().unwrap();
+        assert_eq!(
+            store.reference(id).unwrap(),
+            Some((1, "INBOX".to_owned(), 42, 7))
+        );
+        assert_eq!(store.find(1, "INBOX", 42, 7).unwrap(), Some(id));
+        assert_eq!(store.find(2, "INBOX", 42, 7).unwrap(), None);
+        assert_eq!(store.find(1, "INBOX", 43, 7).unwrap(), None);
+
+        // A new UIDVALIDITY: UID 42 is another message now.
+        store.validate(1, "INBOX", 8).unwrap();
+        let other = store.insert(1, "INBOX", 42, false, raw).unwrap().unwrap();
+        assert_eq!(store.find(1, "INBOX", 42, 7).unwrap(), None);
+        assert_eq!(store.find(1, "INBOX", 42, 8).unwrap(), Some(other));
     }
 
     #[test]

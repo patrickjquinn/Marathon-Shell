@@ -35,6 +35,8 @@ ApplicationWindow {
     property string pendingMoveKind: ""
     // Kind of the open folder (inbox, sent, outbox…) for its empty state.
     property string folderKind: "inbox"
+    property string route: typeof MARATHON_APP_ROUTE !== "undefined" ? MARATHON_APP_ROUTE : ""
+    property string routeParams: typeof MARATHON_APP_ROUTE_PARAMS !== "undefined" ? MARATHON_APP_ROUTE_PARAMS : ""
 
     function commitPendingMove() {
         if (pendingMoveId === "")
@@ -130,6 +132,25 @@ ApplicationWindow {
         });
     }
 
+    // A notification's message. A draft being written is saved first.
+    function openRoute(name, paramsJson) {
+        if (name !== "message")
+            return null;
+        const ref = Logic.routedMessage(paramsJson);
+        const compose = pageStack.currentPage as MailComposePage;
+        if (compose && compose.edited)
+            compose.persistDraft();
+        const id = ref ? mail.findMessage(ref.accountId, ref.folder, ref.uid, ref.validity) : "";
+        if (id === "") {
+            Notices.show(qsTr("That message is no longer here"));
+            return null;
+        }
+        if (mail.currentAccountId !== ref.accountId)
+            mail.currentAccountId = ref.accountId;
+        showInbox();
+        return openMessage(id);
+    }
+
     function updateLatest() {
         const top = hasAccount && latest.items.count > 0 ? latest.items.get(0).model : null;
         latestSender = top ? String(top.from || "") : "";
@@ -162,6 +183,7 @@ ApplicationWindow {
         if (hasAccount)
             Qt.callLater(mail.refresh);
         updateLatest();
+        openRoute(route, routeParams);
     }
     Component.onDestruction: commitPendingMove()
 
@@ -176,6 +198,18 @@ ApplicationWindow {
         }
         function onCurrentFolderChanged() {
             app.folderKind = "inbox";
+        }
+    }
+
+    Connections {
+        target: typeof NavigationRouter !== "undefined" ? NavigationRouter : null
+        ignoreUnknownSignals: true
+
+        function onDeepLinkRequested(appId, route, params) {
+            if (appId === app.appId) {
+                app.activate();
+                app.openRoute(route, JSON.stringify(params || {}));
+            }
         }
     }
 
