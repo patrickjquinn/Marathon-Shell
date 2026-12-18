@@ -44,3 +44,5 @@ FlingStopper 1.0 FlingStopper.qml
 Velocity 1.0 Velocity.js
 FlingTracker 1.0 FlingTracker.qml
 FingerprintCoverage 1.0 FingerprintCoverage.qml
+MarathonMark 1.0 MarathonMark.qml
+MarathonWordmark 1.0 MarathonWordmark.qml
