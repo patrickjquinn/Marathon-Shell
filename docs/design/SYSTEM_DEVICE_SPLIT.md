@@ -137,10 +137,17 @@ so `systemd-dissect` can inspect it.
 
 Files that no package owns stay in the system image: the build's
 presets, `/etc/machine-info`, and what install scripts create. A device
-package's install script therefore has to make nothing the device needs.
-Stage 1 has two such scripts. `q25-gpu-render`'s and
-`device-*-marathon`'s post-install scripts are checked by hand. The split
-tool should learn an allowlist, as stage 2 work for the image pipeline.
+package's install script must not make anything the device needs. The
+stage 1 layer packages have three such scripts, and all three are safe:
+- the kernel modules' `depmod` writes under `/usr/lib/modules`, which the
+  layer carries;
+- `q25-gpu-render` removes a link;
+- `device-zinwa-q25-marathon` arms `/var/lib/q25-modem/md-off.armed`.
+  That file lands in the shared system image, where only Q25 units read
+  it.
+
+The split tool should check install scripts against an allowlist. That
+is stage 2 work for the image pipeline.
 
 ## Layout per device class
 
