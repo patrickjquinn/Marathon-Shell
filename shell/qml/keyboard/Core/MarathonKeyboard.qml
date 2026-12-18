@@ -746,6 +746,9 @@ Rectangle {
                 onLanguageSwitchClicked: {
                     keyboard.showLanguageSelector = !keyboard.showLanguageSelector;
                 }
+                onCursorStep: function (direction) {
+                    keyboard.moveCursor(direction);
+                }
             }
             KeyboardTouch {
                 id: keyboardTouch

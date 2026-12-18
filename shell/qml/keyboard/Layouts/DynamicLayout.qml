@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import MarathonOS.Shell
+import "../../core/KeyBanks.js" as KeyBanks
 
 Item {
     id: dynamicLayout
@@ -11,6 +12,10 @@ Item {
     property var layoutData: null
     property bool rtl: dynamicLayout.layoutData ? dynamicLayout.layoutData.rtl : false
     property bool isLoading: dynamicLayout.layoutData === null
+    // Two thumb groups on a wide screen, unless the user joined them.
+    property bool joined: false
+    readonly property var banks: KeyBanks.banks(dynamicLayout.width, Constants.scaleFactor, dynamicLayout.joined)
+    readonly property var rows: dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : []
     // Every row on one grid of key widths, so keys stand under each other:
     // the longest row of letters fills it, a shorter one is centred, and
     // the letters' row with shift and backspace gives them what is left.
@@ -35,8 +40,220 @@ Item {
     signal spaceClicked
     signal layoutSwitchClicked(string layout)
     signal languageSwitchClicked
+    signal cursorStep(int direction)
 
-    implicitHeight: layoutColumn.implicitHeight
+    component LetterKey: Key {
+        id: letterKey
+
+        required property var modelData
+        property string digit: ""
+
+        text: letterKey.modelData.char
+        displayText: dynamicLayout.shifted || dynamicLayout.capsLock ? letterKey.modelData.char.toUpperCase() : letterKey.modelData.char
+        alternateText: letterKey.digit
+        alternateChars: letterKey.digit !== "" ? [letterKey.digit].concat(letterKey.modelData.alts) : letterKey.modelData.alts
+        onClicked: {
+            dynamicLayout.keyClicked(letterKey.displayText);
+        }
+        onAlternateSelected: function (character) {
+            dynamicLayout.keyClicked(character);
+        }
+    }
+
+    component ShiftKey: Key {
+        text: "shift"  // i18n: not user-facing
+        iconName: dynamicLayout.capsLock ? "caret-double-up" : "chevron-up"
+        isSpecial: true
+        highlighted: dynamicLayout.shifted || dynamicLayout.capsLock
+        onClicked: {
+            dynamicLayout.shiftClicked();
+        }
+    }
+
+    component BackspaceKey: Key {
+        text: "backspace"  // i18n: not user-facing
+        iconName: "delete"
+        autoRepeat: true
+        isSpecial: true
+        onClicked: {
+            dynamicLayout.backspaceClicked();
+        }
+    }
+
+    component SpaceKey: Key {
+        text: " "
+        //: space bar key label
+        displayText: qsTr("space")
+        isSpecial: true
+        onClicked: {
+            dynamicLayout.spaceClicked();
+        }
+    }
+
+    component SplitKey: Key {
+        text: "split"  // i18n: not user-facing
+        iconName: dynamicLayout.joined ? "arrows-out-line-horizontal" : "arrows-in-line-horizontal"
+        isSpecial: true
+        onClicked: {
+            dynamicLayout.joined = !dynamicLayout.joined;
+        }
+    }
+
+    component Fret: Rectangle {
+        height: Math.round(Constants.scaleFactor)
+        color: MColors.keyboardFret
+    }
+
+    // One thumb group: its half of every row on a grid of its own, then
+    // its end of the space row.
+    component Bank: Column {
+        id: bank
+
+        required property bool trailing
+        readonly property real units: {
+            let most = 6;
+            for (let i = 0; i < dynamicLayout.rows.length; i++)
+                most = Math.max(most, KeyBanks.half(dynamicLayout.rows[i].keys, bank.trailing).length + (i === dynamicLayout.rows.length - 1 ? 1.5 : 0));
+            return most;
+        }
+        readonly property real unit: (width + dynamicLayout.gap) / units
+
+        function unitsWide(count) {
+            return count * bank.unit - dynamicLayout.gap;
+        }
+
+        width: bank.trailing ? dynamicLayout.banks.second : dynamicLayout.banks.first
+        x: bank.trailing !== dynamicLayout.rtl ? dynamicLayout.width - width : 0
+        spacing: 0
+
+        Repeater {
+            model: dynamicLayout.rows
+
+            delegate: Column {
+                id: bankRow
+
+                required property var modelData
+                required property int index
+                readonly property bool isLastRow: bankRow.index === dynamicLayout.rows.length - 1
+                readonly property var keys: KeyBanks.half(bankRow.modelData.keys, bank.trailing)
+                readonly property real spare: bank.units - bankRow.keys.length - (bankRow.isLastRow ? 1.5 : 0)
+
+                width: bank.width
+                spacing: 0
+
+                Row {
+                    width: parent.width
+                    spacing: dynamicLayout.gap
+                    // Each group's letters sit toward the gap between them.
+                    leftPadding: bank.x > 0 ? 0 : bankRow.spare * bank.unit
+                    rightPadding: bank.x > 0 ? bankRow.spare * bank.unit : 0
+                    layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+                    ShiftKey {
+                        visible: bankRow.isLastRow && !bank.trailing
+                        width: bank.unitsWide(1.5)
+                    }
+
+                    Repeater {
+                        model: bankRow.keys
+
+                        delegate: LetterKey {
+                            required property int index
+                            readonly property int column: bank.trailing ? bankRow.modelData.keys.length - bankRow.keys.length + index : index
+
+                            width: bank.unitsWide(1)
+                            digit: bankRow.index === 0 && bankRow.modelData.keys.length === 10 ? String((column + 1) % 10) : ""
+                        }
+                    }
+
+                    BackspaceKey {
+                        visible: bankRow.isLastRow && bank.trailing
+                        width: bank.unitsWide(1.5)
+                    }
+                }
+
+                Fret {
+                    width: parent.width
+                }
+            }
+        }
+
+        Row {
+            width: parent.width
+            spacing: dynamicLayout.gap
+            layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            Key {
+                visible: !bank.trailing
+                width: bank.unitsWide(1.5)
+                text: "123"
+                displayText: "123"
+                isSpecial: true
+                onClicked: {
+                    dynamicLayout.layoutSwitchClicked("symbols");
+                }
+            }
+
+            Key {
+                visible: !bank.trailing
+                width: bank.unitsWide(1)
+                text: "emoji"  // i18n: not user-facing
+                iconName: "smiley"
+                isSpecial: true
+                consumesHold: true
+                onClicked: {
+                    dynamicLayout.layoutSwitchClicked("emoji");
+                }
+                onPressAndHold: {
+                    dynamicLayout.languageSwitchClicked();
+                }
+            }
+
+            SplitKey {
+                visible: !bank.trailing
+                width: bank.unitsWide(1)
+            }
+
+            SpaceKey {
+                width: bank.unitsWide(bank.units - 3.5 - (bank.trailing ? 1 : 0))
+            }
+
+            Key {
+                visible: bank.trailing
+                width: bank.unitsWide(1)
+                text: "left"  // i18n: not user-facing
+                iconName: dynamicLayout.rtl ? "caret-right" : "caret-left"
+                isSpecial: true
+                onClicked: {
+                    dynamicLayout.cursorStep(-1);
+                }
+            }
+
+            Key {
+                visible: bank.trailing
+                width: bank.unitsWide(1)
+                text: "right"  // i18n: not user-facing
+                iconName: dynamicLayout.rtl ? "caret-left" : "caret-right"
+                isSpecial: true
+                onClicked: {
+                    dynamicLayout.cursorStep(1);
+                }
+            }
+
+            Key {
+                visible: bank.trailing
+                width: bank.unitsWide(1.5)
+                text: "enter"  // i18n: not user-facing
+                iconName: "corner-down-left"
+                isSpecial: true
+                onClicked: {
+                    dynamicLayout.enterClicked();
+                }
+            }
+        }
+    }
+
+    implicitHeight: dynamicLayout.banks.split ? leadingBank.implicitHeight : layoutColumn.implicitHeight
     Component.onCompleted: {
         if (LanguageManager.currentLayout)
             dynamicLayout.layoutData = JSON.parse(LanguageManager.currentLayout);
@@ -49,6 +266,7 @@ Item {
     Column {
         id: layoutColumn
 
+        visible: !dynamicLayout.banks.split
         width: parent.width
         spacing: 0
 
@@ -84,55 +302,26 @@ Item {
                     rightPadding: leftPadding
                     layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-                    Key {
+                    ShiftKey {
                         visible: keyRow.isLastRow
                         width: keyRow.sideKeyWidth
-                        text: "shift"  // i18n: not user-facing
-                        iconName: dynamicLayout.capsLock ? "caret-double-up" : "chevron-up"
-                        isSpecial: true
-                        highlighted: dynamicLayout.shifted || dynamicLayout.capsLock
-                        onClicked: {
-                            dynamicLayout.shiftClicked();
-                        }
                     }
 
                     Repeater {
                         model: keyRow.rowData.keys
 
-                        delegate: Key {
-                            id: keyDelegate
-
-                            required property var modelData
+                        delegate: LetterKey {
                             required property int index
-                            // The top row of ten holds the digits, as on a hardware keyboard.
-                            readonly property string digit: rowDelegate.index === 0 && keyRow.charKeyCount === 10 ? String((keyDelegate.index + 1) % 10) : ""
 
                             width: keyRow.keyWidth
-                            text: keyDelegate.modelData.char
-                            displayText: dynamicLayout.shifted || dynamicLayout.capsLock ? keyDelegate.modelData.char.toUpperCase() : keyDelegate.modelData.char
-                            alternateText: keyDelegate.digit
-                            alternateChars: keyDelegate.digit !== "" ? [keyDelegate.digit].concat(keyDelegate.modelData.alts) : keyDelegate.modelData.alts
-                            onClicked: {
-                                dynamicLayout.keyClicked(keyDelegate.displayText);
-                            }
-                            onAlternateSelected: function (character) {
-                                dynamicLayout.keyClicked(character);
-                            }
+                            // The top row of ten holds the digits, as on a hardware keyboard.
+                            digit: rowDelegate.index === 0 && keyRow.charKeyCount === 10 ? String((index + 1) % 10) : ""
                         }
                     }
 
-                    Key {
-                        id: backspaceKey
-
+                    BackspaceKey {
                         visible: keyRow.isLastRow
                         width: keyRow.sideKeyWidth
-                        text: "backspace"  // i18n: not user-facing
-                        iconName: "delete"
-                        autoRepeat: true
-                        isSpecial: true
-                        onClicked: {
-                            dynamicLayout.backspaceClicked();
-                        }
                     }
                 }
 
@@ -182,15 +371,13 @@ Item {
                 }
             }
 
-            Key {
-                width: dynamicLayout.unitsWide(dynamicLayout.units - 5)
-                text: " "
-                //: space bar key label
-                displayText: qsTr("space")
-                isSpecial: true
-                onClicked: {
-                    dynamicLayout.spaceClicked();
-                }
+            SplitKey {
+                visible: dynamicLayout.banks.optional
+                width: dynamicLayout.unitsWide(1)
+            }
+
+            SpaceKey {
+                width: dynamicLayout.unitsWide(dynamicLayout.units - (dynamicLayout.banks.optional ? 6 : 5))
             }
 
             Key {
@@ -212,6 +399,18 @@ Item {
                 }
             }
         }
+    }
+
+    Bank {
+        id: leadingBank
+
+        visible: dynamicLayout.banks.split
+        trailing: false
+    }
+
+    Bank {
+        visible: dynamicLayout.banks.split
+        trailing: true
     }
 
     Connections {

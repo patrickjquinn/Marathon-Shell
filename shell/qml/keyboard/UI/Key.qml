@@ -128,14 +128,19 @@ Rectangle {
     Loader {
         id: alternatePopup
 
+        objectName: "alternates"
         readonly property real padding: Math.round(Silica.Theme.paddingSmall / 2)
         property real popupWidth: key.alternateChars.length * key.width + 2 * padding
-        property real keyGlobalX: key.mapToItem(null, 0, 0).x
-        property real screenWidth: Constants.screenWidth
+        property real screenWidth: key.Window.width > 0 ? key.Window.width : Constants.screenWidth
 
         active: key.showingAlternates && key.alternateChars.length > 0
         z: 2000
+        // Where the key is now, read each time the popup opens: keys move
+        // when the keyboard turns or parts.
         x: {
+            if (!active)
+                return 0;
+            var keyGlobalX = key.mapToItem(null, 0, 0).x;
             var centerX = (key.width - popupWidth) / 2;
             var leftEdge = keyGlobalX + centerX;
             var rightEdge = leftEdge + popupWidth;
