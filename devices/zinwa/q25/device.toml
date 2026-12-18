@@ -30,7 +30,7 @@ wrapper = "scripts/build-zinwa-q25-image.sh"
 flash = "scripts/flash/q25-install"
 bootloader = "none"
 
-# marathon-flasher's install, as scripts/flash/q25-install does it through
+# marathon-flash's install, as scripts/flash/q25-install does it through
 # mtkclient: back up, U-Boot into both lk slots, then userdata. The phone's
 # download agent takes one write per download-mode session (q25-install
 # falls back to that when it stops answering after a write), so the phone is

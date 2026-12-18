@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use async_channel::{Receiver, Sender};
-use marathon_flasher::backup::{self, Attempt, Image, Step};
-use marathon_flasher::gpt::Partition;
-use marathon_flasher::mtk::brom::{Brom, Identity};
-use marathon_flasher::mtk::loader::Loader;
-use marathon_flasher::mtk::xml::{Area, Da};
-use marathon_flasher::usb::{self, Mode, UsbPipe};
+use marathon_flash::backup::{self, Attempt, Image, Step};
+use marathon_flash::gpt::Partition;
+use marathon_flash::mtk::brom::{Brom, Identity};
+use marathon_flash::mtk::loader::Loader;
+use marathon_flash::mtk::xml::{Area, Da};
+use marathon_flash::usb::{self, Mode, UsbPipe};
 
 use crate::state::Transfer;
 
@@ -144,8 +144,8 @@ fn serve(
     agent: &mut Option<PathBuf>,
     events: &Sender<Event>,
     commands: &Receiver<Command>,
-) -> Result<(), marathon_flasher::Error> {
-    let table = marathon_flasher::table(da)?;
+) -> Result<(), marathon_flash::Error> {
+    let table = marathon_flash::table(da)?;
     send(events, Event::Partitions(table.partitions.clone()));
     while let Ok(command) = commands.recv_blocking() {
         match command {

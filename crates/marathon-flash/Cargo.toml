@@ -1,5 +1,5 @@
 [package]
-name = "marathon-flasher"
+name = "marathon-flash"
 description = "Installs Marathon on phones over USB"
 version.workspace = true
 edition.workspace = true

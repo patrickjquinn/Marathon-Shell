@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Marathon Flasher's desktop app: finds a phone in MediaTek download mode,
+//! Marathon Flash's desktop app: finds a phone in MediaTek download mode,
 //! identifies it, reads its partition table and backs its startup partitions
 //! up, and shows a device's install plan. Writing comes later.
 
@@ -21,7 +21,7 @@ use gpui::{
     px, size, App, AppContext as _, Bounds, Task, TitlebarOptions, WindowBounds, WindowHandle,
     WindowOptions,
 };
-use marathon_flasher::device::{self, Manifest};
+use marathon_flash::device::{self, Manifest};
 
 const FONTS: [&[u8]; 5] = [
     include_bytes!("../../../marathon-fonts/source-sans-3/SourceSans3-ExtraLight.ttf"),
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let agent = env::var_os("MARATHON_FLASHER_DA").map(PathBuf::from);
+    let agent = env::var_os("MARATHON_FLASH_DA").map(PathBuf::from);
     gpui_platform::application().run(move |cx: &mut App| match open(cx, manifests, agent) {
         Ok(window) => cx
             .spawn(async move |cx| {
@@ -65,7 +65,7 @@ fn open(
     cx: &mut App,
     manifests: Vec<Manifest>,
     agent: Option<PathBuf>,
-) -> Result<Task<Result<WindowHandle<view::Flasher>>>> {
+) -> Result<Task<Result<WindowHandle<view::MarathonFlash>>>> {
     cx.text_system()
         .add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect())
         .context("loading the fonts")?;
@@ -82,7 +82,7 @@ fn open(
             app_id: Some("marathon-flash".into()),
             ..WindowOptions::default()
         },
-        |_, cx| cx.new(|cx| view::Flasher::new(manifests, agent, cx)),
+        |_, cx| cx.new(|cx| view::MarathonFlash::new(manifests, agent, cx)),
     );
     cx.activate(true);
     Ok(window)

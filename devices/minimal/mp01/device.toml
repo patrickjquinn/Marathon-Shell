@@ -39,7 +39,7 @@ wrapper = "scripts/build-minimal-mp01-image.sh"
 flash = "scripts/flash/flash-minimal-mp01.sh"
 bootloader = "none"
 
-# marathon-flasher's install, as scripts/flash/flash-minimal-mp01.sh does
+# marathon-flash's install, as scripts/flash/flash-minimal-mp01.sh does
 # it from the stock LK's fastboot (FLASHING.md).
 [install]
 protocol = "fastboot"

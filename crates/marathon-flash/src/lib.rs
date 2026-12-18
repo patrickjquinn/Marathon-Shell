@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Marathon Flasher: installs Marathon on phones over USB.
+//! Marathon Flash: installs Marathon on phones over USB.
 //!
 //! Its MediaTek support is a port of mtkclient's protocol code
 //! (<https://github.com/bkerler/mtkclient>, GPL-3.0), which is why the crate

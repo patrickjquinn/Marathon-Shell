@@ -83,10 +83,10 @@ jobs:
           bash scripts/jolla/build-jp2601-uboot.sh "$RUNNER_TEMP/u-boot"
           sudo sh scripts/jolla/test-jp2601-boot-image.sh "$RUNNER_TEMP/u-boot/boot-uboot-jp2601.img" "$RUNNER_TEMP/u-boot/u-boot-jp2601.lz4"
 
-  # Marathon Flasher's desktop app is its own cargo workspace, so GPUI's tree
+  # Marathon Flash's desktop app is its own cargo workspace, so GPUI's tree
   # and its system libraries stay out of build-and-test. Checked when the app
-  # or the flasher core changes.
-  flasher-gui:
+  # or the Marathon Flash core changes.
+  flash-gui:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -99,7 +99,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if git diff --name-only "$BASE" "$HEAD" | grep -qE '^(crates/marathon-flasher|\.github/workflows/ci\.yml$)'; then
+          if git diff --name-only "$BASE" "$HEAD" | grep -qE '^(crates/marathon-flash|\.github/workflows/ci\.yml$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.diff.outputs.run == 'true'
@@ -108,9 +108,9 @@ jobs:
           # The crates only: a GPUI target dir is gigabytes, and would push the
           # build-and-test caches out.
           path: ~/.cargo/registry
-          key: flasher-gui-${{ hashFiles('crates/marathon-flasher-gui/Cargo.lock', 'crates/marathon-flasher-gui/rust-toolchain.toml') }}
+          key: flash-gui-${{ hashFiles('crates/marathon-flash-gui/Cargo.lock', 'crates/marathon-flash-gui/rust-toolchain.toml') }}
       - if: steps.diff.outputs.run == 'true'
-        working-directory: crates/marathon-flasher-gui
+        working-directory: crates/marathon-flash-gui
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: |

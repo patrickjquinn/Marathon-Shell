@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! marathon-flasher: find a phone in MediaTek download mode, identify it,
+//! marathon-flash: find a phone in MediaTek download mode, identify it,
 //! read its partition table and partitions. Writing comes later.
 
 #![allow(
@@ -17,14 +17,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
-use marathon_flasher::backup;
-use marathon_flasher::device::{self, Protocol};
-use marathon_flasher::human_size as size;
-use marathon_flasher::mtk::brom::{chip, Brom, Identity};
-use marathon_flasher::mtk::loader::Loader;
-use marathon_flasher::mtk::xml::{Area, Da};
-use marathon_flasher::usb::{self, hex, Phone, UsbPipe};
-use marathon_flasher::Table;
+use marathon_flash::backup;
+use marathon_flash::device::{self, Protocol};
+use marathon_flash::human_size as size;
+use marathon_flash::mtk::brom::{chip, Brom, Identity};
+use marathon_flash::mtk::loader::Loader;
+use marathon_flash::mtk::xml::{Area, Da};
+use marathon_flash::usb::{self, hex, Phone, UsbPipe};
+use marathon_flash::Table;
 
 #[derive(Parser)]
 #[command(version, about = "Install Marathon on phones over USB")]
@@ -73,7 +73,7 @@ struct Agent {
     #[command(flatten)]
     session: Session,
     /// The download agent file, e.g. mtkclient's `Loader/MTK_DA_V6.bin`.
-    #[arg(long, env = "MARATHON_FLASHER_DA")]
+    #[arg(long, env = "MARATHON_FLASH_DA")]
     da: PathBuf,
 }
 
@@ -96,7 +96,7 @@ fn run(command: Command) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Gpt(agent) => restart_after(start_agent(&agent)?, |da| {
-            let table = marathon_flasher::table(da)?;
+            let table = marathon_flash::table(da)?;
             println!("{:<24} {:>14} {:>12}", "partition", "offset", "size");
             for p in &table.partitions {
                 println!("{:<24} {:>#14x} {:>12}", p.name, p.offset, size(p.size));
@@ -111,7 +111,7 @@ fn run(command: Command) -> Result<ExitCode> {
             let table = if partition == "preloader" {
                 Table::default()
             } else {
-                marathon_flasher::table(da)?
+                marathon_flash::table(da)?
             };
             let boot = da.storage.area(Area::Boot1).1;
             let image = backup::plan(&[partition], &table, boot)?.remove(0);
@@ -128,13 +128,13 @@ fn run(command: Command) -> Result<ExitCode> {
         }),
         Command::Write { .. } => {
             eprintln!(
-                "marathon-flasher write is not implemented yet: writes come with device testing."
+                "marathon-flash write is not implemented yet: writes come with device testing."
             );
             Ok(ExitCode::from(2))
         }
         Command::Flash { device } => {
             print_plan(&device)?;
-            eprintln!("\nmarathon-flasher flash is not implemented yet: this is the plan only, and nothing was written.");
+            eprintln!("\nmarathon-flash flash is not implemented yet: this is the plan only, and nothing was written.");
             Ok(ExitCode::from(2))
         }
     }
@@ -197,7 +197,7 @@ fn load(path: &Path) -> Result<Loader> {
 /// WORK, then the phone restarts, also when WORK fails.
 fn restart_after(
     mut da: Da<UsbPipe>,
-    work: impl FnOnce(&mut Da<UsbPipe>) -> Result<(), marathon_flasher::Error>,
+    work: impl FnOnce(&mut Da<UsbPipe>) -> Result<(), marathon_flash::Error>,
 ) -> Result<ExitCode> {
     da.restart_after(work)?;
     eprintln!("The phone restarts.");
@@ -205,7 +205,7 @@ fn restart_after(
 }
 
 fn print_identity(id: &Identity) {
-    let name = chip(id.hwcode).map_or("unknown to this flasher", |c| c.description);
+    let name = chip(id.hwcode).map_or("unknown to Marathon Flash", |c| c.description);
     let t = id.target;
     println!("chip         {:#06x} ({name})", id.hwcode);
     println!(

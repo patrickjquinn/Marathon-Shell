@@ -47,7 +47,7 @@
       }
     },
     "install": {
-      "description": "How marathon-flasher (crates/marathon-flasher) installs a release on the device: which partition gets which file, in the order of the writes.",
+      "description": "How marathon-flash (crates/marathon-flash) installs a release on the device: which partition gets which file, in the order of the writes.",
       "type": "object",
       "additionalProperties": false,
       "required": ["protocol", "write"],
