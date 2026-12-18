@@ -1,0 +1,10 @@
+[Unit]
+Description=Fingerprint store on the encrypted home
+RequiresMountsFor=/home
+Before=fprintd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/mkdir -p -m 0700 /home/.marathon-private
+ExecStart=/bin/mkdir -p -m 0700 /home/.marathon-private/fprint
