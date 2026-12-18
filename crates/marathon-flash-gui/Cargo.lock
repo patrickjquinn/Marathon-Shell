@@ -2990,6 +2990,7 @@ dependencies = [
  "async-channel",
  "gpui",
  "gpui_platform",
+ "image",
  "jiff",
  "marathon-flash",
 ]

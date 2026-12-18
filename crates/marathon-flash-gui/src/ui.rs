@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use gpui::{
     canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb,
-    Animation, AnimationExt as _, AnyElement, Div, EdgesRefinement, FontWeight, PathBuilder, Rgba,
-    SharedString, Stateful,
+    Animation, AnimationExt as _, AnyElement, Div, EdgesRefinement, FontWeight, PathBuilder,
+    Pixels, Point, Rgba, SharedString, Stateful,
 };
 
 use crate::phones::Drawing;
@@ -110,23 +110,83 @@ pub fn spaced(s: &str, size: f32, em: f32) -> Div {
         .children(s.chars().map(|c| div().child(c.to_string())))
 }
 
-/// MARATHON at 0.32 em, each pair nudged to the board's kerned advances.
-fn wordmark() -> Div {
-    const KERN: [f32; 8] = [-1., -1., 0., -2., -2., 0., 0., 0.];
-    let gap = 22. * 0.32;
-    div()
-        .flex()
-        .text_size(px(22.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .children(
-            "MARATHON"
-                .chars()
-                .zip(KERN)
-                .map(|(c, k)| div().mr(px(gap + k)).child(c.to_string())),
-        )
+/// The wordmark's outlines with caps 30 high (docs/brand/build.py; its
+/// --verify checks them), and their width.
+const WORDMARK: &str = "M0 30V0.273H6.318L11.409 14.818Q11.909 16.227 12.318 17.614Q12.727 19 13.136 20.636H13.318Q13.727 19 14.114 17.614Q14.5 16.227 14.955 14.818L20.045 0.273H26.318V30H21.455V16.455Q21.455 15.045 21.568 13.227Q21.682 11.409 21.864 9.614Q22.045 7.818 22.227 6.455H22.045L19.682 14L14.864 27.273H11.318L6.5 14L4.227 6.455H4.045Q4.227 7.818 4.386 9.614Q4.545 11.409 4.659 13.227Q4.773 15.045 4.773 16.455V30ZM54.5 14.182 53.455 17.818H61.045L60 14.182Q59.273 11.818 58.614 9.318Q57.955 6.818 57.318 4.364H57.136Q56.545 6.864 55.886 9.341Q55.227 11.818 54.5 14.182ZM44.545 30 54.227 0.273H60.409L70.091 30H64.545L62.227 21.955H52.227L49.909 30ZM88.318 30V0.273H98.364Q101.455 0.273 103.932 1.091Q106.409 1.909 107.841 3.841Q109.273 5.773 109.273 9.091Q109.273 12.5 107.659 14.591Q106.045 16.682 103.364 17.591L110.455 30H104.545L98.136 18.364H93.591V30ZM93.591 14.182H97.818Q100.864 14.182 102.477 12.886Q104.091 11.591 104.091 9.091Q104.091 6.545 102.477 5.523Q100.864 4.5 97.818 4.5H93.591ZM135.591 14.182 134.545 17.818H142.136L141.091 14.182Q140.364 11.818 139.705 9.318Q139.045 6.818 138.409 4.364H138.227Q137.636 6.864 136.977 9.341Q136.318 11.818 135.591 14.182ZM125.636 30 135.318 0.273H141.5L151.182 30H145.636L143.318 21.955H133.318L131 30ZM172.5 30V4.727H163.909V0.273H186.364V4.727H177.773V30ZM205.864 30V0.273H211.136V12.227H223.182V0.273H228.455V30H223.182V16.818H211.136V30ZM262.091 30.545Q258.227 30.545 255.273 28.659Q252.318 26.773 250.659 23.295Q249 19.818 249 15Q249 10.182 250.659 6.773Q252.318 3.364 255.273 1.545Q258.227 -0.273 262.091 -0.273Q266 -0.273 268.955 1.545Q271.909 3.364 273.568 6.773Q275.227 10.182 275.227 15Q275.227 19.818 273.568 23.295Q271.909 26.773 268.955 28.659Q266 30.545 262.091 30.545ZM262.091 25.955Q265.591 25.955 267.682 22.977Q269.773 20 269.773 15Q269.773 10 267.682 7.159Q265.591 4.318 262.091 4.318Q258.591 4.318 256.5 7.159Q254.409 10 254.409 15Q254.409 20 256.5 22.977Q258.591 25.955 262.091 25.955ZM295.727 30V0.273H301.5L310.409 16.636Q311.227 18.136 311.977 19.864Q312.727 21.591 313.409 23.364H313.591Q313.409 20.955 313.182 18.341Q312.955 15.727 312.955 13.273V0.273H318V30H312.227L303.318 13.636Q301.591 10.5 300.227 6.909H300.045Q300.318 9.227 300.545 11.841Q300.773 14.455 300.773 17V30Z";
+const WORDMARK_WIDTH: f32 = 318.;
+
+/// A path of absolute M, L, H, V, Q and Z, scaled by `k` from `origin`.
+/// A command's numbers may repeat it; after M they are lines, as in SVG.
+fn svg_path(d: &str, k: f32, origin: Point<Pixels>) -> PathBuilder {
+    let mut path = PathBuilder::fill();
+    let at = |x: f32, y: f32| origin + point(px(x * k), px(y * k));
+    let (mut x, mut y) = (0., 0.);
+    let mut rest = d;
+    while let Some(command) = rest.chars().next() {
+        let end = rest[1..]
+            .find(|ch: char| ch.is_ascii_alphabetic())
+            .map_or(rest.len(), |i| i + 1);
+        let nums: Vec<f32> = rest[1..end]
+            .split_whitespace()
+            .filter_map(|t| t.parse().ok())
+            .collect();
+        rest = &rest[end..];
+        match command {
+            'M' | 'L' => {
+                for (i, &[px_, py_]) in nums.as_chunks::<2>().0.iter().enumerate() {
+                    (x, y) = (px_, py_);
+                    if command == 'M' && i == 0 {
+                        path.move_to(at(x, y));
+                    } else {
+                        path.line_to(at(x, y));
+                    }
+                }
+            }
+            'Q' => {
+                for &[cx, cy, to_x, to_y] in nums.as_chunks::<4>().0 {
+                    (x, y) = (to_x, to_y);
+                    path.curve_to(at(x, y), at(cx, cy));
+                }
+            }
+            'H' | 'V' => {
+                for &value in &nums {
+                    if command == 'H' {
+                        x = value;
+                    } else {
+                        y = value;
+                    }
+                    path.line_to(at(x, y));
+                }
+            }
+            _ => path.close(),
+        }
+    }
+    path
 }
 
+/// MARATHON with caps `cap` high.
+fn wordmark(cap: f32, colour: u32) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            if let Ok(path) = svg_path(WORDMARK, cap / 30., bounds.origin).build() {
+                window.paint_path(path, rgb(colour));
+            }
+        },
+    )
+    .w(px(cap * WORDMARK_WIDTH / 30.))
+    .h(px(cap))
+}
+
+/// The horizontal lockup (`docs/brand/BRAND_GUIDE.md`) and the product's
+/// name: the wordmark's caps as tall as the M and on its baseline.
 pub fn header(pill: Div) -> Div {
+    const DISC: f32 = 40.;
+    let unit = DISC / 96.;
+    let base = 63. * unit;
+    let cap = 30. * unit;
+    // Regular's caps are 0.66 em: "Flash" at the wordmark's cap height.
+    let flash = cap / 0.66;
     div()
         .flex()
         .items_center()
@@ -138,76 +198,71 @@ pub fn header(pill: Div) -> Div {
         .child(
             div()
                 .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(logo_mark(26.))
+                .items_start()
+                .child(logo_mark(DISC))
                 .child(
-                    baseline([
-                        (ascent(22.), wordmark().into_any_element()),
-                        (
-                            ascent(18.),
-                            text(18., SECONDARY, "Flash").into_any_element(),
-                        ),
-                    ])
-                    .gap(px(12.)),
+                    div()
+                        .ml(px(DISC / 4.))
+                        .mt(px(base - cap))
+                        .child(wordmark(cap, TEXT)),
+                )
+                .child(
+                    text(flash, SECONDARY, "Flash")
+                        .ml(px(DISC / 2.))
+                        .mt(px(base - ascent(flash))),
                 ),
         )
         .child(pill)
 }
 
-/// MMarathonMark.qml's disc and M, SIZE across.
+/// The mark, `size` across: the master's M on its 96 grid.
 pub fn logo_mark(size: f32) -> Div {
     const M: [(f32, f32); 12] = [
-        (10., 44.),
-        (10., 14.),
-        (16., 14.),
-        (28., 32.),
-        (40., 14.),
-        (46., 14.),
-        (46., 44.),
-        (40., 44.),
-        (40., 24.),
-        (28., 40.),
-        (16., 24.),
-        (16., 44.),
+        (30., 63.),
+        (30., 33.),
+        (36., 33.),
+        (48., 51.),
+        (60., 33.),
+        (66., 33.),
+        (66., 63.),
+        (60., 63.),
+        (60., 43.),
+        (48., 59.),
+        (36., 43.),
+        (36., 63.),
     ];
     let stop = |c: u32, at: f32| linear_color_stop(rgb(c), at);
-    border(
-        div()
-            .size(px(size))
-            .flex_shrink_0()
-            .rounded(px(999.))
-            .border_color(rgba(0x00ff_ffff, 0.15))
-            .bg(linear_gradient(
-                180.,
-                stop(ACCENT, 0.),
-                stop(0x0000_bfa5, 1.),
-            )),
-        1.,
-    )
-    .child(
-        canvas(
-            |_, _, _| {},
-            move |bounds, (), window, _| {
-                let scale = size * 0.58 / 56.;
-                let inset = (f32::from(bounds.size.width) - size * 0.58) / 2.;
-                let mut b = PathBuilder::fill();
-                for (i, &(x, y)) in M.iter().enumerate() {
-                    let p = bounds.origin + point(px(inset + x * scale), px(inset + y * scale));
-                    if i == 0 {
-                        b.move_to(p);
-                    } else {
-                        b.line_to(p);
+    div()
+        .size(px(size))
+        .flex_shrink_0()
+        .rounded(px(999.))
+        .bg(linear_gradient(
+            180.,
+            stop(ACCENT, 0.),
+            stop(0x0000_bfa5, 1.),
+        ))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, (), window, _| {
+                    let k = size / 96.;
+                    let mut b = PathBuilder::fill();
+                    for (i, &(x, y)) in M.iter().enumerate() {
+                        let p = bounds.origin + point(px(x * k), px(y * k));
+                        if i == 0 {
+                            b.move_to(p);
+                        } else {
+                            b.line_to(p);
+                        }
                     }
-                }
-                b.close();
-                if let Ok(path) = b.build() {
-                    window.paint_path(path, rgb(0));
-                }
-            },
+                    b.close();
+                    if let Ok(path) = b.build() {
+                        window.paint_path(path, rgb(0));
+                    }
+                },
+            )
+            .size_full(),
         )
-        .size_full(),
-    )
 }
 
 pub struct Pill {
