@@ -3,6 +3,7 @@
 
 pub mod daemon;
 pub mod dirs;
+pub mod fs;
 pub mod io;
 pub mod log;
 #[cfg(feature = "testing")]
