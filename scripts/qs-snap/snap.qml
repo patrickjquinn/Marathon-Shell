@@ -35,7 +35,7 @@ Window {
     // Named items and text, in screen pixels; text adds its baseline and inked width.
     function dump(item) {
         if (!item.visible || item.opacity === 0)
-            return ;
+            return;
 
         const p = item.mapToItem(null, 0, 0);
         const r = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, Math.round(item.width * 10) / 10, Math.round(item.height * 10) / 10];
@@ -43,7 +43,8 @@ Window {
             console.warn("geom text", JSON.stringify(item.text), r.join(" "), "baseline", Math.round((p.y + item.baselineOffset) * 10) / 10, "inked", Math.round(item.contentWidth), "px", item.font.pixelSize);
         else if (item.objectName)
             console.warn("geom", item.objectName, r.join(" "));
-        for (let i = 0; i < item.children.length; ++i) dump(item.children[i])
+        for (let i = 0; i < item.children.length; ++i)
+            dump(item.children[i]);
     }
 
     width: spec.w
@@ -82,26 +83,30 @@ Window {
         SystemControlStore.brightness = 62;
         SystemControlStore.volume = 40;
         HapticManager.available = true;
-        BluetoothManagerCpp.pairedDevices = [{
-            "name": "WH-1000XM5",
-            "alias": "WH-1000XM5",
-            "connected": true
-        }];
+        BluetoothManagerCpp.pairedDevices = [
+            {
+                "name": "WH-1000XM5",
+                "alias": "WH-1000XM5",
+                "connected": true
+            }
+        ];
         Power.batteryLevel = 64;
         Power.estimatedBatteryTime = 9 * 60 + 12;
         const now = new Date();
         const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 7, 0);
         AlarmManagerCpp.nextAlarm = tomorrow.getTime();
-        const pad = (n) => {
+        const pad = n => {
             return (n < 10 ? "0" : "") + n;
         };
-        CalendarEventsClient.events = [{
-            "title": "Team stand-up",
-            "date": tomorrow.getFullYear() + "-" + pad(tomorrow.getMonth() + 1) + "-" + pad(tomorrow.getDate()),
-            "time": "10:30",
-            "allDay": false,
-            "recurring": "none"
-        }];
+        CalendarEventsClient.events = [
+            {
+                "title": "Team stand-up",
+                "date": tomorrow.getFullYear() + "-" + pad(tomorrow.getMonth() + 1) + "-" + pad(tomorrow.getDate()),
+                "time": "10:30",
+                "allDay": false,
+                "recurring": "none"
+            }
+        ];
         if (has("playing") || has("paused")) {
             MPRIS2Controller.hasActivePlayer = true;
             MPRIS2Controller.trackTitle = "Teardrop";
@@ -120,11 +125,13 @@ Window {
             MPRIS2Controller.albumArtUrl = Qt.resolvedUrl("../../shell/resources/wallpapers/meridian.jpg");
         if (has("long")) {
             SystemStatusStore.wifiNetwork = "Quinn Home Extended Mesh 5 GHz";
-            BluetoothManagerCpp.pairedDevices = [{
-                "name": "Patrick's WH-1000XM5 Headphones",
-                "alias": "Patrick's WH-1000XM5 Headphones",
-                "connected": true
-            }];
+            BluetoothManagerCpp.pairedDevices = [
+                {
+                    "name": "Patrick's WH-1000XM5 Headphones",
+                    "alias": "Patrick's WH-1000XM5 Headphones",
+                    "connected": true
+                }
+            ];
             SystemStatusStore.carrier = "Tesco Mobile Ireland";
             MPRIS2Controller.trackTitle = "Unfinished Sympathy (Paul Oakenfold Mix, 2012 Remaster)";
             MPRIS2Controller.trackArtist = "Massive Attack featuring Shara Nelson";
@@ -159,7 +166,7 @@ Window {
             CalendarEventsClient.events = [];
         if (has("paused"))
             MPRIS2Controller.isPlaying = false;
-        const open = flags.find((f) => {
+        const open = flags.find(f => {
             return f.startsWith("open");
         });
         pull.fraction = open ? Number(open.slice(4)) / 100 : 1;
@@ -227,9 +234,7 @@ Window {
                 visible: !MColors.eink
                 opacity: 0.6 * Math.min(1, qs.height / Math.max(1, qs.maxHeight * Constants.quickSettingsDismissThreshold))
             }
-
         }
-
     }
 
     // Once laid out, so the sizes are the window's and the content's.
@@ -265,11 +270,10 @@ Window {
                 "available": qs.availableHeight
             }));
             win.dump(win.contentItem);
-            win.contentItem.grabToImage((r) => {
+            win.contentItem.grabToImage(r => {
                 r.saveToFile(win.args[2]);
                 Qt.quit();
             });
         }
     }
-
 }
