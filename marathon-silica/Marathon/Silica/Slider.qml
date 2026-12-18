@@ -13,6 +13,9 @@ S.Slider {
     }
 
     activeFocusOnTab: true
+    // The handle stays under the finger: a smoothed drag starts from where it
+    // passed the threshold, leaving the handle behind by the first move.
+    drag.smoothed: false
     Accessible.role: Accessible.Slider
     Accessible.name: label
     Accessible.description: valueText
