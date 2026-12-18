@@ -26,9 +26,12 @@ Item {
     property bool pressFeedback: true
     // activated() fires at touch-down instead of on release.
     property bool takesPress: false
+    // Keeps its press when a drag on whatever holds it starts (a shade).
+    property alias preventStealing: mouseArea.preventStealing
     property bool down: (pressFeedback && mouseArea.pressed) || held
     readonly property real scaleFactor: Constants.scaleFactor || 1
     readonly property real diameter: Math.round(buttonSize * scaleFactor)
+    property real glyphSize: Math.min(Math.round(iconSize * scaleFactor), Math.floor(Math.min(width, height) * 0.45))
     // How far the touch area reaches past the circle; at least to the 7 mm minimum.
     property real hitMargin: Math.max(0, (Constants.touchTargetMinimum - diameter) / 2)
     readonly property bool hasText: text !== ""
@@ -50,7 +53,12 @@ Item {
     implicitHeight: diameter
     opacity: disabled ? Silica.Theme.opacityLow : 1
 
+    // Drawn on the disc, pressed with it.
+    default property alias discData: disc.data
+
     Rectangle {
+        id: disc
+
         anchors.centerIn: parent
         width: Math.min(root.width, root.height)
         height: width
@@ -71,7 +79,7 @@ Item {
             visible: !root.hasText
             anchors.centerIn: parent
             name: root.iconName
-            size: Math.min(Math.round(root.iconSize * root.scaleFactor), Math.floor(parent.width * 0.45))
+            size: root.glyphSize
             color: root.iconColor
         }
 
