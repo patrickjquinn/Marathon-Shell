@@ -640,12 +640,12 @@ DROPIN
                             "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
                         install -m 644 "$PLYMOUTH_THEME_DIR/marathon.script" \
                             "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
-                        install -m 644 "$PLYMOUTH_THEME_DIR/marathon-logo.png" \
-                            "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
-                        install -m 644 "$PLYMOUTH_THEME_DIR/progress-track.png" \
-                            "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
-                        install -m 644 "$PLYMOUTH_THEME_DIR/progress-fill.png" \
-                            "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
+                        for _ply in marathon-logo.png marathon-logo@2x.png marathon-wordmark.png \
+                            marathon-wordmark@2x.png progress-track.png progress-fill.png \
+                            pin-dot.png pin-dot@2x.png; do
+                            install -m 644 "$PLYMOUTH_THEME_DIR/$_ply" \
+                                "$PLYMOUTH_FIX_DIR/usr/share/plymouth/themes/marathon/"
+                        done
                         cat > "$PLYMOUTH_FIX_DIR/usr/share/plymouth/plymouthd.defaults" <<'PLYDEF'
 [Daemon]
 Theme=marathon

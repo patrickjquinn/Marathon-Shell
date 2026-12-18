@@ -9,17 +9,21 @@ Window.SetBackgroundBottomColor(1.0, 1.0, 1.0);
 screen_width = Window.GetWidth();
 screen_height = Window.GetHeight();
 
+// The images are 1-bit and drawn at whole pixels, so nothing is blended
+// into grey.
 logo.image = Image("epaper-logo.png");
 logo_h = logo.image.GetHeight();
+logo_y = Math.Int(screen_height / 2 - logo_h / 2 - 24);
 logo.sprite = Sprite(logo.image);
-logo.sprite.SetX(screen_width / 2 - logo.image.GetWidth() / 2);
-logo.sprite.SetY(screen_height / 2 - logo_h / 2 - 24);
+logo.sprite.SetX(Math.Int(screen_width / 2 - logo.image.GetWidth() / 2));
+logo.sprite.SetY(logo_y);
 logo.sprite.SetZ(10);
+below_disc = logo_y + 100 + 48 + 48;
 
-wordmark.image = Image.Text("M A R A T H O N", 0.0, 0.0, 0.0, 1.0, "Sans 14");
+wordmark.image = Image("epaper-wordmark.png");
 wordmark.sprite = Sprite(wordmark.image);
-wordmark.sprite.SetX(screen_width / 2 - wordmark.image.GetWidth() / 2);
-wordmark.sprite.SetY(screen_height / 2 + logo_h / 2 - 24);
+wordmark.sprite.SetX(Math.Int(screen_width / 2 - wordmark.image.GetWidth() / 2));
+wordmark.sprite.SetY(below_disc - 1);
 wordmark.sprite.SetZ(10);
 
 message.sprite = Sprite();
