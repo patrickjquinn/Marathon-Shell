@@ -1,0 +1,18 @@
+# This device's layer: kernel, modules, firmware and device config, updated
+# on its own as the sysupdate component "device". The layer protects
+# itself: its version is written in when the layer is made.
+[Transfer]
+ProtectVersion=@LAYER_VERSION@
+AppStream=@MARATHON_OTA_URL@/@CARRIER_LAYER@_%W_%w/marathon-os.metainfo.xml
+
+[Source]
+Type=url-file
+Path=@MARATHON_OTA_URL@/@CARRIER_LAYER@_%W_%w/
+MatchPattern=@CARRIER_LAYER@_%W_%w_@v.erofs.zst
+
+[Target]
+Type=regular-file
+Path=/.@CARRIER_NAME@-carrier/root/var/lib/marathon/images
+MatchPattern=@CARRIER_LAYER@_%W_%w_@v.erofs
+Mode=0600
+InstancesMax=2
