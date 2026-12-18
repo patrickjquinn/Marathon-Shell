@@ -31,3 +31,6 @@ CONFIG_MFD_MT6375=m
 CONFIG_CHARGER_MT6375=m
 # Voltafield AF6133E magnetometer.
 CONFIG_AF8133J=m
+# FocalTech FT9392 fingerprint sensor: a bit-banged bus, read from userspace.
+CONFIG_SPI_GPIO=m
+CONFIG_SPI_SPIDEV=m

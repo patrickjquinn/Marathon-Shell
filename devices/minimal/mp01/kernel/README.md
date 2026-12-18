@@ -29,6 +29,7 @@ rename once both boards boot, and the MP01's new SoC patches below go with it.
 | New, SoC-level: vendor link timing | `mp01-0024`, `0025` (`0026` sets it for the MP01) | `mediatek,vendor-link-timing` on the DSI node: horizontal word counts and D-PHY data lane timings as MediaTek's vendor driver computes them, which the MP01's e-paper controller needs; without the property nothing changes (the Q25 does not set it). |
 | Fix to the shared series | `mp01-0018` | registers `0115`'s display stub driver first, so unloading mediatek-drm no longer oopses in `mtk_postmask_stop()`. Folds into `0115`. |
 | Board | `mp01-0001`, `0002`, `0013`, `0014`, `0015`, `0017`, `0049`, `config-minimal-mp01.fragment`, `mp01-*.dtso` | vendor prefix, compatible, the `minimal,z10-eink` binding and driver, `mt6789-minimal-mp01.dts`, config delta, vendor-driver overlays |
+| Board: fingerprint | `mp01-0056`…`0058` | the `focaltech,ft9392` binding, its spidev entry, and the FT9392 on a `spi-gpio` bus over SPI0's pads (SPI0 is the TEE's: from Linux a transfer never completes). Tested as a runtime overlay on r21: spidev binds by the compatible and the sensor reads; not yet booted as r22 |
 | New, SoC-level: e-paper direct drive | `mp01-0044` | `mediatek_drm.direct_drive`, off by default: only the first overlay plane is scanned out, once per commit (a vblank with no new commit turns it off), the other planes are held off, the colour blocks relay, and a panic or reboot sends frames of no drive. Off, nothing changes. Tested on unit 2 (CPLD v37, stock slot): the switch turns on and off, and a reboot with it on is clean. No ECO image has been driven through it. |
 | Board: direct drive | `mp01-0045`…`0047` | the panel's `rail-gpios` (its supplies' enables, taken shared) and `temperature` attribute (CPLD register 0x8f); on a panic or reboot the driver holds the CPLD in reset and cuts the rails. Tested on unit 2: the panel binds with the shared GPIOs, `temperature` reads, and a reboot with direct drive on is clean. The panic path is untested. |
 | Config | `config-zinwa-q25.aarch64` + the fragment (`merge_config.sh`) | the fragment holds only the MP01's differences |
@@ -187,7 +188,7 @@ Board-specific inputs these need:
 - Fuel gauge: driver and shunt are the Q25's; the battery node uses the
   factory 25 C profile (3112 mAh, 4.465 V CV, 70 mOhm) for an unidentified
   pack.
-- OCA72390 amplifier, RT5512, LM3643/OCP81375 flash, cameras, fingerprint,
+- OCA72390 amplifier, RT5512, LM3643/OCP81375 flash, cameras,
   microSD, the FocalTech capacitive keys below the panel (the vendor reports
   them as touches at y=1000; edt-ft5x06 has no key support).
 - The touchscreen compatible is `focaltech,ft5426` for an FT5446U (same

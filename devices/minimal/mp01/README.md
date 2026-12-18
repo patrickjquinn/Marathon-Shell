@@ -40,7 +40,7 @@ declares it but stock loads no driver for it.
 | Cameras | S5K3P3SP main (i2c2, 4 lanes), BF2553L front (i2c4, 2 lanes) | not described | No mainline driver for either sensor; Minimal's `mp01-kernel` has both as MTK imgsensor drivers. Rails are GPIO-switched LDOs, not the Q25's WL2868C. The DT has a third sensor (`main_two`, i2c8) that `ProjectConfig.mk` doesn't list, so it is probably not fitted. Plan in "Cameras" below |
 | Flash | LM3643 (i2c6 0x63), OCP81375 (i2c8 0x64) | untested | |
 | Sensors | ICM-4N607 accelerometer/gyroscope (SPI2), AF6133E magnetometer (i2c1 0x0c), HX32062S light/proximity (i2c9 0x2b) | work (r17): all probe, compass self-test passes, light reads the firmware's lux | Stock runs them from the SCP; their pads are muxed to the AP instead (`mp01-0050`..`0055`). Light follows the vendor firmware: gain switching, dark floor and stock's `als_cali.json` gain. Proximity: no working emitter found, so it is not registered (see "Proximity" below) |
-| Fingerprint | FocalTech FP on SPI (IRQ GPIO8, reset GPIO10) | not described | Stock `focaltech_fp` is a GPIO/IRQ shim: the SPI traffic and matching run in the tkcore TEE, so there is no Linux driver to port. See "Fingerprint" below |
+| Fingerprint | FocalTech FT9392, 40x196 strip, on SPI0's pads (GPIO30-33), IRQ GPIO8, reset GPIO10 | chip ID and raw frames read (as an overlay on r21; the DT node is r22); no libfprint driver yet | SPI0 is the TEE's, so the bus is bit-banged (`spi-gpio`) and libfprint reads it over spidev (`mp01-0056`..`0058`). Open host driver: fte3600. See "Fingerprint" below |
 | SD card | mmc@11240000, card detect GPIO7 | untested | |
 
 ## The system
@@ -120,18 +120,39 @@ register tables) is the larger of the two.
 
 ## Fingerprint
 
-FocalTech FP (stock `focaltech_fp`), IRQ GPIO8, reset GPIO10, `ff_vdd`
-regulator, on an SPI bus the TEE owns. Stock builds the driver with
-TrustKernel: the kernel module only does reset, IRQ and power (its
-`ff_spi.o` is left out), and it reads the chip ID through
-`tee_spi_transfer()`. Capture and matching run in the tkcore TEE with
-FocalTech's trusted app. No open driver or matcher for this sensor
-turned up, so a Linux port means a new SPI capture driver
-(protocol from `ff_chip.c`: SFR/SRAM commands 0x08/0x09/0x04/0x05),
-whether the AP can reach that SPI controller at all with the TEE in
-place, and a libfprint driver with its own matching. That is weeks of work
-with no reference to test against. Leave it out until the rest of the
-phone works.
+The sensor is a FocalTech FT9392, a 40 x 196 strip in the side key, with
+its finger-detect interrupt on GPIO8 (EINT8, rising), reset on GPIO10
+(high runs) and power from VIO28. Stock runs capture and matching in the
+tkcore TEE through FocalTech's trusted app; our boot chain never loads
+tkcore's Linux driver, so none of that runs.
+
+An open host driver exists for this family:
+[libfprint-fte3600](https://github.com/SamSeven777/libfprint-fte3600)
+(LGPL-2.1-or-later). It does capture, calibration and finger detection on
+the host over spidev, and its profile table has the FT9392's 40 x 196
+geometry. Its wire protocol (SFR 0x08/0x09, SRAM 0x04/0x05) is byte for
+byte the one in Minimal's GPL `ff_chip.c`.
+
+What the MP01 does (2026-12-18, unit on `7.0.0-mp01`):
+
+- SPI0 (`spi@1100a000`, stock `tee-only`) is not usable from Linux. The
+  controller probes and its pads mux, but a transfer never completes: its
+  interrupt (GIC 223) never fires, with no devapc message and no panic.
+- The pads are the AP's. A `spi-gpio` bus on GPIO30-33 reads the chip ID
+  (SRAM 0x1a8b = 0x9392), and fte3600's FT93xx path brings the sensor up
+  (40 x 196 + 4 rows, foundry 2) and reads raw frames.
+- The array answers the DAC at about 364 counts a step; with no finger,
+  DAC 118 puts the median at about 1950 of 4092, and the frame-to-frame
+  noise is about 8 counts. The outermost columns (0 and 39) read 0.
+- A frame takes about 400 ms over the bit-banged bus, whatever clock is
+  asked for, with a core busy in the kernel throughout.
+
+`mp01-0056`..`0058` add the `focaltech,ft9392` binding, its spidev entry
+and the DT node; the reset and interrupt lines are named `FP_RST_N` and
+`FP_INT` for userspace. Left to do: a libfprint driver (fte3600's FT93xx
+path behind our devicetree spidev lookup, as the Jolla's GF3956), a
+matcher for the strip, fprintd and the lock screen. Stock's navigation
+keys (`ff_key`) are out of scope.
 
 ## Shared and board-specific
 
