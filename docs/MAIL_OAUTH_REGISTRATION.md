@@ -107,7 +107,7 @@ but the OAuth concepts are stable since 2018.
    - User type: **External**
    - App name: `Marathon Mail`
    - User support email: a project mailing list address
-   - Logo: use the Marathon icon at `marathon-shell/assets/marathon.png`
+   - Logo: use the Marathon mark at `docs/brand/assets/png/marathon-mark-128.png`
    - Authorised domains: leave empty (installed-app, no web origins)
    - Scopes (added on the next step):
      - `https://mail.google.com/`: full IMAP and SMTP access via XOAUTH2

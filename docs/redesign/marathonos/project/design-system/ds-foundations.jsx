@@ -17,58 +17,49 @@ function Section({ id, eyebrow, title, lede, children }) {
 
 // ---------- BRAND ----------
 
-// MarathonMark — the canonical brand mark. Lifted directly from the
-// BootSplash in Marathon OS: a teal-gradient disc (#1de9b6 → #00bfa5),
-// soft halo, black-filled "M" path centered, with "marathon" lowercase
-// letter-spaced caps below. This is THE logo — every other surface in
-// the design system references this component.
-const M_FONT_STACK = '"Sora", system-ui, sans-serif';
-const M_PATH = "M10 44V14h6l12 18 12-18h6v30h-6V24L28 40 16 24v20z";
+// MarathonMark — the brand mark (docs/brand/BRAND_GUIDE.md): a teal-gradient
+// disc (#1de9b6 → #00bfa5) with a black M centred, and the wordmark below:
+// MARATHON in Source Sans 3 Semibold caps, tracked 0.32 em. On light
+// surfaces it is ink, the M cut out. The glow belongs to the boot splash.
+const M_FONT_STACK = '"Source Sans 3", system-ui, sans-serif';
+// The master's M (docs/brand/assets/svg/marathon-mark.svg) in a 56 box.
+const M_PATH = "M10 43V13h6l12 18 12-18h6v30h-6V23L28 39 16 23v20z";
 
-function MarathonMark({ size = 220, label = true, monochrome, glow = true }) {
-  // Proportions from the BootSplash reference: disc = 96, M inside = 56,
-  // word below = 14 px at 6 px tracking. Scale everything off `size`.
-  // Disc ≈ 44% of the wallpaper canvas in BootSplash; here we let `size`
-  // describe the canvas, so disc = size * 0.43.
+function MarathonMark({ size = 220, label = true, monochrome }) {
+  // `size` is the canvas; the disc is 0.43 of it. The M is 0.58 of the disc
+  // (scale 1 on the master's 96 grid). The stacked wordmark's caps are an
+  // eighth of the disc, half a disc below it; Source Sans 3's caps are
+  // 0.66 em.
   const discPx = Math.round(size * 0.43);
-  const mPx    = Math.round(discPx * 0.58);
-  const haloPx = Math.round(discPx * 0.42);
-  const wordSize = Math.max(9, Math.round(size * 0.063));
-  const wordTrack = Math.max(2, Math.round(size * 0.027));
-
-  const discBg = monochrome
-    ? '#1de9b6'
-    : 'linear-gradient(180deg, #1de9b6 0%, #00bfa5 100%)';
+  const mPx    = discPx * 56 / 96;
+  const capPx  = discPx / 8;
 
   return (
     <div style={{
       width: size,
       display: 'inline-flex', flexDirection: 'column',
-      alignItems: 'center', gap: Math.round(size * 0.10),
+      alignItems: 'center', gap: discPx / 2,
     }}>
       <div style={{
         width: discPx, height: discPx, borderRadius: '50%',
-        background: discBg,
+        background: monochrome ? '#040404' : 'linear-gradient(180deg, #1de9b6 0%, #00bfa5 100%)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        boxShadow: glow && !monochrome
-          ? `0 0 ${haloPx}px rgba(0,191,165,0.45), inset 0 1px 0 rgba(255,255,255,0.3)`
-          : 'inset 0 1px 0 rgba(255,255,255,0.3)',
-        border: '1px solid rgba(255,255,255,0.15)',
         flexShrink: 0,
       }}>
         <svg width={mPx} height={mPx} viewBox="0 0 56 56" fill="none">
-          <path d={M_PATH} fill="#000"/>
+          <path d={M_PATH} fill={monochrome ? '#f5f5f5' : '#000'}/>
         </svg>
       </div>
       {label && (
         <div style={{
           fontFamily: M_FONT_STACK,
-          letterSpacing: wordTrack,
-          fontSize: wordSize,
-          fontWeight: 300,
+          fontSize: capPx / 0.66,
+          lineHeight: 1,
+          fontWeight: 600,
+          letterSpacing: '0.32em',
+          marginRight: '-0.32em',
           color: monochrome ? '#040404' : '#fff',
-          textTransform: 'uppercase',
-        }}>marathon</div>
+        }}>MARATHON</div>
       )}
     </div>
   );
@@ -76,7 +67,7 @@ function MarathonMark({ size = 220, label = true, monochrome, glow = true }) {
 
 function DSBrand() {
   return (
-    <Section id="brand" eyebrow="Foundation" title="Brand mark" lede="A teal disc with a heavy black 'M' inside, glowing softly. 'MARATHON' in light-tracked caps below. That is the entire brand identity. The mark scales identically from a 28-dp watermark to a 320-dp hero, and the same vector renders at every size.">
+    <Section id="brand" eyebrow="Foundation" title="Brand mark" lede="A teal disc with a heavy black 'M' inside. 'MARATHON' in tracked Semibold caps below. That is the entire brand identity. The mark scales identically from a 28-dp watermark to a 320-dp hero, and the same vector renders at every size.">
 
       <h3 className="ds-h3">Primary mark</h3>
       <p className="ds-p">The full lockup — disc, M, wordmark. Used on the boot splash, the About panel, the App Store header, OOBE, and external attribution. Everything else uses the mark alone (no wordmark) or the inline lockup.</p>
@@ -86,12 +77,12 @@ function DSBrand() {
           <div className="ds-specimen-caption" style={{ textAlign: 'center', marginTop: 8 }}>Primary · on black</div>
         </div>
         <div className="ds-specimen" style={{ textAlign: 'center', padding: 24, background: 'var(--elev-2)' }}>
-          <MarathonMark size={220} glow={false}/>
-          <div className="ds-specimen-caption" style={{ textAlign: 'center', marginTop: 8 }}>On surface · glow off</div>
+          <MarathonMark size={220}/>
+          <div className="ds-specimen-caption" style={{ textAlign: 'center', marginTop: 8 }}>On surface</div>
         </div>
         <div className="ds-specimen" style={{ textAlign: 'center', padding: 24, background: '#f5f5f5' }}>
           <MarathonMark size={220} monochrome/>
-          <div className="ds-specimen-caption" style={{ textAlign: 'center', marginTop: 8, color: '#0a0a0b' }}>On light · single-color</div>
+          <div className="ds-specimen-caption" style={{ textAlign: 'center', marginTop: 8, color: '#0a0a0b' }}>On light · ink, M cut out</div>
         </div>
       </div>
 
@@ -100,19 +91,20 @@ function DSBrand() {
       <div className="ds-specimen" style={{ padding: 36, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', gap: 24, background: '#040404' }}>
         {[28, 44, 72, 120, 200].map(sz => (
           <div key={sz} style={{ textAlign: 'center' }}>
-            <MarathonMark size={sz} label={false} glow={sz >= 72}/>
+            <MarathonMark size={sz} label={false}/>
             <div className="mono" style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 10 }}>{sz} dp</div>
           </div>
         ))}
       </div>
 
       <h3 className="ds-h3">Inline lockup</h3>
-      <p className="ds-p">For headers and rows where vertical space is tight — disc + horizontal wordmark on the right, separated by 14 px. Used in About rows, OOBE step headers, the Marathon App Store top bar.</p>
+      <p className="ds-p">For headers and rows where vertical space is tight — the disc and the wordmark to its right, a quarter of the disc apart, the caps as tall as the M and on its baseline.</p>
       <div className="ds-specimen" style={{ padding: 36, textAlign: 'center', background: '#040404' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 14 }}>
-          <MarathonMark size={56} label={false} glow={false}/>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+          <MarathonMark size={112} label={false}/>
           <div style={{
-            fontSize: 22, fontWeight: 300, letterSpacing: 5.5, color: 'var(--text-primary)',
+            fontFamily: M_FONT_STACK, fontSize: 15 / 0.66, lineHeight: 1, fontWeight: 600,
+            letterSpacing: '0.32em', color: 'var(--text-primary)',
           }}>MARATHON</div>
         </div>
       </div>
@@ -125,7 +117,7 @@ function DSBrand() {
         <Rule kind="do" text="Use the full lockup (disc + M + MARATHON) on high-ceremony surfaces: boot, About, App Store header, external attribution."/>
         <Rule kind="dont" text="Don't use the full lockup as a 64-dp app icon — the wordmark is unreadable. Use the mark alone instead."/>
         <Rule kind="do" text="Maintain clear space equal to one-quarter of the disc's diameter on every edge. No competing strokes inside this margin."/>
-        <Rule kind="dont" text="Don't recolor, rotate, distort the disc, or change the M's letterform. Don't apply effects beyond the soft halo glow defined here."/>
+        <Rule kind="dont" text="Don't recolor, rotate, distort the disc, or change the M's letterform. Don't apply effects: the glow belongs to the boot splash alone."/>
       </div>
     </Section>
   );
@@ -147,7 +139,7 @@ function DSOverview() {
         />
         <PrincipleCard
           n="03" title="Distance over distraction"
-          body="One accent color. One typeface. One radius. The Marathon mark is concentric horizons — eyes forward, not on the device."
+          body="One accent color. One typeface. One radius. The Marathon mark is one disc and one M — eyes forward, not on the device."
         />
       </div>
 
