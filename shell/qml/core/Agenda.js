@@ -10,8 +10,17 @@ function isoDate(d) {
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
 
+// A synced event can span days; its end, all day or at midnight, is
+// exclusive.
+function spans(event, key) {
+    if (!event.endDate || key <= event.date)
+        return false;
+    return key < event.endDate || (key === event.endDate && !event.allDay && event.endTime !== "00:00");
+}
+
 function occursOn(event, day) {
-    if (event.date === isoDate(day))
+    const key = isoDate(day);
+    if (event.date === key || spans(event, key))
         return true;
     const recurring = event.recurring || "none";
     if (recurring === "none" || !event.date)

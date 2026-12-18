@@ -72,7 +72,8 @@ Disclosure only: audio capture is not gated yet.
 
 **Calendar**: Read and change your calendar events.
 
-The Calendar app's events through `Settings1`.
+The Calendar app's events through `Settings1`, and the synced calendar
+accounts' events, read-only, through marathon-davd's `CalendarEvents1`.
 
 ### `storage`
 

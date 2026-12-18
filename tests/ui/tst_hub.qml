@@ -70,6 +70,29 @@ TestCase {
         return Qt.formatDate(d, "yyyy-MM-dd");
     }
 
+    function test_syncedEventsJoinTheAgenda() {
+        CalendarEventsClient.events = [
+            {
+                id: "dav:x",
+                title: "Synced standup",
+                date: isoDay(0),
+                time: "09:00",
+                endDate: isoDay(0),
+                endTime: "09:15",
+                allDay: false,
+                recurring: "none",
+                readOnly: true
+            }
+        ];
+        tryVerify(() => hub.agenda.some(e => e.title === "Synced standup"));
+        const before = CalendarEventsClient.refreshes;
+        hub.visible = false;
+        hub.visible = true;
+        compare(CalendarEventsClient.refreshes, before + 1);
+        CalendarEventsClient.events = [];
+        tryVerify(() => !hub.agenda.some(e => e.title === "Synced standup"));
+    }
+
     function test_dayLabels() {
         compare(hub.dayLabel(isoDay(0)), "Today");
         compare(hub.dayLabel(isoDay(1)), "Yesterday");

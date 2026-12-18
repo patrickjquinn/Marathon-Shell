@@ -62,7 +62,7 @@ impl Policy<'_> {
         if self.has("telephony") || self.has("sms") {
             talk("org.marathonos.Telephony");
         }
-        if self.has("contacts") || self.has("system") {
+        if self.has("contacts") || self.has("calendar") || self.has("system") {
             talk("org.marathonos.Dav");
         }
         if self.has("storage") {
@@ -379,6 +379,15 @@ mod tests {
             names: None,
         };
         assert!(!plain.session().iter().any(|r| r.contains("Telephony")));
+        let calendar = perms(&["calendar"]);
+        let synced = Policy {
+            app_id: "calendar",
+            permissions: &calendar,
+            names: None,
+        };
+        assert!(synced
+            .session()
+            .contains(&"--talk=org.marathonos.Dav".to_owned()));
         assert_eq!(
             plain.system(),
             ["--talk=com.nokia.NonGraphicFeedback1.Backend"]

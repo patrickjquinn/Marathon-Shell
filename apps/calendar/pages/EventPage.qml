@@ -40,6 +40,8 @@ Page {
         contentHeight: column.height + Theme.paddingLarge
 
         PullDownMenu {
+            visible: !page.shown.readOnly
+
             MenuItem {
                 objectName: "deleteItem"
                 text: qsTr("Delete")
@@ -63,6 +65,12 @@ Page {
                 objectName: "eventHeader"
                 title: page.shown.title || qsTr("Untitled event")
                 wrapMode: Text.Wrap
+            }
+            DetailItem {
+                objectName: "accountDetail"
+                visible: !!page.shown.readOnly
+                label: qsTr("Calendar")
+                value: page.shown.accountLabel || ""
             }
             DetailItem {
                 objectName: "dateDetail"

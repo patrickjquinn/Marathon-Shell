@@ -1,9 +1,11 @@
 //! Marathon's address book and DAV sync: `org.marathonos.Dav` on the
-//! session bus, serving `Contacts1` and `Dav1` where the shell served them.
+//! session bus, serving `Contacts1` and `Dav1` where the shell served them,
+//! and `CalendarEvents1`, the synced calendars' events.
 //! The shell admits each caller (`Permissions1.Admit`).
 
 mod accounts;
 mod contacts;
+mod events;
 mod secrets;
 mod sync;
 mod webdav;
@@ -23,10 +25,11 @@ use zbus::{ObjectPath, OwnedVariant as OwnedValue, Variant as Value};
 
 use accounts::{Account, Accounts, SecretOp};
 use contacts::{Book, Contact, Row};
-use sync::Events;
+use events::Events;
 
 const BUS_NAME: &str = "org.marathonos.Dav";
 const CONTACTS_PATH: &str = "/org/marathonos/Shell/Contacts";
+const CALENDAR_PATH: &str = "/org/marathonos/Shell/CalendarEvents";
 const DAV_PATH: &str = "/org/marathonos/Shell/Dav";
 const SYNC_EVERY: Duration = Duration::from_mins(15);
 
@@ -43,8 +46,8 @@ struct SyncState {
     syncing: bool,
     last_error: String,
     last_sync_ms: i64,
-    /// Each collection's sync-token, by URL.
-    tokens: HashMap<String, String>,
+    /// Each collection's sync-token, by account and URL.
+    tokens: HashMap<(String, String), String>,
 }
 
 #[derive(Clone)]
@@ -70,6 +73,13 @@ impl Core {
 
     fn dav(&self) -> SignalEmitter<'static> {
         emitter(&self.bus, DAV_PATH)
+    }
+
+    async fn events_changed(&self) {
+        let e = emitter(&self.bus, CALENDAR_PATH);
+        if let Err(error) = CalendarEventsService::events_changed(&e).await {
+            log::warn("Dav", format_args!("EventsChanged: {error}"));
+        }
     }
 
     async fn discover(&self, id: String) {
@@ -100,6 +110,7 @@ impl Core {
                     })
                     .await;
                 DavService::account_discovered(&self.dav(), &id).await.ok();
+                self.events_changed().await;
             }
             Err(reason) => {
                 log::warn("Dav", format_args!("discovery of {id} failed: {reason}"));
@@ -144,10 +155,11 @@ impl Core {
                 .cloned()
                 .collect::<Vec<_>>();
             for collection in collections {
+                let key = (account.id.clone(), collection.clone());
                 let token = {
-                    let collection = collection.clone();
+                    let key = key.clone();
                     self.state
-                        .with(move |s| s.tokens.get(&collection).cloned().unwrap_or_default())
+                        .with(move |s| s.tokens.get(&key).cloned().unwrap_or_default())
                         .await
                 };
                 let (agent, from, secret, url) = (
@@ -167,7 +179,13 @@ impl Core {
                         continue;
                     }
                 };
-                let token = pulled.token;
+                let token = pulled.next_token().map(str::to_owned);
+                if !pulled.events.kept.is_empty() {
+                    log::warn(
+                        "Dav",
+                        format_args!("{collection}: cannot read {:?}", pulled.events.kept),
+                    );
+                }
                 let contacts = pulled.contacts;
                 let (stored, failures) = self
                     .book
@@ -185,27 +203,25 @@ impl Core {
                     })
                     .await;
                 changed.extend(stored);
-                if failures.is_empty() {
-                    self.state
-                        .with(move |s| s.tokens.insert(collection, token))
+                let mut complete = failures.is_empty();
+                for failure in failures {
+                    log::warn("Dav", format_args!("cannot store contact: {failure}"));
+                    error = failure;
+                }
+                if account.collections_calendar.contains(&collection) {
+                    let (change, id, url) = (pulled.events, account.id.clone(), collection.clone());
+                    let stored = self
+                        .events
+                        .with(move |store| store.apply(&id, &url, &change))
                         .await;
-                } else {
-                    for failure in failures {
-                        log::warn("Dav", format_args!("cannot store contact: {failure}"));
-                        error = failure;
+                    if let Err(e) = stored {
+                        log::warn("Dav", format_args!("cannot store events: {e}"));
+                        error = e.to_string();
+                        complete = false;
                     }
                 }
-                let (events, id) = (pulled.events, account.id.clone());
-                let stored = self
-                    .events
-                    .with(move |store| {
-                        events
-                            .iter()
-                            .try_for_each(|e| store.upsert(&id, e, now_ms()).map(drop))
-                    })
-                    .await;
-                if let Err(e) = stored {
-                    log::warn("Dav", format_args!("cannot store events: {e}"));
+                if let (true, Some(token)) = (complete, token) {
+                    self.state.with(move |s| s.tokens.insert(key, token)).await;
                 }
             }
             DavService::sync_finished(&self.dav(), &account.id)
@@ -229,6 +245,7 @@ impl Core {
                 s.last_sync_ms = now_ms();
             })
             .await;
+        self.events_changed().await;
     }
 }
 
@@ -416,6 +433,25 @@ impl ContactsService {
     async fn contact_deleted(e: &SignalEmitter<'_>, id: i32) -> zbus::Result<()>;
 }
 
+struct CalendarEventsService(Core);
+
+#[interface(name = "org.marathonos.Shell.CalendarEvents1")]
+impl CalendarEventsService {
+    /// The synced calendars' events, read-only, as the Calendar app's rows.
+    async fn list_events(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<Value<'static>>> {
+        admit(&self.0.bus, &h, "CalendarEvents", &["calendar"]).await?;
+        let accounts = self.0.accounts.with(|a| a.saved.accounts.clone()).await;
+        self.0
+            .events
+            .with(move |events| events.list(&accounts))
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
+    #[zbus(signal)]
+    async fn events_changed(e: &SignalEmitter<'_>) -> zbus::Result<()>;
+}
+
 struct DavService(Core);
 
 impl DavService {
@@ -483,10 +519,15 @@ impl DavService {
 
     async fn remove_account(&self, #[zbus(header)] h: Header<'_>, id: String) -> fdo::Result<bool> {
         self.admit(&h).await?;
-        let removed = self.0.accounts.with(move |a| a.remove(&id)).await;
+        let account = id.clone();
+        let removed = self.0.accounts.with(move |a| a.remove(&account)).await;
         if removed {
             self.0.keyring.try_send(()).ok();
+            if let Err(e) = self.0.events.with(move |events| events.forget(&id)).await {
+                log::warn("Dav", format_args!("cannot drop the account's events: {e}"));
+            }
             Self::accounts_changed(&self.0.dav()).await?;
+            self.0.events_changed().await;
         }
         Ok(removed)
     }
@@ -509,6 +550,7 @@ impl DavService {
             .await;
         if found {
             Self::accounts_changed(&self.0.dav()).await?;
+            self.0.events_changed().await;
         }
         Ok(())
     }
@@ -581,6 +623,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     bus.object_server()
         .at(DAV_PATH, DavService(core.clone()))
+        .await?;
+    bus.object_server()
+        .at(CALENDAR_PATH, CalendarEventsService(core.clone()))
         .await?;
     bus.request_name(BUS_NAME).await?;
     io::spawn(keep_secrets(core.clone(), wake));

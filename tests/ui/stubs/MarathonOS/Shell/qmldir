@@ -85,3 +85,4 @@ InputContext 1.0 InputContext.qml
 singleton Dictionary 1.0 Dictionary.qml
 singleton WaylandCompositorManager 1.0 WaylandCompositorManager.qml
 singleton KeyboardModifiers 1.0 KeyboardModifiers.qml
+singleton CalendarEventsClient 1.0 CalendarEventsClient.qml

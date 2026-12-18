@@ -3,11 +3,13 @@ import QtQml
 
 QtObject {
     property var events: []
+    property var synced: []
     property bool fail: false
     property int nextId: 1
 
     function reset(list) {
         events = list || [];
+        synced = [];
         fail = false;
         nextId = 100;
     }

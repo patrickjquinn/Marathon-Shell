@@ -1,5 +1,6 @@
 //! `Calendar`: the Calendar app's events, kept in the `calendar/events`
-//! setting, with a notification at each event's reminder.
+//! setting, with a notification at each event's reminder; and, read-only,
+//! the synced calendars' events from marathon-davd.
 
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
@@ -7,6 +8,7 @@ use std::time::Duration;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
+use futures_lite::StreamExt;
 use jiff::civil::Date;
 use jiff::{Span, Zoned};
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
@@ -29,7 +31,13 @@ pub mod qobject {
     extern "RustQt" {
         #[qobject]
         #[qproperty(QList_QVariant, events, READ, NOTIFY = events_changed)]
+        /// The synced calendars' events, each with `readOnly`.
+        #[qproperty(QList_QVariant, synced, READ, NOTIFY = synced_changed)]
         type Calendar = super::CalendarRust;
+
+        #[qsignal]
+        #[cxx_name = "syncedChanged"]
+        fn synced_changed(self: Pin<&mut Self>);
 
         #[qsignal]
         #[cxx_name = "eventsChanged"]
@@ -57,12 +65,14 @@ use qobject::Calendar;
 
 const SETTINGS: Service = Service::shell("Settings");
 const KEY: &str = "calendar/events";
+const SYNCED: Service = Service::on("org.marathonos.Dav", "CalendarEvents");
 
 type Event = HashMap<String, Value<'static>>;
 
 #[derive(Default)]
 pub struct CalendarRust {
     events: QList<QVariant>,
+    synced: QList<QVariant>,
     list: Vec<Event>,
     // Reminders already shown, so a minute's two checks show one.
     shown: VecDeque<String>,
@@ -213,9 +223,34 @@ impl CalendarRust {
     }
 }
 
+/// Reads the synced events now and on each `EventsChanged`.
+async fn follow_synced(qt: cxx_qt::CxxQtThread<Calendar>) {
+    let changes = match SYNCED.signals::<()>("EventsChanged").await {
+        Ok(changes) => changes,
+        Err(e) => return log::warn("Calendar", format_args!("EventsChanged: {e}")),
+    };
+    let mut changes = std::pin::pin!(changes);
+    loop {
+        match SYNCED.ask::<_, Vec<OwnedValue>>("ListEvents", &()).await {
+            Ok(rows) => {
+                qt.queue(move |mut obj| {
+                    obj.as_mut().rust_mut().synced = variant::qlist(&rows);
+                    obj.synced_changed();
+                })
+                .ok();
+            }
+            Err(e) => log::warn("Calendar", format_args!("ListEvents: {e}")),
+        }
+        if changes.next().await.is_none() {
+            return;
+        }
+    }
+}
+
 impl cxx_qt::Initialize for Calendar {
     fn initialize(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        io::spawn(follow_synced(qt.clone()));
         io::spawn(async move {
             let stored: Option<OwnedValue> = SETTINGS
                 .ask("Get", &(KEY, Value::from(Vec::<Value>::new())))
