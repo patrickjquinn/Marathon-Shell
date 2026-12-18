@@ -571,6 +571,149 @@ class SignInstallCase(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.sign()
         self.assertEqual(self.uploaded, {})
+LAYER_TOOL = Path(__file__).resolve().parents[1] / "layers" / "marathon-layer"
+LAYER_TRANSFERS = Path(__file__).resolve().parents[2] / "packaging" / "ota" / "layers"
+SYSTEM_ID = "marathon-system_marathon_edge"
+DEVICE_ID = "minimal-mp01-device_marathon_edge"
+SBIN = os.pathsep.join([os.environ.get("PATH", ""), "/usr/sbin", "/sbin"])
+
+
+@unittest.skipUnless(shutil.which("veritysetup", path=SBIN), "needs veritysetup")
+class LayerFeed(FeedCase):
+    """A split device's feeds: the system image and its device layer."""
+
+    def layer(self, kind, version, level=1, system_min=None, dev=False):
+        ident = {"system": "marathon-system", "device": "minimal-mp01"}[kind]
+        tree = Path(tempfile.mkdtemp(dir=self.case))
+        (tree / "usr/lib/apk/db").mkdir(parents=True)
+        (tree / "usr/lib/apk/db/installed").write_text("P:mesa\nV:26.2.8-r100\n\n")
+        (tree / "usr/share").mkdir()
+        (tree / "usr/share/payload").write_bytes(kind.encode() + version.encode())
+        if dev:
+            (tree / "usr/share/factory/root/.ssh").mkdir(parents=True)
+            (tree / "usr/share/factory/root/.ssh/authorized_keys").write_text("ssh-ed25519 AAAA dev\n")
+        image_id = SYSTEM_ID if kind == "system" else DEVICE_ID
+        out = self.case / image_id / f"{image_id}_{version}.erofs"
+        cmd = [sys.executable, str(LAYER_TOOL), "make", "--tree", str(tree), "--kind", kind, "--id", ident,
+               "--version", version, "--out", str(out)] + (["--system-min", system_min] if system_min else [])
+        subprocess.run(cmd, check=True, capture_output=True, env={**os.environ, "TMPDIR": str(self.case)})
+        if level != 1:
+            # The trailer's level, as a later platform would write it.
+            data = out.read_bytes().replace(b"PLATFORM_LEVEL=1\n", f"PLATFORM_LEVEL={level}\n".encode(), 1)
+            out.write_bytes(data)
+        return out
+
+    def publish_layer(self, image, *extra, check=True):
+        version = image.stem.rsplit("_", 1)[1]
+        return self.run_tool("publish", "--image-dir", image.parent, "--version", version,
+                             "--feed", self.feed, "--gnupghome", self.gnupg, *extra, check=check)
+
+
+
+class LayerPublishTest(LayerFeed):
+    def test_feeds_hold_the_compressed_layer_and_its_trailer(self):
+        self.publish_layer(self.layer("device", "26121901"))
+        self.publish_layer(self.layer("system", "26121902"))
+        system = self.feed / SYSTEM_ID
+        self.assertEqual(sorted(p.name for p in system.iterdir()), sorted([
+            "SHA256SUMS", "SHA256SUMS.gpg", "marathon-os.metainfo.xml",
+            f"{SYSTEM_ID}_26121902.erofs.zst", f"{SYSTEM_ID}_26121902.layer"]))
+        self.assertIn(f"{SYSTEM_ID}_26121902.layer", (system / "SHA256SUMS").read_text())
+        self.assertIn("KIND=system\n", (system / f"{SYSTEM_ID}_26121902.layer").read_text())
+        component = ET.parse(self.feed / DEVICE_ID / "marathon-os.metainfo.xml").getroot().find("component")
+        values = {v.get("key"): v.text for v in component.iter("value")}
+        self.assertEqual(values, {"marathon:platform-level:26121901": "1", "marathon:system-min:26121901": "26121901"})
+        size = int(component.find("releases/release/artifacts/artifact/size").text)
+        self.assertEqual(size, (self.feed / DEVICE_ID / f"{DEVICE_ID}_26121901.erofs.zst").stat().st_size)
+
+    def test_refuses_a_system_no_device_layer_runs(self):
+        self.publish_layer(self.layer("device", "26121901"))
+        r = self.publish_layer(self.layer("system", "26121902", level=2), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"no {DEVICE_ID} layer runs system 26121902", r.stderr)
+        self.assertIn("platform level 1 is below the system's 2", r.stderr)
+        self.assertFalse((self.feed / SYSTEM_ID / f"{SYSTEM_ID}_26121902.erofs.zst").exists())
+        self.publish_layer(self.layer("device", "26121903", level=2, system_min="26121902"))
+        self.publish_layer(self.layer("system", "26121902", level=2))
+
+    def test_refuses_a_system_older_than_every_layer_needs(self):
+        self.publish_layer(self.layer("device", "26121903"))
+        r = self.publish_layer(self.layer("system", "26121902"), check=False)
+        self.assertIn("it needs system 26121903 or newer", r.stderr)
+
+    def test_refuses_a_system_with_developer_ssh(self):
+        r = self.publish_layer(self.layer("system", "26121902", dev=True), check=False)
+        self.assertIn("MARATHON_DEV_SSH_KEY", r.stderr)
+
+    def test_a_device_layer_needs_its_packages_in_the_system(self):
+        ota = importlib.machinery.SourceFileLoader("marathon_ota", str(TOOL))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(ota.name, ota))
+        ota.exec_module(module)
+        layer = module.layer_tool()
+        system = {"VERSION": "26121902", "PLATFORM_LEVEL": "1"}
+        device = {"PLATFORM_LEVEL": "1", "SYSTEM_MIN": "26121901", "REQUIRES": "mesa=26.2.8-r100"}
+        packages = {"mesa": {"version": "26.2.8-r100"}}
+        self.assertIsNone(module.fits(system, device, packages, layer))
+        self.assertEqual(module.fits(system, device, {"mesa": {"version": "26.3.2-r0"}}, layer),
+                         "it needs mesa=26.2.8-r100; the system has 26.3.2-r0")
+
+
+@unittest.skipUnless(SYSUPDATE.exists() and shutil.which("veritysetup", path=SBIN),
+                     "needs systemd-sysupdate and veritysetup")
+class LayerSysupdateTest(LayerFeed, SysupdateTest):
+    """The split transfers: the system image as the host target, the device
+    layer as the component "device", both files on the carrier."""
+
+    test_installs_the_new_uki_with_boot_counting = None
+    test_refuses_a_feed_signed_by_an_untrusted_key = None
+
+    def device(self, url, running="26121801", device_running="26121801", instances=()):
+        root = self.case / "root"
+        (root / "etc").mkdir(parents=True)
+        (root / "usr/lib").mkdir(parents=True)
+        (root / "usr/lib/os-release").write_text(
+            "ID=postmarketos\nIMAGE_ID=marathon-system\nVARIANT_ID=marathon\nVERSION_ID=edge\n"
+            f"IMAGE_VERSION={running}\n")
+        images = root / ".mp01-carrier/root/var/lib/marathon/images"
+        images.mkdir(parents=True)
+        (images / "home.luks").write_bytes(b"luks")
+        for name in instances:
+            (images / f"{name}.erofs").write_bytes(name.encode())
+        for d in ("sysupdate.d", "sysupdate.device.d"):
+            (root / "usr/lib" / d).mkdir(parents=True)
+            for t in (LAYER_TRANSFERS / d).glob("*.transfer.in"):
+                (root / "usr/lib" / d / t.name.removesuffix(".in")).write_text(
+                    t.read_text().replace("@MARATHON_OTA_URL@", url).replace("@CARRIER_NAME@", "mp01")
+                    .replace("@CARRIER_LAYER@", "minimal-mp01-device").replace("@LAYER_VERSION@", device_running))
+        return root, images
+
+    def test_installs_the_system_and_the_device_layer_separately(self):
+        device = self.layer("device", "26121901")
+        system = self.layer("system", "26121902")
+        self.publish_layer(device)
+        self.publish_layer(system)
+        root, images = self.device(self.serve())
+        check = self.sysupdate(root, "--verify=no", "check-new")
+        self.assertEqual(check.stdout.strip(), "26121902", check.stderr)
+        self.assertEqual(self.sysupdate(root, "--verify=no", "update").returncode, 0)
+        self.assertEqual(sorted(p.name for p in images.iterdir()), ["home.luks", system.name])
+        dev = self.sysupdate(root, "--verify=no", "--component=device", "update")
+        self.assertEqual(dev.returncode, 0, dev.stderr)
+        self.assertEqual(sorted(p.name for p in images.iterdir()), sorted(["home.luks", system.name, device.name]))
+        self.assertEqual((images / device.name).read_bytes(), device.read_bytes())
+        self.assertEqual((images / device.name).stat().st_mode & 0o777, 0o600)
+        components = json.loads(self.sysupdate(root, "--json=short", "components").stdout)
+        self.assertIn("device", components["components"])
+
+    def test_a_new_device_layer_never_replaces_the_running_one(self):
+        self.publish_layer(self.layer("device", "26121903"))
+        # Running 26121801; 26121902 was installed but never booted.
+        root, images = self.device(self.serve(), device_running="26121801",
+                                   instances=(f"{DEVICE_ID}_26121801", f"{DEVICE_ID}_26121902"))
+        update = self.sysupdate(root, "--verify=no", "--component=device", "update")
+        self.assertEqual(update.returncode, 0, update.stderr)
+        self.assertEqual(sorted(p.name for p in images.iterdir() if p.name.startswith(DEVICE_ID)),
+                         [f"{DEVICE_ID}_26121801.erofs", f"{DEVICE_ID}_26121903.erofs"])
 
 
 if __name__ == "__main__":

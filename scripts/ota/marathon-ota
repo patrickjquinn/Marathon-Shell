@@ -13,8 +13,11 @@ directory per image id holding each kept version's payload, a SHA256SUMS
 manifest, its detached signature SHA256SUMS.gpg, and an AppStream catalog
 with each release's download size and notes. The payload is the UKI and the
 zstd-compressed /usr and verity partitions, on the Raspberry Pi the
-compressed boot and root slot partitions, and on the Zinwa Q25 the
-compressed root file. With --github the feed directory becomes the assets
+compressed boot and root slot partitions, on the Zinwa Q25 the
+compressed root file, and for a split device (docs/design/SYSTEM_DEVICE_SPLIT.md)
+the compressed system image or device layer, with its trailer beside it as
+<stem>.layer. A system image is refused while a device feed beside it has
+no layer that fits it. With --github the feed directory becomes the assets
 of the release <channel>/<image id> on that repository, which sysupdate
 reads from https://github.com/OWNER/REPO/releases/download/<channel>/<image
 id>/. See docs/OTA.md.
@@ -37,6 +40,8 @@ import sys
 import tempfile
 import time
 import urllib.request
+import importlib.machinery
+import importlib.util
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -76,9 +81,9 @@ def find_artifacts(image_dir, image_id, version):
     Pi firmware boots a whole boot partition, so a Pi image is its boot
     and root slots; every other A/B image is a UKI, /usr and its verity."""
     stem = f"{image_id}_{version}"
-    root_file = image_dir / f"{stem}.ext4"
-    if root_file.is_file():
-        return [root_file]
+    for name in (f"{stem}.ext4", f"{stem}.erofs"):
+        if (image_dir / name).is_file():
+            return [image_dir / name]
     slots = {}
     slot = re.compile(re.escape(stem) + r"\.(boot|root)\.[0-9a-f]{32}\.raw$")
     for f in image_dir.iterdir():
@@ -132,6 +137,8 @@ def refuse_dev_access(artifacts):
     for image in artifacts:
         if image.suffix == ".ext4" or re.search(r"\.root\.[0-9a-f]{32}\.raw$", image.name):
             erofs, usr = False, "/usr/"
+        elif image.suffix == ".erofs":
+            erofs, usr = True, "/usr/"
         elif re.search(r"\.usr-[a-z0-9_]+\.[0-9a-f]{32}\.raw$", image.name):
             erofs, usr = True, "/"
         else:
@@ -145,7 +152,7 @@ def refuse_dev_access(artifacts):
 
 def versions_in(feed_dir, image_id):
     found = set()
-    pattern = re.compile(re.escape(image_id) + r"_([^._+]+)\.(?:efi|boot\.[0-9a-f]{32}\.raw\.zst|ext4\.zst)$")
+    pattern = re.compile(re.escape(image_id) + r"_([^._+]+)\.(?:efi|boot\.[0-9a-f]{32}\.raw\.zst|ext4\.zst|erofs\.zst)$")
     for f in feed_dir.iterdir():
         m = pattern.match(f.name)
         if m:
@@ -206,10 +213,58 @@ def description_markup(notes):
     return markup
 
 
+def layer_tool():
+    path = Path(__file__).resolve().parents[1] / "layers/marathon-layer"
+    loader = importlib.machinery.SourceFileLoader("marathon_layer", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def layer_fields(feed_dir, image_id, version):
+    """The trailer of a published layer image, from its .layer file; None for a whole root."""
+    f = feed_dir / f"{image_id}_{version}.layer"
+    return dict(line.split("=", 1) for line in f.read_text().splitlines()) if f.is_file() else None
+
+
+def fits(system, device, system_packages, layer):
+    """Why device layer `device` cannot run on system image `system`, or None."""
+    if device is None:
+        return "it has no .layer file"
+    if int(device["PLATFORM_LEVEL"]) < int(system["PLATFORM_LEVEL"]):
+        return f"its platform level {device['PLATFORM_LEVEL']} is below the system's {system['PLATFORM_LEVEL']}"
+    if version_key(system["VERSION"]) < version_key(device["SYSTEM_MIN"]):
+        return f"it needs system {device['SYSTEM_MIN']} or newer"
+    for req in device.get("REQUIRES", "").split():
+        m = re.fullmatch(r"([A-Za-z0-9._+-]+?)(>=|<=|=|>|<|~)(\S+)", req)
+        have = system_packages.get(m.group(1), {}).get("version")
+        if have is None or not layer.satisfies(have, m.group(2), m.group(3)):
+            return f"it needs {req}; the system has {have or 'none'}"
+    return None
+
+
+def check_device_feeds(image, fields, feed_root):
+    """Refuse a system image that a device feed beside it has no layer for."""
+    layer = layer_tool()
+    packages = layer.apk_db(image_cat(image, "/usr/lib/apk/db/installed", True).decode())
+    for feed in sorted(feed_root.glob("*-device_*")):
+        why = {v: fits(fields, layer_fields(feed, feed.name, v), packages, layer)
+               for v in versions_in(feed, feed.name)}
+        if why and all(why.values()):
+            fail(f"no {feed.name} layer runs system {fields['VERSION']}; publish one first: "
+                 + "; ".join(f"{v}: {r}" for v, r in sorted(why.items())))
+
+
 def write_catalog(feed_dir, image_id, versions):
     releases = []
+    custom = []
     for v in sorted(versions, key=version_key, reverse=True):
-        payload = [f for f in files_of(feed_dir, image_id, v) if not f.name.endswith(".notes")]
+        payload = [f for f in files_of(feed_dir, image_id, v) if not f.name.endswith((".notes", ".layer"))]
+        fields = layer_fields(feed_dir, image_id, v) or {}
+        for key in ("PLATFORM_LEVEL", "SYSTEM_MIN"):
+            if key in fields:
+                custom.append(f"      <value key=\"marathon:{key.lower().replace('_', '-')}:{escape(v)}\">"
+                              f"{escape(fields[key])}</value>\n")
         size = sum(f.stat().st_size for f in payload)
         notes_file = feed_dir / f"{image_id}_{v}.notes"
         markup = description_markup(notes_file.read_text()) if notes_file.exists() else ""
@@ -220,6 +275,7 @@ def write_catalog(feed_dir, image_id, versions):
             f"          <artifact type=\"binary\"><size type=\"download\">{size}</size></artifact>\n"
             f"        </artifacts>\n"
             f"      </release>\n")
+    custom = f"    <custom>\n{''.join(custom)}    </custom>\n" if custom else ""
     catalog = (
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         f"<components version=\"0.16\" origin={quoteattr(image_id)}>\n"
@@ -228,6 +284,7 @@ def write_catalog(feed_dir, image_id, versions):
         "    <releases>\n"
         f"{''.join(releases)}"
         "    </releases>\n"
+        f"{custom}"
         "    <bundle type=\"systemd\" class=\"sysupdate\"/>\n"
         "  </component>\n"
         "</components>\n")
@@ -257,6 +314,14 @@ def publish(args):
     if newest and version_key(args.version) < version_key(newest):
         fail(f"{args.version} is older than {newest}; sysupdate would never offer it")
 
+    if artifacts[0].suffix == ".erofs":
+        fields = layer_tool().read_trailer(artifacts[0])
+        if fields.get("VERSION") != args.version:
+            fail(f"{artifacts[0].name} is layer version {fields.get('VERSION')}, not {args.version}")
+        if fields["KIND"] == "system":
+            check_device_feeds(artifacts[0], fields, feed_dir.parent)
+        (feed_dir / f"{image_id}_{args.version}.layer").write_text(
+            "".join(f"{k}={v}\n" for k, v in fields.items()))
     stage(artifacts, feed_dir)
     if args.notes:
         shutil.copyfile(args.notes, feed_dir / f"{image_id}_{args.version}.notes")

@@ -306,7 +306,7 @@ def split(args):
           {f"usr/lib/extension-release.d/extension-release.{device}-device": extension.encode(),
            "usr/lib/marathon/layer/requires": requires.encode(), **transfers},
           {"KIND": "device", "ID": device, "VERSION": args.version, "ARCH": ARCH,
-           "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version})
+           "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version, "REQUIRES": " ".join(requires.split())})
     if args.system:
         image_id = f"{SYSTEM_ID}_{variant}_{release_id}"
         system_release = os_release(release, IMAGE_ID=SYSTEM_ID, IMAGE_VERSION=args.version,
