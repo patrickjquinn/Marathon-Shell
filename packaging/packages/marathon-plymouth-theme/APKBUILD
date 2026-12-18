@@ -1,7 +1,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-plymouth-theme
 pkgver=1.0.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Marathon OS boot splash for plymouth"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 license="Apache-2.0"
@@ -18,12 +18,17 @@ source="
 	marathon.plymouth
 	marathon.script
 	marathon-logo.png
+	marathon-logo@2x.png
+	marathon-wordmark.png
+	marathon-wordmark@2x.png
 	progress-track.png
 	progress-fill.png
 	pin-dot.png
+	pin-dot@2x.png
 	marathon-epaper.plymouth
 	marathon-epaper.script
 	epaper-logo.png
+	epaper-wordmark.png
 	epaper-pin-dot.png
 	epaper-black.png
 	marathon-update-splash
@@ -34,23 +39,17 @@ source="
 
 package() {
 	# Install the theme files into plymouth's themes directory.
-	install -Dm644 "$srcdir/marathon.plymouth" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/marathon.plymouth"
-	install -Dm644 "$srcdir/marathon.script" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/marathon.script"
-	install -Dm644 "$srcdir/marathon-logo.png" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/marathon-logo.png"
-	install -Dm644 "$srcdir/progress-track.png" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/progress-track.png"
-	install -Dm644 "$srcdir/progress-fill.png" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/progress-fill.png"
-	install -Dm644 "$srcdir/pin-dot.png" \
-		"$pkgdir/usr/share/plymouth/themes/marathon/pin-dot.png"
+	local _f
+	for _f in marathon.plymouth marathon.script marathon-logo.png marathon-logo@2x.png \
+		marathon-wordmark.png marathon-wordmark@2x.png progress-track.png progress-fill.png \
+		pin-dot.png pin-dot@2x.png; do
+		install -Dm644 "$srcdir/$_f" "$pkgdir/usr/share/plymouth/themes/marathon/$_f"
+	done
 
 	# The e-paper splash, still and black on white; an e-paper phone picks it
 	# with plymouth.splash=marathon-epaper on its kernel command line.
-	local _f
-	for _f in marathon-epaper.plymouth marathon-epaper.script epaper-logo.png epaper-pin-dot.png epaper-black.png; do
+	for _f in marathon-epaper.plymouth marathon-epaper.script epaper-logo.png \
+		epaper-wordmark.png epaper-pin-dot.png epaper-black.png; do
 		install -Dm644 "$srcdir/$_f" "$pkgdir/usr/share/plymouth/themes/marathon-epaper/$_f"
 	done
 
@@ -97,6 +96,9 @@ package() {
 		# into /dev/fb0 instead — that fb is wired to fbcon on the rp1-dpi
 		# panel, so the Marathon splash lands directly on the HyperPixel.
 		Renderer=fbdev
+		# The theme lays itself out for dense panels with @2x images;
+		# Plymouth's own scale would double them again (marathon.script).
+		DeviceScale=1
 	EOF
 	chmod 644 "$pkgdir/usr/share/plymouth/plymouthd.defaults"
 
@@ -109,6 +111,7 @@ package() {
 		[Daemon]
 		Theme=marathon
 		Renderer=fbdev
+		DeviceScale=1
 	EOF
 	chmod 644 "$pkgdir/usr/share/factory/etc/plymouth/plymouthd.conf"
 
@@ -121,16 +124,21 @@ package() {
 
 sha512sums="
 9f3b0121725bbf40cbe6288c6dd83807ea0175c3944694ac1bb01cb0e4d4aca67741a46664720aa55ae5d1ad0abbe8aeaa9502babef8e9d07495d91e0b48aebc  marathon.plymouth
-6c34b6a0054056ee94e503dbba42fb03fb60464b2f1ff826ce6928e77618a42d99bc1acf7e0ae79a2632c642189d53e120e8ce9648989961ccb6ac1171d43d46  marathon.script
-92bc51d97bba7cb6d8a73b567f0ed6487c1a7b678287177e1265bc0ace1e217dcd1854908e34ccfa0cb3de7b83f0ee1a97a102e0e43b92fdd19bf0b2e6356847  marathon-logo.png
+c487019f660259f8a422f43a123fd84dd7ffb4c55e1eee98eb3f5778fe84105f78b28c7d04f9530f30e0676e703be12cf474001861ded10c88cab31f02d624ec  marathon.script
+a59afeb161a984c09c97263b86f92f37b1549aa77c9477e805e1ced4c866de33bee78bfbd9543e130db32713b8afd49f3bdc4be7085e9f9c827fd89c4d62ece6  marathon-logo.png
+ca383d6b3e39f7db78eb9b5132a1198d5645fcfc27c2248a4a2c0b324a93def12a1956369ec8dd14a32e0ea270fdf28276e94fc249d75a422bd5859f8ac0cdc4  marathon-logo@2x.png
+5549ff676067de0ac4617dff69e08fc11038b8e00ea14c2b93ce9eb83310ca44dd4881c558a8d6b2a8c18e474721c08a1b64ddbd87f4e6827ee4c9bbec030446  marathon-wordmark.png
+51af7c903eac9e92f6661637ef54b26d1f835ad269c80ab47106b88b4acd35f16805bbdc664d92cfa6759a1afb7ebec0dbd2e03c09ed32d460101051157b0121  marathon-wordmark@2x.png
 2bc10ce1294e1f59519d640b210825cfd4201daa170a00d8f9e7ebfdaa69afafd861994e3631ebc2059ca7ec5d327361b9bc2b6c0f25b0632c6924a51f2b2656  progress-track.png
 c78ba5dabf8b5daf2399bdb3f7de48ace351e2263ce1477253c41051c4d377beacf680f5f2fb4d29c6f5c9cd4b9ad939f264ac9fc11031c0d061f327980eccf9  progress-fill.png
-f4be9888e0e178b23a346ead2f235145ac8dd624773d47bc213f16f5dc5e8b2ad0f55ceb7bc8e9783b0e5a2c91baf5162d2f0ff8c335d6ece75fe8b443b0eba3  pin-dot.png
+817ef65c26997589caabafe6919879a88dfc8ff34e4f0bc45582d47790ef7fb5097978ad88478d4987c1219c713d2812b6dbc148973cd68a5f5d773bda49592f  pin-dot.png
+c48a2ea48ad4a95918df817028853ad308c4ddbca0e91301df823163f4ae11b7d0a2b53dc53ccfed53d7bb884af5bf11c203fd89a7877c0d0b0bec9cb91bce85  pin-dot@2x.png
 c7499cd42c5dc45f96837f338b8d03cc4722cd7c8673666a99540ffa6a5fcd0fb6f123d7a8bea86570ec64a0d7aba2dced2082779237d4a4e09088b4eb259dec  marathon-epaper.plymouth
-6e83443ace2881b0439bf7aeea8def1a45433e4acac7b2ed490a80014dd06d5eef10d5f9501fdf914fdfd3e73c14450df62546c48c49ebb9f440b44ffc3c436b  marathon-epaper.script
-3e7f624a769a437d27f117e561862cd7b71caf87c836e3b2a764841f1c5c8748c981a0f4cf6c5a8bab667cac0309eef13a1802807ba1da584e4460f45842cef7  epaper-logo.png
-41c8fc87993e70bf98a55675661f5720183f66d9ac92115c760bd1f4115ee9a905bac57ffa4a16816b0a049fc9c427831334ea1ff574df1e3002496fd5c6cf88  epaper-pin-dot.png
-80d6e0569b4019b98ac380d88479fc380672548928aba68c3b545e06466fee9d1ff023e29e5df0647838d7a4a5133d1bb928744edec2f3a6ad85335e46e856c0  epaper-black.png
+74ca7dd3c5fd814a5276e2b34d44d533c53116e0d57ba3deab93245792b8192ff3c57de4d46f61a9f15f9106c37cee2eddbe16052a253782cebe800d6a9799c9  marathon-epaper.script
+0027d57ec621219af1f91c8b43fdafff8e73c2f0fdf5432ceb93a4a94234871bc69e03895a437990eb933a40a8b167a619df8b3f2d26d6ae39b3efa3270f55aa  epaper-logo.png
+fb16f79a41ebcd5f2c773cfca24ef41659930140f417a6a798b875f5621a5e5c9443b6e1f67bbae9880f280fa670a364151e83c9f0253e06e19c564990e2983b  epaper-wordmark.png
+4d29fbf25ccbc2e5544327589fa80f012491a6f63e3235ebbd15a11682e1b42e91f826be7a5a43bf160c9cc20a8aec639e38efcb31c9a0874d5fb8a0ee5b340c  epaper-pin-dot.png
+09f2ef303e1e38f86c701e27fce2fb98346b004f2f049fdbf0ae73c9f751c67fc42c77d7aeaed521e837ccfe6bf45d815aee1c225cfd86eac88a3069b45b6242  epaper-black.png
 3aa54208b5980214e7ac2691724cfdc8a9746d9c6571bf8873fbbad38245beb8e722df2176d2000b2a95dde0921fee476cb87ad0089a9e4cc1fe0e520e036001  marathon-update-splash
 9f55b4072e460fa1dbaf3bd4df55a95fbe3232566736199ba93dbf88e47dffe303674b33f0c0541407b64d7ee2aa7c70357e52308753f9057103f2d82019e1fe  marathon-update-splash.service
 eb28e3388f00accced0e28c7bf0e1c2ced593b4ea2de24c10dc72d3b2048fbbb85fb3bf38b0456812560017115f803d31b2b7300b0fcec225c6197caa3db58b6  marathon-update-splash-started.path
