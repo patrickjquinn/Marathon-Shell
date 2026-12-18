@@ -92,6 +92,28 @@ Page {
         }
     }
 
+    component ToolItem: ListItem {
+        id: tool
+
+        property alias text: label.text
+        property string file
+
+        onClicked: pageStack.push(Qt.resolvedUrl(file))
+
+        Label {
+            id: label
+
+            anchors {
+                left: parent.left
+                leftMargin: Theme.horizontalPageMargin
+                right: parent.right
+                rightMargin: Theme.horizontalPageMargin
+                verticalCenter: parent.verticalCenter
+            }
+            color: tool.highlighted ? Theme.highlightColor : Theme.primaryColor
+        }
+    }
+
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
@@ -179,6 +201,30 @@ Page {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryColor
                 text: page.addresses.length > 0 ? qsTr("On the computer, run ssh %1@%2").arg(page.user).arg(page.addresses[0].address) : qsTr("Connect a USB cable or join a Wi-Fi network to get an address.")
+            }
+
+            SectionHeader {
+                text: qsTr("Diagnostics")
+            }
+            ToolItem {
+                objectName: "performanceItem"
+                text: qsTr("Performance")
+                file: "DeveloperPerformancePage.qml"
+            }
+            ToolItem {
+                objectName: "inputItem"
+                text: qsTr("Input tester")
+                file: "DeveloperInputPage.qml"
+            }
+            ToolItem {
+                objectName: "logItem"
+                text: qsTr("Event log")
+                file: "DeveloperLogPage.qml"
+            }
+            ToolItem {
+                objectName: "runtimeItem"
+                text: qsTr("Runtime")
+                file: "DeveloperRuntimePage.qml"
             }
 
             SectionHeader {
