@@ -346,15 +346,8 @@ pub fn fetch() -> Result<Vec<Station>, String> {
         64 << 20,
     )?;
     let stations = records(&body)?;
-    let path = cache();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).ok();
-    }
     if let Ok(json) = serde_json::to_vec(&stations) {
-        let tmp = path.with_extension("part");
-        if std::fs::write(&tmp, json).is_ok() {
-            std::fs::rename(tmp, &path).ok();
-        }
+        marathon_rt::fs::write_atomic(&cache(), &json).ok();
     }
     Ok(stations)
 }

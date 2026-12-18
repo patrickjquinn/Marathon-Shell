@@ -2,7 +2,6 @@
 //! `$XDG_STATE_HOME/marathon`, and what the C++ shell kept in `QSettings`.
 
 use std::fmt;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
@@ -47,27 +46,7 @@ pub fn save<T: Serialize>(name: &str, value: &T) -> Result<(), SaveError> {
 
 fn save_to<T: Serialize>(path: &Path, value: &T) -> Result<(), SaveError> {
     let encoded = serde_json::to_vec(value).map_err(SaveError::Serialize)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(SaveError::Io)?;
-    }
-
-    let temporary = path.with_extension("tmp");
-    let write = || -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temporary)?;
-        file.write_all(&encoded)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temporary, path)
-    };
-    if let Err(error) = write() {
-        std::fs::remove_file(temporary).ok();
-        return Err(SaveError::Io(error));
-    }
-    Ok(())
+    marathon_rt::fs::write_atomic(path, &encoded).map_err(SaveError::Io)
 }
 
 /// The `key=value` lines of a `QSettings` INI file's `[group]`.
@@ -108,20 +87,6 @@ mod tests {
         assert!(matches!(
             save_to(&path, &CannotSerialize),
             Err(SaveError::Serialize(_))
-        ));
-        assert_eq!(std::fs::read(path).unwrap(), br#"{"valid":true}"#);
-    }
-
-    #[test]
-    fn temporary_write_failure_preserves_existing_state() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("state.json");
-        std::fs::write(&path, br#"{"valid":true}"#).unwrap();
-        std::fs::create_dir(path.with_extension("tmp")).unwrap();
-
-        assert!(matches!(
-            save_to(&path, &serde_json::json!({ "valid": false })),
-            Err(SaveError::Io(_))
         ));
         assert_eq!(std::fs::read(path).unwrap(), br#"{"valid":true}"#);
     }

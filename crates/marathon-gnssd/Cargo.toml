@@ -9,6 +9,7 @@ publish.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 egm2008 = "0.1.0"
 libc = "0.2.191"
+marathon-rt = { path = "../marathon-rt" }
 nalgebra = { version = "0.34", default-features = false, features = ["std"] }
 
 [lints]

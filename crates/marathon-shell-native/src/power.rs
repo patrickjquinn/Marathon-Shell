@@ -206,10 +206,7 @@ impl Auto {
     fn store(auto: Option<Self>) {
         let Some(file) = Self::file() else { return };
         let written = match auto {
-            Some(Self::Saver) => file
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&file, "saver")),
+            Some(Self::Saver) => marathon_rt::fs::write_atomic(&file, b"saver"),
             Some(Self::Performance) | None => std::fs::remove_file(&file).or_else(|e| {
                 if e.kind() == std::io::ErrorKind::NotFound {
                     Ok(())

@@ -180,13 +180,7 @@ async fn writer(histories: Receiver<Vec<u8>>) {
 }
 
 fn write(json: &[u8]) -> std::io::Result<()> {
-    let path = path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let partial = path.with_extension("json.new");
-    std::fs::write(&partial, json)?;
-    std::fs::rename(partial, path)
+    marathon_rt::fs::write_atomic(&path(), json)
 }
 
 #[cfg(test)]

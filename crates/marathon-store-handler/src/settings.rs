@@ -101,7 +101,7 @@ pub fn set(state: &StateDir, changes: &[(String, bool)]) -> io::Result<()> {
         settings.apply(key, *value);
     }
     let bytes = serde_json::to_vec_pretty(&settings).map_err(io::Error::other)?;
-    crate::fdroid::write_atomic(&path(), &bytes)?;
+    marathon_rt::fs::write_atomic(&path(), &bytes)?;
     publish(state, settings)
 }
 

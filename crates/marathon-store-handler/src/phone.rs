@@ -396,8 +396,8 @@ pub fn publish(state: &StateDir) -> io::Result<()> {
         // Reef's Flathub rows, icons from the catalogue's own cache.
         let icons = source.with_file_name("icons").join("128x128");
         let listing = json!({ "source": stamp, "icons": icons, "apps": apps });
-        crate::fdroid::write_atomic(&rows, listing.to_string().as_bytes())?;
-        crate::fdroid::write_atomic(&cache, record.to_string().as_bytes())?;
+        marathon_rt::fs::write_atomic(&rows, listing.to_string().as_bytes())?;
+        marathon_rt::fs::write_atomic(&cache, record.to_string().as_bytes())?;
         record
     };
     state.write_json("phone-apps.json", &record)?;

@@ -132,8 +132,8 @@ impl State {
     fn save(&mut self) {
         self.unsaved = 0;
         let path = self.history_file();
-        let written = std::fs::create_dir_all(&self.config)
-            .and_then(|()| std::fs::write(&path, self.engine.history.to_text()));
+        let written =
+            marathon_rt::fs::write_atomic(&path, self.engine.history.to_text().as_bytes());
         if let Err(e) = written {
             log::warn("words", format_args!("{}: {e}", path.display()));
         }

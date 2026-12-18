@@ -128,12 +128,8 @@ impl Band {
     }
 
     fn save(&self) {
-        let path = band_path();
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).ok();
-        }
         if let Ok(json) = serde_json::to_vec(self) {
-            std::fs::write(path, json).ok();
+            marathon_rt::fs::write_atomic(&band_path(), &json).ok();
         }
     }
 }

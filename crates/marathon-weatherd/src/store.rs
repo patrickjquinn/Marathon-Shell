@@ -43,17 +43,8 @@ fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)
-}
-
 fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
-    write(path, &serde_json::to_vec(value).map_err(io::Error::other)?)
+    marathon_rt::fs::write_atomic(path, &serde_json::to_vec(value).map_err(io::Error::other)?)
 }
 
 impl Store {
@@ -97,7 +88,7 @@ impl Store {
     }
 
     pub fn save_forecast(&self, body: &str, meta: &CacheMeta) -> io::Result<()> {
-        write(&self.cache.join("met.json"), body.as_bytes())?;
+        marathon_rt::fs::write_atomic(&self.cache.join("met.json"), body.as_bytes())?;
         self.save_meta(meta)
     }
 

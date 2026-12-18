@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{self, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::io::{self, BufReader};
+use std::path::PathBuf;
 
 use marathon_rt::daemon::same_number;
 use zbus::{OwnedVariant as OwnedValue, Variant as Value};
@@ -350,7 +350,7 @@ impl Book {
         let target = self
             .file(contact.id)?
             .unwrap_or_else(|| self.dir.join(contact.file_name()));
-        write_atomic(&target, contact.vcard().as_bytes())
+        marathon_rt::fs::write_atomic(&target, contact.vcard().as_bytes())
     }
 
     fn file(&self, id: i32) -> io::Result<Option<PathBuf>> {
@@ -427,26 +427,6 @@ impl Book {
         self.contacts.retain(|c| c.id != id);
         Ok(true)
     }
-}
-
-fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let temporary = path.with_extension("tmp");
-    let write = || -> io::Result<()> {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temporary)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)
-    };
-    if let Err(error) = write() {
-        fs::remove_file(temporary).ok();
-        return Err(error);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -535,7 +515,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut book = Book::open(dir.path().to_owned());
         let id = book.add(maya()).unwrap().unwrap();
-        fs::create_dir(book.file(id).unwrap().unwrap().with_extension("tmp")).unwrap();
+        // Sorts first, so the update renames onto a directory.
+        fs::create_dir(dir.path().join(format!("0_{id}.vcf"))).unwrap();
         let update = HashMap::from([(
             "name".to_owned(),
             OwnedValue::from(zbus::Str::from("Maya Lee")),

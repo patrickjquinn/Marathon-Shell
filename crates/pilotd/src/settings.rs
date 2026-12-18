@@ -8,7 +8,7 @@
 //! First-run defaults: everything off except text Q&A, which the opt-in
 //! screen explains.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -143,30 +143,8 @@ impl SettingsFile {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        write_private(path, &serde_json::to_vec_pretty(&self.current)?)
+        marathon_rt::fs::write_private(path, &serde_json::to_vec_pretty(&self.current)?)
     }
-}
-
-/// Writes atomically with mode 0600.
-pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

@@ -16,6 +16,9 @@ futures-lite = "2.6.1"
 libc = "0.2.191"
 zbus = { version = "=6.1.0", default-features = false, features = ["default-rt", "proxy", "service"] }
 
+[dev-dependencies]
+tempfile = "3.27.0"
+
 [features]
 # The daemons' tests: a private bus and a stand-in shell.
 testing = []
