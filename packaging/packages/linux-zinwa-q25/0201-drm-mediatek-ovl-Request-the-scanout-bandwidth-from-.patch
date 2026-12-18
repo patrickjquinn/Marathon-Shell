@@ -1,0 +1,85 @@
+From 8bdae9569aab622ad328ea299d989d7a3e6d22c9 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 13:44:21 +0000
+Subject: [PATCH 201/204] drm/mediatek: ovl: Request the scanout bandwidth from
+ the interconnect
+
+On SoCs where a DVFSRC sets the DRAM and VCORE operating points, the
+display has to declare what it reads or DRAM can drop to a point where
+scanout underruns. Take the OVL's optional interconnect path and, while
+the OVL runs, request a full 32-bit frame per layer at the mode's
+refresh rate; drop the request when it stops.
+
+The bandwidth is computed in config(), which can run from the vblank
+interrupt, and requested in start(), which runs from the CRTC's enable.
+---
+ drivers/gpu/drm/mediatek/mtk_disp_ovl.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+index a60f40a57..59ac964f3 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/interconnect.h>
+ #include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+@@ -164,6 +165,8 @@ struct mtk_disp_ovl {
+ 	void __iomem			*regs;
+ 	struct cmdq_client_reg		cmdq_reg;
+ 	const struct mtk_disp_ovl_data	*data;
++	struct icc_path			*icc_path;
++	u32				icc_bw;
+ 	void				(*vblank_cb)(void *data);
+ 	void				*vblank_cb_data;
+ };
+@@ -261,6 +264,11 @@ void mtk_ovl_clk_disable(struct device *dev)
+ void mtk_ovl_start(struct device *dev)
+ {
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
++	int ret;
++
++	ret = icc_set_bw(ovl->icc_path, ovl->icc_bw, ovl->icc_bw);
++	if (ret)
++		dev_warn(dev, "failed to request %u kBps: %d\n", ovl->icc_bw, ret);
+ 
+ 	if (ovl->data->smi_id_en) {
+ 		unsigned int reg;
+@@ -307,6 +315,8 @@ void mtk_ovl_stop(struct device *dev)
+ 		reg = reg & ~OVL_LAYER_SMI_ID_EN;
+ 		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_DATAPATH_CON);
+ 	}
++
++	icc_set_bw(ovl->icc_path, 0, 0);
+ }
+ 
+ static void mtk_ovl_set_afbc(struct mtk_disp_ovl *ovl, struct cmdq_pkt *cmdq_pkt,
+@@ -344,6 +354,9 @@ void mtk_ovl_config(struct device *dev, unsigned int w,
+ 		mtk_ddp_write_relaxed(cmdq_pkt, h << 16 | w, &ovl->cmdq_reg, ovl->regs,
+ 				      DISP_REG_OVL_ROI_SIZE);
+ 
++	/* Every layer fetching a full 32-bit frame; requested at start. */
++	ovl->icc_bw = div_u64((u64)w * h * vrefresh * 4 * ovl->data->layer_nr, 1000);
++
+ 	/*
+ 	 * The background color must be opaque black (ARGB),
+ 	 * otherwise the alpha blending will have no effect
+@@ -655,6 +668,11 @@ static int mtk_disp_ovl_probe(struct platform_device *pdev)
+ 	if (IS_ERR(priv->regs))
+ 		return dev_err_probe(dev, PTR_ERR(priv->regs),
+ 				     "failed to ioremap ovl\n");
++
++	priv->icc_path = devm_of_icc_get(dev, NULL);
++	if (IS_ERR(priv->icc_path))
++		return dev_err_probe(dev, PTR_ERR(priv->icc_path),
++				     "failed to get interconnect path\n");
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ 	ret = cmdq_dev_get_client_reg(dev, &priv->cmdq_reg, 0);
+ 	if (ret)
+-- 
+2.55.0
+

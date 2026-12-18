@@ -1,0 +1,33 @@
+From 34fe6c606ab5e00282c38e87bef899043c1c9c92 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 13:45:08 +0000
+Subject: [PATCH 202/204] dt-bindings: gpu: mali-bifrost: Add interconnects
+
+The OPP core takes a device's interconnect path and requests each
+operating point's opp-peak-kBps as the device moves between them.
+Let the Mali GPU name its path to memory, so its OPP table can carry
+the bandwidth each frequency needs.
+---
+ Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
+index db49b8ff8..d4f57a4eb 100644
+--- a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
++++ b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
+@@ -78,6 +78,12 @@ properties:
+ 
+   operating-points-v2: true
+ 
++  interconnects:
++    description:
++      The GPU's path to memory. With opp-peak-kBps in its OPPs, each
++      operating point requests its bandwidth.
++    maxItems: 1
++
+   power-domains:
+     minItems: 1
+     maxItems: 5
+-- 
+2.55.0
+

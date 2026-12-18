@@ -1,0 +1,32 @@
+From af3533a620b46f2b3a2d3773d1a79f63d3944486 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 13:44:21 +0000
+Subject: [PATCH 200/204] dt-bindings: display: mediatek: ovl: Add
+ interconnects
+
+The OVL reads every layer it blends from memory in real time. Let it
+name its path to memory, so the driver can ask the interconnect for the
+bandwidth scanout needs.
+---
+ .../devicetree/bindings/display/mediatek/mediatek,ovl.yaml   | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl.yaml b/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl.yaml
+index 4f110635a..ff4e8fe71 100644
+--- a/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl.yaml
++++ b/Documentation/devicetree/bindings/display/mediatek/mediatek,ovl.yaml
+@@ -69,6 +69,11 @@ properties:
+       This property should point to the respective IOMMU block with master port as argument,
+       see Documentation/devicetree/bindings/iommu/mediatek,iommu.yaml for details.
+ 
++  interconnects:
++    description:
++      The OVL's real-time path to memory, for its display bandwidth request.
++    maxItems: 1
++
+   mediatek,gce-client-reg:
+     description: The register of client driver can be configured by gce with
+       4 arguments defined in this property, such as phandle of gce, subsys id,
+-- 
+2.55.0
+
