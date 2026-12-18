@@ -41,6 +41,7 @@ pub mod music;
 pub mod navigation;
 pub mod network;
 pub mod notifications;
+pub mod performance;
 pub mod permissions;
 pub mod pilot;
 pub mod portal_permissions;

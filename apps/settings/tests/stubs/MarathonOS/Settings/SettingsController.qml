@@ -58,6 +58,7 @@ QtObject {
     property var calls: []
 
     function reset() {
+        samples = 0;
         wifiDialogVisible = false;
         wifiDialogConnecting = false;
         wifiDialogError = "";
@@ -224,6 +225,11 @@ QtObject {
     }
     function remoteAddresses() {
         return remoteAddressList;
+    }
+    property int samples: 0
+    signal performanceSampled(var sample)
+    function samplePerformance() {
+        samples++;
     }
     function newRemotePassword() {
         return "abcd-efgh-jkmn";
