@@ -24,7 +24,7 @@ Page {
                 return;
             if (store.save(Store.create(store.notes, body, Date.now(), store.nextId)))
                 noteId = store.notes[0].id;
-        } else if (note && body !== Store.text(note)) {
+        } else if (note && body.trim() !== "" && body !== Store.text(note)) {
             store.save(Store.update(store.notes, noteId, body, Date.now()));
         }
     }
@@ -37,8 +37,19 @@ Page {
         });
     }
 
+    // A note emptied and left is deleted, not kept as an empty "Untitled".
+    function leave() {
+        if (note && bodyArea.text.trim() === "") {
+            discarded = true;
+            autosaveTimer.stop();
+            store.save(Store.remove(store.notes, noteId));
+            return;
+        }
+        commit();
+    }
+
     onStatusChanged: if (status === PageStatus.Deactivating)
-        commit()
+        leave()
     // Loaded once: rebinding to the saved note would rewrite the text mid-typing.
     Component.onCompleted: {
         if (note) {

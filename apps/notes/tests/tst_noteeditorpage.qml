@@ -73,6 +73,23 @@ TestCase {
         compare(store.saves, 0);
     }
 
+    function test_emptiedNoteIsDeletedOnLeaving() {
+        const store = createTemporaryObject(storeStub, this);
+        const page = createTemporaryObject(pageComponent, this, {
+            store: store,
+            noteId: -1
+        });
+        const body = findChild(page, "bodyField");
+        body.text = "See you soo";
+        tryCompare(store, "saves", 1, 3000);
+        body.text = "";
+        wait(1200);
+        compare(store.saves, 1);
+        compare(store.notes[0].content, "See you soo");
+        page.leave();
+        compare(store.notes.length, 0);
+    }
+
     function test_openingDoesNotSave() {
         const store = createTemporaryObject(storeStub, this, {
             notes: [
