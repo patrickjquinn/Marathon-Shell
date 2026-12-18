@@ -1,0 +1,55 @@
+From 80263bb5872884db2b65107b4571b447b478096e Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 17 Dec 2026 17:50:35 +0000
+Subject: [PATCH 196/199] arm64: dts: mediatek: mt6789: Add the DVFSRC
+
+Describe the DVFSRC with its VCORE and VSCP regulators and the EMI
+interconnect, at the address and voltage range MediaTek's MT6789
+device tree uses.
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 29 ++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+index 579f3533f..ae4fcdf7b 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -593,6 +593,35 @@ keypad: keypad@10010000 {
+ 			status = "disabled";
+ 		};
+ 
++		dvfsrc: system-controller@10012000 {
++			compatible = "mediatek,mt6789-dvfsrc";
++			reg = <0 0x10012000 0 0x1000>;
++			clocks = <&topckgen CLK_TOP_DVFSRC_SEL>;
++
++			regulators {
++				compatible = "mediatek,mt6789-dvfsrc-regulator";
++
++				dvfsrc_vcore: dvfsrc-vcore {
++					regulator-name = "dvfsrc-vcore";
++					regulator-min-microvolt = <550000>;
++					regulator-max-microvolt = <725000>;
++					regulator-always-on;
++				};
++
++				dvfsrc_vscp: dvfsrc-vscp {
++					regulator-name = "dvfsrc-vscp";
++					regulator-min-microvolt = <550000>;
++					regulator-max-microvolt = <725000>;
++					regulator-always-on;
++				};
++			};
++
++			emi_icc: interconnect {
++				compatible = "mediatek,mt6789-emi";
++				#interconnect-cells = <1>;
++			};
++		};
++
+ 		systimer: systimer@10017000 {
+ 			compatible = "mediatek,mt6789-timer",
+ 			             "mediatek,mt6765-timer";
+-- 
+2.55.0
+
