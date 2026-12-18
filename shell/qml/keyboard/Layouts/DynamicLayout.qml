@@ -15,6 +15,8 @@ Item {
     // Two thumb groups on a wide screen, unless the user joined them.
     property bool joined: false
     readonly property var banks: KeyBanks.banks(dynamicLayout.width, Constants.scaleFactor, dynamicLayout.joined)
+    // Only the grid shown, joined or split, has keys.
+    readonly property bool split: dynamicLayout.banks.split
     readonly property var rows: dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : []
     // Every row on one grid of key widths, so keys stand under each other:
     // the longest row of letters fills it, a shorter one is centred, and
@@ -127,7 +129,7 @@ Item {
         spacing: 0
 
         Repeater {
-            model: dynamicLayout.rows
+            model: dynamicLayout.split ? dynamicLayout.rows : []
 
             delegate: Column {
                 id: bankRow
@@ -273,7 +275,7 @@ Item {
         Repeater {
             id: rowRepeater
 
-            model: dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : []
+            model: dynamicLayout.split ? [] : dynamicLayout.rows
 
             delegate: Column {
                 id: rowDelegate
