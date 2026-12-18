@@ -281,6 +281,8 @@ pub mod qobject {
         fn app_launched(self: Pin<&mut Tasks>, command: &QString, pid: i64);
         #[cxx_name = "appClosed"]
         fn app_closed(self: Pin<&mut Tasks>, pid: i64);
+        #[cxx_name = "appStartFailed"]
+        fn app_start_failed(self: Pin<&mut Tasks>, command: &QString);
         /// A new toplevel; true if it is shown. `recent_input`: the user
         /// touched the screen just now.
         #[cxx_name = "windowMapped"]

@@ -203,6 +203,8 @@ static void connectTasks(Tasks *tasks, WaylandCompositor *wc) {
                      [=](const QString &command, int pid) { tasks->appLaunched(command, pid); });
     QObject::connect(wc, &WaylandCompositor::appClosed, tasks,
                      [=](int pid) { tasks->appClosed(pid); });
+    QObject::connect(wc, &WaylandCompositor::appStartFailed, tasks,
+                     [=](const QString &command) { tasks->appStartFailed(command); });
     QObject::connect(wc, &WaylandCompositor::nativeBackUnhandled, tasks,
                      &Tasks::nativeBackUnhandled);
     QObject::connect(wc, &WaylandCompositor::nativeMenuUnhandled, tasks,

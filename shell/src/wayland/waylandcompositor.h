@@ -236,6 +236,7 @@ class WaylandCompositor : public QWaylandCompositor {
     void surfaceDestroyed(QWaylandSurface *surface, int surfaceId);
     void appLaunched(const QString &command, int pid);
     void appClosed(int pid);
+    void appStartFailed(const QString &command);
     void systemBackTriggered();
     void nativeBackUnhandled(int surfaceId);
     void nativeMenuUnhandled(int surfaceId);
