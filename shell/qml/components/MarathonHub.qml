@@ -123,7 +123,10 @@ Rectangle {
         function onCountChanged() {
             Qt.callLater(hub.refreshSources);
         }
-        function onModelReset() {
+        function onRowsInserted() {
+            Qt.callLater(hub.refreshSources);
+        }
+        function onRowsRemoved() {
             Qt.callLater(hub.refreshSources);
         }
         function onDataChanged() {

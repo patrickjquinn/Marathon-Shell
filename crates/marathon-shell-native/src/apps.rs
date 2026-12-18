@@ -32,6 +32,8 @@ pub mod qobject {
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
         include!("cxx-qt-lib/qmodelindex.h");
         type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
     }
@@ -69,11 +71,27 @@ pub mod qobject {
         fn registry_changed(self: Pin<&mut Apps>);
 
         #[inherit]
-        #[cxx_name = "beginResetModel"]
-        fn begin_reset_model(self: Pin<&mut Apps>);
+        #[cxx_name = "beginInsertRows"]
+        fn begin_insert_rows(self: Pin<&mut Apps>, parent: &QModelIndex, first: i32, last: i32);
         #[inherit]
-        #[cxx_name = "endResetModel"]
-        fn end_reset_model(self: Pin<&mut Apps>);
+        #[cxx_name = "endInsertRows"]
+        fn end_insert_rows(self: Pin<&mut Apps>);
+        #[inherit]
+        #[cxx_name = "beginRemoveRows"]
+        fn begin_remove_rows(self: Pin<&mut Apps>, parent: &QModelIndex, first: i32, last: i32);
+        #[inherit]
+        #[cxx_name = "endRemoveRows"]
+        fn end_remove_rows(self: Pin<&mut Apps>);
+        #[inherit]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(
+            self: Pin<&mut Apps>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
+        #[inherit]
+        fn index(self: &Apps, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
 
         #[cxx_override]
         #[cxx_name = "rowCount"]
@@ -97,17 +115,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getAppAtIndex"]
         fn get_app_at_index(self: &Apps, index: i32) -> QMap_QString_QVariant;
-        #[qinvokable]
-        #[cxx_name = "appIdsByType"]
-        fn app_ids_by_type(self: &Apps, kind: &QString) -> QStringList;
         /// The desktop's entries, as `desktop::scan` gives them; an id already
         /// listed is updated when it is of the same type, kept otherwise.
         #[qinvokable]
         #[cxx_name = "addApps"]
         fn add_apps(self: Pin<&mut Apps>, apps: &QList_QVariant);
+        /// As `addApps`, dropping the listed apps of these types that
+        /// `apps` no longer has.
         #[qinvokable]
-        #[cxx_name = "removeApp"]
-        fn remove_app(self: Pin<&mut Apps>, app_id: &QString);
+        #[cxx_name = "replaceApps"]
+        fn replace_apps(self: Pin<&mut Apps>, apps: &QList_QVariant, kinds: &QStringList);
     }
 
     impl cxx_qt::Threading for Apps {}
@@ -392,7 +409,7 @@ impl Apps {
         if parent.is_valid() {
             0
         } else {
-            self.count
+            i32::try_from(self.apps.len()).unwrap_or(i32::MAX)
         }
     }
 
@@ -450,37 +467,34 @@ impl Apps {
             .map_or_default(to_map)
     }
 
-    fn app_ids_by_type(&self, kind: &QString) -> QStringList {
-        let kind = kind.to_string();
-        let mut ids = QList::<QString>::default();
-        for app in self.apps.iter().filter(|a| a.kind == kind) {
-            ids.append(QString::from(&app.id));
-        }
-        QStringList::from(&ids)
+    fn add_apps(self: Pin<&mut Self>, apps: &QList<QVariant>) {
+        self.replace_apps(apps, &QStringList::default());
     }
 
-    fn add_apps(self: Pin<&mut Self>, apps: &QList<QVariant>) {
-        let mut next = self.apps.clone();
-        for app in apps
+    fn replace_apps(self: Pin<&mut Self>, apps: &QList<QVariant>, kinds: &QStringList) {
+        let apps: Vec<App> = apps
             .iter()
             .filter_map(map_of)
             .filter_map(|m| from_desktop(&m))
-        {
+            .collect();
+        let kinds: Vec<String> = QList::<QString>::from(kinds)
+            .iter()
+            .map(QString::to_string)
+            .collect();
+        let mut next: Vec<App> = self
+            .apps
+            .iter()
+            .filter(|a| !kinds.contains(&a.kind) || apps.iter().any(|n| n.id == a.id))
+            .cloned()
+            .collect();
+        for app in apps {
             match next.iter_mut().find(|a| a.id == app.id) {
                 Some(old) if old.kind == app.kind => *old = app,
                 Some(_) => {}
                 None => next.push(app),
             }
         }
-        self.replace(next);
-    }
-
-    fn remove_app(self: Pin<&mut Self>, app_id: &QString) {
-        let id = app_id.to_string();
-        let next: Vec<App> = self.apps.iter().filter(|a| a.id != id).cloned().collect();
-        if next.len() != self.apps.len() {
-            self.replace(next);
-        }
+        self.replace(&next);
     }
 
     #[allow(clippy::unused_self, reason = "a QML invokable")]
@@ -532,7 +546,7 @@ impl Apps {
             .cloned()
             .collect();
         next.extend(grid);
-        self.as_mut().replace(next);
+        self.as_mut().replace(&next);
         self.registry_changed();
     }
 
@@ -618,26 +632,82 @@ impl Apps {
         error.is_empty()
     }
 
-    /// A reset rather than row edits: the lists are a few dozen apps, and
-    /// the grid rebuilds from `count` either way.
-    fn replace(mut self: Pin<&mut Self>, apps: Vec<App>) {
-        if apps == self.apps {
+    /// Row edits, so the grid keeps the delegates of apps that stayed.
+    fn replace(mut self: Pin<&mut Self>, apps: &[App]) {
+        if apps == self.apps.as_slice() {
             return;
         }
         *CATALOGUE.write().unwrap_or_else(|_| std::process::abort()) =
             apps.iter().map(|a| (a.id.clone(), a.clone())).collect();
-        APPS_ORDER
-            .write()
-            .unwrap_or_else(|_| std::process::abort())
-            .clone_from(&apps);
-        let count = i32::try_from(apps.len()).unwrap_or(i32::MAX);
-        self.as_mut().begin_reset_model();
-        let mut rust = self.as_mut().rust_mut();
-        rust.apps = apps;
-        rust.count = count;
-        self.as_mut().end_reset_model();
-        self.count_changed();
+        *APPS_ORDER.write().unwrap_or_else(|_| std::process::abort()) = apps.to_vec();
+        let root = QModelIndex::default();
+        let row = |r: usize| i32::try_from(r).unwrap_or(i32::MAX);
+        for edit in edits(&self.apps, apps) {
+            match edit {
+                Edit::Remove(at, n) => {
+                    self.as_mut()
+                        .begin_remove_rows(&root, row(at), row(at + n - 1));
+                    self.as_mut().rust_mut().apps.drain(at..at + n);
+                    self.as_mut().end_remove_rows();
+                }
+                Edit::Insert(at, new) => {
+                    self.as_mut()
+                        .begin_insert_rows(&root, row(at), row(at + new.len() - 1));
+                    self.as_mut().rust_mut().apps.splice(at..at, new);
+                    self.as_mut().end_insert_rows();
+                }
+                Edit::Change(at, app) => {
+                    self.as_mut().rust_mut().apps[at] = app;
+                    let index = self.index(row(at), 0, &root);
+                    self.as_mut()
+                        .data_changed(&index, &index, &QList::default());
+                }
+            }
+        }
+        let count = row(apps.len());
+        if self.count != count {
+            self.as_mut().rust_mut().count = count;
+            self.count_changed();
+        }
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Edit {
+    Remove(usize, usize),
+    Insert(usize, Vec<App>),
+    Change(usize, App),
+}
+
+/// The row edits that turn `old` into `new`, applied in order. A moved app
+/// is removed and inserted again.
+fn edits(old: &[App], new: &[App]) -> Vec<Edit> {
+    let mut rows: Vec<&str> = old.iter().map(|a| a.id.as_str()).collect();
+    let mut edits = Vec::new();
+    let mut at = 0;
+    while at < rows.len() || at < new.len() {
+        let wanted = new.get(at);
+        if let Some(app) = wanted.filter(|a| rows.get(at) == Some(&a.id.as_str())) {
+            if old.iter().find(|o| o.id == app.id) != Some(app) {
+                edits.push(Edit::Change(at, app.clone()));
+            }
+            at += 1;
+        } else if wanted.is_none_or(|a| rows[at..].contains(&a.id.as_str())) {
+            rows.remove(at);
+            match edits.last_mut() {
+                Some(Edit::Remove(r, n)) if *r == at => *n += 1,
+                _ => edits.push(Edit::Remove(at, 1)),
+            }
+        } else if let Some(app) = wanted {
+            rows.insert(at, app.id.as_str());
+            match edits.last_mut() {
+                Some(Edit::Insert(r, v)) if *r + v.len() == at => v.push(app.clone()),
+                _ => edits.push(Edit::Insert(at, vec![app.clone()])),
+            }
+            at += 1;
+        }
+    }
+    edits
 }
 
 #[cfg(test)]
@@ -645,7 +715,61 @@ impl Apps {
 mod tests {
     use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QString, QVariant};
 
-    use super::from_desktop;
+    use super::{edits, from_desktop, App, Edit};
+
+    fn app(id: &str, name: &str) -> App {
+        App {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn the_edits_reach_the_new_list() {
+        let lists: Vec<Vec<App>> = ["", "a", "ab", "ba", "abc", "cab", "bxc", "xyz", "cba"]
+            .iter()
+            .map(|ids| ids.chars().map(|c| app(&c.to_string(), "")).collect())
+            .collect();
+        for old in &lists {
+            for new in &lists {
+                let mut rows = old.clone();
+                for edit in edits(old, new) {
+                    match edit {
+                        Edit::Remove(at, n) => drop(rows.drain(at..at + n)),
+                        Edit::Insert(at, apps) => drop(rows.splice(at..at, apps)),
+                        Edit::Change(at, app) => rows[at] = app,
+                    }
+                }
+                assert_eq!(&rows, new);
+            }
+        }
+    }
+
+    #[test]
+    fn rows_change_only_where_the_apps_did() {
+        let old = [app("a", "A"), app("b", "B"), app("c", "C")];
+        assert_eq!(edits(&old, &old), []);
+        let renamed = [app("a", "A"), app("b", "Bee"), app("c", "C")];
+        assert_eq!(edits(&old, &renamed), [Edit::Change(1, app("b", "Bee"))]);
+        assert_eq!(
+            edits(&old, &[app("a", "A"), app("c", "C")]),
+            [Edit::Remove(1, 1)]
+        );
+        assert_eq!(
+            edits(
+                &old,
+                &[app("a", "A"), app("b", "B"), app("x", "X"), app("c", "C")]
+            ),
+            [Edit::Insert(2, vec![app("x", "X")])]
+        );
+        assert_eq!(edits(&[], &old), [Edit::Insert(0, old.to_vec())]);
+        assert_eq!(edits(&old, &[]), [Edit::Remove(0, 3)]);
+        assert_eq!(
+            edits(&old, &[app("b", "B"), app("c", "C"), app("a", "A")]),
+            [Edit::Remove(0, 1), Edit::Insert(2, vec![app("a", "A")])]
+        );
+    }
 
     fn entry(pairs: &[(&str, QVariant)]) -> QMap<QMapPair_QString_QVariant> {
         let mut map = QMap::<QMapPair_QString_QVariant>::default();
