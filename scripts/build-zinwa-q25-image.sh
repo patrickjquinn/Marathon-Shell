@@ -18,6 +18,9 @@
 #   root again (a hard link) as the update feed names it, for
 #   scripts/ota/marathon-ota publish --image-dir (docs/OTA.md); the
 #   userdata image's carrier holds it, and boots it, by this name
+#   with MARATHON_LAYERS=1, also layers/:
+#   the system image, the Q25's device layer and a userdata image booting
+#   them (scripts/layers/split-carrier-image.sh)
 #
 # Arguments go to scripts/build-image.sh: --bump gives the image a new
 # IMAGE_VERSION, which an over-the-air update needs.
@@ -116,6 +119,8 @@ zstd -T0 -10 -f "$DEST/$NAME.ext4" -o "$DEST/$NAME.ext4.zst"
 FEED=zinwa-q25_marathon_edge/zinwa-q25_marathon_edge_$VERSION.ext4
 mkdir -p "$DEST/$(dirname "$FEED")"
 ln -f "$DEST/$NAME.ext4" "$DEST/$FEED"
+[ "${MARATHON_LAYERS:-0}" = 0 ] || bash "$SCRIPT_DIR/layers/split-carrier-image.sh" "$DEST/$NAME.ext4" \
+    "$REPO/devices/zinwa/q25/device.toml" "$VERSION" "$DEST" "$NAME"
 if [ -n "${Q25_NO_USERDATA:-}" ]; then
     cp "$DEST/u-boot/u-boot-q25.bin" "$DEST/u-boot/src/gimme-uboot.py" "$DEST/"
     (cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" u-boot-q25.bin gimme-uboot.py > "$NAME.SHA256SUMS")

@@ -10,6 +10,10 @@
 #   boot-uboot-mp01.img               U-Boot's boot image for boot_b
 #                                     (scripts/mp01/build-mp01-uboot.sh)
 #   mp01-duranium-<date>-<rev>.SHA256SUMS
+#   with MARATHON_LAYERS=1, also layers/:
+#                                     the system image, the MP01's device
+#                                     layer and a userdata image booting them
+#                                     (scripts/layers/split-carrier-image.sh)
 # scripts/flash/flash-minimal-mp01.sh flashes the userdata image and the
 # boot image (devices/minimal/mp01/FLASHING.md).
 #
@@ -55,5 +59,7 @@ zstd -T0 -10 -f "$DEST/$NAME.userdata.img" -o "$DEST/$NAME.userdata.img.zst"
 cp "$DEST/u-boot/boot-uboot-mp01.img" "$DEST/"
 (cd "$DEST" && sha256sum "$NAME.ext4" "$NAME.ext4.zst" "$NAME.userdata.img" "$NAME.userdata.img.zst" \
     boot-uboot-mp01.img > "$NAME.SHA256SUMS")
+[ "${MARATHON_LAYERS:-0}" = 0 ] || bash "$SCRIPT_DIR/layers/split-carrier-image.sh" "$DEST/$NAME.ext4" \
+    "$REPO/devices/minimal/mp01/device.toml" "$VERSION" "$DEST" "$NAME"
 echo "==> $DEST/$NAME.userdata.img"
 cat "$DEST/$NAME.SHA256SUMS"

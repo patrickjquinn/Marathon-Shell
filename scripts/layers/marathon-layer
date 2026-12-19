@@ -9,13 +9,14 @@ device's layer over it (docs/design/SYSTEM_DEVICE_SPLIT.md).
   marathon-layer info  FILE
   marathon-layer check --system FILE [--subset FILE]... DEVICE-LAYER...
 
-split takes a device's built root (its ext4, mounted) and writes its device
-layer: the files of the manifest's [layer] packages, /boot, the kernel's
-modules and the manifest's [layer] paths. With --system it also writes the
-rest as the system image. With --system-image it checks that the root's
-other packages, users and groups are all in that image, so the device can
-run on it. Either way it refuses a device layer with an ELF that links a
-system library, or that needs a system package the system does not have.
+split takes a device's built root (a tree, or its ext4, which it mounts as
+root) and writes its device layer: the files of the manifest's [layer]
+packages, /boot, the kernel's modules and the manifest's [layer] paths.
+With --system it also writes the rest as the system image. With
+--system-image it checks that the root's other packages, users and groups
+are all in that image, so the device can run on it. Either way it refuses
+a device layer with an ELF that links a system library, or that needs a
+system package the system does not have.
 
 check tells whether each device layer runs on the system image, and that
 each --subset system image (another device's split) has no package the
@@ -36,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import tomllib
 import uuid
 from pathlib import Path
@@ -273,6 +275,15 @@ def image_cat(image, path):
 
 def split(args):
     root = Path(args.root)
+    if root.is_file():
+        with tempfile.TemporaryDirectory() as mnt:
+            subprocess.run(["mount", "-t", "ext4", "-o", "loop,ro", str(root), mnt], check=True)
+            try:
+                args.root = mnt
+                split(args)
+            finally:
+                subprocess.run(["umount", mnt], check=True)
+        return
     manifest = tomllib.loads(Path(args.manifest).read_text())
     device = manifest["id"]
     layer = manifest.get("layer", {})
@@ -380,7 +391,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("split", help="split a device's root into its device layer (and the system image)")
-    s.add_argument("--root", required=True, help="the device's root tree, e.g. its ext4 mounted read-only")
+    s.add_argument("--root", required=True, help="the device's root: a tree, or its ext4 (mounted read-only; needs root)")
     s.add_argument("--manifest", required=True, help="devices/<vendor>/<codename>/device.toml")
     s.add_argument("--version", required=True, help="the build's IMAGE_VERSION")
     s.add_argument("--out", required=True, help="output directory, one subdirectory per image id")
