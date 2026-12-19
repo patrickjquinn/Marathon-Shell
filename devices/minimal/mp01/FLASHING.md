@@ -74,6 +74,8 @@ How it works:
 You can get there in either of two ways:
 
 - From Android, run `adb reboot bootloader`.
+- From Marathon, run `systemctl reboot bootloader` (a kernel with
+  `mp01-0061`).
 - Any U-Boot run that ends with "no OS" goes there by itself.
 
 Then check the phone:

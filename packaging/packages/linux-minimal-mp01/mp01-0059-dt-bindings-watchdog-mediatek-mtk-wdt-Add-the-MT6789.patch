@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 19 Dec 2026 16:36:42 +0000
+Subject: [PATCH 59/61] dt-bindings: watchdog: mediatek,mtk-wdt: Add the MT6789
+ reboot mode
+
+The MT6789 TOPRGU keeps its non-reset registers over a warm reset, and
+the bootloader reads the boot mode from one of them. Let the MT6789
+watchdog also be a syscon and simple-mfd, so a syscon-reboot-mode child
+can write that mode.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ .../bindings/watchdog/mediatek,mtk-wdt.yaml           | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/watchdog/mediatek,mtk-wdt.yaml b/Documentation/devicetree/bindings/watchdog/mediatek,mtk-wdt.yaml
+index a6b10b7..8d46a0a 100644
+--- a/Documentation/devicetree/bindings/watchdog/mediatek,mtk-wdt.yaml
++++ b/Documentation/devicetree/bindings/watchdog/mediatek,mtk-wdt.yaml
+@@ -47,6 +47,11 @@ properties:
+               - mediatek,mt8365-wdt
+               - mediatek,mt8516-wdt
+           - const: mediatek,mt6589-wdt
++      - items:
++          - const: mediatek,mt6789-wdt
++          - const: mediatek,mt6589-wdt
++          - const: syscon
++          - const: simple-mfd
+ 
+   reg:
+     maxItems: 1
+@@ -68,6 +73,12 @@ properties:
+   '#reset-cells':
+     const: 1
+ 
++  reboot-mode:
++    $ref: /schemas/power/reset/syscon-reboot-mode.yaml#
++    description:
++      The boot mode the bootloader reads from a non-reset register after
++      a warm reset.
++
+ required:
+   - compatible
+   - reg

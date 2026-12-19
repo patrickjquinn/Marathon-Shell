@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=21
+pkgrel=22
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -202,6 +202,9 @@ _board="
 	mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 	mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
 	mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
+	mp01-0059-dt-bindings-watchdog-mediatek-mtk-wdt-Add-the-MT6789.patch
+	mp01-0060-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-syscon.patch
+	mp01-0061-arm64-dts-mediatek-mp01-Reboot-into-the-bootloader-o.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -535,4 +538,7 @@ f605f3ee3583f63f63a2693887e22013dc7bcba3e49333b12671d574546677dbe4e4f180e612bc1a
 2d64e14385754f79a0efe5edd8190870445f998ae7005b7727b34e1f5d7cae8d1f237a21f2f65a12148477bbf3950c627d3f228f14b0ec6dcf1a1df9f2009a1f  mp01-0053-iio-light-hx32062se-Add-HX32062S-support.patch
 88f1c5f6cf61b4bd2cec31e2683b885cff4ad58297d1edd1b2e02107b97ac0d7690d57438308e325dc2a46e2e240f3443682cfd4951f6bfeff66934497a6f51d  mp01-0054-iio-magnetometer-af8133j-Add-AF6133E-support.patch
 814e58d8a8d1b7364fd6ece5873507537b8bbef879d513566832fbac433f6743af9583ba0dceaa6db92061cfcf78fdbbcea1c770331d2a14fc46beab62d39838  mp01-0055-iio-magnetometer-af8133j-Correct-the-AF6133E-s-gains.patch
+d818f9fe58a9937db310458377eaaddbb012e0b9b38474c07f4e5abfc0bb20774e9f052bc4faaf117f75009f24d81754057d6b384d3514953a7e6352be3a3c03  mp01-0059-dt-bindings-watchdog-mediatek-mtk-wdt-Add-the-MT6789.patch
+b0ef06ddeac6b4686dd5ef240944ea2751988d6fa67be3a20514f562ad68a2ef00876426cda2e687d82aa896099ef88e29ac670da25e917bd270587812210f43  mp01-0060-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-syscon.patch
+53fef26980a213f89349603ae20a89fa15f35549046d2478dbaef1e5c4aa6c6287b3d5db8805c625c91ecd9163dc7cdeb3675ce13ad3327e50b8fed2cf5e49df  mp01-0061-arm64-dts-mediatek-mp01-Reboot-into-the-bootloader-o.patch
 "
