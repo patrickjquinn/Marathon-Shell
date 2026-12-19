@@ -227,10 +227,21 @@ Do all of this in one sitting, in this order:
 2. **Install release** on marathon-updates, `<device>/<v>`, as a
    **pre-release**: the `.userdata.img.zst`, the `.SHA256SUMS` (and for the
    Q25 `u-boot-q25.bin` and `gimme-uboot.py`, for the Jolla
-   `boot-uboot-jp2601.img`), and notes that say what's new.
+   `boot-uboot-jp2601.img`), and notes that say what's new. Then sign it:
+
+   ```sh
+   scripts/ota/marathon-ota sign-install --github patrickjquinn/marathon-updates \
+       --tag <device>/<v> --gnupghome ~/.marathon-secrets/ota/gnupg
+   ```
+
+   It checks every file of the release against the `.SHA256SUMS` and
+   GitHub's digest, adds `<name>.SHA256SUMS.gpg` signed with the OTA key,
+   and checks the served signature against `packaging/ota/marathon-ota.asc`.
+   `q25-install` and Marathon Flash refuse a release without it.
    `q25-install` skips pre-releases unless asked for one by `--release`.
 3. **Marathon-Shell release** `<device>-<v>`, also a **pre-release**, at the
-   frozen commit: the same files and notes, and how to install.
+   frozen commit: the same files, the `.SHA256SUMS.gpg` included, and notes,
+   and how to install.
 4. **Apps.** Package and catalogue:
 
    ```sh
