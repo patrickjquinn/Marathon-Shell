@@ -143,6 +143,7 @@ impl MarathonFlash {
             (Kind::Install, Some(p)) => Job::Install {
                 device,
                 prepared: Arc::clone(p),
+                anyway: self.stock_missing(),
             },
             (Kind::Install, None) => return,
             (Kind::Restore, _) => Job::Restore { device },
@@ -1050,10 +1051,30 @@ impl MarathonFlash {
             .map_or_else(|| pattern.to_owned(), |(_, n)| size(*n))
     }
 
+    /// Neither Android slot holds the modem software Marathon copies.
+    fn stock_missing(&self) -> bool {
+        self.model.stock.as_ref().is_some_and(|p| !p.is_empty())
+    }
+
     /// Asks before anything erases the phone.
     fn confirm_card(&self, kind: Kind, cx: &mut Context<Self>) -> Div {
         let p = self.phone();
         let (heading, body, action) = match kind {
+            Kind::Install if self.stock_missing() => (
+                format!(
+                    "Erase the {} and install Marathon {} anyway?",
+                    p.short,
+                    self.model
+                        .prepared
+                        .as_ref()
+                        .map_or("", |r| r.0.version.as_str())
+                ),
+                format!(
+                    "Neither Android slot holds the phone's modem software intact ({}), so Marathon will be without texts and VoLTE calls, or without the mobile network.",
+                    self.model.stock.as_deref().unwrap_or_default().join("; ")
+                ),
+                "Erase and install anyway",
+            ),
             Kind::Install => (
                 format!(
                     "Erase the {} and install Marathon {}?",
@@ -1063,12 +1084,12 @@ impl MarathonFlash {
                         .as_ref()
                         .map_or("", |r| r.0.version.as_str())
                 ),
-                "This erases everything on the phone: Android, its apps, photos and files. Android's bootloader is replaced by Marathon's. The phone's own startup files are saved to this computer first.",
+                "This erases everything on the phone: Android, its apps, photos and files. Android's bootloader is replaced by Marathon's. The phone's own startup files are saved to this computer first.".to_owned(),
                 "Erase and install",
             ),
             Kind::Restore => (
                 format!("Put Android back on the {}?", p.short),
-                "This erases Marathon and everything in it, and writes the phone's own bootloader back from its backup. Android then sets itself up again, as after a factory reset.",
+                "This erases Marathon and everything in it, and writes the phone's own bootloader back from its backup. Android then sets itself up again, as after a factory reset.".to_owned(),
                 "Erase and restore",
             ),
         };
@@ -1311,6 +1332,18 @@ impl MarathonFlash {
                 text(16., TEXT, "Phone's startup files backed up"),
                 text(16., colour, right),
                 ui::progress(4., fill, self.model.status == Status::Reading),
+            ));
+        }
+        if i.check_stock && !restore {
+            let (right, colour, fill) = match self.model.stock.as_deref() {
+                Some([]) => ("found · Marathon keeps a copy", ACCENT, 1.),
+                Some(_) => ("missing · installing anyway", AMBER_TEXT, 1.),
+                None => ("after the backup", SECONDARY, 0.),
+            };
+            rows.push(plan_row(
+                text(16., TEXT, "The phone's own modem software"),
+                text(16., colour, right),
+                ui::progress(4., fill, false),
             ));
         }
         let sessions = i.sessions().len();

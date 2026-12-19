@@ -164,6 +164,9 @@ pub struct Model {
     pub writing_meter: Option<Meter>,
     /// The release the phone started after the install.
     pub started: Option<String>,
+    /// The phone's own modem software, once checked: each slot's reason
+    /// it can't give Marathon its copy, or none when one slot can.
+    pub stock: Option<Vec<String>>,
     /// The release's files downloaded and checked so far, and their sizes.
     pub checked: Vec<(String, u64)>,
     /// The release, checked and read through.
@@ -266,6 +269,7 @@ impl Model {
                 self.unsigned = true;
             }
             Event::Partition { name, state } => self.written(name, state),
+            Event::Stock(problems) => self.stock = Some(problems),
             Event::NextSession(name) => self.between = Some(name),
             Event::Refused(e) => {
                 self.job = None;
@@ -284,6 +288,9 @@ impl Model {
     fn next_session(&mut self) {
         self.identity = None;
         self.partitions.clear();
+        if self.job.is_none() {
+            self.stock = None;
+        }
         self.backup = self
             .backup
             .take()

@@ -9,7 +9,8 @@
 //! With `MARATHON_FLASH_SIMULATE` set, a simulated Q25 stands in for the
 //! phone and nothing touches USB: `1` for a phone that does what it should,
 //! `cut` for a cable pulled mid-write, `mismatch` for a write that does not
-//! read back, `one-write` for an agent that stops answering after a write.
+//! read back, `one-write` for an agent that stops answering after a write,
+//! `no-modem` for a phone whose Android slots lost their modem software.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,7 +32,7 @@ use marathon_flash::mtk::xml::{Area, Da};
 use marathon_flash::release::{self, Files};
 use marathon_flash::sim::{Faults, Sim, BOOT_SIZE};
 use marathon_flash::usb::{self, Mode, UsbPipe};
-use marathon_flash::Table;
+use marathon_flash::{stock, Table};
 
 use crate::state::Transfer;
 
@@ -61,6 +62,9 @@ pub enum Event {
     BackedUp {
         dir: PathBuf,
     },
+    /// The phone's own modem software was checked: each slot's reason it
+    /// can't give Marathon its copy, or none when one slot can.
+    Stock(Vec<String>),
     /// The session is over; RESTARTED when the phone was told to restart.
     Ended {
         restarted: bool,
@@ -111,6 +115,8 @@ pub enum Job {
     Install {
         device: String,
         prepared: Arc<(Files, Plan)>,
+        /// Install even if neither Android slot holds the modem software.
+        anyway: bool,
     },
     Restore {
         device: String,
@@ -156,6 +162,9 @@ fn simulated() -> Option<Sim> {
         },
         _ => Faults::default(),
     };
+    if how == "no-modem" {
+        sim.wipe_modem().ok()?;
+    }
     Some(sim)
 }
 
@@ -254,6 +263,13 @@ fn serve<P: Phone>(
     commands: &Receiver<Command>,
 ) -> Result<Option<String>, marathon_flash::Error> {
     send(events, Event::Partitions(table.partitions.clone()));
+    if pending.is_none()
+        && device::manifests()?
+            .iter()
+            .any(|m| m.install.hwcode == Some(id.hwcode) && m.install.check_stock)
+    {
+        send(events, Event::Stock(stock::problems(phone, table)?));
+    }
     if pending.is_some() {
         return run_job(phone, table, id, boot, pending, events);
     }
@@ -329,6 +345,7 @@ fn run_job<P: Phone>(
             }
             install::Step::Backup(step) => backup_event(step, &images, &mut last, events),
             install::Step::BackedUp(dir) => send(events, Event::BackedUp { dir }),
+            install::Step::Stock(problems) => send(events, Event::Stock(problems)),
             install::Step::Holds(name) => send(events, partition(name, Written::Holds)),
             install::Step::Writing {
                 partition: name,
@@ -344,9 +361,22 @@ fn run_job<P: Phone>(
         }
     };
     let outcome = match &p.job {
-        Job::Install { prepared, .. } => {
+        Job::Install {
+            prepared, anyway, ..
+        } => {
             let (files, plan) = &**prepared;
-            install::install(phone, &t, table, id, boot, files, plan, &mut on)
+            let mut accept = |_: &[String]| *anyway;
+            install::install(
+                phone,
+                &t,
+                table,
+                id,
+                boot,
+                files,
+                plan,
+                &mut accept,
+                &mut on,
+            )
         }
         Job::Restore { .. } => install::restore(phone, &t, table, id, &mut on),
     };
