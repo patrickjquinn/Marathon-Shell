@@ -37,6 +37,12 @@
 # fallback at the running root, and the boot directories only they booted.
 # An arm that fails names the version and why in
 # /run/marathon-update-arm-failed, for Settings.
+#
+# On a carrier.conf with CARRIER_LAYER, arm pairs layers instead
+# (docs/design/SYSTEM_DEVICE_SPLIT.md): the newest system image with the
+# newest device layer that fits it, a state directory carrying this phone's
+# state as the pair's overlay upper, and an entry booting the device
+# layer's kernel. A system no device layer fits is not armed (reason=device).
 set -eu
 
 ESP=/boot
@@ -240,32 +246,59 @@ passwords() {
 		printf '%s\n' "$merged" > "$1"
 }
 
-carry() {
-	mnt=$ROOT/run/marathon-carrier-root-arm
-	mkdir -p "$mnt"
-	mount -o loop "$1" "$mnt" || die "cannot mount $1"
+# The directories above $2 in $1, made as the running root has them: an
+# overlay upper's directory hides the lower one's owner and mode.
+parents() {
+	rel=${2#/}
+	d=
+	while [ "${rel#*/}" != "$rel" ]; do
+		d=$d/${rel%%/*}
+		rel=${rel#*/}
+		[ -d "$1$d" ] && continue
+		mkdir "$1$d" || return 1
+		chown "$(stat -c %u:%g "$ROOT$d")" "$1$d" && chmod "$(stat -c %a "$ROOT$d")" "$1$d" || return 1
+	done
+}
+
+# This phone's state into the tree at $1, over the shadow file $2.
+carry_to() {
 	failed=
 	while read -r p; do
 		for src in "$ROOT"/$p; do
 			[ -e "$src" ] || [ -L "$src" ] || continue
-			dst=$mnt${src#"$ROOT"}
-			if [ -d "$src" ] && [ ! -L "$src" ]; then
-				mkdir -p "$dst" && cp -ax "$src/." "$dst/"
+			dst=$1${src#"$ROOT"}
+			parents "$1" "${src#"$ROOT"}" || failed=$src
+			if [ -d "$dst" ] && [ ! -L "$src" ]; then
+				cp -ax "$src/." "$dst/"
+			elif [ -d "$src" ] && [ ! -L "$src" ]; then
+				cp -ax "$src" "$dst"
 			else
-				mkdir -p "${dst%/*}" && rm -rf "$dst" && cp -a "$src" "$dst"
+				rm -rf "$dst" && cp -a "$src" "$dst"
 			fi || failed=$src
 		done
 	done <<END
 $CARRY
 END
-	passwords "$mnt/etc/shadow" || failed="the passwords"
-	sync -f "$mnt"
+	if [ -f "$2" ] && [ "$2" != "$1/etc/shadow" ]; then
+		parents "$1" /etc/shadow && cp -a "$2" "$1/etc/shadow" || failed="the passwords"
+	fi
+	passwords "$1/etc/shadow" || failed="the passwords"
+	sync -f "$1"
+}
+
+carry() {
+	mnt=$ROOT/run/marathon-carrier-root-arm
+	mkdir -p "$mnt"
+	mount -o loop "$1" "$mnt" || die "cannot mount $1"
+	carry_to "$mnt" "$mnt/etc/shadow"
 	[ -n "$failed" ] || boot_files "$mnt" "$2" || failed="its boot files"
 	umount "$mnt"
 	[ -z "$failed" ] || die "cannot carry $failed into $1"
 }
 
 BOOT_REL=/$C-boot
+LAYER=$(conf CARRIER_LAYER)
+STATE_REL=/var/lib/marathon/state
 DTB=dtbs/$(conf CARRIER_DTB)
 CMDLINE_CONF=$(conf CARRIER_CMDLINE)
 CMDLINE_CONF=${CMDLINE_CONF#/}
@@ -308,24 +341,41 @@ arm_failed() {
 	[ -z "$ARM_FAILED" ] || printf 'version=%s\nreason=%s\n' "$newest" "$1" > "$ARM_FAILED"
 }
 
+# The first root file or layer entry $1 boots that is not on the carrier.
+gone() {
+	# shellcheck disable=SC2013 # one token a line, none with spaces
+	for r in $(grep -oE "$C\\.(rootfs_file|system|device)=[^ ]*" "$1"); do
+		[ -e "$CARRIER${r#*=}" ] || { echo "${r#*=}"; return 0; }
+	done
+}
+
 # Our entries whose root is gone, but the fallback, which boots the running
-# root ($1) instead; then the boot directories only they booted.
+# root ($1) instead; then the boot and state directories only they used.
 prune_gone() {
-	r=$(grep -o "$C\\.rootfs_file=[^ ]*" "$1")
-	[ -e "$CARRIER${r#*=}" ] || { say "${r#*=} is not on $CARRIER; pruning nothing"; return 0; }
+	r=$(gone "$1")
+	[ -z "$r" ] || { say "$r is not on $CARRIER; pruning nothing"; return 0; }
 	for e in "$ENTRIES/marathon-$C-"*.conf; do
 		[ -f "$e" ] && [ "$e" != "$1" ] || continue
-		r=$(grep -o "$C\\.rootfs_file=[^ ]*" "$e" | head -n 1)
-		[ -n "$r" ] && [ ! -e "$CARRIER${r#*=}" ] || continue
+		r=$(gone "$e")
+		[ -n "$r" ] || continue
 		if [ "${e##*/}" = "marathon-$C-a-fallback.conf" ]; then
-			say "fallback: ${r#*=} is gone; now a copy of ${1##*/}"
+			say "fallback: $r is gone; now a copy of ${1##*/}"
 			put "$e" "$(ours 0 < "$1")"
 		else
-			say "remove:   $e (${r#*=} is gone)"
+			say "remove:   $e ($r is gone)"
 			rm -- "$e"
 		fi
 	done
 	prune_boot
+}
+
+# Pair state directories that no entry boots any more.
+prune_state() {
+	for d in "$CARRIER$STATE_REL"/*/; do
+		[ -d "$d" ] || continue
+		n=${d%/}
+		grep -qs "$C\\.state=$STATE_REL/${n##*/}\\( \\|\$\\)" "$ENTRIES"/*.conf || { say "remove:   $d"; rm -rf -- "$d"; }
+	done
 }
 
 # The entry whose options are this boot's command line, less the initrd=
@@ -357,7 +407,115 @@ booted_entry() {
 	echo "$1"
 }
 
+# Field $2 of layer image $1's trailer, after its erofs (scripts/layers/marathon-layer).
+trailer() {
+	blocks=$(od -An -tu4 -j1060 -N4 "$1" | tr -d ' ')
+	dd if="$1" bs=4096 skip="$blocks" count=1 2>/dev/null | tr -d '\000' |
+		awk -v k="$2" 'NR == 1 && $0 != "MARATHON-LAYER 1" { exit 1 } index($0, k "=") == 1 { print substr($0, length(k) + 2) }'
+}
+
+# Versions of the layer images named $1<version>.erofs, newest first.
+versions() {
+	for f in "$CARRIER$IMAGES_REL/$1"*.erofs; do
+		[ -f "$f" ] || continue
+		v=${f##*/"$1"}
+		echo "${v%.erofs}"
+	done | sort -rV
+}
+
+# The running pair's system and device versions, from its entry's options.
+booted_layer() {
+	f=$(grep -o "$C\\.$2=[^ ]*" "$1" | head -n 1)
+	f=${f##*/"$3"}
+	echo "${f%.erofs}"
+}
+
+arm_pair() {
+	sys=marathon-system_$(osr VARIANT_ID)_$(osr VERSION_ID)_
+	dev=${LAYER}_$(osr VARIANT_ID)_$(osr VERSION_ID)_
+	sv=$(versions "$sys" | head -n 1)
+	[ -n "$sv" ] || return 0
+	newest=$sv
+	level=$(trailer "$CARRIER$IMAGES_REL/$sys$sv.erofs" PLATFORM_LEVEL) || die "$sys$sv.erofs: no layer trailer"
+	dv=
+	for v in $(versions "$dev"); do
+		f=$CARRIER$IMAGES_REL/$dev$v.erofs
+		[ "$(trailer "$f" PLATFORM_LEVEL)" -ge "$level" ] 2>/dev/null || continue
+		[ "$(printf '%s\n' "$(trailer "$f" SYSTEM_MIN)" "$sv" | sort -V | tail -n 1)" = "$sv" ] || continue
+		dv=$v
+		break
+	done
+	booted=$(booted_entry)
+	if [ -z "$dv" ]; then
+		say "no $LAYER layer fits system $sv (platform level $level)"
+		[ "$DRY" = 1 ] || { ARM_FAILED=$ROOT/run/marathon-update-arm-failed; arm_failed device; }
+		return 0
+	fi
+	[ "$(booted_layer "$booted" system "$sys")_$(booted_layer "$booted" device "$dev")" != "${sv}_$dv" ] || return 0
+	name=${sv}_$dv
+	for f in "$ENTRIES/marathon-$C-b-$name.conf" "$ENTRIES/marathon-$C-b-$name"+*.conf; do
+		[ ! -e "$f" ] || { say "$name was armed before (${f##*/})"; return 0; }
+	done
+	[ "$DRY" = 1 ] || { ARM_FAILED=$ROOT/run/marathon-update-arm-failed; arm_failed failed; }
+	new_file=marathon-$C-b-$name+3.conf
+	fallback=$ENTRIES/marathon-$C-a-fallback.conf
+	state=$STATE_REL/$name
+	say "arm:      system $sv, device $dv"
+	say "entry:    $ENTRIES/$new_file"
+	say "fallback: $fallback (copy of ${booted##*/})"
+	[ "$DRY" = 0 ] || { say "dry run; nothing changed"; exit 0; }
+
+	esp_rw
+	prune_gone "$booted"
+	mnt=$ROOT/run/marathon-carrier-layer-arm
+	mkdir -p "$mnt/system" "$mnt/device"
+	mount -t erofs -o loop,ro "$CARRIER$IMAGES_REL/$sys$sv.erofs" "$mnt/system" || die "cannot mount system $sv"
+	if ! mount -t erofs -o loop,ro "$CARRIER$IMAGES_REL/$dev$dv.erofs" "$mnt/device"; then
+		umount "$mnt/system"
+		die "cannot mount device layer $dv"
+	fi
+	rm -rf "$CARRIER$state"
+	mkdir -p "$CARRIER$state/upper" "$CARRIER$state/work"
+	shadow=$mnt/device/etc/shadow
+	[ -f "$shadow" ] || shadow=$mnt/system/etc/shadow
+	carry_to "$CARRIER$state/upper" "$shadow"
+	new_cmdline=
+	[ -n "$failed" ] || boot_files "$mnt/device" "$name" || failed="its boot files"
+	umount "$mnt/system" "$mnt/device"
+	[ -n "$failed" ] || [ -n "$new_cmdline" ] || failed="a kernel: the device layer has none"
+	if [ -n "$failed" ]; then
+		rm -rf "$CARRIER$state"
+		die "cannot carry $failed into $name"
+	fi
+	ids=$(sed -n 's/^options[[:space:]]//p' "$booted" | words | grep -E '^pmos_(boot|root)_uuid=' | tr '\n' ' ')
+	hashes=
+	for l in system:$sys$sv device:$dev$dv; do
+		f=$CARRIER$IMAGES_REL/${l#*:}.erofs
+		hashes="$hashes $C.${l%%:*}=$IMAGES_REL/${l#*:}.erofs $C.${l%%:*}_hash=$(trailer "$f" ROOT_HASH):$(trailer "$f" HASH_OFFSET)"
+	done
+	entry=$(printf 'title Marathon\nlinux %s\ninitrd %s\ndevicetree %s\noptions %s%s%s %s.state=%s\n' \
+		"$BOOT_REL/$name/linux.efi" "$BOOT_REL/$name/initramfs" "$BOOT_REL/$name/$C.dtb" \
+		"$new_cmdline" "$ids" "${hashes# }" "$C" "$state" | ours "$name")
+	[ -e "$LOADER.before-$name" ] || cp "$LOADER" "$LOADER.before-$name"
+	put "$fallback" "$(ours 0 < "$booted")"
+	put "$ENTRIES/$new_file" "$entry"
+	set_default "marathon-$C-*"
+	for f in "$ENTRIES/marathon-$C-"b-*.conf; do
+		[ -e "$f" ] && [ "${f##*/}" != "$new_file" ] || continue
+		say "remove:   $f"
+		rm -- "$f"
+	done
+	prune_boot
+	prune_state
+	sync -f "$ESP"
+	rm -f "$ARM_FAILED"
+	say "armed; loader.conf now:"
+	cat "$LOADER"
+	[ "${1:-}" != --reboot ] || systemctl --no-block reboot
+}
+
 arm() {
+	[ -z "$LAYER" ] || { arm_pair "$@"; return; }
 	running=$(osr IMAGE_VERSION)
 	[ -n "$running" ] || die "no IMAGE_VERSION in $ROOT/etc/os-release"
 	prefix=$(osr IMAGE_ID)_$(osr VARIANT_ID)_$(osr VERSION_ID)_
@@ -425,6 +583,8 @@ sync_boot() {
 	booted=$(booted_entry)
 	# Only an update's counted entry; a test or hand-made entry boots what it names.
 	case ${booted##*/} in marathon-$C-b-*) ;; *) return 0 ;; esac
+	# A pair's entry boots its device layer's kernel already.
+	! grep -q "$C\\.system=" "$booted" || return 0
 	root_file=$(grep -o "$C\\.rootfs_file=[^ ]*" "$booted" | head -n 1)
 	name=${root_file##*/}
 	name=${name%.ext4}

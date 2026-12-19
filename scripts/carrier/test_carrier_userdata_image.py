@@ -3,9 +3,11 @@
 the MP01's and the Jolla Phone's carrier.conf, checked by reading the sparse image
 back. Where the
 host's mke2fs is 1.47.3 the script runs itself in an Alpine container."""
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -201,6 +203,84 @@ class Refusals(unittest.TestCase):
         r, out = self.build(self.make('root a.ext4', {**FILES, **self.board}))
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(out.exists())
+
+
+LAYER_TOOL = HERE.parents[1] / 'scripts/layers/marathon-layer'
+SBIN = os.pathsep.join([os.environ.get('PATH', ''), '/usr/sbin', '/sbin'])
+LAYER_TOOLS = ('mkfs.erofs', 'dump.erofs', 'veritysetup')
+
+
+@unittest.skipUnless(all(shutil.which(t, path=SBIN) for t in TOOLS + LAYER_TOOLS), 'needs the image and erofs tools')
+class Layers(unittest.TestCase):
+    """A system image and the MP01's device layer on one carrier."""
+    DTB = 'mediatek/mt6789-minimal-mp01-vendor.dtb'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        trees = {
+            'system': {'usr/lib/systemd/boot/efi/systemd-bootaa64.efi': b'systemd-boot',
+                       'usr/bin/marathon-shell': b'shell'},
+            'device': {'boot/linux.efi': b'zboot kernel', 'boot/initramfs': b'initramfs',
+                       f'boot/dtbs/{cls.DTB}': b'board dtb',
+                       'usr/share/marathon/carrier.conf': carrier_conf('mp01', cls.DTB, 'minimal-mp01'),
+                       'usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf': b'console=tty0 quiet\n'},
+        }
+        cls.images = {}
+        for kind, version, ident in (('system', '26121902', 'marathon-system'),
+                                     ('device', '26121901', 'minimal-mp01-device')):
+            tree = cls.tmp / kind
+            for rel, data in trees[kind].items():
+                (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+                (tree / rel).write_bytes(data)
+            image = cls.tmp / f'{ident}_marathon_edge_{version}.erofs'
+            run(sys.executable, str(LAYER_TOOL), 'make', '--tree', str(tree), '--kind', kind, '--id', ident,
+                '--version', version, '--out', str(image), env={**os.environ, 'TMPDIR': str(cls.tmp)})
+            cls.images[kind] = image
+        cls.out = cls.tmp / 'userdata.img'
+        run('bash', str(SCRIPT), str(cls.images['system']), str(cls.images['device']), str(cls.out))
+        cls.raw = cls.tmp / 'userdata.raw'
+        run('simg2img', str(cls.out), str(cls.raw))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def info(self, kind):
+        out = run(sys.executable, str(LAYER_TOOL), 'info', str(self.images[kind]))
+        return dict(line.split('=', 1) for line in out.split())
+
+    def test_entry_boots_the_pair_with_its_hashes(self):
+        name = 'marathon-mp01-26121902_26121901.conf'
+        self.assertEqual(run('mtype', '-i', f'{self.raw}@@{ESP}', '::/loader/loader.conf'), f'default {name}\n')
+        entry = run('mtype', '-i', f'{self.raw}@@{ESP}', f'::/loader/entries/{name}')
+        options = re.search(r'^options (.*)$', entry, re.M).group(1).split()
+        s, d = self.info('system'), self.info('device')
+        self.assertEqual(options[-5:], [
+            f'mp01.system=/var/lib/marathon/images/{self.images["system"].name}',
+            f'mp01.system_hash={s["ROOT_HASH"]}:{s["HASH_OFFSET"]}',
+            f'mp01.device=/var/lib/marathon/images/{self.images["device"].name}',
+            f'mp01.device_hash={d["ROOT_HASH"]}:{d["HASH_OFFSET"]}',
+            'mp01.state=/var/lib/marathon/state/26121902_26121901'])
+        self.assertEqual(options[:2], ['console=tty0', 'quiet'])
+        self.assertNotIn('rootfs_file', entry)
+
+    def test_esp_boots_the_device_layers_kernel(self):
+        mtype = ['mtype', '-i', f'{self.raw}@@{ESP}']
+        self.assertEqual(run(*mtype, '::/linux.efi'), 'zboot kernel')
+        self.assertEqual(run(*mtype, f'::/dtbs/{self.DTB}'), 'board dtb')
+        self.assertEqual(run(*mtype, '::/EFI/BOOT/BOOTAA64.EFI'), 'systemd-boot')
+
+    def test_carrier_holds_both_images_and_an_empty_state(self):
+        carrier = f'{self.raw}?offset={CARRIER}'
+        for image in self.images.values():
+            dump = self.tmp / 'dumped'
+            run('debugfs', '-R', f'dump /var/lib/marathon/images/{image.name} {dump}', carrier)
+            self.assertEqual(dump.read_bytes(), image.read_bytes())
+        listing = run('debugfs', '-R', 'ls -l /var/lib/marathon/state/26121902_26121901', carrier)
+        self.assertRegex(listing, r'40755 \(2\)\s+0\s+0 .* upper')
+        self.assertRegex(run('debugfs', '-R', 'ls -l /var/lib/marathon', carrier), r'40700 \(2\)\s+0\s+0 .* state')
+        run('e2fsck', '-fn', carrier)
 
 
 if __name__ == '__main__':
