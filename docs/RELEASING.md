@@ -309,3 +309,77 @@ The digest (`sha256:…`) and size must equal the local file's. Also check:
    must still match.
 3. Turn both install releases into full releases. On Marathon-Shell, mark it
    Latest.
+
+## Bridge release: a carrier phone onto layers
+
+A phone on a whole root moves to a system image and its device layer
+([design/SYSTEM_DEVICE_SPLIT.md](design/SYSTEM_DEVICE_SPLIT.md#migration))
+through one last whole root on its legacy feed, the bridge. A layered build's
+whole root (`image.yml -f layers=true`) is a bridge: it carries the split
+transfers in place of the root transfer, and a carrier.conf with
+`CARRIER_LAYER`, so its arm pairs layers. On the phone:
+
+1. Settings installs the bridge like any update, the old root arms it, and
+   the phone restarts into it. The root it ran before stays the fallback.
+2. On the bridge, `marathon-carrier-bridge.timer` fetches the device layer
+   (about 60 MB) a few minutes after boot and every 6 hours. Settings does
+   not handle device layers yet.
+3. Settings offers the pair's system image as the next update and installs
+   it in the usual way: on an unmetered network and a charged battery, with
+   its notes, then a restart.
+4. At that restart the arm pairs the system with the device layer. The pair
+   boots counted, with the bridge root as the fallback. If the device layer
+   is not there yet, nothing is armed: Settings says the version could not
+   be installed (`reason=device`), and the arm tries again at the next
+   restart.
+5. If the pair fails its tries, the phone is back on the bridge. Settings
+   says the version didn't start, and the next system or device update
+   arms a new pair. The bridge never arms the same pair twice.
+6. The arm after that, from a pair that booted, drops the bridge root, its
+   entry and its boot files. The root before the bridge goes at step 4,
+   since no entry boots it any more.
+
+Only `marathon-carrier` phones can take a bridge: today, the MP01.
+- The Q25 runs `q25-root-install` until #589 moves it, and `marathon-ota`
+  refuses a root with the split transfers but no `marathon-carrier-bridge`.
+- The Jolla stays on whole roots; `image.yml` never splits it.
+
+To cut one:
+
+1. **Two builds.** Settings on the bridge offers the system image as an
+   update, so the pair must be newer than the bridge. Otherwise Settings
+   offers the version the phone already runs, and a failed pair is not
+   reported as a rollback.
+   - Build A, the bridge:
+     `gh workflow run image.yml -f device=all -f layers=true -f after=<newest version a phone runs>`.
+     Its `<name>.ext4.zst` artifact is the bridge, version `<vB>`.
+   - Build B, the pair: the same with `-f after=<vB>`. Its `.layers`
+     artifacts hold the system image and the device layers, version `<vP>`.
+     Stage 1 ships the Q25 job's system image to every device.
+2. **Unpack the bridge** under its feed name:
+   `zstd -d --sparse <name>.ext4.zst -o <dir>/minimal-mp01_marathon_edge/minimal-mp01_marathon_edge_<vB>.ext4`.
+3. **Publish, in this order,** into one local feed directory: the device
+   layers, then the system image, then the bridge.
+
+   ```sh
+   for d in <B>/<name>.layers/*-device_marathon_edge <B>/q25-*.layers/marathon-system_marathon_edge; do
+       scripts/ota/marathon-ota publish --image-dir "$d" --version <vP> --feed <feeds>/test \
+           --gnupghome ~/.marathon-secrets/ota/gnupg --notes notes.txt
+   done
+   scripts/ota/marathon-ota publish --image-dir <dir>/minimal-mp01_marathon_edge --version <vB> \
+       --feed <feeds>/test --gnupghome ~/.marathon-secrets/ota/gnupg --notes bridge-notes.txt
+   ```
+
+   `marathon-ota` refuses the bridge unless the system feed beside it holds
+   a system newer than the bridge, and its device feed a layer that runs
+   that system.
+4. **Device test** as in step 5, with the design's device test step 9. Point
+   the components' transfers at the local feed as well as the host's:
+   repeat the `sed` loop for `/usr/lib/sysupdate.device.d` into
+   `/run/sysupdate.device.d` once the phone runs the bridge.
+5. **Publish** with `github-sync` (step 6), feed by feed in the same order:
+   device layers, the system, then the bridge.
+
+After a bridge, a device's legacy feed keeps the bridge as its newest
+version, so any phone still on an older root moves through it too. Publish
+no more whole roots there.
