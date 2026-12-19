@@ -21,6 +21,7 @@ const SECTOR: u64 = 4096;
 const SMALL: u64 = 64 << 10;
 pub const BOOT_SIZE: u64 = 256 << 10;
 pub const USERDATA_SIZE: u64 = 64 << 20;
+const SUPER_SIZE: u64 = 256 << 10;
 
 /// What goes wrong in the next session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -77,6 +78,11 @@ fn layout() -> Vec<(&'static str, u64)> {
     ] {
         parts.push((name, SMALL));
     }
+    parts.extend([
+        ("md1img_a", SMALL),
+        ("md1img_b", SMALL),
+        ("super", SUPER_SIZE),
+    ]);
     parts.push(("userdata", USERDATA_SIZE));
     parts
 }
@@ -143,6 +149,46 @@ pub fn uboot() -> Vec<u8> {
     [b"U-Boot for the ".as_slice(), lk::UBOOT_MARK, &[0x55; 1000]].concat()
 }
 
+/// The head of an md1img partition that holds a modem image.
+fn md1img() -> Vec<u8> {
+    let mut d = vec![0u8; 4096];
+    d[..4].copy_from_slice(&0x5888_1688u32.to_le_bytes());
+    d[8..14].copy_from_slice(b"md1rom");
+    d
+}
+
+/// Android's super partition: dynamic-partition metadata for both slots,
+/// each slot's system and vendor an ext4 file system.
+fn android_super() -> Vec<u8> {
+    let mut disk = vec![0u8; usize::try_from(SUPER_SIZE).unwrap_or(0)];
+    disk[4096..4100].copy_from_slice(&0x616C_4467u32.to_le_bytes());
+    disk[4096 + 40..4096 + 44].copy_from_slice(&4096u32.to_le_bytes());
+    for (slot, s) in ["a", "b"].iter().enumerate() {
+        let names = [format!("system_{s}"), format!("vendor_{s}")];
+        let meta = 3 * 4096 + slot * 4096;
+        let header = 128;
+        disk[meta..meta + 4].copy_from_slice(&0x414C_5030u32.to_le_bytes());
+        disk[meta + 8..meta + 12]
+            .copy_from_slice(&u32::try_from(header).unwrap_or(0).to_le_bytes());
+        for (at, v) in [(80, 0), (84, 2), (88, 52), (92, 104), (96, 2), (100, 24)] {
+            disk[meta + at..meta + at + 4].copy_from_slice(&u32::to_le_bytes(v));
+        }
+        for (i, name) in names.iter().enumerate() {
+            let entry = meta + header + i * 52;
+            disk[entry..entry + name.len()].copy_from_slice(name.as_bytes());
+            disk[entry + 40..entry + 44]
+                .copy_from_slice(&u32::try_from(i).unwrap_or(0).to_le_bytes());
+            disk[entry + 44..entry + 48].copy_from_slice(&1u32.to_le_bytes());
+            let start = (64 << 10) + (slot * 2 + i) * (16 << 10);
+            let extent = meta + header + 104 + i * 24;
+            disk[extent..extent + 8].copy_from_slice(&32u64.to_le_bytes());
+            disk[extent + 12..extent + 20].copy_from_slice(&(start as u64 / 512).to_le_bytes());
+            disk[start + 1024 + 56..start + 1024 + 58].copy_from_slice(&0xEF53u16.to_le_bytes());
+        }
+    }
+    disk
+}
+
 impl Sim {
     /// A Q25 with Android on it: stock lk in both slots, every partition
     /// in the backup list filled, and userdata full of Android's data.
@@ -170,6 +216,8 @@ impl Sim {
                 "lk_a" => stock_lk(0x11),
                 "lk_b" => stock_lk(0x12),
                 "userdata" => vec![0xad; 8 << 20],
+                "md1img_a" | "md1img_b" => md1img(),
+                "super" => android_super(),
                 _ => vec![u8::try_from(i).unwrap_or(0); usize::try_from(len).unwrap_or(0)],
             };
             sim.put(offset, &data);
@@ -192,6 +240,18 @@ impl Sim {
     }
 
     /// The phone restarted into download mode: a new session.
+    /// Overwrites the head of the md1img partitions, as another system
+    /// would: neither slot holds the phone's modem image any more.
+    pub fn wipe_modem(&mut self) -> Result<(), Error> {
+        let table = crate::read_table(self, SECTOR)?;
+        for slot in ["md1img_a", "md1img_b"] {
+            if let Some(p) = table.get(slot) {
+                self.put(p.offset, &[0; 4096]);
+            }
+        }
+        Ok(())
+    }
+
     pub fn reconnect(&mut self) {
         self.gone = false;
         self.writes = 0;

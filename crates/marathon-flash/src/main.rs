@@ -29,7 +29,7 @@ use marathon_flash::mtk::loader::Loader;
 use marathon_flash::mtk::xml::{Area, Da};
 use marathon_flash::release::{self, Files};
 use marathon_flash::usb::{self, hex, Phone, UsbPipe};
-use marathon_flash::Table;
+use marathon_flash::{stock, Table};
 
 #[derive(Parser)]
 #[command(version, about = "Install Marathon on phones over USB")]
@@ -125,6 +125,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 fn run(command: Command) -> Result<ExitCode> {
     match command {
         Command::Detect { wait } => detect(wait),
@@ -201,7 +202,18 @@ fn run(command: Command) -> Result<ExitCode> {
             )?;
             sessions(&agent, &m, |da, t, table, id| {
                 let boot = da.storage.area(Area::Boot1).1;
-                install::install(da, t, table, id, boot, &files, &plan, &mut report)
+                let mut accept = |_: &[String]| yes || ask("Install anyway? [y/N] ");
+                install::install(
+                    da,
+                    t,
+                    table,
+                    id,
+                    boot,
+                    &files,
+                    &plan,
+                    &mut accept,
+                    &mut report,
+                )
             })?;
             println!("\nMarathon is written and the phone restarts into it. The first start takes a few minutes.");
             Ok(ExitCode::SUCCESS)
@@ -305,6 +317,15 @@ fn confirm(yes: bool, warning: &str) -> Result<()> {
     Ok(())
 }
 
+/// Whether the answer to QUESTION is yes.
+fn ask(question: &str) -> bool {
+    eprint!("{question}");
+    let mut answer = String::new();
+    io::stderr().flush().is_ok()
+        && io::stdin().lock().read_line(&mut answer).is_ok()
+        && matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
+}
+
 fn report(s: Step) {
     match s {
         Step::BackupStarted { dir, images } => {
@@ -315,6 +336,15 @@ fn report(s: Step) {
             );
         }
         Step::BackedUp(dir) => eprintln!("Backed up and checked: {}", dir.display()),
+        Step::Stock(problems) if problems.is_empty() => eprintln!(
+            "The phone's own modem software: found in one slot; Marathon keeps a copy on its first start"
+        ),
+        Step::Stock(problems) => {
+            eprintln!("{}:", stock::WARNING);
+            for p in problems {
+                eprintln!("    {p}");
+            }
+        }
         Step::Holds(p) => eprintln!("{p}: already written"),
         Step::Writing {
             partition,
@@ -491,6 +521,9 @@ fn print_plan(id: &str) -> Result<()> {
     }
     if !i.backup.is_empty() {
         println!("back up: {}", i.backup.join(", "));
+    }
+    if i.check_stock {
+        println!("check that one Android slot holds the phone's own modem software");
     }
     for (n, writes) in i.sessions().iter().enumerate() {
         if n > 0 {
