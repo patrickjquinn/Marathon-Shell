@@ -17,7 +17,8 @@ compressed boot and root slot partitions, on the Zinwa Q25 the
 compressed root file, and for a split device (docs/design/SYSTEM_DEVICE_SPLIT.md)
 the compressed system image or device layer, with its trailer beside it as
 <stem>.layer. A system image is refused while a device feed beside it has
-no layer that fits it. With --github the feed directory becomes the assets
+no layer that fits it, and a bridge release (a root file with the split
+transfers) while the feeds beside it hold no newer pair for it to move to. With --github the feed directory becomes the assets
 of the release <channel>/<image id> on that repository, which sysupdate
 reads from https://github.com/OWNER/REPO/releases/download/<channel>/<image
 id>/. See docs/OTA.md.
@@ -239,6 +240,36 @@ def check_device_feeds(image, fields, feed_root):
                  + "; ".join(f"{v}: {r}" for v, r in sorted(why.items())))
 
 
+def check_bridge(image, version, feed_root):
+    """A root file with the split transfers is a bridge release: phones move
+    from it to a system image and their device layer (docs/RELEASING.md).
+    Refuse one that cannot arm a pair, and one whose feeds beside it hold no
+    pair newer than it to move to."""
+    if not image_has(image, "/usr/lib/sysupdate.d/marathon-10-system.transfer", False):
+        return
+    if not image_has(image, "/usr/libexec/marathon/marathon-carrier-bridge", False):
+        fail(f"{image.name} has the split transfers but not marathon-carrier's bridge, so it would "
+             "never move to layers; the Q25 cannot until it runs marathon-carrier (#589)")
+    layer = re.search(r"^CARRIER_LAYER=(\S+)$", image_cat(image, "/usr/share/marathon/carrier.conf", False).decode(), re.M)
+    if not layer:
+        fail(f"{image.name} has the split transfers but its carrier.conf names no CARRIER_LAYER")
+    release = image_cat(image, "/usr/lib/os-release", False).decode()
+    suffix = "_".join(re.search(rf"^{k}=\"?([^\"\n]*)", release, re.M).group(1) for k in ("VARIANT_ID", "VERSION_ID"))
+    system_id, device_id = f"marathon-system_{suffix}", f"{layer.group(1)}_{suffix}"
+    systems = [v for v in (versions_in(feed_root / system_id, system_id) if (feed_root / system_id).is_dir() else ())
+               if version_key(v) > version_key(version)]
+    if not systems:
+        fail(f"no {system_id} newer than {version} in {feed_root}; publish the pair the bridge moves to first")
+    newest = max(systems, key=version_key)
+    system = layer_fields(feed_root / system_id, system_id, newest)
+    # The system's own publish checked the layers' package requirements.
+    devices = versions_in(feed_root / device_id, device_id) if (feed_root / device_id).is_dir() else ()
+    why = {v: layer_tool().fits(system, {**(layer_fields(feed_root / device_id, device_id, v) or {}), "REQUIRES": ""}, {})
+           for v in devices}
+    if not why or all(why.values()):
+        fail(f"no {device_id} layer in {feed_root} runs system {newest}, the one the bridge moves to")
+
+
 def write_catalog(feed_dir, image_id, versions):
     releases = []
     custom = []
@@ -298,6 +329,8 @@ def publish(args):
     if newest and version_key(args.version) < version_key(newest):
         fail(f"{args.version} is older than {newest}; sysupdate would never offer it")
 
+    if artifacts[0].suffix == ".ext4":
+        check_bridge(artifacts[0], args.version, feed_dir.parent)
     if artifacts[0].suffix == ".erofs":
         fields = layer_tool().read_trailer(artifacts[0])
         if fields.get("VERSION") != args.version:

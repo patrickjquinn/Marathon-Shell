@@ -243,6 +243,91 @@ class LayerArm(unittest.TestCase):
         self.assertFalse((self.carrier / 'var/lib/marathon/state/26121902_26121901').exists())
         self.assertEqual(sorted(p.name for p in self.entries.iterdir()), ['marathon-mp01-a-old.conf'])
 
+    def test_a_bridge_arms_its_first_pair_and_the_root_before_it_goes(self):
+        # The bridge root (old.ext4) boots; the root it replaced has no entry.
+        (self.images / 'before.ext4').write_bytes(b'before the bridge')
+        (self.images / 'home.luks').write_bytes(b'luks')
+        self.system('26121902')
+        self.device('26121902')
+        self.arm()
+        self.assertEqual(sorted(p.name for p in self.images.iterdir() if not p.name.endswith('.d')),
+                         sorted(['home.luks', f'{DEV}26121902.erofs', 'old.ext4', f'{SYS}26121902.erofs']))
+        self.assertIn('mp01.rootfs_file=/var/lib/marathon/images/old.ext4',
+                      (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertFalse((self.root / 'run/marathon-update-arm-failed').exists())
+
+    def test_the_pair_after_the_first_drops_the_bridge_root(self):
+        (self.entries / 'by-hand.conf').write_text(LEGACY.replace('old.ext4', 'by-hand.ext4'))
+        (self.images / 'by-hand.ext4').write_bytes(b'flashed by hand')
+        self.system('26121902')
+        self.device('26121902')
+        self.arm()
+        first = self.entries / 'marathon-mp01-b-26121902_26121902+3.conf'
+        blessed = self.entries / 'marathon-mp01-b-26121902_26121902.conf'
+        first.rename(blessed)
+        self.boot(blessed.read_text())
+        self.system('26121903')
+        out = self.arm().stdout
+        self.assertIn('old.ext4 (no entry boots it)', out)
+        self.assertFalse((self.images / 'old.ext4').exists())
+        self.assertFalse((self.entries / 'marathon-mp01-a-old.conf').exists())
+        self.assertTrue((self.images / 'by-hand.ext4').exists())
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()),
+                         ['by-hand.conf', 'marathon-mp01-a-fallback.conf', 'marathon-mp01-b-26121903_26121902+3.conf'])
+        self.assertIn('mp01.system=', (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+
+    def test_a_failed_first_pair_leaves_the_bridge_to_retry_at_the_next_update(self):
+        # The bridge booted from the counted entry its update armed.
+        (self.entries / 'marathon-mp01-a-old.conf').rename(self.entries / 'marathon-mp01-b-bridge.conf')
+        self.system('26121902')
+        self.device('26121902')
+        self.arm()
+        # Three tries failed: systemd-boot is back on the fallback, the bridge.
+        (self.entries / 'marathon-mp01-b-26121902_26121902+3.conf').rename(
+            self.entries / 'marathon-mp01-b-26121902_26121902+0-3.conf')
+        self.boot((self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertIn('was armed before', self.arm().stdout)
+        self.assertTrue((self.images / 'old.ext4').exists())
+        self.system('26121903')
+        self.arm()
+        self.assertTrue((self.entries / 'marathon-mp01-b-26121903_26121902+3.conf').exists())
+        self.assertIn('mp01.rootfs_file=/var/lib/marathon/images/old.ext4',
+                      (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertTrue((self.images / 'old.ext4').exists())
+
+
+BRIDGE = REPO / 'packaging/packages/marathon-carrier/marathon-carrier-bridge'
+
+
+class Bridge(unittest.TestCase):
+    """A bridge release's root fetches its device layer; nothing else does."""
+
+    def run_bridge(self, conf, cmdline):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'usr/share/marathon').mkdir(parents=True)
+            (root / 'usr/share/marathon/carrier.conf').write_text(conf)
+            (root / 'proc').mkdir()
+            (root / 'proc/cmdline').write_text(cmdline + '\n')
+            log = root / 'sysupdate.log'
+            stub = root / 'sysupdate'
+            stub.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+            stub.chmod(0o755)
+            env = dict(os.environ, MARATHON_CARRIER_BRIDGE_ROOT=str(root), MARATHON_SYSUPDATE=str(stub))
+            subprocess.run(['sh', str(BRIDGE)], check=True, env=env)
+            return log.read_text() if log.exists() else ''
+
+    def test_a_bridge_root_fetches_the_device_layer(self):
+        self.assertEqual(self.run_bridge(MP01_CONF, LEGACY.split('options ')[1].strip()),
+                         '--component=device update\n')
+
+    def test_a_pair_leaves_it_to_settings(self):
+        self.assertEqual(self.run_bridge(MP01_CONF, f'console=tty0 mp01.system={SYS}1.erofs mp01.state=/s'), '')
+
+    def test_a_whole_image_root_has_no_device_layer(self):
+        conf = MP01_CONF.replace('CARRIER_LAYER=minimal-mp01-device\n', '')
+        self.assertEqual(self.run_bridge(conf, LEGACY.split('options ')[1].strip()), '')
+
 
 if __name__ == '__main__':
     unittest.main()

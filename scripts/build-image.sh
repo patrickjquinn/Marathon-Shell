@@ -431,7 +431,7 @@ if [ "$OTA" = 1 ]; then
         [ -e "$t" ] || continue
         out="$OTA_TRANSFERS"
         case "$t" in */sysupdate.device.d/*) out="$OTA_DEVICE_TRANSFERS"; mkdir -p "$out" ;; esac
-        # @LAYER_VERSION@ stays for marathon-layer split, which knows it.
+        # @LAYER_VERSION@ is the build's version, known after the bump below.
         sed -e "s|@MARATHON_OTA_URL@|${OTA_URL%/}|g" -e "s|@CARRIER_NAME@|$CARRIER_NAME|g" \
             -e "s|@CARRIER_LAYER@|$CARRIER_LAYER|g" "$t" > "$out/$(basename "$t" .in)"
     done
@@ -485,6 +485,11 @@ fi
 
 if [ "$BUMP" -eq 1 ]; then
     (cd "$DURANIUM_DIR" && PATH="$(dirname "$MKOSI_BIN"):$PATH" "$MKOSI_BIN" bump)
+fi
+# A layered build's whole root is a bridge release (docs/RELEASING.md), so
+# its device transfer needs a version too: this build's.
+if [ "$OTA" = 1 ] && [ -d "$OTA_DEVICE_TRANSFERS" ]; then
+    sed -i "s|@LAYER_VERSION@|$(cat "$DURANIUM_DIR/mkosi.version")|g" "$OTA_DEVICE_TRANSFERS"/*.transfer
 fi
 
 # A Pi 5 image with the HackberryPi overlay (mkosi-configure.py installs it

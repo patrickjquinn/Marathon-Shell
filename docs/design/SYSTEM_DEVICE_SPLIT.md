@@ -344,12 +344,33 @@ root before it. The bridge then installs a system image and a device
 layer, and its arm boots the pair, counted, with the bridge root as the
 fallback. If the first split boot fails its tries, the phone is back on
 the bridge root, which retries at the next update. Once a pair is
-blessed, the next arm removes the bridge root and its entries. That
-removal, and a bridge build (a whole root with `CARRIER_LAYER` and the
-split transfers, published on the legacy feed), are stage 3 work. Space is
+blessed, the next arm removes the bridge root and its entries. Space is
 ample (above). The Q25 can take this only after it moves to
 `marathon-carrier` (#589, stage 2): it still runs its own
 `q25-root-install`.
+
+How the bridge works (stage 3):
+
+- **The build.** Any layered build's whole root is a bridge.
+  `build-image.sh` writes the build's version into its device transfer.
+- **The system image** comes through Settings, as any host update does:
+  with its download conditions, notes, restart, and rollback notice. So
+  the pair must be a newer build than the bridge; `marathon-ota` refuses
+  a bridge without one in the feeds beside it.
+- **The device layer** comes through `marathon-carrier-bridge.timer`,
+  which runs only on a root file with `CARRIER_LAYER`, because Settings
+  does not drive the `device` component until stage 2.
+- **The arm** pairs the two at the restart after the system install.
+  - Arming a pair removes every root file that no entry boots.
+  - Once the fallback is a pair, it also removes our entries that still
+    boot a root file.
+- **Publishing.** `marathon-ota` refuses a root with the split transfers
+  but no `marathon-carrier-bridge`, which keeps the Q25 out.
+
+[RELEASING.md](../RELEASING.md#bridge-release-a-carrier-phone-onto-layers)
+says how to cut one. `BridgeTest` in `scripts/ota/test_marathon_ota.py`
+runs the whole path offline: host systemd-sysupdate against a signed
+local feed, and the real arm against verity-sealed layers.
 
 **New installs** flash a userdata image whose carrier already holds a
 pair: `carrier-userdata-image.sh` takes a system image and a device
@@ -450,7 +471,7 @@ build time, about 15 MB.
 | 2 | Q25 on `marathon-carrier` | #589 stage 2, Q25 boot agent |
 | 2 | One userland set (the table above) | per package; Mesa first |
 | 2 | `system` build target and `marathon-system` meta package | image pipeline; after the userland is one set |
-| 3 | Bridge releases: MP01, then Q25, then Jolla | release owner; after the device test below passes |
+| 3 | Bridge releases: MP01, then Q25, then Jolla | bridge mechanism proven offline; MP01 device test step 9 next, then the release owner cuts it |
 | 3 | QEMU dev-sim device layer | image pipeline |
 | 4 | Pi and HackberryPi on layers (reflash) | Pi owner |
 
@@ -547,4 +568,14 @@ until it moves to `marathon-carrier`.
 9. **Bridge** (stage 3 gate): from the device's current release, install
    the bridge root the old way, then the split pair over the air. Expect
    one counted boot into the pair. A forced failure falls back to the
-   bridge root.
+   bridge root. Build and feed as RELEASING.md's bridge section says.
+   Then check:
+   - on the bridge, `marathon-carrier-bridge.service` fetched the device
+     layer;
+   - Settings offered the pair's system, newer than the bridge;
+   - after the restart, the pair is booted, with the bridge as the
+     fallback;
+   - the root before the bridge is gone, and step 3's state carried over;
+   - a pair whose shell never starts falls back to the bridge, and Settings
+     says it didn't start;
+   - the next pair's arm drops the bridge root.

@@ -1,0 +1,16 @@
+#!/bin/sh
+# A bridge release (docs/design/SYSTEM_DEVICE_SPLIT.md, Migration) is a root
+# file whose carrier.conf names a device layer. Settings installs the system
+# image as it installs any update, but not yet the device layer (stage 2):
+# this fetches it, so that the arm can pair the two. On a pair there is
+# nothing to do.
+set -eu
+root=${MARATHON_CARRIER_BRIDGE_ROOT-}
+conf=$root/usr/share/marathon/carrier.conf
+c=$(sed -n 's/^CARRIER_NAME=//p' "$conf" | tail -n 1)
+[ -n "$(sed -n 's/^CARRIER_LAYER=//p' "$conf")" ] || exit 0
+case " $(cat "$root/proc/cmdline") " in
+*" $c.rootfs_file="*) ;;
+*) exit 0 ;;
+esac
+exec ${MARATHON_SYSUPDATE:-/usr/lib/systemd/systemd-sysupdate} --component=device update

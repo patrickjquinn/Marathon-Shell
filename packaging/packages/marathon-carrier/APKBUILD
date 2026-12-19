@@ -6,7 +6,7 @@
 # the Q25's q25-* units made generic; the Q25 still ships its own.
 pkgname=marathon-carrier
 pkgver=1.0.0
-pkgrel=17
+pkgrel=18
 pkgdesc="Marathon userdata carrier: encrypted /home, root growth and over-the-air root install"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -33,21 +33,26 @@ source="
 	marathon-carrier-home-tmpfiles.service
 	marathon-carrier-slot-success
 	marathon-carrier-slot-success.service
+	marathon-carrier-bridge
+	marathon-carrier-bridge.service
+	marathon-carrier-bridge.timer
 "
 
 package() {
 	local f unit
 	for f in marathon-carrier-home-crypt marathon-carrier-root-grow marathon-carrier-root-install marathon-carrier-boot-check marathon-carrier-boot-bless \
-		marathon-carrier-slot-success; do
+		marathon-carrier-slot-success marathon-carrier-bridge; do
 		install -Dm755 "$srcdir/$f" "$pkgdir/usr/libexec/marathon/$f"
 	done
 	# Run over ssh on a developer image; refuses on any other.
 	install -Dm755 "$srcdir/marathon-carrier-home-unlock" "$pkgdir/usr/bin/marathon-carrier-home-unlock"
 	install -Dm644 "$srcdir/marathon-carrier-unl0kr.conf" "$pkgdir/etc/unl0kr.conf.d/90-marathon-carrier.conf"
-	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles slot-success; do
+	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles slot-success \
+		bridge; do
 		install -Dm644 "$srcdir/marathon-carrier-$unit.service" \
 			"$pkgdir/usr/lib/systemd/system/marathon-carrier-$unit.service"
 	done
+	install -Dm644 "$srcdir/marathon-carrier-bridge.timer" "$pkgdir/usr/lib/systemd/system/marathon-carrier-bridge.timer"
 	install -Dm644 "$srcdir/marathon-carrier-home.target" "$pkgdir/usr/lib/systemd/system/marathon-carrier-home.target"
 	# CARRIER_BOOT_BEHIND_PIN=1: the system boots while the PIN is asked.
 	install -Dm755 "$srcdir/marathon-carrier-generator" \
@@ -56,6 +61,7 @@ package() {
 		"$pkgdir/usr/lib/systemd/system/local-fs.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/multi-user.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/graphical.target.wants" \
+		"$pkgdir/usr/lib/systemd/system/timers.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/boot-complete.target.requires"
 	for unit in root-dio root-grow esp-readonly; do
 		ln -s ../marathon-carrier-$unit.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
@@ -68,6 +74,9 @@ package() {
 	ln -s ../marathon-carrier-root-arm.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	ln -s ../marathon-carrier-boot-check.service "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires/"
 	ln -s ../marathon-carrier-boot-bless.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
+	# A bridge release's root fetches the device layer its system update
+	# pairs with (docs/design/SYSTEM_DEVICE_SPLIT.md).
+	ln -s ../marathon-carrier-bridge.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
 	# LK falls back to the other slot once the booted one's tries run out,
 	# unless it is marked successful in misc.
 	ln -s ../marathon-carrier-slot-success.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
@@ -94,7 +103,7 @@ e25e4a28687a4a947066fa598730a04570d32458a5d201d18c2ad3abef5b43d9302f57623c9e8e8b
 63df205323a38c534decdc6a030e872f4c5997778aabed08a619151361d7c1531c90275938511c61a6c1bdb1c75d0739b7d00567bde2ea33c6ba11c952352fa0  marathon-carrier-root-grow
 caa7698ca12c3e4c7c5f8e38fcf5b4d5a74e3221abeda28ac1ccead6fc7d30b1e287cafdd00c4fca4bda51e666e9aa2e78147301404cb0a9239ce37eccdf3efe  marathon-carrier-root-grow.service
 5f38a121b29778d24cfd0150966e20675bbfb55dedac557f50649be59046f38676a5407d38664c20bab1796457825e90f6a883a6b1cec3e6fb617478b2e40621  marathon-carrier-esp-readonly.service
-e0b03fba919a41ef42fe3d111c0868f3faebb52c508193a3106e3cb5f4ef5532857b0d76d78aafa88352fdffdbe340f14bda786e5db0f24a2db7d9d5a4b91efa  marathon-carrier-root-install
+25561e7950fb976b3791f7f4c7048e570dd34adc136d5bb2af7c3ef5c0089375a9d29cbb8dcd4376d94eb79ae10c82b1befd6a57a8d58f288bcd2e5be099c2f4  marathon-carrier-root-install
 d0bc30528a735663e66af5836374914f29c1b1ea2b53e1862c31373c4e4ec1c3c72c672b7dca17d88eb418777703712609f2029e17b788f331d52c7472016c89  marathon-carrier-root-arm.service
 a2afe5fdc1301196c6e50ae3a0d8ea2efba07e39ed158e9ee7b9566784be59fa0878c27293d5ccdfa8e8472b1f134ba38c4fe64e07d16d24222ba7d8c05dc192  marathon-carrier-boot-check
 e6356dbe22d510e08532ff193fa74a7bfbf6af36fc2cb4d730bd4a98927fa4407f42358db75a826a074478cbe0d415ee7b21217453a10b813b2802cc42d26827  marathon-carrier-boot-check.service
@@ -105,4 +114,7 @@ d4bf4fa831f1f185c7ac66549a761e564dce9744f46789754c01546510f6f2802d38ed6fec1728c8
 bfba7bad89a9ebe0862f339a78b6567cc959e5686f27153f0fb02a97716ba9add37e208d84e49e8960873ad16a913d93bffa1fc947c91858ebd5cfa000e59d1b  marathon-carrier-home-tmpfiles.service
 79f1d229a7b17ede8e13831d2ac27d588d85ac8a4e98e2130d765451a5f0fba9da1d3e24c72ec1b36a289a5135d74971219103ea9b20d9383fd16e7002cca06e  marathon-carrier-slot-success
 101428f663f9588c3fbfe59d67e662dfd4b5f8f14bcbcc0506627b8d168c56ebaf608039d0a5c6e23aae10bd490493d761fe5df7cda0db06b35cddcd979333ba  marathon-carrier-slot-success.service
+c452744dee99a868cbc38f730b189446be58ec66065062f1f6415a19b3540c95ae7f2fc1b74ed9bdd61810761d86e1d78e16f0322ba71b367793539fe32f1c47  marathon-carrier-bridge
+190b63dffcbc7177468c4cc16ec4d8e0c1c910bfa27ebbf04a8cc6ddc2e852672c63acad19f6244e0cb8615aa62a466ef7be6352561de6289dc86ec179869a9a  marathon-carrier-bridge.service
+4d331f3c618a78fa9f2e08e30a08616df658825b53c01824949363d8e86d876399da2c49eb8eab3fd9fd72e2710e0ed94fa211b7074c43204eef7c03468f07b8  marathon-carrier-bridge.timer
 "
