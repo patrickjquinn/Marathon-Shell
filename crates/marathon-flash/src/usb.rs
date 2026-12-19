@@ -61,14 +61,41 @@ pub struct Phone {
     info: DeviceInfo,
 }
 
-/// Marathon's USB gadget, up once the phone has started Marathon.
+/// Marathon's USB gadget, up once the phone has started Marathon: the
+/// postmarketOS initramfs's ids, which the Q25's deviceinfo keeps
+/// (marathon-phone's marathon-usb-gadget makes the same gadget).
 pub const MARATHON: (u16, u16) = (0x18d1, 0xd001);
 
-/// Whether a device with VID and PID is on the bus.
-pub fn present((vid, pid): (u16, u16)) -> io::Result<bool> {
+/// How far Marathon's first start is, as its gadget's serial number says
+/// (marathon-phone's marathon-usb-status).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FirstStart {
+    /// The gadget is up: the bootloader started Marathon.
+    Started,
+    /// The root is grown into the whole of userdata.
+    Grown,
+    /// The shell has drawn and the display shows it: on a new install,
+    /// setup.
+    Ready,
+}
+
+impl FirstStart {
+    pub fn from_serial(serial: Option<&str>) -> Self {
+        match serial {
+            Some("marathon-grown") => Self::Grown,
+            Some("marathon-ready") => Self::Ready,
+            _ => Self::Started,
+        }
+    }
+}
+
+/// How far the start of the phone running Marathon on the bus is, if one
+/// is there.
+pub fn first_start() -> io::Result<Option<FirstStart>> {
     Ok(nusb::list_devices()
         .wait()?
-        .any(|d| d.vendor_id() == vid && d.product_id() == pid))
+        .find(|d| (d.vendor_id(), d.product_id()) == MARATHON)
+        .map(|d| FirstStart::from_serial(d.serial_number())))
 }
 
 pub fn phones() -> io::Result<Vec<Phone>> {

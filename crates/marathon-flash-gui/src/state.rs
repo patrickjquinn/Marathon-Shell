@@ -12,7 +12,7 @@ use marathon_flash::gpt::Partition;
 use marathon_flash::image::Plan;
 use marathon_flash::mtk::brom::Identity;
 use marathon_flash::release::Files;
-use marathon_flash::usb::Mode;
+use marathon_flash::usb::{FirstStart, Mode};
 
 use crate::worker::{Event, Written};
 
@@ -162,8 +162,10 @@ pub struct Model {
     pub download_meter: Option<Meter>,
     pub writing: Option<Transfer>,
     pub writing_meter: Option<Meter>,
-    /// The release the phone started after the install.
+    /// The release the phone started after the install, and how far its
+    /// first start is.
     pub started: Option<String>,
+    pub stage: Option<FirstStart>,
     /// The phone's own modem software, once checked: each slot's reason
     /// it can't give Marathon its copy, or none when one slot can.
     pub stock: Option<Vec<String>>,
@@ -251,7 +253,10 @@ impl Model {
                 self.download_meter.get_or_insert_with(|| Meter::start(&t));
                 self.download = Some(t);
             }
-            Event::Started(release) => self.started = Some(release),
+            Event::Started { release, stage } => {
+                self.started = Some(release);
+                self.stage = Some(stage);
+            }
             Event::Release { version, size } => {
                 self.download = Some(Transfer {
                     release: version,
@@ -335,6 +340,7 @@ impl Model {
         self.writing = None;
         self.writing_meter = None;
         self.started = None;
+        self.stage = None;
         self.note = None;
     }
 
@@ -602,7 +608,16 @@ mod tests {
         m.apply(Event::Finished);
         m.apply(Event::Ended { restarted: true });
         m.apply(Event::Gone);
-        m.apply(Event::Started("26121503".into()));
+        m.apply(Event::Started {
+            release: "26121503".into(),
+            stage: FirstStart::Started,
+        });
+        assert_eq!(m.stage, Some(FirstStart::Started));
+        m.apply(Event::Started {
+            release: "26121503".into(),
+            stage: FirstStart::Ready,
+        });
+        assert_eq!(m.stage, Some(FirstStart::Ready));
         assert!(m.finished && m.between.is_none());
         assert_eq!(m.state_of("lk_a"), Some(Written::Holds));
         assert_eq!(m.written.len(), 3);

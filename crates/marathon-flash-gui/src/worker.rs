@@ -31,14 +31,16 @@ use marathon_flash::mtk::loader::Loader;
 use marathon_flash::mtk::xml::{Area, Da};
 use marathon_flash::release::{self, Files};
 use marathon_flash::sim::{Faults, Sim, BOOT_SIZE};
-use marathon_flash::usb::{self, Mode, UsbPipe};
+use marathon_flash::usb::{self, FirstStart, Mode, UsbPipe};
 use marathon_flash::{stock, Table};
 
 use crate::state::Transfer;
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// How long the first start may take before the app stops watching for it.
-const FIRST_START: Duration = Duration::from_secs(300);
+/// How long the first start may take before the app stops watching for it:
+/// the phone says setup is up only once its boot check has held for a while
+/// (q25-boot-check, at least 60 s after the kernel started).
+const FIRST_START: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -99,8 +101,11 @@ pub enum Event {
     Finished,
     /// The job was refused before anything was written, and is dropped.
     Refused(String),
-    /// The phone started the release it was given.
-    Started(String),
+    /// The phone started the release it was given, and got this far.
+    Started {
+        release: String,
+        stage: FirstStart,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,12 +410,30 @@ fn run_job<P: Phone>(
     }
 }
 
-/// Watches for Marathon's USB gadget after an install: its first start.
+/// Watches Marathon's USB gadget after an install, as its first start goes
+/// on, until the phone says setup is up.
 fn await_marathon(version: &str, events: &Sender<Event>) {
     let until = Instant::now() + FIRST_START;
+    let mut last = None;
     while Instant::now() < until && !events.is_closed() {
-        if usb::present(usb::MARATHON).unwrap_or(false) {
-            return send(events, Event::Started(version.into()));
+        // The gadget leaves the bus for a moment each time the phone
+        // changes its serial number.
+        if let Some(stage) = usb::first_start()
+            .ok()
+            .flatten()
+            .filter(|s| Some(*s) != last)
+        {
+            last = Some(stage);
+            send(
+                events,
+                Event::Started {
+                    release: version.into(),
+                    stage,
+                },
+            );
+        }
+        if last == Some(FirstStart::Ready) {
+            return;
         }
         thread::sleep(Duration::from_secs(1));
     }
@@ -447,8 +470,20 @@ fn listen_simulated(mut sim: Sim, events: &Sender<Event>, commands: &Receiver<Co
             Ok(done) => {
                 send(events, Event::Ended { restarted: true });
                 if let Some(version) = done {
-                    pause(4000);
-                    send(events, Event::Started(version));
+                    for (ms, stage) in [
+                        (4000, FirstStart::Started),
+                        (3000, FirstStart::Grown),
+                        (5000, FirstStart::Ready),
+                    ] {
+                        pause(ms);
+                        send(
+                            events,
+                            Event::Started {
+                                release: version.clone(),
+                                stage,
+                            },
+                        );
+                    }
                 }
             }
             Err(e) => send(events, Event::Failed(e.to_string())),

@@ -823,3 +823,22 @@ fn a_failed_restart_is_reported_after_the_failure_it_follows() {
     );
     da.pipe.assert_done();
 }
+
+#[test]
+fn the_gadget_serial_tells_how_far_the_first_start_is() {
+    use crate::usb::FirstStart;
+    assert_eq!(
+        FirstStart::from_serial(Some("postmarketOS")),
+        FirstStart::Started
+    );
+    assert_eq!(FirstStart::from_serial(None), FirstStart::Started);
+    assert_eq!(
+        FirstStart::from_serial(Some("marathon-grown")),
+        FirstStart::Grown
+    );
+    assert_eq!(
+        FirstStart::from_serial(Some("marathon-ready")),
+        FirstStart::Ready
+    );
+    assert!(FirstStart::Started < FirstStart::Grown && FirstStart::Grown < FirstStart::Ready);
+}

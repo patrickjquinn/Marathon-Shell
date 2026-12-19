@@ -17,7 +17,7 @@ use gpui::{
 use marathon_flash::device::{Manifest, Protocol};
 use marathon_flash::mtk::brom::chip;
 use marathon_flash::release;
-use marathon_flash::usb::hex;
+use marathon_flash::usb::{hex, FirstStart};
 
 use crate::phones::{self, Phone, PHONES};
 use crate::state::{Kind, Model, Note, Status, Transfer};
@@ -1597,11 +1597,15 @@ impl MarathonFlash {
     #[allow(clippy::too_many_lines, reason = "one screen's layout")]
     fn first_start(&self, cx: &mut Context<Self>) -> Div {
         let p = self.phone();
-        let started = self.model.started.is_some();
+        let stage = self.model.stage;
+        let ready = stage == Some(FirstStart::Ready);
         let items = [
-            "Bootloader started Marathon",
-            "Storage grown to the whole phone",
-            "Setup is on screen. Choose a PIN there; it also encrypts your files.",
+            (FirstStart::Started, "Bootloader started Marathon"),
+            (FirstStart::Grown, "Storage grown to the whole phone"),
+            (
+                FirstStart::Ready,
+                "Setup is on screen. Choose a PIN there; it also encrypts your files.",
+            ),
         ];
         let n = items.len();
         div()
@@ -1612,7 +1616,7 @@ impl MarathonFlash {
             .flex_col()
             .items_center()
             .gap(px(32.))
-            .child(if started {
+            .child(if ready {
                 ui::done_mark()
             } else {
                 div()
@@ -1640,9 +1644,9 @@ impl MarathonFlash {
                         div()
                             .text_size(px(48.))
                             .font_weight(FontWeight::EXTRA_LIGHT)
-                            .child(if started {
+                            .child(if ready {
                                 format!("Marathon is on your {}", p.short)
-                            } else if self.model.finished {
+                            } else if self.model.finished || stage.is_some() {
                                 "Starting Marathon".into()
                             } else {
                                 "First start".into()
@@ -1652,8 +1656,13 @@ impl MarathonFlash {
                         text(
                             18.,
                             SECONDARY,
-                            if started {
+                            if ready {
                                 "The first start takes a few minutes longer than usual. When setup appears, you can unplug the phone.".to_owned()
+                            } else if stage.is_some() {
+                                format!(
+                                    "The {} is starting Marathon for the first time, which takes a few minutes. Leave it plugged in; this shows when setup is on screen.",
+                                    p.short
+                                )
                             } else if self.model.finished {
                                 format!(
                                     "Marathon is written and checked, and the {} is restarting into it. Leave it plugged in; this shows when Marathon is up.",
@@ -1675,12 +1684,17 @@ impl MarathonFlash {
                     .rounded(px(6.))
                     .px(px(24.))
                     .py(px(8.))
-                    .children(items.iter().enumerate().map(|(i, s)| {
-                        let (mark, colour) = match (started, i + 1 == n) {
-                            (false, _) if i == 0 && self.model.finished => (Icon::Now, TEXT),
-                            (false, _) => (Icon::Next, SECONDARY),
-                            (true, false) => (Icon::Done, TEXT),
-                            (true, true) => (Icon::Now, TEXT),
+                    .children(items.iter().enumerate().map(|(i, (at, s))| {
+                        let waiting = match stage {
+                            Some(reached) => i > 0 && items[i - 1].0 == reached,
+                            None => i == 0 && self.model.finished,
+                        };
+                        let (mark, colour) = match stage {
+                            // Setup waits on the user, not on the phone.
+                            Some(FirstStart::Ready) if i + 1 == n => (Icon::Now, TEXT),
+                            Some(reached) if reached >= *at => (Icon::Done, TEXT),
+                            _ if waiting => (Icon::Busy, TEXT),
+                            _ => (Icon::Next, SECONDARY),
                         };
                         file_row(mark, text(17., colour, *s), div())
                             .when(i + 1 < n, |r| r.border_b_1().border_color(rgb(ELEVATED)))
@@ -1707,7 +1721,7 @@ impl MarathonFlash {
                         text(
                             15.,
                             SECONDARY,
-                            if started {
+                            if ready {
                                 "Updates now arrive over the air. Your Android backup stays in\u{a0}"
                             } else {
                                 "Once installed, updates arrive over the air. Your Android backup stays in\u{a0}"
