@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=83
+pkgrel=84
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -433,6 +433,7 @@ RequiresMountsFor=/var/lib/systemd/pstore
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 ExecStart=/usr/libexec/marathon/pstore-keep
 EOF
 	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
