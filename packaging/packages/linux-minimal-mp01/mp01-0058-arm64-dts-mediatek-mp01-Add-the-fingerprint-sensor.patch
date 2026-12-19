@@ -1,0 +1,138 @@
+From 80a3de8068454a01ded4f4400fd2eaafd06586a4 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 13:13:18 +0000
+Subject: [PATCH] arm64: dts: mediatek: mp01: Add the fingerprint sensor
+
+The side key's FocalTech FT9392 sits on SPI0's pads (GPIO 30-33), with
+its finger-detect interrupt on EINT 8 and its reset on GPIO 10, powered
+from VIO28, as in the stock devicetree. SPI0 itself is the secure
+world's there ("tee-only"): enabled from Linux, the controller takes a
+transfer and never raises its interrupt. The pads and the GPIO block
+are the AP's, so the sensor goes on a spi-gpio bus over the same pins.
+
+libfprint drives the sensor through spidev, so the reset and interrupt
+lines are named for it to request from the GPIO character device.
+
+Tested-on-device: Minimal Phone MP01 on 7.0.0-mp01, the node applied as a
+runtime overlay with this spidev: spidev binds by the compatible, the
+chip ID reads 0x9392 and raw 40x196 frames read back
+
+---
+ .../boot/dts/mediatek/mt6789-minimal-mp01.dts | 87 +++++++++++++++++++
+ 1 file changed, 87 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+index bc768b6..11a8f2e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6789-minimal-mp01.dts
+@@ -406,6 +406,35 @@
+ 				MATRIX_KEY(5, 4, KEY_O)
+ 				MATRIX_KEY(5, 5, KEY_P)>;
+ 	};
++	/*
++	 * The side key's FocalTech FT9392 fingerprint sensor, on SPI0's pads
++	 * (GPIO 30-33). SPI0 itself belongs to the secure world: from Linux
++	 * it takes a transfer and never raises its interrupt. The pads are
++	 * the AP's, so the bus is bit-banged.
++	 */
++	fingerprint_spi: spi {
++		compatible = "spi-gpio";
++		#address-cells = <1>;
++		#size-cells = <0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&fingerprint_spi_pins>;
++		sck-gpios = <&pio 30 GPIO_ACTIVE_HIGH>;
++		mosi-gpios = <&pio 32 GPIO_ACTIVE_HIGH>;
++		miso-gpios = <&pio 33 GPIO_ACTIVE_HIGH>;
++		cs-gpios = <&pio 31 GPIO_ACTIVE_LOW>;
++		num-chipselects = <1>;
++
++		fingerprint@0 {
++			compatible = "focaltech,ft9392";
++			reg = <0>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&fingerprint_pins>;
++			spi-max-frequency = <1000000>;
++			interrupts-extended = <&pio 8 IRQ_TYPE_EDGE_RISING>;
++			reset-gpios = <&pio 10 GPIO_ACTIVE_LOW>;
++			vdd-supply = <&mt6366_vio28_reg>;
++		};
++	};
+ };
+ 
+ &cpu0 {
+@@ -841,6 +870,37 @@
+ };
+ 
+ &pio {
++	/* Lines a userspace driver looks up by name */
++	gpio-line-names =
++		"", "", "", "", "", "", "", "",	/* 0 */
++		"FP_INT", "", "FP_RST_N", "", "", "", "", "",	/* 8 */
++		"", "", "", "", "", "", "", "",	/* 16 */
++		"", "", "", "", "", "", "", "",	/* 24 */
++		"", "", "", "", "", "", "", "",	/* 32 */
++		"", "", "", "", "", "", "", "",	/* 40 */
++		"", "", "", "", "", "", "", "",	/* 48 */
++		"", "", "", "", "", "", "", "",	/* 56 */
++		"", "", "", "", "", "", "", "",	/* 64 */
++		"", "", "", "", "", "", "", "",	/* 72 */
++		"", "", "", "", "", "", "", "",	/* 80 */
++		"", "", "", "", "", "", "", "",	/* 88 */
++		"", "", "", "", "", "", "", "",	/* 96 */
++		"", "", "", "", "", "", "", "",	/* 104 */
++		"", "", "", "", "", "", "", "",	/* 112 */
++		"", "", "", "", "", "", "", "",	/* 120 */
++		"", "", "", "", "", "", "", "",	/* 128 */
++		"", "", "", "", "", "", "", "",	/* 136 */
++		"", "", "", "", "", "", "", "",	/* 144 */
++		"", "", "", "", "", "", "", "",	/* 152 */
++		"", "", "", "", "", "", "", "",	/* 160 */
++		"", "", "", "", "", "", "", "",	/* 168 */
++		"", "", "", "", "", "", "", "",	/* 176 */
++		"", "", "", "", "", "", "", "",	/* 184 */
++		"", "", "", "", "", "", "", "",	/* 192 */
++		"", "", "", "", "", "", "", "",	/* 200 */
++		"", "", "", "", "", "", "", "",	/* 208 */
++		"", "", "", "", "", "";	/* 216 */
++
+ 	disp_pwm_pins: disp-pwm-default-state {
+ 		pins-pwm {
+ 			pinmux = <PINMUX_GPIO84__FUNC_DISP_PWM>;
+@@ -886,6 +946,33 @@
+ 		};
+ 	};
+ 
++	fingerprint_pins: fingerprint-default-state {
++		pins-irq {
++			pinmux = <PINMUX_GPIO8__FUNC_GPIO8>;
++			input-enable;
++			bias-disable;
++		};
++
++		pins-reset {
++			pinmux = <PINMUX_GPIO10__FUNC_GPIO10>;
++		};
++	};
++
++	fingerprint_spi_pins: fingerprint-spi-default-state {
++		pins-bus {
++			pinmux = <PINMUX_GPIO30__FUNC_GPIO30>,
++				 <PINMUX_GPIO31__FUNC_GPIO31>,
++				 <PINMUX_GPIO32__FUNC_GPIO32>;
++			bias-disable;
++		};
++
++		pins-miso {
++			pinmux = <PINMUX_GPIO33__FUNC_GPIO33>;
++			input-enable;
++			bias-pull-down;
++		};
++	};
++
+ 	/* The SCP's sensor buses, handed to the AP's controllers. */
+ 	sensor_i2c1_pins: sensor-i2c1-default-state {
+ 		pins-bus {
+-- 
+2.55.0
+
