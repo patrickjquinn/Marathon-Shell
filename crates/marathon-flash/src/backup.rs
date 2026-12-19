@@ -356,7 +356,8 @@ pub fn verify(dir: &Path, images: &[Image]) -> Result<(), Error> {
     }
 }
 
-fn sha256_of(path: &Path) -> io::Result<(u64, String)> {
+/// The size and SHA-256 of the file at PATH.
+pub fn sha256_of(path: &Path) -> io::Result<(u64, String)> {
     let mut f = File::open(path)?;
     let mut hash = Sha256::new();
     let mut buf = vec![0; 1 << 20];

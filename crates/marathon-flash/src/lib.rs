@@ -10,7 +10,9 @@
 pub mod backup;
 pub mod device;
 pub mod gpt;
+pub mod image;
 pub mod mtk;
+pub mod release;
 #[cfg(test)]
 mod replay;
 #[cfg(test)]
