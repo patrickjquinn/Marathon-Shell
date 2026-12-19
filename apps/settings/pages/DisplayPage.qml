@@ -62,13 +62,18 @@ Page {
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1
-                value: Logic.percent(Display.brightness)
                 valueText: qsTr("%1%").arg(Math.round(sliderValue))
                 onValueChanged: {
                     if (down)
                         page.setBrightness(value);
                 }
                 onReleased: page.setBrightness(value)
+
+                Binding on value {
+                    value: Logic.percent(Display.brightness)
+                    when: !brightness.down
+                    restoreMode: Binding.RestoreNone
+                }
             }
             TextSwitch {
                 objectName: "autoBrightnessSwitch"
@@ -152,6 +157,8 @@ Page {
                 onClicked: Display.nightLightEnabled = !checked
             }
             Slider {
+                id: warmth
+
                 objectName: "nightLightWarmth"
                 width: parent.width
                 // Off while Night light is, unless a schedule will turn it on.
@@ -160,7 +167,6 @@ Page {
                 minimumValue: 0
                 maximumValue: 100
                 stepSize: 1
-                value: Logic.nightLightWarmth(Display.nightLightTemperature)
                 // A warm front light has no colour temperature to show.
                 valueText: Display.warmLightAvailable ? qsTr("%1%").arg(Math.round(sliderValue)) : qsTr("%1 K").arg(Logic.nightLightKelvin(sliderValue))
                 onValueChanged: {
@@ -168,6 +174,12 @@ Page {
                         Display.nightLightTemperature = Logic.nightLightKelvin(value);
                 }
                 onReleased: Display.nightLightTemperature = Logic.nightLightKelvin(value)
+
+                Binding on value {
+                    value: Logic.nightLightWarmth(Display.nightLightTemperature)
+                    when: !warmth.down
+                    restoreMode: Binding.RestoreNone
+                }
             }
             ComboBox {
                 objectName: "nightLightSchedule"
