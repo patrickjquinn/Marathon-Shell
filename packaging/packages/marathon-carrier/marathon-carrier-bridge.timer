@@ -1,0 +1,12 @@
+[Unit]
+Description=Fetch the device layer a bridge release moves to
+Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/design/SYSTEM_DEVICE_SPLIT.md
+ConditionPathExists=/usr/lib/sysupdate.device.d/marathon-10-device.transfer
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

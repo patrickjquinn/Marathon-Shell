@@ -296,5 +296,38 @@ class LayerArm(unittest.TestCase):
         self.assertTrue((self.images / 'old.ext4').exists())
 
 
+BRIDGE = REPO / 'packaging/packages/marathon-carrier/marathon-carrier-bridge'
+
+
+class Bridge(unittest.TestCase):
+    """A bridge release's root fetches its device layer; nothing else does."""
+
+    def run_bridge(self, conf, cmdline):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'usr/share/marathon').mkdir(parents=True)
+            (root / 'usr/share/marathon/carrier.conf').write_text(conf)
+            (root / 'proc').mkdir()
+            (root / 'proc/cmdline').write_text(cmdline + '\n')
+            log = root / 'sysupdate.log'
+            stub = root / 'sysupdate'
+            stub.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+            stub.chmod(0o755)
+            env = dict(os.environ, MARATHON_CARRIER_BRIDGE_ROOT=str(root), MARATHON_SYSUPDATE=str(stub))
+            subprocess.run(['sh', str(BRIDGE)], check=True, env=env)
+            return log.read_text() if log.exists() else ''
+
+    def test_a_bridge_root_fetches_the_device_layer(self):
+        self.assertEqual(self.run_bridge(MP01_CONF, LEGACY.split('options ')[1].strip()),
+                         '--component=device update\n')
+
+    def test_a_pair_leaves_it_to_settings(self):
+        self.assertEqual(self.run_bridge(MP01_CONF, f'console=tty0 mp01.system={SYS}1.erofs mp01.state=/s'), '')
+
+    def test_a_whole_image_root_has_no_device_layer(self):
+        conf = MP01_CONF.replace('CARRIER_LAYER=minimal-mp01-device\n', '')
+        self.assertEqual(self.run_bridge(conf, LEGACY.split('options ')[1].strip()), '')
+
+
 if __name__ == '__main__':
     unittest.main()

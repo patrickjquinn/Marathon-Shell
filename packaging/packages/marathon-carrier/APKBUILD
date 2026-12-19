@@ -33,21 +33,26 @@ source="
 	marathon-carrier-home-tmpfiles.service
 	marathon-carrier-slot-success
 	marathon-carrier-slot-success.service
+	marathon-carrier-bridge
+	marathon-carrier-bridge.service
+	marathon-carrier-bridge.timer
 "
 
 package() {
 	local f unit
 	for f in marathon-carrier-home-crypt marathon-carrier-root-grow marathon-carrier-root-install marathon-carrier-boot-check marathon-carrier-boot-bless \
-		marathon-carrier-slot-success; do
+		marathon-carrier-slot-success marathon-carrier-bridge; do
 		install -Dm755 "$srcdir/$f" "$pkgdir/usr/libexec/marathon/$f"
 	done
 	# Run over ssh on a developer image; refuses on any other.
 	install -Dm755 "$srcdir/marathon-carrier-home-unlock" "$pkgdir/usr/bin/marathon-carrier-home-unlock"
 	install -Dm644 "$srcdir/marathon-carrier-unl0kr.conf" "$pkgdir/etc/unl0kr.conf.d/90-marathon-carrier.conf"
-	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles slot-success; do
+	for unit in home-crypt root-dio root-grow esp-readonly root-arm boot-check boot-bless home-tmpfiles slot-success \
+		bridge; do
 		install -Dm644 "$srcdir/marathon-carrier-$unit.service" \
 			"$pkgdir/usr/lib/systemd/system/marathon-carrier-$unit.service"
 	done
+	install -Dm644 "$srcdir/marathon-carrier-bridge.timer" "$pkgdir/usr/lib/systemd/system/marathon-carrier-bridge.timer"
 	install -Dm644 "$srcdir/marathon-carrier-home.target" "$pkgdir/usr/lib/systemd/system/marathon-carrier-home.target"
 	# CARRIER_BOOT_BEHIND_PIN=1: the system boots while the PIN is asked.
 	install -Dm755 "$srcdir/marathon-carrier-generator" \
@@ -56,6 +61,7 @@ package() {
 		"$pkgdir/usr/lib/systemd/system/local-fs.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/multi-user.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/graphical.target.wants" \
+		"$pkgdir/usr/lib/systemd/system/timers.target.wants" \
 		"$pkgdir/usr/lib/systemd/system/boot-complete.target.requires"
 	for unit in root-dio root-grow esp-readonly; do
 		ln -s ../marathon-carrier-$unit.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/"
@@ -68,6 +74,9 @@ package() {
 	ln -s ../marathon-carrier-root-arm.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	ln -s ../marathon-carrier-boot-check.service "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires/"
 	ln -s ../marathon-carrier-boot-bless.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
+	# A bridge release's root fetches the device layer its system update
+	# pairs with (docs/design/SYSTEM_DEVICE_SPLIT.md).
+	ln -s ../marathon-carrier-bridge.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
 	# LK falls back to the other slot once the booted one's tries run out,
 	# unless it is marked successful in misc.
 	ln -s ../marathon-carrier-slot-success.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/"
@@ -105,4 +114,7 @@ d4bf4fa831f1f185c7ac66549a761e564dce9744f46789754c01546510f6f2802d38ed6fec1728c8
 bfba7bad89a9ebe0862f339a78b6567cc959e5686f27153f0fb02a97716ba9add37e208d84e49e8960873ad16a913d93bffa1fc947c91858ebd5cfa000e59d1b  marathon-carrier-home-tmpfiles.service
 79f1d229a7b17ede8e13831d2ac27d588d85ac8a4e98e2130d765451a5f0fba9da1d3e24c72ec1b36a289a5135d74971219103ea9b20d9383fd16e7002cca06e  marathon-carrier-slot-success
 101428f663f9588c3fbfe59d67e662dfd4b5f8f14bcbcc0506627b8d168c56ebaf608039d0a5c6e23aae10bd490493d761fe5df7cda0db06b35cddcd979333ba  marathon-carrier-slot-success.service
+c452744dee99a868cbc38f730b189446be58ec66065062f1f6415a19b3540c95ae7f2fc1b74ed9bdd61810761d86e1d78e16f0322ba71b367793539fe32f1c47  marathon-carrier-bridge
+190b63dffcbc7177468c4cc16ec4d8e0c1c910bfa27ebbf04a8cc6ddc2e852672c63acad19f6244e0cb8615aa62a466ef7be6352561de6289dc86ec179869a9a  marathon-carrier-bridge.service
+4d331f3c618a78fa9f2e08e30a08616df658825b53c01824949363d8e86d876399da2c49eb8eab3fd9fd72e2710e0ed94fa211b7074c43204eef7c03468f07b8  marathon-carrier-bridge.timer
 "
