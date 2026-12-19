@@ -74,6 +74,8 @@ How it works:
 You can get there in either of two ways:
 
 - From Android, run `adb reboot bootloader`.
+- From Marathon, run `systemctl reboot bootloader` (a kernel with
+  `mp01-0061`).
 - Any U-Boot run that ends with "no OS" goes there by itself.
 
 Then check the phone:
@@ -122,15 +124,17 @@ The default slot is `b`. Slot `a` keeps stock Android as the fallback.
 
 ## Known limits
 
-- **LK's A/B tries count down.** Every boot of the active slot uses one
-  of LK's A/B tries. `--set-active` sets 7, and only Android's
-  boot-control HAL marks a slot successful. Nothing on the Marathon side
-  does that yet, so after seven boots LK falls back to the other slot.
-  - Until Marathon marks the slot successful, run
-    `fastboot --set-active=b` again to restore the tries.
-  - Marking the slot belongs in the OS, after a good boot, as Android
-    does it. It does not belong in U-Boot, which would then mark boots
-    whose kernel never came up.
+- **LK's A/B tries count down until a boot is marked good.** LK keeps
+  the slots in AOSP's `struct bootloader_control`, 32 bytes at offset
+  0x800 of `misc` (magic `BCAB`, two 2-byte slot entries, CRC-32 of the
+  first 28 bytes at 0x1c). `--set-active` gives the slot 7 tries.
+  Each boot of a slot not yet marked successful uses a try;
+  after seven, LK falls back to the other slot.
+  - `marathon-carrier-slot-success` marks the booted slot successful,
+    with 7 tries, after `boot-complete.target`. LK leaves a marked slot's
+    tries alone.
+  - A boot that never reaches `boot-complete.target` leaves the slot
+    unmarked, so a broken install still falls back to stock Android.
 - **Falling back to stock Android after an install.** Once Marathon has
   replaced userdata, stock Android on slot `a` cannot read it. Android
   will offer a factory reset. Accepting it erases the Marathon install.
