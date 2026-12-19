@@ -7,7 +7,7 @@
 # its devices/*/*/device.toml (scripts/ci/check-device-layers.py).
 pkgname=marathon-phone
 pkgver=1.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Marathon phone layer: USB networking, NFC configuration and stock firmware"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -19,6 +19,8 @@ source="
 	marathon-phone.preset
 	marathon-usb-gadget
 	marathon-usb-gadget.service
+	marathon-usb-status
+	marathon-usb-status@.service
 	unudhcpd-usb0.conf
 	marathon-usb.nm.conf
 	70-marathon-neard.rules
@@ -47,6 +49,10 @@ package() {
 	install -Dm644 "$srcdir/marathon-usb-gadget.service" "$sd/marathon-usb-gadget.service"
 	install -d "$sd/usb-gadget.target.wants"
 	ln -s ../marathon-usb-gadget.service "$sd/usb-gadget.target.wants/marathon-usb-gadget.service"
+	# How far the start is, as the gadget's serial number, for Marathon
+	# Flash; a device package says when.
+	install -Dm755 "$srcdir/marathon-usb-status" "$pkgdir/usr/libexec/marathon/marathon-usb-status"
+	install -Dm644 "$srcdir/marathon-usb-status@.service" "$sd/marathon-usb-status@.service"
 	# NFC: an adapter starts neard (the capability's package), and the
 	# shell powers it with the NFC setting.
 	install -Dm644 "$srcdir/70-marathon-neard.rules" "$pkgdir/usr/lib/udev/rules.d/70-marathon-neard.rules"
@@ -64,8 +70,10 @@ package() {
 }
 sha512sums="
 a3c34ccf8e4e8105ccbbefef0ccc90534d7b03c94bb0a8133b5b7ecf0031a586479924495cb3d9297cf76b2a75d2c724d16c94c34af4acd7900775d8451a9b40  marathon-phone.preset
-1d4783312f07722daf37144074d6637a56e3b09664d3687ae1fc143df0412236c56febf7455c6d59b5ecda8482dea62e1f86d57af4eca78290ff0fb9a8c09443  marathon-usb-gadget
+df1825ba041b146f0230baa355cc9ed0d98912b2841e7b6a8450311127ba4f1b321632542478b25ca8104b3cee9c66c571433aed031d653f9c4ac44dd8343909  marathon-usb-gadget
 0678f6caa800b44bde1f535b701950a3114acc60fe0af9059cb6f6cfdfeee2ccee0fe06ba7354c968b6196a1d720351ce615e46720c14fc3e96a29ab55ac4e5e  marathon-usb-gadget.service
+011e922cb4a5448bb1b0fcbdc83278a4c7be9eb9b9adf0247d7c48acf19a3aafe223b72eba007d4c12a0a1d03f0ff8ee0188495034853a733a09a300ec2f9436  marathon-usb-status
+93e4f4002723874a3f672e1fa67dacab01156c8157904c6c37f2f0a71247c90ca8fcbe30f6b0f75cb86c243189406d9a14044837d50767dc9e897ab9bab48239  marathon-usb-status@.service
 9e77ff4f12873407255fcbde236299678e238315b27f57401fcdd50b04c5427f2aacb5836bd5ce7c0aa177106e32085ac2e3505ec486d33f1f583dc7cd0f8d01  unudhcpd-usb0.conf
 98357776e02b8aff3b585280bf9d4a3082ae8ad694ac880616ca66fec423ee2a645bf65840194e51d0345c6a60fa4c426f183a955ac0233e77c1fa476fb90499  marathon-usb.nm.conf
 f5f2618cf19c94da460bde6026bfda45ef6b65b8897c2744301061285ee3b672552fca9a2a774920ec931519631e929df4b7667d1fa71c9ff5b1e8cc304a9db5  70-marathon-neard.rules

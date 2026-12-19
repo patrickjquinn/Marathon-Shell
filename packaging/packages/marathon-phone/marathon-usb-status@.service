@@ -1,0 +1,8 @@
+[Unit]
+Description=Tell the computer on USB how far the start is: %i
+DefaultDependencies=no
+After=sys-kernel-config.mount marathon-usb-gadget.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/marathon/marathon-usb-status %i

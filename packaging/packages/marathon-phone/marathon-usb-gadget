@@ -4,6 +4,9 @@
 # strings and function as setup_usb_network_configfs) once a UDC exists.
 set -eu
 g=/sys/kernel/config/usb_gadget/g1
+mkdir -p /run/marathon-usb
+exec 9> /run/marathon-usb/lock
+flock 9
 [ -z "$(cat "$g/UDC" 2>/dev/null)" ] || exit 0
 for f in /usr/share/deviceinfo/deviceinfo /etc/deviceinfo; do
 	if [ -r "$f" ]; then
@@ -21,7 +24,9 @@ mkdir -p "$g/strings/0x409" "$g/functions/$fn" "$g/configs/c.1/strings/0x409"
 echo "${deviceinfo_usb_idVendor:-0x18D1}" > "$g/idVendor"
 echo "${deviceinfo_usb_idProduct:-0xD001}" > "$g/idProduct"
 echo "${deviceinfo_manufacturer:-}" > "$g/strings/0x409/manufacturer"
-echo "${deviceinfo_usb_serialnumber:-postmarketOS}" > "$g/strings/0x409/serialnumber"
+# How far this start is, if marathon-usb-status has said (Marathon Flash).
+serial=$(cat /run/marathon-usb/serial 2>/dev/null) || serial=${deviceinfo_usb_serialnumber:-postmarketOS}
+echo "$serial" > "$g/strings/0x409/serialnumber"
 echo "${deviceinfo_name:-}" > "$g/strings/0x409/product"
 echo "USB network" > "$g/configs/c.1/strings/0x409/configuration"
 if [ -n "${deviceinfo_usb_network_host_addr:-}" ]; then
