@@ -81,6 +81,8 @@ pub enum Event {
     /// The release is downloaded, checked and its system image read through.
     Prepared(Arc<(Files, Plan)>),
     DownloadFailed(String),
+    /// The release's checksums have no signature, or not the release key's.
+    Unsigned(String),
     /// A partition holds what it should, is being written, or was written
     /// and read back.
     Partition {
@@ -439,7 +441,19 @@ pub fn download(
     let (tx, rx) = async_channel::unbounded();
     thread::spawn(move || {
         if let Err(e) = prepare(&url, &device, &cache, &stop, &tx) {
-            send(&tx, Event::DownloadFailed(format!("{e:#}")));
+            let unsigned = matches!(
+                e.downcast_ref::<marathon_flash::Error>(),
+                Some(marathon_flash::Error::Signature(_))
+            );
+            let e = format!("{e:#}");
+            send(
+                &tx,
+                if unsigned {
+                    Event::Unsigned(e)
+                } else {
+                    Event::DownloadFailed(e)
+                },
+            );
         }
     });
     rx

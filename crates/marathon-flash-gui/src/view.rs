@@ -848,7 +848,12 @@ impl MarathonFlash {
             Some(_) if checked("SHA256SUMS") => file_row(
                 Icon::Done,
                 text(17., TEXT, "Release list"),
-                text(14., ACCENT, "checksums from GitHub · Marathon OS updates"),
+                text(14., ACCENT, "Signature good · Marathon OS updates"),
+            ),
+            _ if self.model.unsigned => file_row(
+                Icon::Failed,
+                text(17., TEXT, "Release list"),
+                text(14., ERROR, "Signature missing or bad · not installing"),
             ),
             _ if running => file_row(
                 Icon::Live,

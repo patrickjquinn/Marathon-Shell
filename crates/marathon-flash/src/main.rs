@@ -277,6 +277,9 @@ fn prepare(m: &Manifest, source: &Source) -> Result<(Files, marathon_flash::imag
                     eprintln!("  {} of {}", size(n), size(total));
                 }
                 release::Step::Progress(_) => {}
+                release::Step::Checked { file, .. } if file == "SHA256SUMS" => {
+                    eprintln!("  SHA256SUMS: signature good (Marathon OS updates)");
+                }
                 release::Step::Checked { file, .. } => eprintln!("  {file}: checksum good"),
             },
             &AtomicBool::new(false),

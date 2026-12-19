@@ -34,6 +34,9 @@ pub enum Error {
     /// Nothing was written, and trying again changes nothing.
     #[error("{0}")]
     Refused(String),
+    /// The release's checksum list has no signature, or not the release key's.
+    #[error("{0}")]
+    Signature(String),
     #[error("{}: {source}", path.display())]
     File {
         path: std::path::PathBuf,

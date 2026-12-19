@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Install releases on the marathon-updates feed: `<device>/<version>`
-//! with the files its manifest writes and a `.SHA256SUMS`. Each file is
-//! checked against that list and against the SHA-256 GitHub recorded when
-//! it was uploaded.
+//! with the files its manifest writes, a `.SHA256SUMS` and its detached
+//! signature `.SHA256SUMS.gpg`. The list must be signed by the release key,
+//! and each file is checked against it and against the SHA-256 GitHub
+//! recorded when it was uploaded.
 
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -12,6 +13,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use pgp::composed::{Deserializable, DetachedSignature, SignedPublicKey};
 use serde::Deserialize;
 
 use crate::device::Install;
@@ -20,6 +22,8 @@ use crate::Error;
 pub const RELEASES: &str =
     "https://api.github.com/repos/patrickjquinn/marathon-updates/releases?per_page=100";
 const USER_AGENT: &str = "marathon-flash";
+/// The key Marathon's updates are signed with, which phones trust too.
+pub const RELEASE_KEY: &str = include_str!("../../../packaging/ota/marathon-ota.asc");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Asset {
@@ -49,6 +53,8 @@ struct Listed {
 pub struct Release {
     pub tag: String,
     pub sums: Asset,
+    /// `<sums>.gpg`, when the release has one.
+    pub signature: Option<Asset>,
     /// One per distinct file the manifest writes, in its order.
     pub files: Vec<Asset>,
 }
@@ -60,7 +66,9 @@ impl Release {
     }
 
     pub fn size(&self) -> u64 {
-        self.sums.size + self.files.iter().map(|a| a.size).sum::<u64>()
+        self.sums.size
+            + self.signature.as_ref().map_or(0, |a| a.size)
+            + self.files.iter().map(|a| a.size).sum::<u64>()
     }
 }
 
@@ -118,8 +126,10 @@ pub fn pick(
             .map(|p| newest(&|n| matches(p, n)))
             .collect();
         if let (Some(sums), Some(files)) = (sums, files) {
+            let sig = format!("{}.gpg", sums.name);
             return Ok(Release {
                 tag: r.tag_name,
+                signature: r.assets.iter().find(|a| a.name == sig).cloned(),
                 sums,
                 files,
             });
@@ -229,6 +239,26 @@ pub fn fetch(
     Ok(dest)
 }
 
+/// Whether SIGNATURE is the signature of armored KEY over SUMS.
+pub fn check_signature(sums: &[u8], signature: &[u8], key: &str) -> Result<(), Error> {
+    let bad = |e: pgp::errors::Error| {
+        Error::Signature(format!(
+            "the release's checksums are not signed by Marathon's release key ({e}); do not install it"
+        ))
+    };
+    let (key, _) = SignedPublicKey::from_string(key).map_err(bad)?;
+    DetachedSignature::from_bytes(signature)
+        .and_then(|sig| sig.verify(&key, sums))
+        .map_err(bad)
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, Error> {
+    fs::read(path).map_err(|source| Error::File {
+        path: path.into(),
+        source,
+    })
+}
+
 /// `sha256sum`'s lines: file name to hash.
 pub fn parse_sums(text: &str) -> HashMap<String, String> {
     text.lines()
@@ -315,8 +345,8 @@ pub enum Step {
     Found { version: String, size: u64 },
     /// Bytes of the whole release on disk so far.
     Progress(u64),
-    /// FILE (a name from the manifest, or "SHA256SUMS") is downloaded and
-    /// checked; SIZE bytes.
+    /// FILE (a name from the manifest, or "SHA256SUMS", whose signature
+    /// is good) is downloaded and checked; SIZE bytes.
     Checked { file: String, size: u64 },
 }
 
@@ -344,11 +374,16 @@ pub fn download(
         Ok::<_, Error>(path)
     };
     let sums_path = get(&release.sums, on)?;
-    let text = fs::read_to_string(&sums_path).map_err(|source| Error::File {
-        path: sums_path.clone(),
-        source,
-    })?;
-    let sums = parse_sums(&text);
+    let Some(signature) = &release.signature else {
+        return Err(Error::Signature(format!(
+            "{} has no signature for its checksums; do not install it",
+            release.tag
+        )));
+    };
+    let sig_path = get(signature, on)?;
+    let text = read(&sums_path)?;
+    check_signature(&text, &read(&sig_path)?, RELEASE_KEY)?;
+    let sums = parse_sums(&String::from_utf8_lossy(&text));
     let digests: HashMap<String, String> = std::iter::once(&release.sums)
         .chain(&release.files)
         .filter_map(|a| {
@@ -393,7 +428,8 @@ pub fn download(
 }
 
 /// Local files for INSTALL: an image built here, with the `.SHA256SUMS`
-/// and the other files beside it.
+/// and the other files beside it. A local build is unsigned; a signature
+/// beside the list is still checked.
 pub fn local(image: &Path, install: &Install) -> Result<Files, Error> {
     let dir = image.parent().unwrap_or_else(|| Path::new("."));
     let name = image
@@ -409,10 +445,13 @@ pub fn local(image: &Path, install: &Install) -> Result<Files, Error> {
     .into_iter()
     .find(|p| p.is_file())
     .ok_or_else(|| Error::Protocol(format!("no checksum list beside {}", image.display())))?;
-    let text = fs::read_to_string(&sums_path).map_err(|source| Error::File {
-        path: sums_path,
-        source,
-    })?;
+    let text = read(&sums_path)?;
+    let mut sig_path = sums_path.into_os_string();
+    sig_path.push(".gpg");
+    let sig_path = PathBuf::from(sig_path);
+    if sig_path.is_file() {
+        check_signature(&text, &read(&sig_path)?, RELEASE_KEY)?;
+    }
     let files = patterns(install)
         .into_iter()
         .map(|p| {
@@ -424,7 +463,12 @@ pub fn local(image: &Path, install: &Install) -> Result<Files, Error> {
             (p.to_owned(), path)
         })
         .collect();
-    check(stem, &parse_sums(&text), files, &HashMap::new())
+    check(
+        stem,
+        &parse_sums(&String::from_utf8_lossy(&text)),
+        files,
+        &HashMap::new(),
+    )
 }
 
 #[cfg(test)]
@@ -454,10 +498,11 @@ mod tests {
         )
     }
 
-    const FULL: [&str; 4] = [
+    const FULL: [&str; 5] = [
         "q.userdata.img.zst",
         "u-boot-q25.bin",
         "q.SHA256SUMS",
+        "q.SHA256SUMS.gpg",
         "gimme-uboot.py",
     ];
 
@@ -475,7 +520,8 @@ mod tests {
         let names: Vec<_> = r.files.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["u-boot-q25.bin", "q.userdata.img.zst"]);
         assert_eq!(r.sums.name, "q.SHA256SUMS");
-        assert_eq!(r.size(), 30);
+        assert_eq!(r.signature.as_ref().unwrap().name, "q.SHA256SUMS.gpg");
+        assert_eq!(r.size(), 40);
         let r = pick(&json, "zinwa-q25", &q25(), Some("zinwa-q25/3")).unwrap();
         assert_eq!(r.tag, "zinwa-q25/3", "a pre-release by name");
         assert!(pick(&json, "zinwa-q25", &q25(), Some("zinwa-q25/1")).is_err());
@@ -518,6 +564,124 @@ mod tests {
             check("1", &HashMap::new(), files(), &HashMap::new()).is_err(),
             "not listed"
         );
+    }
+
+    const TEST_KEY: &str = include_str!("../tests/fixtures/test-key.asc");
+    const TEST_SUMS: &[u8] = include_bytes!("../tests/fixtures/test.SHA256SUMS");
+    const TEST_SIG: &[u8] = include_bytes!("../tests/fixtures/test.SHA256SUMS.gpg");
+    const REAL_SUMS: &[u8] = include_bytes!("../tests/fixtures/release.SHA256SUMS");
+    const REAL_SIG: &[u8] = include_bytes!("../tests/fixtures/release.SHA256SUMS.gpg");
+
+    #[test]
+    fn checks_the_signature_of_the_checksums() {
+        check_signature(TEST_SUMS, TEST_SIG, TEST_KEY).unwrap();
+        check_signature(REAL_SUMS, REAL_SIG, RELEASE_KEY).unwrap();
+        let mut tampered = TEST_SUMS.to_vec();
+        tampered[0] = b'c';
+        let refused = |r: Result<(), Error>| matches!(r, Err(Error::Signature(_)));
+        assert!(
+            refused(check_signature(&tampered, TEST_SIG, TEST_KEY)),
+            "tampered"
+        );
+        assert!(
+            refused(check_signature(TEST_SUMS, TEST_SIG, RELEASE_KEY)),
+            "another key"
+        );
+        assert!(refused(check_signature(TEST_SUMS, b"", TEST_KEY)), "empty");
+    }
+
+    /// Serves FILES (path to body) over HTTP on a free port; returns its base URL.
+    fn serve(files: HashMap<String, Vec<u8>>) -> String {
+        use std::io::{BufRead, BufReader};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut conn in listener.incoming().map_while(Result::ok) {
+                let mut line = String::new();
+                let mut reader = BufReader::new(conn.try_clone().unwrap());
+                reader.read_line(&mut line).unwrap();
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    line.clear();
+                }
+                let (status, body) = files
+                    .get(&path)
+                    .map_or(("404 Not Found", &[][..]), |b| ("200 OK", b.as_slice()));
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                conn.write_all(head.as_bytes()).unwrap();
+                conn.write_all(body).unwrap();
+            }
+        });
+        base
+    }
+
+    /// Downloads a release holding SUMS, and SIG when given, into a fresh cache.
+    fn download_with(sums: &[u8], sig: Option<&[u8]>) -> (Result<Files, Error>, Vec<Step>) {
+        let mut files: HashMap<String, Vec<u8>> = [
+            ("/q.SHA256SUMS".to_owned(), sums.to_vec()),
+            ("/u-boot-q25.bin".to_owned(), b"uboot".to_vec()),
+            ("/q.userdata.img.zst".to_owned(), b"image".to_vec()),
+        ]
+        .into();
+        if let Some(sig) = sig {
+            files.insert("/q.SHA256SUMS.gpg".into(), sig.to_vec());
+        }
+        let names: Vec<(String, usize)> = files
+            .iter()
+            .map(|(p, b)| (p[1..].to_owned(), b.len()))
+            .collect();
+        let base = serve(files);
+        let assets: Vec<String> = names
+            .iter()
+            .map(|(n, size)| {
+                format!(r#"{{"name":"{n}","size":{size},"browser_download_url":"{base}/{n}"}}"#)
+            })
+            .collect();
+        let list = format!(
+            r#"[{{"tag_name":"zinwa-q25/1","published_at":"2026-12-19","assets":[{}]}}]"#,
+            assets.join(",")
+        );
+        let list_url = format!(
+            "{}/list",
+            serve([("/list".into(), list.into_bytes())].into())
+        );
+        let cache = tempfile::tempdir().unwrap();
+        let mut steps = Vec::new();
+        let r = download(
+            &list_url,
+            "zinwa-q25",
+            &q25(),
+            None,
+            cache.path(),
+            &mut |s| steps.push(s),
+            &AtomicBool::new(false),
+        );
+        (r, steps)
+    }
+
+    #[test]
+    fn a_release_without_a_good_signature_is_refused() {
+        let sums_checked = |steps: &[Step]| {
+            steps
+                .iter()
+                .any(|s| matches!(s, Step::Checked { file, .. } if file == "SHA256SUMS"))
+        };
+        for (what, sums, sig) in [
+            ("missing", REAL_SUMS.to_vec(), None),
+            ("another key", TEST_SUMS.to_vec(), Some(TEST_SIG)),
+            ("tampered", [REAL_SUMS, b"\n"].concat(), Some(REAL_SIG)),
+        ] {
+            let (r, steps) = download_with(&sums, sig);
+            assert!(matches!(r, Err(Error::Signature(_))), "{what}: {r:?}");
+            assert!(!sums_checked(&steps), "{what}");
+        }
+        // The real list is signed, but these stand-in files are not in it.
+        let (r, steps) = download_with(REAL_SUMS, Some(REAL_SIG));
+        assert!(sums_checked(&steps));
+        assert!(matches!(r, Err(Error::Protocol(_))), "{r:?}");
     }
 
     #[test]

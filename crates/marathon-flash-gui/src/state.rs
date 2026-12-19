@@ -169,6 +169,8 @@ pub struct Model {
     /// The release, checked and read through.
     pub prepared: Option<Arc<(Files, Plan)>>,
     pub download_failed: Option<String>,
+    /// The download failed because the release's signature is missing or bad.
+    pub unsigned: bool,
     /// The install or restore under way, across sessions.
     pub job: Option<Kind>,
     /// Each partition the job has reached, in order.
@@ -254,10 +256,15 @@ impl Model {
                     total: size,
                 });
                 self.download_failed = None;
+                self.unsigned = false;
             }
             Event::Checked(f, size) => self.checked.push((f, size)),
             Event::Prepared(p) => self.prepared = Some(p),
             Event::DownloadFailed(e) => self.download_failed = Some(e),
+            Event::Unsigned(e) => {
+                self.download_failed = Some(e);
+                self.unsigned = true;
+            }
             Event::Partition { name, state } => self.written(name, state),
             Event::NextSession(name) => self.between = Some(name),
             Event::Refused(e) => {
@@ -391,6 +398,21 @@ mod tests {
     fn starts_waiting() {
         assert_eq!(Model::default().status, Status::Waiting);
         assert!(!Model::default().can_back_up());
+    }
+
+    #[test]
+    fn a_release_without_a_good_signature_fails_until_tried_again() {
+        let mut m = Model::default();
+        let release = || Event::Release {
+            version: "1".into(),
+            size: 1,
+        };
+        m.apply(release());
+        m.apply(Event::Unsigned("not signed".into()));
+        assert!(m.unsigned);
+        assert_eq!(m.download_failed.as_deref(), Some("not signed"));
+        m.apply(release());
+        assert!(!m.unsigned && m.download_failed.is_none());
     }
 
     #[test]
