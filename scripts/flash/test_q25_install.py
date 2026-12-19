@@ -299,7 +299,8 @@ class Table(unittest.TestCase):
 
 
 class Release(unittest.TestCase):
-    def rel(self, tag, published, pre=False, assets=('a.userdata.img.zst', 'a.SHA256SUMS', 'u-boot-q25.bin')):
+    def rel(self, tag, published, pre=False,
+            assets=('a.userdata.img.zst', 'a.SHA256SUMS', 'a.SHA256SUMS.gpg', 'u-boot-q25.bin')):
         return {'tag_name': tag, 'published_at': published, 'prerelease': pre, 'draft': False,
                 'assets': [{'name': n, 'size': 1, 'browser_download_url': n} for n in assets]}
 
@@ -311,10 +312,74 @@ class Release(unittest.TestCase):
         self.assertEqual(qi.pick_release(rels, 'zinwa-q25/3')[0], 'zinwa-q25/3')
         with self.assertRaises(qi.Fail):
             qi.pick_release(rels, 'zinwa-q25/4')
+        self.assertEqual(qi.pick_release(rels)[4]['name'], 'a.SHA256SUMS.gpg')
+        unsigned = self.rel('zinwa-q25/5', '2026-11-30', assets=('a.userdata.img.zst', 'a.SHA256SUMS', 'u-boot-q25.bin'))
+        with self.assertRaises(qi.Fail):
+            qi.pick_release(rels + [unsigned])
+
+    def test_the_embedded_key_is_the_update_key(self):
+        self.assertEqual(qi.RELEASE_KEY, (HERE.parents[1] / 'packaging/ota/marathon-ota.asc').read_text())
 
     def test_parse_sums(self):
         self.assertEqual(qi.parse_sums(f'{"a" * 64}  x.img\n{"B" * 64} *y.bin\nnoise\n'),
                          {'x.img': 'a' * 64, 'y.bin': 'b' * 64})
+
+
+@unittest.skipUnless(shutil.which('gpg') and shutil.which('gpgv'), 'needs gpg and gpgv')
+class Signature(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.keys = {}
+        for who in ('release', 'other'):
+            home = cls.tmp / who
+            home.mkdir(mode=0o700)
+            gpg = ['gpg', '--batch', '--quiet', '--homedir', str(home)]
+            subprocess.run(gpg + ['--passphrase', '', '--pinentry-mode', 'loopback',
+                                  '--quick-generate-key', f'{who} <{who}@example.com>', 'ed25519', 'sign', 'never'],
+                           check=True)
+            armored = subprocess.run(gpg + ['--armor', '--export'], capture_output=True, text=True, check=True).stdout
+            cls.keys[who] = (gpg, armored)
+
+    @classmethod
+    def tearDownClass(cls):
+        for who in cls.keys:
+            subprocess.run(['gpgconf', '--homedir', str(cls.tmp / who), '--kill', 'all'], check=False)
+        shutil.rmtree(cls.tmp)
+
+    def signed(self, signer='release'):
+        d = Path(tempfile.mkdtemp(dir=self.tmp))
+        sums = d / 'a.SHA256SUMS'
+        sums.write_text(f'{"a" * 64}  a.userdata.img.zst\n')
+        subprocess.run(self.keys[signer][0] + ['--detach-sign', '-o', str(d / 'a.SHA256SUMS.gpg'), str(sums)],
+                       check=True)
+        return sums, d / 'a.SHA256SUMS.gpg'
+
+    def test_a_good_signature(self):
+        qi.check_signature(*self.signed(), key=self.keys['release'][1])
+
+    def test_refuses_tampered_checksums(self):
+        sums, sig = self.signed()
+        sums.write_text(f'{"b" * 64}  a.userdata.img.zst\n')
+        with self.assertRaises(qi.Fail):
+            qi.check_signature(sums, sig, key=self.keys['release'][1])
+
+    def test_refuses_another_key(self):
+        with self.assertRaises(qi.Fail):
+            qi.check_signature(*self.signed('other'), key=self.keys['release'][1])
+
+    def test_refuses_a_missing_signature(self):
+        sums, sig = self.signed()
+        sig.unlink()
+        with self.assertRaises(qi.Fail):
+            qi.check_signature(sums, sig, key=self.keys['release'][1])
+
+    def test_a_local_image_with_a_bad_signature_is_refused(self):
+        sums, sig = self.signed('other')
+        image = sums.with_name('a.userdata.img.zst')
+        image.write_bytes(b'')
+        with self.assertRaises(qi.Fail):
+            qi.local_source(image, None)
 
 
 def usb_dev(root, name, vid, pid, devnum=1):
