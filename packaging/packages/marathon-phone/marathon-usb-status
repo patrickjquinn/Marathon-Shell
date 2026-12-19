@@ -1,0 +1,18 @@
+#!/bin/sh
+# Tells the computer on the other end of the USB cable how far this start
+# is, as the gadget's serial number (Marathon Flash's First start step):
+# marathon-STATE. A host reads the serial number only when the gadget
+# enumerates, so a bound gadget is unbound and bound again.
+set -eu
+serial=marathon-$1
+g=/sys/kernel/config/usb_gadget/g1
+mkdir -p /run/marathon-usb
+exec 9> /run/marathon-usb/lock
+flock 9
+# For marathon-usb-gadget, if the gadget is not made yet.
+echo "$serial" > /run/marathon-usb/serial
+[ -d "$g/strings/0x409" ] || exit 0
+udc=$(cat "$g/UDC")
+[ -z "$udc" ] || echo "" > "$g/UDC"
+echo "$serial" > "$g/strings/0x409/serialnumber"
+[ -z "$udc" ] || echo "$udc" > "$g/UDC"

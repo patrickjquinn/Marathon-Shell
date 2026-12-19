@@ -46,6 +46,10 @@ backup = [
   "vbmeta_system_b", "vbmeta_vendor_a", "vbmeta_vendor_b", "seccfg", "proinfo", "nvram", "nvdata",
   "nvcfg", "protect1", "protect2", "persist",
 ]
+# Marathon copies the modem software from one Android slot on its first
+# start (q25-modem's q25-stock-copy): the install asks first when neither
+# slot holds it.
+check_stock = true
 
 # U-Boot goes into both slots before userdata: only then can Android no
 # longer start and claim userdata.

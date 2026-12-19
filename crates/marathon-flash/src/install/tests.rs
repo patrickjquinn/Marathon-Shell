@@ -22,6 +22,9 @@ struct World {
     plan: Plan,
     install: Install,
     disk: Vec<u8>,
+    /// The answer to "install anyway?", and how often it was asked.
+    accept: bool,
+    asked: usize,
 }
 
 fn world() -> World {
@@ -49,6 +52,8 @@ fn world() -> World {
         plan,
         install,
         disk,
+        accept: false,
+        asked: 0,
     }
 }
 
@@ -70,6 +75,7 @@ impl World {
             backups: &backups,
         };
         let mut steps = Vec::new();
+        let (accept, asked) = (self.accept, &mut self.asked);
         let r = read_table(&mut self.sim, 4096).and_then(|table| {
             install(
                 &mut self.sim,
@@ -79,6 +85,10 @@ impl World {
                 BOOT_SIZE,
                 &self.files,
                 &self.plan,
+                &mut |_| {
+                    *asked += 1;
+                    accept
+                },
                 &mut |s| {
                     if !matches!(s, Step::Writing { .. } | Step::Backup(_)) {
                         steps.push(s);
@@ -136,7 +146,13 @@ fn installs_one_write_a_session_lk_first() {
     assert_eq!(r.unwrap(), next("lk_a"));
     assert!(matches!(&steps[0], Step::BackupStarted { images, .. } if images.len() == 26));
     assert!(matches!(&steps[1], Step::BackedUp(_)));
-    assert_eq!(steps[2], Step::Verified("lk_a".into()));
+    assert_eq!(
+        steps[2],
+        Step::Stock(Vec::new()),
+        "the modem software is there"
+    );
+    assert_eq!(steps[3], Step::Verified("lk_a".into()));
+    assert_eq!(w.asked, 0);
     assert_eq!(w.part("lk_b"), sim::stock_lk(0x12), "one write a session");
     let (r, steps) = w.steps();
     assert_eq!(r.unwrap(), next("lk_b"));
@@ -164,6 +180,70 @@ fn installs_one_write_a_session_lk_first() {
         .filter(|n| !n.starts_with('.'))
         .collect();
     assert_eq!(backups.len(), 1, "one backup, made once: {backups:?}");
+}
+
+#[test]
+fn without_the_modem_software_it_asks_and_no_writes_nothing() {
+    let mut w = world();
+    w.sim.wipe_modem().unwrap();
+    let (r, steps) = w.steps();
+    assert!(matches!(r, Err(Error::Refused(_))), "{r:?}");
+    assert_eq!(
+        steps.last(),
+        Some(&Step::Stock(vec![
+            "slot a: md1img_a holds no modem image".into(),
+            "slot b: md1img_b holds no modem image".into(),
+        ]))
+    );
+    assert_eq!(w.asked, 1);
+    assert_eq!(w.part("lk_a"), sim::stock_lk(0x11), "nothing written");
+    assert!(
+        matches!(&steps[0], Step::BackupStarted { .. }),
+        "the backup comes first"
+    );
+}
+
+#[test]
+fn without_the_modem_software_yes_installs_and_asks_once() {
+    let mut w = world();
+    w.sim.wipe_modem().unwrap();
+    w.accept = true;
+    assert_eq!(w.session().unwrap(), next("lk_a"));
+    assert_eq!(w.session().unwrap(), next("lk_b"));
+    assert_eq!(w.session().unwrap(), Outcome::Done);
+    assert_eq!(w.asked, 1, "the answer holds for the later sessions");
+    w.assert_installed();
+}
+
+#[test]
+fn one_slot_with_the_modem_software_is_enough() {
+    let mut w = world();
+    w.sim.reconnect();
+    let table = read_table(&mut w.sim, 4096).unwrap();
+    let sup = table.get("super").unwrap().clone();
+    // vendor_b's file system, in the simulated super.
+    let at = sup.offset + (112 << 10) + 1024 + 56;
+    assert_eq!(w.sim.get(at, 2), [0x53, 0xef]);
+    let problems = |w: &mut World| stock::problems(&mut w.sim, &table).unwrap();
+    assert_eq!(problems(&mut w), Vec::<String>::new());
+    w.sim.wipe_modem().unwrap();
+    let md1_b = table.get("md1img_b").unwrap().offset;
+    let mut head = vec![0u8; 4096];
+    head[8..14].copy_from_slice(b"md1rom");
+    w.sim
+        .write_flash(Area::User, md1_b, 4096, &mut &head[..], &mut |_| {})
+        .unwrap();
+    assert_eq!(problems(&mut w), Vec::<String>::new(), "slot b holds it");
+    w.sim
+        .write_flash(Area::User, at - 56, 512, &mut &[0u8; 512][..], &mut |_| {})
+        .unwrap();
+    assert_eq!(
+        problems(&mut w),
+        [
+            "slot a: md1img_a holds no modem image",
+            "slot b: vendor_b holds no file system Marathon can read; Android or another system has overwritten it",
+        ]
+    );
 }
 
 #[test]
@@ -252,6 +332,7 @@ fn refuses_the_wrong_phone_or_an_image_too_big() {
         BOOT_SIZE,
         &w.files,
         &w.plan,
+        &mut |_| false,
         &mut |_| {},
     );
     let e = e.unwrap_err();
@@ -272,6 +353,7 @@ fn refuses_the_wrong_phone_or_an_image_too_big() {
         BOOT_SIZE,
         &w.files,
         &big,
+        &mut |_| false,
         &mut |_| {},
     );
     assert!(e.unwrap_err().to_string().contains("bigger than"));
@@ -287,6 +369,7 @@ fn refuses_the_wrong_phone_or_an_image_too_big() {
         BOOT_SIZE,
         &w.files,
         &w.plan,
+        &mut |_| false,
         &mut |_| {},
     );
     assert!(e.unwrap_err().to_string().contains("ME ID"));

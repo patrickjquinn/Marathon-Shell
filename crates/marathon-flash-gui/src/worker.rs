@@ -9,7 +9,8 @@
 //! With `MARATHON_FLASH_SIMULATE` set, a simulated Q25 stands in for the
 //! phone and nothing touches USB: `1` for a phone that does what it should,
 //! `cut` for a cable pulled mid-write, `mismatch` for a write that does not
-//! read back, `one-write` for an agent that stops answering after a write.
+//! read back, `one-write` for an agent that stops answering after a write,
+//! `no-modem` for a phone whose Android slots lost their modem software.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,14 +31,16 @@ use marathon_flash::mtk::loader::Loader;
 use marathon_flash::mtk::xml::{Area, Da};
 use marathon_flash::release::{self, Files};
 use marathon_flash::sim::{Faults, Sim, BOOT_SIZE};
-use marathon_flash::usb::{self, Mode, UsbPipe};
-use marathon_flash::Table;
+use marathon_flash::usb::{self, FirstStart, Mode, UsbPipe};
+use marathon_flash::{stock, Table};
 
 use crate::state::Transfer;
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
-/// How long the first start may take before the app stops watching for it.
-const FIRST_START: Duration = Duration::from_secs(300);
+/// How long the first start may take before the app stops watching for it:
+/// the phone says setup is up only once its boot check has held for a while
+/// (q25-boot-check, at least 60 s after the kernel started).
+const FIRST_START: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -61,6 +64,9 @@ pub enum Event {
     BackedUp {
         dir: PathBuf,
     },
+    /// The phone's own modem software was checked: each slot's reason it
+    /// can't give Marathon its copy, or none when one slot can.
+    Stock(Vec<String>),
     /// The session is over; RESTARTED when the phone was told to restart.
     Ended {
         restarted: bool,
@@ -95,8 +101,11 @@ pub enum Event {
     Finished,
     /// The job was refused before anything was written, and is dropped.
     Refused(String),
-    /// The phone started the release it was given.
-    Started(String),
+    /// The phone started the release it was given, and got this far.
+    Started {
+        release: String,
+        stage: FirstStart,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +120,8 @@ pub enum Job {
     Install {
         device: String,
         prepared: Arc<(Files, Plan)>,
+        /// Install even if neither Android slot holds the modem software.
+        anyway: bool,
     },
     Restore {
         device: String,
@@ -156,6 +167,9 @@ fn simulated() -> Option<Sim> {
         },
         _ => Faults::default(),
     };
+    if how == "no-modem" {
+        sim.wipe_modem().ok()?;
+    }
     Some(sim)
 }
 
@@ -254,6 +268,13 @@ fn serve<P: Phone>(
     commands: &Receiver<Command>,
 ) -> Result<Option<String>, marathon_flash::Error> {
     send(events, Event::Partitions(table.partitions.clone()));
+    if pending.is_none()
+        && device::manifests()?
+            .iter()
+            .any(|m| m.install.hwcode == Some(id.hwcode) && m.install.check_stock)
+    {
+        send(events, Event::Stock(stock::problems(phone, table)?));
+    }
     if pending.is_some() {
         return run_job(phone, table, id, boot, pending, events);
     }
@@ -329,6 +350,7 @@ fn run_job<P: Phone>(
             }
             install::Step::Backup(step) => backup_event(step, &images, &mut last, events),
             install::Step::BackedUp(dir) => send(events, Event::BackedUp { dir }),
+            install::Step::Stock(problems) => send(events, Event::Stock(problems)),
             install::Step::Holds(name) => send(events, partition(name, Written::Holds)),
             install::Step::Writing {
                 partition: name,
@@ -344,9 +366,22 @@ fn run_job<P: Phone>(
         }
     };
     let outcome = match &p.job {
-        Job::Install { prepared, .. } => {
+        Job::Install {
+            prepared, anyway, ..
+        } => {
             let (files, plan) = &**prepared;
-            install::install(phone, &t, table, id, boot, files, plan, &mut on)
+            let mut accept = |_: &[String]| *anyway;
+            install::install(
+                phone,
+                &t,
+                table,
+                id,
+                boot,
+                files,
+                plan,
+                &mut accept,
+                &mut on,
+            )
         }
         Job::Restore { .. } => install::restore(phone, &t, table, id, &mut on),
     };
@@ -375,12 +410,30 @@ fn run_job<P: Phone>(
     }
 }
 
-/// Watches for Marathon's USB gadget after an install: its first start.
+/// Watches Marathon's USB gadget after an install, as its first start goes
+/// on, until the phone says setup is up.
 fn await_marathon(version: &str, events: &Sender<Event>) {
     let until = Instant::now() + FIRST_START;
+    let mut last = None;
     while Instant::now() < until && !events.is_closed() {
-        if usb::present(usb::MARATHON).unwrap_or(false) {
-            return send(events, Event::Started(version.into()));
+        // The gadget leaves the bus for a moment each time the phone
+        // changes its serial number.
+        if let Some(stage) = usb::first_start()
+            .ok()
+            .flatten()
+            .filter(|s| Some(*s) != last)
+        {
+            last = Some(stage);
+            send(
+                events,
+                Event::Started {
+                    release: version.into(),
+                    stage,
+                },
+            );
+        }
+        if last == Some(FirstStart::Ready) {
+            return;
         }
         thread::sleep(Duration::from_secs(1));
     }
@@ -417,8 +470,20 @@ fn listen_simulated(mut sim: Sim, events: &Sender<Event>, commands: &Receiver<Co
             Ok(done) => {
                 send(events, Event::Ended { restarted: true });
                 if let Some(version) = done {
-                    pause(4000);
-                    send(events, Event::Started(version));
+                    for (ms, stage) in [
+                        (4000, FirstStart::Started),
+                        (3000, FirstStart::Grown),
+                        (5000, FirstStart::Ready),
+                    ] {
+                        pause(ms);
+                        send(
+                            events,
+                            Event::Started {
+                                release: version.clone(),
+                                stage,
+                            },
+                        );
+                    }
                 }
             }
             Err(e) => send(events, Event::Failed(e.to_string())),

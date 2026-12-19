@@ -25,7 +25,7 @@ use crate::mtk::brom::Identity;
 use crate::mtk::xml::{Area, Da};
 use crate::release::Files;
 use crate::usb::{hex, Pipe};
-use crate::{read, Error, Table};
+use crate::{read, stock, Error, Table};
 
 /// The head of userdata a restore wipes, so that Android sets it up again.
 const WIPE_HEAD: u64 = 64 << 20;
@@ -70,6 +70,9 @@ pub enum Step {
     Backup(backup::Step),
     /// The backup in DIR is finished and checked.
     BackedUp(PathBuf),
+    /// The phone's own modem software was checked: each slot's reason it
+    /// can't give Marathon its copy, or none when one slot can.
+    Stock(Vec<String>),
     /// PARTITION already holds what it should.
     Holds(String),
     Writing {
@@ -106,6 +109,10 @@ struct State {
     /// The image's SHA-256.
     image: Option<String>,
     sample: Vec<Sample>,
+    /// The phone's own modem software was checked, and found or allowed
+    /// to be missing.
+    #[serde(default)]
+    stock_checked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,8 +227,11 @@ fn backup_dir<P: Phone>(
 }
 
 /// One session of installing FILES, whose system image is PLAN: backs the
-/// phone up first if it has no finished backup, then makes the next writes.
-/// BOOT is the size of the phone's first boot area.
+/// phone up first if it has no finished backup, checks the phone's own
+/// modem software once, then makes the next writes. BOOT is the size of
+/// the phone's first boot area. When neither slot holds the modem
+/// software, ACCEPT is asked whether to install anyway; no refuses the
+/// install before anything is written.
 #[allow(clippy::too_many_arguments, reason = "one session's inputs")]
 pub fn install<P: Phone>(
     phone: &mut P,
@@ -231,11 +241,29 @@ pub fn install<P: Phone>(
     boot: u64,
     files: &Files,
     plan: &Plan,
+    accept: &mut dyn FnMut(&[String]) -> bool,
     on: &mut dyn FnMut(Step),
 ) -> Result<Outcome, Error> {
     check(t, table, id, plan.size)?;
     let state = t.state_path(&meid(id)?);
     let dir = backup_dir(phone, t, table, id, boot, on)?;
+    if t.install.check_stock && !load_state(&state).stock_checked {
+        let problems = stock::problems(phone, table)?;
+        on(Step::Stock(problems.clone()));
+        if !problems.is_empty() && !accept(&problems) {
+            return Err(Error::Refused(
+                "nothing was changed. Put Android back with its own firmware, then install again"
+                    .into(),
+            ));
+        }
+        save_state(
+            &state,
+            &State {
+                stock_checked: true,
+                ..load_state(&state)
+            },
+        )?;
+    }
     let mut writes = Vec::new();
     for w in &t.install.write {
         let file = files
@@ -444,7 +472,14 @@ fn write_system<P: Phone>(
     state: &Path,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), Error> {
-    save_state(state, &State::default())?;
+    let stock_checked = load_state(state).stock_checked;
+    save_state(
+        state,
+        &State {
+            stock_checked,
+            ..State::default()
+        },
+    )?;
     let span = plan.span();
     let mut src = Capture {
         inner: Disk::open(image, span)?,
@@ -477,6 +512,7 @@ fn write_system<P: Phone>(
         &State {
             image: Some(plan.sha256.clone()),
             sample,
+            stock_checked,
         },
     )?;
     result

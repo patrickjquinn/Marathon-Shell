@@ -36,6 +36,10 @@ pub struct Install {
     pub session_gap_secs: u64,
     #[serde(default)]
     pub backup: Vec<String>,
+    /// Before the first write, check that one Android slot still holds the
+    /// modem software Marathon copies on its first start (`stock`).
+    #[serde(default)]
+    pub check_stock: bool,
     pub write: Vec<Write>,
     pub set_active: Option<String>,
 }

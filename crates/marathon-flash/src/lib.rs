@@ -18,6 +18,7 @@ pub mod release;
 #[cfg(test)]
 mod replay;
 pub mod sim;
+pub mod stock;
 #[cfg(test)]
 mod tests;
 pub mod usb;

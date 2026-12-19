@@ -58,6 +58,7 @@
         "writes_per_session": {"description": "How many writes the device takes before it must be restarted into download mode or fastboot. Absent: no limit.", "type": "integer", "minimum": 1},
         "session_gap_secs": {"description": "How long the device stays off between two sessions.", "type": "integer", "minimum": 0},
         "backup": {"description": "Saved from the device before the first write: partition names, \"gpt\" for both copies of the partition table and \"preloader\" for the first boot area.", "$ref": "#/$defs/strings"},
+        "check_stock": {"description": "mtk-da: before the first write, check that one Android slot still holds the modem image (md1img) and the system and vendor in super that Marathon copies on its first start; if neither does, the install asks first (q25-install's check_stock).", "type": "boolean"},
         "write": {
           "type": "array",
           "minItems": 1,

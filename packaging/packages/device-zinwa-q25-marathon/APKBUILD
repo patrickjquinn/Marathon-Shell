@@ -1,13 +1,13 @@
 # Q25 session/profile policy; kernel, firmware and image layout are separate.
 pkgname=device-zinwa-q25-marathon
 pkgver=1.0.0
-pkgrel=96
+pkgrel=97
 pkgdesc="Zinwa Q25 Marathon session, UI profile and hardware services"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
 license="Apache-2.0"
 options="!check"
-depends="device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r3 q25-gpu-render mt6789-platform
+depends="device-zinwa-q25 marathon-android marathon-phone>=1.0.0-r5 q25-gpu-render mt6789-platform
  q25-kernel-modules>=7.0.0-r40 q25-connsys-firmware upower-q25 q25-modem q25-gnss-firmware
  marathon-gnssd libcamera>=999990.8.0 libcamera-gstreamer cryptsetup pipewire-filter-graph
  pipewire-filter-graph-builtin neard neard-systemd"
@@ -16,7 +16,7 @@ install="$pkgname.post-install"
 replaces="device-mediatek-g99-marathon"
 source="device-profile.conf q25-shell-session q25-shell-session.software greetd-q25.toml 50-q25-session.conf q25-session.conf.example
  q25-md1-off.service q25-audio.modprobe.conf q25-mt6366.conf HiFi.conf VoiceCall.conf q25-mic-gain.conf
- 61-q25-sensor-local.rules q25.preset q25-root-dio.service q25-root-grow q25-root-grow.service q25-home-crypt
+ 61-q25-sensor-local.rules q25.preset q25-root-dio.service q25-root-grow q25-root-grow.service q25-usb-grown.conf q25-usb-ready.conf q25-home-crypt
  q25-home-crypt.service q25-platform-prepare q25-platform-prepare.service q25-carrier-root q25-zram-swap.service q25-esp-readonly.service
  q25-boot-check q25-boot-check.service q25-boot-bless.service q25-boot-bless q25-root-install q25-root-arm.service q25-lk-update
  q25-lk-update.service q25.xkb-symbols q25-keyboard-layout.env q25-deckard-keyboard.conf q25-deckard-display.conf q25-vconsole.conf
@@ -95,6 +95,13 @@ package() {
     install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
     ln -s ../q25-root-dio.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/q25-root-dio.service"
     ln -s ../q25-root-grow.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/q25-root-grow.service"
+    # Marathon Flash's First start step reads these from the USB gadget's
+    # serial number: marathon-grown once the root is grown, marathon-ready
+    # once the shell is on screen.
+    for state in grown ready; do
+        install -Dm644 "$srcdir/q25-usb-$state.conf" "$pkgdir/usr/lib/systemd/system/marathon-usb-status@$state.service.d/q25.conf"
+    done
+    ln -s ../marathon-usb-status@.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/marathon-usb-status@grown.service"
     # /home is a LUKS2 file beside the root image, opened with the PIN
     # (docs/ENCRYPTION.md).
     install -Dm755 "$srcdir/q25-home-crypt" "$pkgdir/usr/libexec/marathon/q25-home-crypt"
@@ -138,6 +145,7 @@ package() {
     ln -s ../q25-boot-check.service "$pkgdir/usr/lib/systemd/system/boot-complete.target.requires/q25-boot-check.service"
     ln -s ../q25-boot-bless.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/q25-boot-bless.service"
     ln -s ../q25-lk-update.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/q25-lk-update.service"
+    ln -s ../marathon-usb-status@.service "$pkgdir/usr/lib/systemd/system/graphical.target.wants/marathon-usb-status@ready.service"
 
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
     install -Dm644 "$srcdir/q25-zram-swap.service" "$pkgdir/usr/lib/systemd/system/q25-zram-swap.service"
@@ -163,6 +171,8 @@ f4e4daf08d98e11c9395d3cc89f48cf1b393f3e12d400fadb6e4010a2cf75304e8d6c55642c9915f
 dd74eaa4f25b674fc6ed47c7cd1b4ab0dbde1d9cbfe661a69a2c16a5a49a0ba58f05cba5bd834695cd2bd2f2ca06153f38617fb605279038f52db61746df6f57  q25-root-dio.service
 63df205323a38c534decdc6a030e872f4c5997778aabed08a619151361d7c1531c90275938511c61a6c1bdb1c75d0739b7d00567bde2ea33c6ba11c952352fa0  q25-root-grow
 42a5d63e17226632be80493adca33f25bd5dcd5645d96d8d2819051355f53da6823eb04c57aac5fff774c4b963efd92a10bea623943b268612c417cd3cf09b89  q25-root-grow.service
+5990697a3a5c5521204c1311b44381c691e91f43b1bc1bf57866f7383f51f298b7ed0a19d4db99dfb2397a56cef540387dccff5f358cdac312cb3f036672b03f  q25-usb-grown.conf
+2404bfbbbc902df0f074ad81e95650dafe058839412193cd7629f73d20b5396e4be8186c5815af8e3d52f453d49dee74ae6e0f4d4a23a378450433f26cffc30c  q25-usb-ready.conf
 e9e0a66287e42669cc92df81483242ae57913f8f70a7ff31711471633a884c63c757cc84045d3e0e6b4fb82b3b04638e8958123075b30cb6935b9aa792071604  q25-home-crypt
 b20fcb2a507c488c782eb341ef489dd5b597e5df503b190e8e72f4ee9a3c310d9ff9e24211401d61217de1b985d4d276952c8fd640256aa33a651757d2df56df  q25-home-crypt.service
 b56de27623880c795d38953f99745947e8e394356f80a78c435726309efff6ff99e54db53eb235fb62cdcc36032a3e105525b69249200af8eab7ad46d6965458  q25-platform-prepare
