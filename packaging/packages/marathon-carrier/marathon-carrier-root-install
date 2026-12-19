@@ -43,6 +43,9 @@
 # newest device layer that fits it, a state directory carrying this phone's
 # state as the pair's overlay upper, and an entry booting the device
 # layer's kernel. A system no device layer fits is not armed (reason=device).
+# Root files no entry boots any more go, and once the phone runs a pair, so
+# do our entries that boot a root file: a bridge release's root stays the
+# fallback until the pair after the first one is armed.
 set -eu
 
 ESP=/boot
@@ -369,6 +372,25 @@ prune_gone() {
 	prune_boot
 }
 
+# Root files the phone ran before it moved to layers. When the fallback ($1)
+# is a pair, our entries that boot a root file go; then every root file no
+# entry boots.
+prune_roots() {
+	if grep -q "$C\\.system=" "$1"; then
+		for e in "$ENTRIES/marathon-$C-"*.conf; do
+			grep -qs "$C\\.rootfs_file=" "$e" || continue
+			say "remove:   $e (boots a root file)"
+			rm -- "$e"
+		done
+	fi
+	for f in "$CARRIER$IMAGES_REL"/*.ext4; do
+		[ -f "$f" ] || continue
+		grep -qs "$C\\.rootfs_file=$IMAGES_REL/${f##*/}\\( \\|\$\\)" "$ENTRIES"/*.conf && continue
+		say "remove:   $f (no entry boots it)"
+		rm -f -- "$f"
+	done
+}
+
 # Pair state directories that no entry boots any more.
 prune_state() {
 	for d in "$CARRIER$STATE_REL"/*/; do
@@ -515,6 +537,7 @@ arm_pair() {
 		say "remove:   $f"
 		rm -- "$f"
 	done
+	prune_roots "$fallback"
 	prune_boot
 	prune_state
 	sync -f "$ESP"
