@@ -4,14 +4,17 @@
 //! What the window shows, as the worker's events change it.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use marathon_flash::backup::Image;
 use marathon_flash::gpt::Partition;
+use marathon_flash::image::Plan;
 use marathon_flash::mtk::brom::Identity;
+use marathon_flash::release::Files;
 use marathon_flash::usb::Mode;
 
-use crate::worker::Event;
+use crate::worker::{Event, Written};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -22,6 +25,8 @@ pub enum Status {
     /// The agent runs and takes commands.
     Ready,
     Reading,
+    /// Installing or restoring.
+    Writing,
     /// The session is over; the phone has to leave the bus before the next.
     Ended,
 }
@@ -37,6 +42,12 @@ pub enum Note {
     /// Identified without an agent file: the partitions need one.
     NeedsAgent,
     Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Install,
+    Restore,
 }
 
 /// The images being saved into DIR, one after another.
@@ -153,22 +164,29 @@ pub struct Model {
     pub writing_meter: Option<Meter>,
     /// The release the phone started after the install.
     pub started: Option<String>,
+    /// The release's files downloaded and checked so far, and their sizes.
+    pub checked: Vec<(String, u64)>,
+    /// The release, checked and read through.
+    pub prepared: Option<Arc<(Files, Plan)>>,
+    pub download_failed: Option<String>,
+    /// The install or restore under way, across sessions.
+    pub job: Option<Kind>,
+    /// Each partition the job has reached, in order.
+    pub written: Vec<(String, Written)>,
+    /// The partition the last session wrote; the phone has to come back
+    /// in download mode for the next.
+    pub between: Option<String>,
+    /// Every write of the job is done and read back.
+    pub finished: bool,
 }
 
 impl Model {
     pub fn apply(&mut self, event: Event) {
         match event {
             Event::Connected(mode) => {
-                *self = Self {
-                    status: Status::Connected(mode),
-                    backup: self.finished_backup(),
-                    download: self.download.take(),
-                    download_meter: self.download_meter.take(),
-                    writing: self.writing.take(),
-                    writing_meter: self.writing_meter.take(),
-                    started: self.started.take(),
-                    ..Self::default()
-                };
+                self.next_session();
+                self.status = Status::Connected(mode);
+                self.note = None;
             }
             Event::Identified(id) => self.identity = Some(id),
             Event::StartingAgent => self.status = Status::StartingAgent,
@@ -216,35 +234,94 @@ impl Model {
                 }
             }
             Event::Gone => {
-                *self = Self {
-                    note: self.note.take(),
-                    backup: self.finished_backup(),
-                    download: self.download.take(),
-                    download_meter: self.download_meter.take(),
-                    writing: self.writing.take(),
-                    writing_meter: self.writing_meter.take(),
-                    started: self.started.take(),
-                    ..Self::default()
-                };
+                self.next_session();
+                self.status = Status::Waiting;
             }
             Event::Failed(e) => {
                 self.status = Status::Ended;
                 self.note = Some(Note::Failed(e));
+                self.writing = None;
             }
             Event::Downloading(t) => {
                 self.download_meter.get_or_insert_with(|| Meter::start(&t));
                 self.download = Some(t);
             }
-            Event::Writing(t) => {
-                self.writing_meter.get_or_insert_with(|| Meter::start(&t));
-                self.writing = Some(t);
-            }
             Event::Started(release) => self.started = Some(release),
+            Event::Release { version, size } => {
+                self.download = Some(Transfer {
+                    release: version,
+                    done: 0,
+                    total: size,
+                });
+                self.download_failed = None;
+            }
+            Event::Checked(f, size) => self.checked.push((f, size)),
+            Event::Prepared(p) => self.prepared = Some(p),
+            Event::DownloadFailed(e) => self.download_failed = Some(e),
+            Event::Partition { name, state } => self.written(name, state),
+            Event::NextSession(name) => self.between = Some(name),
+            Event::Refused(e) => {
+                self.job = None;
+                self.between = None;
+                self.note = Some(Note::Failed(e));
+            }
+            Event::Finished => {
+                self.finished = true;
+                self.between = None;
+            }
         }
     }
 
-    fn finished_backup(&mut self) -> Option<Backup> {
-        self.backup.take().filter(Backup::finished)
+    /// What the next session starts from: what the phone said about
+    /// itself goes, the job and the files stay.
+    fn next_session(&mut self) {
+        self.identity = None;
+        self.partitions.clear();
+        self.backup = self
+            .backup
+            .take()
+            .filter(|b| b.finished() || self.job.is_some());
+    }
+
+    fn written(&mut self, name: String, state: Written) {
+        self.status = Status::Writing;
+        self.between = None;
+        if let Written::Writing { done, total } = state {
+            let t = Transfer {
+                release: name.clone(),
+                done,
+                total,
+            };
+            if self.writing.as_ref().is_none_or(|w| w.release != name) {
+                self.writing_meter = Some(Meter::start(&t));
+            }
+            self.writing = Some(t);
+        } else {
+            self.writing = None;
+        }
+        match self.written.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, s)) => *s = state,
+            None => self.written.push((name, state)),
+        }
+    }
+
+    pub fn state_of(&self, name: &str) -> Option<Written> {
+        self.written
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, w)| *w)
+    }
+
+    /// Installing or restoring was asked for and confirmed.
+    pub fn start_job(&mut self, kind: Kind) {
+        self.job = Some(kind);
+        self.written.clear();
+        self.between = None;
+        self.finished = false;
+        self.writing = None;
+        self.writing_meter = None;
+        self.started = None;
+        self.note = None;
     }
 
     /// A backup into a new folder in ROOT was asked for; the worker reports
@@ -268,8 +345,17 @@ impl Model {
     pub fn connected(&self) -> bool {
         matches!(
             self.status,
-            Status::Connected(_) | Status::StartingAgent | Status::Ready | Status::Reading
+            Status::Connected(_)
+                | Status::StartingAgent
+                | Status::Ready
+                | Status::Reading
+                | Status::Writing
         )
+    }
+
+    /// Ready to install: the release checked and the phone's agent running.
+    pub fn can_install(&self) -> bool {
+        self.prepared.is_some() && self.status == Status::Ready && self.job.is_none()
     }
 }
 
@@ -466,12 +552,32 @@ mod tests {
         assert!((m.download.as_ref().unwrap().fraction() - 0.25).abs() < f32::EPSILON);
         m.apply(Event::Downloading(t(4)));
         assert!(m.download.as_ref().unwrap().finished());
-        m.apply(Event::Writing(t(2)));
+        m.start_job(Kind::Install);
+        let part = |name: &str, state| Event::Partition {
+            name: name.into(),
+            state,
+        };
+        m.apply(part("lk_a", Written::Writing { done: 2, total: 4 }));
+        assert_eq!(m.status, Status::Writing);
+        assert_eq!(m.writing.as_ref().unwrap().release, "lk_a");
+        m.apply(part("lk_a", Written::Verified));
+        assert!(m.writing.is_none());
+        m.apply(Event::NextSession("lk_a".into()));
+        m.apply(Event::Ended { restarted: true });
+        m.apply(Event::Gone);
+        m.apply(Event::Connected(Mode::Preloader));
+        assert_eq!(m.between.as_deref(), Some("lk_a"), "until the next write");
+        m.apply(part("lk_a", Written::Holds));
+        m.apply(part("lk_b", Written::Verified));
+        m.apply(part("userdata", Written::Verified));
+        m.apply(Event::Finished);
         m.apply(Event::Ended { restarted: true });
         m.apply(Event::Gone);
         m.apply(Event::Started("26121503".into()));
-        m.apply(Event::Connected(Mode::Brom));
-        assert!(m.download.is_some() && m.writing.is_some());
+        assert!(m.finished && m.between.is_none());
+        assert_eq!(m.state_of("lk_a"), Some(Written::Holds));
+        assert_eq!(m.written.len(), 3);
+        assert!(m.download.is_some());
         assert_eq!(m.started.as_deref(), Some("26121503"));
     }
 
