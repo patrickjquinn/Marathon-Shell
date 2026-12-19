@@ -101,10 +101,12 @@ Item {
         // Whole values: the stores take an int.
         stepSize: 1
         Accessible.name: root.a11yName
+        // Any change but the binding's is the user's: a drag, a key, an
+        // accessibility action.
         onValueChanged: {
-            if (!down)
+            if (value === root.value)
                 return;
-            if (value === minimumValue || value === maximumValue)
+            if (down && (value === minimumValue || value === maximumValue))
                 MHaptics.tick();
             root.moved(value);
         }
