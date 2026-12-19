@@ -22,6 +22,11 @@ fail_on_unmatched_commit = true
 tag_pattern = "^v[0-9]"
 commit_preprocessors = [
     { pattern = '^Revert "(.+)"', replace = "revert: $1" },
+    # Squash-merged under their pull request titles (Dec 2026).
+    { pattern = '^Flash.s icon on Wayland, and the 1x splash', replace = "fix(flash): Flash's icon on Wayland, and the 1x splash" },
+    { pattern = '^Marathon Flash: install and restore the Zinwa Q25', replace = "feat(flash): install and restore the Zinwa Q25" },
+    { pattern = '^Sign install releases and verify them in q25-install', replace = "feat(ota): sign install releases and verify them in q25-install" },
+    { pattern = '^Marathon Flash: check the modem software, and a real first-start signal', replace = "feat(flash): check the modem software, and a real first-start signal" },
 ]
 commit_parsers = [
     { message = "^Merge ", skip = true },
