@@ -6,6 +6,7 @@
                        [--gnupghome DIR] [--key ID] [--notes FILE] [--keep N]
                        [--upload RSYNC-DEST | --github OWNER/REPO [--channel C]]
   marathon-ota github-sync --feed DIR --image-id ID --github OWNER/REPO [--channel C]
+  marathon-ota sign-install --github OWNER/REPO --tag DEVICE/V [--gnupghome DIR] [--key ID]
 
 The feed is laid out as the image's sysupdate.d transfers expect: one
 directory per image id holding each kept version's payload, a SHA256SUMS
@@ -17,6 +18,11 @@ compressed root file. With --github the feed directory becomes the assets
 of the release <channel>/<image id> on that repository, which sysupdate
 reads from https://github.com/OWNER/REPO/releases/download/<channel>/<image
 id>/. See docs/OTA.md.
+
+sign-install signs an install release (docs/RELEASING.md) the same way: it
+checks each of the release's files against its <name>.SHA256SUMS and the
+SHA-256 GitHub recorded, adds <name>.SHA256SUMS.gpg, and checks the served
+signature against packaging/ota/marathon-ota.asc, which the installers carry.
 """
 
 import argparse
@@ -38,6 +44,7 @@ CATALOG = "marathon-os.metainfo.xml"
 MANIFEST = "SHA256SUMS"
 SIGNATURE = "SHA256SUMS.gpg"
 KEY_UID = "Marathon OS updates <updates@thrivelobal.com>"
+PUBKEY = Path(__file__).resolve().parents[2] / "packaging" / "ota" / "marathon-ota.asc"
 # GitHub refuses release assets of 2 GiB or more.
 GITHUB_ASSET_MAX = 2 * 1024**3 - 1
 
@@ -52,6 +59,14 @@ def gpg(gnupghome, *args, **kwargs):
     if gnupghome:
         cmd += ["--homedir", str(gnupghome)]
     return subprocess.run(cmd + list(args), check=True, **kwargs)
+
+
+def detach_sign(args, manifest, signature):
+    sign = ["--yes", "--detach-sign", "--output", str(signature)]
+    if args.key:
+        sign += ["--local-user", args.key]
+    gpg(args.gnupghome, *sign, str(manifest))
+    gpg(args.gnupghome, "--verify", str(signature), str(manifest), stderr=subprocess.DEVNULL)
 
 
 def find_artifacts(image_dir, image_id, version):
@@ -254,11 +269,7 @@ def publish(args):
     write_catalog(feed_dir, image_id, kept)
     manifest = write_manifest(feed_dir)
     signature = feed_dir / (SIGNATURE + ".part")
-    sign = ["--yes", "--detach-sign", "--output", str(signature)]
-    if args.key:
-        sign += ["--local-user", args.key]
-    gpg(args.gnupghome, *sign, str(manifest))
-    gpg(args.gnupghome, "--verify", str(signature), str(manifest), stderr=subprocess.DEVNULL)
+    detach_sign(args, manifest, signature)
     # Payload first, manifest last: a client never sees a version whose
     # files are not all in place.
     os.replace(manifest, feed_dir / MANIFEST)
@@ -347,6 +358,61 @@ def served(url):
         return None
 
 
+def sign_install(args):
+    rel = json.loads(gh("api", f"repos/{args.github}/releases/tags/{args.tag}", capture_output=True).stdout)
+    assets = {a["name"]: a for a in rel["assets"]}
+    lists = [n for n in assets if n.endswith(".SHA256SUMS")]
+    if len(lists) != 1:
+        fail(f"{args.tag} has {len(lists)} .SHA256SUMS files; it needs exactly one")
+    name = lists[0]
+    sig = name + ".gpg"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        gh("release", "download", args.tag, "--repo", args.github, "--pattern", name, "--dir", str(tmp))
+        manifest = tmp / name
+        listed = {}
+        for line in manifest.read_text().splitlines():
+            parts = line.split()
+            if len(parts) == 2:
+                listed[parts[1].lstrip("*")] = parts[0].lower()
+        listed[name] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        for n, a in sorted(assets.items()):
+            if n == sig:
+                continue
+            digest = (a.get("digest") or "").removeprefix("sha256:")
+            if len(digest) != 64:
+                fail(f"{args.tag}: GitHub recorded no SHA-256 for {n}")
+            if n not in listed:
+                fail(f"{args.tag}: {n} is not in {name}")
+            if listed[n] != digest:
+                fail(f"{args.tag}: {n} does not match {name}")
+        if sig in assets:
+            print(f"{args.tag}: {sig} is already there")
+        else:
+            detach_sign(args, manifest, tmp / sig)
+            gh("release", "upload", args.tag, "--repo", args.github, str(tmp / sig))
+        # Downloads lag a new asset; check what users are served.
+        base = f"https://github.com/{args.github}/releases/download/{args.tag}/"
+        start = time.monotonic()
+        while (served(base + name) != manifest.read_bytes()
+               or not verifies(served(base + sig), manifest, args.pubkey, tmp)):
+            if time.monotonic() - start > 600:
+                fail(f"{base}{sig} does not verify against {args.pubkey} after 10 minutes")
+            time.sleep(5)
+    print(f"{args.tag}: {sig} verifies against {args.pubkey}")
+
+
+def verifies(signature, manifest, pubkey, tmp):
+    if signature is None:
+        return False
+    keyring = tmp / "pubring.gpg"
+    with open(pubkey, "rb") as armored, open(keyring, "wb") as out:
+        subprocess.run(["gpg", "--dearmor"], stdin=armored, stdout=out, check=True)
+    (tmp / "served.gpg").write_bytes(signature)
+    return subprocess.run(["gpgv", "--keyring", str(keyring), str(tmp / "served.gpg"), str(manifest)],
+                          capture_output=True).returncode == 0
+
+
 def keygen(args):
     home = Path(args.gnupghome)
     home.mkdir(parents=True, exist_ok=True)
@@ -385,6 +451,15 @@ def main():
     g.set_defaults(run=lambda a: github_sync(Path(a.feed).resolve() / a.image_id, a.github,
                                              f"{a.channel}/{a.image_id}", a.channel != "stable"))
 
+    s = sub.add_parser("sign-install", help="sign an install release's SHA256SUMS on GitHub")
+    s.add_argument("--github", required=True, metavar="OWNER/REPO")
+    s.add_argument("--tag", required=True, help="the install release, e.g. zinwa-q25/26121503")
+    s.add_argument("--gnupghome", help="GnuPG home holding the signing key")
+    s.add_argument("--key", help="signing key id (default: the home's default key)")
+    s.add_argument("--pubkey", type=Path, default=PUBKEY,
+                   help="the public key the installers trust (default: packaging/ota/marathon-ota.asc)")
+    s.set_defaults(run=sign_install)
+
     k = sub.add_parser("keygen", help="create an Ed25519 signing key and export its public half")
     k.add_argument("--gnupghome", required=True)
     k.add_argument("--export", required=True, help="where to write the armored public key")
@@ -398,7 +473,8 @@ def main():
         fail("--upload and --github are separate feeds; publish to one at a time")
     if getattr(args, "channel", "stable") not in ("stable", "test"):
         fail("--channel must be stable or test")
-    for tool in (("gpg", "zstd") + (("rsync",) if getattr(args, "upload", None) else ())
+    for tool in (("gpg", "zstd") + (("gpgv",) if args.command == "sign-install" else ())
+                 + (("rsync",) if getattr(args, "upload", None) else ())
                  + (("gh",) if getattr(args, "github", None) else ())):
         if not shutil.which(tool):
             fail(f"{tool} is not installed")

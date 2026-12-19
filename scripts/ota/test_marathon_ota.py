@@ -3,6 +3,8 @@
 import functools
 import hashlib
 import http.server
+import importlib.machinery
+import importlib.util
 import json
 import os
 import shutil
@@ -11,8 +13,10 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 
 TOOL = Path(__file__).resolve().parent / "marathon-ota"
 TRANSFERS = Path(__file__).resolve().parents[2] / "packaging" / "ota" / "sysupdate.d"
@@ -487,6 +491,86 @@ class Q25SysupdateTest(Q25Feed, SysupdateTest):
                          [f"{Q25_IMAGE_ID}_26110201.ext4", f"{Q25_IMAGE_ID}_26110301.ext4"])
         self.assertEqual((images / f"{Q25_IMAGE_ID}_26110201.ext4").read_bytes(), b"26110201")
         self.assertTrue((images / "q25-duranium-20261101-85f6c974.ext4").exists())
+
+
+@unittest.skipUnless(shutil.which("gpg") and shutil.which("gpgv"), "needs gpg and gpgv")
+class SignInstallCase(unittest.TestCase):
+    """sign-install against a stand-in for GitHub's release API."""
+
+    SUMS = "q.SHA256SUMS"
+
+    @classmethod
+    def setUpClass(cls):
+        loader = importlib.machinery.SourceFileLoader("marathon_ota", str(TOOL))
+        cls.ota = importlib.util.module_from_spec(importlib.util.spec_from_loader("marathon_ota", loader))
+        loader.exec_module(cls.ota)
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.gnupg = cls.tmp / "gnupg"
+        cls.pubkey = cls.tmp / "marathon-ota.asc"
+        FeedCase.run_tool("keygen", "--gnupghome", cls.gnupg, "--export", cls.pubkey)
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run(["gpgconf", "--homedir", str(cls.gnupg), "--kill", "all"],
+                       stderr=subprocess.DEVNULL, check=False)
+        shutil.rmtree(cls.tmp)
+
+    def setUp(self):
+        self.files = {"q.userdata.img.zst": b"image", "u-boot-q25.bin": b"uboot"}
+        self.sums = "".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n" for n, b in self.files.items()).encode()
+        self.uploaded = {}
+
+    def assets(self):
+        out = [{"name": n, "digest": "sha256:" + hashlib.sha256(b).hexdigest()}
+               for n, b in {**self.files, self.SUMS: self.sums, **self.uploaded}.items()]
+        return json.dumps({"assets": out})
+
+    def gh(self, *args, **_):
+        if args[0] == "api":
+            return SimpleNamespace(stdout=self.assets())
+        if args[:2] == ("release", "download"):
+            (Path(args[args.index("--dir") + 1]) / self.SUMS).write_bytes(self.sums)
+        elif args[:2] == ("release", "upload"):
+            self.uploaded[Path(args[-1]).name] = Path(args[-1]).read_bytes()
+        return SimpleNamespace(stdout="")
+
+    def served(self, url):
+        name = url.rsplit("/", 1)[1]
+        return self.sums if name == self.SUMS else self.uploaded.get(name)
+
+    def sign(self):
+        args = SimpleNamespace(github="o/r", tag="zinwa-q25/1", gnupghome=self.gnupg, key=None,
+                               pubkey=self.pubkey)
+        with unittest.mock.patch.object(self.ota, "gh", self.gh), \
+                unittest.mock.patch.object(self.ota, "served", self.served):
+            self.ota.sign_install(args)
+
+    def test_uploads_a_signature_that_verifies(self):
+        self.sign()
+        self.assertEqual(list(self.uploaded), [self.SUMS + ".gpg"])
+        sig = self.tmp / "sig"
+        sig.write_bytes(self.uploaded[self.SUMS + ".gpg"])
+        manifest = self.tmp / "manifest"
+        manifest.write_bytes(self.sums)
+        self.assertTrue(self.ota.verifies(sig.read_bytes(), manifest, self.pubkey, self.tmp))
+
+    def test_a_signed_release_is_left_as_it_is(self):
+        self.sign()
+        first = dict(self.uploaded)
+        self.sign()
+        self.assertEqual(self.uploaded, first)
+
+    def test_refuses_a_file_that_does_not_match_the_list(self):
+        self.files["u-boot-q25.bin"] = b"other"
+        with self.assertRaises(SystemExit):
+            self.sign()
+        self.assertEqual(self.uploaded, {})
+
+    def test_refuses_a_file_missing_from_the_list(self):
+        self.sums = self.sums.splitlines(keepends=True)[0]
+        with self.assertRaises(SystemExit):
+            self.sign()
+        self.assertEqual(self.uploaded, {})
 
 
 if __name__ == "__main__":
