@@ -430,6 +430,16 @@ booted_layer() {
 	echo "${f%.erofs}"
 }
 
+# Layer $1's image $2 on $mnt/$1. The running pair's image is already open
+# under verity, where a second loop mount is busy: its tree is at /.marathon.
+mount_layer() {
+	if [ "$3" = "$4" ] && [ -d "$ROOT/.marathon/$1" ]; then
+		mount --bind --make-private "$ROOT/.marathon/$1" "$mnt/$1"
+	else
+		mount -t erofs -o loop,ro "$CARRIER$IMAGES_REL/$2.erofs" "$mnt/$1"
+	fi
+}
+
 arm_pair() {
 	sys=marathon-system_$(osr VARIANT_ID)_$(osr VERSION_ID)_
 	dev=${LAYER}_$(osr VARIANT_ID)_$(osr VERSION_ID)_
@@ -469,8 +479,8 @@ arm_pair() {
 	prune_gone "$booted"
 	mnt=$ROOT/run/marathon-carrier-layer-arm
 	mkdir -p "$mnt/system" "$mnt/device"
-	mount -t erofs -o loop,ro "$CARRIER$IMAGES_REL/$sys$sv.erofs" "$mnt/system" || die "cannot mount system $sv"
-	if ! mount -t erofs -o loop,ro "$CARRIER$IMAGES_REL/$dev$dv.erofs" "$mnt/device"; then
+	mount_layer system "$sys$sv" "$(booted_layer "$booted" system "$sys")" "$sv" || die "cannot mount system $sv"
+	if ! mount_layer device "$dev$dv" "$(booted_layer "$booted" device "$dev")" "$dv"; then
 		umount "$mnt/system"
 		die "cannot mount device layer $dv"
 	fi
