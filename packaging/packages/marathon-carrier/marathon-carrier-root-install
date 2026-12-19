@@ -372,17 +372,15 @@ prune_gone() {
 	prune_boot
 }
 
-# Root files the phone ran before it moved to layers. When the fallback ($1)
-# is a pair, our entries that boot a root file go; then every root file no
-# entry boots.
+# Root files the phone ran before it moved to layers: our entries that boot
+# one go, but for the fallback ($1), then every root file no entry boots.
 prune_roots() {
-	if grep -q "$C\\.system=" "$1"; then
-		for e in "$ENTRIES/marathon-$C-"*.conf; do
-			grep -qs "$C\\.rootfs_file=" "$e" || continue
+	for e in "$ENTRIES/marathon-$C-"*.conf; do
+		if [ "$e" != "$1" ] && grep -qs "$C\\.rootfs_file=" "$e"; then
 			say "remove:   $e (boots a root file)"
 			rm -- "$e"
-		done
-	fi
+		fi
+	done
 	for f in "$CARRIER$IMAGES_REL"/*.ext4; do
 		[ -f "$f" ] || continue
 		grep -qs "$C\\.rootfs_file=$IMAGES_REL/${f##*/}\\( \\|\$\\)" "$ENTRIES"/*.conf && continue

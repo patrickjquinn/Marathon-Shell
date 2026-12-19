@@ -244,8 +244,10 @@ class LayerArm(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.entries.iterdir()), ['marathon-mp01-a-old.conf'])
 
     def test_a_bridge_arms_its_first_pair_and_the_root_before_it_goes(self):
-        # The bridge root (old.ext4) boots; the root it replaced has no entry.
+        # The bridge root (old.ext4) boots; the root it replaced keeps the
+        # entry it was flashed with.
         (self.images / 'before.ext4').write_bytes(b'before the bridge')
+        (self.entries / 'marathon-mp01-mp01-before.conf').write_text(LEGACY.replace('old.ext4', 'before.ext4'))
         (self.images / 'home.luks').write_bytes(b'luks')
         self.system('26121902')
         self.device('26121902')
@@ -254,6 +256,8 @@ class LayerArm(unittest.TestCase):
                          sorted(['home.luks', f'{DEV}26121902.erofs', 'old.ext4', f'{SYS}26121902.erofs']))
         self.assertIn('mp01.rootfs_file=/var/lib/marathon/images/old.ext4',
                       (self.entries / 'marathon-mp01-a-fallback.conf').read_text())
+        self.assertEqual(sorted(p.name for p in self.entries.iterdir()),
+                         ['marathon-mp01-a-fallback.conf', 'marathon-mp01-b-26121902_26121902+3.conf'])
         self.assertFalse((self.root / 'run/marathon-update-arm-failed').exists())
 
     def test_the_pair_after_the_first_drops_the_bridge_root(self):
