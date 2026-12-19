@@ -82,7 +82,7 @@ LEGACY = ('title Marathon\nlinux /mp01-boot/old/linux.efi\ninitrd /mp01-boot/old
           'options console=tty0 pmos_boot_uuid=F362 mp01.rootfs_file=/var/lib/marathon/images/old.ext4\n')
 # A layer image's erofs mounts as its stand-in tree; umount takes several.
 LAYER_MOUNT = ('#!/bin/sh\ncase "$1 $2" in\n'
-               '"-t erofs") rmdir "$6" && ln -s "$5.d" "$6" ;;\n'
+               '"-t erofs") [ ! -e "$5.busy" ] || exit 32; rmdir "$6" && ln -s "$5.d" "$6" ;;\n'
                '"--bind --make-private") rmdir "$4" && ln -s "$3" "$4" ;;\n'
                '*) exit 1 ;;\nesac\n')
 LAYER_UMOUNT = '#!/bin/sh\nfor m; do rm "$m"; done\n'
@@ -221,6 +221,18 @@ class LayerArm(unittest.TestCase):
         self.boot((self.entries / new).read_text())
         out = self.arm().stdout
         self.assertEqual(out, '')
+
+    def test_a_device_update_reuses_the_running_system(self):
+        tree = self.system('26121902')
+        self.device('26121901')
+        self.arm()
+        self.boot((self.entries / 'marathon-mp01-b-26121902_26121901+3.conf').read_text())
+        (self.root / '.marathon').mkdir()
+        (self.root / '.marathon/system').symlink_to(tree)
+        (self.images / f'{SYS}26121902.erofs.busy').touch()
+        self.device('26121902')
+        self.arm()
+        self.assertTrue((self.entries / 'marathon-mp01-b-26121902_26121902+3.conf').is_file())
 
     def test_a_device_layer_without_a_kernel_is_not_armed(self):
         self.system('26121902')
