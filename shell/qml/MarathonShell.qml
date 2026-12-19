@@ -605,13 +605,27 @@ Item {
         id: einkOutput
 
         property real binary: 0
+        property real nudge: 0
 
         fragmentShader: "qrc:/marathon/shaders/eink.frag.qsb"
 
+        // A settle back to quality first shows every pixel a level off, so
+        // the pixels the fast frame left in place are driven again.
+        Timer {
+            id: nudgeTimer
+
+            interval: DeviceProfile.einkNudgeMs
+            onTriggered: einkOutput.nudge = 0
+        }
         Connections {
             function onRefreshModeChanged() {
-                if (Display.refreshMode !== "fast")
+                if (Display.refreshMode !== "fast") {
+                    if (einkOutput.binary > 0 && Display.refreshMode === "quality" && DeviceProfile.einkNudgeMs > 0) {
+                        einkOutput.nudge = 1;
+                        nudgeTimer.restart();
+                    }
                     einkOutput.binary = 0;
+                }
             }
 
             target: Display

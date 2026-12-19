@@ -485,6 +485,7 @@ static QVariantMap deviceProfileMap(const marathon::device::Profile &device) {
         {QStringLiteral("panelDepth"), device.panel_depth},
         {QStringLiteral("panelDpi"), device.panel_dpi},
         {QStringLiteral("displayTechnology"), device.display_technology},
+        {QStringLiteral("einkNudgeMs"), device.eink_nudge_ms},
         {QStringLiteral("cutout"),
          QRect(device.cutout_x, device.cutout_y, device.cutout_width, device.cutout_height)}};
 }

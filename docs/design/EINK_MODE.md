@@ -239,6 +239,16 @@ differently every frame and shimmers on scroll. Known limit: the pattern
 is anchored to the panel, not the content, so dithered greys shimmer
 while they scroll; content-anchored dither needs per-item shaders.
 
+`EINK_NUDGE_MS` in the device profile (or `MARATHON_EINK_NUDGE_MS`; 0,
+the default, is off) is an experiment for "not sharp until a full
+refresh": the CPLD drives only pixels that change, so a pixel that was
+black or white in both the fast frame and the settled one keeps the fast
+waveform's weaker drive. With it set, a settle back to `quality` first
+shows every pixel one grey level off (toward the middle) for that many
+ms, then the true frame, so every pixel is driven twice in `quality`
+without a flash. Whether it sharpens anything is for a camera or an eye
+on the panel to say.
+
 ## Cursor and blinking elements
 
 A still screen must not update. On e-paper:
