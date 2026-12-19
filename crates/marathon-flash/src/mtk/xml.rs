@@ -23,6 +23,9 @@ pub const MAGIC: u32 = 0xfeee_eeef;
 const DT_PROTOCOL_FLOW: u32 = 1;
 const DT_MESSAGE: u32 = 2;
 const WAIT: Duration = Duration::from_secs(60);
+/// How long a write's end may take before the agent is taken to want
+/// mtkclient's extra OK.
+const TAIL_WAIT: Duration = Duration::from_secs(30);
 
 /// The 12-byte header before every message: magic, data type, length.
 pub fn header(len: u32) -> [u8; 12] {
@@ -160,6 +163,17 @@ pub mod cmd {
                 format!("<offset>{offset:#x}</offset>"),
                 format!("<length>{len:#x}</length>"),
                 "<target_file>ROM_0</target_file>".into(),
+            ],
+        )
+    }
+
+    pub fn write_flash(partition: &str, offset: u64, len: u64) -> String {
+        arg(
+            "WRITE-FLASH",
+            &[
+                format!("<partition>{partition}</partition>"),
+                format!("<offset>{offset:#x}</offset>"),
+                format!("<source_file>{}</source_file>", mem(0x800_0000, len)),
             ],
         )
     }
@@ -310,6 +324,19 @@ pub struct Da<P> {
     pub storage: Storage,
     /// The agent's log messages so far.
     pub messages: Vec<String>,
+    /// How this agent ends a write, once one has ended.
+    pub tail: Option<Tail>,
+}
+
+/// How an agent ends a write. mtkclient sends one OK more after the data
+/// (`upload(raw=True)`); an agent that does not wait for it takes it as the
+/// next command and answers nothing more, so each session got one write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tail {
+    /// CMD:END follows the last packet.
+    Direct,
+    /// CMD:END follows only mtkclient's extra OK.
+    ExtraOk,
 }
 
 impl<P: Pipe> Da<P> {
@@ -350,6 +377,7 @@ impl<P: Pipe> Da<P> {
                 lu: [0; 4],
             },
             messages: Vec::new(),
+            tail: None,
         };
         let (_, reply) = da.command_result()?;
         if reply != Reply::Start {
@@ -404,8 +432,17 @@ impl<P: Pipe> Da<P> {
     /// `xread`: the next protocol message's length, past the agent's log
     /// messages.
     fn xread(&mut self) -> Result<usize, Error> {
+        self.xread_within(WAIT)?
+            .ok_or_else(|| Error::Usb(std::io::ErrorKind::TimedOut.into()))
+    }
+
+    /// `xread`, or None if the agent sends nothing for WAIT.
+    fn xread_within(&mut self, wait: Duration) -> Result<Option<usize>, Error> {
         loop {
-            let h = self.pipe.recv(12, WAIT)?;
+            let h = match self.pipe.recv(12, wait) {
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Ok(None),
+                h => h?,
+            };
             let word = |i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
             if word(0) != MAGIC {
                 return Err(Error::Protocol(
@@ -414,7 +451,7 @@ impl<P: Pipe> Da<P> {
             }
             let len = word(8) as usize;
             match word(4) {
-                DT_PROTOCOL_FLOW => return Ok(len),
+                DT_PROTOCOL_FLOW => return Ok(Some(len)),
                 DT_MESSAGE => {}
                 other => {
                     return Err(Error::Protocol(format!(
@@ -751,6 +788,112 @@ impl<P: Pipe> Da<P> {
         let mut out = Vec::new();
         self.read_flash(area, offset, len, &mut out)?;
         Ok(out)
+    }
+
+    /// LEN bytes from SRC to AREA at OFFSET, streamed: `writeflash`, ended
+    /// the way the agent wants (`Tail`). PROGRESS gets the bytes sent so far.
+    pub fn write_flash(
+        &mut self,
+        area: Area,
+        offset: u64,
+        len: u64,
+        src: &mut dyn std::io::Read,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<(), Error> {
+        let (name, _) = self.storage.area(area);
+        let fail = |what: String| Err(Error::Protocol(what));
+        if len == 0 || !len.is_multiple_of(512) {
+            return fail(format!("a write of {len:#x} bytes is not whole sectors"));
+        }
+        if self.send_command(&cmd::write_flash(&name, offset, len), true)? != Sent::Ok {
+            return fail("the phone refused the write".into());
+        }
+        match self.command_result()?.1 {
+            Reply::FileSys { key, .. } if key == "FILE-SIZE" => {}
+            other => {
+                return fail(format!(
+                    "the phone did not ask for the write's size: {other:?}"
+                ))
+            }
+        }
+        let size = usize::try_from(len)?;
+        self.ack_value(size)?;
+        let packet = match self.command_result()?.1 {
+            Reply::Download { packet_length, .. } if packet_length > 0 => packet_length,
+            other => return fail(format!("the phone did not take the data: {other:?}")),
+        };
+        self.ack_value(size)?;
+        if self.response()? != "OK" {
+            return fail("the phone did not take the data".into());
+        }
+        let mut buf = vec![0; packet];
+        let mut sent = 0u64;
+        while sent < len {
+            let n = usize::try_from((len - sent).min(packet as u64))?;
+            src.read_exact(&mut buf[..n]).map_err(|e| match e.kind() {
+                std::io::ErrorKind::UnexpectedEof => {
+                    Error::Protocol(format!("the data ended at {sent:#x} of {len:#x}"))
+                }
+                _ => Error::Usb(e),
+            })?;
+            self.ack_value(0)?;
+            if !self.response()?.contains("OK") {
+                return fail(format!(
+                    "the phone stopped taking data at {:#x}",
+                    offset + sent
+                ));
+            }
+            self.xsend(&buf[..n])?;
+            if !self.response()?.contains("OK") {
+                return fail(format!(
+                    "the phone did not confirm the data at {:#x}",
+                    offset + sent
+                ));
+            }
+            sent += n as u64;
+            progress(sent);
+        }
+        let end = match self.tail {
+            Some(Tail::ExtraOk) => {
+                self.ack()?;
+                self.response()?
+            }
+            tail => {
+                let wait = if tail.is_some() { WAIT } else { TAIL_WAIT };
+                match self.xread_within(wait)? {
+                    Some(n) => {
+                        self.tail = Some(Tail::Direct);
+                        let data = self.pipe.recv(n, WAIT)?;
+                        String::from_utf8_lossy(&data)
+                            .trim_end_matches('\0')
+                            .to_owned()
+                    }
+                    None if tail.is_none() => {
+                        self.tail = Some(Tail::ExtraOk);
+                        self.ack()?;
+                        self.response()?
+                    }
+                    None => return fail("the phone did not finish the write".into()),
+                }
+            }
+        };
+        if get_field(&end, "command") != "CMD:END" {
+            return fail("the phone did not finish the write".into());
+        }
+        self.ack()?;
+        let result = get_field(&end, "result");
+        let back = self.command_result()?.1;
+        if result != "OK" {
+            let message = get_field(&end, "message");
+            return fail(format!(
+                "the phone could not write at {offset:#x}: {}",
+                if message.is_empty() { result } else { message }
+            ));
+        }
+        if back != Reply::Start {
+            return fail("the phone did not come back after the write".into());
+        }
+        Ok(())
     }
 
     /// `shutdown` with the normal boot mode: the phone restarts.

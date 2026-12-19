@@ -323,13 +323,54 @@ pub fn run<R: Reader>(
     attempt.finish(id, images)
 }
 
+fn manifest(dir: &Path) -> Result<Manifest, Error> {
+    let path = dir.join(MANIFEST);
+    let text = fs::read_to_string(&path).map_err(at(&path))?;
+    toml::from_str(&text).map_err(|e| Error::Protocol(format!("{}: {e}", path.display())))
+}
+
+/// The newest finished backup in ROOT of the phone TAG with ME ID MEID
+/// (hex) that ACCEPT takes.
+pub fn find(root: &Path, tag: &str, meid: &str, accept: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = fs::read_dir(root)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name().is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with(&format!("{tag}-")) && !n.ends_with(INCOMPLETE)
+            })
+        })
+        .collect();
+    dirs.sort();
+    dirs.into_iter()
+        .rev()
+        .find(|d| manifest(d).is_ok_and(|m| m.meid.as_deref() == Some(meid)) && accept(d))
+}
+
+/// Image NAME of the backup in DIR, once it checks out against the manifest.
+pub fn load(dir: &Path, name: &str) -> Result<Vec<u8>, Error> {
+    let m = manifest(dir)?;
+    let e = m
+        .image
+        .iter()
+        .find(|e| e.name == name)
+        .ok_or_else(|| Error::Protocol(format!("{} holds no {name}", dir.display())))?;
+    let path = dir.join(&e.file);
+    let data = fs::read(&path).map_err(at(&path))?;
+    if data.len() as u64 != e.size || hex(&Sha256::digest(&data)) != e.sha256 {
+        return Err(Error::Protocol(format!(
+            "{} does not match the backup's manifest",
+            path.display()
+        )));
+    }
+    Ok(data)
+}
+
 /// Checks that DIR's manifest lists every one of IMAGES, and that each file
 /// has the size and SHA-256 it records. Names every image that does not.
 pub fn verify(dir: &Path, images: &[Image]) -> Result<(), Error> {
-    let path = dir.join(MANIFEST);
-    let text = fs::read_to_string(&path).map_err(at(&path))?;
-    let manifest: Manifest =
-        toml::from_str(&text).map_err(|e| Error::Protocol(format!("{}: {e}", path.display())))?;
+    let manifest = manifest(dir)?;
     let mut bad = Vec::new();
     for image in images {
         let Some(e) = manifest.image.iter().find(|e| e.name == image.name) else {
@@ -356,7 +397,8 @@ pub fn verify(dir: &Path, images: &[Image]) -> Result<(), Error> {
     }
 }
 
-fn sha256_of(path: &Path) -> io::Result<(u64, String)> {
+/// The size and SHA-256 of the file at PATH.
+pub fn sha256_of(path: &Path) -> io::Result<(u64, String)> {
     let mut f = File::open(path)?;
     let mut hash = Sha256::new();
     let mut buf = vec![0; 1 << 20];

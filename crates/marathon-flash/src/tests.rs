@@ -309,7 +309,118 @@ fn ufs_da(trace: &str) -> Da<Replay> {
         pipe: Replay::new(trace),
         storage: UFS,
         messages: Vec::new(),
+        tail: None,
     }
+}
+
+/// A write of DATA at 0x1000 of the user area in 0x200-byte packets, up to
+/// the agent's end of the data.
+fn write_trace(s: &mut Session, data: &[u8], packets: usize) {
+    let len = data.len();
+    s.host(&cmd::write_flash("UFS-LUA2", 0x1000, len as u64))
+        .phone("OK");
+    s.reply(
+        "CMD:FILE-SYS-OPERATION",
+        &format!("<arg><key>FILE-SIZE</key><file_path>MEM://0x8000000:{len:#x}</file_path></arg>"),
+    )
+    .ack();
+    s.host(&format!("OK@{len:#x}\0"));
+    s.reply(
+        "CMD:DOWNLOAD-FILE",
+        &format!(
+            "<arg><checksum>CHK_NO</checksum><source_file>MEM://0x8000000:{len:#x}</source_file>\
+             <packet_length>0x200</packet_length></arg>"
+        ),
+    )
+    .ack();
+    s.host(&format!("OK@{len:#x}\0")).phone("OK");
+    for chunk in data.chunks(0x200).take(packets) {
+        s.host("OK@0x0\0").phone("OK");
+        s.raw('>', &xml::header(u32::try_from(chunk.len()).unwrap()))
+            .raw('>', chunk)
+            .phone("OK");
+    }
+}
+
+fn write(da: &mut Da<Replay>, data: &[u8]) -> Result<Vec<u64>, Error> {
+    let mut seen = Vec::new();
+    da.write_flash(
+        Area::User,
+        0x1000,
+        data.len() as u64,
+        &mut &data[..],
+        &mut |n| seen.push(n),
+    )?;
+    Ok(seen)
+}
+
+#[test]
+fn writes_flash_ending_as_the_agent_does() {
+    let data: Vec<u8> = (0..0x600u32).map(|i| (i % 249) as u8).collect();
+    let mut s = Session::default();
+    write_trace(&mut s, &data, usize::MAX);
+    s.end_ok().ack().start();
+    write_trace(&mut s, &data, usize::MAX);
+    s.end_ok().ack().start();
+    let mut da = ufs_da(&s.0);
+    assert_eq!(write(&mut da, &data).unwrap(), [0x200, 0x400, 0x600]);
+    assert_eq!(da.tail, Some(xml::Tail::Direct));
+    write(&mut da, &data).unwrap();
+    da.pipe.assert_done();
+}
+
+#[test]
+fn writes_flash_to_an_agent_that_wants_the_extra_ok() {
+    let data = vec![0xa5; 0x400];
+    let mut s = Session::default();
+    write_trace(&mut s, &data, usize::MAX);
+    s.ack().end_ok().ack().start();
+    write_trace(&mut s, &data, usize::MAX);
+    s.ack().end_ok().ack().start();
+    let mut da = ufs_da(&s.0);
+    write(&mut da, &data).unwrap();
+    assert_eq!(da.tail, Some(xml::Tail::ExtraOk));
+    write(&mut da, &data).unwrap();
+    da.pipe.assert_done();
+}
+
+#[test]
+fn a_write_the_phone_fails_says_why() {
+    let data = vec![0xa5; 0x200];
+    let mut s = Session::default();
+    write_trace(&mut s, &data, usize::MAX);
+    s.reply(
+        "CMD:END",
+        "<result>ERR</result><message>STATUS_WRITE_PROTECT</message>",
+    )
+    .ack()
+    .start();
+    let e = write(&mut ufs_da(&s.0), &data).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "the phone could not write at 0x1000: STATUS_WRITE_PROTECT"
+    );
+    let mut s = Session::default();
+    s.host(&cmd::write_flash("UFS-LUA2", 0x1000, 0x200))
+        .phone("ERR");
+    assert_eq!(
+        write(&mut ufs_da(&s.0), &data).unwrap_err().to_string(),
+        "the phone refused the write"
+    );
+}
+
+#[test]
+fn a_phone_that_goes_away_mid_write_fails_it() {
+    let data = vec![0xa5; 0x600];
+    let mut s = Session::default();
+    write_trace(&mut s, &data, 2);
+    s.host("OK@0x0\0");
+    let e = write(&mut ufs_da(&s.0), &data).unwrap_err();
+    assert!(matches!(e, Error::Usb(_)), "{e}");
+    assert!(
+        write(&mut ufs_da(""), &data[..0x100]).is_err(),
+        "not whole sectors"
+    );
 }
 
 #[test]

@@ -17,6 +17,8 @@ cargo run --release
 
 `MARATHON_FLASH_DA` names the MediaTek download agent to use.
 
+`MARATHON_FLASH_SIMULATE` puts a simulated Zinwa Q25 in place of the phone, so every step can be tried without one; nothing touches USB. `1` is a phone that does what it should, `cut` pulls the cable mid-write, `mismatch` writes something that does not read back, and `one-write` is an agent that stops answering after a write. `MARATHON_FLASH_RELEASES` points the download at another release list than Marathon OS updates on GitHub.
+
 ## Install
 
 ```sh

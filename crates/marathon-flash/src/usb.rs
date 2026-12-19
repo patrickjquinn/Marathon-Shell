@@ -61,6 +61,16 @@ pub struct Phone {
     info: DeviceInfo,
 }
 
+/// Marathon's USB gadget, up once the phone has started Marathon.
+pub const MARATHON: (u16, u16) = (0x18d1, 0xd001);
+
+/// Whether a device with VID and PID is on the bus.
+pub fn present((vid, pid): (u16, u16)) -> io::Result<bool> {
+    Ok(nusb::list_devices()
+        .wait()?
+        .any(|d| d.vendor_id() == vid && d.product_id() == pid))
+}
+
 pub fn phones() -> io::Result<Vec<Phone>> {
     Ok(nusb::list_devices()
         .wait()?

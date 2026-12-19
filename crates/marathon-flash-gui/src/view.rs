@@ -5,6 +5,8 @@
 //! the core cannot do yet keeps its place on screen, disabled and labelled.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -14,16 +16,17 @@ use gpui::{
 };
 use marathon_flash::device::{Manifest, Protocol};
 use marathon_flash::mtk::brom::chip;
+use marathon_flash::release;
 use marathon_flash::usb::hex;
 
 use crate::phones::{self, Phone, PHONES};
-use crate::state::{Model, Note, Status, Transfer};
+use crate::state::{Kind, Model, Note, Status, Transfer};
 use crate::ui::{
     self, ascent, ease_out, icon, link, mono, mono_ascent, phone_drawing, pill, primary, rail_item,
     secondary, spaced, text, title, Icon, Mark, Pill, ACCENT, AMBER, AMBER_FLOOR, AMBER_TEXT,
     ELEVATED, ERROR, FLOOR, HINT, RING, SANS, SECONDARY, SURFACE, TEXT,
 };
-use crate::worker::{self, Command, Event};
+use crate::worker::{self, Command, Event, Job, Written};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Screen {
@@ -55,6 +58,14 @@ pub struct MarathonFlash {
     model: Model,
     commands: Sender<Command>,
     _events: Task<()>,
+    /// The release download, while one runs.
+    fetching: Option<Task<()>>,
+    /// Set to pause the download.
+    stop: Arc<AtomicBool>,
+    /// What waits for the user to allow erasing the phone.
+    confirm: Option<Kind>,
+    /// `ModemManager` is running, and would take the phone's USB port.
+    modem_manager: bool,
 }
 
 impl MarathonFlash {
@@ -76,7 +87,73 @@ impl MarathonFlash {
             model: Model::default(),
             commands,
             _events: events,
+            fetching: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            confirm: None,
+            modem_manager: std::process::Command::new("systemctl")
+                .args(["is-active", "--quiet", "ModemManager"])
+                .status()
+                .is_ok_and(|s| s.success()),
         }
+    }
+
+    /// Downloads and checks the phone's release, unless that is done or
+    /// under way.
+    fn fetch(&mut self, cx: &mut Context<Self>) {
+        if self.fetching.is_some() || self.model.prepared.is_some() || self.manifest().is_none() {
+            return;
+        }
+        let url =
+            std::env::var("MARATHON_FLASH_RELEASES").unwrap_or_else(|_| release::RELEASES.into());
+        let cache = std::env::var_os("XDG_CACHE_HOME")
+            .map_or_else(
+                || std::env::home_dir().unwrap_or_default().join(".cache"),
+                PathBuf::from,
+            )
+            .join("marathon-flash");
+        self.stop.store(false, Ordering::Relaxed);
+        self.model.download_failed = None;
+        let events = worker::download(url, self.phone().id.into(), cache, Arc::clone(&self.stop));
+        self.fetching = Some(cx.spawn(async move |this, cx| {
+            while let Ok(event) = events.recv().await {
+                if this.update(cx, |this, cx| this.apply(event, cx)).is_err() {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                this.fetching = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn pause(&mut self, cx: &mut Context<Self>) {
+        self.stop.store(true, Ordering::Relaxed);
+        cx.notify();
+    }
+
+    /// Starts what the user allowed.
+    fn allow(&mut self, cx: &mut Context<Self>) {
+        let Some(kind) = self.confirm.take() else {
+            return;
+        };
+        let device = self.phone().id.to_owned();
+        let job = match (kind, &self.model.prepared) {
+            (Kind::Install, Some(p)) => Job::Install {
+                device,
+                prepared: Arc::clone(p),
+            },
+            (Kind::Install, None) => return,
+            (Kind::Restore, _) => Job::Restore { device },
+        };
+        self.command(Command::Start {
+            job,
+            root: Self::backups_root(),
+            tag: self.phone().tag.into(),
+        });
+        self.model.start_job(kind);
+        self.go(Screen::Install, cx);
     }
 
     fn apply(&mut self, event: Event, cx: &mut Context<Self>) {
@@ -86,7 +163,13 @@ impl MarathonFlash {
                     self.selected = i;
                 }
             }
-            Event::Partitions(_) if self.screen == Screen::Ready => self.screen = Screen::Download,
+            Event::Partitions(_) if self.screen == Screen::Ready => {
+                self.screen = Screen::Download;
+                self.fetch(cx);
+            }
+            Event::Finished if self.model.job == Some(Kind::Install) => {
+                self.screen = Screen::FirstStart;
+            }
             _ => {}
         }
         self.model.apply(event);
@@ -117,6 +200,9 @@ impl MarathonFlash {
             self.before_agent = self.screen;
         }
         self.screen = screen;
+        if screen == Screen::Download {
+            self.fetch(cx);
+        }
         cx.notify();
     }
 
@@ -181,7 +267,7 @@ impl Render for MarathonFlash {
                     Screen::Choose => self.choose(width, cx),
                     Screen::Ready => self.get_ready(cx),
                     Screen::Download => self.download(cx),
-                    _ => self.install(),
+                    _ => self.install(cx),
                 };
                 div()
                     .flex_1()
@@ -261,6 +347,14 @@ impl MarathonFlash {
                 colour: AMBER_TEXT,
                 ..plain(AMBER, "Backing up · keep the cable in".into())
             },
+            Status::Writing => Pill {
+                floor: AMBER_FLOOR,
+                colour: AMBER_TEXT,
+                ..plain(AMBER, "Checking · keep the cable in".into())
+            },
+            Status::Ended | Status::Waiting if self.model.job.is_some() && !self.model.finished => {
+                plain(AMBER, "Put the phone in download mode again".into())
+            }
             Status::Connected(_) | Status::StartingAgent | Status::Ready
                 if self.screen == Screen::Choose =>
             {
@@ -347,7 +441,7 @@ impl MarathonFlash {
             let installs = phones::manifest(&self.manifests, p).is_some();
             let (status, colour) = if connected == Some(i) {
                 let state = match self.model.status {
-                    Status::Ready | Status::Reading => "ready",
+                    Status::Ready | Status::Reading | Status::Writing => "ready",
                     Status::Connected(mode) => mode.name(),
                     _ => "starting",
                 };
@@ -507,11 +601,16 @@ impl MarathonFlash {
                     .child(side.flex_1().min_w(px(0.))),
             )
             .child(self.checks())
-            .child(
-                footer()
-                    .child(back)
-                    .child(text(15., SECONDARY, "Continues by itself when the phone appears")),
-            )
+            .child(footer().child(back).child(
+                if self.model.status == Status::Ready && !self.model.partitions.is_empty() {
+                    primary("continue", "Continue", true)
+                        .on_click(cx.listener(|this, _, _, cx| this.go(Screen::Download, cx)))
+                        .into_any_element()
+                } else {
+                    text(15., SECONDARY, "Continues by itself when the phone appears")
+                        .into_any_element()
+                },
+            ))
     }
 
     fn steps(&self, cx: &mut Context<Self>) -> Div {
@@ -687,7 +786,7 @@ impl MarathonFlash {
                 "Starting the download agent…".into(),
                 mono(14., SECONDARY, "MTK_DA"),
             ),
-            (Status::Ready | Status::Reading, _) => check(
+            (Status::Ready | Status::Reading | Status::Writing, _) => check(
                 Icon::Done,
                 format!("Found the {} in download mode", p.short).into(),
                 text(14., SECONDARY, "ready"),
@@ -722,11 +821,19 @@ impl MarathonFlash {
                     },
                 ),
             ),
-            check(
-                Icon::Next,
-                "ModemManager is paused while we install".into(),
-                text(14., SECONDARY, "not yet available"),
-            ),
+            if self.modem_manager {
+                check(
+                    Icon::Failed,
+                    "ModemManager is running and takes the phone's USB port".into(),
+                    mono(14., SECONDARY, "sudo systemctl stop ModemManager"),
+                )
+            } else {
+                check(
+                    Icon::Done,
+                    "ModemManager is not running".into(),
+                    text(14., SECONDARY, "set up"),
+                )
+            },
             phone,
         ])
     }
@@ -734,43 +841,76 @@ impl MarathonFlash {
     #[allow(clippy::too_many_lines, reason = "one screen's layout")]
     fn download(&self, cx: &mut Context<Self>) -> Div {
         let d = self.model.download.as_ref();
-        let finished = d.is_some_and(Transfer::finished);
+        let prepared = self.model.prepared.is_some();
+        let running = self.fetching.is_some();
+        let checked = |f: &str| self.model.checked.iter().any(|(c, _)| c == f);
         let mut rows = vec![match d {
-            Some(_) => file_row(
+            Some(_) if checked("SHA256SUMS") => file_row(
                 Icon::Done,
                 text(17., TEXT, "Release list"),
-                text(14., ACCENT, "signature good · Marathon OS updates"),
+                text(14., ACCENT, "Signature good · Marathon OS updates"),
             ),
-            None => file_row(
+            _ if self.model.unsigned => file_row(
+                Icon::Failed,
+                text(17., TEXT, "Release list"),
+                text(14., ERROR, "Signature missing or bad · not installing"),
+            ),
+            _ if running => file_row(
+                Icon::Live,
+                text(17., TEXT, "Release list"),
+                text(14., SECONDARY, "asking Marathon OS updates"),
+            ),
+            _ => file_row(
                 Icon::Next,
                 text(17., SECONDARY, "Release list"),
-                text(14., SECONDARY, "not yet available"),
+                text(14., SECONDARY, "Marathon OS updates"),
             ),
         }];
         for w in self.writes() {
+            let file = self
+                .model
+                .prepared
+                .as_ref()
+                .and_then(|p| p.0.get(&w.file))
+                .map_or_else(|| w.file.clone(), file_name);
             rows.push(match d {
-                Some(d) if w.is_system() && !finished => file_row(
+                _ if checked(&w.file) && (prepared || !w.is_system()) => file_row(
+                    Icon::Done,
+                    text(17., TEXT, w.download_label()),
+                    mono(
+                        14.,
+                        SECONDARY,
+                        format!("{} · sha256 ok", self.file_size(&w.file)),
+                    ),
+                ),
+                _ if checked(&w.file) && self.model.download_failed.is_some() => file_row(
+                    Icon::Failed,
+                    text(17., TEXT, w.download_label()),
+                    text(14., ERROR, "the image does not read through"),
+                ),
+                _ if checked(&w.file) => file_row(
+                    Icon::Live,
+                    text(17., TEXT, w.download_label()),
+                    text(14., SECONDARY, "reading the image through once"),
+                ),
+                Some(d) if w.is_system() && running => file_row(
                     Icon::Live,
                     text(17., TEXT, w.download_label()),
                     mono(14., TEXT, format!("{} / {} GB", gb(d.done), gb(d.total))),
                 ),
-                _ if finished => file_row(
-                    Icon::Done,
-                    text(17., TEXT, w.download_label()),
-                    mono(14., SECONDARY, format!("{} · sha256 ok", w.file)),
-                ),
                 _ => file_row(
                     Icon::Next,
                     text(17., SECONDARY, w.download_label()),
-                    mono(14., SECONDARY, w.file),
+                    mono(14., SECONDARY, file),
                 ),
             });
         }
         rows.push(self.backup_row(cx));
         let n = rows.len();
+        let finished = d.is_some_and(Transfer::finished);
         let (heading, release, amount) = match d {
             Some(d) => (
-                if finished {
+                if prepared {
                     "Marathon is downloaded"
                 } else {
                     "Downloading Marathon"
@@ -801,7 +941,7 @@ impl MarathonFlash {
                         self.model
                             .download_meter
                             .and_then(|m| m.pace(d))
-                            .filter(|_| !finished)
+                            .filter(|_| !finished && running)
                             .map(|(rate, left)| {
                                 text(
                                     15.,
@@ -814,27 +954,56 @@ impl MarathonFlash {
             None => (
                 "Download Marathon",
                 mono(48., RING, "--------"),
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(px(4.))
-                    .child(
-                        text(32., SECONDARY, "Not yet available")
-                            .font_weight(FontWeight::EXTRA_LIGHT),
-                    )
-                    .child(text(
-                        15.,
-                        SECONDARY,
-                        "Marathon Flash cannot download releases yet",
-                    )),
+                div().flex().flex_col().items_end().gap(px(4.)).child(text(
+                    15.,
+                    SECONDARY,
+                    if running {
+                        "Looking for the newest release"
+                    } else {
+                        "Starts when the phone is ready"
+                    },
+                )),
             ),
+        };
+        let left: AnyElement = match &self.model.download_failed {
+            Some(e) => ui::baseline([
+                (ascent(15.), text(15., ERROR, e.clone()).into_any_element()),
+                (
+                    ascent(15.),
+                    link("retry", 15., ACCENT, "Try again")
+                        .on_click(cx.listener(|this, _, _, cx| this.fetch(cx)))
+                        .into_any_element(),
+                ),
+            ])
+            .gap(px(12.))
+            .flex_1()
+            .into_any_element(),
+            None if running && !finished => link("pause", 17., SECONDARY, "Pause")
+                .on_click(cx.listener(|this, _, _, cx| this.pause(cx)))
+                .into_any_element(),
+            None if !prepared && d.is_some() => link("resume", 17., ACCENT, "Resume")
+                .on_click(cx.listener(|this, _, _, cx| this.fetch(cx)))
+                .into_any_element(),
+            None if prepared => div().into_any_element(),
+            None => text(17., HINT, "Pause").into_any_element(),
+        };
+        let right: AnyElement = if self.model.can_install() {
+            primary("install", "Install Marathon", true)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm = Some(Kind::Install);
+                    cx.notify();
+                }))
+                .into_any_element()
+        } else if prepared {
+            text(15., SECONDARY, "Install continues once the phone is ready").into_any_element()
+        } else {
+            text(15., SECONDARY, "A cut connection resumes where it stopped").into_any_element()
         };
         div()
             .gap(px(28.))
             .child(title(
                 heading,
-                "Every file is checked against Marathon's signed list before anything touches your phone.",
+                "Every file is checked against the release's checksums before anything touches your phone.",
                 640.,
             ))
             .child(
@@ -856,7 +1025,7 @@ impl MarathonFlash {
             .child(ui::progress(
                 6.,
                 d.map_or(0., Transfer::fraction),
-                d.is_some() && !finished,
+                running && !finished,
             ))
             .child(
                 div()
@@ -866,11 +1035,74 @@ impl MarathonFlash {
                         r.when(i + 1 < n, |r| r.border_b_1().border_color(rgb(ELEVATED)))
                     })),
             )
-            .child(
-                footer().child(text(17., HINT, "Pause")).child(
-                    link("to-plan", 15., SECONDARY, "See the install plan")
-                        .on_click(cx.listener(|this, _, _, cx| this.go(Screen::Install, cx))),
+            .child(match self.confirm {
+                Some(kind) => self.confirm_card(kind, cx).mt_auto(),
+                None => footer().child(left).child(right),
+            })
+    }
+
+    /// The size of the release file for PATTERN, once checked.
+    fn file_size(&self, pattern: &str) -> String {
+        self.model
+            .checked
+            .iter()
+            .find(|(f, _)| f == pattern)
+            .map_or_else(|| pattern.to_owned(), |(_, n)| size(*n))
+    }
+
+    /// Asks before anything erases the phone.
+    fn confirm_card(&self, kind: Kind, cx: &mut Context<Self>) -> Div {
+        let p = self.phone();
+        let (heading, body, action) = match kind {
+            Kind::Install => (
+                format!(
+                    "Erase the {} and install Marathon {}?",
+                    p.short,
+                    self.model
+                        .prepared
+                        .as_ref()
+                        .map_or("", |r| r.0.version.as_str())
                 ),
+                "This erases everything on the phone: Android, its apps, photos and files. Android's bootloader is replaced by Marathon's. The phone's own startup files are saved to this computer first.",
+                "Erase and install",
+            ),
+            Kind::Restore => (
+                format!("Put Android back on the {}?", p.short),
+                "This erases Marathon and everything in it, and writes the phone's own bootloader back from its backup. Android then sets itself up again, as after a factory reset.",
+                "Erase and restore",
+            ),
+        };
+        div()
+            .border_1()
+            .border_color(rgb(AMBER))
+            .rounded(px(6.))
+            .px(px(24.))
+            .py(px(18.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .bg(rgb(SURFACE))
+            .child(div().text_size(px(20.)).child(heading))
+            .child(text(15., SECONDARY, body))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.))
+                    .child(
+                        primary("allow", action, true)
+                            .px(px(22.))
+                            .py(px(9.))
+                            .on_click(cx.listener(|this, _, _, cx| this.allow(cx))),
+                    )
+                    .child(
+                        secondary("deny", "Cancel", true)
+                            .px(px(22.))
+                            .py(px(9.))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm = None;
+                                cx.notify();
+                            })),
+                    ),
             )
     }
 
@@ -962,20 +1194,109 @@ impl MarathonFlash {
         }
     }
 
+    /// The job's progress: bytes done and to do, over the manifest's writes.
+    fn job_bytes(&self) -> (u64, u64) {
+        let Some(m) = self.manifest() else {
+            return (0, 0);
+        };
+        let restore = self.model.job == Some(Kind::Restore);
+        let system = self.model.prepared.as_ref().map_or(0, |p| p.1.span().len);
+        let names: Vec<&str> = if restore {
+            std::iter::once("userdata")
+                .chain(
+                    m.install
+                        .write
+                        .iter()
+                        .filter(|w| w.splice.is_some())
+                        .map(|w| w.partition.as_str()),
+                )
+                .collect()
+        } else {
+            m.install
+                .write
+                .iter()
+                .map(|w| w.partition.as_str())
+                .collect()
+        };
+        let mut done = 0;
+        let mut total = 0;
+        for name in names {
+            let whole = match self.model.state_of(name) {
+                Some(Written::Writing { total, .. }) => total,
+                _ if name == "userdata" && !restore => system,
+                _ if name == "userdata" => 64 << 20,
+                _ => 4 << 20,
+            };
+            total += whole;
+            done += match self.model.state_of(name) {
+                Some(Written::Writing { done, .. }) => done,
+                Some(_) => whole,
+                None => 0,
+            };
+        }
+        (done, total)
+    }
+
+    /// What a group of partitions shows: its words, its colour and its bar.
+    fn group_state(&self, names: &[String], waiting: String) -> (Div, f32) {
+        let states: Vec<Option<Written>> = names.iter().map(|n| self.model.state_of(n)).collect();
+        if states
+            .iter()
+            .all(|s| matches!(s, Some(Written::Verified | Written::Holds)))
+        {
+            return (text(16., ACCENT, "written · verified"), 1.);
+        }
+        let current = states.iter().find_map(|s| match s {
+            Some(Written::Writing { done, total }) => Some((*done, *total)),
+            _ => None,
+        });
+        let finished = states
+            .iter()
+            .filter(|s| matches!(s, Some(Written::Verified | Written::Holds)))
+            .count();
+        #[allow(clippy::cast_precision_loss, reason = "a bar's width")]
+        let bar = |part: f32| (finished as f32 + part) / names.len().max(1) as f32;
+        match current {
+            Some((done, total)) => {
+                #[allow(clippy::cast_precision_loss, reason = "a bar's width")]
+                let part = done as f32 / total.max(1) as f32;
+                let words = if total >= 1_000_000_000 {
+                    format!("{} / {} GB", gb(done), gb(total))
+                } else {
+                    format!("{} / {}", size(done), size(total))
+                };
+                (mono(14., TEXT, words), bar(part))
+            }
+            None if finished > 0 => (
+                text(16., TEXT, format!("{finished} of {} written", names.len())),
+                bar(0.),
+            ),
+            None => (text(16., SECONDARY, waiting), 0.),
+        }
+    }
+
     #[allow(clippy::too_many_lines, reason = "one screen's layout")]
-    fn install(&self) -> Div {
+    fn install(&self, cx: &mut Context<Self>) -> Div {
         let p = self.phone();
         let Some(m) = self.manifest() else {
             return div();
         };
         let i = &m.install;
-        let writing = self.model.writing.as_ref();
-        let live = writing.is_some_and(|w| !w.finished());
+        let restore = self.model.job == Some(Kind::Restore);
+        let active = self.model.job.is_some();
+        let live = self.model.writing.is_some();
+        let (done, total) = self.job_bytes();
+        #[allow(clippy::cast_precision_loss, reason = "a percentage")]
+        let fraction = if total == 0 {
+            0.
+        } else {
+            done as f32 / total as f32
+        };
         let mut rows = Vec::new();
-        if !i.backup.is_empty() {
+        if !i.backup.is_empty() && !restore {
             let (right, colour, fill) = match &self.model.backup {
                 Some(b) if b.finished() => (format!("done · {}", size(b.total())), ACCENT, 1.),
-                Some(b) if self.model.status == Status::Reading => (
+                Some(b) if self.model.status == Status::Reading || !b.parts.is_empty() => (
                     format!("{} / {}", size(b.bytes_done()), size(b.total())),
                     TEXT,
                     b.fraction(),
@@ -993,28 +1314,42 @@ impl MarathonFlash {
             ));
         }
         let sessions = i.sessions().len();
-        for g in self.writes() {
-            let right = match (i.writes_per_session, g.sessions) {
-                (Some(_), (first, last)) if first == last => {
-                    format!("session {first} of {sessions}")
-                }
-                (Some(_), (first, last)) => format!("sessions {first}–{last} of {sessions}"),
-                (None, _) => "not yet available".into(),
-            };
-            let (right, fill) = match writing {
-                Some(w) if w.finished() => (text(16., ACCENT, "written"), 1.),
-                Some(w) if g.is_system() => (
-                    mono(14., TEXT, format!("{} / {} GB", gb(w.done), gb(w.total))),
-                    w.fraction(),
-                ),
-                _ => (text(16., SECONDARY, right), 0.),
-            };
+        let groups = self.writes();
+        if restore {
+            let (right, fill) = self.group_state(&["userdata".into()], "first".into());
             rows.push(plan_row(
                 ui::baseline([
                     (
                         ascent(16.),
-                        text(16., TEXT, g.install_label()).into_any_element(),
+                        text(16., TEXT, "Erase the start of").into_any_element(),
                     ),
+                    (
+                        mono_ascent(14.),
+                        mono(14., SECONDARY, "userdata").into_any_element(),
+                    ),
+                ])
+                .gap(px(5.)),
+                right,
+                ui::progress(4., fill, live),
+            ));
+        }
+        for g in groups.iter().filter(|g| !restore || !g.is_system()) {
+            let waiting = match (i.writes_per_session, g.sessions) {
+                (Some(_), (first, last)) if first == last => {
+                    format!("session {first} of {sessions}")
+                }
+                (Some(_), (first, last)) => format!("sessions {first}–{last} of {sessions}"),
+                (None, _) => "next".into(),
+            };
+            let (right, fill) = self.group_state(&g.partitions, waiting);
+            let label = if restore {
+                "Android's bootloader"
+            } else {
+                g.install_label()
+            };
+            rows.push(plan_row(
+                ui::baseline([
+                    (ascent(16.), text(16., TEXT, label).into_any_element()),
                     (
                         mono_ascent(14.),
                         mono(14., SECONDARY, g.partitions.join(" · ")).into_any_element(),
@@ -1022,7 +1357,14 @@ impl MarathonFlash {
                 ])
                 .gap(px(5.)),
                 right,
-                ui::progress(4., fill, live && g.is_system()),
+                ui::progress(
+                    4.,
+                    fill,
+                    live && g
+                        .partitions
+                        .iter()
+                        .any(|n| self.model.writing.as_ref().is_some_and(|w| &w.release == n)),
+                ),
             ));
         }
         if let Some(slot) = &i.set_active {
@@ -1040,24 +1382,85 @@ impl MarathonFlash {
                 ui::progress(4., 0., false),
             ));
         }
+        let (restart, fill) = if self.model.finished {
+            (text(16., ACCENT, "restarting"), 1.)
+        } else {
+            (text(16., SECONDARY, "last"), 0.)
+        };
         rows.push(plan_row(
-            text(16., SECONDARY, "Restart into Marathon"),
-            text(16., SECONDARY, "last"),
-            ui::progress(4., 0., false),
+            text(
+                16.,
+                SECONDARY,
+                if restore {
+                    "Restart into Android"
+                } else {
+                    "Restart into Marathon"
+                },
+            ),
+            restart,
+            ui::progress(4., fill, false),
         ));
-        let foot = if i.backup.is_empty() {
-            div().child(text(
+        let between = !self.model.finished
+            && active
+            && (self.model.between.is_some()
+                || matches!(self.model.note, Some(Note::Failed(_)))
+                || !self.model.connected());
+        let refused = match &self.model.note {
+            Some(Note::Failed(e)) if !active => Some(e.as_str()),
+            _ => None,
+        };
+        let (heading, said) = match () {
+            () if refused.is_some() => (
+                "Nothing was written",
+                format!("{}.", capital(refused.unwrap_or_default())),
+            ),
+            () if !active => (
+                "Install Marathon",
+                "Nothing is written until you allow it on the previous step.".to_owned(),
+            ),
+            () if self.model.finished && restore => (
+                "Android is back",
+                "The phone restarts, and Android sets itself up again. If it shows \u{201c}Cannot load Android system\u{201d}, choose \u{201c}Factory data reset\u{201d}.".to_owned(),
+            ),
+            () if between => (
+                if restore { "Putting Android back" } else { "Installing Marathon" },
+                match (&self.model.between, &self.model.note) {
+                    (Some(name), _) => format!(
+                        "{name} is written and checked. The {} takes one write each time it is connected: put it in download mode again for the next.",
+                        p.short
+                    ),
+                    (None, Some(Note::Failed(e))) => format!(
+                        "The phone stopped: {e}. Put it in download mode again; it carries on from what the phone holds."
+                    ),
+                    _ => "Put the phone in download mode again to carry on.".to_owned(),
+                },
+            ),
+            () => (
+                if restore { "Putting Android back" } else { "Installing Marathon" },
+                match self.model.writing_meter.zip(self.model.writing.as_ref()).and_then(|(m, w)| m.pace(w)) {
+                    Some((rate, _)) if live && rate > 0. => {
+                        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "whole seconds")]
+                        let left = (total.saturating_sub(done) as f64 / rate).ceil() as u64;
+                        format!("{}. Don't unplug the phone.", capital(&time_left(left)))
+                    }
+                    _ => "Don't unplug the phone.".to_owned(),
+                },
+            ),
+        };
+        let dir = self
+            .model
+            .backup
+            .as_ref()
+            .filter(|b| b.finished())
+            .map_or_else(Self::backups_root, |b| b.dir.clone());
+        let foot = match self.confirm {
+            Some(kind) => self.confirm_card(kind, cx),
+            None if i.backup.is_empty() => div().child(text(
                 15.,
                 SECONDARY,
                 "Nothing here writes to the phone yet.",
-            ))
-        } else {
-            let dir = self
-                .model
-                .backup
-                .as_ref()
-                .map_or_else(Self::backups_root, |b| b.dir.clone());
-            ui::baseline([
+            )),
+            None => ui::baseline([
                 (
                     ascent(15.),
                     text(15., SECONDARY, "If anything stops, your backup is at\u{a0}")
@@ -1069,10 +1472,30 @@ impl MarathonFlash {
                 ),
                 (
                     ascent(15.),
-                    text(15., SECONDARY, ". Restore is not yet available.").into_any_element(),
+                    text(15., SECONDARY, "\u{a0}and\u{a0}").into_any_element(),
+                ),
+                (
+                    ascent(15.),
+                    link(
+                        "restore",
+                        15.,
+                        if live { SECONDARY } else { ACCENT },
+                        "Restore",
+                    )
+                    .when(!live, |l| {
+                        l.on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm = Some(Kind::Restore);
+                            cx.notify();
+                        }))
+                    })
+                    .into_any_element(),
+                ),
+                (
+                    ascent(15.),
+                    text(15., SECONDARY, "\u{a0}puts Android back.").into_any_element(),
                 ),
             ])
-            .flex_wrap()
+            .flex_wrap(),
         };
         div()
             .gap(px(28.))
@@ -1082,26 +1505,7 @@ impl MarathonFlash {
                     .items_end()
                     .justify_between()
                     .gap(px(16.))
-                    .child(match writing {
-                        Some(w) => title(
-                            "Installing Marathon",
-                            match self.model.writing_meter.and_then(|m| m.pace(w)) {
-                                Some((_, left)) if live => {
-                                    format!(
-                                        "{}. Don't unplug the phone.",
-                                        capital(&time_left(left))
-                                    )
-                                }
-                                _ => "Don't unplug the phone.".to_owned(),
-                            },
-                            640.,
-                        ),
-                        None => title(
-                            "Install Marathon",
-                            "Not yet available: Marathon Flash cannot write to a phone yet.",
-                            640.,
-                        ),
-                    })
+                    .child(title(heading, said, 640.))
                     .child(ui::baseline([
                         (
                             // The 0.9 line height trims the box above the line.
@@ -1110,29 +1514,49 @@ impl MarathonFlash {
                                 .text_size(px(96.))
                                 .line_height(relative(0.9))
                                 .font_weight(FontWeight::EXTRA_LIGHT)
-                                .text_color(rgb(if writing.is_some() { TEXT } else { HINT }))
-                                .child(percent(writing.map_or(0., Transfer::fraction)))
+                                .text_color(rgb(if active { TEXT } else { HINT }))
+                                .child(percent(fraction))
                                 .into_any_element(),
                         ),
                         (
                             ascent(40.),
                             div()
                                 .text_size(px(40.))
-                                .text_color(rgb(if writing.is_some() { SECONDARY } else { HINT }))
+                                .text_color(rgb(if active { SECONDARY } else { HINT }))
                                 .child("%")
                                 .into_any_element(),
                         ),
                     ])),
             )
-            .child(
+            .children((self.confirm.is_none()).then(|| if between {
+                div()
+                    .bg(rgb(SURFACE))
+                    .rounded(px(6.))
+                    .p(px(24.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(numbered("01", text(17., TEXT, "Leave the cable in.")))
+                    .child(numbered(
+                        "02",
+                        bold(
+                            "Hold both volume keys, then also hold power until the phone restarts. Let go of power only.",
+                            &["both volume keys", "power"],
+                        ),
+                    ))
+                    .child(numbered(
+                        "03",
+                        text(17., TEXT, "Keep holding the volume keys until it carries on here."),
+                    ))
+            } else {
                 div()
                     .bg(rgb(SURFACE))
                     .rounded(px(6.))
                     .p(px(24.))
                     .flex()
                     .justify_center()
-                    .child(ui::install_drawing(p.short, live)),
-            )
+                    .child(ui::install_drawing(p.short, live))
+            }))
             .child(div().flex().flex_col().gap(px(18.)).children(rows))
             .child(foot.mt_auto())
     }
@@ -1185,6 +1609,8 @@ impl MarathonFlash {
                             .font_weight(FontWeight::EXTRA_LIGHT)
                             .child(if started {
                                 format!("Marathon is on your {}", p.short)
+                            } else if self.model.finished {
+                                "Starting Marathon".into()
                             } else {
                                 "First start".into()
                             }),
@@ -1195,11 +1621,13 @@ impl MarathonFlash {
                             SECONDARY,
                             if started {
                                 "The first start takes a few minutes longer than usual. When setup appears, you can unplug the phone.".to_owned()
-                            } else {
+                            } else if self.model.finished {
                                 format!(
-                                    "Once Marathon is installed, the {}'s first start shows here.\nInstalling is not yet available.",
+                                    "Marathon is written and checked, and the {} is restarting into it. Leave it plugged in; this shows when Marathon is up.",
                                     p.short
                                 )
+                            } else {
+                                format!("Once Marathon is installed, the {}'s first start shows here.", p.short)
                             },
                         )
                         .max_w(px(560.))
@@ -1216,6 +1644,7 @@ impl MarathonFlash {
                     .py(px(8.))
                     .children(items.iter().enumerate().map(|(i, s)| {
                         let (mark, colour) = match (started, i + 1 == n) {
+                            (false, _) if i == 0 && self.model.finished => (Icon::Now, TEXT),
                             (false, _) => (Icon::Next, SECONDARY),
                             (true, false) => (Icon::Done, TEXT),
                             (true, true) => (Icon::Now, TEXT),
