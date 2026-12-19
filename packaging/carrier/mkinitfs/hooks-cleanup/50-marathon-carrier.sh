@@ -107,6 +107,17 @@ if [ -n "$system$device" ]; then
 		mkdir -p "$sysroot/.marathon/$l"
 		mount --move "$layers/$l" "$sysroot/.marathon/$l"
 	done
+	# Overlayfs can't hold whiteouts or another overlay's upper, and
+	# Deckard's Android overlay needs both: these sit on the carrier, seeded
+	# from the layers on the pair's first boot.
+	d=var/lib/deckard
+	dst=$carrier$state/direct/$d
+	if [ ! -d "$dst" ] && ! { mkdir -p "$dst" "$sysroot/$d" && cp -a "$sysroot/$d/." "$dst/"; }; then
+		log "cannot seed /$d on the carrier"
+	fi
+	if ! { mkdir -p "$sysroot/$d" && mount --bind "$dst" "$sysroot/$d"; }; then
+		log "cannot keep /$d on the carrier"
+	fi
 	keep_carrier
 	exit 0
 fi

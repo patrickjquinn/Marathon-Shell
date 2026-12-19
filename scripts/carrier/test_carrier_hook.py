@@ -141,12 +141,25 @@ class CarrierHook:
             f'upperdir={c}{STATE}/upper,workdir={c}{STATE}/work {r}/sysroot',
             f'mount --move {r}/{n}-layers/device {r}/sysroot/.marathon/device',
             f'mount --move {r}/{n}-layers/system {r}/sysroot/.marathon/system',
+            f'mount --bind {c}{STATE}/direct/var/lib/deckard {r}/sysroot/var/lib/deckard',
             f'mountpoint -q {c}/boot',
             f'mount --move {c}/boot {r}/sysroot/boot',
             f'mount -o remount,ro {r}/sysroot/boot',
             f'mount --move {c} {r}/sysroot/.{n}-carrier/root',
         ])
         self.assertTrue((r / f'{n}-carrier{STATE}/upper').is_dir())
+
+    def test_deckard_keeps_its_overlay_on_the_carrier(self):
+        self.layers()
+        n, r = self.NAME, self.root
+        (r / 'sysroot/var/lib/deckard').mkdir(parents=True)
+        (r / 'sysroot/var/lib/deckard/deckard.cfg').write_text('first')
+        direct = r / f'{n}-carrier{STATE}/direct/var/lib/deckard'
+        self.assertEqual(self.run_hook()[0], 0)
+        self.assertEqual((direct / 'deckard.cfg').read_text(), 'first')
+        (direct / 'deckard.cfg').write_text('kept')
+        self.assertEqual(self.run_hook()[0], 0)
+        self.assertEqual((direct / 'deckard.cfg').read_text(), 'kept')
 
     def test_a_layer_that_fails_verity_puts_everything_back(self):
         self.layers()
