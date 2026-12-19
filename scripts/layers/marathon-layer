@@ -41,8 +41,10 @@ BLOCK = 4096
 ARCH = "arm64"
 SYSTEM_ID = "marathon-system"
 # The device's, whoever owns them: the kernel, initramfs and DTBs, the
-# modules with depmod's indexes, and the carrier build-image.sh describes.
-DEVICE_TREES = ("boot", "usr/lib/modules", "usr/share/marathon/carrier.conf")
+# modules with depmod's indexes, the carrier build-image.sh describes, and
+# the update transfers, since where an update lands is the device's business.
+DEVICE_TREES = ("boot", "usr/lib/modules", "usr/share/marathon/carrier.conf", "usr/lib/sysupdate.d",
+                "usr/lib/sysupdate.device.d")
 # Kernel and firmware blobs: not userland, so not held to the ELF rule.
 NOT_USERLAND = ("boot/", "usr/lib/modules/", "usr/lib/firmware/")
 LIBC = "libc.musl-aarch64.so.1"
@@ -297,10 +299,12 @@ def split(args):
     extension = (f"ID={field(release, 'ID')}\nVERSION_ID={release_id}\nARCHITECTURE={ARCH}\n"
                  f"MARATHON_DEVICE={device}\nMARATHON_LAYER_VERSION={args.version}\n"
                  f"MARATHON_PLATFORM_LEVEL={level}\nMARATHON_SYSTEM_MIN={args.version}\n")
+    transfers = {str(t.relative_to(root)): t.read_text().replace("@LAYER_VERSION@", args.version).encode()
+                 for t in sorted((root / "usr/lib/sysupdate.device.d").glob("*.transfer"))}
     build(root, out / image_id / f"{image_id}_{args.version}.erofs",
           lambda p, is_dir: is_device(p) or (is_dir and p in parents),
           {f"usr/lib/extension-release.d/extension-release.{device}-device": extension.encode(),
-           "usr/lib/marathon/layer/requires": requires.encode()},
+           "usr/lib/marathon/layer/requires": requires.encode(), **transfers},
           {"KIND": "device", "ID": device, "VERSION": args.version, "ARCH": ARCH,
            "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version})
     if args.system:

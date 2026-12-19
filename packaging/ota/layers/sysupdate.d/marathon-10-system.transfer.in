@@ -1,0 +1,20 @@
+# The system image every device runs (docs/design/SYSTEM_DEVICE_SPLIT.md),
+# a file on the userdata carrier. The device layer ships this transfer:
+# where the image goes is the device's business.
+# marathon-carrier-root-arm.service pairs it with a device layer and boots
+# the pair, counted, at the next restart.
+[Transfer]
+ProtectVersion=%A
+AppStream=@MARATHON_OTA_URL@/marathon-system_%W_%w/marathon-os.metainfo.xml
+
+[Source]
+Type=url-file
+Path=@MARATHON_OTA_URL@/marathon-system_%W_%w/
+MatchPattern=marathon-system_%W_%w_@v.erofs.zst
+
+[Target]
+Type=regular-file
+Path=/.@CARRIER_NAME@-carrier/root/var/lib/marathon/images
+MatchPattern=marathon-system_%W_%w_@v.erofs
+Mode=0600
+InstancesMax=2

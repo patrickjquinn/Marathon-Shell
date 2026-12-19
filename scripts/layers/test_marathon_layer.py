@@ -97,6 +97,10 @@ class LayerCase(unittest.TestCase):
 
     def test_split_puts_device_files_in_the_layer_and_the_rest_in_the_system(self):
         root = make_root(self.tmp / "root", BASE)
+        for rel in ("usr/lib/sysupdate.d/marathon-10-system.transfer",
+                    "usr/lib/sysupdate.device.d/marathon-10-device.transfer"):
+            (root / rel).parent.mkdir(parents=True)
+            (root / rel).write_text("[Transfer]\nProtectVersion=@LAYER_VERSION@\n")
         self.split(root, "--system")
         device = self.tmp / "out/acme-phone-device_marathon_edge/acme-phone-device_marathon_edge_26121901.erofs"
         system = self.tmp / "out/marathon-system_marathon_edge/marathon-system_marathon_edge_26121901.erofs"
@@ -105,8 +109,12 @@ class LayerCase(unittest.TestCase):
                                  "usr/lib/modules/6.18.0/kernel/x.ko.zst", "usr/lib/modules/6.18.0/modules.dep",
                                  "usr/share/marathon/device.conf", "usr/lib/firmware/acme.bin",
                                  "usr/libexec/acme-modem", "usr/lib/marathon/layer/requires",
+                                 "usr/lib/sysupdate.d/marathon-10-system.transfer",
+                                 "usr/lib/sysupdate.device.d/marathon-10-device.transfer",
                                  "usr/lib/extension-release.d/extension-release.acme-phone-device"})
         self.assertEqual((tree / "usr/lib/marathon/layer/requires").read_text(), "mesa>=26.2\n")
+        self.assertEqual((tree / "usr/lib/sysupdate.device.d/marathon-10-device.transfer").read_text(),
+                         "[Transfer]\nProtectVersion=26121901\n")
         self.assertIn("ARCHITECTURE=arm64", (tree / "usr/lib/extension-release.d/"
                                              "extension-release.acme-phone-device").read_text())
         tree, files = self.listing(system)

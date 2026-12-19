@@ -2,7 +2,8 @@
 # Which feed updates come from: the image's own transfers name the stable
 # channel; on the test channel each gets a copy in /run/sysupdate.d (which
 # sysupdate reads before /usr/lib) pointing at the test feed instead. The
-# choice is /etc/marathon/update-channel, kept across updates.
+# choice is /etc/marathon/update-channel, kept across updates. Components'
+# transfers (sysupdate.<component>.d, such as a device layer's) get the same.
 #
 #   marathon-update-channel stable|test   choose, then apply
 #   marathon-update-channel apply         write the copies for the choice (boot)
@@ -15,16 +16,27 @@
 #
 # Exit status: 0 done, 2 usage, 1 any other failure.
 set -eu
-conf=/etc/marathon/update-channel
-image=/usr/lib/sysupdate.d
-run=/run/sysupdate.d
+root=${MARATHON_UPDATE_CHANNEL_TEST_ROOT:-}
+conf=$root/etc/marathon/update-channel
+
+# The image's transfers, the host's and each component's.
+transfers() {
+	for t in "$root"/usr/lib/sysupdate.d/*.transfer "$root"/usr/lib/sysupdate.*.d/*.transfer; do
+		[ ! -e "$t" ] || echo "$t"
+	done
+}
+
+# Where transfer $1's copy goes.
+copy_of() {
+	d=${1%/*}
+	echo "$root/run/${d##*/}/${1##*/}"
+}
 
 apply() {
 	channel=$(cat "$conf" 2>/dev/null || echo stable)
-	mkdir -p "$run"
-	for t in "$image"/*.transfer; do
-		[ -e "$t" ] || continue
-		copy=$run/${t##*/}
+	for t in $(transfers); do
+		copy=$(copy_of "$t")
+		mkdir -p "${copy%/*}"
 		if [ "$channel" = test ] && grep -q '/releases/download/stable/' "$t"; then
 			sed 's#/releases/download/stable/#/releases/download/test/#g' "$t" > "$copy.new"
 			mv "$copy.new" "$copy"
@@ -45,9 +57,8 @@ local_feed() {
 	*[!A-Za-z0-9/._-]* | *..*) exit 2 ;;
 	esac
 	apply
-	for t in "$image"/*.transfer; do
-		[ -e "$t" ] || continue
-		copy=$run/${t##*/}
+	for t in $(transfers); do
+		copy=$(copy_of "$t")
 		from=$copy
 		[ -e "$from" ] || from=$t
 		awk -v path="Path=file://$dir/" '
@@ -67,7 +78,10 @@ stable | test)
 	;;
 apply) apply ;;
 local) local_feed ;;
-vacuum) exec /usr/lib/systemd/systemd-sysupdate vacuum ;;
+vacuum)
+	/usr/lib/systemd/systemd-sysupdate vacuum
+	[ ! -d "$root/usr/lib/sysupdate.device.d" ] || /usr/lib/systemd/systemd-sysupdate --component=device vacuum
+	;;
 *)
 	echo "usage: marathon-update-channel stable|test|apply|local|vacuum" >&2
 	exit 2

@@ -103,6 +103,12 @@ class Check(unittest.TestCase):
         self.assertTrue(caps["deckard"])
         self.assertEqual(caps["ota"], "pi")
 
+    def test_carrier_conf_names_the_device_layer_only_for_a_split_build(self):
+        tree = devices.Tree(ROOT)
+        self.assertNotIn("CARRIER_LAYER", tree.render_carrier("minimal-mp01"))
+        self.assertIn("CARRIER_LAYER=minimal-mp01-device\n", tree.render_carrier("minimal-mp01", layers=True))
+        self.assertEqual(devices.main(["carrier", "--layers", "jolla-jp2601"]), 1)
+
     def test_layer_without_the_kernel(self):
         self.edit("devices/zinwa/q25/device.toml", '    "linux-zinwa-q25",\n', "")
         self.assertError("layer.packages must carry the device's own packages: ['linux-zinwa-q25']")
