@@ -13,7 +13,7 @@ apk add --no-cache \
 	hunspell-dev hunspell-en-us pulseaudio-dev pipewire-dev wayland-dev wayland-protocols \
 	mesa-dev libdrm-dev dbus dbus-dev eudev-dev libinput-dev linux-pam-dev sqlite-dev \
 	rpm findutils coreutils cryptsetup pipewire wireplumber pipewire-tools zstd e2fsprogs \
-	e2fsprogs-extra dosfstools mtools sfdisk blkid android-tools sccache \
+	e2fsprogs-extra erofs-utils tar dosfstools mtools sfdisk blkid android-tools sccache \
 	qt6-qtbase-private-dev qt6-qtdeclarative-private-dev mlite-dev dconf-dev font-noto
 
 # ci.yml mounts a cache kept between runs at /cache, and Keel's qml dir for

@@ -478,6 +478,20 @@ class Checker:
         self.check_scale_dpi(at, device, profile)
         self.check_splash_scale(at, device)
         self.check_pinned_versions(at, device)
+        self.check_layer(at, device)
+
+    def check_layer(self, at: str, device: dict) -> None:
+        if "layer" not in device:
+            return
+        own = [device["kernel"]["package"], device.get("package"), *(f["package"] for f in device.get("firmware", []))]
+        missing = [p for p in own if p and p not in device["layer"]["packages"]]
+        if missing:
+            self.error(at, f"layer.packages must carry the device's own packages: {missing}")
+        for package in device["layer"]["packages"]:
+            if not (self.root / PACKAGES / package).is_dir() and not any(
+                    re.search(rf'^subpackages="[^"]*\b{re.escape(package)}:', a.read_text(), re.M)
+                    for a in (self.root / PACKAGES).glob("*/APKBUILD")):
+                self.error(at, f"layer.packages: {package} is no aport or subpackage in {PACKAGES}")
 
     def check_overlay(self, tree: Tree, where: str, device: dict, apkbuild: Apkbuild) -> None:
         at = f"devices/{where}/device.toml"

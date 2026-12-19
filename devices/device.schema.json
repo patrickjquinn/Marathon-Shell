@@ -174,6 +174,16 @@
         "quirks": {"$ref": "#/$defs/strings"}
       }
     },
+    "layer": {
+      "description": "The device layer (docs/design/SYSTEM_DEVICE_SPLIT.md): packages whose files leave the system image for it, besides /boot and the kernel's modules.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packages"],
+      "properties": {
+        "packages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "paths": {"description": "Files or trees no package owns that belong to the device.", "$ref": "#/$defs/strings"}
+      }
+    },
     "firmware": {
       "type": "array",
       "items": {

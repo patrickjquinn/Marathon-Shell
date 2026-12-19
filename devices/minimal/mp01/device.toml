@@ -71,6 +71,17 @@ dtb = "mediatek/mt6789-minimal-mp01-vendor.dtb"
 package = "linux-minimal-mp01"
 version = "7.0.0"
 
+[layer]
+packages = [
+    "linux-minimal-mp01",
+    "mp01-kernel-modules",
+    "q25-connsys-firmware",
+    "mt6789-platform",
+    "device-minimal-mp01",
+    "device-minimal-mp01-marathon",
+    "marathon-carrier",
+]
+
 [display]
 panel = "Z10 e-paper (z10,eink,vdo) behind a Pango CPLD on i2c7 0x4b"
 interface = "dsi"
