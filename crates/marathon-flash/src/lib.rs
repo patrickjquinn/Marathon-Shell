@@ -11,10 +11,13 @@ pub mod backup;
 pub mod device;
 pub mod gpt;
 pub mod image;
+pub mod install;
+pub mod lk;
 pub mod mtk;
 pub mod release;
 #[cfg(test)]
 mod replay;
+pub mod sim;
 #[cfg(test)]
 mod tests;
 pub mod usb;
@@ -28,6 +31,9 @@ pub enum Error {
     Usb(#[from] std::io::Error),
     #[error("{0}")]
     Protocol(String),
+    /// Nothing was written, and trying again changes nothing.
+    #[error("{0}")]
+    Refused(String),
     #[error("{}: {source}", path.display())]
     File {
         path: std::path::PathBuf,
@@ -45,15 +51,37 @@ pub struct Table {
     pub partitions: Vec<gpt::Partition>,
 }
 
+impl Table {
+    pub fn get(&self, name: &str) -> Option<&gpt::Partition> {
+        self.partitions.iter().find(|p| p.name == name)
+    }
+}
+
 /// The partition table in the phone's user area.
 pub fn table<P: Pipe>(da: &mut Da<P>) -> Result<Table, Error> {
     let sector = da.storage.page_size();
-    let head = da.read(Area::User, 0, 2 * sector)?;
+    read_table(da, sector)
+}
+
+/// The partition table in the user area of storage with SECTOR-byte sectors.
+pub fn read_table<R: backup::Reader>(r: &mut R, sector: u64) -> Result<Table, Error> {
+    let head = read(r, Area::User, 0, 2 * sector)?;
     let sector = usize::try_from(sector)?;
     let header = gpt::Header::parse(&head, sector)?;
-    let raw = da.read(Area::User, 0, header.end(sector))?;
+    let raw = read(r, Area::User, 0, header.end(sector))?;
     let partitions = gpt::partitions(&header, &raw, sector)?;
     Ok(Table { raw, partitions })
+}
+
+pub fn read<R: backup::Reader>(
+    r: &mut R,
+    area: Area,
+    offset: u64,
+    len: u64,
+) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    r.read_flash(area, offset, len, &mut out)?;
+    Ok(out)
 }
 
 /// BYTES for people to read: "512 B", "4.0 KiB", "1.5 GiB".
