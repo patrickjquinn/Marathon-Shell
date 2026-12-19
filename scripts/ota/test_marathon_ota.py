@@ -584,13 +584,16 @@ SBIN = os.pathsep.join([os.environ.get("PATH", ""), "/usr/sbin", "/sbin"])
 class LayerFeed(FeedCase):
     """A split device's feeds: the system image and its device layer."""
 
-    def layer(self, kind, version, level=1, system_min=None, dev=False):
+    def layer(self, kind, version, level=1, system_min=None, dev=False, files=None):
         ident = {"system": "marathon-system", "device": "minimal-mp01"}[kind]
         tree = Path(tempfile.mkdtemp(dir=self.case))
         (tree / "usr/lib/apk/db").mkdir(parents=True)
         (tree / "usr/lib/apk/db/installed").write_text("P:mesa\nV:26.2.8-r100\n\n")
         (tree / "usr/share").mkdir()
         (tree / "usr/share/payload").write_bytes(kind.encode() + version.encode())
+        for rel, data in (files or {}).items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_bytes(data)
         if dev:
             (tree / "usr/share/factory/root/.ssh").mkdir(parents=True)
             (tree / "usr/share/factory/root/.ssh/authorized_keys").write_text("ssh-ed25519 AAAA dev\n")
@@ -716,6 +719,103 @@ class LayerSysupdateTest(LayerFeed, SysupdateTest):
         self.assertEqual(update.returncode, 0, update.stderr)
         self.assertEqual(sorted(p.name for p in images.iterdir() if p.name.startswith(DEVICE_ID)),
                          [f"{DEVICE_ID}_26121801.erofs", f"{DEVICE_ID}_26121903.erofs"])
+
+
+CARRIER_PKG = Path(__file__).resolve().parents[2] / "packaging" / "packages" / "marathon-carrier"
+MP01_ID = "minimal-mp01_marathon_edge"
+MP01_CONF = ("CARRIER_NAME=mp01\nCARRIER_DTB=mediatek/mp01.dtb\n"
+             "CARRIER_CMDLINE=/usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf\n")
+MP01_BOOT = {"boot/linux.efi": b"kernel", "boot/initramfs": b"initramfs", "boot/dtbs/mediatek/mp01.dtb": b"dtb",
+             "usr/lib/kernel-cmdline.d/50-device-minimal-mp01.conf": b"console=tty0 quiet\n"}
+
+
+def os_release(image_id, version):
+    return f"ID=postmarketos\nIMAGE_ID={image_id}\nVARIANT_ID=marathon\nVERSION_ID=edge\nIMAGE_VERSION={version}\n"
+
+
+def render(template, url, version=""):
+    return (template.read_text().replace("@MARATHON_OTA_URL@", url).replace("@CARRIER_NAME@", "mp01")
+            .replace("@CARRIER_LAYER@", "minimal-mp01-device").replace("@LAYER_VERSION@", version))
+
+
+class BridgeFeed(LayerFeed):
+    """A carrier device's legacy feed beside its layer feeds."""
+
+    image_id = MP01_ID
+
+    def bridge(self, version, carrier=True):
+        """The bridge root as a layered build makes it: its own kernel, the
+        split transfers, and a carrier.conf naming the device layer."""
+        tree = Path(tempfile.mkdtemp(dir=self.case))
+        files = {**MP01_BOOT,
+                 "usr/lib/os-release": os_release("minimal-mp01", version).encode(),
+                 "etc/shadow": b"root:*:1::::::\n",
+                 "usr/share/marathon/carrier.conf": (MP01_CONF + "CARRIER_LAYER=minimal-mp01-device\n").encode(),
+                 "usr/lib/sysupdate.d/marathon-10-system.transfer":
+                     render(LAYER_TRANSFERS / "sysupdate.d/marathon-10-system.transfer.in", self.url).encode(),
+                 "usr/lib/sysupdate.device.d/marathon-10-device.transfer":
+                     render(LAYER_TRANSFERS / "sysupdate.device.d/marathon-10-device.transfer.in", self.url,
+                            version).encode()}
+        if carrier:
+            for name in ("marathon-carrier-root-install", "marathon-carrier-bridge"):
+                files[f"usr/libexec/marathon/{name}"] = (CARRIER_PKG / name).read_bytes()
+        for rel, data in files.items():
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tree / rel).write_bytes(data)
+        return self.ext4(tree, self.image_dir / f"{MP01_ID}_{version}.ext4")
+
+    def ext4(self, tree, path):
+        subprocess.run(["mkfs.ext4", "-q", "-d", str(tree), str(path), "4M"], capture_output=True, check=True)
+        return path
+
+    def pair(self, system, device):
+        self.publish_layer(self.layer("device", device, files=MP01_BOOT))
+        self.publish_layer(self.layer("system", system, files={
+            "usr/lib/os-release": os_release("marathon-system", system).encode(),
+            "etc/shadow": b"root:*:1::::::\n"}))
+
+
+class BridgePublishTest(BridgeFeed):
+    """marathon-ota publishes a bridge root only beside a pair it can move to."""
+
+    image_id = MP01_ID
+
+    def setUp(self):
+        super().setUp()
+        self.url = "http://feed.invalid"
+
+    def test_refuses_a_bridge_before_its_pair(self):
+        self.bridge("26121901")
+        r = self.publish("26121901", check=False)
+        self.assertIn(f"no {SYSTEM_ID} newer than 26121901", r.stderr)
+        self.assertFalse((self.out / f"{MP01_ID}_26121901.ext4.zst").exists())
+
+    def test_refuses_a_bridge_as_new_as_its_pair(self):
+        # Settings would offer the version the phone already runs.
+        self.pair("26121901", "26121901")
+        self.bridge("26121901")
+        self.assertIn(f"no {SYSTEM_ID} newer than 26121901", self.publish("26121901", check=False).stderr)
+
+    def test_refuses_a_bridge_whose_system_no_device_layer_runs(self):
+        self.publish_layer(self.layer("system", "26121902"))
+        self.publish_layer(self.layer("device", "26121903", system_min="26121903", files=MP01_BOOT))
+        self.bridge("26121901")
+        r = self.publish("26121901", check=False)
+        self.assertIn(f"no {DEVICE_ID} layer in", r.stderr)
+        self.assertIn("runs system 26121902", r.stderr)
+
+    def test_refuses_a_root_with_the_split_transfers_but_no_marathon_carrier(self):
+        # The Q25, until it runs marathon-carrier (#589).
+        self.pair("26121902", "26121902")
+        self.bridge("26121901", carrier=False)
+        r = self.publish("26121901", check=False)
+        self.assertIn("not marathon-carrier's bridge", r.stderr)
+
+    def test_publishes_a_bridge_beside_its_pair(self):
+        self.pair("26121902", "26121902")
+        self.bridge("26121901")
+        self.publish("26121901")
+        self.assertTrue((self.out / f"{MP01_ID}_26121901.ext4.zst").is_file())
 
 
 if __name__ == "__main__":
