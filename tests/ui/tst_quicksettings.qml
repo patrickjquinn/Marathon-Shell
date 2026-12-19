@@ -543,6 +543,68 @@ TestCase {
         compare(bar.sublabel, "CJME News/Talk 980");
     }
 
+    SignalSpy {
+        id: tilesSpy
+        signalName: "tilesChanged"
+    }
+    SignalSpy {
+        id: batterySpy
+        signalName: "batteryTextChanged"
+    }
+    SignalSpy {
+        id: trackSpy
+        signalName: "labelChanged"
+    }
+    SignalSpy {
+        id: positionSpy
+        signalName: "positionChanged"
+    }
+
+    // Shut, the shade follows nothing; it shows the state as it is the
+    // moment it opens.
+    function test_closedShadeHoldsStill() {
+        resetPlayer(true);
+        SystemControlStore.isBluetoothOn = true;
+        UIStore.closeQuickSettings();
+        tryCompare(qs, "drawnHeight", 0);
+        tilesSpy.target = qs;
+        batterySpy.target = qs;
+        trackSpy.target = nowPlaying();
+        positionSpy.target = nowPlaying();
+        [tilesSpy, batterySpy, trackSpy, positionSpy].forEach(spy => spy.clear());
+        for (let i = 1; i <= 10; i++) {
+            BluetoothManagerCpp.pairedDevices = [
+                {
+                    name: "Buds " + i,
+                    connected: true
+                }
+            ];
+            SystemControlStore.isLocationOn = i % 2 === 1;
+            Power.estimatedBatteryTime = 60 * i;
+            MPRIS2Controller.trackTitle = "Track " + i;
+            MPRIS2Controller.position = i * 1e6;
+        }
+        compare(tilesSpy.count, 0, "tiles rebuilt while shut");
+        compare(batterySpy.count, 0, "battery re-read while shut");
+        compare(trackSpy.count, 0, "track re-read while shut");
+        compare(positionSpy.count, 0, "position re-read while shut");
+
+        UIStore.openQuickSettings();
+        tryVerify(() => qs.drawnHeight > 0);
+        compare(tilesSpy.count, 1);
+        compare(findChild(qs, "card_bluetooth").label, "Buds 10");
+        compare(qs.tileById("location").on, false);
+        compare(findChild(qs, "batteryCard").label, "82% · 10 h left");
+        compare(nowPlaying().label, "Track 10");
+        compare(nowPlaying().position, 10);
+
+        BluetoothManagerCpp.pairedDevices = [];
+        SystemControlStore.isBluetoothOn = false;
+        Power.estimatedBatteryTime = -1;
+        MPRIS2Controller.position = 0;
+        [tilesSpy, batterySpy, trackSpy, positionSpy].forEach(spy => spy.target = null);
+    }
+
     // Whoever dragged the shade and let go without deciding, it rests shut
     // or fully open, never part-way.
     function test_unfinishedDragComesToRest_data() {

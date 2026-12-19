@@ -135,6 +135,9 @@ Item {
     // How far the content is uncovered, 0..1; drives its reveal so it
     // follows the finger.
     readonly property real openProgress: Math.min(1, height / contentFit)
+    // Shut, the shade follows nothing: a binding that returns itself while
+    // not live holds its last value until the shade opens. Built live.
+    property bool live: true
 
     // What is behind the shade, frosted live, over the open shade's region
     // and the status bar's, so a drag does not redraw it. Where the GPU is
@@ -303,11 +306,13 @@ Item {
     function signalWord(percent) {
         return percent >= 75 ? qsTr("strong") : percent >= 50 ? qsTr("good") : percent >= 25 ? qsTr("fair") : qsTr("weak");
     }
-    readonly property var bluetoothDevice: BluetoothManagerCpp.pairedDevices.find(d => d.connected) || null
 
     // Hardware tiles only when the hardware exists: without it they control nothing.
     // `route` is the Settings page holding a tile opens. The order is the pages'.
     readonly property var tiles: {
+        if (!live)
+            return tiles;
+        const bluetoothDevice = BluetoothManagerCpp.pairedDevices.find(d => d.connected) || null;
         const wifiOn = SystemControlStore.shown("wifi", SystemControlStore.isWifiOn);
         const wifiJoined = wifiOn && SystemStatusStore.wifiConnected && SystemStatusStore.wifiNetwork !== "";
         var t = [];
@@ -436,6 +441,7 @@ Item {
         repage();
         refreshAgenda();
         followPlayer();
+        live = Qt.binding(() => drawnHeight > 0);
     }
     function repage() {
         const ids = tileIds;
@@ -503,6 +509,7 @@ Item {
     }
     Connections {
         target: CalendarEventsClient
+        enabled: quickSettings.live
         function onEventsChanged() {
             quickSettings.refreshAgenda();
         }
@@ -554,6 +561,8 @@ Item {
     }
     // "9 h left", "40 min left", "full in 1 h", or nothing when unknown.
     readonly property string batteryTime: {
+        if (!live)
+            return batteryTime;
         const minutes = Power.estimatedBatteryTime;
         if (!(minutes > 0))
             return Power.isCharging ? qsTr("charging") : "";
@@ -561,7 +570,7 @@ Item {
         return Power.isCharging ? qsTr("full in %1").arg(span) : qsTr("%1 left").arg(span);
     }
     //: Quick settings battery, e.g. "64% · 9 h left"
-    readonly property string batteryText: batteryTime !== "" ? qsTr("%1% · %2").arg(Power.batteryLevel).arg(batteryTime) : qsTr("%1%").arg(Power.batteryLevel)
+    readonly property string batteryText: !live ? batteryText : batteryTime !== "" ? qsTr("%1% · %2").arg(Power.batteryLevel).arg(batteryTime) : qsTr("%1%").arg(Power.batteryLevel)
 
     // ── Shortcuts: one-shot actions and apps ──────────────────
     // Three, on the switches' three columns; the alarm card opens Clock.
@@ -964,18 +973,18 @@ Item {
                     rowHeight: quickSettings.rowHeight
 
                     // A radio stream may have no title; its station is the artist.
-                    label: MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName
-                    sublabel: MPRIS2Controller.trackTitle ? [MPRIS2Controller.trackArtist, MPRIS2Controller.trackAlbum].filter(Boolean).join(" · ") : MPRIS2Controller.trackArtist ? MPRIS2Controller.playerName : ""
+                    label: !quickSettings.live ? label : MPRIS2Controller.trackTitle || MPRIS2Controller.trackArtist || MPRIS2Controller.playerName
+                    sublabel: !quickSettings.live ? sublabel : MPRIS2Controller.trackTitle ? [MPRIS2Controller.trackArtist, MPRIS2Controller.trackAlbum].filter(Boolean).join(" · ") : MPRIS2Controller.trackArtist ? MPRIS2Controller.playerName : ""
                     source: MPRIS2Controller.playerName
                     sourceId: MPRIS2Controller.desktopEntry
-                    artworkSource: MPRIS2Controller.albumArtUrl
+                    artworkSource: quickSettings.live ? MPRIS2Controller.albumArtUrl : artworkSource
                     playing: MPRIS2Controller.isPlaying
                     canGoPrevious: MPRIS2Controller.canGoPrevious
                     canGoNext: MPRIS2Controller.canGoNext
                     canSeek: MPRIS2Controller.canSeek === true
                     // MPRIS counts in microseconds.
-                    position: MPRIS2Controller.position / 1e6
-                    length: MPRIS2Controller.trackLength / 1e6
+                    position: quickSettings.live ? MPRIS2Controller.position / 1e6 : position
+                    length: quickSettings.live ? MPRIS2Controller.trackLength / 1e6 : length
                     onActivated: {
                         quickSettings.closed();
                         quickSettings.launchApp({
