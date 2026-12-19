@@ -7,6 +7,7 @@ device's layer over it (docs/design/SYSTEM_DEVICE_SPLIT.md).
   marathon-layer make  --tree DIR --kind system|device --id ID --version V --out FILE
                        [--system-min V]
   marathon-layer info  FILE
+  marathon-layer check --system FILE [--subset FILE]... DEVICE-LAYER...
 
 split takes a device's built root (its ext4, mounted) and writes its device
 layer: the files of the manifest's [layer] packages, /boot, the kernel's
@@ -15,6 +16,11 @@ rest as the system image. With --system-image it checks that the root's
 other packages, users and groups are all in that image, so the device can
 run on it. Either way it refuses a device layer with an ELF that links a
 system library, or that needs a system package the system does not have.
+
+check tells whether each device layer runs on the system image, and that
+each --subset system image (another device's split) has no package the
+system lacks or holds at another version, other than those the device
+layers carry.
 
 A layer image is an erofs, a 4 KiB trailer of KEY=VALUE lines after it, and
 a dm-verity hash area over the erofs after that. `mount -t erofs` reads the
@@ -149,6 +155,22 @@ def names(text):
     return {line.split(":", 1)[0] for line in text.splitlines() if line and not line.startswith("#")}
 
 
+def fits(system, device, system_packages):
+    """Why the device layer (trailer fields) cannot run on the system image, or None."""
+    if device is None:
+        return "it has no trailer"
+    if int(device["PLATFORM_LEVEL"]) < int(system["PLATFORM_LEVEL"]):
+        return f"its platform level {device['PLATFORM_LEVEL']} is below the system's {system['PLATFORM_LEVEL']}"
+    if version_key(system["VERSION"]) < version_key(device["SYSTEM_MIN"]):
+        return f"it needs system {device['SYSTEM_MIN']} or newer"
+    for req in device.get("REQUIRES", "").split():
+        m = re.fullmatch(r"([A-Za-z0-9._+-]+?)(>=|<=|=|>|<|~)(\S+)", req)
+        have = system_packages.get(m.group(1), {}).get("version")
+        if have is None or not satisfies(have, m.group(2), m.group(3)):
+            return f"it needs {req}; the system has {have or 'none'}"
+    return None
+
+
 # Images -------------------------------------------------------------------
 
 def trailer(fields):
@@ -267,7 +289,7 @@ def split(args):
         return path in files or any(path == t or path.startswith(t + "/") for t in trees)
 
     device_extra = {f"usr/lib/extension-release.d/extension-release.{device}-device",
-                    "usr/lib/marathon/layer/requires"}
+                    "usr/lib/marathon/layer/requires", "usr/lib/marathon/layer/packages"}
     parents = {str(p) for f in files | set(trees) | device_extra for p in Path(f).parents if str(p) != "."}
     walked = [str(p.relative_to(root)) for p in root.rglob("*") if not p.is_dir() or p.is_symlink()]
     device_files = sorted(f for f in walked if is_device(f))
@@ -304,9 +326,10 @@ def split(args):
     build(root, out / image_id / f"{image_id}_{args.version}.erofs",
           lambda p, is_dir: is_device(p) or (is_dir and p in parents),
           {f"usr/lib/extension-release.d/extension-release.{device}-device": extension.encode(),
-           "usr/lib/marathon/layer/requires": requires.encode(), **transfers},
+           "usr/lib/marathon/layer/requires": requires.encode(),
+           "usr/lib/marathon/layer/packages": "".join(f"{n}\n" for n in sorted(packages)).encode(), **transfers},
           {"KIND": "device", "ID": device, "VERSION": args.version, "ARCH": ARCH,
-           "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version})
+           "PLATFORM_LEVEL": level, "SYSTEM_MIN": args.version, "REQUIRES": " ".join(requires.split())})
     if args.system:
         image_id = f"{SYSTEM_ID}_{variant}_{release_id}"
         system_release = os_release(release, IMAGE_ID=SYSTEM_ID, IMAGE_VERSION=args.version,
@@ -325,6 +348,27 @@ def make(args):
     if args.kind == "device":
         fields["SYSTEM_MIN"] = args.system_min or args.version
     build(Path(args.tree), Path(args.out), lambda p, is_dir: True, {}, fields)
+
+
+def check(args):
+    system = read_trailer(args.system)
+    packages = apk_db(image_cat(args.system, "/usr/lib/apk/db/installed"))
+    problems = []
+    # A split system image's apk database still lists its device's layer.
+    carried = {n for d in args.devices for n in image_cat(d, "/usr/lib/marathon/layer/packages").split()}
+    for other in args.subset:
+        theirs = apk_db(image_cat(other, "/usr/lib/apk/db/installed"))
+        problems += [f"{Path(other).name}: {name} {pkg['version']}, the system has "
+                     f"{packages.get(name, {}).get('version', 'none')}"
+                     for name, pkg in sorted(theirs.items())
+                     if name not in carried and packages.get(name, {}).get("version") != pkg["version"]]
+    for device in args.devices:
+        why = fits(system, read_trailer(device), packages)
+        if why:
+            problems.append(f"{Path(device).name} cannot run on {Path(args.system).name}: {why}")
+    if problems:
+        fail("\n  ".join(["the layers do not fit:", *problems]))
+    print(f"{len(args.devices)} device layer(s) and {len(args.subset)} system image(s) fit {Path(args.system).name}")
 
 
 def info(args):
@@ -352,16 +396,23 @@ def main():
     m.add_argument("--system-min", help="device layers: the oldest system version it runs on (default --version)")
     m.add_argument("--out", required=True)
     m.set_defaults(run=make)
+    c = sub.add_parser("check", help="check device layers, and other devices' system images, against a system image")
+    c.add_argument("--system", required=True)
+    c.add_argument("--subset", action="append", default=[], help="a system image whose packages must all be in --system")
+    c.add_argument("devices", nargs="*")
+    c.set_defaults(run=check)
     i = sub.add_parser("info", help="print a layer image's trailer")
     i.add_argument("file")
     i.set_defaults(run=info)
     args = parser.parse_args()
-    for tool in ("mkfs.erofs", "veritysetup", "tar") + (("readelf",) if args.command == "split" else ()) \
-            + (("dump.erofs",) if getattr(args, "system_image", None) else ()):
-        if args.command != "info" and not shutil.which(tool, path=SBIN):
+    needs = {"split": ["mkfs.erofs", "veritysetup", "tar", "readelf"]
+             + (["dump.erofs"] if getattr(args, "system_image", None) else []),
+             "make": ["mkfs.erofs", "veritysetup", "tar"], "check": ["dump.erofs"], "info": []}
+    for tool in needs[args.command]:
+        if not shutil.which(tool, path=SBIN):
             fail(f"{tool} is not installed")
     # Busybox tar keeps no xattrs, so file capabilities would be lost.
-    if args.command != "info" and b"GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True).stdout:
+    if "tar" in needs[args.command] and b"GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True).stdout:
         fail("tar must be GNU tar")
     args.run(args)
 

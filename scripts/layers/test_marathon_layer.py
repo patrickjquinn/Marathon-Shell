@@ -109,6 +109,7 @@ class LayerCase(unittest.TestCase):
                                  "usr/lib/modules/6.18.0/kernel/x.ko.zst", "usr/lib/modules/6.18.0/modules.dep",
                                  "usr/share/marathon/device.conf", "usr/lib/firmware/acme.bin",
                                  "usr/libexec/acme-modem", "usr/lib/marathon/layer/requires",
+                                 "usr/lib/marathon/layer/packages",
                                  "usr/lib/sysupdate.d/marathon-10-system.transfer",
                                  "usr/lib/sysupdate.device.d/marathon-10-device.transfer",
                                  "usr/lib/extension-release.d/extension-release.acme-phone-device"})
@@ -174,12 +175,45 @@ class LayerCase(unittest.TestCase):
         r = self.split(root, "--system", check=False)
         self.assertIn("[layer] packages not installed", r.stderr)
 
+    def test_check_holds_another_devices_split_to_the_system(self):
+        self.split(make_root(self.tmp / "root", BASE), "--system")
+        system = next((self.tmp / "out/marathon-system_marathon_edge").glob("*.erofs"))
+        device = next((self.tmp / "out/acme-phone-device_marathon_edge").glob("*.erofs"))
+        def other_split(name, packages):
+            self.run_tool("split", "--root", make_root(self.tmp / name, packages), "--manifest", self.manifest,
+                          "--version", "26121901", "--out", self.tmp / f"{name}-out", "--system")
+            return [next((self.tmp / f"{name}-out/{d}").glob("*.erofs"))
+                    for d in ("marathon-system_marathon_edge", "acme-phone-device_marathon_edge")]
+
+        self.assertIn("1 device layer(s) and 0 system image(s) fit",
+                      self.run_tool("check", "--system", system, device).stdout)
+        kernel = {**BASE, "linux-acme": ("6.19.0-r0", *BASE["linux-acme"][1:])}
+        other, other_device = other_split("kernel", kernel)
+        self.assertIn("2 device layer(s) and 1 system image(s) fit",
+                      self.run_tool("check", "--system", system, "--subset", other, device, other_device).stdout)
+        other, other_device = other_split("mesa", {**kernel, "mesa": ("26.3.2-r0", *BASE["mesa"][1:])})
+        r = self.run_tool("check", "--system", system, "--subset", other, other_device, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(f"{other.name}: mesa 26.3.2-r0, the system has 26.2.8-r100", r.stderr)
+        self.assertNotIn("linux-acme", r.stderr)
+
     def system_image(self):
         self.split(make_root(self.tmp / "sysroot", BASE), "--system")
         return next((self.tmp / "out/marathon-system_marathon_edge").glob("*.erofs"))
 
 
 class RulesCase(unittest.TestCase):
+    def test_a_device_layer_fits_by_level_minimum_system_and_packages(self):
+        system = {"VERSION": "26121902", "PLATFORM_LEVEL": "2"}
+        device = {"PLATFORM_LEVEL": "2", "SYSTEM_MIN": "26121901", "REQUIRES": "mesa>=26.2"}
+        mesa = {"mesa": {"version": "26.2.8-r100"}}
+        self.assertIsNone(layer.fits(system, device, mesa))
+        self.assertEqual(layer.fits(system, {**device, "PLATFORM_LEVEL": "1"}, mesa),
+                         "its platform level 1 is below the system's 2")
+        self.assertEqual(layer.fits(system, {**device, "SYSTEM_MIN": "26121903"}, mesa),
+                         "it needs system 26121903 or newer")
+        self.assertEqual(layer.fits(system, device, {}), "it needs mesa>=26.2; the system has none")
+
     def test_versions_order_as_apk_orders_them(self):
         order = ["1.0_rc1", "1.0", "1.0-r1", "1.0a", "1.0.1", "1.0.1_p1", "1.2", "26.2.8-r99", "26.2.8-r100"]
         self.assertEqual(sorted(reversed(order), key=layer.version_key)[:7], order[:7])
