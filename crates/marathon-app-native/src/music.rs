@@ -367,19 +367,19 @@ mod tests {
     #[test]
     fn tags_name_the_song() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("x/y/take.wav");
+        let file = dir.path().join("x/y/take.ogg");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         let ringtone = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../shell/resources/sounds/phone/bbpro1.wav"
+            "/../../shell/resources/sounds/ringtones/switchboard.ogg"
         );
         std::fs::copy(ringtone, &file).unwrap();
         let tracks = scan(dir.path());
-        // Tags over folders; 0.53 s rounds to a second.
+        // Tags over folders.
         let t = &tracks[0];
         assert_eq!(
             (t.title.as_str(), t.artist.as_str(), t.duration),
-            ("BB Pro 1", "phone", 1)
+            ("Switchboard", "Marathon", 18)
         );
     }
 

@@ -548,9 +548,9 @@ properties! {
     time_format: QString = QString::from(""), "system/timeFormat", "timeFormat", time_format_changed, on_time_format_changed, set_time_format(&QString);
     date_format: QString = QString::from("US"), "system/dateFormat", "dateFormat", date_format_changed, on_date_format_changed, set_date_format(&QString);
     units: QString = QString::from("auto"), "system/units", "units", units_changed, on_units_changed, set_units(&QString);
-    ringtone: QString = QString::from(&asset_url("sounds/phone/bbpro1.wav")), "audio/ringtone", "ringtone", ringtone_changed, on_ringtone_changed, set_ringtone(&QString);
-    notification_sound: QString = QString::from(&asset_url("sounds/text/chime.wav")), "audio/notificationSound", "notificationSound", notification_sound_changed, on_notification_sound_changed, set_notification_sound(&QString);
-    alarm_sound: QString = QString::from(&asset_url("sounds/alarms/alarm_sunrise.wav")), "audio/alarmSound", "alarmSound", alarm_sound_changed, on_alarm_sound_changed, set_alarm_sound(&QString);
+    ringtone: QString = QString::from(&asset_url(RINGTONE)), "audio/ringtone", "ringtone", ringtone_changed, on_ringtone_changed, set_ringtone(&QString);
+    notification_sound: QString = QString::from(&asset_url(NOTIFICATION_SOUND)), "audio/notificationSound", "notificationSound", notification_sound_changed, on_notification_sound_changed, set_notification_sound(&QString);
+    alarm_sound: QString = QString::from(&asset_url(ALARM_SOUND)), "audio/alarmSound", "alarmSound", alarm_sound_changed, on_alarm_sound_changed, set_alarm_sound(&QString);
     media_volume: f64 = 0.6, "audio/mediaVolume", "mediaVolume", media_volume_changed, on_media_volume_changed, set_media_volume(f64) custom;
     ringtone_volume: f64 = 0.8, "audio/ringtoneVolume", "ringtoneVolume", ringtone_volume_changed, on_ringtone_volume_changed, set_ringtone_volume(f64) custom;
     alarm_volume: f64 = 0.9, "audio/alarmVolume", "alarmVolume", alarm_volume_changed, on_alarm_volume_changed, set_alarm_volume(f64) custom;
@@ -751,6 +751,104 @@ fn installed(path: &str) -> Option<String> {
         })?;
     let file = data_dir()?.join(relative);
     file.exists().then(|| file_url(&file))
+}
+
+const RINGTONE: &str = "sounds/ringtones/ridgeline.ogg";
+const NOTIFICATION_SOUND: &str = "sounds/notifications/crest.ogg";
+const ALARM_SOUND: &str = "sounds/alarms/first-light.ogg";
+
+/// The nearest Marathon sound to each BlackBerry 10 sound the shell shipped
+/// until it had its own; the rest become the default.
+const BB10_SOUNDS: &[(&str, &str)] = &[
+    ("bbpro1", "ringtones/switchboard"),
+    ("bbpro2", "ringtones/switchboard"),
+    ("bbpro3", "ringtones/switchboard"),
+    ("bbpro4", "ringtones/switchboard"),
+    ("classicphone", "ringtones/switchboard"),
+    ("tranquility", "ringtones/harbour"),
+    ("levitate", "ringtones/second-wind"),
+    ("soar", "ringtones/second-wind"),
+    ("fresh", "ringtones/second-wind"),
+    ("epiphany", "ringtones/meridian"),
+    ("radiant", "ringtones/meridian"),
+    ("nimblebeat", "ringtones/tempo"),
+    ("lively", "ringtones/tempo"),
+    ("calypso", "ringtones/tempo"),
+    ("asianmorning", "ringtones/long-run"),
+    ("smoothlatin", "ringtones/lantern"),
+    ("pianola", "ringtones/lantern"),
+    ("bikebell", "notifications/glint"),
+    ("crystal", "notifications/glint"),
+    ("glimmer", "notifications/glint"),
+    ("sparkle", "notifications/glint"),
+    ("brief", "notifications/pebble"),
+    ("tight", "notifications/pebble"),
+    ("keen", "notifications/pebble"),
+    ("eager", "notifications/ripple"),
+    ("lightspeed", "notifications/ripple"),
+    ("vivid", "notifications/ripple"),
+    ("warm", "notifications/nudge"),
+    ("contentment", "notifications/nudge"),
+    ("chigong", "notifications/waypoint"),
+    ("bbm_ping", "notifications/waypoint"),
+    ("sonar", "notifications/droplet"),
+    ("pure", "notifications/droplet"),
+    ("greeter", "notifications/signal"),
+    ("present", "notifications/signal"),
+    ("alarm_earlyriser", "alarms/daybreak"),
+    ("alarm_transition", "alarms/lighthouse"),
+    ("alarm_antelope", "alarms/pacer"),
+    ("alarm_definite", "alarms/carillon"),
+    ("alarm_bbproalarm", "alarms/reveille"),
+    ("alarm_electronic", "alarms/reveille"),
+    ("alarm_highalert", "alarms/reveille"),
+    ("alarm_vintagealarm", "alarms/reveille"),
+];
+
+/// What a removed BlackBerry 10 sound becomes, so a ringtone or alarm never
+/// falls silent.
+#[derive(Debug, PartialEq)]
+enum Replacement {
+    Nearest(String),
+    Default,
+}
+
+/// `None` for a sound that is not a removed BlackBerry 10 one.
+fn replaced_sound(key: &str, sound: &str) -> Option<Replacement> {
+    let path = if sound.starts_with("file:") {
+        QUrl::from(&QString::from(sound))
+            .to_local_file_or_default()
+            .to_string()
+    } else {
+        sound.to_owned()
+    };
+    let file = Path::new(&path);
+    let bb10 = file.extension().is_some_and(|e| e == "wav")
+        && file
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::file_name)
+            .is_some_and(|dir| dir == "sounds");
+    if !bb10 || file.exists() {
+        return None;
+    }
+    let category = match key {
+        "audio/ringtone" => "ringtones/",
+        "audio/notificationSound" => "notifications/",
+        _ => "alarms/",
+    };
+    let stem = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    Some(
+        BB10_SOUNDS
+            .iter()
+            .find(|(old, new)| *old == stem && new.starts_with(category))
+            .map_or(Replacement::Default, |(_, new)| {
+                Replacement::Nearest(asset_url(&format!("sounds/{new}.ogg")))
+            }),
+    )
 }
 
 /// The sounds installed under `sounds/<dir>`, as file URLs.
@@ -1431,6 +1529,24 @@ fn migrate(ini: &mut Ini) -> bool {
             changed = true;
         }
     }
+    migrate_sounds(ini) || changed
+}
+
+fn migrate_sounds(ini: &mut Ini) -> bool {
+    let mut changed = false;
+    for key in [
+        "audio/ringtone",
+        "audio/notificationSound",
+        "audio/alarmSound",
+    ] {
+        let saved = ini.0.get(key).and_then(Value::as_text);
+        match saved.and_then(|sound| replaced_sound(key, &sound)) {
+            Some(Replacement::Nearest(file)) => ini.0.insert(key.into(), Value::Text(file)),
+            Some(Replacement::Default) => ini.0.remove(key),
+            None => continue,
+        };
+        changed = true;
+    }
     changed
 }
 
@@ -1546,7 +1662,7 @@ impl Settings1 {
 
     async fn available_ringtones(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<Vec<String>> {
         system(&h).await?;
-        Ok(QList::<QString>::from(&sounds(&["phone", "bbm"]))
+        Ok(QList::<QString>::from(&sounds(&["ringtones"]))
             .iter()
             .map(ToString::to_string)
             .collect())
@@ -1557,12 +1673,10 @@ impl Settings1 {
         #[zbus(header)] h: Header<'_>,
     ) -> fdo::Result<Vec<String>> {
         system(&h).await?;
-        Ok(
-            QList::<QString>::from(&sounds(&["text", "messages", "bbm"]))
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-        )
+        Ok(QList::<QString>::from(&sounds(&["notifications"]))
+            .iter()
+            .map(ToString::to_string)
+            .collect())
     }
 
     async fn available_alarm_sounds(
@@ -1689,7 +1803,8 @@ impl Settings1 {
 #[cfg(test)]
 mod tests {
     use super::{
-        migrate, nightshade_due, sound_name, state, within, Field, Ini, SettingsRust, Value,
+        migrate, nightshade_due, replaced_sound, sound_name, state, within, Field, Ini,
+        Replacement, SettingsRust, Value, ALARM_SOUND, BB10_SOUNDS, NOTIFICATION_SOUND, RINGTONE,
     };
     use cxx_qt_lib::QString;
 
@@ -1915,6 +2030,73 @@ mod tests {
             timeout("[display]\nscreenTimeout=300000\nscreenTimeoutDefault30s=true\n"),
             Some(300_000)
         );
+    }
+
+    fn migrated_sounds(file: &str) -> [Option<String>; 3] {
+        let mut ini = Ini::parse(file);
+        migrate(&mut ini);
+        [
+            "audio/ringtone",
+            "audio/notificationSound",
+            "audio/alarmSound",
+        ]
+        .map(|key| ini.0.get(key).and_then(Value::as_text))
+    }
+
+    #[test]
+    fn blackberry_sounds_become_the_nearest_marathon_sound() {
+        let [ring, notification, alarm] = migrated_sounds(concat!(
+            "[audio]\n",
+            "ringtone=file:///old/image/marathon-shell/sounds/phone/bbpro1.wav\n",
+            "notificationSound=file:///old/image/marathon-shell/sounds/text/bikebell.wav\n",
+            "alarmSound=sounds/alarms/alarm_highalert.wav\n",
+        ));
+        assert!(ring.is_some_and(|s| s.ends_with("sounds/ringtones/switchboard.ogg")));
+        assert!(notification.is_some_and(|s| s.ends_with("sounds/notifications/glint.ogg")));
+        assert!(alarm.is_some_and(|s| s.ends_with("sounds/alarms/reveille.ogg")));
+        let built_in = "qrc:/sounds/resources/sounds/text/crystal.wav";
+        assert!(
+            matches!(replaced_sound("audio/notificationSound", built_in),
+            Some(Replacement::Nearest(s)) if s.ends_with("sounds/notifications/glint.ogg"))
+        );
+    }
+
+    #[test]
+    fn other_blackberry_sounds_become_the_default() {
+        // bbm_ping's nearest is a notification, not a ringtone. The paths
+        // are an older image's, so no host's installed copy keeps them.
+        let saved = migrated_sounds(concat!(
+            "[audio]\n",
+            "ringtone=file:///old/image/marathon-shell/sounds/bbm/bbm_ping.wav\n",
+            "notificationSound=file:///old/image/marathon-shell/sounds/text/chime.wav\n",
+            "alarmSound=file:///old/image/marathon-shell/sounds/alarms/alarm_sunrise.wav\n",
+        ));
+        assert_eq!(saved, [None, None, None]);
+    }
+
+    #[test]
+    fn a_sound_of_ones_own_stays() {
+        let mine = "file:///home/user/Music/Ringtones/My%20Song.ogg";
+        let [ring, ..] = migrated_sounds(&format!("[audio]\nringtone={mine}\n"));
+        assert_eq!(ring.as_deref(), Some(mine));
+    }
+
+    #[test]
+    fn every_default_and_replacement_sound_ships() {
+        let shipped = |file: &str| {
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../shell/resources"
+            ))
+            .join(file)
+            .is_file()
+        };
+        for file in [RINGTONE, NOTIFICATION_SOUND, ALARM_SOUND] {
+            assert!(shipped(file), "{file}");
+        }
+        for (old, new) in BB10_SOUNDS {
+            assert!(shipped(&format!("sounds/{new}.ogg")), "{old} -> {new}");
+        }
     }
 
     #[test]
