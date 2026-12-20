@@ -805,10 +805,16 @@ const BB10_SOUNDS: &[(&str, &str)] = &[
     ("alarm_vintagealarm", "alarms/reveille"),
 ];
 
-/// What a saved BlackBerry 10 sound, now removed, becomes: `Some(Some(url))`
-/// for its nearest Marathon sound, `Some(None)` for the default, so a
-/// ringtone or alarm never falls silent.
-fn replaced_sound(key: &str, sound: &str) -> Option<Option<String>> {
+/// What a removed BlackBerry 10 sound becomes, so a ringtone or alarm never
+/// falls silent.
+#[derive(Debug, PartialEq)]
+enum Replacement {
+    Nearest(String),
+    Default,
+}
+
+/// `None` for a sound that is not a removed BlackBerry 10 one.
+fn replaced_sound(key: &str, sound: &str) -> Option<Replacement> {
     let path = if sound.starts_with("file:") {
         QUrl::from(&QString::from(sound))
             .to_local_file_or_default()
@@ -839,7 +845,9 @@ fn replaced_sound(key: &str, sound: &str) -> Option<Option<String>> {
         BB10_SOUNDS
             .iter()
             .find(|(old, new)| *old == stem && new.starts_with(category))
-            .map(|(_, new)| asset_url(&format!("sounds/{new}.ogg"))),
+            .map_or(Replacement::Default, |(_, new)| {
+                Replacement::Nearest(asset_url(&format!("sounds/{new}.ogg")))
+            }),
     )
 }
 
@@ -1521,6 +1529,11 @@ fn migrate(ini: &mut Ini) -> bool {
             changed = true;
         }
     }
+    migrate_sounds(ini) || changed
+}
+
+fn migrate_sounds(ini: &mut Ini) -> bool {
+    let mut changed = false;
     for key in [
         "audio/ringtone",
         "audio/notificationSound",
@@ -1528,8 +1541,8 @@ fn migrate(ini: &mut Ini) -> bool {
     ] {
         let saved = ini.0.get(key).and_then(Value::as_text);
         match saved.and_then(|sound| replaced_sound(key, &sound)) {
-            Some(Some(file)) => ini.0.insert(key.into(), Value::Text(file)),
-            Some(None) => ini.0.remove(key),
+            Some(Replacement::Nearest(file)) => ini.0.insert(key.into(), Value::Text(file)),
+            Some(Replacement::Default) => ini.0.remove(key),
             None => continue,
         };
         changed = true;
@@ -1791,7 +1804,7 @@ impl Settings1 {
 mod tests {
     use super::{
         migrate, nightshade_due, replaced_sound, sound_name, state, within, Field, Ini,
-        SettingsRust, Value, ALARM_SOUND, BB10_SOUNDS, NOTIFICATION_SOUND, RINGTONE,
+        Replacement, SettingsRust, Value, ALARM_SOUND, BB10_SOUNDS, NOTIFICATION_SOUND, RINGTONE,
     };
     use cxx_qt_lib::QString;
 
@@ -2038,15 +2051,14 @@ mod tests {
             "notificationSound=file:///old/image/marathon-shell/sounds/text/bikebell.wav\n",
             "alarmSound=sounds/alarms/alarm_highalert.wav\n",
         ));
-        assert!(ring.unwrap().ends_with("sounds/ringtones/switchboard.ogg"));
-        assert!(notification
-            .unwrap()
-            .ends_with("sounds/notifications/glint.ogg"));
-        assert!(alarm.unwrap().ends_with("sounds/alarms/reveille.ogg"));
+        assert!(ring.is_some_and(|s| s.ends_with("sounds/ringtones/switchboard.ogg")));
+        assert!(notification.is_some_and(|s| s.ends_with("sounds/notifications/glint.ogg")));
+        assert!(alarm.is_some_and(|s| s.ends_with("sounds/alarms/reveille.ogg")));
         let built_in = "qrc:/sounds/resources/sounds/text/crystal.wav";
-        assert!(replaced_sound("audio/notificationSound", built_in)
-            .flatten()
-            .is_some_and(|s| s.ends_with("sounds/notifications/glint.ogg")));
+        assert!(
+            matches!(replaced_sound("audio/notificationSound", built_in),
+            Some(Replacement::Nearest(s)) if s.ends_with("sounds/notifications/glint.ogg"))
+        );
     }
 
     #[test]
