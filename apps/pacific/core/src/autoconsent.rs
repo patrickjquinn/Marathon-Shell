@@ -346,8 +346,8 @@ mod tests {
         assert_eq!(preset_cookies(&[]), PRESET_COOKIES);
         assert!(PRESET_COOKIES[0].cookie.starts_with("SOCS=CAESNQgDEit"));
         assert!(PRESET_COOKIES[0].cookie.ends_with("Secure; SameSite=Lax"));
-        assert!(preset_cookies(&["youtube.com".into()]).is_empty());
-        assert!(preset_cookies(&["m.youtube.com".into()]).is_empty());
+        assert_eq!(preset_cookies(&["youtube.com".into()]), []);
+        assert_eq!(preset_cookies(&["m.youtube.com".into()]), []);
         assert_eq!(preset_cookies(&["notyoutube.com".into()]), PRESET_COOKIES);
         assert_eq!(preset_cookies(&["example.org".into()]), PRESET_COOKIES);
     }
