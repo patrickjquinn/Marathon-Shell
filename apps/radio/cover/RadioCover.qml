@@ -1,6 +1,5 @@
 import QtQuick
 import Sailfish.Silica 1.0
-import Marathon.Silica 1.0
 import "../components"
 
 // The station on and what it is playing, above the cover's actions: play

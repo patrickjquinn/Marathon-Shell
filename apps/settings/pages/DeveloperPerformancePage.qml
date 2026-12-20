@@ -12,7 +12,7 @@ Page {
 
     objectName: "developerPerformancePage"
     property bool paused: false
-    readonly property bool measuring: !paused && visible && status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+    readonly property bool measuring: !paused && visible && status === PageStatus.Active && Application.state === Qt.ApplicationActive
     property var sample: ({})
     property real cpu: -1
     property real fps: -1

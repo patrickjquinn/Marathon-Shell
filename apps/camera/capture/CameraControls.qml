@@ -1,13 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Patrick Quinn
 // SPDX-License-Identifier: Apache-2.0
 
-// Silica's Screen is qualified (S.Screen): which import an unqualified
-// `Screen` names depends on the Qt version.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Sailfish.Silica 1.0
-import Sailfish.Silica 1.0 as S
 import Marathon.Platform 1.0 as Platform
 import MarathonApp.Camera 1.0
 

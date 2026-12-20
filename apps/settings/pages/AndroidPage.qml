@@ -65,7 +65,7 @@ Page {
         target: Qt.application
 
         function onStateChanged() {
-            if (Qt.application.state === Qt.ApplicationActive && page.runState === "running")
+            if (Application.state === Qt.ApplicationActive && page.runState === "running")
                 AndroidApps.loadGoogleServices();
         }
     }

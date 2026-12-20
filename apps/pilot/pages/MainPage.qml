@@ -117,7 +117,7 @@ Page {
         objectName: "nowTimer"
         interval: 60000
         repeat: true
-        running: page.turns === 0 && page.status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+        running: page.turns === 0 && page.status === PageStatus.Active && Application.state === Qt.ApplicationActive
         onTriggered: Pilot.refreshNow()
     }
 

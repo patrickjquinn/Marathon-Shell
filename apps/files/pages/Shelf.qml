@@ -1,6 +1,5 @@
 import QtQuick
 import Sailfish.Silica 1.0
-import Marathon.Silica 1.0
 import MarathonOS.Files 1.0
 
 // What Copy or Move put aside, and the copy or move that Paste starts.
