@@ -51,10 +51,12 @@ class TestTextInputFocus : public QObject {
             const QByteArray cls = ext->metaObject()->className();
             if (cls != "QWaylandTextInput" && cls != "QWaylandTextInputV3")
                 continue;
-            connect(ext, SIGNAL(surfaceEnabled(QWaylandSurface *)), this,
-                    SLOT(surfaceEnabled(QWaylandSurface *)), Qt::UniqueConnection);
-            connect(ext, SIGNAL(surfaceDisabled(QWaylandSurface *)), this,
-                    SLOT(surfaceDisabled(QWaylandSurface *)), Qt::UniqueConnection);
+            // clang-format off: Qt normalizes these signatures without spaces
+            connect(ext, SIGNAL(surfaceEnabled(QWaylandSurface*)), this,
+                    SLOT(surfaceEnabled(QWaylandSurface*)), Qt::UniqueConnection);
+            connect(ext, SIGNAL(surfaceDisabled(QWaylandSurface*)), this,
+                    SLOT(surfaceDisabled(QWaylandSurface*)), Qt::UniqueConnection);
+            // clang-format on
             found = true;
         }
         return found;
@@ -166,7 +168,8 @@ int main(int argc, char **argv) {
             const ssize_t n = read(STDIN_FILENO, line, sizeof(line) - 1);
             if (n <= 0)
                 return;
-            for (const QByteArray &command : QByteArray(line, n).split('\n')) {
+            const QList<QByteArray> commands = QByteArray(line, n).split('\n');
+            for (const QByteArray &command : commands) {
                 if (command == "FIELD")
                     field->forceActiveFocus();
                 else if (command == "PAGE")

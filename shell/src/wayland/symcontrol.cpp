@@ -43,7 +43,9 @@ bool SymControl::filter(QObject *watched, QEvent *event, QWaylandSeat *seat) {
         m_history = press;
         return true;
     }
-    if (!(press && m_symHeld && KeyRouting::symIsControl(key)) && !(m_key != 0 && key == m_key))
+    const bool symCombo = press && m_symHeld && KeyRouting::symIsControl(key);
+    const bool heldKey  = m_key != 0 && key == m_key;
+    if (!symCombo && !heldKey)
         return false;
 
     QWaylandKeyboard        *keyboard = seat->keyboard();

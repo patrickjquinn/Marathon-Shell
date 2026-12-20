@@ -31,10 +31,13 @@ void HomeUnlock::submit(const QString &pin) {
 }
 
 // After the frame on screen now, which is the splash's.
-void HomeUnlock::release() {
+void HomeUnlock::release() const {
     auto *window = qobject_cast<QQuickWindow *>(QGuiApplication::topLevelWindows().value(0));
+    // Qt's documented flag combination, outside the enum's listed values.
+    // NOLINTBEGIN(clang-analyzer-optin.core.EnumCastOutOfRange)
     connect(window, &QQuickWindow::frameSwapped, this, &HomeUnlock::dropMaster,
             static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::SingleShotConnection));
+    // NOLINTEND(clang-analyzer-optin.core.EnumCastOutOfRange)
     window->update();
 }
 

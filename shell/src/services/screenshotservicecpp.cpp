@@ -29,7 +29,8 @@ namespace {
     // The shell's Window owns its items, so they are not the content item's
     // QObject children: walk the item tree.
     void collectNightLights(QQuickItem *item, QList<NightLightItem *> &out) {
-        for (QQuickItem *child : item->childItems()) {
+        const QList<QQuickItem *> children = item->childItems();
+        for (QQuickItem *child : children) {
             if (auto *light = qobject_cast<NightLightItem *>(child))
                 out.append(light);
             collectNightLights(child, out);
@@ -119,9 +120,10 @@ namespace {
             return;
         }
 
-        auto grab  = std::make_shared<ShownFrame>();
-        grab->done = std::move(done);
-        for (NightLightItem *light : nightLights(window)) {
+        auto grab                            = std::make_shared<ShownFrame>();
+        grab->done                           = std::move(done);
+        const QList<NightLightItem *> lights = nightLights(window);
+        for (NightLightItem *light : lights) {
             light->setVisible(false);
             grab->lights.append(light);
         }

@@ -1,6 +1,7 @@
 #ifndef WAYLANDCOMPOSITOR_H
 #define WAYLANDCOMPOSITOR_H
 
+#include <cstdint>
 #include <QObject>
 #include <QWaylandCompositor>
 #include <QWaylandSurface>
@@ -75,13 +76,13 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_PROPERTY(QString speedKeyModifier MEMBER m_speedKeyModifier NOTIFY speedKeysChanged)
     Q_PROPERTY(bool speedModifierHeld MEMBER m_speedModifierHeld NOTIFY speedKeysChanged)
     // Settings > Keyboard > Key remapping (keyremap.h), off while locked.
-    Q_PROPERTY(QVariantMap keyRemaps READ keyRemaps WRITE setKeyRemaps)
+    Q_PROPERTY(QVariantMap keyRemaps READ keyRemaps WRITE setKeyRemaps NOTIFY keyRemapsChanged)
     Q_PROPERTY(bool keyRemapsActive MEMBER m_keyRemapsActive)
     // The next key pressed is keyCaptured's, not the app's or a mapping's.
     Q_PROPERTY(bool keyCapture MEMBER m_keyCapture)
     // Whether the last press of the mic key (KEY_VOICECOMMAND) typed a
     // character, as with the MP01's Alt, rather than being the assistant key.
-    Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped)
+    Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped NOTIFY voiceKeyTypedChanged)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -105,8 +106,11 @@ class WaylandCompositor : public QWaylandCompositor {
         return m_keyRemapMap;
     }
     void setKeyRemaps(const QVariantMap &map) {
+        if (m_keyRemapMap == map)
+            return;
         m_keyRemapMap = map;
         m_keyRemaps   = KeyRemap::table(map);
+        emit keyRemapsChanged();
     }
     ~WaylandCompositor() override;
 
@@ -173,7 +177,7 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE bool focusedTextInputEnabled() const;
     // What the trackpad's swipes are for: the shell's own screen, an
     // Android window, or another app's.
-    enum TrackpadFocus {
+    enum TrackpadFocus : std::uint8_t {
         TrackpadShell,
         TrackpadAndroid,
         TrackpadApp
@@ -252,6 +256,8 @@ class WaylandCompositor : public QWaylandCompositor {
     // A letter pressed with the speed key modifier: its app, if it has one.
     void speedKeyRequested(const QString &letter);
     void speedKeysChanged();
+    void keyRemapsChanged();
+    void voiceKeyTypedChanged();
     // A key mapped to an app or shell action: its "app:" or "action:" target.
     void keyRemapTriggered(const QString &target);
     void keyCaptured(int code);

@@ -6,7 +6,7 @@
 #include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
-#include <QtTest>
+#include <QTest>
 
 #include <cstdio>
 
@@ -92,10 +92,11 @@ class ProcessCommandTest : public QObject {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
-    if (app.arguments().value(1) == QStringLiteral("--echo-arguments")) {
-        const auto bytes = QJsonDocument(QJsonArray::fromStringList(app.arguments().mid(2)))
-                               .toJson(QJsonDocument::Compact);
-        QFile      output;
+    if (QCoreApplication::arguments().value(1) == QStringLiteral("--echo-arguments")) {
+        const auto bytes =
+            QJsonDocument(QJsonArray::fromStringList(QCoreApplication::arguments().mid(2)))
+                .toJson(QJsonDocument::Compact);
+        QFile output;
         if (!output.open(stdout, QIODevice::WriteOnly) || output.write(bytes) != bytes.size() ||
             !output.flush())
             return 1;

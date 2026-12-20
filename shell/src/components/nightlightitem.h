@@ -12,7 +12,7 @@
 // with dim at 1.
 class NightLightItem : public QQuickItem {
     Q_OBJECT
-    QML_ELEMENT
+    QML_NAMED_ELEMENT(NightLight)
     Q_PROPERTY(qreal temperature READ temperature WRITE setTemperature NOTIFY temperatureChanged)
     Q_PROPERTY(qreal dim READ dim WRITE setDim NOTIFY dimChanged)
 
