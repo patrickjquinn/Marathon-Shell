@@ -606,8 +606,11 @@ mod tests {
     fn sound_names_come_from_the_title_tag() {
         let ringtone = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../shell/resources/sounds/phone/bbpro1.wav"
+            "/../../shell/resources/sounds/ringtones/switchboard.ogg"
         );
-        assert_eq!(super::sound_name(&format!("file://{ringtone}")), "BB Pro 1");
+        assert_eq!(
+            super::sound_name(&format!("file://{ringtone}")),
+            "Switchboard"
+        );
     }
 }
