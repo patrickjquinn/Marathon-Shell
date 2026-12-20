@@ -22,20 +22,7 @@ TestCase {
 
             anchors.fill: parent
             hardwareKeyboard: true
-            unlock: QtObject {
-                property bool busy: false
-                property var submitted: []
-
-                signal rejected
-                signal opened
-
-                function submit(pin) {
-                    submitted = submitted.concat([pin]);
-                }
-
-                function release() {
-                }
-            }
+            unlock: HomeUnlockProcess {}
         }
     }
 
