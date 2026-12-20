@@ -31,7 +31,12 @@ bool KeyboardModifiers::filter(QObject *watched, QEvent *event, QWaylandSeat *se
     // key event's own when they differ, and a key typed with the Q25's Alt
     // (ISO_Level3_Shift, Mod5), held, latched or locked, comes without it:
     // apps typed "w" for Alt+W, not "1", while the shell's own fields were
-    // right. With the level-3 shift on, a key's event says so.
+    // right. With the level-3 shift on, a key's event says so. Qt 6.11's
+    // keyboard tracks no level-3 shift: there the mark reads as a mismatch
+    // and the app is sent modifiers without Alt.
+#if QT_VERSION < QT_VERSION_CHECK(6, 12, 0)
+    return false;
+#endif
     const auto *keyEvent = static_cast<QKeyEvent *>(event);
     if (keyEvent->modifiers() & Qt::GroupSwitchModifier ||
         xkb_state_mod_name_is_active(state, "Mod5", XKB_STATE_MODS_EFFECTIVE) <= 0)
