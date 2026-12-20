@@ -276,8 +276,8 @@ void LinuxDmabufClientBufferIntegration::initializeHardware(struct ::wl_display 
     }
 
     if (m_useLegacyVersion) {
-        const bool ignoreBindDisplay = !qgetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY").isEmpty() &&
-            qgetenv("QT_WAYLAND_IGNORE_BIND_DISPLAY").toInt() != 0;
+        const bool ignoreBindDisplay =
+            qEnvironmentVariableIntValue("QT_WAYLAND_IGNORE_BIND_DISPLAY") != 0;
 
         egl_bind_wayland_display = reinterpret_cast<PFNEGLBINDWAYLANDDISPLAYWL>(
             eglGetProcAddress("eglBindWaylandDisplayWL"));
@@ -351,7 +351,8 @@ void LinuxDmabufClientBufferIntegration::initializeHardware(struct ::wl_display 
 
     // request and sent formats/modifiers only after egl_display is bound
     QHash<uint32_t, QList<uint64_t>> modifiers;
-    for (const auto &format : supportedDrmFormats()) {
+    const QList<uint32_t>            formats = supportedDrmFormats();
+    for (const auto &format : formats) {
         modifiers[format] = supportedDrmModifiers(format);
     }
     m_linuxDmabuf->setSupportedModifiers(modifiers);
@@ -405,7 +406,8 @@ QList<uint32_t> LinuxDmabufClientBufferIntegration::supportedDrmFormats() {
 
     if (success && count > 0) {
         QList<uint32_t> drmFormats(count);
-        if (egl_query_dmabuf_formats_ext(m_eglDisplay, count, (EGLint *)drmFormats.data(), &count))
+        if (egl_query_dmabuf_formats_ext(m_eglDisplay, count,
+                                         reinterpret_cast<EGLint *>(drmFormats.data()), &count))
             return drmFormats;
     }
 
