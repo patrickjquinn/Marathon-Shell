@@ -10,8 +10,9 @@ root=${1:-$(cd "$(dirname "$0")/../.." && pwd)}
 map="$root/marathon-icon-theme/icon-map.txt"
 status=0
 trees="$root/apps $root/shell $root/marathon-silica $*"
-names=$(grep -rhoE 'icon-(xs|s|splus|m|l|cover)-[a-z0-9-]*[a-z0-9]' --include='*.qml' --include='*.js' \
-	$trees 2>/dev/null | sort -u)
+# find, not grep --include: BusyBox grep has no --include.
+sources() { find $trees -type f \( -name '*.qml' -o -name '*.js' \) -exec grep -hoE "$1" {} + 2>/dev/null; }
+names=$(sources 'icon-(xs|s|splus|m|l|cover)-[a-z0-9-]*[a-z0-9]' | sort -u)
 for name in $names; do
 	base=$(echo "$name" | sed -E 's/^icon-(xs|s|splus|m|l|cover)-//')
 	if ! grep -qE "^$base " "$map"; then
@@ -19,7 +20,7 @@ for name in $names; do
 		status=1
 	fi
 done
-whole=$(grep -rhoE 'image://theme/[a-z][a-z0-9-]*' --include='*.qml' --include='*.js' $trees 2>/dev/null |
+whole=$(sources 'image://theme/[a-z][a-z0-9-]*' |
 	sed 's|^image://theme/||' | grep -vE -e '-$' -e '^icon-(xs|s|splus|m|l|cover)-' \
 	-e '^graphic-busyindicator' -e '^icon-launcher$' | sort -u)
 for name in $whole; do
