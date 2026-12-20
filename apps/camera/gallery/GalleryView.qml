@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick 2.1
 import Sailfish.Silica 1.0
+import Marathon.Silica 1.0
 import Sailfish.Gallery 1.0
 import MarathonApp.Camera 1.0
 
