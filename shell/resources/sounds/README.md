@@ -7,9 +7,11 @@ repository, under the Apache License 2.0.
 
 - `ringtones/`: loop seamlessly, 15 to 30 s. The default is Ridgeline.
 - `notifications/`: under 1.5 s. The default is Crest.
-- `alarms/`: start gentle, build, and loop. The default is First Light;
-  Reveille is the loud one, for heavy sleepers.
-- `timers/`: short loops.
+- `alarms/`: start gentle and build, then repeat from their `LOOPSTART` to
+  their `LOOPEND` tag (in samples), so they stay at full intensity after the
+  first pass. The
+  default is First Light; Reveille is the loud one, for heavy sleepers.
+- `timers/`: short loops. The default is Hourglass.
 
 Do not edit the files by hand. Change the script and run it again:
 

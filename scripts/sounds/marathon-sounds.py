@@ -373,53 +373,106 @@ def convolve(x, ir, circular):
 # ---- arrangement ------------------------------------------------------------
 
 class Mix:
-    """Notes on a beat grid; loops wrap their ringing back into their start."""
+    """Notes on a beat grid; loops wrap their ringing back into their start.
 
-    def __init__(self, name, bpm=120, beats=4, loop=False, room=(1.8, 0.3)):
+    An alarm with a `body` (a beat) loops only from there once it has played
+    through: what is played from `body` on, at full intensity, is a loop of
+    its own that the opening rings into.
+    """
+
+    def __init__(self, name, bpm=120, beats=4, loop=False, room=(1.8, 0.3), body=None):
         self.rng = np.random.default_rng(zlib.crc32(name.encode()))
         self.spb = 60.0 / bpm
         self.length = beats * self.spb
         self.loop = loop
         self.room = room
+        self.body = body
         cap = int((self.length + 24) * SR)
         self.dry = np.zeros((cap, 2))
         self.wet = np.zeros((cap, 2))
+        if body is not None:
+            self.body_dry = np.zeros((cap, 2))
+            self.body_wet = np.zeros((cap, 2))
         self.swell = None
 
     def play(self, inst, beat, notes, dur=1.0, vel=0.8, pan=0.0, send=0.25, spread=0.0, **kw):
         notes = notes if isinstance(notes, (list, tuple)) else [notes]
         for i, note in enumerate(notes):
             at = beat * self.spb + i * spread
-            v = vel * (self.swell(at) if self.swell else 1.0)
+            body = self.body is not None and beat >= self.body
+            v = vel * (self.swell(at) if self.swell and not body else 1.0)
             sig = inst(hz(note), v, dur * self.spb, self.rng, **kw)
             p = pan if len(notes) == 1 else pan + 0.5 * (i / max(1, len(notes) - 1) - 0.5)
-            self.add(sig, at, p, send)
+            if body:
+                self.add(sig, at - self.body * self.spb, p, send, self.body_dry, self.body_wet)
+            else:
+                self.add(sig, at, p, send)
 
-    def add(self, sig, at, pan=0.0, send=0.25):
+    def add(self, sig, at, pan=0.0, send=0.25, dry=None, wet=None):
+        dry = self.dry if dry is None else dry
+        wet = self.wet if wet is None else wet
         sig = sig if sig.ndim == 2 else np.outer(sig, _pan(float(np.clip(pan, -1, 1))))
         k = min(len(sig), int(0.03 * SR))
         sig[-k:] *= (0.5 + 0.5 * np.cos(np.pi * np.arange(k) / k))[:, None]
         start = int(round(at * SR))
-        end = min(start + len(sig), len(self.dry))
-        self.dry[start:end] += sig[:end - start]
-        self.wet[start:end] += send * sig[:end - start]
+        end = min(start + len(sig), len(dry))
+        dry[start:end] += sig[:end - start]
+        wet[start:end] += send * sig[:end - start]
 
     def render(self):
         n = int(round(self.length * SR))
         ir = reverb_ir(*self.room, seed=zlib.crc32(b"room") % 1000)
+        if self.body is not None:
+            return self.render_body(n, ir)
         if self.loop:
-            dry, wet = np.zeros((n, 2)), np.zeros((n, 2))
-            for k in range(0, len(self.dry), n):
-                piece = slice(k, min(k + n, len(self.dry)))
-                dry[:piece.stop - k] += self.dry[piece]
-                wet[:piece.stop - k] += self.wet[piece]
             # The seam sits 20 ms before the downbeat, not on an attack.
-            out = np.roll(dry + convolve(wet, ir, circular=True), int(0.02 * SR), axis=0)
+            out = np.roll(self.circular(self.dry, self.wet, n, ir), int(0.02 * SR), axis=0)
         else:
             out = np.concatenate([self.dry, np.zeros((len(ir), 2))])
             out += convolve(self.wet, ir, circular=False)[:len(out)]
             out = trim(out)
-        return fft_filter(out, lambda f: highpass(45, 2)(f) * (1 - 0.37 / (1 + (f / 160) ** 2)), self.loop)
+        return fft_filter(out, tone, self.loop)
+
+    @staticmethod
+    def circular(dry, wet, n, ir):
+        """dry and wet wrapped into n frames and through the room, as a loop."""
+        d, w = np.zeros((n, 2)), np.zeros((n, 2))
+        for k in range(0, len(dry), n):
+            piece = slice(k, min(k + n, len(dry)))
+            d[:piece.stop - k] += dry[piece]
+            w[:piece.stop - k] += wet[piece]
+        return d + convolve(w, ir, circular=True)
+
+    def render_body(self, n, ir):
+        """The opening and the body repeating after it, and where the loop is.
+
+        The loop starts once what rang before it, the opening's tail and the
+        body's own from repeats back, has died away, so it repeats exactly.
+        """
+        intro = int(round(self.body * self.spb * SR))
+        cycle = n - intro
+        ring = lambda dry, wet: fft_filter(dry + convolve(wet, ir, circular=False)[:len(dry)], tone, False)
+        opening, body = ring(self.dry, self.wet), ring(self.body_dry, self.body_wet)
+        quiet = 1e-4 * max(np.abs(opening).max(), np.abs(body).max())
+        lead = int(0.02 * SR)
+        for m in range(1, 6):
+            start = intro + m * cycle - lead
+            if max(np.abs(opening[start:]).max(), np.abs(body[(m + 1) * cycle - lead:]).max()) < quiet:
+                break
+        else:
+            raise ValueError("the sound rings on past five loops")
+        run = start + 2 * cycle
+        out = np.zeros((run, 2))
+        out[:min(run, len(opening))] += opening[:run]
+        for at in range(intro, run, cycle):
+            k = min(len(body), run - at)
+            out[at:at + k] += body[:k]
+        return out, (start, start + cycle)
+
+
+def tone(f):
+    """The set's EQ: rumble out, a little less low end."""
+    return highpass(45, 2)(f) * (1 - 0.37 / (1 + (f / 160) ** 2))
 
 
 def trim(x, floor_db=-66, fade=0.06):
@@ -693,7 +746,7 @@ def escalate(bars, floor=0.4, full_at=0.6, bpm=96):
 
 def first_light():
     bars, bpm = 12, 96
-    m = Mix("first-light", bpm=bpm, beats=bars * 4, loop=True, room=(2.2, 0.3))
+    m = Mix("first-light", bpm=bpm, beats=bars * 4, loop=True, room=(2.2, 0.3), body=32)
     m.swell = escalate(bars, 0.35, 0.65, bpm)
     prog = [("D", "add9"), ("B", "m7"), ("G", "maj7"), ("A", "sus4")]
     for bar in range(bars):
@@ -722,7 +775,7 @@ def first_light():
 
 def carillon_peal():
     bars, bpm = 10, 120
-    m = Mix("carillon", bpm=bpm, beats=bars * 4, loop=True, room=(3.2, 0.35))
+    m = Mix("carillon", bpm=bpm, beats=bars * 4, loop=True, room=(3.2, 0.35), body=24)
     m.swell = escalate(bars, 0.4, 0.6, bpm)
     rounds = ["D5", "C#5", "B4", "A4", "G4", "F#4"]
     changes = [[0, 1, 2, 3, 4, 5], [1, 0, 3, 2, 5, 4], [1, 3, 0, 5, 2, 4], [3, 1, 5, 0, 4, 2],
@@ -747,7 +800,7 @@ def carillon_peal():
 
 def daybreak():
     bars, bpm = 12, 104
-    m = Mix("daybreak", bpm=bpm, beats=bars * 4, loop=True, room=(1.9, 0.3))
+    m = Mix("daybreak", bpm=bpm, beats=bars * 4, loop=True, room=(1.9, 0.3), body=32)
     m.swell = escalate(bars, 0.35, 0.6, bpm)
     prog = [("A", ""), ("C#", "m7"), ("D", "maj7"), ("E", "sus4")]
     for bar in range(bars):
@@ -775,7 +828,7 @@ def daybreak():
 
 def lighthouse():
     bars, bpm = 10, 84
-    m = Mix("lighthouse", bpm=bpm, beats=bars * 4, loop=True, room=(2.6, 0.35))
+    m = Mix("lighthouse", bpm=bpm, beats=bars * 4, loop=True, room=(2.6, 0.35), body=24)
     m.swell = escalate(bars, 0.4, 0.7, bpm)
     roots = ["C", "D", "E", "F", "G"]
     for bar in range(bars):
@@ -793,7 +846,7 @@ def lighthouse():
 
 def pacer():
     bars, bpm = 12, 126
-    m = Mix("pacer", bpm=bpm, beats=bars * 4, loop=True, room=(1.3, 0.3))
+    m = Mix("pacer", bpm=bpm, beats=bars * 4, loop=True, room=(1.3, 0.3), body=32)
     m.swell = escalate(bars, 0.4, 0.55, bpm)
     prog = [("E", "m7"), ("C", "maj7"), ("G", ""), ("D", "")]
     for bar in range(bars):
@@ -819,7 +872,7 @@ def pacer():
 
 def reveille():
     bars, bpm = 8, 132
-    m = Mix("reveille", bpm=bpm, beats=bars * 4, loop=True, room=(1.0, 0.35))
+    m = Mix("reveille", bpm=bpm, beats=bars * 4, loop=True, room=(1.0, 0.35), body=16)
     m.swell = escalate(bars, 0.55, 0.3, bpm)
     call = [(0, "D5"), (0.5, "D5"), (0.75, "D5"), (1, "F#5"), (1.5, "A5"), (2, "D6"), (2.5, "A5"), (3, "F#5"), (3.5, "A5")]
     for bar in range(bars):
@@ -883,13 +936,16 @@ SOUNDS = [
 LOOPS = {"ringtones", "alarms", "timers"}
 
 
-def encode(x, path, title, album):
+def encode(x, path, title, album, loop=None):
     path.parent.mkdir(parents=True, exist_ok=True)
+    # After the first pass a player repeats LOOPSTART..LOOPEND, in samples. The
+    # file runs on past LOOPEND, so the codec's end of stream is not at the seam.
+    tags = [] if loop is None else ["-metadata", f"LOOPSTART={loop[0]}", "-metadata", f"LOOPEND={loop[1]}"]
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-",
          "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "5",
          "-metadata", f"title={title}", "-metadata", "artist=Marathon", "-metadata", f"album={album}",
-         "-metadata", "copyright=Marathon OS, Apache-2.0",
+         "-metadata", "copyright=Marathon OS, Apache-2.0", *tags,
          "-fflags", "+bitexact", "-flags:a", "+bitexact", str(path)],
         input=x.astype("<f4").tobytes(), check=True,
     )
@@ -902,15 +958,24 @@ def edges(n, fade_in=0.0015, fade_out=0.02):
 def build(entry, out):
     name, category, title, _, render = entry
     x = render()
+    x, body = x if isinstance(x, tuple) else (x, None)
     target = LOUD if name == "reveille" else TARGET[category]
     ceiling = -1.6
     path = out / category / f"{name}.ogg"
+    # Silence ahead of the attack keeps the codec's pre-echo off the first sample.
+    lead = int(0.012 * SR)
     while True:
-        y = master(x, target, ceiling, loop=category in LOOPS)
-        if category not in LOOPS:
-            # Silence ahead of the attack keeps the codec's pre-echo off the first sample.
-            y = np.concatenate([np.zeros((int(0.012 * SR), 2)), y * edges(len(y))[:, None]])
-        encode(y, path, title, category.capitalize())
+        loop = None
+        if body:
+            start, end = body
+            y = master(x, target, ceiling, measure=end)[:end + int(0.25 * SR)]
+            y = np.concatenate([np.zeros((lead, 2)), y * ramp(len(y), 0.0015)[:, None]])
+            loop = (lead + start, lead + end)
+        else:
+            y = master(x, target, ceiling, loop=category in LOOPS)
+            if category not in LOOPS:
+                y = np.concatenate([np.zeros((lead, 2)), y * edges(len(y))[:, None]])
+        encode(y, path, title, category.capitalize(), loop)
         peak = true_peak(decode(path))
         if peak <= -1.0 or ceiling < -4:
             break
