@@ -17,12 +17,13 @@ plugins.qmltypes; CMake installs them with the modules.
   qmltypes.py --qml <keel build>/qml --check   fail if one differs from the
                                                plugin (ctest keel_qmltypes)
 
-qmlplugindump gives no member indices and leaves out notify signals and
-private slots, while qmlcachegen numbers members as qmltyperegistrar
-writes them, and the engine runs compiled code only when those numbers
-match the class (or else runs it as bytecode). So each component's
-properties get moc's indices, and its signals and methods are written
-from moc's metatypes (<build>/**/meta_types/*.json), in moc's order.
+qmlplugindump gives no member indices and leaves out notify signals,
+constant flags and private slots, while qmlcachegen numbers members as
+qmltyperegistrar writes them, and the engine runs compiled code only when
+those numbers match the class (or else runs it as bytecode). So each
+component's properties get moc's indices, notify signals and constant
+flags, and its signals and methods are written from moc's metatypes
+(<build>/**/meta_types/*.json), in moc's order.
 
 Run --write after changing what a plugin registers. A file records the Qt
 release that wrote it; --check skips files from another Qt release, whose
@@ -147,7 +148,7 @@ def with_moc_members(body, classes):
         cls = classes.get(name.group(1)) if name else None
         if not cls:
             return text
-        index = {p["name"]: p["index"] for p in cls.get("properties", [])}
+        props = {p["name"]: p for p in cls.get("properties", [])}
         lines = text.splitlines(keepends=True)
         out, i = [], 0
         while i < len(lines):
@@ -168,11 +169,16 @@ def with_moc_members(body, classes):
                         out.append(member("Method", m, pad))
                 out.append(block)
             elif child.group(1) == "Property":
-                prop = re.search(r'name: "([^"]+)"', block).group(1)
+                prop = props[re.search(r'name: "([^"]+)"', block).group(1)]
+                attrs = ["index: %d" % prop["index"]]
+                if prop.get("notify"):
+                    attrs.insert(0, 'notify: "%s"' % prop["notify"])
+                if prop.get("constant"):
+                    attrs.insert(0, "isConstant: true")
                 if "\n            " in block:
-                    block = block.replace("        }\n", "            index: %d\n        }\n" % index[prop], 1)
+                    block = block.replace("        }\n", "".join("            %s\n" % a for a in attrs) + "        }\n", 1)
                 else:
-                    block = block.replace(" }\n", "; index: %d }\n" % index[prop], 1)
+                    block = block.replace(" }\n", "; %s }\n" % "; ".join(attrs), 1)
                 out.append(block)
         return "".join(out)
 
