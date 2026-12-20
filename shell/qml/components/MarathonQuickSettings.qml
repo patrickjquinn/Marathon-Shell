@@ -776,7 +776,7 @@ Item {
                         required property string modelData
                         readonly property var t: quickSettings.tileById(modelData) || ({})
                         objectName: "card_" + modelData
-                        width: (parent.width - (quickSettings.cards.length - 1) * parent.spacing) / quickSettings.cards.length
+                        width: (parent.width - (quickSettings.cards.length - 1) * quickSettings.gridGap) / quickSettings.cards.length
                         height: quickSettings.rowHeight
                         discSize: quickSettings.discSize
                         chevronColumn: quickSettings.chevronColumn

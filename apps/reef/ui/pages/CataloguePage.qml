@@ -12,6 +12,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Sailfish.Silica 1.0
+import Marathon.Silica 1.0
 import Shipwright.Reef 1.0
 import "../components"
 import "../components/Texts.js" as Texts
@@ -116,7 +117,7 @@ Page {
                 Timer {
                     id: turn
                     property int steps
-                    readonly property bool shown: page.status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+                    readonly property bool shown: page.status === PageStatus.Active && Application.state === Qt.ApplicationActive
                     interval: 6000
                     repeat: true
                     running: hero.count > 1 && shown && !hero.moving && steps < hero.count

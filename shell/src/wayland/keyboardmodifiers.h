@@ -14,6 +14,7 @@ class KeyboardModifiers : public QObject {
     Q_PROPERTY(State alt READ alt NOTIFY changed)
 
   public:
+    // NOLINTNEXTLINE(performance-enum-size): a Q_PROPERTY type QML reads as int
     enum State {
         Off,
         Latched,

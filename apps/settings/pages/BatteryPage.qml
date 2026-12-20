@@ -59,7 +59,7 @@ Page {
     Timer {
         interval: 2000
         repeat: true
-        running: page.status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+        running: page.status === PageStatus.Active && Application.state === Qt.ApplicationActive
         onTriggered: details.refresh()
     }
 

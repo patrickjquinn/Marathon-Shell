@@ -57,7 +57,7 @@ class TrackpadGesture {
         double fastStepSpeed  = 99;
     };
 
-    enum class Phase {
+    enum class Phase : std::uint8_t {
         Begin,
         Update,
         Momentum,
@@ -92,7 +92,7 @@ class TrackpadGesture {
     std::vector<Scroll> stop();
 
   private:
-    enum class Axis {
+    enum class Axis : std::uint8_t {
         None,
         X,
         Y,

@@ -75,7 +75,7 @@ MultiPointTouchArea {
         for (var i = 0; i < keys.length; ++i) {
             var k = keys[i];
             if (k.item.isLetter) {
-                letters.push(k.item.text.toLowerCase() + " " + (k.x + k.w / 2).toFixed(1) + " " + (k.y + k.h / 2).toFixed(1));
+                letters.push(k.item.text.toLowerCase() + " " + Number(k.x + k.w / 2).toFixed(1) + " " + Number(k.y + k.h / 2).toFixed(1));
                 widths.push(k.w);
             }
         }

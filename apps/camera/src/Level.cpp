@@ -18,8 +18,9 @@ namespace {
 
 Level::Level(QObject *parent)
     : QObject(parent) {
-    const QDir root(QStringLiteral("/sys/bus/iio/devices"));
-    for (const QString &name : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    const QDir        root(QStringLiteral("/sys/bus/iio/devices"));
+    const QStringList names = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QString &name : names) {
         const QString dir = root.filePath(name);
         if (!QFile::exists(dir + "/in_accel_x_raw"))
             continue;
@@ -84,7 +85,7 @@ void Level::sample() {
         if (!ok)
             return;
     }
-    for (int r = 0; r < 3; ++r) {
+    for (std::size_t r = 0; r < 3; ++r) {
         const double value =
             m_matrix[r * 3] * raw[0] + m_matrix[r * 3 + 1] * raw[1] + m_matrix[r * 3 + 2] * raw[2];
         m_gravity[r] = m_settled ? m_gravity[r] + kSmoothing * (value - m_gravity[r]) : value;

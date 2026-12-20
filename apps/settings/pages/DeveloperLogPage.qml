@@ -11,7 +11,7 @@ Page {
 
     objectName: "developerLogPage"
     property bool paused: false
-    readonly property bool watching: status === PageStatus.Active && visible && !paused && Qt.application.state === Qt.ApplicationActive
+    readonly property bool watching: status === PageStatus.Active && visible && !paused && Application.state === Qt.ApplicationActive
     readonly property int eventCount: events.count
     readonly property bool wifi: Network.wifiConnected
     readonly property bool radio: Bluetooth.enabled

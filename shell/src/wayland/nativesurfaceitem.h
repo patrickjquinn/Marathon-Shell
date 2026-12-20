@@ -1,6 +1,7 @@
 #ifndef NATIVESURFACEITEM_H
 #define NATIVESURFACEITEM_H
 
+#include <cstdint>
 #include <QWaylandQuickShellSurfaceItem>
 #include <QMetaObject>
 #include <QPointer>
@@ -31,7 +32,7 @@ class NativeSurfaceItem : public QWaylandQuickShellSurfaceItem {
   private:
     // A pointer-fallback touch: a tap clicks, a hold presses, and a drag
     // goes to the app as touch, which these apps do scroll from.
-    enum class TouchPointer {
+    enum class TouchPointer : std::uint8_t {
         Pending,
         Dragging,
         Held

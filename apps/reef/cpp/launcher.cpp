@@ -72,7 +72,7 @@ namespace {
             cache->setCacheDirectory(
                 QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) +
                 QStringLiteral("/shipwright-reef/images"));
-            cache->setMaximumCacheSize(64 * 1024 * 1024);
+            cache->setMaximumCacheSize(qint64{64} * 1024 * 1024);
             manager->setCache(cache);
             return manager;
         }

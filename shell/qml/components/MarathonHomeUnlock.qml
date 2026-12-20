@@ -12,7 +12,7 @@ Item {
     id: root
 
     // submit(pin), busy, rejected(), opened(), release(): HomeUnlock (homeunlock.h).
-    required property QtObject unlock
+    required property HomeUnlockProcess unlock
     // Plymouth's device scale (PlymouthScale).
     property int deviceScale: 1
     // A keyboard with letter keys: its keys type the digits printed on them.

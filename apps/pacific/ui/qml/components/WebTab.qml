@@ -768,7 +768,7 @@ Item {
                 return;
             // The login was chosen (or the choice declined) in Shoal Keys:
             // come back to the page without the person switching apps.
-            if (Qt.application.state !== Qt.ApplicationActive && tab.browser && tab.browser.window)
+            if (Application.state !== Qt.ApplicationActive && tab.browser && tab.browser.window)
                 tab.browser.window.activate();
             if (error.length > 0)
                 Notices.show(error);

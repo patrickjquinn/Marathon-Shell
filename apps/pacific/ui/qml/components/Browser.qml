@@ -276,7 +276,7 @@ Item {
     Timer {
         interval: 30000
         repeat: true
-        running: Qt.application.state === Qt.ApplicationActive || Qt.application.state === Qt.ApplicationInactive
+        running: Application.state === Qt.ApplicationActive || Application.state === Qt.ApplicationInactive
         onTriggered: browser.applyLifecycle()
     }
 
@@ -694,7 +694,7 @@ Item {
             Pacific.shutdown();
         }
         function onStateChanged() {
-            if (Qt.application.state !== Qt.ApplicationActive) {
+            if (Application.state !== Qt.ApplicationActive) {
                 // The page as it was left, for its card in the tab view.
                 browser.leavingFront();
                 browser.saveSession();

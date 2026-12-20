@@ -176,7 +176,8 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     // A client frozen by the lifecycle freezer reads nothing: its events queue
     // here, and past libwayland's 4 KiB default it is disconnected. Buffers
     // grow only as needed, up to KWin's 1 MiB.
-    wl_display_set_default_max_buffer_size(static_cast<wl_display *>(display()), 1024 * 1024);
+    wl_display_set_default_max_buffer_size(static_cast<wl_display *>(display()),
+                                           size_t{1024} * 1024);
 
     m_xdgShell = new QWaylandXdgShell(this);
     // Apps that draw a title bar (Electron's, Qt's) drop it when asked to
@@ -1378,10 +1379,10 @@ void WaylandCompositor::configureCover(QWaylandXdgToplevel *toplevel) const {
 bool WaylandCompositor::laysOutForDesktop(const QString &appId) const {
     if (appId.isEmpty())
         return false;
-    auto it = m_laysOutForDesktop.constFind(appId);
-    if (it == m_laysOutForDesktop.cend())
-        it = m_laysOutForDesktop.insert(appId, marathon::desktop::lays_out_for_desktop(appId));
-    return *it;
+    const auto it = m_laysOutForDesktop.constFind(appId);
+    if (it != m_laysOutForDesktop.constEnd())
+        return *it;
+    return *m_laysOutForDesktop.insert(appId, marathon::desktop::lays_out_for_desktop(appId));
 }
 
 // A Flatpak's id, from its sandbox: known before its window names itself.
@@ -1517,10 +1518,12 @@ void WaylandCompositor::connectTextInputs() {
         const QByteArray cls = ext->metaObject()->className();
         if (cls != "QWaylandTextInput" && cls != "QWaylandTextInputV3")
             continue;
-        connect(ext, SIGNAL(surfaceEnabled(QWaylandSurface *)), this,
-                SLOT(handleTextInputSurfaceEnabled(QWaylandSurface *)), Qt::UniqueConnection);
-        connect(ext, SIGNAL(surfaceDisabled(QWaylandSurface *)), this,
-                SLOT(handleTextInputSurfaceDisabled(QWaylandSurface *)), Qt::UniqueConnection);
+        // clang-format off: Qt normalizes these signatures without spaces
+        connect(ext, SIGNAL(surfaceEnabled(QWaylandSurface*)), this,
+                SLOT(handleTextInputSurfaceEnabled(QWaylandSurface*)), Qt::UniqueConnection);
+        connect(ext, SIGNAL(surfaceDisabled(QWaylandSurface*)), this,
+                SLOT(handleTextInputSurfaceDisabled(QWaylandSurface*)), Qt::UniqueConnection);
+        // clang-format on
         connect(ext, SIGNAL(updateInputMethod(Qt::InputMethodQueries)), this,
                 SLOT(handleTextInputUpdate(Qt::InputMethodQueries)), Qt::UniqueConnection);
     }
@@ -3363,8 +3366,13 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
 
         if (type == QEvent::KeyPress &&
             static_cast<QKeyEvent *>(event)->nativeScanCode() == KeyRouting::VoiceCommandScanCode &&
-            !static_cast<QKeyEvent *>(event)->isAutoRepeat())
-            m_voiceKeyTyped = !static_cast<QKeyEvent *>(event)->text().isEmpty();
+            !static_cast<QKeyEvent *>(event)->isAutoRepeat()) {
+            const bool typed = !static_cast<QKeyEvent *>(event)->text().isEmpty();
+            if (typed != m_voiceKeyTyped) {
+                m_voiceKeyTyped = typed;
+                emit voiceKeyTypedChanged();
+            }
+        }
         if (m_keyboardModifiers && m_keyboardModifiers->filter(watched, event, defaultSeat()))
             return true;
         if (m_symControl.filter(watched, event, defaultSeat()))

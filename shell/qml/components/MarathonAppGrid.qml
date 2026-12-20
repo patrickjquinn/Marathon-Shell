@@ -383,9 +383,9 @@ Item {
                 var deltaX = Math.abs(mouse.x - pressX);
                 var deltaY = mouse.y - pressY;
                 dragDistance = deltaY;
-                if (Math.max(deltaX, Math.abs(deltaY)) > Qt.styleHints.startDragDistance)
+                if (Math.max(deltaX, Math.abs(deltaY)) > Application.styleHints.startDragDistance)
                     moved = true;
-                if (!isSearchGesture && deltaY > Qt.styleHints.startDragDistance) {
+                if (!isSearchGesture && deltaY > Application.styleHints.startDragDistance) {
                     if (Math.abs(deltaY) > Math.abs(deltaX) * 3 && deltaY > 0)
                         isSearchGesture = true;
                 }
@@ -606,7 +606,7 @@ Item {
         id: confirmCard
 
         property bool shown: false
-        property Item cell: null
+        property IconCell cell: null
         readonly property var app: cell ? cell.appData : null
         readonly property real cellY: cell ? cell.mapToItem(confirmCard, 0, 0).y : 0
         readonly property string kind: !app ? "" : app.id.indexOf("deckard.") === 0 ? qsTr("Android app") : app.type === "flatpak" ? qsTr("Flatpak app") : qsTr("Marathon app")

@@ -1056,7 +1056,7 @@ Item {
         onPositionChanged: mouse => {
             const totalDelta = startY - mouse.y;
             // Caught on its way, it can be pushed back down too.
-            if (Math.abs(totalDelta) > Qt.styleHints.startDragDistance && (totalDelta > 0 || base > 0)) {
+            if (Math.abs(totalDelta) > Application.styleHints.startDragDistance && (totalDelta > 0 || base > 0)) {
                 if (!isDragging)
                     lockScreen.engaged();
                 isDragging = true;

@@ -322,10 +322,10 @@ Rectangle {
         property bool draggingQuickSettings: false
         // Under the drag slop: the bar sits at the screen edge, so a pull
         // down from the pill runs off the panel within the bar's height.
-        readonly property real pullSlop: Math.round(Qt.styleHints.startDragDistance * 2 / 3)
+        readonly property real pullSlop: Math.round(Application.styleHints.startDragDistance * 2 / 3)
         // The last millimetre of the panel.
         readonly property real edgeBand: Constants.dpi / 25.4
-        readonly property real directionLockDistance: Qt.styleHints.startDragDistance
+        readonly property real directionLockDistance: Application.styleHints.startDragDistance
         readonly property real verticalIntentRatio: 0.72
 
         anchors.fill: parent

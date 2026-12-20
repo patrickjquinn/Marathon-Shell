@@ -68,8 +68,8 @@ Page {
             id: capturePage
 
             property int forCode: -1
-            property int pressed: -1
-            readonly property bool capturing: status === PageStatus.Active && Qt.application.state === Qt.ApplicationActive
+            property int pressedCode: -1
+            readonly property bool capturing: status === PageStatus.Active && Application.state === Qt.ApplicationActive
 
             objectName: "keyRemapCapture"
             onCapturingChanged: Settings.keyCapture = capturing
@@ -81,7 +81,7 @@ Page {
                 function onKeyCaptured(code) {
                     if (capturePage.status !== PageStatus.Active || code === capturePage.forCode)
                         return;
-                    capturePage.pressed = code;
+                    capturePage.pressedCode = code;
                     if (capturePage.forCode < 0) {
                         pageStack.replace(targets, {
                             code: code
@@ -109,10 +109,10 @@ Page {
                     anchors.horizontalCenter: parent.horizontalCenter
                     large: true
                     highlighted: true
-                    text: capturePage.pressed < 0 ? "" : KeyRemap.keyName(capturePage.pressed)
+                    text: capturePage.pressedCode < 0 ? "" : KeyRemap.keyName(capturePage.pressedCode)
 
                     SequentialAnimation on opacity {
-                        running: capturePage.capturing && capturePage.pressed < 0 && !Theme.reduceMotion
+                        running: capturePage.capturing && capturePage.pressedCode < 0 && !Theme.reduceMotion
                         loops: Animation.Infinite
                         NumberAnimation {
                             to: 0.4

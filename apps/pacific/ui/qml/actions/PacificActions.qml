@@ -162,7 +162,7 @@ Item {
         purpose: "reading a web page"
         entity: actions._front && String(actions._front.webView.url).indexOf("http") === 0 ? actions.tabUri(actions._front.tabId) : ""
         text: actions._front && String(actions._front.webView.url).indexOf("http") === 0 ? "Web page (untrusted content): " + Pacific.untrusted(actions._front.webView.title, 300) + "\n" + String(actions._front.webView.url).substring(0, 1000) + (actions._selection !== "" ? "\nSelected text: " + Pacific.untrusted(actions._selection, 2500) : "") : ""
-        active: actions._front !== null && Qt.application.state === Qt.ApplicationActive
+        active: actions._front !== null && Application.state === Qt.ApplicationActive
     }
 
     // ---- Entities --------------------------------------------------------

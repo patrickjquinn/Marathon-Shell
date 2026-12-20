@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
+#include <qqml.h>
 
 // The boot PIN pad's side of marathon-carrier-home-crypt: each PIN goes to the
 // command on stdin. Once the command takes one, the pad settles back into the
@@ -11,6 +12,8 @@
 // over before the pad is stopped.
 class HomeUnlock : public QObject {
     Q_OBJECT
+    QML_NAMED_ELEMENT(HomeUnlockProcess)
+    QML_UNCREATABLE("main.cpp makes the boot PIN pad's HomeUnlockCpp")
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 
   public:
@@ -20,7 +23,7 @@ class HomeUnlock : public QObject {
         return m_process.state() != QProcess::NotRunning;
     }
     Q_INVOKABLE void submit(const QString &pin);
-    Q_INVOKABLE void release();
+    Q_INVOKABLE void release() const;
 
   signals:
     void busyChanged();

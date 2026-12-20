@@ -85,9 +85,9 @@ ApplicationWindow {
     property var _pendingLocation: null
     // Exact fixes run GNSS: hold them only while Maps is in front or navigating.
     property bool _locating: false
-    readonly property bool _holdsLocation: _locating && (Qt.application.state === Qt.ApplicationActive || routingMode === "active")
+    readonly property bool _holdsLocation: _locating && (Application.state === Qt.ApplicationActive || routingMode === "active")
     // The heading shows only on a map in front.
-    readonly property bool _wantsCompass: _holdsLocation && Qt.application.state === Qt.ApplicationActive && sensors !== null && sensors.compassAvailable
+    readonly property bool _wantsCompass: _holdsLocation && Application.state === Qt.ApplicationActive && sensors !== null && sensors.compassAvailable
     readonly property bool compassNeedsCalibration: _wantsCompass && !sensors.compassCalibrated
     property int _navTask: 0
     // How long a finished route stays up before navigation ends itself.

@@ -109,7 +109,7 @@ void LinuxDmabuf::zwp_linux_dmabuf_v1_get_surface_feedback(Resource *resource, u
 LinuxDmabufFeedback::LinuxDmabufFeedback(QHash<uint32_t, QList<uint64_t>> modifiers,
                                          const char *drmDevice, wl_resource *res)
     : zwp_linux_dmabuf_feedback_v1(res)
-    , m_modifiers(modifiers)
+    , m_modifiers(std::move(modifiers))
     , m_drmDevice(drmDevice) {
     sendFeedback(resource());
 }
@@ -182,7 +182,7 @@ QByteArray LinuxDmabufFeedback::sendFormatTable(Resource *) {
 
     if (m_data)
         munmap(m_data, m_size);
-    m_data = (uchar *)mmap(nullptr, m_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    m_data = static_cast<uchar *>(mmap(nullptr, m_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
 
     QByteArray indicesArray;
     indicesArray.resize(formatModifierPairs.size() * 2); // Each index is 2 bytes
@@ -485,7 +485,8 @@ void LinuxDmabufWlBuffer::initTexture(uint32_t plane, QOpenGLTexture *texture) {
 
             // See above lock - there is a chance that this has already been removed from m_textures[plane]!
             // Furthermore, we can trust that all the rest (e.g. disconnect) has also been properly executed!
-            if (this->m_textures[plane] == nullptr)
+            // The analyzer models Qt's slot call with a null closure.
+            if (this->m_textures[plane] == nullptr) // NOLINT(clang-analyzer-core.CallAndMessage)
                 return;
 
             delete this->m_textures[plane];
