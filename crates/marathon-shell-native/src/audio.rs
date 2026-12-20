@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::process::Command as Process;
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use async_channel::{Receiver, Sender};
 use cxx_qt::{CxxQtType, Threading};
@@ -19,6 +19,8 @@ use zbus::{DynamicType, OwnedVariant as OwnedValue};
 
 use crate::ipc::{self, value, State};
 use crate::{haptics, io, log, privacy, settings};
+
+mod looped;
 
 #[cxx_qt::bridge(namespace = "marathon")]
 pub mod qobject {
@@ -341,12 +343,19 @@ fn playing() -> std::sync::MutexGuard<'static, Playing> {
 }
 
 /// The arguments of `paplay` for `file` at `level` on `role`'s loopback.
+fn paplay(role: Option<Role>, file: &str, level: f64) -> Vec<String> {
+    let mut args = output(role, level);
+    args.push(file.to_owned());
+    args
+}
+
+/// The level and sink arguments `paplay` and `pacat` share.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "a level in 0..=1"
 )]
-fn paplay(role: Option<Role>, file: &str, level: f64) -> Vec<String> {
+fn output(role: Option<Role>, level: f64) -> Vec<String> {
     let mut args = vec![format!(
         "--volume={}",
         (level.clamp(0.0, 1.0) * 65536.0) as u32
@@ -360,7 +369,6 @@ fn paplay(role: Option<Role>, file: &str, level: f64) -> Vec<String> {
     if let Some(sink) = sink {
         args.push(format!("--device=input.loopback.sink.role.{sink}"));
     }
-    args.push(file.to_owned());
     args
 }
 
@@ -375,7 +383,8 @@ fn local(sound: &str) -> String {
 }
 
 /// Plays `sound` on `role`, over what played there, again and again if it
-/// loops; on the default output where the role has no loopback.
+/// loops; on the default output where the role has no loopback. An Ogg
+/// Vorbis loop streams to one `pacat`, so its repeats have no gap.
 fn play(role: Role, sound: &str, level: f64, looping: bool) {
     let file = local(sound);
     let turn = {
@@ -388,12 +397,30 @@ fn play(role: Role, sound: &str, level: f64, looping: bool) {
         entry.0
     };
     io::spawn(async move {
+        let pcm = if looping {
+            let file = file.clone();
+            blocking::unblock(move || looped::Pcm::decode(&file).map(Arc::new)).await
+        } else {
+            None
+        };
         let mut on_role = role != Role::Preview;
         loop {
-            let args = paplay(on_role.then_some(role), &file, level);
-            let child = match Process::new("paplay").args(&args).spawn() {
+            let sink = on_role.then_some(role);
+            let spawned = match &pcm {
+                Some(pcm) => looped::Player::streaming(
+                    Process::new("pacat")
+                        .args(output(sink, level))
+                        .args(pcm.format()),
+                    Arc::clone(pcm),
+                ),
+                None => Process::new("paplay")
+                    .args(paplay(sink, &file, level))
+                    .spawn()
+                    .map(looped::Player::from),
+            };
+            let child = match spawned {
                 Ok(child) => child,
-                Err(e) => return log::warn("audio", format_args!("paplay: {e}")),
+                Err(e) => return log::warn("audio", format_args!("player: {e}")),
             };
             {
                 let mut playing = playing();
@@ -403,12 +430,11 @@ fn play(role: Role, sound: &str, level: f64, looping: bool) {
                 }
             }
             let started = std::time::Instant::now();
-            let mut child = child;
-            let ok = blocking::unblock(move || child.wait().is_ok_and(|s| s.success())).await;
+            let ok = blocking::unblock(move || child.wait()).await;
             if playing().get(&role).is_none_or(|e| e.0 != turn) {
                 return;
             }
-            // paplay fails at once without the role's sink.
+            // The player fails at once without the role's sink.
             if !ok && on_role && started.elapsed().as_millis() < 500 {
                 on_role = false;
                 continue;
