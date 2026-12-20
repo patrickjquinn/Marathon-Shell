@@ -28,14 +28,16 @@ ApplicationWindow {
             root._holdBackground(running);
             if (running)
                 root._scheduleTimerAlarm();
-            else
+            else if (remaining > 0)
                 root._timerRang = root._cancelTimerAlarm();
+            else
+                root._timerRang = root._leaveTimerAlarm();
         }
         onEdited: Settings.set("clock/timer", JSON.stringify(snapshot()))
     }
     // Keeps the app from being frozen while a countdown runs.
     property int _backgroundTask: 0
-    // The shell alarm that rings the timer when Clock isn't running.
+    // The shell alarm that rings the timer, in the timer sound.
     property string _timerAlarm: ""
     property bool _timerRang: false
 
@@ -46,9 +48,18 @@ ApplicationWindow {
             oneShot: true,
             hidden: true,
             vibrate: true,
-            snoozeEnabled: false
+            snoozeEnabled: false,
+            sound: "timer"
         });
         Settings.set("clock/timerAlarm", _timerAlarm);
+    }
+
+    // On finishing, the shell rings it; true when there was one.
+    function _leaveTimerAlarm() {
+        const armed = _timerAlarm !== "";
+        _timerAlarm = "";
+        Settings.set("clock/timerAlarm", "");
+        return armed;
     }
 
     // True when the shell had already rung it.

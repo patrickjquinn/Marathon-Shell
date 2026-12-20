@@ -85,6 +85,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "playAlarmSound"]
         fn play_alarm_sound(self: &Audio);
+        /// An alarm's sound: "default" the alarm sound, "timer" the timer
+        /// sound, else a file.
+        #[qinvokable]
+        #[cxx_name = "ringAlarm"]
+        fn ring_alarm(self: &Audio, sound: &QString);
         #[qinvokable]
         #[cxx_name = "stopAlarmSound"]
         fn stop_alarm_sound(self: &Audio);
@@ -538,15 +543,20 @@ impl Audio {
         });
     }
 
-    #[allow(clippy::unused_self, reason = "QML calls it on the object")]
     fn play_alarm_sound(&self) {
-        settings::with(|s| {
-            play(
-                Role::Alarm,
-                &s.alarm_sound().to_string(),
-                *s.alarm_volume(),
-                true,
-            );
+        self.ring_alarm(&QString::from("default"));
+    }
+
+    #[allow(clippy::unused_self, reason = "QML calls it on the object")]
+    fn ring_alarm(&self, sound: &QString) {
+        let sound = sound.to_string();
+        settings::with(move |s| {
+            let file = match sound.as_str() {
+                "default" => s.alarm_sound().to_string(),
+                "timer" => s.timer_sound().to_string(),
+                _ => sound,
+            };
+            play(Role::Alarm, &file, *s.alarm_volume(), true);
         });
     }
 
