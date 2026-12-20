@@ -237,14 +237,26 @@ TestCase {
         compare(legacy.diff, Logic.offsetLabel(-3 * 3600 + local));
     }
 
-    function test_countdownHoldsBackgroundAndRings() {
+    function test_countdownHoldsBackgroundAndTheShellRingsIt() {
         const app = makeApp();
         const held = Lifecycle.held;
         app.countdown.set(1);
         app.countdown.start();
         compare(Lifecycle.held, held + 1);
-        tryCompare(Alarms, "triggered", ["Timer"], 3000);
+        tryVerify(() => !app.countdown.running, 3000);
         compare(Lifecycle.held, held);
+        compare(Alarms.hidden.length, 1, "left for the shell to ring");
+        compare(Alarms.hidden[0].sound, "timer");
+        compare(Alarms.triggered, []);
+        compare(Settings.get("clock/timerAlarm", "x"), "");
+    }
+
+    function test_timerRingsItselfWhenTheShellAlarmCouldNotBeSet() {
+        const app = makeApp();
+        Alarms.fail = true;
+        app.countdown.set(1);
+        app.countdown.start();
+        tryCompare(Alarms, "triggered", ["Timer"], 3000);
     }
 
     function test_runningTimerIsAShellAlarm() {
@@ -254,6 +266,7 @@ TestCase {
         compare(Alarms.hidden.length, 1);
         const alarm = Alarms.hidden[0];
         compare(alarm.label, "Timer");
+        compare(alarm.sound, "timer");
         verify(alarm.oneShot);
         compare(alarm.at, app.countdown.endsAt);
         verify(alarm.snoozeEnabled === false);

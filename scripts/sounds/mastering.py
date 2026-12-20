@@ -91,10 +91,13 @@ def limit(x, ceiling_db, loop=False, attack=0.004, release=0.06):
     return (y * g[:, None])[pad:-pad]
 
 
-def master(x, target_lufs, ceiling_db=-1.5, loop=False):
-    """Gains x to target_lufs and keeps its true peak under ceiling_db."""
+def master(x, target_lufs, ceiling_db=-1.5, loop=False, measure=None):
+    """Gains x to target_lufs and keeps its true peak under ceiling_db.
+
+    Loudness is read over x[:measure], the part that ships.
+    """
     for _ in range(6):
-        x = x * 10 ** ((target_lufs - loudness(x)) / 20)
+        x = x * 10 ** ((target_lufs - loudness(x[:measure])) / 20)
         if true_peak(x) <= ceiling_db:
             break
         x = limit(x, ceiling_db - 0.1, loop)

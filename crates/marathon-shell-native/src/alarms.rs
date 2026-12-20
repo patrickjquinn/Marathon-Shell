@@ -59,15 +59,17 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "nextAlarmScheduled"]
         fn next_alarm_scheduled(self: Pin<&mut Self>, epoch_secs: i64);
-        /// An alarm started ringing: play its sound, buzz, keep awake.
+        /// An alarm started ringing: play its sound ("" for none), buzz,
+        /// keep awake.
         #[qsignal]
-        fn ringing(self: Pin<&mut Self>, sound: bool, vibrate: bool);
+        fn ringing(self: Pin<&mut Self>, sound: &QString, vibrate: bool);
         /// Nothing rings any more.
         #[qsignal]
         fn silenced(self: Pin<&mut Self>);
 
-        /// `options`: sound, vibrate, snoozeEnabled, snoozeDuration, and for
-        /// a timer oneShot, hidden and `at` (ms since the epoch).
+        /// `options`: sound ("default" the alarm sound, "timer" the timer
+        /// sound, else a file), vibrate, snoozeEnabled, snoozeDuration, and
+        /// for a timer oneShot, hidden and `at` (ms since the epoch).
         #[qinvokable]
         #[cxx_name = "createAlarm"]
         fn create_alarm(
@@ -777,11 +779,11 @@ impl Alarms {
             QString::from(alarm.id.as_str()),
             QString::from(alarm.label.as_str()),
         );
-        let (sound, vibrate) = (!alarm.sound.is_empty(), alarm.vibrate);
+        let (sound, vibrate) = (QString::from(alarm.sound.as_str()), alarm.vibrate);
         self.as_mut().rust_mut().active.push(alarm);
         self.as_mut().publish_active();
         self.as_mut().alarm_triggered(&id, &label);
-        self.ringing(sound, vibrate);
+        self.ringing(&sound, vibrate);
     }
 
     fn fire(mut self: Pin<&mut Self>, zone: Option<TimeZone>) {

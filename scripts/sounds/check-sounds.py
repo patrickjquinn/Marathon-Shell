@@ -12,8 +12,10 @@ DIR/index.html with a player, spectrogram and waveform for each sound.
 import argparse
 import html
 import importlib.util
+import json
 import shutil
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -62,6 +64,17 @@ def seam(x):
     return clicks(np.concatenate([x[-k:], x[:k]]))
 
 
+def loop_points(path):
+    """LOOPSTART and LOOPEND, in samples: what repeats; the whole file without them."""
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream_tags", "-of", "json", str(path)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    tags = {k.upper(): v for s in json.loads(probe)["streams"] for k, v in s.get("tags", {}).items()}
+    end = tags.get("LOOPEND")
+    return int(tags.get("LOOPSTART", 0)), None if end is None else int(end)
+
+
 def check(path, category, name):
     x = decode(path)
     loop = category in gen.LOOPS
@@ -75,7 +88,10 @@ def check(path, category, name):
     if not lo <= r["seconds"] <= hi:
         r["problems"].append(f"{r['seconds']:.2f} s outside {lo}-{hi} s")
     if loop:
-        r["seam"] = seam(x)
+        start, end = loop_points(path)
+        r["seam"] = seam(x[start:end])
+        if category == "alarms" and not start:
+            r["problems"].append("no LOOPSTART: each loop would start quiet again")
         if r["seam"]:
             r["problems"].append("click at the loop seam")
     else:

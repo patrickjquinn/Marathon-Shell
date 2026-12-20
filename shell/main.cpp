@@ -1442,13 +1442,14 @@ int main(int argc, char *argv[]) {
             [display]() { return !display->getScreenOn(); },
             [display]() { display->turnScreenOn(QStringLiteral("keyboard key")); }, &app));
     }
-    QObject::connect(alarmManager, &Alarms::ringing, audioManager, [=](bool sound, bool vibrate) {
-        power->acquireWakelock(QStringLiteral("alarm_ringing"));
-        if (sound)
-            audioManager->playAlarmSound();
-        if (vibrate)
-            hapticManager->vibratePattern({500, 500});
-    });
+    QObject::connect(alarmManager, &Alarms::ringing, audioManager,
+                     [=](const QString &sound, bool vibrate) {
+                         power->acquireWakelock(QStringLiteral("alarm_ringing"));
+                         if (!sound.isEmpty())
+                             audioManager->ringAlarm(sound);
+                         if (vibrate)
+                             hapticManager->vibratePattern({500, 500});
+                     });
     QObject::connect(alarmManager, &Alarms::silenced, audioManager, [=] {
         audioManager->stopAlarmSound();
         hapticManager->cancelVibration();

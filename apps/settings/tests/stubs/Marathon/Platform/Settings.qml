@@ -37,6 +37,7 @@ QtObject {
     property string ringtone: "/sounds/ring_classic.wav"
     property string notificationSound: "/sounds/chime.wav"
     property string alarmSound: "/sounds/alarm_dawn.wav"
+    property string timerSound: "/sounds/timer_hourglass.ogg"
     property real ringtoneVolume: 0.8
     property real notificationVolume: 0.7
     property real alarmVolume: 0.9
@@ -85,6 +86,7 @@ QtObject {
         ringtone = "/sounds/ring_classic.wav";
         notificationSound = "/sounds/chime.wav";
         alarmSound = "/sounds/alarm_dawn.wav";
+        timerSound = "/sounds/timer_hourglass.ogg";
         ringtoneVolume = 0.8;
         notificationVolume = 0.7;
         alarmVolume = 0.9;
@@ -113,8 +115,11 @@ QtObject {
     function availableAlarmSounds() {
         return ["/sounds/alarm_dawn.wav", "/sounds/alarm_bell.wav"];
     }
+    function availableTimerSounds() {
+        return ["/sounds/timer_hourglass.ogg", "/sounds/timer_finish.ogg"];
+    }
     function formatSoundName(path) {
-        const base = String(path).split("/").pop().replace(/\.[a-z0-9]+$/, "").replace("alarm_", "").replace("ring_", "");
+        const base = String(path).split("/").pop().replace(/\.[a-z0-9]+$/, "").replace("alarm_", "").replace("ring_", "").replace("timer_", "");
         return base.charAt(0).toUpperCase() + base.slice(1);
     }
 }

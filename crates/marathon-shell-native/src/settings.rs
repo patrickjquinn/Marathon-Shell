@@ -67,6 +67,7 @@ pub mod qobject {
         #[qproperty(QString, ringtone, READ, WRITE = set_ringtone, NOTIFY)]
         #[qproperty(QString, notification_sound, cxx_name = "notificationSound", READ, WRITE = set_notification_sound, NOTIFY)]
         #[qproperty(QString, alarm_sound, cxx_name = "alarmSound", READ, WRITE = set_alarm_sound, NOTIFY)]
+        #[qproperty(QString, timer_sound, cxx_name = "timerSound", READ, WRITE = set_timer_sound, NOTIFY)]
         #[qproperty(f64, media_volume, cxx_name = "mediaVolume", READ, WRITE = set_media_volume, NOTIFY)]
         #[qproperty(f64, ringtone_volume, cxx_name = "ringtoneVolume", READ, WRITE = set_ringtone_volume, NOTIFY)]
         #[qproperty(f64, alarm_volume, cxx_name = "alarmVolume", READ, WRITE = set_alarm_volume, NOTIFY)]
@@ -164,6 +165,8 @@ pub mod qobject {
         fn set_notification_sound(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setAlarmSound"]
         fn set_alarm_sound(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setTimerSound"]
+        fn set_timer_sound(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setMediaVolume"]
         fn set_media_volume(self: Pin<&mut Settings>, value: f64);
         #[cxx_name = "setRingtoneVolume"]
@@ -551,6 +554,7 @@ properties! {
     ringtone: QString = QString::from(&asset_url(RINGTONE)), "audio/ringtone", "ringtone", ringtone_changed, on_ringtone_changed, set_ringtone(&QString);
     notification_sound: QString = QString::from(&asset_url(NOTIFICATION_SOUND)), "audio/notificationSound", "notificationSound", notification_sound_changed, on_notification_sound_changed, set_notification_sound(&QString);
     alarm_sound: QString = QString::from(&asset_url(ALARM_SOUND)), "audio/alarmSound", "alarmSound", alarm_sound_changed, on_alarm_sound_changed, set_alarm_sound(&QString);
+    timer_sound: QString = QString::from(&asset_url(TIMER_SOUND)), "audio/timerSound", "timerSound", timer_sound_changed, on_timer_sound_changed, set_timer_sound(&QString);
     media_volume: f64 = 0.6, "audio/mediaVolume", "mediaVolume", media_volume_changed, on_media_volume_changed, set_media_volume(f64) custom;
     ringtone_volume: f64 = 0.8, "audio/ringtoneVolume", "ringtoneVolume", ringtone_volume_changed, on_ringtone_volume_changed, set_ringtone_volume(f64) custom;
     alarm_volume: f64 = 0.9, "audio/alarmVolume", "alarmVolume", alarm_volume_changed, on_alarm_volume_changed, set_alarm_volume(f64) custom;
@@ -756,6 +760,7 @@ fn installed(path: &str) -> Option<String> {
 const RINGTONE: &str = "sounds/ringtones/ridgeline.ogg";
 const NOTIFICATION_SOUND: &str = "sounds/notifications/crest.ogg";
 const ALARM_SOUND: &str = "sounds/alarms/first-light.ogg";
+const TIMER_SOUND: &str = "sounds/timers/hourglass.ogg";
 
 /// The nearest Marathon sound to each BlackBerry 10 sound the shell shipped
 /// until it had its own; the rest become the default.
@@ -1690,6 +1695,17 @@ impl Settings1 {
             .collect())
     }
 
+    async fn available_timer_sounds(
+        &self,
+        #[zbus(header)] h: Header<'_>,
+    ) -> fdo::Result<Vec<String>> {
+        system(&h).await?;
+        Ok(QList::<QString>::from(&sounds(&["timers"]))
+            .iter()
+            .map(ToString::to_string)
+            .collect())
+    }
+
     async fn screen_timeout_options(
         &self,
         #[zbus(header)] h: Header<'_>,
@@ -1805,6 +1821,7 @@ mod tests {
     use super::{
         migrate, nightshade_due, replaced_sound, sound_name, state, within, Field, Ini,
         Replacement, SettingsRust, Value, ALARM_SOUND, BB10_SOUNDS, NOTIFICATION_SOUND, RINGTONE,
+        TIMER_SOUND,
     };
     use cxx_qt_lib::QString;
 
@@ -2091,7 +2108,7 @@ mod tests {
             .join(file)
             .is_file()
         };
-        for file in [RINGTONE, NOTIFICATION_SOUND, ALARM_SOUND] {
+        for file in [RINGTONE, NOTIFICATION_SOUND, ALARM_SOUND, TIMER_SOUND] {
             assert!(shipped(file), "{file}");
         }
         for (old, new) in BB10_SOUNDS {

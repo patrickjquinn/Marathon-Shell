@@ -56,6 +56,7 @@ zbus = { version = "=6.1.0", default-features = false, features = ["default-rt",
 i18n-embed = { version = "0.16.0", features = ["fluent-system"] }
 i18n-embed-fl = "0.10.1"
 rust-embed = "8.13.0"
+lewton = "0.10.2"
 
 [dev-dependencies]
 marathon-rt = { path = "../marathon-rt", features = ["testing"] }
