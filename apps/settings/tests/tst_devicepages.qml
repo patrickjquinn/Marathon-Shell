@@ -400,6 +400,18 @@ TestCase {
         compare(Settings.ringtone, "/sounds/ring_classic.wav");
     }
 
+    function test_timerSoundPicker() {
+        const s = open("sound");
+        compare(child(s.page, "timerSoundButton").value, "Hourglass");
+        child(s.page, "timerSoundButton").clicked(null);
+        const picker = pushed(s.app, s.page);
+        compare(picker.title, "Timer sound");
+        compare(child(picker, "soundList").count, 2);
+        child(picker, "sound-Finish").clicked(null);
+        compare(Settings.timerSound, "/sounds/timer_finish.ogg");
+        compare(Settings.alarmSound, "/sounds/alarm_dawn.wav");
+    }
+
     function test_notifications() {
         const s = open("notifications");
         child(s.page, "dndSwitch").clicked(null);

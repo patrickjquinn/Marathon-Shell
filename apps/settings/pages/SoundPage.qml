@@ -114,6 +114,12 @@ Page {
                 value: Settings.formatSoundName(Settings.alarmSound)
                 onClicked: page.pickSound("alarm")
             }
+            ValueButton {
+                objectName: "timerSoundButton"
+                label: qsTr("Timer sound")
+                value: Settings.formatSoundName(Settings.timerSound)
+                onClicked: page.pickSound("timer")
+            }
             Slider {
                 objectName: "alarmVolumeSlider"
                 width: parent.width

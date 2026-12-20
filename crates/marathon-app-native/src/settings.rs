@@ -50,6 +50,7 @@ pub mod qobject {
         #[qproperty(QString, ringtone, cxx_name = "ringtone", READ, WRITE = set_ringtone, NOTIFY)]
         #[qproperty(QString, notification_sound, cxx_name = "notificationSound", READ, WRITE = set_notification_sound, NOTIFY)]
         #[qproperty(QString, alarm_sound, cxx_name = "alarmSound", READ, WRITE = set_alarm_sound, NOTIFY)]
+        #[qproperty(QString, timer_sound, cxx_name = "timerSound", READ, WRITE = set_timer_sound, NOTIFY)]
         #[qproperty(f64, media_volume, cxx_name = "mediaVolume", READ, WRITE = set_media_volume, NOTIFY)]
         #[qproperty(f64, ringtone_volume, cxx_name = "ringtoneVolume", READ, WRITE = set_ringtone_volume, NOTIFY)]
         #[qproperty(f64, alarm_volume, cxx_name = "alarmVolume", READ, WRITE = set_alarm_volume, NOTIFY)]
@@ -142,6 +143,8 @@ pub mod qobject {
         fn set_notification_sound(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setAlarmSound"]
         fn set_alarm_sound(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setTimerSound"]
+        fn set_timer_sound(self: Pin<&mut Settings>, value: &QString);
         #[cxx_name = "setMediaVolume"]
         fn set_media_volume(self: Pin<&mut Settings>, value: f64);
         #[cxx_name = "setRingtoneVolume"]
@@ -270,6 +273,9 @@ pub mod qobject {
         #[cxx_name = "availableAlarmSounds"]
         fn available_alarm_sounds(self: &Settings) -> QStringList;
         #[qinvokable]
+        #[cxx_name = "availableTimerSounds"]
+        fn available_timer_sounds(self: &Settings) -> QStringList;
+        #[qinvokable]
         #[cxx_name = "screenTimeoutOptions"]
         fn screen_timeout_options(self: &Settings) -> QStringList;
         #[qinvokable]
@@ -350,6 +356,7 @@ properties! {
     ringtone: QString, "ringtone", ringtone_changed, set_ringtone(&QString);
     notification_sound: QString, "notificationSound", notification_sound_changed, set_notification_sound(&QString);
     alarm_sound: QString, "alarmSound", alarm_sound_changed, set_alarm_sound(&QString);
+    timer_sound: QString, "timerSound", timer_sound_changed, set_timer_sound(&QString);
     media_volume: f64, "mediaVolume", media_volume_changed, set_media_volume(f64);
     ringtone_volume: f64, "ringtoneVolume", ringtone_volume_changed, set_ringtone_volume(f64);
     alarm_volume: f64, "alarmVolume", alarm_volume_changed, set_alarm_volume(f64);
@@ -495,6 +502,7 @@ impl Settings {
         available_ringtones() -> QStringList => "AvailableRingtones";
         available_notification_sounds() -> QStringList => "AvailableNotificationSounds";
         available_alarm_sounds() -> QStringList => "AvailableAlarmSounds";
+        available_timer_sounds() -> QStringList => "AvailableTimerSounds";
         screen_timeout_options() -> QStringList => "ScreenTimeoutOptions";
         asset_url(relative_path: &QString) -> QString => "AssetUrl";
     }

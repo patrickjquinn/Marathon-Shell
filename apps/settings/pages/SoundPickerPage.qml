@@ -7,18 +7,20 @@ import Marathon.Platform 1.0
 Page {
     id: page
 
-    // "ringtone", "notification" or "alarm".
+    // "ringtone", "notification", "alarm" or "timer".
     property string soundType: "ringtone"
     readonly property string key: ({
             ringtone: "ringtone",
             notification: "notificationSound",
-            alarm: "alarmSound"
+            alarm: "alarmSound",
+            timer: "timerSound"
         })[soundType]
     readonly property string current: Settings[key]
     readonly property string title: ({
             ringtone: qsTr("Ringtone"),
             notification: qsTr("Notification sound"),
-            alarm: qsTr("Alarm sound")
+            alarm: qsTr("Alarm sound"),
+            timer: qsTr("Timer sound")
         })[soundType]
 
     function choose(path) {
@@ -31,7 +33,12 @@ Page {
 
         objectName: "soundList"
         anchors.fill: parent
-        model: page.soundType === "notification" ? Settings.availableNotificationSounds() : page.soundType === "alarm" ? Settings.availableAlarmSounds() : Settings.availableRingtones()
+        model: ({
+                ringtone: Settings.availableRingtones,
+                notification: Settings.availableNotificationSounds,
+                alarm: Settings.availableAlarmSounds,
+                timer: Settings.availableTimerSounds
+            })[page.soundType]()
         header: PageHeader {
             title: page.title
             description: qsTr("Tap a sound to choose and hear it")
