@@ -22,9 +22,13 @@ QtObject {
     // sandbox always rendered at 1× while the shell rendered at DPI/baseDPI.
     property real dpi: (typeof ScreenMetricsCpp !== "undefined" && ScreenMetricsCpp && ScreenMetricsCpp.dpi > 0) ? ScreenMetricsCpp.dpi : (typeof MARATHON_DPI !== "undefined" && MARATHON_DPI > 0) ? MARATHON_DPI : baseDPI
     readonly property real baseDPI: 160
-    // userScaleFactor source order: shell's SettingsManagerCpp (live —
-    // re-evaluates on userScaleFactorChanged) → marathon-app-runner's
-    // MARATHON_USER_SCALE context property → 1.0 default.
+    // The app runner and the encrypted /home's PIN pad set MARATHON_USER_SCALE
+    // and have no session: SettingsManagerCpp is declared in the PIN pad but
+    // has no instance, and reading it there throws.
+    readonly property bool outsideSession: typeof MARATHON_USER_SCALE !== "undefined"
+    // userScaleFactor source order: MARATHON_USER_SCALE outside the session →
+    // the shell's SettingsManagerCpp (live — re-evaluates on
+    // userScaleFactorChanged) → 1.0 default.
     //
     // Direct binding (not a child Binding {} element) so QML's standard
     // binding-graph propagates the change. The prior `property Binding`
@@ -32,7 +36,7 @@ QtObject {
     // condition was met — in practice it didn't always re-fire on
     // SettingsManagerCpp.userScaleFactorChanged in Qt 6.10, so OOBE's
     // scale write never reached the live shell.
-    property real userScaleFactor: (typeof SettingsManagerCpp !== "undefined" && SettingsManagerCpp) ? SettingsManagerCpp.userScaleFactor : ((typeof MARATHON_USER_SCALE !== "undefined" && MARATHON_USER_SCALE > 0) ? MARATHON_USER_SCALE : 1)
+    property real userScaleFactor: outsideSession ? (MARATHON_USER_SCALE > 0 ? MARATHON_USER_SCALE : 1) : (typeof SettingsManagerCpp !== "undefined" && SettingsManagerCpp) ? SettingsManagerCpp.userScaleFactor : 1
     readonly property real scaleFactor: (dpi / baseDPI) * userScaleFactor
 
     // GPU capability gates exposed by C++ (shell/main.cpp + runner/main.cpp)
@@ -112,7 +116,7 @@ QtObject {
     // Off at home and in apps where the phone's keys go back, home and to the
     // switcher and Settings hides it (DeviceProfile.navigationKeys).
     // qmllint disable missing-property
-    readonly property bool navBarShown: typeof DeviceProfile === "undefined" || !DeviceProfile.navigationKeys || typeof SettingsManagerCpp === "undefined" || SettingsManagerCpp.showNavigationBar !== false
+    readonly property bool navBarShown: typeof DeviceProfile === "undefined" || !DeviceProfile.navigationKeys || outsideSession || typeof SettingsManagerCpp === "undefined" || SettingsManagerCpp.showNavigationBar !== false
     // qmllint enable missing-property
     readonly property real safeAreaBottom: navBarShown ? navBarHeight : 0
     readonly property real safeAreaLeft: 0
