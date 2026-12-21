@@ -10,6 +10,8 @@ Item {
     id: root
 
     property var radio
+    // The stations radio.search last answered with, by id: radio.play's id.
+    property var found: ({})
 
     function summary(s) {
         return {
@@ -28,7 +30,14 @@ Item {
         idempotent: true
         onInvoked: (args, call) => {
             return root.radio.search(args.query, list => {
-                return call.reply(list.slice(0, args.limit || 10).map(root.summary));
+                const shown = list.slice(0, args.limit || 10);
+                root.found = {};
+                for (const s of shown)
+                    root.found[String(s.id)] = {
+                        "station": s,
+                        "list": list
+                    };
+                return call.reply(shown.map(root.summary));
             });
         }
         parameters: [
@@ -88,7 +97,13 @@ Item {
         title: qsTr("Play the radio")
         description: "Play a radio station: the station `id` from radio.search, else the best match for `query` (a station's name, a genre or a city; one on FM here comes first), else the station played last. Returns the station now playing."
         onInvoked: (args, call) => {
-            const wanted = args.id || args.query;
+            const known = args.id ? root.found[args.id] : undefined;
+            if (known) {
+                root.radio.play(known.station, known.list);
+                call.reply(root.summary(known.station));
+                return;
+            }
+            const wanted = args.query || args.id;
             if (!wanted) {
                 const last = root.radio.station;
                 if (!last) {
@@ -100,15 +115,15 @@ Item {
                 return;
             }
             root.radio.search(wanted, list => {
-                const found = args.id ? list.filter(s => {
-                    return s.id === args.id;
+                const hits = args.id ? list.filter(s => {
+                    return String(s.id) === args.id;
                 }) : list;
-                if (found.length === 0) {
+                if (hits.length === 0) {
                     call.fail("Failed", "no station matches “" + wanted + "”");
                     return;
                 }
-                root.radio.play(found[0], list);
-                call.reply(root.summary(found[0]));
+                root.radio.play(hits[0], list);
+                call.reply(root.summary(hits[0]));
             });
         }
         parameters: [
