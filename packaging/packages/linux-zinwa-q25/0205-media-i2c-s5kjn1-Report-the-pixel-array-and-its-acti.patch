@@ -1,0 +1,77 @@
+From e5237be4de5b8cd8eca16592726d8b904bb810b8 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 21 Dec 2026 20:09:07 +0000
+Subject: [PATCH 205/206] media: i2c: s5kjn1: Report the pixel array and its
+ active area
+
+libcamera asks for the native size and the default crop and warns that
+the driver needs fixing when they are missing. The crop returned was the
+output size, but a binned mode still reads the whole array.
+
+Both modes read an 8192x6176 window and start their output 16 pixels in,
+so report that as the native size and 8160x6144 at (16, 16) as the crop.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/s5kjn1.c | 31 ++++++++++++++++++++-----------
+ 1 file changed, 20 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/media/i2c/s5kjn1.c b/drivers/media/i2c/s5kjn1.c
+index a7ba173..d5fd531 100644
+--- a/drivers/media/i2c/s5kjn1.c
++++ b/drivers/media/i2c/s5kjn1.c
+@@ -53,6 +53,14 @@
+ #define S5KJN1_REG_X_OUTPUT_SIZE	CCI_REG16(0x034c)
+ #define S5KJN1_REG_Y_OUTPUT_SIZE	CCI_REG16(0x034e)
+ 
++/* Pixel array, in unbinned pixels */
++#define S5KJN1_NATIVE_WIDTH		8192
++#define S5KJN1_NATIVE_HEIGHT		6176
++#define S5KJN1_ACTIVE_LEFT		16
++#define S5KJN1_ACTIVE_TOP		16
++#define S5KJN1_ACTIVE_WIDTH		8160
++#define S5KJN1_ACTIVE_HEIGHT		6144
++
+ /* Indirect access data port; the sensor advances the address per word */
+ #define S5KJN1_REG_DATA			CCI_REG16(0x6f12)
+ #define S5KJN1_DATA_BURST_MAX		32
+@@ -1109,24 +1117,25 @@ static int s5kjn1_get_selection(struct v4l2_subdev *sd,
+ 				struct v4l2_subdev_state *sd_state,
+ 				struct v4l2_subdev_selection *sel)
+ {
+-	struct s5kjn1 *s5kjn1 = to_s5kjn1(sd);
+-
+-	if (sel->which != V4L2_SUBDEV_FORMAT_ACTIVE)
+-		return -EINVAL;
+-
+ 	switch (sel->target) {
+-	case V4L2_SEL_TGT_CROP:
+-	case V4L2_SEL_TGT_CROP_BOUNDS:
++	case V4L2_SEL_TGT_NATIVE_SIZE:
+ 		sel->r.left = 0;
+ 		sel->r.top = 0;
+-		sel->r.width = s5kjn1->mode->width;
+-		sel->r.height = s5kjn1->mode->height;
++		sel->r.width = S5KJN1_NATIVE_WIDTH;
++		sel->r.height = S5KJN1_NATIVE_HEIGHT;
++		return 0;
++	case V4L2_SEL_TGT_CROP:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++		/* Every mode reads the whole active area, binned or not */
++		sel->r.left = S5KJN1_ACTIVE_LEFT;
++		sel->r.top = S5KJN1_ACTIVE_TOP;
++		sel->r.width = S5KJN1_ACTIVE_WIDTH;
++		sel->r.height = S5KJN1_ACTIVE_HEIGHT;
+ 		return 0;
+ 	default:
+ 		return -EINVAL;
+ 	}
+-
+-	return 0;
+ }
+ 
+ static int s5kjn1_init_state(struct v4l2_subdev *sd,
+-- 
+2.55.0
+

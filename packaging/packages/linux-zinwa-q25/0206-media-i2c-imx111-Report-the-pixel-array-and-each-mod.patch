@@ -1,0 +1,179 @@
+From b16af9d5b38ac9248dce723a9ab0fca58a746418 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 21 Dec 2026 20:09:07 +0000
+Subject: [PATCH 206/206] media: i2c: imx111: Report the pixel array and each
+ mode's crop
+
+The driver has no get_selection, so libcamera cannot tell what part of
+the array a mode reads and warns that the driver needs fixing. Report
+the crop from each mode's start and end registers, relative to the first
+active pixel.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/media/i2c/imx111.c | 44 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/drivers/media/i2c/imx111.c b/drivers/media/i2c/imx111.c
+index f876ef5..b3618e6 100644
+--- a/drivers/media/i2c/imx111.c
++++ b/drivers/media/i2c/imx111.c
+@@ -150,6 +150,9 @@ struct imx111_mode {
+ 	u32 width;
+ 	u32 height;
+ 
++	/* Area read out, from the first active pixel */
++	struct v4l2_rect crop;
++
+ 	/* Default vertical and horizontal total length */
+ 	u32 vtl_def;
+ 	u32 htl_def;
+@@ -552,6 +555,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_3280x2464] = {
+ 		.width = 3280,
+ 		.height = 2464,
++		.crop = { 0, 0, 3280, 2464 },
+ 		.vtl_def = 2490,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -563,6 +567,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_3280x1848] = {
+ 		.width = 3280,
+ 		.height = 1848,
++		.crop = { 0, 308, 3280, 1848 },
+ 		.vtl_def = 1874,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -574,6 +579,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_3280x1098] = {
+ 		.width = 3280,
+ 		.height = 1098,
++		.crop = { 0, 454, 3280, 1558 },
+ 		.vtl_def = 1130,
+ 		.htl_def = 3500,
+ 		.pix_clk_div = 5,
+@@ -585,6 +591,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_2100x1200] = {
+ 		.width = 2100,
+ 		.height = 1200,
++		.crop = { 590, 632, 2100, 1200 },
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -596,6 +603,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1952x1098] = {
+ 		.width = 1952,
+ 		.height = 1098,
++		.crop = { 14, 318, 3254, 1830 },
+ 		.vtl_def = 1884,
+ 		.htl_def = 3500,
+ 		.pix_clk_div = 3,
+@@ -607,6 +615,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1920x1080] = {
+ 		.width = 1920,
+ 		.height = 1080,
++		.crop = { 14, 318, 3254, 1830 },
+ 		.vtl_def = 1884,
+ 		.htl_def = 3500,
+ 		.pix_clk_div = 3,
+@@ -618,6 +627,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1640x1232] = {
+ 		.width = 1640,
+ 		.height = 1232,
++		.crop = { 0, 0, 3280, 2464 },
+ 		.vtl_def = 1254,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -629,6 +639,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1440x1080] = {
+ 		.width = 1440,
+ 		.height = 1080,
++		.crop = { 0, 0, 3280, 2464 },
+ 		.vtl_def = 1254,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -640,6 +651,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1640x924] = {
+ 		.width = 1640,
+ 		.height = 924,
++		.crop = { 0, 308, 3280, 1848 },
+ 		.vtl_def = 946,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -651,6 +663,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1308x736] = {
+ 		.width = 1308,
+ 		.height = 736,
++		.crop = { 332, 496, 2616, 1472 },
+ 		.vtl_def = 2369,
+ 		.htl_def = 1896,
+ 		.pix_clk_div = 5,
+@@ -662,6 +675,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_1280x720] = {
+ 		.width = 1280,
+ 		.height = 720,
++		.crop = { 332, 496, 2616, 1472 },
+ 		.vtl_def = 2369,
+ 		.htl_def = 1896,
+ 		.pix_clk_div = 5,
+@@ -673,6 +687,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_820x614] = {
+ 		.width = 820,
+ 		.height = 614,
++		.crop = { 0, 4, 3280, 2456 },
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -684,6 +699,7 @@ static const struct imx111_mode imx111_modes[] = {
+ 	[IMX111_MODE_640x480] = {
+ 		.width = 640,
+ 		.height = 480,
++		.crop = { 0, 4, 3280, 2456 },
+ 		.vtl_def = 1260,
+ 		.htl_def = 3536,
+ 		.pix_clk_div = 5,
+@@ -1198,6 +1214,33 @@ static int imx111_set_format(struct v4l2_subdev *sd,
+ 	return 0;
+ }
+ 
++static int imx111_get_selection(struct v4l2_subdev *sd,
++				struct v4l2_subdev_state *state,
++				struct v4l2_subdev_selection *sel)
++{
++	const struct v4l2_mbus_framefmt *fmt;
++
++	switch (sel->target) {
++	case V4L2_SEL_TGT_CROP:
++		fmt = v4l2_subdev_state_get_format(state, sel->pad);
++		sel->r = v4l2_find_nearest_size(imx111_modes,
++						ARRAY_SIZE(imx111_modes),
++						width, height, fmt->width,
++						fmt->height)->crop;
++		return 0;
++	case V4L2_SEL_TGT_NATIVE_SIZE:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++		sel->r.left = 0;
++		sel->r.top = 0;
++		sel->r.width = IMX111_PIXEL_ARRAY_WIDTH;
++		sel->r.height = IMX111_PIXEL_ARRAY_HEIGHT;
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
+ static int imx111_init_state(struct v4l2_subdev *sd,
+ 			     struct v4l2_subdev_state *sd_state)
+ {
+@@ -1228,6 +1271,7 @@ static const struct v4l2_subdev_pad_ops imx111_pad_ops = {
+ 	.enum_frame_size = imx111_enum_frame_size,
+ 	.get_fmt = v4l2_subdev_get_fmt,
+ 	.set_fmt = imx111_set_format,
++	.get_selection = imx111_get_selection,
+ 	.enable_streams = imx111_enable_streams,
+ 	.disable_streams = imx111_disable_streams,
+ };
+-- 
+2.55.0
+
