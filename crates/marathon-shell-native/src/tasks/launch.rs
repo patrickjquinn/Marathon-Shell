@@ -30,6 +30,8 @@ const ANDROID_HANDOFF_GRACE: Duration = Duration::from_secs(45);
 const LAUNCH_HOLD: Duration = Duration::from_secs(10);
 /// How long a launcher may take to start before its launch is dropped.
 const LAUNCHER_START_LIMIT: Duration = Duration::from_secs(10);
+/// How long a replacement waits for a killed runner to let go of its names.
+const NAMES_RELEASE_LIMIT: Duration = Duration::from_secs(3);
 
 /// Flatpak hands a sandbox the accessibility bus, and Qt then runs as if a
 /// screen reader were on (Telegram's "Screen Reader mode"). The shell's
@@ -203,6 +205,18 @@ impl TasksRust {
         )
     }
 
+    /// A background start that can still map a window: a launch in
+    /// flight, or a live process.
+    fn background_start_live(&self, app_id: &str) -> bool {
+        self.background_launches.contains(app_id)
+            && (self.launch_of(app_id)
+                || self.exited_launches.contains_key(app_id)
+                || self
+                    .app_to_pid
+                    .get(app_id)
+                    .is_some_and(|pid| process_is_live(*pid)))
+    }
+
     /// `pid` exited: its launch, and whether a newer launch keeps its app.
     fn end_launch(&mut self, pid: i64) -> Option<(Launch, bool)> {
         let launch = self.active_by_pid.remove(&pid)?;
@@ -222,6 +236,24 @@ impl TasksRust {
 /// Whether any of `commands` is Deckard's launcher.
 fn android_launcher_runs<'a>(mut commands: impl Iterator<Item = &'a String>) -> bool {
     commands.any(|command| command.starts_with(app_ids::LAUNCHER))
+}
+
+/// An OS app's manifest `dbus` names.
+fn manifest_names(app_id: &str) -> Option<marathon_apps::apps::BusNames> {
+    marathon_apps::apps::find(app_id)
+        .filter(|a| a.is_system)
+        .map(|a| a.dbus)
+}
+
+/// The names `app_id`'s runner may own on the session bus.
+fn app_bus_names(app_id: &str) -> Vec<String> {
+    let names = manifest_names(app_id);
+    bus_proxy::Policy {
+        app_id,
+        names: names.as_ref(),
+        ..bus_proxy::Policy::default()
+    }
+    .owned()
 }
 
 /// An entry kept off the grid (Waydroid's stock Android apps) still
@@ -584,10 +616,13 @@ impl Tasks {
             "marathon".clone_into(&mut app.kind);
         }
         let held = self.task(&app.id).filter(|t| t.surface_id >= 0).cloned();
-        // Still starting in the background: show it as it maps.
+        // Still starting in the background: show it as it maps. One whose
+        // runner is gone would leave the splash waiting for nothing.
+        let in_flight = self.background_start_live(&app.id);
         if !self.starting_in_background
             && held.is_none()
             && self.as_mut().rust_mut().background_launches.remove(&app.id)
+            && in_flight
         {
             self.as_mut().claim_foreground(&app.id);
             self.as_mut().open(&app, false);
@@ -640,8 +675,8 @@ impl Tasks {
         if native {
             return self.launch_native(&app, foreground_generation);
         }
-        // A runner that never showed its window keeps the app's bus name,
-        // which the next one could not take.
+        // A runner that never showed its window keeps the app's bus names,
+        // which the next one could not take until they are let go.
         if let Ok(stuck) = i32::try_from(self.pid_for(&app.id)) {
             if stuck > 0 {
                 log::warn(
@@ -660,9 +695,35 @@ impl Tasks {
                         ),
                     );
                 }
+                self.launch_after_release(app, foreground_generation);
+                return true;
             }
         }
         self.launch_marathon(&app, foreground_generation)
+    }
+
+    /// The replacement starts once the killed runner's names are free.
+    fn launch_after_release(self: Pin<&mut Self>, app: App, foreground_generation: u64) {
+        let names = app_bus_names(&app.id);
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            let released = match io::session_bus().await {
+                Ok(bus) => dbus::names_released(&bus, &names, NAMES_RELEASE_LIMIT).await,
+                Err(e) => Err(e),
+            };
+            if !matches!(released, Ok(true)) {
+                log::warn(
+                    "tasks",
+                    format_args!("{}: old runner's names still held: {released:?}", app.id),
+                );
+            }
+            qt.queue(move |mut obj| {
+                if obj.launching.contains(&app.id) {
+                    obj.as_mut().launch_marathon(&app, foreground_generation);
+                }
+            })
+            .ok();
+        });
     }
 
     fn launch_native(mut self: Pin<&mut Self>, app: &App, foreground_generation: u64) -> bool {
@@ -832,9 +893,7 @@ impl Tasks {
         permissions: &[String],
         instance: &str,
     ) -> std::io::Result<()> {
-        let names = marathon_apps::apps::find(app_id)
-            .filter(|a| a.is_system)
-            .map(|a| a.dbus);
+        let names = manifest_names(app_id);
         let policy = bus_proxy::Policy {
             app_id,
             permissions,
@@ -1813,5 +1872,39 @@ mod tests {
         assert!(!is_foreground_flatpak_run(
             "/usr/libexec/deckard-launch app launch org.example.App"
         ));
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used, reason = "tests")]
+    fn a_background_start_whose_runner_is_gone_is_not_waited_for() {
+        let mut tasks = TasksRust::default();
+        tasks.background_launches.insert("notes".to_owned());
+        assert!(!tasks.background_start_live("notes"), "nothing runs");
+
+        let mut gone = std::process::Command::new("true").spawn().unwrap();
+        let pid = i64::from(gone.id());
+        gone.wait().unwrap();
+        tasks.app_to_pid.insert("notes".to_owned(), pid);
+        assert!(!tasks.background_start_live("notes"), "its runner exited");
+
+        tasks
+            .app_to_pid
+            .insert("notes".to_owned(), i64::from(std::process::id()));
+        assert!(tasks.background_start_live("notes"), "its runner lives");
+
+        tasks.app_to_pid.clear();
+        tasks
+            .active_by_pid
+            .insert(42, Launch { pid: 42, ..notes() });
+        assert!(
+            tasks.background_start_live("notes"),
+            "its launch is in flight"
+        );
+
+        tasks.background_launches.clear();
+        assert!(
+            !tasks.background_start_live("notes"),
+            "not a background start"
+        );
     }
 }

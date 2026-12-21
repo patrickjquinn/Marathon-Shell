@@ -73,17 +73,21 @@ impl Policy<'_> {
                 talk(name);
             }
         }
-        rules.push(format!("--own={}", crate::tasks::runner_name(self.app_id)));
-        let actions = format!("org.marathonos.{}", self.app_id);
-        if valid_app_id(self.app_id) {
-            rules.push(format!("--own={actions}"));
-        }
-        if let Some(names) = self.names {
-            for name in names.own.iter().filter(|n| valid_name(n)) {
-                rules.push(format!("--own={name}"));
-            }
-        }
+        rules.extend(self.owned().iter().map(|n| format!("--own={n}")));
         rules
+    }
+
+    /// The names the app may own: its runner's, its Keel actions', the
+    /// manifest's.
+    pub(crate) fn owned(&self) -> Vec<String> {
+        let mut names = vec![crate::tasks::runner_name(self.app_id)];
+        if valid_app_id(self.app_id) {
+            names.push(format!("org.marathonos.{}", self.app_id));
+        }
+        if let Some(own) = self.names {
+            names.extend(own.own.iter().filter(|n| valid_name(n)).cloned());
+        }
+        names
     }
 
     /// Feedback (Silica's pulley menus and buttons play through the
@@ -427,6 +431,29 @@ mod tests {
         assert!(!rules
             .iter()
             .any(|r| r.contains('*') || r.contains("systemd1") || r.contains("noDots")));
+    }
+
+    #[test]
+    fn the_owned_names_are_the_runners_its_actions_and_the_manifests() {
+        let names = BusNames {
+            talk: vec![],
+            own: vec!["org.mpris.MediaPlayer2.music".into(), "org.*".into()],
+        };
+        let none = perms(&[]);
+        let owned = Policy {
+            app_id: "music",
+            permissions: &none,
+            names: Some(&names),
+        }
+        .owned();
+        assert_eq!(
+            owned,
+            [
+                "org.marathonos.AppRunner.music",
+                "org.marathonos.music",
+                "org.mpris.MediaPlayer2.music",
+            ]
+        );
     }
 
     #[test]
