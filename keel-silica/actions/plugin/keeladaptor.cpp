@@ -76,6 +76,16 @@ bool KeelActionsAdaptor::start()
         return false;
     }
     const QString name = m_registry->appId();
+    if (!m_registry->headless()) {
+        // The instance this one replaced can hold the name until its
+        // connection closes: queued, the name comes then.
+        const QDBusReply<QDBusConnectionInterface::RegisterServiceReply> reply = bus.interface()->registerService(
+            name, QDBusConnectionInterface::QueueService, QDBusConnectionInterface::DontAllowReplacement);
+        if (reply.isValid() && reply.value() != QDBusConnectionInterface::ServiceNotRegistered)
+            return true;
+        qWarning().noquote() << "Keel.Actions: cannot own" << name << "on the session bus:" << reply.error().message();
+        return false;
+    }
     if (!bus.registerService(name)) {
         qWarning().noquote() << "Keel.Actions: cannot own" << name << "on the session bus:" << bus.lastError().message();
         if (m_registry->headless()) {
