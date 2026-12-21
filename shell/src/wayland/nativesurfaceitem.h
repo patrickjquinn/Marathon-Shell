@@ -6,12 +6,14 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QTimer>
+#include <QtQml/qqmlregistration.h>
 
 class QWaylandXdgPopup;
 class QWaylandXdgSurface;
 
 class NativeSurfaceItem : public QWaylandQuickShellSurfaceItem {
     Q_OBJECT
+    QML_ELEMENT
     Q_PROPERTY(QStringList applicationTerms READ applicationTerms WRITE setApplicationTerms NOTIFY
                    applicationTermsChanged)
 

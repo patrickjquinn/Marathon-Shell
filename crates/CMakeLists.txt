@@ -59,6 +59,19 @@ endfunction()
 marathon_cxxqt_crate(marathon-shell-native marathon_shell_native Qt6::Gui pam sqlite3)
 marathon_cxxqt_crate(marathon-app-native marathon_app_native)
 
+# The shell's QObject headers, which shell/CMakeLists.txt describes to QML.
+set(_shell_native_headers)
+foreach(_bridge access alarms ambience app_chooser apps audio bluetooth calendar_events clipboard
+        contacts display file_model flashlight haptics layouts links location modem mpris network
+        notifications permissions pilot portal power privacy search security session settings share
+        storage tasks telephonyd text_input ui usb weather words)
+    list(APPEND _shell_native_headers
+        "${_cxxqt_export}/crates/marathon-shell-native/include/marathon-shell-native/src/${_bridge}.cxxqt.h")
+endforeach()
+set(MARATHON_SHELL_NATIVE_HEADERS "${_shell_native_headers}" CACHE INTERNAL
+    "marathon-shell-native's QObject headers, written by cargo")
+set_property(GLOBAL APPEND PROPERTY MARATHON_CARGO_OUTPUTS ${_shell_native_headers})
+
 # marathon-store:// URL handler (xdg-open target and the store refresh timer).
 include(GNUInstallDirs)
 set(MARATHON_DEV_BIN "${MARATHON_CARGO_TARGET_DIR}/${_cargo_profile_dir}/marathon-dev"
