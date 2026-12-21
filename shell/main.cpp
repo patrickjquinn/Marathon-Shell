@@ -502,6 +502,8 @@ static int runHomeUnlock(const QStringList &command) {
     ctx->setContextProperty(QStringLiteral("MARATHON_LAYER_SAMPLES"), device.hw_msaa_samples);
     ctx->setContextProperty(QStringLiteral("MARATHON_USER_SCALE"), device.ui_scale);
     ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
+    // Constants and MMotion skip the session's singletons, made by main().
+    ctx->setContextProperty(QStringLiteral("MARATHON_NO_SESSION"), true);
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
                                          marathon::device::has_hardware_keyboard()}});
