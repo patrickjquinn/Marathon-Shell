@@ -15,11 +15,11 @@ Module {
         prototype: "QObject"
         exports: ["Nemo.Policy/Permissions 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "applicationClass"; type: "QString"; index: 0 }
-        Property { name: "autoRelease"; type: "bool"; index: 1 }
+        Property { name: "applicationClass"; type: "QString"; notify: "applicationClassChanged"; index: 0 }
+        Property { name: "autoRelease"; type: "bool"; notify: "autoReleaseChanged"; index: 1 }
         Property { name: "resources"; type: "Resource"; isList: true; isReadonly: true; index: 2 }
-        Property { name: "enabled"; type: "bool"; index: 3 }
-        Property { name: "acquired"; type: "bool"; isReadonly: true; index: 4 }
+        Property { name: "enabled"; type: "bool"; notify: "enabledChanged"; index: 3 }
+        Property { name: "acquired"; type: "bool"; isReadonly: true; notify: "acquiredChanged"; index: 4 }
         Signal { name: "applicationClassChanged" }
         Signal { name: "autoReleaseChanged" }
         Signal { name: "enabledChanged" }
@@ -67,10 +67,10 @@ Module {
                 "HeadsetButtons": 12
             }
         }
-        Property { name: "type"; type: "Resource::Type"; index: 0 }
-        Property { name: "optional"; type: "bool"; index: 1 }
-        Property { name: "required"; type: "bool"; index: 2 }
-        Property { name: "acquired"; type: "bool"; isReadonly: true; index: 3 }
+        Property { name: "type"; type: "Resource::Type"; notify: "typeChanged"; index: 0 }
+        Property { name: "optional"; type: "bool"; notify: "optionalChanged"; index: 1 }
+        Property { name: "required"; type: "bool"; notify: "requiredChanged"; index: 2 }
+        Property { name: "acquired"; type: "bool"; isReadonly: true; notify: "acquiredChanged"; index: 3 }
         Signal { name: "typeChanged" }
         Signal { name: "optionalChanged" }
         Signal { name: "requiredChanged" }

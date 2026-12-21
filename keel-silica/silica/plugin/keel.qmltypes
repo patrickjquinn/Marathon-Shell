@@ -105,19 +105,19 @@ Module {
                 "CoverActive": 1
             }
         }
-        Property { name: "underShell"; type: "bool"; isReadonly: true; index: 0 }
-        Property { name: "direct"; type: "bool"; isReadonly: true; index: 1 }
-        Property { name: "phone"; type: "bool"; isReadonly: true; index: 2 }
-        Property { name: "connected"; type: "bool"; isReadonly: true; index: 3 }
-        Property { name: "protocolVersion"; type: "int"; isReadonly: true; index: 4 }
-        Property { name: "orientation"; type: "int"; isReadonly: true; index: 5 }
-        Property { name: "active"; type: "bool"; isReadonly: true; index: 6 }
-        Property { name: "coverStatus"; type: "int"; isReadonly: true; index: 7 }
-        Property { name: "dpi"; type: "int"; isReadonly: true; index: 8 }
-        Property { name: "coverTitle"; type: "QString"; isReadonly: true; index: 9 }
-        Property { name: "coverEnabled"; type: "bool"; isReadonly: true; index: 10 }
-        Property { name: "ambience"; type: "QVariantMap"; isReadonly: true; index: 11 }
-        Property { name: "deferAmbience"; type: "bool"; index: 12 }
+        Property { name: "underShell"; type: "bool"; isReadonly: true; isConstant: true; index: 0 }
+        Property { name: "direct"; type: "bool"; isReadonly: true; isConstant: true; index: 1 }
+        Property { name: "phone"; type: "bool"; isReadonly: true; isConstant: true; index: 2 }
+        Property { name: "connected"; type: "bool"; isReadonly: true; notify: "connectedChanged"; index: 3 }
+        Property { name: "protocolVersion"; type: "int"; isReadonly: true; notify: "protocolVersionChanged"; index: 4 }
+        Property { name: "orientation"; type: "int"; isReadonly: true; notify: "orientationChanged"; index: 5 }
+        Property { name: "active"; type: "bool"; isReadonly: true; notify: "activeChanged"; index: 6 }
+        Property { name: "coverStatus"; type: "int"; isReadonly: true; notify: "coverStatusChanged"; index: 7 }
+        Property { name: "dpi"; type: "int"; isReadonly: true; notify: "dpiChanged"; index: 8 }
+        Property { name: "coverTitle"; type: "QString"; isReadonly: true; isConstant: true; index: 9 }
+        Property { name: "coverEnabled"; type: "bool"; isReadonly: true; isConstant: true; index: 10 }
+        Property { name: "ambience"; type: "QVariantMap"; isReadonly: true; notify: "ambienceChanged"; index: 11 }
+        Property { name: "deferAmbience"; type: "bool"; notify: "deferAmbienceChanged"; index: 12 }
         Signal { name: "connectedChanged" }
         Signal { name: "protocolVersionChanged" }
         Signal { name: "orientationChanged" }

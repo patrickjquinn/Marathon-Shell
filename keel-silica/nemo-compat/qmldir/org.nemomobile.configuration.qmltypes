@@ -15,16 +15,16 @@ Module {
         prototype: "MDConfGroup"
         exports: ["org.nemomobile.configuration/ConfigurationGroup 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "data"; type: "QObject"; isList: true; isReadonly: true; index: 0 }
+        Property { name: "data"; type: "QObject"; isList: true; isReadonly: true; isConstant: true; index: 0 }
     }
     Component {
         name: "ConfigurationValue"
         prototype: "QObject"
         exports: ["org.nemomobile.configuration/ConfigurationValue 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "key"; type: "QString"; index: 0 }
-        Property { name: "value"; type: "QVariant"; index: 1 }
-        Property { name: "defaultValue"; type: "QVariant"; index: 2 }
+        Property { name: "key"; type: "QString"; notify: "keyChanged"; index: 0 }
+        Property { name: "value"; type: "QVariant"; notify: "valueChanged"; index: 1 }
+        Property { name: "defaultValue"; type: "QVariant"; notify: "defaultValueChanged"; index: 2 }
         Signal { name: "keyChanged" }
         Signal { name: "valueChanged" }
         Signal { name: "defaultValueChanged" }
