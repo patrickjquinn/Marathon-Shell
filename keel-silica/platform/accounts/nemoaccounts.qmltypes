@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // The types org.nemomobile.accounts 1.0 registers at run time, as its plugin reports them
-// (qmlplugindump, Qt 6.11.2). For QML tooling only. Regenerate with
+// (qmlplugindump, Qt 6.12.1). For QML tooling only. Regenerate with
 // keel/tools/qmltypes.py --write; ctest keel_qmltypes checks it.
 
 import QtQuick.tooling 1.2

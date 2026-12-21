@@ -36,34 +36,34 @@ Module {
                 "ProgressIndeterminate": -1
             }
         }
-        Property { name: "category"; type: "QString"; index: 0 }
-        Property { name: "appName"; type: "QString"; index: 1 }
-        Property { name: "replacesId"; type: "uint"; index: 2 }
-        Property { name: "icon"; type: "QString"; index: 3 }
-        Property { name: "appIcon"; type: "QString"; index: 4 }
-        Property { name: "summary"; type: "QString"; index: 5 }
-        Property { name: "body"; type: "QString"; index: 6 }
-        Property { name: "urgency"; type: "Notification::Urgency"; index: 7 }
-        Property { name: "expireTimeout"; type: "int"; index: 8 }
-        Property { name: "timestamp"; type: "QDateTime"; index: 9 }
-        Property { name: "previewSummary"; type: "QString"; index: 10 }
-        Property { name: "previewBody"; type: "QString"; index: 11 }
-        Property { name: "subText"; type: "QString"; index: 12 }
-        Property { name: "sound"; type: "QString"; index: 13 }
-        Property { name: "soundName"; type: "QString"; index: 14 }
-        Property { name: "iconData"; type: "QImage"; index: 15 }
-        Property { name: "itemCount"; type: "int"; index: 16 }
-        Property { name: "remoteActions"; type: "QVariantList"; index: 17 }
-        Property { name: "isTransient"; type: "bool"; index: 18 }
-        Property { name: "resident"; type: "bool"; index: 19 }
-        Property { name: "progress"; type: "QVariant"; index: 20 }
-        Property { name: "remoteDBusCallServiceName"; type: "QString"; index: 21 }
-        Property { name: "remoteDBusCallObjectPath"; type: "QString"; index: 22 }
-        Property { name: "remoteDBusCallInterface"; type: "QString"; index: 23 }
-        Property { name: "remoteDBusCallMethodName"; type: "QString"; index: 24 }
-        Property { name: "remoteDBusCallArguments"; type: "QVariantList"; index: 25 }
-        Property { name: "origin"; type: "QString"; index: 26 }
-        Property { name: "maxContentLines"; type: "int"; index: 27 }
+        Property { name: "category"; type: "QString"; notify: "categoryChanged"; index: 0 }
+        Property { name: "appName"; type: "QString"; notify: "appNameChanged"; index: 1 }
+        Property { name: "replacesId"; type: "uint"; notify: "replacesIdChanged"; index: 2 }
+        Property { name: "icon"; type: "QString"; notify: "iconChanged"; index: 3 }
+        Property { name: "appIcon"; type: "QString"; notify: "appIconChanged"; index: 4 }
+        Property { name: "summary"; type: "QString"; notify: "summaryChanged"; index: 5 }
+        Property { name: "body"; type: "QString"; notify: "bodyChanged"; index: 6 }
+        Property { name: "urgency"; type: "Notification::Urgency"; notify: "urgencyChanged"; index: 7 }
+        Property { name: "expireTimeout"; type: "int"; notify: "expireTimeoutChanged"; index: 8 }
+        Property { name: "timestamp"; type: "QDateTime"; notify: "timestampChanged"; index: 9 }
+        Property { name: "previewSummary"; type: "QString"; notify: "previewSummaryChanged"; index: 10 }
+        Property { name: "previewBody"; type: "QString"; notify: "previewBodyChanged"; index: 11 }
+        Property { name: "subText"; type: "QString"; notify: "subTextChanged"; index: 12 }
+        Property { name: "sound"; type: "QString"; notify: "soundChanged"; index: 13 }
+        Property { name: "soundName"; type: "QString"; notify: "soundNameChanged"; index: 14 }
+        Property { name: "iconData"; type: "QImage"; notify: "iconDataChanged"; index: 15 }
+        Property { name: "itemCount"; type: "int"; notify: "itemCountChanged"; index: 16 }
+        Property { name: "remoteActions"; type: "QVariantList"; notify: "remoteActionsChanged"; index: 17 }
+        Property { name: "isTransient"; type: "bool"; notify: "isTransientChanged"; index: 18 }
+        Property { name: "resident"; type: "bool"; notify: "residentChanged"; index: 19 }
+        Property { name: "progress"; type: "QVariant"; notify: "progressChanged"; index: 20 }
+        Property { name: "remoteDBusCallServiceName"; type: "QString"; notify: "remoteDBusCallChanged"; index: 21 }
+        Property { name: "remoteDBusCallObjectPath"; type: "QString"; notify: "remoteDBusCallChanged"; index: 22 }
+        Property { name: "remoteDBusCallInterface"; type: "QString"; notify: "remoteDBusCallChanged"; index: 23 }
+        Property { name: "remoteDBusCallMethodName"; type: "QString"; notify: "remoteDBusCallChanged"; index: 24 }
+        Property { name: "remoteDBusCallArguments"; type: "QVariantList"; notify: "remoteDBusCallChanged"; index: 25 }
+        Property { name: "origin"; type: "QString"; notify: "originChanged"; index: 26 }
+        Property { name: "maxContentLines"; type: "int"; notify: "maxContentLinesChanged"; index: 27 }
         Signal { name: "clicked" }
         Signal {
             name: "actionInvoked"

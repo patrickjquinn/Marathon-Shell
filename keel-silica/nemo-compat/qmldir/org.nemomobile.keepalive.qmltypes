@@ -37,12 +37,12 @@ Module {
                 "MaximumFrequency": 2147483647
             }
         }
-        Property { name: "triggeredOnEnable"; type: "bool"; index: 0 }
-        Property { name: "enabled"; type: "bool"; index: 1 }
-        Property { name: "running"; type: "bool"; isReadonly: true; index: 2 }
-        Property { name: "frequency"; type: "DeclarativeBackgroundJob::Frequency"; index: 3 }
-        Property { name: "minimumWait"; type: "int"; index: 4 }
-        Property { name: "maximumWait"; type: "int"; index: 5 }
+        Property { name: "triggeredOnEnable"; type: "bool"; notify: "triggeredOnEnableChanged"; index: 0 }
+        Property { name: "enabled"; type: "bool"; notify: "enabledChanged"; index: 1 }
+        Property { name: "running"; type: "bool"; isReadonly: true; notify: "runningChanged"; index: 2 }
+        Property { name: "frequency"; type: "DeclarativeBackgroundJob::Frequency"; notify: "frequencyChanged"; index: 3 }
+        Property { name: "minimumWait"; type: "int"; notify: "minimumWaitChanged"; index: 4 }
+        Property { name: "maximumWait"; type: "int"; notify: "maximumWaitChanged"; index: 5 }
         Signal { name: "triggeredOnEnableChanged" }
         Signal { name: "enabledChanged" }
         Signal { name: "runningChanged" }
@@ -65,7 +65,7 @@ Module {
         isCreatable: false
         isSingleton: true
         exportMetaObjectRevisions: [256, 257]
-        Property { name: "enabled"; type: "bool"; index: 0 }
+        Property { name: "enabled"; type: "bool"; notify: "enabledChanged"; index: 0 }
         Signal { name: "enabledChanged" }
     }
     Component {
@@ -87,8 +87,8 @@ Module {
                 "On": 3
             }
         }
-        Property { name: "preventBlanking"; type: "bool"; index: 0 }
-        Property { name: "status"; type: "DisplayBlanking::Status"; isReadonly: true; index: 1 }
+        Property { name: "preventBlanking"; type: "bool"; notify: "preventBlankingChanged"; index: 0 }
+        Property { name: "status"; type: "DisplayBlanking::Status"; isReadonly: true; notify: "statusChanged"; index: 1 }
         Signal { name: "preventBlankingChanged" }
         Signal { name: "statusChanged" }
         Method {

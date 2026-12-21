@@ -23,9 +23,9 @@ Module {
                 "Paused": 3
             }
         }
-        Property { name: "connected"; type: "bool"; isReadonly: true; index: 0 }
-        Property { name: "event"; type: "QString"; index: 1 }
-        Property { name: "status"; type: "DeclarativeNgfEvent::EventStatus"; isReadonly: true; index: 2 }
+        Property { name: "connected"; type: "bool"; isReadonly: true; notify: "connectedChanged"; index: 0 }
+        Property { name: "event"; type: "QString"; notify: "eventChanged"; index: 1 }
+        Property { name: "status"; type: "DeclarativeNgfEvent::EventStatus"; isReadonly: true; notify: "statusChanged"; index: 2 }
         Property {
             name: "properties"
             type: "DeclarativeNgfEventProperty"
@@ -66,8 +66,8 @@ Module {
         prototype: "QObject"
         exports: ["org.nemomobile.ngf/NgfProperty 1.0"]
         exportMetaObjectRevisions: [256]
-        Property { name: "name"; type: "QString"; index: 0 }
-        Property { name: "value"; type: "QVariant"; index: 1 }
+        Property { name: "name"; type: "QString"; notify: "nameChanged"; index: 0 }
+        Property { name: "value"; type: "QVariant"; notify: "valueChanged"; index: 1 }
         Signal { name: "nameChanged" }
         Signal { name: "valueChanged" }
     }

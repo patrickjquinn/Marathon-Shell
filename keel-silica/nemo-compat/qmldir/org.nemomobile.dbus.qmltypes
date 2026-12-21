@@ -28,11 +28,11 @@ Module {
         prototype: "QDBusVirtualObject"
         exports: ["org.nemomobile.dbus/DBusAdaptor 2.0"]
         exportMetaObjectRevisions: [512]
-        Property { name: "service"; type: "QString"; index: 0 }
-        Property { name: "path"; type: "QString"; index: 1 }
-        Property { name: "iface"; type: "QString"; index: 2 }
-        Property { name: "xml"; type: "QString"; index: 3 }
-        Property { name: "bus"; type: "DeclarativeDBus::BusType"; index: 4 }
+        Property { name: "service"; type: "QString"; notify: "serviceChanged"; index: 0 }
+        Property { name: "path"; type: "QString"; notify: "pathChanged"; index: 1 }
+        Property { name: "iface"; type: "QString"; notify: "interfaceChanged"; index: 2 }
+        Property { name: "xml"; type: "QString"; notify: "xmlChanged"; index: 3 }
+        Property { name: "bus"; type: "DeclarativeDBus::BusType"; notify: "busChanged"; index: 4 }
         Signal { name: "serviceChanged" }
         Signal { name: "pathChanged" }
         Signal { name: "interfaceChanged" }
@@ -62,14 +62,14 @@ Module {
                 "Available": 2
             }
         }
-        Property { name: "watchServiceStatus"; type: "bool"; index: 0 }
-        Property { name: "status"; type: "DeclarativeDBusInterface::Status"; isReadonly: true; index: 1 }
-        Property { name: "service"; type: "QString"; index: 2 }
-        Property { name: "path"; type: "QString"; index: 3 }
-        Property { name: "iface"; type: "QString"; index: 4 }
-        Property { name: "bus"; type: "DeclarativeDBus::BusType"; index: 5 }
-        Property { name: "signalsEnabled"; type: "bool"; index: 6 }
-        Property { name: "propertiesEnabled"; type: "bool"; index: 7 }
+        Property { name: "watchServiceStatus"; type: "bool"; notify: "watchServiceStatusChanged"; index: 0 }
+        Property { name: "status"; type: "DeclarativeDBusInterface::Status"; isReadonly: true; notify: "statusChanged"; index: 1 }
+        Property { name: "service"; type: "QString"; notify: "serviceChanged"; index: 2 }
+        Property { name: "path"; type: "QString"; notify: "pathChanged"; index: 3 }
+        Property { name: "iface"; type: "QString"; notify: "interfaceChanged"; index: 4 }
+        Property { name: "bus"; type: "DeclarativeDBus::BusType"; notify: "busChanged"; index: 5 }
+        Property { name: "signalsEnabled"; type: "bool"; notify: "signalsEnabledChanged"; index: 6 }
+        Property { name: "propertiesEnabled"; type: "bool"; notify: "propertiesEnabledChanged"; index: 7 }
         Signal { name: "watchServiceStatusChanged" }
         Signal { name: "statusChanged" }
         Signal { name: "serviceChanged" }
