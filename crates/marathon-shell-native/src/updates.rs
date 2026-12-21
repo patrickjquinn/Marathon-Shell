@@ -1000,6 +1000,7 @@ fn text(e: zbus::Error) -> String {
 )]
 trait Manager {
     fn list_targets(&self) -> zbus::Result<Vec<(String, String, OwnedObjectPath)>>;
+    fn list_jobs(&self) -> zbus::Result<Vec<(u64, String, u32, OwnedObjectPath)>>;
     #[zbus(signal)]
     fn job_removed(&self, id: u64, path: OwnedObjectPath, status: i32) -> zbus::Result<()>;
 }
@@ -1089,6 +1090,10 @@ async fn install(
     target: &OwnedObjectPath,
     cancel: Arc<AtomicBool>,
 ) -> Result<String, String> {
+    // Its download would be cleared by the vacuum below.
+    if sysupdate_busy().await {
+        return Err("Another update is already being installed".to_owned());
+    }
     let local = prefetch(tx, cancel).await?;
     // sysupdate skips a version it holds part of, and won't finish it (#541).
     vacuum().await;
@@ -1098,7 +1103,7 @@ async fn install(
         job(tx, target, true, 0).await
     }
     .await;
-    if installed.is_err() {
+    if installed.is_err() && !sysupdate_busy().await {
         vacuum().await;
     }
     if let Some(dir) = local {
@@ -1110,6 +1115,17 @@ async fn install(
         }
     }
     installed
+}
+
+/// Whether sysupdated is running a job, ours or another client's.
+async fn sysupdate_busy() -> bool {
+    let jobs = async {
+        ManagerProxy::new(&io::system_bus().await?)
+            .await?
+            .list_jobs()
+            .await
+    };
+    jobs.await.is_ok_and(|jobs| !jobs.is_empty())
 }
 
 async fn vacuum() {
