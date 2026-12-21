@@ -142,7 +142,7 @@ QtObject {
 
     // Settings → Accessibility → Reduce motion, always on e-paper, which
     // ghosts under animation. Components go through dur().
-    property bool reduceMotion: (typeof DeviceProfile !== "undefined" && DeviceProfile.displayTechnology === "epaper") || (typeof SettingsManagerCpp !== "undefined" ? SettingsManagerCpp.reduceMotion === true : (typeof MarathonA11ySettings !== "undefined" && MarathonA11ySettings.reduceMotion === true))
+    property bool reduceMotion: (typeof DeviceProfile !== "undefined" && DeviceProfile.displayTechnology === "epaper") || (typeof MARATHON_NO_SESSION === "undefined" && typeof SettingsManagerCpp !== "undefined" ? SettingsManagerCpp.reduceMotion === true : (typeof MarathonA11ySettings !== "undefined" && MarathonA11ySettings.reduceMotion === true))
 
     // E-paper: no motion at all. A fade is a run of partial updates through
     // the greys, which ghosts, so every state change is a cut.

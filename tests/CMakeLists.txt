@@ -92,6 +92,7 @@ if(_SILICA_QMLDIR)
     endif()
     if(TARGET marathon-shell)
         add_test(NAME Shell_Loads COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
+        add_test(NAME Shell_HomeUnlockLoads COMMAND sh ${CMAKE_SOURCE_DIR}/tests/shell/home-unlock-loads.sh $<TARGET_FILE:marathon-shell> "${_SILICA_QMLDIR}:${CMAKE_SOURCE_DIR}/marathon-silica")
     endif()
 endif()
 
