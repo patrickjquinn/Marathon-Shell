@@ -184,7 +184,7 @@ Item {
         // paddingMedium.
         readonly property real gap: Silica.Theme.paddingMedium
         readonly property real bannerHeight: Silica.Theme.iconSizeSmall + 2 * Silica.Theme.paddingSmall
-        readonly property int columns: OverviewGrid.columns(width, Silica.Theme.pixelRatio)
+        readonly property int columns: OverviewGrid.columns(width, Silica.Theme.pixelRatio, Silica.Screen.sizeCategory >= Silica.Screen.Large)
         readonly property int pageRows: OverviewGrid.rows(width, height, columns)
         readonly property int perPage: columns * pageRows
         readonly property int rows: Math.ceil(count / columns)
