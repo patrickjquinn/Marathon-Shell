@@ -421,10 +421,16 @@ target_sources(marathon-shell PRIVATE ${SHELL_FONTS})
 # every time a QML file changes.
 qt_add_resources(SHELL_SOUNDS resources.qrc)
 
+# NativeSurfaceItem's base type
+if(TARGET Qt6::WaylandCompositor)
+    set(_shell_qml_dependencies DEPENDENCIES QtWayland.Compositor)
+endif()
+
 # Qt6 QML module configuration
 qt6_add_qml_module(marathon-shell
     URI MarathonOS.Shell
     VERSION 1.0
+    ${_shell_qml_dependencies}
     QML_FILES ${QML_FILES}
     SOURCES
         src/services/gesturetracker.cpp
@@ -438,9 +444,18 @@ qt6_add_qml_module(marathon-shell
         src/components/windowtextureitem.h
         src/services/inputcontext.cpp
         src/services/inputcontext.h
+        src/shellsingletons.h
     RESOURCES ${JSON_FILES} ${UI_RESOURCES}
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/shell/qml/MarathonOS/Shell
 )
+
+# The Rust QObjects' metatypes, for shellsingletons.h's QML_FOREIGN types. Only
+# moc'd here: marathon_shell_native already links their own moc code.
+qt_add_library(marathon-shell-native-types STATIC ${MARATHON_SHELL_NATIVE_HEADERS})
+target_link_libraries(marathon-shell-native-types PRIVATE Qt6::Qml marathon_shell_native)
+qt6_extract_metatypes(marathon-shell-native-types OUTPUT_FILES _shell_native_metatypes)
+target_sources(marathon-shell PRIVATE ${_shell_native_metatypes})
+add_dependencies(marathon-shell marathon-shell-native-types)
 
 qt_add_translations(marathon-shell
     SOURCE_TARGETS marathon-shell
@@ -494,6 +509,7 @@ target_include_directories(marathon-shell PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/managers
     ${CMAKE_CURRENT_SOURCE_DIR}/src/models
     ${CMAKE_CURRENT_SOURCE_DIR}/src/controllers
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wayland
 )
 
 find_package(Qt6 REQUIRED COMPONENTS Gui)

@@ -50,10 +50,6 @@
 #include "marathon-shell-native/src/tasks.cxxqt.h"
 #include "marathon-shell-native/src/ipc.cxxqt.h"
 #include "marathon-shell-native/src/alarms.cxxqt.h"
-#include "src/services/gesturetracker.h"
-#include "src/components/nightlightitem.h"
-#include "src/components/windowtextureitem.h"
-#include "src/components/backdropprobe.h"
 #include "src/services/waketouchfilter.h"
 #include "src/services/sceneturn.h"
 #include "marathon-shell-native/src/pressure.cxxqt.h"
@@ -85,7 +81,6 @@
 #include "marathon-shell-native/src/portal.cxxqt.h"
 #include "marathon-shell-native/src/access.cxxqt.h"
 #include "marathon-shell-native/src/app_chooser.cxxqt.h"
-#include "marathon-shell-native/src/file_model.cxxqt.h"
 #include "marathon-shell-native/src/bluetooth.cxxqt.h"
 #include "marathon-shell-native/src/gate.cxxqt.h"
 #include "marathon-shell-native/src/permissions.cxxqt.h"
@@ -112,10 +107,10 @@
 #include "marathon-shell-native/src/layouts.cxxqt.h"
 #include "marathon-shell-native/src/search.cxxqt.h"
 #include "src/services/screenshotservicecpp.h"
+#include "src/shellsingletons.h"
 #include "marathon-shell-native/src/session.cxxqt.h"
 #include "marathon-shell-native/src/ui.cxxqt.h"
 #include "marathon-shell-native/src/share.cxxqt.h"
-#include "src/services/inputcontext.h"
 #include "src/services/homeunlock.h"
 #include "src/services/remotetextinput.h"
 #include "marathon-shell-native/src/text_input.cxxqt.h"
@@ -126,7 +121,6 @@
 #include "src/wayland/waylandcompositor.h"
 #include "src/wayland/keyboardmodifiers.h"
 #include "src/wayland/nativeclientscale.h"
-#include "src/wayland/nativesurfaceitem.h"
 #include "src/diag/fpsmonitor.h"
 #include <QWaylandSurface>
 #include <QWaylandXdgShell>
@@ -158,15 +152,6 @@ namespace QtPrivateLogging {
     const QLoggingCategory &qLcEvdevTouch();
 }
 #endif
-
-template <typename T, typename... Args>
-static T *createObject(QQmlContext *ctx, const char *qmlName, Args &&...args) {
-    static_assert(std::is_base_of_v<QObject, T>, "T must inherit QObject");
-
-    T *obj = new T(std::forward<Args>(args)...);
-    ctx->setContextProperty(qmlName, obj);
-    return obj;
-}
 
 #ifdef HAVE_WAYLAND
 // The compositor's processes and windows, told to the tasks; what the
@@ -520,8 +505,8 @@ static int runHomeUnlock(const QStringList &command) {
     ctx->setContextProperty(QStringLiteral("Platform"),
                             QVariantMap{{QStringLiteral("hasHardwareKeyboard"),
                                          marathon::device::has_hardware_keyboard()}});
-    createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &engine);
-    createObject<HomeUnlock>(ctx, "HomeUnlockCpp", command, &engine);
+    shellSingleton<ScreenMetrics> = new ScreenMetrics(&engine);
+    ctx->setContextProperty(QStringLiteral("HomeUnlockCpp"), new HomeUnlock(command, &engine));
 #ifdef HAVE_WAYLAND
     if (device.panel_orientation == QLatin1String("kms")) {
         if (const int rotation = WaylandCompositor::panelRotation(QGuiApplication::primaryScreen()))
@@ -909,7 +894,6 @@ int main(int argc, char *argv[]) {
 
 #ifdef HAVE_WAYLAND
 
-    qmlRegisterType<NativeSurfaceItem>("MarathonOS.Shell", 1, 0, "NativeSurfaceItem");
     qmlRegisterUncreatableType<QWaylandSurface>("MarathonOS.Wayland", 1, 0, "WaylandSurface",
                                                 "WaylandSurface cannot be created from QML");
     qmlRegisterUncreatableType<QWaylandXdgSurface>("MarathonOS.Wayland", 1, 0, "WaylandXdgSurface",
@@ -937,23 +921,17 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
 
-    qmlRegisterType<InputContext>("MarathonOS.Shell", 1, 0, "InputContext");
-    qmlRegisterType<GestureTracker>("MarathonOS.Shell", 1, 0, "GestureTracker");
-    qmlRegisterType<FileChooserModel>("MarathonOS.Shell", 1, 0, "FileChooserModel");
-    qmlRegisterType<WindowTextureItem>("MarathonOS.Shell", 1, 0, "WindowTextureItem");
-    qmlRegisterType<BackdropProbe>("MarathonOS.Shell", 1, 0, "BackdropProbe");
-    qmlRegisterType<NightLightItem>("MarathonOS.Shell", 1, 0, "NightLight");
-
-    auto *sessionStore = new Session();
+    auto                 *sessionStore = new Session();
     sessionStore->setParent(&app);
-    qmlRegisterSingletonInstance<Session>("MarathonOS.Shell", 1, 0, "SessionStore", sessionStore);
+    shellSingleton<Session> = sessionStore;
 
     engine.addImageProvider("svg", new SvgImageProvider());
     engine.addImageProvider("wallpaper", new WallpaperImageProvider());
 
     auto *ctx = engine.rootContext();
 
-    auto *screenMetrics = createObject<ScreenMetrics>(ctx, "ScreenMetricsCpp", &app);
+    auto *screenMetrics           = new ScreenMetrics(&app);
+    shellSingleton<ScreenMetrics> = screenMetrics;
 
     const marathon::device::Profile device = marathon::device::profile();
     ctx->setContextProperty(QStringLiteral("DeviceProfile"), deviceProfileMap(device));
@@ -963,16 +941,14 @@ int main(int argc, char *argv[]) {
 
     auto *mpris2Controller = new Mpris();
     mpris2Controller->setParent(&app);
-    qmlRegisterSingletonInstance<Mpris>("MarathonOS.Shell", 1, 0, "MPRIS2Controller",
-                                        mpris2Controller);
+    shellSingleton<Mpris> = mpris2Controller;
     qInfo() << "[MarathonShell]MPRIS2 media controller initialized";
 
     startupMark("stores");
     auto *settingsManager = new marathon::Settings();
     settingsManager->setParent(&app);
     settingsManager->load(device.screen_timeout_ms, device.ui_scale);
-    qmlRegisterSingletonInstance<marathon::Settings>("MarathonOS.Shell", 1, 0, "SettingsManagerCpp",
-                                                     settingsManager);
+    shellSingleton<marathon::Settings> = settingsManager;
 
     auto *translations =
         new Translations({QStringLiteral("shell"), QStringLiteral("silica")}, &app);
@@ -991,8 +967,7 @@ int main(int argc, char *argv[]) {
                      [settingsManager, ambienceService]() {
                          ambienceService->setWallpaper(settingsManager->getWallpaperPath());
                      });
-    qmlRegisterSingletonInstance<marathon::Ambience>("MarathonOS.Shell", 1, 0, "AmbienceService",
-                                                     ambienceService);
+    shellSingleton<marathon::Ambience> = ambienceService;
     // Keel picks phone or tablet metrics (page margins, ...) from the panel's
     // physical size; a DT that misreports it (the HackberryPi's doubled
     // width-mm) gives a phone tablet margins. The profile's true DPI wins.
@@ -1023,8 +998,8 @@ int main(int argc, char *argv[]) {
         QObject::connect(screenMetrics, &ScreenMetrics::metricsChanged, ambienceService, update);
     }
 
-    auto *compositorManager =
-        createObject<WaylandCompositorManager>(ctx, "WaylandCompositorManager", &app);
+    auto *compositorManager                  = new WaylandCompositorManager(&app);
+    shellSingleton<WaylandCompositorManager> = compositorManager;
     if (debugEnabled || profileMode) {
         qInfo() << "[Profiler] Compositor Manager initialized:" << timer.elapsed() << "ms";
     }
@@ -1080,20 +1055,20 @@ int main(int argc, char *argv[]) {
 
     auto *appModel = new Apps();
     appModel->setParent(&app);
-    ctx->setContextProperty(QStringLiteral("AppModel"), appModel);
+    shellSingleton<Apps> = appModel;
     compositorManager->setApps(appModel);
     if (debugEnabled || profileMode) {
         qInfo() << "[Profiler] App System initialized:" << timer.elapsed() << "ms";
     }
 
-    auto *inputMethodEngine =
-        createObject<MarathonInputMethodEngine>(ctx, "InputMethodEngine", settingsManager, &app);
+    auto *inputMethodEngine = new MarathonInputMethodEngine(settingsManager, &app);
+    shellSingleton<MarathonInputMethodEngine> = inputMethodEngine;
     qInfo() << "Input Method Engine initialized";
 
     auto *remoteTextInput = new RemoteTextInput();
     remoteTextInput->setParent(&app);
-    ctx->setContextProperty(QStringLiteral("RemoteTextInput"), remoteTextInput);
-    auto *remoteTextInputFilter = new RemoteTextInputFilter(
+    shellSingleton<RemoteTextInput> = remoteTextInput;
+    auto *remoteTextInputFilter     = new RemoteTextInputFilter(
         remoteTextInput,
         [compositorManager](QObject *object) -> QString {
 #ifdef HAVE_WAYLAND
@@ -1123,13 +1098,12 @@ int main(int argc, char *argv[]) {
 
     auto *tasks = new Tasks();
     tasks->setParent(&app);
-    qmlRegisterSingletonInstance<Tasks>("MarathonOS.Shell", 1, 0, "Tasks", tasks);
+    shellSingleton<Tasks> = tasks;
 #ifdef HAVE_WAYLAND
     QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated, tasks,
                      [tasks](WaylandCompositor *wc) { connectTasks(tasks, wc); });
-    auto *keyboardModifiers = new KeyboardModifiers(&app);
-    qmlRegisterSingletonInstance<KeyboardModifiers>("MarathonOS.Shell", 1, 0, "KeyboardModifiers",
-                                                    keyboardModifiers);
+    auto *keyboardModifiers           = new KeyboardModifiers(&app);
+    shellSingleton<KeyboardModifiers> = keyboardModifiers;
     QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated,
                      keyboardModifiers, [keyboardModifiers](WaylandCompositor *wc) {
                          wc->setKeyboardModifiers(keyboardModifiers);
@@ -1137,41 +1111,39 @@ int main(int argc, char *argv[]) {
 #endif
     auto *notificationService = new Notifications();
     notificationService->setParent(&app);
-    qmlRegisterSingletonInstance<Notifications>("MarathonOS.Shell", 1, 0, "NotificationService",
-                                                notificationService);
-    auto *notificationStacks = new NotificationStacks();
+    shellSingleton<Notifications> = notificationService;
+    auto *notificationStacks      = new NotificationStacks();
     notificationStacks->setParent(notificationService);
     notificationService->setStacks(notificationStacks);
-    qmlRegisterSingletonInstance<NotificationStacks>("MarathonOS.Shell", 1, 0, "NotificationStacks",
-                                                     notificationStacks);
+    shellSingleton<NotificationStacks> = notificationStacks;
     notificationService->setDndEnabled(settingsManager->getDndEnabled());
     QObject::connect(settingsManager, &marathon::Settings::dndEnabledChanged, notificationService,
                      [=] { notificationService->setDndEnabled(settingsManager->getDndEnabled()); });
     auto *links = new Links();
     links->setParent(&app);
-    qmlRegisterSingletonInstance<Links>("MarathonOS.Shell", 1, 0, "NavigationRouter", links);
+    shellSingleton<Links> = links;
 
     startupMark("models");
     auto *network = new Network();
     network->setParent(&app);
-    qmlRegisterSingletonInstance<Network>("MarathonOS.Shell", 1, 0, "Network", network);
-    auto *power = new Power();
+    shellSingleton<Network> = network;
+    auto *power             = new Power();
     power->setParent(&app);
-    qmlRegisterSingletonInstance<Power>("MarathonOS.Shell", 1, 0, "Power", power);
-    auto *privacy = new Privacy();
+    shellSingleton<Power> = power;
+    auto *privacy         = new Privacy();
     privacy->setParent(&app);
-    qmlRegisterSingletonInstance<Privacy>("MarathonOS.Shell", 1, 0, "Privacy", privacy);
+    shellSingleton<Privacy> = privacy;
     privacy->setCovers(settingsManager->getPrivacySwitch());
     QObject::connect(settingsManager, &marathon::Settings::privacySwitchChanged, privacy,
                      [=] { privacy->setCovers(settingsManager->getPrivacySwitch()); });
     auto *usb = new Usb();
     usb->setParent(&app);
-    qmlRegisterSingletonInstance<Usb>("MarathonOS.Shell", 1, 0, "Usb", usb);
-    auto *display = new marathon::Display();
+    shellSingleton<Usb> = usb;
+    auto *display       = new marathon::Display();
     display->setParent(&app);
     display->start(QStringLiteral("/sys/class/backlight"), QStringLiteral("/sys/bus/iio/devices"),
                    device.brightness_floor, device.brightness_dim);
-    qmlRegisterSingletonInstance<marathon::Display>("MarathonOS.Shell", 1, 0, "Display", display);
+    shellSingleton<marathon::Display>                                              = display;
     const std::pair<const char *, void (marathon::Display::*)()> displaySettings[] = {
         {"rotationLocked", &marathon::Display::rotationLockedChanged},
         {"userBrightness", &marathon::Display::userBrightnessChanged},
@@ -1208,12 +1180,11 @@ int main(int argc, char *argv[]) {
     });
     auto *audioManager = new marathon::Audio();
     audioManager->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::Audio>("MarathonOS.Shell", 1, 0, "AudioManagerCpp",
-                                                  audioManager);
-    auto *modem = new Modem();
+    shellSingleton<marathon::Audio> = audioManager;
+    auto *modem                     = new Modem();
     modem->setParent(&app);
     // The modem, its calls and its cell broadcasts.
-    qmlRegisterSingletonInstance<Modem>("MarathonOS.Shell", 1, 0, "Modem", modem);
+    shellSingleton<Modem> = modem;
     modem->setDataRoamingAllowed(settingsManager->get("cellular/dataRoaming", false).toBool());
     QObject::connect(modem, &Modem::dataRoamingAllowedChanged, settingsManager, [=] {
         settingsManager->set("cellular/dataRoaming", modem->getDataRoamingAllowed());
@@ -1229,7 +1200,7 @@ int main(int argc, char *argv[]) {
                      touchable);
     auto *bluetoothManager = new Bluetooth();
     bluetoothManager->setParent(&app);
-    ctx->setContextProperty("BluetoothManagerCpp", bluetoothManager);
+    shellSingleton<Bluetooth> = bluetoothManager;
     // The device name is what other Bluetooth devices see.
     auto applyDeviceName = [bluetoothManager, settingsManager]() {
         bluetoothManager->setAdapterAlias(settingsManager->getDeviceName());
@@ -1241,7 +1212,7 @@ int main(int argc, char *argv[]) {
     startupMark("system managers");
     auto *locationManager = new Location();
     locationManager->setParent(&app);
-    ctx->setContextProperty("LocationManager", locationManager);
+    shellSingleton<Location> = locationManager;
     // The privacy switch cuts location as the Location switch does.
     const auto applyLocation = [=] {
         locationManager->setEnabled(settingsManager->getLocationEnabled() &&
@@ -1267,7 +1238,7 @@ int main(int argc, char *argv[]) {
                      settingsManager, automaticTimeZone);
     auto *hapticManager = new Haptics();
     hapticManager->setParent(&app);
-    qmlRegisterSingletonInstance<Haptics>("MarathonOS.Shell", 1, 0, "HapticManager", hapticManager);
+    shellSingleton<Haptics> = hapticManager;
     hapticManager->setEnabled(settingsManager->getVibrationEnabled());
     QObject::connect(settingsManager, &marathon::Settings::vibrationEnabledChanged, hapticManager,
                      [hapticManager, settingsManager] {
@@ -1282,7 +1253,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(ngf, &marathon::Ngf::stopVibration, hapticManager, &Haptics::cancelVibration);
     auto *clipboard = new Clipboard();
     clipboard->setParent(&app);
-    ctx->setContextProperty("ClipboardManagerCpp", clipboard);
+    shellSingleton<Clipboard> = clipboard;
     QObject::connect(
         QGuiApplication::clipboard(), &QClipboard::dataChanged, clipboard, [clipboard] {
             const QMimeData *data = QGuiApplication::clipboard()->mimeData();
@@ -1292,7 +1263,7 @@ int main(int argc, char *argv[]) {
         });
     auto *alarmManager = new Alarms();
     alarmManager->setParent(&app);
-    ctx->setContextProperty("AlarmManagerCpp", alarmManager);
+    shellSingleton<Alarms> = alarmManager;
     QObject::connect(alarmManager, &Alarms::nextAlarmScheduled, power,
                      [power](qint64 at) { power->setWakeTimer(QStringLiteral("alarm"), at); });
     QObject::connect(alarmManager, &Alarms::dataChanged, settingsManager,
@@ -1303,10 +1274,10 @@ int main(int argc, char *argv[]) {
     alarmManager->setData(settingsManager->get("alarms/data", "[]").toString());
     auto *flashlightManager = new Flashlight();
     flashlightManager->setParent(&app);
-    ctx->setContextProperty("FlashlightManagerCpp", flashlightManager);
-    auto *security = new Security();
+    shellSingleton<Flashlight> = flashlightManager;
+    auto *security             = new Security();
     security->setParent(&app);
-    qmlRegisterSingletonInstance<Security>("MarathonOS.Shell", 1, 0, "Security", security);
+    shellSingleton<Security> = security;
 
     startupMark("sensors, location, security");
     {
@@ -1326,7 +1297,7 @@ int main(int argc, char *argv[]) {
                      [=] { tasks->setUserScale(settingsManager->getUserScaleFactor()); });
     auto *search = new Search();
     search->setParent(&app);
-    ctx->setContextProperty("UnifiedSearchService", search);
+    shellSingleton<Search> = search;
 
     const QByteArray autoLaunchRaw = qgetenv("MARATHON_AUTO_LAUNCH_APP_ID").trimmed();
     if (!autoLaunchRaw.isEmpty()) {
@@ -1455,8 +1426,9 @@ int main(int argc, char *argv[]) {
         hapticManager->cancelVibration();
         power->releaseWakelock(QStringLiteral("alarm_ringing"));
     });
-    auto *screenshotService = createObject<ScreenshotServiceCpp>(
-        ctx, "ScreenshotService", audioManager, hapticManager, notificationService, &app);
+    auto *screenshotService =
+        new ScreenshotServiceCpp(audioManager, hapticManager, notificationService, &app);
+    shellSingleton<ScreenshotServiceCpp> = screenshotService;
 
     // SIGUSR1 → live screenshot to $MARATHON_SCREENSHOT_PATH (default
     // /tmp/marathon-shot.png). Unlike --screenshot-after which quits
@@ -1492,21 +1464,18 @@ int main(int argc, char *argv[]) {
     }
     auto *uiStore = new Ui();
     uiStore->setParent(&app);
-    qmlRegisterSingletonInstance<Ui>("MarathonOS.Shell", 1, 0, "UIStore", uiStore);
-    auto *pilot = new marathon::PilotClient();
+    shellSingleton<Ui> = uiStore;
+    auto *pilot        = new marathon::PilotClient();
     pilot->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::PilotClient>("MarathonOS.Shell", 1, 0, "PilotClient",
-                                                        pilot);
-    auto *weather = new marathon::WeatherClient();
+    shellSingleton<marathon::PilotClient> = pilot;
+    auto *weather                         = new marathon::WeatherClient();
     weather->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::WeatherClient>("MarathonOS.Shell", 1, 0, "WeatherClient",
-                                                          weather);
-    auto *calendarEvents = new marathon::CalendarEventsClient();
+    shellSingleton<marathon::WeatherClient> = weather;
+    auto *calendarEvents                    = new marathon::CalendarEventsClient();
     calendarEvents->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::CalendarEventsClient>(
-        "MarathonOS.Shell", 1, 0, "CalendarEventsClient", calendarEvents);
+    shellSingleton<marathon::CalendarEventsClient> = calendarEvents;
 
-    createObject<CursorManager>(ctx, "CursorManager", &app);
+    shellSingleton<CursorManager> = new CursorManager(&app);
     // Started at boot: Plymouth's last frame is still on screen, and the
     // shell's first frame carries the splash on (MarathonShell.qml). Not on
     // e-paper, whose splash is still and white: the shell's frame follows it.
@@ -1522,7 +1491,8 @@ int main(int argc, char *argv[]) {
         ctx->setContextProperty(QStringLiteral("PlymouthScale"), plymouthDeviceScale());
     }
 #if MARATHON_HAVE_QT_GUI_PRIVATE
-    auto *trackpad = createObject<TrackpadInput>(ctx, "TrackpadInput", &app);
+    auto *trackpad                = new TrackpadInput(&app);
+    shellSingleton<TrackpadInput> = trackpad;
     // The app in front decides what a trackpad step moves (its runner).
     QObject::connect(trackpad, &TrackpadInput::appStep, tasks,
                      [tasks](int dx, int dy) { tasks->handleTrackpadStep(dx, dy); });
@@ -1548,13 +1518,11 @@ int main(int argc, char *argv[]) {
     startupMark("policies and stores");
     auto *dictionary = new marathon::Dictionary();
     dictionary->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::Dictionary>("MarathonOS.Shell", 1, 0, "Dictionary",
-                                                       dictionary);
-    auto *domainSuggestions = new marathon::DomainSuggestions();
+    shellSingleton<marathon::Dictionary> = dictionary;
+    auto *domainSuggestions              = new marathon::DomainSuggestions();
     domainSuggestions->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::DomainSuggestions>(
-        "MarathonOS.Shell", 1, 0, "DomainSuggestions", domainSuggestions);
-    auto *layouts = new KeyboardLayouts();
+    shellSingleton<marathon::DomainSuggestions> = domainSuggestions;
+    auto *layouts                               = new KeyboardLayouts();
     layouts->setParent(&app);
     QObject::connect(layouts, &KeyboardLayouts::languageChanged, dictionary,
                      [=](const QString &language, const QString &words) {
@@ -1567,8 +1535,7 @@ int main(int argc, char *argv[]) {
     });
     layouts->loadLanguage(settingsManager->getKeyboardLanguage());
     startupMark("keyboard engine");
-    qmlRegisterSingletonInstance<KeyboardLayouts>("MarathonOS.Shell", 1, 0, "LanguageManager",
-                                                  layouts);
+    shellSingleton<KeyboardLayouts> = layouts;
 
     qInfo() << "[MarathonShell] Initializing Marathon Service Bus (D-Bus)...";
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -1588,7 +1555,7 @@ int main(int argc, char *argv[]) {
 
         auto *share = new Share();
         share->setParent(&app);
-        ctx->setContextProperty("ShareService", share);
+        shellSingleton<Share> = share;
         QObject::connect(share, &Share::copyRequested, &app,
                          [](const QString &text) { QGuiApplication::clipboard()->setText(text); });
 
@@ -1600,13 +1567,12 @@ int main(int argc, char *argv[]) {
 
     auto *permissionManager = new marathon::Permissions();
     permissionManager->setParent(&app);
-    qmlRegisterSingletonInstance<marathon::Permissions>("MarathonOS.Shell", 1, 0,
-                                                        "PermissionManager", permissionManager);
+    shellSingleton<marathon::Permissions> = permissionManager;
 
     auto *contacts = new Contacts();
     contacts->setParent(&app);
-    ctx->setContextProperty("ContactsManager", contacts);
-    auto *telephonyd = new Telephonyd();
+    shellSingleton<Contacts> = contacts;
+    auto *telephonyd         = new Telephonyd();
     telephonyd->setParent(&app);
     auto *updateService = new marathon::Updates();
     updateService->setParent(&app);
@@ -1634,7 +1600,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(
         updateService, &marathon::Updates::restartWindowChanged, power,
         [power](qint64 at) { power->setWakeTimer(QStringLiteral("update-restart"), at); });
-    ctx->setContextProperty("Telephonyd", telephonyd);
+    shellSingleton<Telephonyd> = telephonyd;
     // A message notification's Reply goes to its sender.
     QObject::connect(
         notificationService, &Notifications::replied, telephonyd, [=](int id, const QString &text) {
@@ -1656,8 +1622,7 @@ int main(int argc, char *argv[]) {
     QObject::connect(pressure, &marathon::MemoryPressure::critical, tasks,
                      [tasks] { tasks->killOldestFrozenApp(); });
 
-    qmlRegisterSingletonInstance<marathon::StorageMonitor>(
-        "MarathonOS.Shell", 1, 0, "StorageMonitor", new marathon::StorageMonitor());
+    shellSingleton<marathon::StorageMonitor> = new marathon::StorageMonitor();
 
     {
         QObject::connect(tasks, &Tasks::openAppRequested, uiStore,
@@ -1700,13 +1665,13 @@ int main(int argc, char *argv[]) {
         // Before the file chooser, which takes the portal's name.
         auto *access = new AccessPortal();
         access->setParent(&app);
-        ctx->setContextProperty("AccessPortal", access);
-        auto *appChooser = new AppChooserPortal();
+        shellSingleton<AccessPortal> = access;
+        auto *appChooser             = new AppChooserPortal();
         appChooser->setParent(&app);
-        ctx->setContextProperty("AppChooserPortal", appChooser);
-        auto *fileChooser = new FileChooser();
+        shellSingleton<AppChooserPortal> = appChooser;
+        auto *fileChooser                = new FileChooser();
         fileChooser->setParent(&app);
-        ctx->setContextProperty("FileChooserPortal", fileChooser);
+        shellSingleton<FileChooser> = fileChooser;
         marathon::ipc::own_name();
     }
 
