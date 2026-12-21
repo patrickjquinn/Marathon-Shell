@@ -70,11 +70,12 @@ PulleyMenuBase {
 
     on_PageActiveChanged: if (_pageActive && _peek.item) _peek.item.pageActivated()
 
-    // Marathon: shows the menu to newcomers (private/PulleyPeek.qml).
+    // Marathon: shows the menu to newcomers (private/PulleyPeek.qml); made
+    // with its menu once that has a flickable, which its hint needs.
     property Loader _peek: Loader {
-        source: "private/PulleyPeek.qml"
+        active: pullDownMenu.flickable !== null
+        Component.onCompleted: setSource(Qt.resolvedUrl("private/PulleyPeek.qml"), { "menu": pullDownMenu })
         onLoaded: {
-            item.menu = pullDownMenu
             if (pullDownMenu._pageActive)
                 item.pageActivated()
         }
