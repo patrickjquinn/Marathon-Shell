@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 import Keel.Actions 1.0
-import ".."
+import "../../apps/radio"
 
 TestCase {
     id: testCase
