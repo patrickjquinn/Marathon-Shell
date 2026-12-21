@@ -49,6 +49,10 @@ unset MARATHON_HOST MARATHON_DEVICE MARATHON_PASSWORD MARATHON_PASSWORD_FILE MAR
 
 fail() {
 	echo "FAIL: $*" >&2
+	echo "--- what the CLI ran:" >&2
+	cat "$STUB/calls" >&2
+	echo "--- its stderr:" >&2
+	cat "$STUB/err" >&2
 	exit 1
 }
 
@@ -57,7 +61,7 @@ run() {
 	: > "$STUB/calls"
 	: > "$STUB/stdin"
 	rc=0
-	bash "$cli" "$@" < /dev/null > /dev/null 2>&1 || rc=$?
+	bash "$cli" "$@" < /dev/null > /dev/null 2> "$STUB/err" || rc=$?
 }
 
 called() { grep -qF -- "$1" "$STUB/calls"; }
