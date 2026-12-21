@@ -11,8 +11,13 @@ set -eu
 }
 carrier=$(sed -n 's/^CARRIER_NAME=//p' /usr/share/marathon/carrier.conf | tail -n 1)
 case $carrier in '' | *[!a-z0-9]*) echo "no CARRIER_NAME in carrier.conf" >&2; exit 1 ;; esac
-img=$(cat "/sys/block/$(findmnt -no SOURCE / | sed 's|^/dev/||')/loop/backing_file")
-container=$(dirname "$img")/home.luks
+dev=$(findmnt -no SOURCE /)
+case "$dev" in
+/dev/loop*) dir=$(dirname "$(cat "/sys/block/${dev#/dev/}/loop/backing_file")") ;;
+# A system and device layer pair: the carrier keeps their images.
+*) dir=/.$carrier-carrier/root/var/lib/marathon/images ;;
+esac
+container=$dir/home.luks
 # The passphrase is the stdin line, as Plymouth and unl0kr give it.
 cryptsetup open --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue \
 	"$container" "$carrier-home"

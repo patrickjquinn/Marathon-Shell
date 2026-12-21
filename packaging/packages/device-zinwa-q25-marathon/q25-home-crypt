@@ -16,9 +16,13 @@ log() {
 }
 
 dev=$(findmnt -no SOURCE /)
-case "$dev" in /dev/loop*) ;; *) exit 0 ;; esac
-img=$(cat "/sys/block/${dev#/dev/}/loop/backing_file")
-dir=$(dirname "$img")
+case "$dev" in
+/dev/loop*) dir=$(dirname "$(cat "/sys/block/${dev#/dev/}/loop/backing_file")") ;;
+# A system and device layer pair: the carrier keeps their images.
+overlay) dir=/.q25-carrier/root/var/lib/marathon/images ;;
+*) exit 0 ;;
+esac
+[ -d "$dir" ] || exit 0
 container=$dir/home.luks
 open="cryptsetup open --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue $container $name"
 
