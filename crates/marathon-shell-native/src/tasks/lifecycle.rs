@@ -714,7 +714,7 @@ impl Tasks {
     /// A frozen app cannot answer, so a Keel Actions app gives up its bus
     /// name first: a call for it then goes to bus activation.
     fn freeze(self: Pin<&mut Self>, app_id: &str) {
-        if !serves_keel_actions(app_id) {
+        if !serves_keel_actions(app_id) || !self.can_freeze(app_id) {
             return self.transition(app_id, State::Frozen);
         }
         let turn = self.lifecycle.apps.get(app_id).map_or(0, |a| a.freeze_turn);
@@ -731,6 +731,12 @@ impl Tasks {
                 dbus::runner(&id, "Thawed", ());
             }
         });
+    }
+
+    /// Whether `transition` would freeze it: not before its first window,
+    /// and not without a process (a launch that never started).
+    fn can_freeze(&self, app_id: &str) -> bool {
+        self.task(app_id).is_some_and(|t| t.surface_id >= 0) && self.termination_pid(app_id) > 0
     }
 
     /// The one place a state changes.
