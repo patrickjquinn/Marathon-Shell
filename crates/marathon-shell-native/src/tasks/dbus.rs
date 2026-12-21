@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use cxx_qt_lib::QString;
-use futures_lite::future;
+use futures_lite::{future, StreamExt as _};
 use serde::Serialize;
 use zbus::fdo;
 use zbus::message::Header;
@@ -317,6 +317,41 @@ pub(super) async fn android_session_owned() -> Option<bool> {
     let dbus = fdo::DBusProxy::new(&bus).await.ok()?;
     let name = "org.marathonos.Deckard.Session".try_into().ok()?;
     dbus.name_has_owner(name).await.ok()
+}
+
+/// Whether `names` all came free on `bus` within `limit`: a killed
+/// runner's connections close as it dies, not as it is killed.
+pub(super) async fn names_released(
+    bus: &zbus::Connection,
+    names: &[String],
+    limit: Duration,
+) -> zbus::Result<bool> {
+    let dbus = fdo::DBusProxy::new(bus).await?;
+    let mut changes = dbus.receive_name_owner_changed().await?;
+    let mut held = Vec::new();
+    for name in names {
+        if dbus.name_has_owner(name.as_str().try_into()?).await? {
+            held.push(name.as_str());
+        }
+    }
+    let released = async {
+        while !held.is_empty() {
+            let Some(change) = changes.next().await else {
+                return false;
+            };
+            if let Ok(args) = change.args() {
+                if args.new_owner().is_none() {
+                    held.retain(|n| *n != args.name().as_str());
+                }
+            }
+        }
+        true
+    };
+    let timeout = async {
+        async_io::Timer::after(limit).await;
+        false
+    };
+    Ok(future::or(released, timeout).await)
 }
 
 impl Navigation1 {
@@ -667,4 +702,84 @@ async fn player_pid(bus_name: &str) -> Option<u32> {
         .get_connection_unix_process_id(bus_name.try_into().ok()?)
         .await
         .ok()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use std::process::{Child, Command};
+    use std::time::Duration;
+
+    use super::names_released;
+
+    struct Daemon(Child);
+
+    impl Drop for Daemon {
+        fn drop(&mut self) {
+            self.0.kill().ok();
+            self.0.wait().ok();
+        }
+    }
+
+    #[test]
+    fn a_replacement_waits_for_the_old_runners_names() {
+        let found = std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("dbus-daemon").is_file()));
+        if !found {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("bus");
+        let address = format!("unix:path={}", socket.display());
+        let _daemon = Daemon(
+            Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--nopidfile"])
+                .arg(format!("--address={address}"))
+                .spawn()
+                .unwrap(),
+        );
+        for _ in 0..100 {
+            if socket.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let names = vec![
+            "org.marathonos.AppRunner.music".to_owned(),
+            "org.marathonos.music".to_owned(),
+        ];
+        async_io::block_on(async {
+            let shell = zbus::connection::Builder::address(address.as_str())
+                .build()
+                .await
+                .unwrap();
+            assert!(names_released(&shell, &names, Duration::ZERO)
+                .await
+                .unwrap());
+
+            let old = zbus::connection::Builder::address(address.as_str())
+                .name("org.marathonos.music")
+                .build()
+                .await
+                .unwrap();
+            assert!(
+                !names_released(&shell, &names, Duration::from_millis(200))
+                    .await
+                    .unwrap(),
+                "held by the old runner"
+            );
+
+            let dies = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(old);
+            });
+            assert!(
+                names_released(&shell, &names, Duration::from_secs(5))
+                    .await
+                    .unwrap(),
+                "free once its connection closes"
+            );
+            dies.join().unwrap();
+        });
+    }
 }
