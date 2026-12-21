@@ -172,6 +172,7 @@ pub mod qobject {
         #[qproperty(QString, details_loading, cxx_name = "detailsLoading", READ, NOTIFY)]
         #[qproperty(bool, jobs_running, cxx_name = "jobsRunning", READ, NOTIFY)]
         #[qproperty(i32, updates_count, cxx_name = "updatesCount", READ, NOTIFY)]
+        #[qproperty(bool, sources_loaded, cxx_name = "sourcesLoaded", READ, NOTIFY)]
         type Reef = super::ReefRust;
 
         #[qinvokable]
@@ -509,6 +510,10 @@ pub struct Core {
     merged_key: Option<(u64, u64, Vec<String>, crate::handler::Settings)>,
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "backing fields of independent QML properties"
+)]
 pub struct ReefRust {
     arch: QString,
     /// Where the catalogue comes from (`jobs::store_url`).
@@ -537,6 +542,8 @@ pub struct ReefRust {
     jobs_running: bool,
     /// Installed apps with an update.
     updates_count: i32,
+    /// Flathub's and F-Droid's catalogues have been read once.
+    sources_loaded: bool,
     refresh_on_start: bool,
     licence_server: QString,
     /// The catalogue page's search box; `catalogueModel` holds only the
@@ -566,6 +573,7 @@ impl Default for ReefRust {
             details_loading: QString::default(),
             jobs_running: false,
             updates_count: 0,
+            sources_loaded: false,
             refresh_on_start: settings.refresh_on_start,
             licence_server: QString::from(settings.licence_server.as_str()),
             search_text: QString::default(),
@@ -659,6 +667,8 @@ impl cxx_qt::Initialize for qobject::Reef {
         // the GUI thread; the store shows Reef's own meanwhile.
         if let Some(dir) = crate::handler::state_dir() {
             self.as_mut().load_sources(dir);
+        } else {
+            self.as_mut().rust_mut().sources_loaded = true;
         }
         // What is installed now, and F-Droid's catalogue (fetched again
         // only when its index changed); the window's poll picks them up.
@@ -1485,11 +1495,13 @@ impl qobject::Reef {
                     r.core.sources_stamp = stamp;
                     r.core.sources_loading = false;
                     q.as_mut().rebuild_models();
+                    set_notify!(q, sources_loaded, sources_loaded_changed, true);
                 });
             });
         if let Err(e) = spawned {
             log::warn!("reading the store handler's catalogues: {e}");
             self.as_mut().rust_mut().core.sources_loading = false;
+            set_notify!(self, sources_loaded, sources_loaded_changed, true);
         }
     }
 }
