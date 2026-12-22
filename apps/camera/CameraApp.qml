@@ -226,4 +226,14 @@ ApplicationWindow {
             }
         }
     }
+
+    Label {
+        objectName: "noCamera"
+        z: -1
+        anchors.centerIn: videoOutput
+        visible: app.noCamera && !app.galleryVisible
+        text: qsTr("No camera found")
+        color: Theme.secondaryHighlightColor
+        font.pixelSize: Theme.fontSizeExtraLarge
+    }
 }
