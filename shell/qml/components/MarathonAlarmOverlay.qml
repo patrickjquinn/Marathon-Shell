@@ -12,10 +12,25 @@ Item {
     }
     readonly property bool canSnooze: settings.snoozeEnabled !== false
     readonly property int snoozeMinutes: settings.snoozeDuration || 10
+    property alias ringLimit: giveUp.interval
 
     function show(alarm) {
         currentAlarm = alarm;
         visible = true;
+        giveUp.restart();
+    }
+
+    function miss() {
+        for (const a of AlarmManagerCpp.activeAlarms.slice()) {
+            NotificationService.sendNotification("system", qsTr("Missed alarm"), a.label || a.time || "", {
+                "category": "alarm",
+                "icon": "bell",
+                "tag": "missed-alarm-" + a.id
+            });
+            AlarmManagerCpp.dismissAlarm(a.id);
+        }
+        currentAlarm = null;
+        visible = false;
     }
 
     function dismiss() {
@@ -37,6 +52,28 @@ Item {
     anchors.fill: parent
     visible: false
     z: 10000
+
+    Timer {
+        id: giveUp
+
+        interval: 10 * 60 * 1000
+        onTriggered: {
+            if (alarmOverlay.visible)
+                alarmOverlay.miss();
+        }
+    }
+
+    // Dismissed from elsewhere: the clock, or over D-Bus.
+    Connections {
+        function onActiveAlarmsChanged() {
+            if (AlarmManagerCpp.activeAlarms.length === 0) {
+                alarmOverlay.currentAlarm = null;
+                alarmOverlay.visible = false;
+            }
+        }
+
+        target: AlarmManagerCpp
+    }
 
     // A ring with its label beneath, as the power menu's choices.
     component AlarmAction: Column {
