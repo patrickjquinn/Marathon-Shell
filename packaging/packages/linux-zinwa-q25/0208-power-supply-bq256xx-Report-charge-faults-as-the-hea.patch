@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 22 Dec 2026 11:30:00 +0000
+Subject: [PATCH 208/208] power: supply: bq256xx: Report charge faults as the health
+
+The health property compares the charge status, not the charge fault,
+with the charge fault values, and then sets the health to good whenever
+the thermistor reports no fault. An input fault, a thermal shutdown or an
+expired safety timer is never reported.
+
+Test the charge fault, and let the thermistor override it only with a
+fault of its own.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/power/supply/bq256xx_charger.c | 4 changes
+
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -990,7 +990,7 @@
+ 		} else if (state.bat_fault) {
+ 			val->intval = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
+ 		} else {
+-			switch (state.chrg_stat) {
++			switch (state.chrg_fault) {
+ 			case BQ256XX_CHRG_FAULT_INPUT:
+ 				val->intval =
+ 					POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
+@@ -1003,6 +1003,7 @@
+ 				POWER_SUPPLY_HEALTH_SAFETY_TIMER_EXPIRE;
+ 				break;
+ 			default:
++				val->intval = POWER_SUPPLY_HEALTH_GOOD;
+ 				break;
+ 			}
+ 
+@@ -1020,7 +1021,6 @@
+ 				val->intval = POWER_SUPPLY_HEALTH_HOT;
+ 				break;
+ 			default:
+-				val->intval = POWER_SUPPLY_HEALTH_GOOD;
+ 				break;
+ 			}
+ 		}
+-- 
+2.55.0
