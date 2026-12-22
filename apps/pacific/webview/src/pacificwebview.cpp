@@ -280,13 +280,15 @@ struct PacificWebViewCallbacks {
         self->m_errorOccurred = true;
         self->m_loadTrace.note("failed (%s) %s", error->message, uri);
         const bool cancelled =
-            g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED);
+            g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
+            g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
         LoadRequest request(QUrl(QString::fromUtf8(uri)),
                             cancelled ? LoadRequest::Stopped : LoadRequest::Failed,
                             QString::fromUtf8(error->message), error->code,
                             QString::fromUtf8(g_quark_to_string(error->domain)));
         Q_EMIT self->loadingChanged(&request);
-        return FALSE; // WebKit shows its error page
+        // WebKit shows its error page, except over the load that took this one's place.
+        return cancelled;
     }
 
     static gboolean tlsFailed(WebKitWebView *, const gchar *uri, GTlsCertificate *certificate,
