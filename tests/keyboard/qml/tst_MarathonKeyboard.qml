@@ -95,6 +95,26 @@ TestCase {
         compare(field.text, "a");
     }
 
+    function test_tappedPunctuationTypes_data() {
+        return [
+            { tag: "email", hints: Qt.ImhEmailCharactersOnly, layout: "email", keys: [".", "_", "-", "@", ".com", ".net"] },
+            { tag: "url", hints: Qt.ImhUrlCharactersOnly, layout: "url", keys: [".", ":", "-", "/", ".com", "www."] }
+        ];
+    }
+
+    function test_tappedPunctuationTypes(data) {
+        field.inputMethodHints = data.hints;
+        keyboard.inputContext.detectInputMode();
+        keyboard.currentLayout = data.layout;
+        keyboard.shifted = false;
+        for (const label of data.keys) {
+            const key = findKey(keyboard, label);
+            verify(key, label + " key");
+            mouseClick(key);
+        }
+        compare(field.text, data.keys.join(""));
+    }
+
     function test_shiftTogglesAndDoubleTapLocks() {
         keyboard.shifted = false;
         keyboard.handleShift();
