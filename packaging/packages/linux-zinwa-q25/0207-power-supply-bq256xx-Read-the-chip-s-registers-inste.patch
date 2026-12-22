@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 22 Dec 2026 11:30:00 +0000
+Subject: [PATCH 207/208] power: supply: bq256xx: Read the chip's registers instead of assuming them
+
+The register cache starts from tables of the chip's power-on values, but
+the bootloader has already programmed the chip by the time the driver
+probes. An update that matches the table is then taken as done and never
+reaches the chip: enabling charging in bq256xx_hw_init() is one, as the
+table has CHG_CONFIG set, so a charger the bootloader left disabled stays
+so.
+
+Drop the tables and use a maple tree cache, which reads a register from
+the chip before its first update.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/power/supply/bq256xx_charger.c | 46 changes
+
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -397,43 +397,6 @@
+ 	}
+ }
+ 
+-static const struct reg_default bq2560x_reg_defs[] = {
+-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
+-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
+-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0xa2},
+-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x22},
+-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x58},
+-	{BQ256XX_CHARGER_CONTROL_1, 0x9f},
+-	{BQ256XX_CHARGER_CONTROL_2, 0x66},
+-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
+-};
+-
+-static const struct reg_default bq25611d_reg_defs[] = {
+-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
+-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
+-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0x91},
+-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x12},
+-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x40},
+-	{BQ256XX_CHARGER_CONTROL_1, 0x9e},
+-	{BQ256XX_CHARGER_CONTROL_2, 0xe6},
+-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
+-	{BQ256XX_PART_INFORMATION, 0x54},
+-	{BQ256XX_CHARGER_CONTROL_4, 0x75},
+-};
+-
+-static const struct reg_default bq25618_619_reg_defs[] = {
+-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
+-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
+-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0x91},
+-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x12},
+-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x40},
+-	{BQ256XX_CHARGER_CONTROL_1, 0x9e},
+-	{BQ256XX_CHARGER_CONTROL_2, 0xe6},
+-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
+-	{BQ256XX_PART_INFORMATION, 0x2c},
+-	{BQ256XX_CHARGER_CONTROL_4, 0x75},
+-};
+-
+ static int bq256xx_get_state(struct bq256xx_device *bq,
+ 				struct bq256xx_state *state)
+ {
+@@ -1313,9 +1276,7 @@
+ 	.val_bits = 8,
+ 
+ 	.max_register = BQ256XX_PART_INFORMATION,
+-	.reg_defaults	= bq2560x_reg_defs,
+-	.num_reg_defaults = ARRAY_SIZE(bq2560x_reg_defs),
+-	.cache_type = REGCACHE_FLAT,
++	.cache_type = REGCACHE_MAPLE,
+ 	.volatile_reg = bq256xx_is_volatile_reg,
+ };
+ 
+@@ -1324,9 +1285,7 @@
+ 	.val_bits = 8,
+ 
+ 	.max_register = BQ256XX_CHARGER_CONTROL_4,
+-	.reg_defaults	= bq25611d_reg_defs,
+-	.num_reg_defaults = ARRAY_SIZE(bq25611d_reg_defs),
+-	.cache_type = REGCACHE_FLAT,
++	.cache_type = REGCACHE_MAPLE,
+ 	.volatile_reg = bq256xx_is_volatile_reg,
+ };
+ 
+@@ -1335,9 +1294,7 @@
+ 	.val_bits = 8,
+ 
+ 	.max_register = BQ256XX_CHARGER_CONTROL_4,
+-	.reg_defaults	= bq25618_619_reg_defs,
+-	.num_reg_defaults = ARRAY_SIZE(bq25618_619_reg_defs),
+-	.cache_type = REGCACHE_FLAT,
++	.cache_type = REGCACHE_MAPLE,
+ 	.volatile_reg = bq256xx_is_volatile_reg,
+ };
+ 
+-- 
+2.55.0
