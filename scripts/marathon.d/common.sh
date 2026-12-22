@@ -92,7 +92,7 @@ marathon::device::resolve() {
     fi
     if [ -n "$name" ] && [ -f "$MARATHON_DEVICES_FILE" ]; then
         local line
-        line="$(grep -vE '^\s*(#|$)' "$MARATHON_DEVICES_FILE" | awk -v n="$name" '$1==n {print; exit}')"
+        line="$(awk -v n="$name" '$1 == n {print; exit}' "$MARATHON_DEVICES_FILE")"
         if [ -n "$line" ]; then
             local host kind
             host="$(echo "$line" | awk '{print $3}')"
