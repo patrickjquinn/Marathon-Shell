@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 22 Dec 2026 13:30:00 +0000
+Subject: [PATCH 209/209] power: supply: bq256xx: Restart the charge when the
+ safety timer outlives it
+
+A phone left on its charger stops charging some ten hours after it was
+plugged in, although its battery filled long before, and stays so until
+power is unplugged: the fast charge safety timer has expired, and
+neither the driver nor a reboot restarts the charge.
+
+Restart it when the timer expires after a charge that reached
+termination, and at probe, by turning charging off and on. A battery
+that never fills still stops charging when the timer expires.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/power/supply/bq256xx_charger.c | 38 changes
+
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -233,6 +233,7 @@
+  * @init_data: initialization data
+  * @chip_info: device variant information
+  * @state: device status and faults
++ * @charged: the charge reached termination since power was applied
+  * @watchdog_timer: watchdog timer value in milliseconds
+  */
+ struct bq256xx_device {
+@@ -254,6 +255,7 @@
+ 	struct bq256xx_init_data init_data;
+ 	const struct bq256xx_chip_info *chip_info;
+ 	struct bq256xx_state state;
++	bool charged;
+ 	int watchdog_timer;
+ };
+ 
+@@ -1160,11 +1162,26 @@
+ 	       vbus_stat == BQ256XX_VBUS_STAT_NONSTD;
+ }
+ 
++/* Charging turned off and on starts a new charge cycle and safety timer. */
++static int bq256xx_restart_charge(struct bq256xx_device *bq)
++{
++	int ret;
++
++	ret = regmap_clear_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
++				BQ256XX_CHG_CONFIG_MASK);
++	if (ret)
++		return ret;
++
++	return regmap_set_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
++			       BQ256XX_CHG_CONFIG_MASK);
++}
++
+ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
+ {
+ 	struct bq256xx_device *bq = private;
+ 	struct bq256xx_state state;
+ 	bool detected;
++	bool restart;
+ 	int ret;
+ 
+ 	ret = bq256xx_get_state(bq, &state);
+@@ -1178,9 +1195,27 @@
+ 	detected = state.vbus_stat != bq->state.vbus_stat &&
+ 		   bq256xx_is_adapter(state.vbus_stat);
+ 	bq->state = state;
++	if (state.chrg_stat == BQ256XX_CHRG_STAT_CHRG_TERM)
++		bq->charged = true;
++	else if (!state.online)
++		bq->charged = false;
++	restart = bq->charged &&
++		  state.chrg_fault == BQ256XX_CHRG_FAULT_CST_EXPIRE;
++	if (restart)
++		bq->charged = false;
+ 	mutex_unlock(&bq->lock);
+ 
+ 	/*
++	 * The safety timer runs on after a full charge and then stops all
++	 * charging until power is unplugged. It guards against a battery that
++	 * never fills, which this one did.
++	 */
++	if (restart) {
++		dev_info(bq->dev, "safety timer expired after a full charge, restarting the charge\n");
++		bq256xx_restart_charge(bq);
++	}
++
++	/*
+ 	 * Input detection sets the chip's own input current limit for what it
+ 	 * found: 500 mA for an adapter it does not recognise, which is most
+ 	 * USB-C chargers. An adapter gets the configured limit back; VINDPM
+@@ -1584,9 +1619,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
+-				 BQ256XX_CHG_CONFIG_MASK,
+-				 1 << BQ256XX_CHG_CONFIG_BIT_SHIFT);
++	/* A safety timer that expired before a reboot is still expired. */
++	if (bq->state.chrg_fault == BQ256XX_CHRG_FAULT_CST_EXPIRE)
++		dev_info(bq->dev, "safety timer expired, restarting the charge\n");
++	ret = bq256xx_restart_charge(bq);
+ 	if (ret)
+ 		return ret;
+ 
+-- 
+2.55.0
