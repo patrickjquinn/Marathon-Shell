@@ -12,7 +12,8 @@ QtObject {
     property QtObject videoSink: null
     property bool discovered: false
     property bool active: false
-    readonly property int cameraCount: discovered ? cameras.length : 0
+    property bool none: false
+    readonly property int cameraCount: discovered && !none ? cameras.length : 0
     readonly property var cameras: discovered ? [
         {
             id: "back",
