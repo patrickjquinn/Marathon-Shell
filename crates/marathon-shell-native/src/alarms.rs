@@ -669,11 +669,13 @@ impl Alarms {
         self.set_enabled(id, true)
     }
 
-    fn disable_alarm(self: Pin<&mut Self>, id: &QString) -> bool {
+    fn disable_alarm(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        self.as_mut().dismiss_alarm(id);
         self.set_enabled(id, false)
     }
 
     fn delete_alarm(mut self: Pin<&mut Self>, id: &QString) -> bool {
+        self.as_mut().dismiss_alarm(id);
         let id = id.to_string();
         let mut rust = self.as_mut().rust_mut();
         let Some(i) = rust.book.alarms.iter().position(|a| a.id == id) else {

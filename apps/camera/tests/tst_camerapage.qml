@@ -259,4 +259,14 @@ TestCase {
         const frame = app.cameraPage.captureView.frameRect;
         fuzzyCompare(frame.height / frame.width, 4 / 3, 0.01);
     }
+
+    // Rather than a black screen.
+    function test_noCameraIsSaid() {
+        const app = makeApp(windows()[0]);
+        const label = findChild(app, "noCamera");
+        verify(!label.visible);
+        app.camera.controller.none = true;
+        verify(label.visible);
+        verifyInside(app, "noCamera");
+    }
 }
