@@ -291,6 +291,8 @@ struct Machine {
     /// An automatic check found the phone offline; it runs once online.
     missed_check: bool,
     cancelled: String,
+    /// Installed and waiting for a restart, while a newer one is looked for.
+    pending: String,
     effects: Vec<Effect>,
 }
 
@@ -371,6 +373,7 @@ impl Machine {
                 self.announce(Notice::RolledBack, installed);
             } else {
                 installed.clone_into(&mut self.available);
+                installed.clone_into(&mut self.pending);
                 self.state = State::ReadyToReboot;
                 self.announce(Notice::Restart, installed);
                 return false;
@@ -430,6 +433,7 @@ impl Machine {
                 | State::Idle
                 | State::UpToDate
                 | State::Available
+                | State::ReadyToReboot
                 | State::RolledBack
                 | State::NotInstalled
                 | State::Error
@@ -461,6 +465,14 @@ impl Machine {
         self.mark_checked();
         if self.current_notes.is_empty() {
             self.effects.push(Effect::Info(self.os_version.clone()));
+        }
+        // Only a newer update that downloads by itself replaces one that
+        // waits for a restart.
+        if !self.pending.is_empty()
+            && (version.is_empty() || version == self.pending || !self.wanted(version))
+        {
+            self.state = State::ReadyToReboot;
+            return;
         }
         if version.is_empty() {
             self.available.clear();
@@ -517,6 +529,10 @@ impl Machine {
         self.effects.push(Effect::Cancel);
         self.cancelled.clone_from(&self.available);
         self.progress = 0;
+        if !self.pending.is_empty() {
+            self.probe_again();
+            return;
+        }
         self.state = State::Available;
     }
 
@@ -542,6 +558,7 @@ impl Machine {
         self.saved.installed_boot_id.clone_from(&self.boot_id);
         self.dirty = true;
         version.clone_into(&mut self.available);
+        version.clone_into(&mut self.pending);
         self.progress = 100;
         self.state = State::ReadyToReboot;
         self.announce(Notice::Restart, version);
@@ -558,8 +575,23 @@ impl Machine {
         if self.state == State::Checking {
             self.mark_checked();
         }
+        if !self.pending.is_empty() {
+            self.probe_again();
+            return;
+        }
         self.error = error;
         self.state = State::Error;
+    }
+
+    /// The newer update did not make it: ask the disk whether the one that
+    /// waited for a restart is still there.
+    fn probe_again(&mut self) {
+        self.pending.clear();
+        self.available.clear();
+        self.notes.clear();
+        self.target_known = false;
+        self.state = State::Probing;
+        self.effects.push(Effect::Probe);
     }
 
     fn reboot(&mut self) {
@@ -574,6 +606,11 @@ impl Machine {
             self.dirty = true;
             self.auto_install();
         }
+    }
+
+    /// Whether `version` may download without being asked for.
+    fn wanted(&self, version: &str) -> bool {
+        !self.saved.manual && version != self.cancelled && self.conditions.block_reason().is_empty()
     }
 
     fn auto_install(&mut self) -> bool {
@@ -1826,6 +1863,73 @@ mod tests {
             (NEW, "boot-b")
         );
         assert_eq!(notices(&m), [(Notice::Restart, NEW)]);
+    }
+
+    const NEWER: &str = "26101901";
+
+    fn waiting() -> Machine {
+        let mut m = idle();
+        m.check_now();
+        m.checked(NEW);
+        m.installed(NEW);
+        m.effects.clear();
+        m.check_now();
+        assert_eq!(
+            (m.state, &m.effects[..]),
+            (State::Checking, &[Effect::Check][..])
+        );
+        m.effects.clear();
+        m
+    }
+
+    #[test]
+    fn a_newer_update_replaces_one_waiting_for_a_restart() {
+        let mut m = waiting();
+        m.checked(NEWER);
+        assert_eq!((m.state, m.available.as_str()), (State::Downloading, NEWER));
+        m.installed(NEWER);
+        assert_eq!(
+            (m.state, m.available.as_str()),
+            (State::ReadyToReboot, NEWER)
+        );
+        assert_eq!(notices(&m), [(Notice::Restart, NEWER)]);
+    }
+
+    #[test]
+    fn an_update_waiting_for_a_restart_stays_ready_without_a_newer_one() {
+        for found in ["", NEW] {
+            let mut m = waiting();
+            m.checked(found);
+            assert_eq!((m.state, m.available.as_str()), (State::ReadyToReboot, NEW));
+        }
+        let mut m = waiting();
+        m.conditions.metered = 1;
+        m.checked(NEWER);
+        assert_eq!((m.state, m.available.as_str()), (State::ReadyToReboot, NEW));
+    }
+
+    #[test]
+    fn a_newer_update_that_fails_leaves_what_the_disk_holds() {
+        type Stop = fn(&mut Machine);
+        let stops: [Stop; 3] = [
+            |m| m.failed("offline".into()),
+            |m| {
+                m.checked(NEWER);
+                m.failed("offline".into());
+            },
+            |m| {
+                m.checked(NEWER);
+                m.cancel();
+                m.failed("cancelled".into());
+            },
+        ];
+        for stop in stops {
+            let mut m = waiting();
+            stop(&mut m);
+            assert_eq!(m.effects.last(), Some(&Effect::Probe));
+            m.probed(true, NEW);
+            assert_eq!((m.state, m.available.as_str()), (State::ReadyToReboot, NEW));
+        }
     }
 
     #[test]

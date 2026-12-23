@@ -473,6 +473,7 @@ TestCase {
 
         Updates.state = "readyToReboot";
         compare(child(s.page, "statusLabel").text, "Marathon OS 26101801 is ready to install");
+        verify(child(s.page, "checkItem").enabled);
         verify(!bar.visible);
         verify(child(s.page, "hintLabel").text.startsWith("Restart to finish."));
         child(s.page, "rebootButton").clicked(null);

@@ -74,7 +74,7 @@ Page {
             MenuItem {
                 objectName: "checkItem"
                 text: page.updateState === "checking" ? qsTr("Checking…") : qsTr("Check now")
-                enabled: !page.busy && page.updateState !== "readyToReboot"
+                enabled: !page.busy
                 onClicked: Updates.checkNow()
             }
         }
