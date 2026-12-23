@@ -1,0 +1,94 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: space out full scans that find no other AP
+
+On a weak link the firmware asks for a better AP every few seconds
+(TX_ERR or POOR_RCPI). Each time the driver scans the known channels and,
+when only the current AP answers, every channel, which takes 4.5 s away
+from the AP. Under load a phone in reach of one AP made 9-10 full scans a
+minute, so its radio was off the AP's channel most of the time. This does not make a link too weak
+to send on work; it stops the scans making it worse.
+
+After a full scan for one of these two reasons, answer them from the
+known channels only for the next 60 seconds. Joining an AP ends the
+wait, and a beacon timeout still scans everything.
+---
+--- a/wlan_drv_gen4m_6789/include/mgmt/roaming_fsm.h
++++ b/wlan_drv_gen4m_6789/include/mgmt/roaming_fsm.h
+@@ -81,6 +81,8 @@
+ /* Roaming Discovery interval, SCAN result need to be updated */
+ #define ROAMING_DISCOVER_TIMEOUT_SEC                10	/* Seconds. */
+ #define ROAMING_INACTIVE_TIMEOUT_SEC                10	/* Seconds. */
++/* Seconds between full scans while no other AP is found */
++#define ROAMING_FULL_SCAN_INTERVAL_SEC              60
+ #if CFG_SUPPORT_ROAMING_SKIP_ONE_AP
+ #define ROAMING_ONE_AP_SKIP_TIMES		3
+ #endif
+@@ -209,6 +211,10 @@
+ 	uint8_t fgDisallowPERRoaming;
+ #endif
+ 	uint8_t ucRecoverBitmap;
++
++	/* a full scan was asked for since the last join, and when */
++	u_int8_t fgFullScanned;
++	OS_SYSTIME rFullScanTime;
+ };
+ 
+ /*******************************************************************************
+--- a/wlan_drv_gen4m_6789/mgmt/ais_fsm.c
++++ b/wlan_drv_gen4m_6789/mgmt/ais_fsm.c
+@@ -1456,6 +1456,26 @@
+ 	return ucAliveBssCount;
+ }
+ 
++/* A full scan leaves the AP's channel for seconds: space them out */
++static u_int8_t aisRoamFullScanAllowed(struct ADAPTER *prAdapter,
++	uint8_t ucBssIndex)
++{
++	struct ROAMING_INFO *roam = aisGetRoamingInfo(prAdapter, ucBssIndex);
++	OS_SYSTIME rNow;
++
++	GET_CURRENT_SYSTIME(&rNow);
++	if (roam->fgFullScanned &&
++	    (roam->eReason == ROAMING_REASON_TX_ERR ||
++	     roam->eReason == ROAMING_REASON_POOR_RCPI) &&
++	    !CHECK_FOR_TIMEOUT(rNow, roam->rFullScanTime,
++		SEC_TO_SYSTIME(ROAMING_FULL_SCAN_INTERVAL_SEC)))
++		return FALSE;
++
++	roam->fgFullScanned = TRUE;
++	roam->rFullScanTime = rNow;
++	return TRUE;
++}
++
+ enum ENUM_AIS_STATE aisSearchHandleBssDesc(IN struct ADAPTER *prAdapter,
+ 	struct BSS_DESC *prBssDesc, IN uint8_t ucBssIndex)
+ {
+@@ -1591,11 +1611,13 @@
+ 				/* if target channel scan has issued, and no
+ 				 * roaming target is found, need to do full scan
+ 				 */
+-				DBGLOG(AIS, INFO,
+-				       "[Roaming] No target found, try to full scan again\n");
+-
+ 				prAisFsmInfo->fgTargetChnlScanIssued = FALSE;
+-				return AIS_STATE_LOOKING_FOR;
++				if (aisRoamFullScanAllowed(prAdapter,
++							   ucBssIndex)) {
++					DBGLOG(AIS, INFO,
++					       "[Roaming] No target found, try to full scan again\n");
++					return AIS_STATE_LOOKING_FOR;
++				}
+ 			}
+ 
+ #if CFG_SUPPORT_ROAMING
+--- a/wlan_drv_gen4m_6789/mgmt/roaming_fsm.c
++++ b/wlan_drv_gen4m_6789/mgmt/roaming_fsm.c
+@@ -475,6 +475,8 @@
+ 	      || prRoamingFsmInfo->eCurrentState == ROAMING_STATE_ROAM))
+ 		return;
+ 
++	prRoamingFsmInfo->fgFullScanned = FALSE;
++
+ 	eNextState = ROAMING_STATE_DECISION;
+ 	if (eNextState != prRoamingFsmInfo->eCurrentState) {
+ 		rTransit.u2Event = ROAMING_EVENT_START;

@@ -90,6 +90,8 @@ cp -r "$donor/wlan_drv_gen4m_6789" "$donor/wmt_chrdev_wifi" "$out/src/wlan/"
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0016-wlan-gen4m-optional-config-nowarn.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0017-wlan-gen4m-reg-notify-outside-rtnl.patch")
 (cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0018-wlan-gen4m-follow-the-kernel-regulatory-database.patch")
+(cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0019-wlan-gen4m-space-out-empty-full-scans.patch")
+(cd "$out/src/wlan" && patch -p1 -s < "$here/wifi/0020-wlan-gen4m-txpower-without-a-wdev.patch")
 
 rm -rf "$out/src/fm"
 cp -r "$fmradio" "$out/src/fm"

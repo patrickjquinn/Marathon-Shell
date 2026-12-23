@@ -37,6 +37,8 @@ cp -r "$dev/common" "$dev/power_throttling" "$s/connadp/"
 (cd "$s" && patch -p1 -s < "$here/connectivity.patch")
 (cd "$s" && patch -p1 -s < "$here/wlan-reg-notify-outside-wiphy-lock.patch")
 (cd "$s" && patch -p1 -s < "$here/wlan-follow-the-kernel-regulatory-database.patch")
+(cd "$s" && patch -p1 -s < "$here/wlan-space-out-empty-full-scans.patch")
+(cd "$s" && patch -p1 -s < "$here/wlan-txpower-without-a-wdev.patch")
 
 printf '#!/bin/sh\nexec ld.lld --thinlto-jobs=1 "$@"\n' > "$out/ld"
 chmod +x "$out/ld"
