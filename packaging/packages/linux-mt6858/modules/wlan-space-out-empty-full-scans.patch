@@ -1,0 +1,86 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: space out full scans that find no other AP
+
+On a weak link the firmware asks for a better AP every few seconds
+(TX_ERR or POOR_RCPI). Each time the driver scans the known channels and,
+when only the current AP answers, every channel, which takes 4.5 s away
+from the AP. Under load a phone in reach of one AP made 9-10 full scans a
+minute, so its radio was off the AP's channel most of the time. This does not make a link too weak
+to send on work; it stops the scans making it worse.
+
+After a full scan that found no other AP, answer these two reasons from
+the known channels only for the next 60 seconds. Connecting anew or
+finding a candidate ends the wait, and a beacon timeout still scans.
+---
+--- a/wlan/gen4m/include/mgmt/roaming_fsm.h
++++ b/wlan/gen4m/include/mgmt/roaming_fsm.h
+@@ -33,6 +33,8 @@
+ #else
+ #define ROAMING_DISCOVER_TIMEOUT_SEC		10	/* Seconds. */
+ #endif
++/* Seconds between full scans while no other AP is found */
++#define ROAMING_FULL_SCAN_INTERVAL_SEC		60
+ #define ROAMING_INACTIVE_TIMEOUT_SEC		10	/* Seconds. */
+ #if CFG_SUPPORT_ROAMING_SKIP_ONE_AP
+ #define ROAMING_ONE_AP_SKIP_TIMES		3
+@@ -174,6 +176,10 @@
+ 	uint8_t ucTxActionRetryCount;
+ 
+ 	struct ROAMING_SCAN_PARAMETER rRoamScanParam;
++
++	/* the last full scan found no other AP, and when */
++	u_int8_t fgFullScanEmpty;
++	OS_SYSTIME rFullScanEmptyTime;
+ };
+ 
+ static const char * const apucRoamingReasonStr[ROAMING_REASON_NUM] = {
+--- a/wlan/gen4m/mgmt/ais_fsm.c
++++ b/wlan/gen4m/mgmt/ais_fsm.c
+@@ -2508,6 +2508,7 @@
+ 	struct ROAMING_INFO *roam;
+ 	struct BSS_INFO *aisBssInfo;
+ 	enum ENUM_ROAMING_REASON eReason;
++	OS_SYSTIME rNow;
+ 
+ 	ais = aisGetAisFsmInfo(prAdapter, ucBssIndex);
+ 	aisBssInfo = aisGetAisBssInfo(prAdapter, ucBssIndex);
+@@ -2537,6 +2538,19 @@
+ 
+ 	roamingFsmSetSingleScanCadence(prAdapter, ucBssIndex);
+ #else
++	GET_CURRENT_SYSTIME(&rNow);
++	if (ais->ucScanTrialCount > 0 && !ais->fgTargetChnlScanIssued) {
++		roam->fgFullScanEmpty = TRUE;
++		roam->rFullScanEmptyTime = rNow;
++	} else if (roam->fgFullScanEmpty &&
++		   (eReason == ROAMING_REASON_TX_ERR ||
++		    eReason == ROAMING_REASON_POOR_RCPI) &&
++		   !CHECK_FOR_TIMEOUT(rNow, roam->rFullScanEmptyTime,
++			SEC_TO_SYSTIME(ROAMING_FULL_SCAN_INTERVAL_SEC))) {
++		/* a full scan leaves the AP's channel for seconds */
++		fgDisallowScan = TRUE;
++	}
++
+ 	if (fgDisallowScan) {
+ 		/* disallow to do more scan */
+ 	} else if (ais->fgTargetChnlScanIssued ||
+--- a/wlan/gen4m/mgmt/roaming_fsm.c
++++ b/wlan/gen4m/mgmt/roaming_fsm.c
+@@ -1387,6 +1387,8 @@
+ 	if (prRoamingFsmInfo->eCurrentState != ROAMING_STATE_IDLE)
+ 		return;
+ 
++	prRoamingFsmInfo->fgFullScanEmpty = FALSE;
++
+ 	/* start to monitor all links */
+ 	for (i = 0; i < MLD_LINK_MAX; i++) {
+ 		struct BSS_INFO *bss = aisGetLinkBssInfo(prAisFsmInfo, i);
+@@ -1686,6 +1688,8 @@
+ 			ucDisImmiState, prBtm->ucDisImmiState);
+ 	}
+ 
++	if (prRoamTarget)
++		prRoam->fgFullScanEmpty = FALSE;
+ 	prRoam->prRoamTarget = prRoamTarget;
+ 	prFt->eFtDsState = FT_DS_STATE_IDLE;
+ 	cnmTimerStopTimer(prAdapter, &prRoam->rTxReqDoneRxRespTimer);

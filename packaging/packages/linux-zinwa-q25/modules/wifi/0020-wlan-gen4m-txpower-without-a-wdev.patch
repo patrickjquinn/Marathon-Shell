@@ -1,0 +1,20 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] wlan: gen4m: don't set the TX power of no net device
+
+cfg80211 calls set_tx_power without a wdev when the request is for the
+whole wiphy, which is what "iw dev wlan0 set txpower" ends up as. The
+driver dereferenced it and oopsed with the wiphy mutex held, so Wi-Fi
+could not be configured again until a restart. Refuse it, as for a
+station's wdev.
+---
+--- a/wlan_drv_gen4m_6789/os/linux/gl_cfg80211.c
++++ b/wlan_drv_gen4m_6789/os/linux/gl_cfg80211.c
+@@ -7288,7 +7288,7 @@
+ 		return -EFAULT;
+ 	}
+ 
+-	if (mtk_IsP2PNetDevice(prGlueInfo, wdev->netdev) <= 0) {
++	if (!wdev || mtk_IsP2PNetDevice(prGlueInfo, wdev->netdev) <= 0) {
+ 		DBGLOG(REQ, WARN, "STA doesn't support this function\n");
+ 		return -EFAULT;
+ 	}
