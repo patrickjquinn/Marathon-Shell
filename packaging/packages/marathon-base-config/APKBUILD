@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-base-config
 pkgver=1.0.0
-pkgrel=84
+pkgrel=85
 pkgdesc="Marathon OS base system configuration and tuning"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="all"
@@ -94,6 +94,7 @@ source="
 	marathon-flatpak-gc.service
 	marathon-flatpak-gc.timer
 	20-marathon-connectivity.conf
+	50-marathon-wifi-over-mobile
 	marathon-pstore-keep
 	apns-conf.xml
 	marathon-base.preset
@@ -114,6 +115,8 @@ package() {
 	install -Dm644 "$srcdir/apns-conf.xml" "$pkgdir/usr/share/marathon/apns-conf.xml"
 	install -Dm644 "$srcdir/20-marathon-connectivity.conf" \
 		"$pkgdir/usr/lib/NetworkManager/conf.d/20-marathon-connectivity.conf"
+	install -Dm755 "$srcdir/50-marathon-wifi-over-mobile" \
+		"$pkgdir/usr/lib/NetworkManager/dispatcher.d/50-marathon-wifi-over-mobile"
 	install -Dm644 "$srcdir/50-marathon-watchdog.conf" \
 		"$pkgdir/etc/systemd/system.conf.d/50-marathon-watchdog.conf"
 	install -Dm755 "$srcdir/marathon-sleep-log" \
@@ -530,6 +533,7 @@ f1e0655baeafe3aa1ca6e96a291991fc4096277fcaf43c3a5898cb0bf0ab6f2b3e1db9792f263e7a
 28704136f277805371f0c0b68e610994a5e7d58c2aba9e9c567836216fa5fe90c96061e0d470a076604f04563288a916720d5c524ba421056b60a66e54b16712  marathon-flatpak-gc.service
 593a9a00f4291e3d502934f1ebb74546602a50f16e4ad681cda0565f9515d76d3ff4545040d0afbfdd84f3b857fe3970b0bc7048759ed3cbee9a2c9e4ae413ff  marathon-flatpak-gc.timer
 8bc62ab94330af78f4d7ed3e3a791cb9bbfed7839e053a793cd4c68e12d8643d01cc1b625e2fba911c97535b407e6df41db7e4f84ddc1c1e979c1c310b73d8af  20-marathon-connectivity.conf
+980c228ba9e41aae9d1d4cb57afb5f2a8e38bcb00ecd9a2a4f719874e6e526b9986b7ef7a06ee295baeafa7d51a4d46fe00d9785c161b5dbc118091d38a67387  50-marathon-wifi-over-mobile
 7e2fbb2ed0275f8f7c8f25e401b198b7fe0490b225d9ffea3373b39c69908570a78c33b5c0ea37eaa0114e1305456452c2403bdbdef5947d78e56b34a8276a4d  marathon-pstore-keep
 d51fdc2245aec58ceb32710ba0c0934926d338798a90c6c5e1f26c964c350ef33259501eece5563e6d73b074e55b1e117097633ed4e04b5bc4583fa5dea99bc9  apns-conf.xml
 6865eac41e7dc4f5dd0f4bcf51d98ea6b78c87b258fefdd354c3405ce2b69b8c65d9656a2d70bcb83052371d29a76a1081166b562775ef6f63959d5319fe0282  marathon-base.preset
