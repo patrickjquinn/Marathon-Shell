@@ -187,9 +187,13 @@ impl Conditions {
             .is_none_or(|(_, state)| matches!(state, 1 | 4 | 5))
     }
 
+    fn metered(&self) -> bool {
+        matches!(self.metered, 1 | 3)
+    }
+
     /// "metered", "battery" or "" when a download may start.
     fn block_reason(&self) -> &'static str {
-        if matches!(self.metered, 1 | 3) {
+        if self.metered() {
             "metered"
         } else if !self.on_charge() && self.battery.is_some_and(|(percent, _)| percent < 30.0) {
             "battery"
@@ -536,6 +540,18 @@ impl Machine {
         self.state = State::Available;
     }
 
+    /// Wi-Fi gave way to mobile data, or came back.
+    fn metered_changed(&mut self) {
+        if self.state != State::Downloading {
+            self.auto_install();
+        } else if !self.installing && self.conditions.metered() {
+            self.effects.push(Effect::Cancel);
+            self.blocked = self.conditions.block_reason();
+            self.progress = 0;
+            self.state = State::Available;
+        }
+    }
+
     fn progressed(&mut self, percent: i32) {
         if self.state == State::Downloading {
             self.progress = percent;
@@ -664,6 +680,7 @@ enum Msg {
     Installed(Result<String, String>),
     AutoCheck,
     Online,
+    Metered,
     Window,
     Action(u32, String),
 }
@@ -830,6 +847,7 @@ impl Actor {
                     m.auto_check();
                 }
             }
+            Msg::Metered => m.metered_changed(),
             Msg::Install => m.install(),
             Msg::Cancel => m.cancel(),
             Msg::Reboot => m.reboot(),
@@ -992,6 +1010,11 @@ async fn watch_online(tx: Sender<Msg>) {
     let Ok(nm) = NmProxy::new(&bus).await else {
         return;
     };
+    let changes = tx.clone();
+    let mut metered = nm.receive_metered_changed().await;
+    io::spawn(async move {
+        while metered.next().await.is_some() && changes.send(Msg::Metered).await.is_ok() {}
+    });
     let mut states = nm.receive_state_changed().await;
     while let Some(change) = states.next().await {
         if change.get().await == Ok(NM_CONNECTED_GLOBAL) && tx.send(Msg::Online).await.is_err() {
@@ -1802,6 +1825,29 @@ mod tests {
         assert_eq!(notices(&m), Notices::new());
         m.conditions.metered = 0;
         m.auto_install();
+        assert_eq!(m.state, State::Downloading);
+    }
+
+    #[test]
+    fn a_download_pauses_on_mobile_data_and_goes_on_over_wifi() {
+        let mut m = idle();
+        m.check_now();
+        m.checked(NEW);
+        assert_eq!(m.state, State::Downloading);
+        m.effects.clear();
+        m.conditions.metered = 3;
+        m.metered_changed();
+        assert_eq!((m.state, m.blocked), (State::Available, "metered"));
+        assert_eq!(m.effects, [Effect::Cancel]);
+        m.failed("Cancelled".into());
+        assert_eq!(m.state, State::Available);
+        m.conditions.metered = 4;
+        m.metered_changed();
+        assert_eq!(m.state, State::Downloading);
+        // What is on the disk installs on any network.
+        m.installing();
+        m.conditions.metered = 3;
+        m.metered_changed();
         assert_eq!(m.state, State::Downloading);
     }
 

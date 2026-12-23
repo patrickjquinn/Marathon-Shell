@@ -1,0 +1,25 @@
+#!/bin/sh
+# NetworkManager dispatcher: while Wi-Fi or Ethernet is the phone's
+# connection, IPv6 must not leave over mobile data. NetworkManager ranks each
+# IP version on its own, so on a Wi-Fi without IPv6 internet mobile data keeps
+# the IPv6 default route, and a carrier's DNS64 gives every site an IPv6
+# address. This route ranks after a working Wi-Fi (metric 600) and before
+# mobile data (700). A socket bound to the modem (MMS) still gets through.
+
+case "$2" in
+up | down | connectivity-change) ;;
+*) exit 0 ;;
+esac
+
+primary=$(busctl get-property org.freedesktop.NetworkManager \
+	/org/freedesktop/NetworkManager org.freedesktop.NetworkManager \
+	PrimaryConnectionType) || exit 0
+case "$primary" in
+*802-11-wireless* | *802-3-ethernet*)
+	ip -6 route replace unreachable default metric 650
+	;;
+*)
+	ip -6 route del unreachable default metric 650 2> /dev/null
+	;;
+esac
+exit 0

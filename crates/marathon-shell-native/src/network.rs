@@ -884,6 +884,8 @@ pub(crate) trait Nm {
     #[zbus(property)]
     fn state(&self) -> zbus::Result<u32>;
     #[zbus(property)]
+    fn metered(&self) -> zbus::Result<u32>;
+    #[zbus(property)]
     fn connectivity_check_uri(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn wireless_enabled(&self) -> zbus::Result<bool>;
