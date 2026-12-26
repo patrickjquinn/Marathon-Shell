@@ -31,8 +31,8 @@ Page {
     readonly property bool held: phone.callState === "held"
     readonly property bool joined: phone.otherCall !== null && phone.otherCall.state === "active" && connected
     // One row where the screen is wide, two on a tall one.
-    readonly property int columns: width > height && !keypadOpen ? 5 : 3
-    readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / columns)
+    readonly property bool oneRow: width > height
+    readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / (oneRow && !keypadOpen ? 5 : 3))
 
     function sendTone(digit) {
         Telephony.sendDTMF(digit);
@@ -168,8 +168,9 @@ Page {
     Grid {
         id: controls
 
-        columns: root.columns
+        columns: root.oneRow ? 2 : 1
         rowSpacing: Theme.paddingLarge
+        horizontalItemAlignment: Grid.AlignHCenter
 
         x: Math.round((root.sideWidth - width) / 2)
         anchors {
@@ -178,62 +179,66 @@ Page {
         }
         visible: root.endedAt === 0
 
-        CallButton {
-            name: "speaker"
-            width: root.column
-            checkable: true
-            checked: root.speaker
-            icon: "image://theme/icon-m-speaker"
-            text: qsTr("Speaker")
-            onClicked: {
-                root.speaker = !root.speaker;
-                Telephony.setSpeakerphone(root.speaker);
+        Row {
+            CallButton {
+                name: "speaker"
+                width: root.column
+                checkable: true
+                checked: root.speaker
+                icon: "image://theme/icon-m-speaker"
+                text: qsTr("Speaker")
+                onClicked: {
+                    root.speaker = !root.speaker;
+                    Telephony.setSpeakerphone(root.speaker);
+                }
+            }
+            CallButton {
+                name: "keypad"
+                width: root.column
+                checked: root.keypadOpen
+                icon: "image://theme/icon-m-dialpad"
+                text: qsTr("Keypad")
+                onClicked: root.keypadOpen = !root.keypadOpen
+            }
+            CallButton {
+                name: "mute"
+                width: root.column
+                checkable: true
+                checked: root.muted
+                icon: "image://theme/icon-m-mic-mute"
+                text: qsTr("Mute")
+                onClicked: {
+                    root.muted = !root.muted;
+                    Telephony.setCallMuted(root.muted);
+                }
             }
         }
-        CallButton {
-            name: "keypad"
-            width: root.column
-            checked: root.keypadOpen
-            icon: "image://theme/icon-m-dialpad"
-            text: qsTr("Keypad")
-            onClicked: root.keypadOpen = !root.keypadOpen
-        }
-        CallButton {
-            name: "mute"
-            width: root.column
-            checkable: true
-            checked: root.muted
-            icon: "image://theme/icon-m-mic-mute"
-            text: qsTr("Mute")
-            onClicked: {
-                root.muted = !root.muted;
-                Telephony.setCallMuted(root.muted);
+        Row {
+            visible: !root.keypadOpen
+
+            CallButton {
+                name: "hold"
+                width: root.column
+                enabled: root.connected || root.held
+                // With two calls it changes over to the other.
+                checkable: !root.phone.otherCall
+                checked: checkable && root.held
+                icon: root.phone.otherCall ? "image://theme/icon-m-sync" : "image://theme/icon-m-pause"
+                text: root.phone.otherCall ? qsTr("Swap") : qsTr("Hold")
+                onClicked: Telephony.holdCall()
             }
-        }
-        CallButton {
-            name: "hold"
-            width: root.column
-            visible: !root.keypadOpen
-            enabled: root.connected || root.held
-            // With two calls it changes over to the other.
-            checkable: !root.phone.otherCall
-            checked: checkable && root.held
-            icon: root.phone.otherCall ? "image://theme/icon-m-sync" : "image://theme/icon-m-pause"
-            text: root.phone.otherCall ? qsTr("Swap") : qsTr("Hold")
-            onClicked: Telephony.holdCall()
-        }
-        CallButton {
-            name: "add"
-            width: root.column
-            visible: !root.keypadOpen
-            enabled: (root.connected || root.held) && !root.joined
-            icon: root.phone.otherCall ? "image://theme/icon-m-people" : "image://theme/icon-m-add"
-            text: root.phone.otherCall ? qsTr("Join") : qsTr("Add call")
-            onClicked: {
-                if (root.phone.otherCall)
-                    Telephony.mergeCalls();
-                else
-                    root.phone.addCall();
+            CallButton {
+                name: "add"
+                width: root.column
+                enabled: (root.connected || root.held) && !root.joined
+                icon: root.phone.otherCall ? "image://theme/icon-m-people" : "image://theme/icon-m-add"
+                text: root.phone.otherCall ? qsTr("Join") : qsTr("Add call")
+                onClicked: {
+                    if (root.phone.otherCall)
+                        Telephony.mergeCalls();
+                    else
+                        root.phone.addCall();
+                }
             }
         }
     }
