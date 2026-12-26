@@ -29,6 +29,12 @@ pub struct Provider {
     token: &'static str,
     userinfo: &'static str,
     scopes: &'static [&'static str],
+    /// Where the browser returns to, before and after the port: Microsoft
+    /// takes any port on `localhost`, by that name and without a path.
+    redirect: (&'static str, &'static str),
+    /// The scopes for mail alone, and for who it is, where one token cannot
+    /// be for both.
+    apart: Option<(&'static [&'static str], &'static str)>,
     imap: (&'static str, u16, u8),
     smtp: (&'static str, u16, u8),
 }
@@ -49,6 +55,8 @@ const PROVIDERS: [Provider; 2] = [
             "https://mail.google.com/",
             "https://www.googleapis.com/auth/userinfo.email",
         ],
+        redirect: ("http://127.0.0.1", "/cb"),
+        apart: None,
         imap: ("imap.gmail.com", 993, 1),
         smtp: ("smtp.gmail.com", 465, 1),
     },
@@ -66,6 +74,15 @@ const PROVIDERS: [Provider; 2] = [
             "https://outlook.office.com/SMTP.Send",
             "User.Read",
         ],
+        redirect: ("http://localhost", ""),
+        apart: Some((
+            &[
+                "offline_access",
+                "https://outlook.office.com/IMAP.AccessAsUser.All",
+                "https://outlook.office.com/SMTP.Send",
+            ],
+            "User.Read",
+        )),
         imap: ("outlook.office365.com", 993, 1),
         smtp: ("smtp.office365.com", 587, 2),
     },
@@ -137,29 +154,42 @@ fn err(e: impl std::fmt::Display) -> String {
 
 static TOKENS: LazyLock<Mutex<HashMap<i64, (String, Instant)>>> = LazyLock::new(Mutex::default);
 
-/// A fresh access token from the refresh token, kept until it expires.
-pub async fn access_token(provider: &str, account: i64, refresh: &str) -> Result<String, String> {
+fn scopes(names: &[&str]) -> Vec<Scope> {
+    names.iter().map(|s| Scope::new((*s).to_owned())).collect()
+}
+
+/// A fresh access token from the refresh token, kept until it expires; and
+/// the refresh token to use from now on, when that is another. Microsoft's
+/// last 90 days, and each use gives a new one.
+pub async fn access_token(
+    provider: &str,
+    account: i64,
+    refresh: &str,
+) -> Result<(String, Option<String>), String> {
     if let Some((token, until)) = TOKENS
         .lock()
         .unwrap_or_else(|_| std::process::abort())
         .get(&account)
     {
         if *until > Instant::now() {
-            return Ok(token.clone());
+            return Ok((token.clone(), None));
         }
     }
     let p = self::provider(provider).ok_or("unknown provider")?;
     let client = p.client(env).ok_or("oauth_not_configured")?;
     let refresh = refresh.to_owned();
-    let (token, lasts) = blocking::unblock(move || {
+    let (token, lasts, renewed) = blocking::unblock(move || {
         let client = client.set_token_uri(TokenUrl::new(p.token.to_owned()).map_err(err)?);
         let reply = client
-            .exchange_refresh_token(&RefreshToken::new(refresh))
+            .exchange_refresh_token(&RefreshToken::new(refresh.clone()))
+            .add_scopes(p.apart.map_or_default(|(mail, _)| scopes(mail)))
             .request(&http)
             .map_err(err)?;
+        let renewed = reply.refresh_token().map(|t| t.secret().clone());
         Ok::<_, String>((
             reply.access_token().secret().clone(),
             reply.expires_in().unwrap_or(Duration::from_mins(30)),
+            renewed.filter(|t| *t != refresh),
         ))
     })
     .await?;
@@ -168,7 +198,7 @@ pub async fn access_token(provider: &str, account: i64, refresh: &str) -> Result
         .lock()
         .unwrap_or_else(|_| std::process::abort())
         .insert(account, (token.clone(), until));
-    Ok(token)
+    Ok((token, renewed))
 }
 
 pub struct SignIn {
@@ -191,7 +221,7 @@ pub fn sign_in(
     })?;
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| ("server", e.to_string()))?;
     let port = server.server_addr().to_ip().map_or(0, |a| a.port());
-    let redirect = format!("http://127.0.0.1:{port}/cb");
+    let redirect = format!("{}:{port}{}", p.redirect.0, p.redirect.1);
     let fail = |e: String| ("server", e);
     let client = client
         .set_auth_uri(AuthUrl::new(p.auth.to_owned()).map_err(|e| fail(e.to_string()))?)
@@ -201,9 +231,7 @@ pub fn sign_in(
     let mut ask = client
         .authorize_url(CsrfToken::new_random)
         .set_pkce_challenge(challenge);
-    for scope in p.scopes {
-        ask = ask.add_scope(Scope::new((*scope).to_owned()));
-    }
+    ask = ask.add_scopes(scopes(p.scopes));
     if p.id == "gmail" {
         ask = ask
             .add_extra_param("access_type", "offline")
@@ -235,9 +263,13 @@ pub fn sign_in(
     let code = query
         .get("code")
         .ok_or_else(|| ("cancelled", "Sign-in was not allowed".to_owned()))?;
-    let reply = client
+    let mut exchange = client
         .exchange_code(AuthorizationCode::new(code.clone()))
-        .set_pkce_verifier(verifier)
+        .set_pkce_verifier(verifier);
+    if let Some((mail, _)) = p.apart {
+        exchange = exchange.add_extra_param("scope", mail.join(" "));
+    }
+    let reply = exchange
         .request(&http)
         .map_err(|e| ("server", e.to_string()))?;
     let refresh = reply
@@ -245,7 +277,20 @@ pub fn sign_in(
         .ok_or_else(|| ("server", "The provider gave no refresh token".to_owned()))?
         .secret()
         .clone();
-    let address = email(p, reply.access_token().secret()).unwrap_or_default();
+    let who = match p.apart {
+        Some((_, who)) => client
+            .exchange_refresh_token(&RefreshToken::new(refresh.clone()))
+            .add_scope(Scope::new(who.to_owned()))
+            .request(&http)
+            .map_err(|e| ("server", e.to_string()))?,
+        None => reply,
+    };
+    let address = email(p, who.access_token().secret()).ok_or_else(|| {
+        (
+            "server",
+            "The provider did not say whose mail it is".to_owned(),
+        )
+    })?;
     let server = |(host, port, security): (&str, u16, u8)| Server {
         host: host.to_owned(),
         port,
@@ -317,6 +362,21 @@ mod tests {
             let on = |k: &str| (k == p.client_env).then(|| "id".to_owned());
             assert_eq!(p.client(on).unwrap().client_id().as_str(), "id");
         }
+    }
+
+    /// Microsoft takes any port on `localhost` by that name and without a path,
+    /// and gives one token for mail and another for who it is.
+    #[test]
+    fn microsoft_is_asked_as_it_wants() {
+        let outlook = provider("outlook").unwrap();
+        assert_eq!(outlook.redirect, ("http://localhost", ""));
+        let (mail, who) = outlook.apart.unwrap();
+        assert!(!mail.contains(&who));
+        assert!(mail
+            .iter()
+            .chain([&who])
+            .all(|s| outlook.scopes.contains(s)));
+        assert!(provider("gmail").unwrap().apart.is_none());
     }
 
     #[test]
