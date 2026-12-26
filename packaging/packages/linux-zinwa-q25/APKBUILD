@@ -6,7 +6,7 @@
 # numbering, which this package now builds.
 pkgname=linux-zinwa-q25
 pkgver=7.0.0
-pkgrel=96
+pkgrel=97
 _commit=978b8b672d68e43b08c891132b974255489889aa
 # Vendor CONNSYS/ECCCI sources (mindone/modules) and the MT6789 AFE
 # (adomerle/mt6789-sound) that modules/ builds.
@@ -273,6 +273,9 @@ source="mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-
 	0207-power-supply-bq256xx-Read-the-chip-s-registers-inste.patch
 	0208-power-supply-bq256xx-Report-charge-faults-as-the-hea.patch
 	0209-power-supply-bq256xx-Restart-the-charge-when-the-saf.patch
+	0210-cpufreq-mediatek-hw-Request-the-CPUs-memory-bandwidt.patch
+	0211-cpufreq-dt-platdev-Blocklist-MT6789.patch
+	0212-arm64-dts-mediatek-mt6789-Scale-the-CPUs-bandwidth-w.patch
 "
 for _f in $_afe; do
 	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
@@ -569,6 +572,9 @@ fbd109e1e93bc11705315802833c66bf7a8ad1509e0b8297e16291eac0b99526f68caf6b31ddf406
 d842841c9fa93da81ff05fcb5dfe24ca3f2220029c4eb0109796a5e8ca4eec04679bd9fa5657683471aa607e0c83bc7cdb8ac7a413db9dfa58bb05a612b44c24  0207-power-supply-bq256xx-Read-the-chip-s-registers-inste.patch
 b74ed9c3a8faa31bd4b6714aadbcead709c95c4b1ae0e1b7b3ac9d9886a0944b87402df6aaa56d3b4b0705afc435a4298b460ff25864e07dd41f967cd02dd5af  0208-power-supply-bq256xx-Report-charge-faults-as-the-hea.patch
 4debfea30b8d2ced72f08da177eb8907046cc52a8ba7dfbba7a4b43fc730c8d943f2124ca240f60c6268889d2b40f4adf4793bd4530cdc82fa86c270dacad8de  0209-power-supply-bq256xx-Restart-the-charge-when-the-saf.patch
+563ce63c567e18c9251a6eff2865e578828c69cd02c5e5f8ae3009b216f9e5234664120f959f10be6ee82e5bb93a5af591119036bc4fe48d78ae145ae707f82e  0210-cpufreq-mediatek-hw-Request-the-CPUs-memory-bandwidt.patch
+5c1cfafafbcc4ee95184e79b90e29f241a832b3a6603a0444df506e22563cb17b02fd549c9443e94367977d8b532967eee65aa4eb8ae7d254d78e2c5f1ff80b4  0211-cpufreq-dt-platdev-Blocklist-MT6789.patch
+54268009a4aa99a75e3c0ab73de538e8d9f18eea6673af59fc6d4d6f1e9147949f4b83473087daf2a6019a68820a1977abeaad35d05b54df483ab2135debf63a  0212-arm64-dts-mediatek-mt6789-Scale-the-CPUs-bandwidth-w.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
 d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h

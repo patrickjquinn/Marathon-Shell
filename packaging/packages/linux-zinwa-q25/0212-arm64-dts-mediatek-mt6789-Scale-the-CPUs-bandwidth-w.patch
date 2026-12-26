@@ -1,0 +1,319 @@
+From e176666d82f9acada5c8430889f593f62fdb88aa Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 16:50:50 +0000
+Subject: [PATCH 212/212] arm64: dts: mediatek: mt6789: Scale the CPUs'
+ bandwidth with their frequency
+
+Give each CPU its path to the EMI interconnect and each cluster an OPP
+table with the frequencies of its cpufreq-hw lookup table and a peak
+bandwidth per frequency, so that mediatek-cpufreq-hw asks the DVFSRC
+for DRAM bandwidth as the CPUs speed up instead of leaving DRAM to the
+DVFSRC's own monitors.
+
+On the Zinwa Q25 a peak request steps DRAM up at 2.8, 4.0, 5.2, 6.0,
+7.6 and 10.4 GB/s. During app launches the CPU took DRAM up to the
+third of those levels by itself, after the fact. The A76 cluster
+requests 2.4 bytes per clock: up to 1.1 GHz it stays at the lowest DRAM
+level, from 1.2 GHz it takes the first step, from 1.7 GHz the second
+and at 2.2 GHz the third. The A55 cluster requests 1.6 bytes per clock,
+so only its top three points (1.7 GHz and up) take the first step.
+---
+ arch/arm64/boot/dts/mediatek/mt6789.dtsi | 226 +++++++++++++++++++++++
+ 1 file changed, 226 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6789.dtsi b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+index 152586515..4adf3e6ac 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6789.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6789.dtsi
+@@ -48,6 +48,8 @@ cpu0: cpu@0 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -67,6 +69,8 @@ cpu1: cpu@100 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -86,6 +90,8 @@ cpu2: cpu@200 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -105,6 +111,8 @@ cpu3: cpu@300 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -124,6 +132,8 @@ cpu4: cpu@400 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -143,6 +153,8 @@ cpu5: cpu@500 {
+ 			clock-frequency = <2000000000>;
+ 			capacity-dmips-mhz = <578>;
+ 			performance-domains = <&performance 0>;
++			operating-points-v2 = <&cluster0_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <128>;
+@@ -162,6 +174,8 @@ cpu6: cpu@600 {
+ 			clock-frequency = <2200000000>;
+ 			capacity-dmips-mhz = <1024>;
+ 			performance-domains = <&performance 1>;
++			operating-points-v2 = <&cluster1_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <65536>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <256>;
+@@ -181,6 +195,8 @@ cpu7: cpu@700 {
+ 			clock-frequency = <2200000000>;
+ 			capacity-dmips-mhz = <1024>;
+ 			performance-domains = <&performance 1>;
++			operating-points-v2 = <&cluster1_opp>;
++			interconnects = <&emi_icc MASTER_MCUSYS &emi_icc SLAVE_DDR_EMI>;
+ 			i-cache-size = <65536>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <256>;
+@@ -371,6 +387,216 @@ ulposc: clock-ulposc {
+ 		clock-output-names = "ulposc";
+ 	};
+ 
++	cluster0_opp: opp-table-cluster0 {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-500000000 {
++			opp-hz = /bits/ 64 <500000000>;
++			opp-peak-kBps = <800000>;
++		};
++
++		opp-650000000 {
++			opp-hz = /bits/ 64 <650000000>;
++			opp-peak-kBps = <1040000>;
++		};
++
++		opp-700000000 {
++			opp-hz = /bits/ 64 <700000000>;
++			opp-peak-kBps = <1120000>;
++		};
++
++		opp-750000000 {
++			opp-hz = /bits/ 64 <750000000>;
++			opp-peak-kBps = <1200000>;
++		};
++
++		opp-800000000 {
++			opp-hz = /bits/ 64 <800000000>;
++			opp-peak-kBps = <1280000>;
++		};
++
++		opp-850000000 {
++			opp-hz = /bits/ 64 <850000000>;
++			opp-peak-kBps = <1360000>;
++		};
++
++		opp-900000000 {
++			opp-hz = /bits/ 64 <900000000>;
++			opp-peak-kBps = <1440000>;
++		};
++
++		opp-950000000 {
++			opp-hz = /bits/ 64 <950000000>;
++			opp-peak-kBps = <1520000>;
++		};
++
++		opp-1000000000 {
++			opp-hz = /bits/ 64 <1000000000>;
++			opp-peak-kBps = <1600000>;
++		};
++
++		opp-1050000000 {
++			opp-hz = /bits/ 64 <1050000000>;
++			opp-peak-kBps = <1680000>;
++		};
++
++		opp-1100000000 {
++			opp-hz = /bits/ 64 <1100000000>;
++			opp-peak-kBps = <1760000>;
++		};
++
++		opp-1150000000 {
++			opp-hz = /bits/ 64 <1150000000>;
++			opp-peak-kBps = <1840000>;
++		};
++
++		opp-1200000000 {
++			opp-hz = /bits/ 64 <1200000000>;
++			opp-peak-kBps = <1920000>;
++		};
++
++		opp-1250000000 {
++			opp-hz = /bits/ 64 <1250000000>;
++			opp-peak-kBps = <2000000>;
++		};
++
++		opp-1300000000 {
++			opp-hz = /bits/ 64 <1300000000>;
++			opp-peak-kBps = <2080000>;
++		};
++
++		opp-1350000000 {
++			opp-hz = /bits/ 64 <1350000000>;
++			opp-peak-kBps = <2160000>;
++		};
++
++		opp-1400000000 {
++			opp-hz = /bits/ 64 <1400000000>;
++			opp-peak-kBps = <2240000>;
++		};
++
++		opp-1450000000 {
++			opp-hz = /bits/ 64 <1450000000>;
++			opp-peak-kBps = <2320000>;
++		};
++
++		opp-1500000000 {
++			opp-hz = /bits/ 64 <1500000000>;
++			opp-peak-kBps = <2400000>;
++		};
++
++		opp-1600000000 {
++			opp-hz = /bits/ 64 <1600000000>;
++			opp-peak-kBps = <2560000>;
++		};
++
++		opp-1700000000 {
++			opp-hz = /bits/ 64 <1700000000>;
++			opp-peak-kBps = <2720000>;
++		};
++
++		opp-1800000000 {
++			opp-hz = /bits/ 64 <1800000000>;
++			opp-peak-kBps = <2880000>;
++		};
++
++		opp-1900000000 {
++			opp-hz = /bits/ 64 <1900000000>;
++			opp-peak-kBps = <3040000>;
++		};
++
++		opp-2000000000 {
++			opp-hz = /bits/ 64 <2000000000>;
++			opp-peak-kBps = <3200000>;
++		};
++	};
++
++	cluster1_opp: opp-table-cluster1 {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-725000000 {
++			opp-hz = /bits/ 64 <725000000>;
++			opp-peak-kBps = <1740000>;
++		};
++
++		opp-800000000 {
++			opp-hz = /bits/ 64 <800000000>;
++			opp-peak-kBps = <1920000>;
++		};
++
++		opp-900000000 {
++			opp-hz = /bits/ 64 <900000000>;
++			opp-peak-kBps = <2160000>;
++		};
++
++		opp-1000000000 {
++			opp-hz = /bits/ 64 <1000000000>;
++			opp-peak-kBps = <2400000>;
++		};
++
++		opp-1100000000 {
++			opp-hz = /bits/ 64 <1100000000>;
++			opp-peak-kBps = <2640000>;
++		};
++
++		opp-1200000000 {
++			opp-hz = /bits/ 64 <1200000000>;
++			opp-peak-kBps = <2880000>;
++		};
++
++		opp-1300000000 {
++			opp-hz = /bits/ 64 <1300000000>;
++			opp-peak-kBps = <3120000>;
++		};
++
++		opp-1400000000 {
++			opp-hz = /bits/ 64 <1400000000>;
++			opp-peak-kBps = <3360000>;
++		};
++
++		opp-1500000000 {
++			opp-hz = /bits/ 64 <1500000000>;
++			opp-peak-kBps = <3600000>;
++		};
++
++		opp-1600000000 {
++			opp-hz = /bits/ 64 <1600000000>;
++			opp-peak-kBps = <3840000>;
++		};
++
++		opp-1700000000 {
++			opp-hz = /bits/ 64 <1700000000>;
++			opp-peak-kBps = <4080000>;
++		};
++
++		opp-1800000000 {
++			opp-hz = /bits/ 64 <1800000000>;
++			opp-peak-kBps = <4320000>;
++		};
++
++		opp-1900000000 {
++			opp-hz = /bits/ 64 <1900000000>;
++			opp-peak-kBps = <4560000>;
++		};
++
++		opp-2000000000 {
++			opp-hz = /bits/ 64 <2000000000>;
++			opp-peak-kBps = <4800000>;
++		};
++
++		opp-2100000000 {
++			opp-hz = /bits/ 64 <2100000000>;
++			opp-peak-kBps = <5040000>;
++		};
++
++		opp-2200000000 {
++			opp-hz = /bits/ 64 <2200000000>;
++			opp-peak-kBps = <5280000>;
++		};
++	};
++
+ 	gpu_opp_table: opp-table-gpu {
+ 		compatible = "operating-points-v2";
+ 		opp-shared;
+-- 
+2.55.0
+
