@@ -1,0 +1,227 @@
+From f4c3843c38f1163fad4d92de614730825a42b1e1 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 12:25:04 +0000
+Subject: [PATCH 72/75] ipa: mtk-isp6s: awb: Keep to the calibrated lights
+
+The mean of the whole frame turns grass, wood or a wall into a colour cast.
+Average only the windows that could be grey under one of the calibrated lights,
+and fall back to the light nearest to the whole frame. Take the colour
+temperature, which picks the colour matrix, from the same curve: libipa's
+estimate expects sRGB.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/algorithms/awb.cpp | 128 +++++++++++++++++++++++++--
+ src/ipa/mtk-isp6s/algorithms/awb.h   |  19 ++++
+ 2 files changed, 140 insertions(+), 7 deletions(-)
+
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.cpp b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+index 099d567..c669e0d 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.cpp
++++ b/src/ipa/mtk-isp6s/algorithms/awb.cpp
+@@ -6,11 +6,19 @@
+ #include "awb.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <vector>
++
++#include <libcamera/base/log.h>
++
++#include "libcamera/internal/value_node.h"
+ 
+ namespace libcamera {
+ 
+ namespace ipa::mtk_isp6s::algorithms {
+ 
++LOG_DEFINE_CATEGORY(MtkIsp6sAwb)
++
+ namespace {
+ 
+ /* WB_R1's largest gain, unsigned Q9 */
+@@ -19,13 +27,9 @@ constexpr double kMaxWbGain = 4095.0 / 512;
+ class MtkIsp6sAwbStats final : public AwbStats
+ {
+ public:
+-	MtkIsp6sAwbStats(const AaStats &stats)
++	MtkIsp6sAwbStats(const RGB<double> &rgbMeans)
++		: rgbMeans_(rgbMeans)
+ 	{
+-		RGB<double> sum{ 0.0 };
+-
+-		for (const AaWindow &window : stats.windows)
+-			sum += window.mean;
+-		rgbMeans_ = sum / stats.windows.size();
+ 	}
+ 
+ 	double computeColourError(const RGB<double> &gains) const override
+@@ -57,9 +61,105 @@ private:
+ 
+ int Awb::init(IPAContext &context, const ValueNode &tuningData)
+ {
++	for (const auto &entry : tuningData["colourGains"].asList()) {
++		const auto gains = entry["gains"].get<std::vector<double>>();
++		const double ct = entry["ct"].get<double>(0.0);
++
++		if (!gains || gains->size() != 2 || ct <= 0.0 ||
++		    (*gains)[0] <= 0.0 || (*gains)[1] <= 0.0) {
++			LOG(MtkIsp6sAwb, Error) << "Invalid colour gains";
++			return -EINVAL;
++		}
++
++		curve_.push_back({ ct, std::log((*gains)[0]), std::log((*gains)[1]) });
++	}
++
+ 	return awbAlgo_.init(tuningData, context.ctrlMap);
+ }
+ 
++/*
++ * The point of the calibrated lights' curve nearest to the light that would
++ * turn \a rgb grey, and its distance, in log gains.
++ */
++Awb::Nearest Awb::nearestLight(const RGB<double> &rgb) const
++{
++	const double r = std::log(rgb.g() / rgb.r());
++	const double b = std::log(rgb.g() / rgb.b());
++	Nearest nearest{ curve_[0], std::hypot(r - curve_[0].r, b - curve_[0].b) };
++
++	for (size_t i = 1; i < curve_.size(); i++) {
++		const Light &from = curve_[i - 1];
++		const Light &to = curve_[i];
++		const double dr = to.r - from.r;
++		const double db = to.b - from.b;
++		const double length = dr * dr + db * db;
++		const double t = length > 0.0
++				       ? std::clamp(((r - from.r) * dr + (b - from.b) * db) / length,
++						    0.0, 1.0)
++				       : 0.0;
++		const Light light{ from.ct + t * (to.ct - from.ct),
++				   from.r + t * dr, from.b + t * db };
++		const double distance = std::hypot(r - light.r, b - light.b);
++
++		if (distance < nearest.distance)
++			nearest = { light, distance };
++	}
++
++	return nearest;
++}
++
++/*
++ * The mean of the windows that could be grey under one of the calibrated
++ * lights. Coloured surfaces, clipped highlights and noise say nothing about the
++ * light. When too few windows are left, the mean of all the usable ones, brought
++ * to the nearest light.
++ */
++RGB<double> Awb::greyMean(const AaStats &stats) const
++{
++	constexpr double kDarkest = 0.01;
++	constexpr double kBrightest = 0.9;
++	constexpr double kMaxDistance = 0.18;
++	constexpr double kMinShare = 0.03;
++
++	RGB<double> all{ 0.0 };
++	RGB<double> grey{ 0.0 };
++	size_t usable = 0;
++	size_t greys = 0;
++
++	for (const AaWindow &window : stats.windows) {
++		const RGB<double> &mean = window.mean;
++		const double darkest = std::min({ mean.r(), mean.g(), mean.b() });
++		const double brightest = std::max({ mean.r(), mean.g(), mean.b() });
++
++		if (darkest <= 0.0 || mean.g() < kDarkest || brightest > kBrightest)
++			continue;
++
++		all += mean;
++		usable++;
++
++		if (curve_.empty() || nearestLight(mean).distance > kMaxDistance)
++			continue;
++
++		grey += mean;
++		greys++;
++	}
++
++	if (!usable)
++		return all;
++
++	if (curve_.empty())
++		return all / usable;
++
++	if (greys >= kMinShare * stats.windows.size())
++		return grey / greys;
++
++	all /= usable;
++	const Light light = nearestLight(all).light;
++
++	return RGB<double>{ { all.g() / std::exp(light.r), all.g(),
++			      all.g() / std::exp(light.b) } };
++}
++
+ int Awb::configure(IPAContext &context,
+ 		   [[maybe_unused]] const IPACameraSensorInfo &configInfo)
+ {
+@@ -105,8 +205,22 @@ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		  IPAFrameContext &frameContext, const AaStats *stats,
+ 		  ControlList &metadata)
+ {
++	const RGB<double> mean = greyMean(*stats);
++
+ 	awbAlgo_.process(context.activeState.awb, frameContext.awb,
+-			 MtkIsp6sAwbStats(*stats), 0, metadata);
++			 MtkIsp6sAwbStats(mean), 0, metadata);
++
++	/*
++	 * libipa estimates the colour temperature as if the means were sRGB. The
++	 * calibrated lights give the sensor's own.
++	 */
++	if (!curve_.empty() && std::min({ mean.r(), mean.g(), mean.b() }) > 0.0) {
++		context.activeState.awb.automatic.colourTemperature =
++			std::lround(nearestLight(mean).light.ct);
++		LOG(MtkIsp6sAwb, Debug)
++			<< "Grey mean " << mean << ", light "
++			<< context.activeState.awb.automatic.colourTemperature << "K";
++	}
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Awb, "Awb")
+diff --git a/src/ipa/mtk-isp6s/algorithms/awb.h b/src/ipa/mtk-isp6s/algorithms/awb.h
+index 179c68c..0ebf478 100644
+--- a/src/ipa/mtk-isp6s/algorithms/awb.h
++++ b/src/ipa/mtk-isp6s/algorithms/awb.h
+@@ -5,6 +5,8 @@
+ 
+ #pragma once
+ 
++#include <vector>
++
+ #include "libipa/awb.h"
+ #include "libipa/fixedpoint.h"
+ 
+@@ -32,6 +34,23 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	/* A calibrated light: its colour temperature and log gains */
++	struct Light {
++		double ct;
++		double r;
++		double b;
++	};
++
++	struct Nearest {
++		Light light;
++		double distance;
++	};
++
++	Nearest nearestLight(const RGB<double> &rgb) const;
++	RGB<double> greyMean(const AaStats &stats) const;
++
++	std::vector<Light> curve_;
++
+ 	/* The WB block's Q9 gains */
+ 	AwbAlgorithm<UQ<3, 9>> awbAlgo_;
+ };
+-- 
+2.55.0
+

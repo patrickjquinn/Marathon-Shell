@@ -1,0 +1,105 @@
+From 4b4ed85b2adde191b7a7baa3850a3565d1362d21 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 12:25:04 +0000
+Subject: [PATCH 75/75] ipa: mtk-isp6s: data: Tune the exposure and autofocus
+
+Aim a little brighter than libipa's default, and scan in larger steps with the
+peak interpolated.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/data/imx214.yaml | 12 +++++++-----
+ src/ipa/mtk-isp6s/data/imx616.yaml |  4 +++-
+ src/ipa/mtk-isp6s/data/imx766.yaml | 12 +++++++-----
+ 3 files changed, 17 insertions(+), 11 deletions(-)
+
+diff --git a/src/ipa/mtk-isp6s/data/imx214.yaml b/src/ipa/mtk-isp6s/data/imx214.yaml
+index 276ff4f..5cdbc77 100644
+--- a/src/ipa/mtk-isp6s/data/imx214.yaml
++++ b/src/ipa/mtk-isp6s/data/imx214.yaml
+@@ -5,11 +5,13 @@
+ # light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
+ # the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
+ # D65) are the stock tuning's, which it shares across the three cameras.
+-# Grey world picks the gains; the curve serves manual colour temperatures.
++# The gains are the grey mean of what could be grey under these lights.
+ # The software ISP's tuning for this sensor carries the same numbers.
+ version: 1
+ algorithms:
+   - Agc:
++      # A little brighter than libipa's 0.16.
++      relativeLuminanceTarget: [ 0, 0.21 ]
+   - Awb:
+       colourGains:
+         - ct: 2300
+@@ -38,10 +40,10 @@ algorithms:
+                   0.1895, -1.0039,  1.8145 ]
+   - BlackLevelCorrection:
+   - Af:
+-      coarse-step: 40
+-      fine-step: 8
++      coarse-step: 58
++      fine-step: 16
+       skip-frames: 2
+-      # The software ISP's tuning for this lens.
+-      scan-drop: 0.3
++      interpolate: true
++      scan-drop: 0.15
+       map: [ 0.0, 161, 6.0, 735 ]
+ ...
+diff --git a/src/ipa/mtk-isp6s/data/imx616.yaml b/src/ipa/mtk-isp6s/data/imx616.yaml
+index c23b57f..c2189f9 100644
+--- a/src/ipa/mtk-isp6s/data/imx616.yaml
++++ b/src/ipa/mtk-isp6s/data/imx616.yaml
+@@ -5,11 +5,13 @@
+ # light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
+ # the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
+ # D65) are the stock tuning's, which it shares across the three cameras.
+-# Grey world picks the gains; the curve serves manual colour temperatures.
++# The gains are the grey mean of what could be grey under these lights.
+ # The software ISP's tuning for this sensor carries the same numbers.
+ version: 1
+ algorithms:
+   - Agc:
++      # A little brighter than libipa's 0.16.
++      relativeLuminanceTarget: [ 0, 0.21 ]
+   - Awb:
+       colourGains:
+         - ct: 2300
+diff --git a/src/ipa/mtk-isp6s/data/imx766.yaml b/src/ipa/mtk-isp6s/data/imx766.yaml
+index b517d63..8dd1596 100644
+--- a/src/ipa/mtk-isp6s/data/imx766.yaml
++++ b/src/ipa/mtk-isp6s/data/imx766.yaml
+@@ -5,11 +5,13 @@
+ # light (horizon, A, TL84, DNP, D65) are this sensor's calibration in
+ # the phone's stock MediaTek camera tuning; the colour matrices (A, TL84,
+ # D65) are the stock tuning's, which it shares across the three cameras.
+-# Grey world picks the gains; the curve serves manual colour temperatures.
++# The gains are the grey mean of what could be grey under these lights.
+ # The software ISP's tuning for this sensor carries the same numbers.
+ version: 1
+ algorithms:
+   - Agc:
++      # A little brighter than libipa's 0.16.
++      relativeLuminanceTarget: [ 0, 0.21 ]
+   - Awb:
+       colourGains:
+         - ct: 2300
+@@ -38,10 +40,10 @@ algorithms:
+                   0.1895, -1.0039,  1.8145 ]
+   - BlackLevelCorrection:
+   - Af:
+-      coarse-step: 40
+-      fine-step: 8
++      coarse-step: 70
++      fine-step: 16
+       skip-frames: 2
+-      # The software ISP's tuning for this lens.
+-      scan-drop: 0.3
++      interpolate: true
++      scan-drop: 0.15
+       map: [ 0.0, 217, 12.0, 928 ]
+ ...
+-- 
+2.55.0
+
