@@ -64,7 +64,7 @@ TestCase {
     function test_pullRestsOnTheIcons() {
         pull(peek.width * 0.25);
         tryVerify(() => peek.iconsShown && !peek.isFullyOpen);
-        tryCompare(peek, "peekProgress", peek.iconsStop / (peek.width * 0.85));
+        tryCompare(peek, "peekProgress", peek.iconsStop / peek.width);
         const icons = findChild(peek, "peekIcons");
         const at = icons.mapToItem(peek, 0, 0);
         verify(at.x >= 0 && at.x + icons.width <= peek.iconsStop + 1, "icons at " + at.x);
@@ -93,7 +93,7 @@ TestCase {
     function test_dragOnFromTheIconsOpensTheHub() {
         pull(peek.width * 0.25);
         tryVerify(() => peek.iconsShown);
-        tryCompare(peek, "peekProgress", peek.iconsStop / (peek.width * 0.85));
+        tryCompare(peek, "peekProgress", peek.iconsStop / peek.width);
         const y = peek.height * 0.9;
         const x = peek.iconsStop / 2;
         mousePress(peek, x, y);
@@ -103,6 +103,24 @@ TestCase {
         mouseMove(peek, x + 400, y + 1, 40);
         mouseRelease(peek, x + 400, y + 1, Qt.LeftButton, Qt.NoModifier, 40);
         tryVerify(() => peek.isFullyOpen);
+    }
+
+    // Each new width lays out the Hub's whole list again, too slow for every
+    // frame: the Hub slides at one width, its edge under the finger.
+    function test_theHubSlidesWithoutResizing() {
+        const hub = findChild(peek, "peekHub"), y = peek.height / 2;
+        const width = hub.width;
+        compare(width, peek.width);
+        mousePress(peek, 2, y);
+        for (let x = 40; x < peek.width; x += 40) {
+            mouseMove(peek, x, y, 10);
+            compare(hub.width, width, "at " + x);
+            fuzzyCompare(hub.mapToItem(peek, hub.width, 0).x, x - 2, 1);
+        }
+        mouseRelease(peek, peek.width - 2, y);
+        tryVerify(() => peek.isFullyOpen && peek.peekProgress === 1);
+        compare(hub.mapToItem(peek, 0, 0).x, 0);
+        compare(hub.width, width);
     }
 
     function test_longPullOpensTheHub() {

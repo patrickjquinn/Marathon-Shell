@@ -8,14 +8,14 @@ Item {
     id: peekComponent
 
     readonly property real peekProgress: peekDrag.progress
-    property real peekThreshold: 0.4
+    property real peekThreshold: 0.34
     property bool isPeeking: false
     property bool isFullyOpen: false
     // As BB10's peek, a pull first rests on the apps with notifications.
     property bool iconsShown: false
     // What the peeking Hub frosts, bottom to top.
     property var backdrops: []
-    readonly property real iconsStop: Math.max(0.2 * peekDrag.to, Silica.Theme.iconSizeMedium + 2 * Silica.Theme.paddingLarge)
+    readonly property real iconsStop: Math.max(0.17 * peekDrag.to, Silica.Theme.iconSizeMedium + 2 * Silica.Theme.paddingLarge)
     // Where a running settle was caught when the finger came down.
     property real gestureBase: 0
 
@@ -118,18 +118,10 @@ Item {
     Item {
         id: hubPanelContainer
 
-        // 0.85 parent.width during partial peek (so the surface beneath
-        // remains visible on the right). Ramp to parent.width over the
-        // last 15 % of progress so a fully-opened Hub covers the
-        // screen edge-to-edge.
-        width: parent.width * (0.85 + 0.15 * Math.max(0, Math.min(1, (peekComponent.peekProgress - 0.85) / 0.15)))
+        // One width throughout: a new one lays out the Hub's whole list again.
+        width: parent.width
         height: parent.height
-        x: {
-            if (peekComponent.peekProgress === 0)
-                return -width;
-            else
-                return -width + (width * peekComponent.peekProgress);
-        }
+        x: -width + width * peekComponent.peekProgress
         visible: peekComponent.peekProgress > 0 || peekComponent.isPeeking
         clip: true
         Accessible.role: Accessible.Pane
@@ -142,8 +134,8 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: MColors.elev1
-            visible: peekComponent.peekProgress < 0.35
-            opacity: Math.max(0, Math.min(1, (0.35 - peekComponent.peekProgress) / 0.05))
+            visible: peekComponent.peekProgress < 0.3
+            opacity: Math.max(0, Math.min(1, (0.3 - peekComponent.peekProgress) / 0.05))
         }
 
         // The apps with notifications, newest first, on the edge the pull
@@ -155,8 +147,8 @@ Item {
             anchors.right: parent.right
             width: peekComponent.iconsStop
             height: parent.height
-            visible: peekComponent.peekProgress < 0.35
-            opacity: Math.max(0, Math.min(1, (0.35 - peekComponent.peekProgress) / 0.05))
+            visible: peekComponent.peekProgress < 0.3
+            opacity: Math.max(0, Math.min(1, (0.3 - peekComponent.peekProgress) / 0.05))
             z: 10
 
             Column {
@@ -275,8 +267,8 @@ Item {
             anchors.fill: parent
             isInPeekMode: true
             backdrops: peekComponent.backdrops
-            visible: peekComponent.peekProgress >= 0.3
-            opacity: peekComponent.peekProgress < 0.3 ? 0 : Math.min(1, (peekComponent.peekProgress - 0.3) / 0.05)
+            visible: peekComponent.peekProgress >= 0.25
+            opacity: peekComponent.peekProgress < 0.25 ? 0 : Math.min(1, (peekComponent.peekProgress - 0.25) / 0.05)
             onClosed: {
                 peekComponent.closePeek();
             }
@@ -345,7 +337,7 @@ Item {
     GestureTracker {
         id: peekDrag
 
-        to: peekComponent.width * 0.85
+        to: peekComponent.width
         commitDistance: peekComponent.peekThreshold * to
         settleDuration: MMotion.reduceMotion ? MMotion.micro : Constants.animationSlow
     }
