@@ -1,0 +1,28 @@
+From 258c9a7d5efb13455b03fd0e6115e68b2645c2ef Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 16:50:15 +0000
+Subject: [PATCH 211/212] cpufreq: dt-platdev: Blocklist MT6789
+
+The MT6789 CPUs get OPP tables for the bandwidth they request from
+the interconnect, but their frequencies are set by the cpufreq-hw
+engine through the mediatek-cpufreq-hw driver. Keep cpufreq-dt from
+binding to them.
+---
+ drivers/cpufreq/cpufreq-dt-platdev.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
+index 25fd3b191..e19b52dca 100644
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c
+@@ -132,6 +132,7 @@ static const struct of_device_id blocklist[] __initconst = {
+ 
+ 	{ .compatible = "mediatek,mt2701", },
+ 	{ .compatible = "mediatek,mt2712", },
++	{ .compatible = "mediatek,mt6789", },
+ 	{ .compatible = "mediatek,mt7622", },
+ 	{ .compatible = "mediatek,mt7623", },
+ 	{ .compatible = "mediatek,mt8167", },
+-- 
+2.55.0
+

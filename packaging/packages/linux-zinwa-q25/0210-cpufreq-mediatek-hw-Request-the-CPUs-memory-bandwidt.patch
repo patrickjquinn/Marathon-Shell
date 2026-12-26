@@ -1,0 +1,167 @@
+From 0b89dd5d7cf90487b23f6df277df677ea18a9e56 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 18 Dec 2026 16:50:09 +0000
+Subject: [PATCH 210/212] cpufreq: mediatek-hw: Request the CPUs' memory
+ bandwidth with their frequency
+
+The cpufreq-hw engine sets the CPU frequency, but nothing tells the
+DVFSRC what memory bandwidth the CPUs need at that frequency, so DRAM
+only follows the CPUs once the DVFSRC's monitors notice the traffic.
+
+When the CPUs have an OPP table, add it, and set the OPP of each new
+frequency through the OPP core, which requests the OPP's bandwidth on
+the CPUs' interconnect paths, as qcom-cpufreq-hw does. Setting the
+bandwidth can sleep, so a policy with an OPP table gives up fast
+switching. Warn about each frequency of the lookup table that has no
+OPP: it requests no bandwidth.
+
+Without an OPP table nothing changes.
+---
+ drivers/cpufreq/mediatek-cpufreq-hw.c | 75 ++++++++++++++++++++++++---
+ 1 file changed, 69 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/cpufreq/mediatek-cpufreq-hw.c b/drivers/cpufreq/mediatek-cpufreq-hw.c
+index 445d63e75..b6a0a74b8 100644
+--- a/drivers/cpufreq/mediatek-cpufreq-hw.c
++++ b/drivers/cpufreq/mediatek-cpufreq-hw.c
+@@ -13,6 +13,7 @@
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_opp.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
+ 
+@@ -50,6 +51,7 @@ struct mtk_cpufreq_domain {
+ 	struct resource *res;
+ 	void __iomem *base;
+ 	int nr_opp;
++	bool scale_bw;
+ };
+ 
+ struct mtk_cpufreq_variant {
+@@ -144,18 +146,33 @@ static void mtk_cpufreq_hw_fdvfs_switch(unsigned int target_freq,
+ 	}
+ }
+ 
++static void mtk_cpufreq_hw_set_bw(struct cpufreq_policy *policy,
++				  unsigned int freq_khz)
++{
++	struct device *cpu_dev = get_cpu_device(policy->cpu);
++	struct dev_pm_opp *opp;
++
++	opp = dev_pm_opp_find_freq_exact(cpu_dev, freq_khz * 1000UL, true);
++	if (IS_ERR(opp))
++		return;
++
++	dev_pm_opp_set_opp(cpu_dev, opp);
++	dev_pm_opp_put(opp);
++}
++
+ static int mtk_cpufreq_hw_target_index(struct cpufreq_policy *policy,
+ 				       unsigned int index)
+ {
+ 	struct mtk_cpufreq_domain *data = policy->driver_data;
+-	unsigned int target_freq;
++	unsigned int target_freq = policy->freq_table[index].frequency;
+ 
+-	if (data->parent->fdvfs) {
+-		target_freq = policy->freq_table[index].frequency;
++	if (data->parent->fdvfs)
+ 		mtk_cpufreq_hw_fdvfs_switch(target_freq, policy);
+-	} else {
++	else
+ 		writel_relaxed(index, data->reg_bases[REG_FREQ_PERF_STATE]);
+-	}
++
++	if (data->scale_bw)
++		mtk_cpufreq_hw_set_bw(policy, target_freq);
+ 
+ 	return 0;
+ }
+@@ -301,6 +318,34 @@ static int mtk_cpu_resources_init(struct platform_device *pdev,
+ 	return ret;
+ }
+ 
++static int mtk_cpufreq_hw_opp_init(struct cpufreq_policy *policy)
++{
++	struct mtk_cpufreq_domain *data = policy->driver_data;
++	struct device *cpu_dev = get_cpu_device(policy->cpu);
++	struct dev_pm_opp *opp;
++	int ret, i;
++
++	ret = dev_pm_opp_of_cpumask_add_table(policy->cpus);
++	if (ret == -ENODEV)
++		return 0;
++	if (ret)
++		return ret;
++
++	for (i = 0; i < data->nr_opp; i++) {
++		opp = dev_pm_opp_find_freq_exact(cpu_dev, data->table[i].frequency * 1000UL,
++						 true);
++		if (IS_ERR(opp)) {
++			dev_warn(cpu_dev, "no OPP for %u kHz, it requests no bandwidth\n",
++				 data->table[i].frequency);
++			continue;
++		}
++		dev_pm_opp_put(opp);
++	}
++
++	data->scale_bw = true;
++	return 0;
++}
++
+ static int mtk_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
+ {
+ 	struct platform_device *pdev = cpufreq_get_driver_data();
+@@ -323,7 +368,6 @@ static int mtk_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
+ 		latency = CPUFREQ_DEFAULT_TRANSITION_LATENCY_NS;
+ 
+ 	policy->cpuinfo.transition_latency = latency;
+-	policy->fast_switch_possible = true;
+ 
+ 	/* HW should be in enabled state to proceed now */
+ 	writel_relaxed(0x1, data->reg_bases[REG_FREQ_ENABLE]);
+@@ -339,6 +383,17 @@ static int mtk_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
+ 		pr_info("SVS of CPU%d is not enabled\n", policy->cpu);
+ 	}
+ 
++	ret = mtk_cpufreq_hw_opp_init(policy);
++	if (ret) {
++		writel_relaxed(0x0, data->reg_bases[REG_FREQ_ENABLE]);
++		iounmap(data->base);
++		release_mem_region(data->res->start, resource_size(data->res));
++		return ret;
++	}
++
++	/* Setting the bandwidth can sleep. */
++	policy->fast_switch_possible = !data->scale_bw;
++
+ 	return 0;
+ }
+ 
+@@ -350,6 +405,8 @@ static void mtk_cpufreq_hw_cpu_exit(struct cpufreq_policy *policy)
+ 
+ 	/* HW should be in paused state now */
+ 	writel_relaxed(0x0, data->reg_bases[REG_FREQ_ENABLE]);
++	if (data->scale_bw)
++		dev_pm_opp_of_cpumask_remove_table(policy->related_cpus);
+ 	iounmap(base);
+ 	release_mem_region(res->start, resource_size(res));
+ }
+@@ -396,6 +453,12 @@ static int mtk_cpufreq_hw_driver_probe(struct platform_device *pdev)
+ 		if (IS_ERR(cpu_reg))
+ 			return dev_err_probe(&pdev->dev, PTR_ERR(cpu_reg),
+ 					     "CPU%d regulator get failed\n", cpu);
++
++		/* Defer until the CPU's interconnect paths, if any, exist. */
++		ret = dev_pm_opp_of_find_icc_paths(cpu_dev, NULL);
++		if (ret)
++			return dev_err_probe(&pdev->dev, ret,
++					     "CPU%d interconnect paths not found\n", cpu);
+ 	}
+ 
+ 
+-- 
+2.55.0
+
