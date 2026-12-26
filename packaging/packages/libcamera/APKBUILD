@@ -32,7 +32,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=14
+pkgrel=15
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -132,6 +132,11 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0068-pipeline-mtk-isp6s-Open-the-lens-only-while-the-came.patch
 	0069-pipeline-mtk-isp6s-Measure-the-focus-and-drive-the-l.patch
 	0070-ipa-mtk-isp6s-Add-an-Af-algorithm.patch
+	0071-libcamera-camera_sensor_properties-Fix-the-IMX616-an.patch
+	0072-ipa-mtk-isp6s-awb-Keep-to-the-calibrated-lights.patch
+	0073-ipa-libipa-af-Interpolate-the-peak-between-the-scan-.patch
+	0074-pipeline-mtk-isp6s-Measure-the-focus-over-runs-of-pi.patch
+	0075-ipa-mtk-isp6s-data-Tune-the-exposure-and-autofocus.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx766.yaml
@@ -299,6 +304,11 @@ a100ca68a08a316181c089a1b623b208343ee52509486b192c95260223a4f07a9df9db79e288e4a6
 14dde265ac83c1a26369f9eda9883319534ebb831e0041b6eb47f38d11afa627ea276015cd675da2f7baaca1e8b828ba8f113781b18d1cb10dd748dbb00f60df  0068-pipeline-mtk-isp6s-Open-the-lens-only-while-the-came.patch
 0d1ea34a10ec58ac3feab0f88d95b3811f120df707136a0c914b25035932c396721e5acebced0f9608f10e6c5e50ea4791c6dd29ea374b459d2b2cfbbb47390f  0069-pipeline-mtk-isp6s-Measure-the-focus-and-drive-the-l.patch
 ee273e58e1e047e06cd63c61149dceb0a059856377ac00b6c878ac084a2e3337ea2b58bd4beab3f2b7f7cafc825c7c9883b2c6ea6741be952d81f8be219d5b09  0070-ipa-mtk-isp6s-Add-an-Af-algorithm.patch
+cfcabbcbc8ba24ce96c994a13f30841cb0363964263de6e2fe113b54f1d1a4e903bf6793b54c21a24f245b0c39e4b37cf3407edbd0f1d293f1fd7087e8ec0fa5  0071-libcamera-camera_sensor_properties-Fix-the-IMX616-an.patch
+4d3bbbaafd0cb3b69e5f4f833d15e6f8b8baea187fa7039a1197fd733967641f754899b235c07703a57a3454614934a0df1856b17e20552f4d253d2af6c8104a  0072-ipa-mtk-isp6s-awb-Keep-to-the-calibrated-lights.patch
+472bcfdbb08a0cf77d6b8b7aa60466dd9ef8520140c2e103ddbcc13422dd5c248a12a658dd1292aa35b9beeb70ca67b147439bc71a62e0195ab5d289ccc84e0d  0073-ipa-libipa-af-Interpolate-the-peak-between-the-scan-.patch
+9403357bc21d96ecbc5ebe2d216b43b7d2261eb4bb15cf9ce9dc777ab9cb5200168685c022ee52c296880bd0f1fc5b7542b051b1c448592e94b591b842e616c0  0074-pipeline-mtk-isp6s-Measure-the-focus-over-runs-of-pi.patch
+9027dd98e370952aaa510af11a882c6e7b09980385c96a7bfe31a39a6b7f5379410beed41da9eb24f1edc56cac4c12d22bba576ac07b2a15a8eb7effeccdf2b1  0075-ipa-mtk-isp6s-data-Tune-the-exposure-and-autofocus.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml

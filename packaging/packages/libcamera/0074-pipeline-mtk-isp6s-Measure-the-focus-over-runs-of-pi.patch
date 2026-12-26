@@ -1,0 +1,64 @@
+From 7c098c0689d12851cd0085341cb165592d4b7953 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 12:25:04 +0000
+Subject: [PATCH 74/75] pipeline: mtk-isp6s: Measure the focus over runs of
+ pixels
+
+The difference between single neighbouring pixels is mostly noise in dim light,
+and the peak is lost in it. Compare runs of four.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          | 27 ++++++++++++++-----
+ 1 file changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index c6cea5e..55623e3 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -64,6 +64,7 @@ constexpr unsigned int kYuvPad = 2;
+ constexpr unsigned int kFocusZonesX = 8;
+ constexpr unsigned int kFocusZonesY = 8;
+ constexpr unsigned int kFocusLineStep = 4;
++constexpr unsigned int kFocusRun = 4;
+ 
+ const std::map<uint32_t, PixelFormat> kRawFormats = {
+ 	{ MEDIA_BUS_FMT_SBGGR10_1X10, formats::SBGGR16 },
+@@ -743,14 +744,28 @@ void measureFocus(const uint8_t *luma, unsigned int stride, const Size &size,
+ 				uint32_t sum = 0;
+ 				uint32_t count = 0;
+ 
+-				for (unsigned int x = x0; x + 1 < x1; x++) {
+-					int a = line[x];
+-					int b = line[x + 1];
+-					bool valid = a < 255 && b < 255;
+-					int d = a - b;
++				/*
++				 * The difference between neighbouring runs of
++				 * pixels: between single ones, noise drowns the
++				 * edges in dim light.
++				 */
++				for (unsigned int x = x0; x + 2 * kFocusRun <= x1; x += kFocusRun) {
++					int a = 0;
++					int b = 0;
++					int brightest = 0;
++
++					for (unsigned int i = 0; i < kFocusRun; i++) {
++						a += line[x + i];
++						b += line[x + kFocusRun + i];
++						brightest = std::max<int>({ brightest, line[x + i],
++									    line[x + kFocusRun + i] });
++					}
++
++					bool valid = brightest < 255;
++					int d = (a - b) / static_cast<int>(kFocusRun / 2);
+ 
+ 					contrast += valid ? d * d : 0;
+-					sum += valid ? a : 0;
++					sum += valid ? a / static_cast<int>(kFocusRun) : 0;
+ 					count += valid;
+ 				}
+ 
+-- 
+2.55.0
+

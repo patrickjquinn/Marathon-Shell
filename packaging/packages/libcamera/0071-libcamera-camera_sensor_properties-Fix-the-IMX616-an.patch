@@ -1,0 +1,41 @@
+From a9bd815197dd4e37e72036b40fbf6fd0aaa9cd9a Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 12:25:04 +0000
+Subject: [PATCH 71/75] libcamera: camera_sensor_properties: Fix the IMX616 and
+ IMX766 gain delay
+
+A gain written at the start of frame N shows in frame N + 2 on both sensors,
+as the exposure does. With a delay of 1 the AGC took a frame at full gain for
+one at unity gain, cut the gain for a frame, and in dim light kept doing so:
+every seventh frame was black.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/libcamera/sensor/camera_sensor_properties.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index 79702bb..87348f2 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -362,7 +362,7 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = {
+ 				.exposureDelay = 2,
+-				.gainDelay = 1,
++				.gainDelay = 2,
+ 				.vblankDelay = 2,
+ 				.hblankDelay = 2
+ 			},
+@@ -414,7 +414,7 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = {
+ 				.exposureDelay = 2,
+-				.gainDelay = 1,
++				.gainDelay = 2,
+ 				.vblankDelay = 2,
+ 				.hblankDelay = 2
+ 			},
+-- 
+2.55.0
+

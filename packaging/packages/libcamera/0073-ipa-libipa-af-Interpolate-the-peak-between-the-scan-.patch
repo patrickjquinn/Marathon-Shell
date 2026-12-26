@@ -1,0 +1,230 @@
+From 292b0aee316cb45b3e90e61b878572e2588bbf57 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 12:25:04 +0000
+Subject: [PATCH 73/75] ipa: libipa: af: Interpolate the peak between the scan
+ steps
+
+With the interpolate tuning parameter, fit a parabola around the peak, so that
+the scan needs fewer, larger steps, and start over on a frame too dark to
+measure instead of taking it for the drop past the peak.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/libipa/af.cpp | 95 +++++++++++++++++++++++++++++++++++++++++--
+ src/ipa/libipa/af.h   | 10 +++++
+ 2 files changed, 102 insertions(+), 3 deletions(-)
+
+diff --git a/src/ipa/libipa/af.cpp b/src/ipa/libipa/af.cpp
+index 4b96b5c..229b999 100644
+--- a/src/ipa/libipa/af.cpp
++++ b/src/ipa/libipa/af.cpp
+@@ -69,6 +69,9 @@ namespace af {
+  * - **scan-drop:** The drop of the variance below its maximum, as a ratio of
+  *   the maximum, that ends a scan as past the peak. Defaults to 0.1; noisier
+  *   statistics need more.
++ * - **interpolate:** Interpolate the peak between the scan steps, so that far
++ *   larger steps do, and wait for frames too dark to measure. Defaults to
++ *   false.
+  * - **map:** A piecewise linear function mapping the LensPosition control, in
+  *   dioptres, to lens units, as a list of dioptre and lens unit pairs.
+  *   Defaults to a linear map of 0 to 10 dioptres over the lens range.
+@@ -90,6 +93,12 @@ static constexpr uint32_t kIgnoreFrame = 10;
+ /* The default variance drop, as a ratio of the maximum, that ends a scan. */
+ static constexpr double kScanDrop = 0.1;
+ 
++/* The frames the lens settles for after the jump back to the fine scan. */
++static constexpr uint32_t kSettleFrames = 1;
++
++/* The unmeasurable frames a scan waits for, as when the exposure settles. */
++static constexpr uint32_t kMaxDarkFrames = 20;
++
+ /* The dioptres the lens range maps to without a map in the tuning data. */
+ static constexpr double kDefaultMaxDioptres = 10.0;
+ 
+@@ -100,7 +109,8 @@ AfAlgorithm::AfAlgorithm()
+ 	  coarseCompleted_(false), minFocus_(0), maxFocus_(kMaxFocusSteps),
+ 	  defaultFocus_(0), tunedMap_(false), coarseStep_(kCoarseSearchStep),
+ 	  fineStep_(kFineSearchStep), maxChange_(kMaxChange),
+-	  skipFrames_(kIgnoreFrame), scanDrop_(kScanDrop)
++	  skipFrames_(kIgnoreFrame), scanDrop_(kScanDrop), interpolate_(false),
++	  darkFrames_(0)
+ {
+ }
+ 
+@@ -144,6 +154,7 @@ int AfAlgorithm::init(const ValueNode &tuningData, const ControlInfoMap &lensCon
+ 	maxChange_ = tuningData["max-change"].get<double>(kMaxChange);
+ 	skipFrames_ = tuningData["skip-frames"].get<uint32_t>(kIgnoreFrame);
+ 	scanDrop_ = tuningData["scan-drop"].get<double>(kScanDrop);
++	interpolate_ = tuningData["interpolate"].get<bool>(false);
+ 
+ 	if (!coarseStep_ || !fineStep_) {
+ 		LOG(Af, Error) << "Invalid scan steps";
+@@ -357,6 +368,8 @@ void AfAlgorithm::startScan(af::ActiveState &state)
+ 	bestFocus_ = minFocus_;
+ 	maxStep_ = maxFocus_;
+ 	coarseCompleted_ = false;
++	samples_.clear();
++	darkFrames_ = 0;
+ 	ignoreCounter_ = skipFrames_;
+ 	afState_ = controls::AfStateScanning;
+ }
+@@ -392,6 +405,15 @@ void AfAlgorithm::scan(af::ActiveState &state)
+  */
+ void AfAlgorithm::afCoarseScan(af::ActiveState &state)
+ {
++	/* A frame too dark to measure is no drop past a peak: start over. */
++	if (interpolate_ && currentVariance_ <= 0.0 && darkFrames_ < kMaxDarkFrames) {
++		const uint32_t darkFrames = darkFrames_ + 1;
++
++		startScan(state);
++		darkFrames_ = darkFrames;
++		return;
++	}
++
+ 	if (afNeedIgnoreFrame())
+ 		return;
+ 
+@@ -400,6 +422,25 @@ void AfAlgorithm::afCoarseScan(af::ActiveState &state)
+ 
+ 	/* The peak is within a coarse step of the best position found. */
+ 	coarseCompleted_ = true;
++
++	if (interpolate_) {
++		/*
++		 * The lens trails the scan, so the peak is rather below the
++		 * interpolated one than above it.
++		 */
++		const uint32_t centre = peak();
++		const uint32_t below = 3 * fineStep_;
++
++		focus_ = centre > minFocus_ + below ? centre - below : minFocus_;
++		maxStep_ = std::min(centre + fineStep_, maxFocus_);
++		bestFocus_ = focus_;
++		state.focus = focus_;
++		state.maxVariance = 0;
++		samples_.clear();
++		ignoreCounter_ = kSettleFrames;
++		return;
++	}
++
+ 	focus_ = bestFocus_ > minFocus_ + coarseStep_ ? bestFocus_ - coarseStep_
+ 						      : minFocus_;
+ 	maxStep_ = std::min(bestFocus_ + coarseStep_, maxFocus_);
+@@ -420,8 +461,52 @@ void AfAlgorithm::afFineScan(af::ActiveState &state)
+ 	if (afNeedIgnoreFrame())
+ 		return;
+ 
+-	if (afScan(state, fineStep_))
+-		state.stable = true;
++	if (!afScan(state, fineStep_))
++		return;
++
++	if (interpolate_)
++		state.focus = peak();
++
++	state.stable = true;
++}
++
++/**
++ * \brief Interpolate the peak of the scan between its steps
++ *
++ * Fit a parabola to the logarithm of the variance around its maximum.
++ *
++ * \return The lens position of the peak
++ */
++uint32_t AfAlgorithm::peak() const
++{
++	const auto best = std::max_element(samples_.begin(), samples_.end(),
++					   [](const auto &a, const auto &b) {
++						   return a.second < b.second;
++					   });
++
++	if (best == samples_.end())
++		return bestFocus_;
++
++	if (best == samples_.begin() || best + 1 == samples_.end())
++		return best->first;
++
++	const auto &before = *(best - 1);
++	const auto &after = *(best + 1);
++	if (before.second <= 0.0 || after.second <= 0.0)
++		return best->first;
++
++	const double x1 = static_cast<double>(before.first) - best->first;
++	const double x2 = static_cast<double>(after.first) - best->first;
++	const double y1 = std::log(before.second / best->second);
++	const double y2 = std::log(after.second / best->second);
++	const double divisor = 2.0 * (x2 * y1 - x1 * y2);
++
++	if (x1 >= 0.0 || x2 <= 0.0 || divisor == 0.0)
++		return best->first;
++
++	const double offset = std::clamp((x2 * x2 * y1 - x1 * x1 * y2) / divisor, x1, x2);
++
++	return std::clamp<int64_t>(std::lround(best->first + offset), minFocus_, maxFocus_);
+ }
+ 
+ /**
+@@ -454,6 +539,8 @@ void AfAlgorithm::afReset(af::ActiveState &state)
+  */
+ bool AfAlgorithm::afScan(af::ActiveState &state, uint32_t step)
+ {
++	samples_.emplace_back(focus_, currentVariance_);
++
+ 	if (currentVariance_ < state.maxVariance * (1.0 - scanDrop_)) {
+ 		state.focus = bestFocus_;
+ 		return true;
+@@ -584,6 +671,8 @@ void AfAlgorithm::process(af::ActiveState &state, double variance)
+ {
+ 	currentVariance_ = variance;
+ 
++	LOG(Af, Debug) << "Variance " << variance << " at " << state.focus;
++
+ 	switch (mode_) {
+ 	case controls::AfModeManual:
+ 		break;
+diff --git a/src/ipa/libipa/af.h b/src/ipa/libipa/af.h
+index 25554ef..72e1f2a 100644
+--- a/src/ipa/libipa/af.h
++++ b/src/ipa/libipa/af.h
+@@ -7,6 +7,9 @@
+ 
+ #pragma once
+ 
++#include <utility>
++#include <vector>
++
+ #include <stdint.h>
+ 
+ #include <linux/v4l2-controls.h>
+@@ -71,6 +74,7 @@ private:
+ 	void afCoarseScan(af::ActiveState &af);
+ 	void afFineScan(af::ActiveState &af);
+ 	bool afScan(af::ActiveState &af, uint32_t step);
++	uint32_t peak() const;
+ 	void afReset(af::ActiveState &af);
+ 	bool afNeedIgnoreFrame();
+ 	void afIgnoreFrameReset();
+@@ -87,6 +91,8 @@ private:
+ 	uint32_t bestFocus_;
+ 	/* Current AF statistic variance. */
+ 	double currentVariance_;
++	/* The positions and variances of the running scan. */
++	std::vector<std::pair<uint32_t, double>> samples_;
+ 	/* The frames are ignore before starting measuring. */
+ 	uint32_t ignoreCounter_;
+ 	/* The designated maximum range of focus scanning. */
+@@ -108,6 +114,10 @@ private:
+ 	double maxChange_;
+ 	uint32_t skipFrames_;
+ 	double scanDrop_;
++	bool interpolate_;
++
++	/* The frames without a variance since the scan started. */
++	uint32_t darkFrames_;
+ };
+ 
+ } /* namespace ipa */
+-- 
+2.55.0
+
