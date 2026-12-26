@@ -91,11 +91,8 @@ struct Navigation1 {
 impl Navigation1 {
     async fn launch_app(&self, app_id: String) -> fdo::Result<bool> {
         not_empty(&app_id)?;
-        let session_gone = if super::launch::is_android_app_id(&app_id) {
-            android_session_owned().await == Some(false)
-        } else {
-            false
-        };
+        let session_gone = super::launch::is_android_app_id(&app_id)
+            && android_session_owned().await == Some(false);
         let id = app_id.clone();
         let ok = ipc::on_gui(&self.qt, move |mut obj| {
             if session_gone {

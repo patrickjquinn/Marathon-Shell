@@ -203,7 +203,7 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "homeRequested"]
         fn home_requested(self: Pin<&mut Tasks>, switcher: bool);
-        /// A window the app shows over itself (a KeelDialog).
+        /// A window the app shows over itself (a `KeelDialog`).
         #[qsignal]
         #[cxx_name = "dialogSurfaceCreated"]
         fn dialog_surface_created(self: Pin<&mut Tasks>, app_id: &QString, surface_id: i32);
