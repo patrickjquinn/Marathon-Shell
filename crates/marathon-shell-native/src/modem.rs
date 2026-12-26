@@ -92,11 +92,40 @@ pub mod qobject {
         #[qproperty(QString, active_number, cxx_name = "activeNumber", READ, NOTIFY = active_number_changed)]
         /// The modem can make calls.
         #[qproperty(bool, has_modem, cxx_name = "hasModem", READ, NOTIFY = modem_changed)]
+        /// Every call there is, the one in front first, as JSON:
+        /// `[{number, state, incoming, answeredMs}]`.
+        #[qproperty(QString, calls, READ, NOTIFY = calls_changed)]
         /// The call's audio: on the loudspeaker; the microphone muted.
         #[qproperty(bool, speakerphone, READ, NOTIFY = call_audio_changed)]
         #[qproperty(bool, call_muted, cxx_name = "callMuted", READ, NOTIFY = call_audio_changed)]
         type Modem = super::ModemRust;
 
+        #[qsignal]
+        #[cxx_name = "callsChanged"]
+        fn calls_changed(self: Pin<&mut Self>);
+        /// Another call comes in while one is up.
+        #[qsignal]
+        #[cxx_name = "waitingCall"]
+        fn waiting_call(self: Pin<&mut Self>, number: &QString);
+        /// The modem or the network refused to hold, swap or join.
+        #[qsignal]
+        #[cxx_name = "callActionFailed"]
+        fn call_action_failed(self: Pin<&mut Self>);
+        /// Holds the call, takes it back, or swaps it with the one on hold.
+        #[qinvokable]
+        #[cxx_name = "holdCall"]
+        fn hold_call(self: Pin<&mut Modem>);
+        /// Answers the waiting call; the one in front ends or goes on hold.
+        #[qinvokable]
+        #[cxx_name = "answerWaiting"]
+        fn answer_waiting(self: Pin<&mut Modem>, end_current: bool);
+        #[qinvokable]
+        #[cxx_name = "declineWaiting"]
+        fn decline_waiting(self: Pin<&mut Modem>);
+        /// Joins the call on hold to the one in front.
+        #[qinvokable]
+        #[cxx_name = "mergeCalls"]
+        fn merge_calls(self: &Modem);
         #[qsignal]
         #[cxx_name = "callAudioChanged"]
         fn call_audio_changed(self: Pin<&mut Self>);
@@ -215,6 +244,11 @@ pub struct ModemRust {
     call_muted: bool,
     call: Option<String>,
     logged: Option<LoggedCall>,
+    /// A second call: waiting, on hold, or joined to the first.
+    other: Option<OtherCall>,
+    /// The waiting call is being answered: it does not ring as the other ends.
+    answering: bool,
+    calls: QString,
     actor: Option<Sender<Command>>,
     firmware_missing: Vec<String>,
 }
@@ -228,7 +262,60 @@ struct LoggedCall {
     rejected: bool,
 }
 
+/// The call that is not in front.
+struct OtherCall {
+    path: Option<String>,
+    number: String,
+    state: String,
+    logged: Option<LoggedCall>,
+}
+
+/// Whether the other call is the one spoken with now: the modem took it up
+/// and left the one in front.
+fn changes_places(front: &str, other: &str) -> bool {
+    other == "active" && front != "active"
+}
+
+/// One call as QML reads it.
+fn call_json(number: &str, state: &str, logged: Option<&LoggedCall>) -> serde_json::Value {
+    serde_json::json!({
+        "number": number,
+        "state": state,
+        "incoming": logged.is_some_and(|l| l.incoming),
+        "answeredMs": logged.and_then(|l| l.answered_ms).unwrap_or(0),
+    })
+}
+
+/// `ModemManager`'s `MMCallState`; a deleted call (None) is over.
+fn state_name(state: Option<u32>) -> &'static str {
+    match state {
+        None => "idle",
+        Some(1) => "dialing",
+        Some(2) => "ringing",
+        Some(3) => "incoming",
+        Some(4) => "active",
+        Some(5) => "held",
+        Some(6) => "waiting",
+        Some(7) => "terminated",
+        Some(_) => "unknown",
+    }
+}
+
+fn over(state: &str) -> bool {
+    matches!(state, "idle" | "terminated")
+}
+
 impl LoggedCall {
+    fn ringing(number: &str) -> Self {
+        Self {
+            number: number.to_owned(),
+            incoming: true,
+            started_ms: now_ms(),
+            answered_ms: None,
+            rejected: false,
+        }
+    }
+
     /// Follows a call's state: an outgoing call is logged from its dialing,
     /// answered or not.
     fn track(logged: &mut Option<Self>, state: &str, number: &str, now: i64) {
@@ -263,6 +350,11 @@ impl LoggedCall {
 }
 
 const SIMULATED_CALL: &str = "/org/freedesktop/ModemManager1/Call/simulate";
+const SIMULATED_WAITING: &str = "/org/freedesktop/ModemManager1/Call/simulate_waiting";
+
+fn simulated(path: &str) -> bool {
+    path.starts_with(SIMULATED_CALL)
+}
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -286,12 +378,19 @@ enum Command {
     Call(String, CallAction),
     /// Ends every call the modem has, tracked or not.
     HangupAll,
+    /// Active calls on hold, or ended with `true`; then the waiting call, or
+    /// else the one on hold, is taken up.
+    Next(bool),
     Inhibit(bool),
 }
 
 enum CallAction {
     Accept,
     Hangup,
+    /// Hangs up this call and no other.
+    End,
+    /// Joins this call, on hold, to the active one.
+    Join,
     Dtmf(String),
 }
 
@@ -315,6 +414,7 @@ impl cxx_qt::Initialize for Modem {
         let mut rust = self.as_mut().rust_mut();
         rust.actor = Some(tx);
         rust.call_state = QString::from("idle");
+        rust.calls = QString::from("[]");
         rust.firmware_missing = firmware_missing(FIRMWARE_MISSING);
         let push = |obj: Pin<&mut Self>| ipc::signal("Modem", "StateChanged", (state(&obj),));
         self.as_mut().on_modem_available_changed(push).release();
@@ -339,6 +439,14 @@ impl cxx_qt::Initialize for Modem {
             .release();
         self.as_mut()
             .on_incoming_call(|_, n| ipc::signal("Telephony", "IncomingCall", (n.to_string(),)))
+            .release();
+        self.as_mut()
+            .on_calls_changed(|obj| {
+                ipc::signal("Telephony", "CallsChanged", (obj.calls.to_string(),));
+            })
+            .release();
+        self.as_mut()
+            .on_call_action_failed(|_| ipc::signal("Telephony", "CallActionFailed", ()))
             .release();
         self.as_mut()
             .on_call_failed(|_, r| ipc::signal("Telephony", "CallFailed", (r.to_string(),)))
@@ -394,6 +502,25 @@ impl Modem {
         if !self.has_modem {
             return self.call_failed(&QString::from(fl!("modem-none")));
         }
+        // A call that is up goes on hold for the new one; the network has
+        // room for two. An emergency call takes the place of either.
+        if !over(&self.call_state.to_string()) {
+            let front = self.call_state.to_string();
+            let room = self.other.is_none() && matches!(front.as_str(), "active" | "held");
+            if !room && !emergency {
+                return self.call_action_failed();
+            }
+            self.as_mut().end_other();
+            if front == "active" {
+                self.command(Command::Next(false));
+            }
+            let mut front = self.as_mut().take_front();
+            if front.state == "active" {
+                "held".clone_into(&mut front.state);
+            }
+            self.as_mut().rust_mut().other = Some(front);
+            self.as_mut().rust_mut().call_state = QString::from("idle");
+        }
         // The call screen opens at once; ModemManager's call states follow.
         self.as_mut().set_active_number(&number.to_string());
         self.as_mut().set_call_state("dialing");
@@ -430,13 +557,17 @@ impl Modem {
         let Some(call) = self.call.clone() else {
             return;
         };
-        if call != SIMULATED_CALL {
+        if !simulated(&call) {
             self.command(Command::Call(call, CallAction::Accept));
         }
         self.as_mut().set_call_state("active");
     }
 
     fn hangup(mut self: Pin<&mut Self>) {
+        // Joined calls end together.
+        if self.other.as_ref().is_some_and(|o| o.state == "active") {
+            self.as_mut().end_other();
+        }
         // With no call of ours the modem may still have one: end call ends it.
         let Some(call) = self.call.clone() else {
             self.command(Command::HangupAll);
@@ -448,10 +579,171 @@ impl Modem {
                 logged.rejected = true;
             }
         }
-        if call != SIMULATED_CALL {
-            self.command(Command::Call(call, CallAction::Hangup));
+        if !simulated(&call) {
+            let end = if self.other.is_some() {
+                CallAction::End
+            } else {
+                CallAction::Hangup
+            };
+            self.command(Command::Call(call, end));
         }
         self.set_call_state("idle");
+    }
+
+    /// The call in front, taken from its place.
+    fn take_front(mut self: Pin<&mut Self>) -> OtherCall {
+        let (number, state) = (self.active_number.to_string(), self.call_state.to_string());
+        let mut rust = self.as_mut().rust_mut();
+        OtherCall {
+            path: rust.call.take(),
+            number,
+            state,
+            logged: rust.logged.take(),
+        }
+    }
+
+    /// Puts a call in front, whose state it keeps.
+    fn put_front(mut self: Pin<&mut Self>, call: OtherCall) {
+        let state = QString::from(call.state.as_str());
+        let mut rust = self.as_mut().rust_mut();
+        rust.call = call.path;
+        rust.logged = call.logged;
+        rust.call_state = state.clone();
+        self.as_mut().set_active_number(&call.number);
+        self.as_mut().call_state_changed(&state);
+        self.show_calls();
+    }
+
+    fn show_calls(mut self: Pin<&mut Self>) {
+        let front = self.call_state.to_string();
+        let mut calls = Vec::new();
+        if !over(&front) {
+            calls.push(call_json(
+                &self.active_number.to_string(),
+                &front,
+                self.logged.as_ref(),
+            ));
+        }
+        if let Some(other) = &self.other {
+            calls.push(call_json(
+                &other.number,
+                &other.state,
+                other.logged.as_ref(),
+            ));
+        }
+        let calls = QString::from(serde_json::Value::from(calls).to_string().as_str());
+        if self.calls != calls {
+            self.as_mut().rust_mut().calls = calls;
+            self.calls_changed();
+        }
+    }
+
+    fn hold_call(self: Pin<&mut Self>) {
+        self.next(false);
+    }
+
+    fn answer_waiting(mut self: Pin<&mut Self>, end_current: bool) {
+        if self.other.as_ref().is_some_and(|o| o.state == "waiting") {
+            self.as_mut().rust_mut().answering = true;
+            self.next(end_current);
+        }
+    }
+
+    fn next(mut self: Pin<&mut Self>, end_current: bool) {
+        if !self.call.as_deref().is_some_and(simulated) {
+            return self.command(Command::Next(end_current));
+        }
+        let held = self.call_state.to_string() == "held";
+        self.as_mut()
+            .set_call_state(if held { "active" } else { "held" });
+        if self.other.is_some() {
+            self.as_mut().other_changed("active");
+            if end_current {
+                self.other_over();
+            }
+        }
+    }
+
+    fn decline_waiting(mut self: Pin<&mut Self>) {
+        if self.other.as_ref().is_none_or(|o| o.state != "waiting") {
+            return;
+        }
+        if let Some(logged) = self
+            .as_mut()
+            .rust_mut()
+            .other
+            .as_mut()
+            .and_then(|o| o.logged.as_mut())
+        {
+            logged.rejected = true;
+        }
+        self.end_other();
+    }
+
+    fn merge_calls(&self) {
+        let Some(other) = &self.other else { return };
+        let held = if other.state == "held" {
+            other.path.clone()
+        } else {
+            self.call.clone()
+        };
+        if let Some(held) = held {
+            self.command(Command::Call(held, CallAction::Join));
+        }
+    }
+
+    /// Ends the call that is not in front.
+    fn end_other(self: Pin<&mut Self>) {
+        if let Some(path) = self.other.as_ref().and_then(|o| o.path.clone()) {
+            if !simulated(&path) {
+                self.command(Command::Call(path, CallAction::End));
+            }
+        }
+        self.other_over();
+    }
+
+    /// The call that is not in front is over: into the history.
+    fn other_over(mut self: Pin<&mut Self>) {
+        let Some(other) = self.as_mut().rust_mut().other.take() else {
+            return;
+        };
+        if let Some(call) = other.logged {
+            self.as_mut().call_ended(
+                &QString::from(call.number.as_str()),
+                &QString::from(call.kind()),
+                call.started_ms,
+                call.duration(now_ms()),
+            );
+        }
+        self.show_calls();
+    }
+
+    fn other_changed(mut self: Pin<&mut Self>, state: &str) {
+        if over(state) {
+            return self.other_over();
+        }
+        let front = self.call_state.to_string();
+        if let Some(other) = self.as_mut().rust_mut().other.as_mut() {
+            state.clone_into(&mut other.state);
+            if state == "active" {
+                if let Some(logged) = &mut other.logged {
+                    logged.answered_ms.get_or_insert_with(now_ms);
+                }
+            }
+        }
+        if changes_places(&front, state) {
+            self.as_mut().swap_places();
+        }
+        self.show_calls();
+    }
+
+    fn swap_places(mut self: Pin<&mut Self>) {
+        let Some(other) = self.as_mut().rust_mut().other.take() else {
+            return;
+        };
+        let front = self.as_mut().take_front();
+        self.as_mut().rust_mut().other = Some(front);
+        self.put_front(other);
     }
 
     fn send_dtmf(&self, digit: &QString) {
@@ -464,7 +756,12 @@ impl Modem {
     }
 
     fn simulate_incoming_call(self: Pin<&mut Self>, number: &QString) {
-        self.call_added(SIMULATED_CALL.to_owned(), true, &number.to_string());
+        let path = if self.call.is_some() {
+            SIMULATED_WAITING
+        } else {
+            SIMULATED_CALL
+        };
+        self.call_added(path.to_owned(), true, &number.to_string());
     }
 
     fn simulate_call_state_change(self: Pin<&mut Self>, state: &QString) {
@@ -494,7 +791,8 @@ impl Modem {
         if self.active_number.to_string() != number {
             let number = QString::from(number);
             self.as_mut().rust_mut().active_number = number.clone();
-            self.active_number_changed(&number);
+            self.as_mut().active_number_changed(&number);
+            self.show_calls();
         }
     }
 
@@ -503,6 +801,9 @@ impl Modem {
     fn set_call_state(mut self: Pin<&mut Self>, state: &str) {
         if self.call_state.to_string() == state {
             return;
+        }
+        if over(state) && self.other.is_some() {
+            return self.front_over();
         }
         let qstate = QString::from(state);
         self.as_mut().rust_mut().call_state = qstate.clone();
@@ -532,6 +833,7 @@ impl Modem {
             &number,
             now_ms(),
         );
+        self.as_mut().show_calls();
         if ended {
             // The next call starts on the earpiece with the microphone open.
             self.as_mut().set_speakerphone(false);
@@ -549,16 +851,61 @@ impl Modem {
         }
     }
 
+    /// The call in front is over and there is another: that one comes to the
+    /// front, and rings if nobody has answered it.
+    fn front_over(mut self: Pin<&mut Self>) {
+        let Some(mut next) = self.as_mut().rust_mut().other.take() else {
+            return;
+        };
+        let ended = self.as_mut().take_front();
+        let waited = next.state == "waiting";
+        if waited {
+            "incoming".clone_into(&mut next.state);
+        }
+        let rings = waited && !self.answering;
+        let number = QString::from(next.number.as_str());
+        self.as_mut().put_front(next);
+        if rings {
+            self.as_mut().incoming_call(&number);
+        }
+        if let Some(call) = ended.logged {
+            self.call_ended(
+                &QString::from(call.number.as_str()),
+                &QString::from(call.kind()),
+                call.started_ms,
+                call.duration(now_ms()),
+            );
+        }
+    }
+
     fn call_added(mut self: Pin<&mut Self>, path: String, incoming: bool, number: &str) {
-        if incoming {
-            self.as_mut().rust_mut().call = Some(path);
-            self.as_mut().rust_mut().logged = Some(LoggedCall {
+        if incoming && !over(&self.call_state.to_string()) {
+            if self.call.as_deref() == Some(path.as_str()) || self.is_other(&path) {
+                return;
+            }
+            let logged = LoggedCall::ringing(number);
+            if self.other.is_some() {
+                // A third call: there is no room for it.
+                self.command(Command::Call(path, CallAction::End));
+                return self.call_ended(
+                    &QString::from(number),
+                    &QString::from(logged.kind()),
+                    logged.started_ms,
+                    0,
+                );
+            }
+            self.as_mut().rust_mut().answering = false;
+            self.as_mut().rust_mut().other = Some(OtherCall {
+                path: Some(path),
                 number: number.to_owned(),
-                incoming: true,
-                started_ms: now_ms(),
-                answered_ms: None,
-                rejected: false,
+                state: "waiting".to_owned(),
+                logged: Some(logged),
             });
+            self.as_mut().show_calls();
+            self.waiting_call(&QString::from(number));
+        } else if incoming {
+            self.as_mut().rust_mut().call = Some(path);
+            self.as_mut().rust_mut().logged = Some(LoggedCall::ringing(number));
             self.as_mut().set_active_number(number);
             self.as_mut().incoming_call(&QString::from(number));
             self.set_call_state("incoming");
@@ -573,6 +920,16 @@ impl Modem {
     }
 
     fn call_number(mut self: Pin<&mut Self>, path: &str, number: &str) {
+        if self.is_other(path) {
+            if let Some(other) = self.as_mut().rust_mut().other.as_mut() {
+                number.clone_into(&mut other.number);
+                if let Some(logged) = &mut other.logged {
+                    number.clone_into(&mut logged.number);
+                }
+            }
+            self.show_calls();
+            return;
+        }
         if self.call.as_deref() != Some(path) {
             return;
         }
@@ -582,23 +939,29 @@ impl Modem {
         self.set_active_number(number);
     }
 
-    fn call_changed(self: Pin<&mut Self>, path: &str, state: Option<u32>) {
+    fn is_other(&self, path: &str) -> bool {
+        self.other
+            .as_ref()
+            .is_some_and(|o| o.path.as_deref() == Some(path))
+    }
+
+    fn call_changed(mut self: Pin<&mut Self>, path: &str, state: Option<u32>) {
+        let state = state_name(state);
+        if self.is_other(path) {
+            return self.other_changed(state);
+        }
         if self.call.as_deref() != Some(path) {
             return;
         }
-        // ModemManager's MMCallState; a deleted call (None) is over.
-        let state = match state {
-            None => "idle",
-            Some(1) => "dialing",
-            Some(2) => "ringing",
-            Some(3) => "incoming",
-            Some(4) => "active",
-            Some(5) => "held",
-            Some(6) => "waiting",
-            Some(7) => "terminated",
-            Some(_) => "unknown",
-        };
-        self.set_call_state(state);
+        self.as_mut().set_call_state(state);
+        // The other may have been taken up before this one's hold was heard of.
+        if self
+            .other
+            .as_ref()
+            .is_some_and(|o| changes_places(state, &o.state))
+        {
+            self.swap_places();
+        }
     }
 
     fn enable(&self) {
@@ -942,6 +1305,36 @@ impl Telephony1 {
     async fn hangup(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
         phone(&h).await?;
         ipc::on_gui(&self.qt, Modem::hangup).await
+    }
+
+    /// Every call there is, the one in front first, as `calls` in QML.
+    async fn calls(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<String> {
+        phone(&h).await?;
+        ipc::on_gui(&self.qt, |obj| obj.calls.to_string()).await
+    }
+
+    async fn hold_call(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        phone(&h).await?;
+        ipc::on_gui(&self.qt, Modem::hold_call).await
+    }
+
+    async fn answer_waiting(
+        &self,
+        end_current: bool,
+        #[zbus(header)] h: Header<'_>,
+    ) -> fdo::Result<()> {
+        phone(&h).await?;
+        ipc::on_gui(&self.qt, move |obj| obj.answer_waiting(end_current)).await
+    }
+
+    async fn decline_waiting(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        phone(&h).await?;
+        ipc::on_gui(&self.qt, Modem::decline_waiting).await
+    }
+
+    async fn merge_calls(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        phone(&h).await?;
+        ipc::on_gui(&self.qt, |obj| obj.merge_calls()).await
     }
 
     #[zbus(name = "SendDTMF")]
@@ -2005,8 +2398,14 @@ async fn act(
                 Ok(call) => call,
                 Err(e) => {
                     let reason = format!("CreateCall: {e}");
-                    qt.queue(move |obj| obj.call_failed(&QString::from(reason.as_str())))
-                        .ok();
+                    qt.queue(move |mut obj| {
+                        // A call on hold for this one comes back to the front.
+                        if obj.call.is_none() && obj.call_state.to_string() == "dialing" {
+                            obj.as_mut().set_call_state("idle");
+                        }
+                        obj.call_failed(&QString::from(reason.as_str()));
+                    })
+                    .ok();
                     return Err(e);
                 }
             };
@@ -2032,10 +2431,21 @@ async fn act(
                         hangup_all(bus, path).await
                     }
                 },
+                CallAction::End => call.hangup().await,
                 CallAction::Dtmf(digit) => call.send_dtmf(&digit).await,
+                CallAction::Join => refused(qt, call.join_multiparty().await),
             }
         }
         Command::HangupAll => hangup_all(bus, path).await,
+        Command::Next(end_current) => {
+            let voice = VoiceProxy::builder(bus).path(path).build().await?;
+            let taken = if end_current {
+                voice.hangup_and_accept().await
+            } else {
+                voice.hold_and_accept().await
+            };
+            refused(qt, taken)
+        }
         Command::Roaming(allowed) => data_roaming(bus, allowed).await,
         Command::Data(..)
         | Command::DataRetry(_)
@@ -2043,6 +2453,18 @@ async fn act(
         | Command::Wake(_)
         | Command::HoldOver => Ok(()),
     }
+}
+
+/// Tells the person when the modem or the network said no.
+fn refused(qt: &Qt, answer: zbus::Result<()>) -> zbus::Result<()> {
+    if answer.is_err() {
+        qt.queue(|mut obj| {
+            obj.as_mut().rust_mut().answering = false;
+            obj.call_action_failed();
+        })
+        .ok();
+    }
+    answer
 }
 
 async fn hangup_all(bus: &zbus::Connection, modem: OwnedObjectPath) -> zbus::Result<()> {
@@ -2381,6 +2803,8 @@ async fn inhibit_calls(bus: &zbus::Connection) -> Option<zbus::OwnedFd> {
 trait Voice {
     fn create_call(&self, properties: HashMap<&str, Value<'_>>) -> zbus::Result<OwnedObjectPath>;
     fn hangup_all(&self) -> zbus::Result<()>;
+    fn hold_and_accept(&self) -> zbus::Result<()>;
+    fn hangup_and_accept(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -2392,15 +2816,16 @@ trait Call {
     fn accept(&self) -> zbus::Result<()>;
     fn hangup(&self) -> zbus::Result<()>;
     fn send_dtmf(&self, dtmf: &str) -> zbus::Result<()>;
+    fn join_multiparty(&self) -> zbus::Result<()>;
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
-        add_check_route, call_change, firmware_missing, gsm_settings, is_check_route, is_emergency,
-        mm_enum, network_type, set_data, Event, LoggedCall, SavedSettings, Snapshot, POWER_LOW,
-        POWER_ON,
+        add_check_route, call_change, call_json, changes_places, firmware_missing, gsm_settings,
+        is_check_route, is_emergency, mm_enum, network_type, set_data, state_name, Event,
+        LoggedCall, SavedSettings, Snapshot, POWER_LOW, POWER_ON,
     };
 
     #[test]
@@ -2454,6 +2879,30 @@ mod tests {
             answered.map(|c| (c.kind(), c.started_ms, c.duration(28_000))),
             Some(("outgoing", 1_000, 17))
         );
+    }
+
+    #[test]
+    fn the_call_taken_up_comes_to_the_front() {
+        assert!(changes_places("held", "active"));
+        // The network answers the second before the first's hold is heard of.
+        assert!(!changes_places("active", "active"));
+        assert!(!changes_places("active", "held"));
+        assert!(!changes_places("active", "waiting"));
+        assert_eq!(state_name(Some(5)), "held");
+        assert_eq!(state_name(None), "idle");
+    }
+
+    #[test]
+    fn a_call_tells_when_it_was_answered() {
+        let mut logged = Some(LoggedCall::ringing("+15550100"));
+        assert_eq!(
+            call_json("+15550100", "waiting", logged.as_ref())["answeredMs"],
+            0
+        );
+        LoggedCall::track(&mut logged, "active", "+15550100", 5_000);
+        let shown = call_json("+15550100", "active", logged.as_ref());
+        assert_eq!(shown["answeredMs"], 5_000);
+        assert_eq!(shown["incoming"], true);
     }
 
     #[test]

@@ -26,6 +26,10 @@ ApplicationWindow {
     property real callStartedAt: 0
     readonly property string callState: Telephony.callState
     readonly property bool inCall: callState !== "idle" && callState !== "terminated"
+    // Every call, the one in front first: { number, state, incoming, answeredMs }.
+    readonly property var calls: Phone.parseCalls(Telephony.calls)
+    // The one that is not in front; a waiting call is the shell's to answer.
+    readonly property var otherCall: calls.find((c, i) => i > 0 && c.state !== "waiting") || null
 
     property var callLogSeen: ConfigurationValue {
         key: "/apps/phone/callLogSeen"
@@ -179,6 +183,17 @@ ApplicationWindow {
             });
     }
 
+    // To the dialer; its banner leads back to the call.
+    function addCall() {
+        const page = callPage;
+        callPage = null;
+        dialedNumber = "";
+        popBelow(page);
+        const main = pageStack.currentPage as MainPage;
+        if (main && main.tabs)
+            main.tabs.moveTo(0);
+    }
+
     function finishCall() {
         callNumber = "";
         callName = "";
@@ -288,8 +303,22 @@ ApplicationWindow {
                 root.showCallPage();
             }
         }
+        // Another call came to the front: swapped, answered, or the last one left.
+        function onCallsChanged() {
+            const front = Phone.parseCalls(Telephony.calls)[0];
+            if (!front || front.number === "" || front.number === root.callNumber || Phone.sameNumber(front.number, root.callNumber))
+                return;
+            root.callNumber = front.number;
+            root.callName = root.contactName(front.number);
+            root.callStartedAt = front.answeredMs;
+        }
+        function onCallActionFailed() {
+            Notices.show(qsTr("The network didn't allow that."));
+        }
         function onCallFailed(reason) {
-            root.closeCallPages();
+            // The call that was up is still there.
+            if (!root.inCall)
+                root.closeCallPages();
             Notices.show(reason === "No modem available" ? qsTr("Calls aren't available: no SIM or modem was found.") : qsTr("The call couldn't be connected. Check your signal and try again."));
         }
     }

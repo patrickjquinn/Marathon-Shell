@@ -11,6 +11,8 @@ Item {
     property string callerNumber: ""
     property string callerName: ""
     property bool isRinging: false
+    // Another call rings while one is up: no ringtone over the call.
+    property bool waiting: false
     property bool answered: false
     property bool pinShown: false
     // Answered while locked: the call stays here and the session stays locked.
@@ -39,25 +41,47 @@ Item {
         callerNumber = number;
         callerName = name || "";
         answered = false;
+        waiting = false;
         isRinging = true;
         AudioManagerCpp.playRingtone();
         HapticManager.vibrate(1000);
         Logger.info("IncomingCallOverlay", "Showing call from: " + number);
     }
 
+    function showWaiting(number, name) {
+        callerNumber = number;
+        callerName = name || "";
+        waiting = true;
+        isRinging = true;
+        HapticManager.vibrate(400);
+        Logger.info("IncomingCallOverlay", "A second call is waiting");
+    }
+
     // Ends the ringing prompt; an answered call stays on screen while locked.
     function hide() {
         isRinging = false;
+        waiting = false;
         AudioManagerCpp.stopRingtone();
         Logger.info("IncomingCallOverlay", "Hiding call overlay");
     }
 
     function answer() {
+        if (waiting)
+            return answerWaiting(false);
         Logger.info("IncomingCallOverlay", "Call answered");
         HapticManager.heavy();
         connected();
         // Last: the call state change can unload this overlay.
         Modem.answer();
+    }
+
+    // The call that is up goes on hold, or ends.
+    function answerWaiting(endCurrent) {
+        HapticManager.heavy();
+        hide();
+        UIStore.openApp("phone", qsTr("Phone"), "");
+        // Last: the calls changing can unload this overlay.
+        Modem.answerWaiting(endCurrent);
     }
 
     // The call is up, answered here or elsewhere (a headset, another client):
@@ -73,9 +97,13 @@ Item {
     function decline() {
         Logger.info("IncomingCallOverlay", "Call declined");
         HapticManager.medium();
+        const second = waiting;
         hide();
         // Last: the call state change can unload this overlay.
-        Modem.hangup();
+        if (second)
+            Modem.declineWaiting();
+        else
+            Modem.hangup();
     }
 
     function silence() {
@@ -207,7 +235,7 @@ Item {
             id: status
 
             anchors.horizontalCenter: parent.horizontalCenter
-            text: callOverlay.isRinging ? (Modem.operatorName ? qsTr("Incoming call · %1").arg(Modem.operatorName) : qsTr("Incoming call")) : qsTr("On call · %1").arg(callOverlay.duration(callOverlay.elapsed))
+            text: callOverlay.waiting ? qsTr("Another call") : callOverlay.isRinging ? (Modem.operatorName ? qsTr("Incoming call · %1").arg(Modem.operatorName) : qsTr("Incoming call")) : qsTr("On call · %1").arg(callOverlay.duration(callOverlay.elapsed))
             font.pixelSize: Silica.Theme.fontSizeSmall
             font.features: ({
                     "tnum": 1
@@ -347,17 +375,26 @@ Item {
         }
         CallButton {
             objectName: "silenceCall"
+            visible: !callOverlay.waiting
             box: callOverlay.bigButton
             iconName: "bell-slash"
             label: qsTr("Silence")
             onActivated: callOverlay.silence()
         }
         CallButton {
+            objectName: "endAndAnswer"
+            visible: callOverlay.waiting
+            box: callOverlay.bigButton
+            iconName: "phone-transfer"
+            label: qsTr("End and answer")
+            onActivated: callOverlay.answerWaiting(true)
+        }
+        CallButton {
             objectName: "answerCall"
             size: callOverlay.bigButton
             fill: "#289048"
             iconName: "phone"
-            label: qsTr("Answer")
+            label: callOverlay.waiting ? qsTr("Hold and answer") : qsTr("Answer")
             onActivated: callOverlay.answer()
         }
     }

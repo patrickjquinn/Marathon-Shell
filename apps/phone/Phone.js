@@ -54,6 +54,15 @@ function sameNumber(a, b) {
     return x.slice(-9) === y.slice(-9);
 }
 
+// Telephony.calls, the one in front first.
+function parseCalls(json) {
+    try {
+        return JSON.parse(json || "[]");
+    } catch (e) {
+        return [];
+    }
+}
+
 // A carrier code such as *100#, which goes to the network as USSD, as
 // marathon-telephonyd checks it; *#06# (the IMEI) is not one.
 function isUssd(code) {

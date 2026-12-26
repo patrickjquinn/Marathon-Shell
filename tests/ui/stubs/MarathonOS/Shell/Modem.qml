@@ -9,6 +9,8 @@ QtObject {
     property var activeBroadcasts: []
     property string operatorName: ""
     property bool speakerphone: false
+    property string calls: "[]"
+    property var log: []
     property bool callMuted: false
     function setSpeakerphone(on) {
         speakerphone = on;
@@ -17,6 +19,12 @@ QtObject {
         callMuted = muted;
     }
     signal broadcastReceived(var broadcast)
+    function answerWaiting(endCurrent) {
+        log = log.concat(["answerWaiting:" + endCurrent]);
+    }
+    function declineWaiting() {
+        log = log.concat(["declineWaiting"]);
+    }
     function answer() {
         callState = "active";
     }

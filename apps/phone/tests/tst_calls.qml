@@ -136,6 +136,95 @@ TestCase {
         tryVerify(() => app.pageStack.depth === 1 && !app.pageStack.busy);
     }
 
+    function inCall(state, others) {
+        const app = makeApp();
+        app.call("5551234567");
+        tryVerify(() => app.callPage !== null);
+        waitIdle(app);
+        Telephony.setState(state);
+        Telephony.setCalls([
+            {
+                number: "5551234567",
+                state: state,
+                incoming: false,
+                answeredMs: 1000
+            }
+        ].concat(others));
+        return app;
+    }
+
+    function held(number) {
+        return {
+            number: number,
+            state: "held",
+            incoming: true,
+            answeredMs: 5000
+        };
+    }
+
+    function test_holdAndAddWithOneCall() {
+        const app = inCall("active", []);
+        const page = app.callPage;
+        verify(!findChild(page, "otherCallLabel").visible);
+        compare(findChild(page, "holdLabel").text, "Hold");
+        findChild(page, "holdButton").clicked(null);
+        compare(Telephony.log[1], "hold");
+        Telephony.setState("held");
+        verify(findChild(page, "holdButton").checked);
+        compare(findChild(page, "statusLabel").text, "On hold");
+        compare(findChild(page, "addLabel").text, "Add call");
+        findChild(page, "addButton").clicked(null);
+        tryVerify(() => app.callPage === null && app.pageStack.depth === 1 && !app.pageStack.busy);
+        verify(app.inCall);
+        verify(findChild(app.pageStack.currentPage, "returnToCall").visible);
+    }
+
+    function test_swapAndJoinWithTwoCalls() {
+        const app = inCall("active", [held("0871234567")]);
+        const page = app.callPage;
+        compare(findChild(page, "otherCallLabel").text, "087 123 4567 on hold");
+        compare(findChild(page, "holdLabel").text, "Swap");
+        compare(findChild(page, "addLabel").text, "Join");
+        findChild(page, "holdButton").clicked(null);
+        findChild(page, "addButton").clicked(null);
+        compare(Telephony.log.slice(1), ["hold", "merge"]);
+        Telephony.setCalls([
+            {
+                number: "0871234567",
+                state: "active",
+                incoming: true,
+                answeredMs: 5000
+            },
+            held("5551234567")]);
+        compare(findChild(page, "nameLabel").text, "087 123 4567");
+        compare(app.callStartedAt, 5000);
+        compare(findChild(page, "otherCallLabel").text, "Grace Hopper on hold");
+    }
+
+    function test_endingOneOfTwoCallsKeepsThePage() {
+        const app = inCall("active", [held("0871234567")]);
+        findChild(app.callPage, "endCallButton").clicked(null);
+        verify(app.callPage !== null);
+        Telephony.setState("held");
+        Telephony.setCalls([held("0871234567")]);
+        compare(findChild(app.callPage, "nameLabel").text, "087 123 4567");
+        compare(findChild(app.callPage, "statusLabel").text, "On hold");
+        verify(!findChild(app.callPage, "otherCallLabel").visible);
+    }
+
+    function test_aWaitingCallIsNotOnHold() {
+        const app = inCall("active", [
+            {
+                number: "0871234567",
+                state: "waiting",
+                incoming: true,
+                answeredMs: 0
+            }
+        ]);
+        verify(app.otherCall === null);
+        compare(findChild(app.callPage, "nameLabel").text, "Grace Hopper");
+    }
+
     function test_callTogglesAreLabelledSwitches() {
         const app = makeApp();
         app.call("5551234567");

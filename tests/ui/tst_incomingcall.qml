@@ -77,6 +77,25 @@ TestCase {
         compare(UIStore.opened, ["phone"]);
     }
 
+    function test_aSecondCallIsHeldEndedOrDeclined() {
+        const call = host.item;
+        call.hide();
+        Modem.log = [];
+        const taps = [["answerCall", "answerWaiting:false"], ["endAndAnswer", "answerWaiting:true"], ["declineCall", "declineWaiting"]];
+        for (const [name, asked] of taps) {
+            call.showWaiting("+1234567890", "");
+            waitForRendering(call);
+            verify(call.isRinging);
+            verify(!findChild(call, "silenceCall").visible);
+            mouseClick(findChild(call, name).children[0]);
+            verify(!call.isRinging);
+            compare(Modem.log[Modem.log.length - 1], asked);
+        }
+        call.show("+1234567890", "");
+        verify(!findChild(call, "endAndAnswer").visible);
+        verify(findChild(call, "silenceCall").visible);
+    }
+
     function test_aCallAnsweredElsewhereOpensThePhone() {
         host.item.connected();
         compare(UIStore.opened, ["phone"]);
