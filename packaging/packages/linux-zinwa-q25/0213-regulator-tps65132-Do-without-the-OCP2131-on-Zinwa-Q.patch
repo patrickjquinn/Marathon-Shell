@@ -1,0 +1,144 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 26 Dec 2026 21:12:34 +0000
+Subject: [PATCH] regulator: tps65132: Do without the OCP2131 on Zinwa Q25s
+ that lack it
+
+Some Zinwa Q25s are built without the OCP2131 panel bias. GPIO84, the
+chip's enable line, lights the panel on its own there. The driver waited
+for the chip to answer and deferred for ever, and the panel and the
+display pipeline with it, so the screen stayed black.
+
+When an "ocs,ocp2131" does not acknowledge twenty reads, register the
+two regulators with their enable line alone and only remember the
+voltage. A chip that is there answers the second read at the latest and
+is driven as before.
+---
+ drivers/regulator/tps65132-regulator.c | 59 +++++++++++++++++++++++---
+ 1 file changed, 54 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/regulator/tps65132-regulator.c b/drivers/regulator/tps65132-regulator.c
+index 019fd98..1ff1b36 100644
+--- a/drivers/regulator/tps65132-regulator.c
++++ b/drivers/regulator/tps65132-regulator.c
+@@ -22,6 +22,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/driver.h>
+ #include <linux/regulator/machine.h>
+@@ -36,6 +37,7 @@
+ #define TPS65132_VOUT_VMIN		4000000
+ #define TPS65132_VOUT_VMAX		6000000
+ #define TPS65132_VOUT_STEP		100000
++#define TPS65132_VOUT_DEFAULT_SEL	14	/* 5.4 V */
+ 
+ #define TPS65132_REG_APPS_DIS_VPOS		BIT(0)
+ #define TPS65132_REG_APPS_DIS_VNEG		BIT(1)
+@@ -56,6 +58,8 @@ struct tps65132_reg_pdata {
+ struct tps65132_regulator {
+ 	struct device *dev;
+ 	struct tps65132_reg_pdata reg_pdata[TPS65132_MAX_REGULATORS];
++	struct regulator_desc absent_desc[TPS65132_MAX_REGULATORS];
++	unsigned int absent_sel[TPS65132_MAX_REGULATORS];
+ };
+ 
+ static int tps65132_regulator_enable(struct regulator_dev *rdev)
+@@ -128,6 +132,35 @@ static const struct regulator_ops tps65132_regulator_ops = {
+ 	.set_active_discharge = regulator_set_active_discharge_regmap,
+ };
+ 
++/*
++ * Some Zinwa Q25s have no OCP2131: the enable line alone lights the panel.
++ * Without the chip the voltage is only remembered, for the panel's sake.
++ */
++static int tps65132_absent_get_sel(struct regulator_dev *rdev)
++{
++	struct tps65132_regulator *tps = rdev_get_drvdata(rdev);
++
++	return tps->absent_sel[rdev_get_id(rdev)];
++}
++
++static int tps65132_absent_set_sel(struct regulator_dev *rdev, unsigned int sel)
++{
++	struct tps65132_regulator *tps = rdev_get_drvdata(rdev);
++
++	tps->absent_sel[rdev_get_id(rdev)] = sel;
++	return 0;
++}
++
++static const struct regulator_ops tps65132_absent_ops = {
++	.enable = tps65132_regulator_enable,
++	.disable = tps65132_regulator_disable,
++	.is_enabled = tps65132_regulator_is_enabled,
++	.list_voltage = regulator_list_voltage_linear,
++	.map_voltage = regulator_map_voltage_linear,
++	.get_voltage_sel = tps65132_absent_get_sel,
++	.set_voltage_sel = tps65132_absent_set_sel,
++};
++
+ static int tps65132_of_parse_cb(struct device_node *np,
+ 				const struct regulator_desc *desc,
+ 				struct regulator_config *config)
+@@ -224,10 +257,14 @@ static int tps65132_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
+ 	struct tps65132_regulator *tps;
++	const struct regulator_desc *desc;
+ 	struct regulator_dev *rdev;
+ 	struct regmap *rmap;
+ 	struct regulator_config config = { };
+ 	unsigned int val;
++	bool optional = of_device_is_compatible(dev->of_node, "ocs,ocp2131");
++	int max_tries = optional ? 20 : 3;
++	bool absent = false;
+ 	int id, tries;
+ 	int ret;
+ 
+@@ -243,15 +280,19 @@ static int tps65132_probe(struct i2c_client *client)
+ 	}
+ 
+ 	/* Some parts NAK the first transfer after power-up; retry it here. */
+-	for (tries = 0; tries < 3; tries++) {
++	for (tries = 0; tries < max_tries; tries++) {
+ 		ret = regmap_read(rmap, TPS65132_REG_VPOS, &val);
+ 		if (!ret)
+ 			break;
+ 		usleep_range(1000, 2000);
+ 	}
+-	if (ret)
++	if (ret == -ENXIO && optional) {
++		dev_warn(dev, "no chip, using its enable line alone\n");
++		absent = true;
++	} else if (ret) {
+ 		return dev_err_probe(dev, -EPROBE_DEFER, "no response: %d\n", ret);
+-	if (tries)
++	}
++	if (tries && !absent)
+ 		dev_info(dev, "responded after %d failed read(s)\n", tries);
+ 
+ 	i2c_set_clientdata(client, tps);
+@@ -262,8 +303,16 @@ static int tps65132_probe(struct i2c_client *client)
+ 		config.dev = dev;
+ 		config.driver_data = tps;
+ 
+-		rdev = devm_regulator_register(dev, &tps_regs_desc[id],
+-					       &config);
++		if (absent) {
++			tps->absent_desc[id] = tps_regs_desc[id];
++			tps->absent_desc[id].ops = &tps65132_absent_ops;
++			tps->absent_sel[id] = TPS65132_VOUT_DEFAULT_SEL;
++			desc = &tps->absent_desc[id];
++		} else {
++			desc = &tps_regs_desc[id];
++		}
++
++		rdev = devm_regulator_register(dev, desc, &config);
+ 		if (IS_ERR(rdev)) {
+ 			ret = PTR_ERR(rdev);
+ 			dev_err(dev, "regulator %s register failed: %d\n",
+-- 
+2.55.0
+
