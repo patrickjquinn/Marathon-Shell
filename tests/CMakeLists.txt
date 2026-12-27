@@ -25,6 +25,8 @@ list(TRANSFORM _app_manifests REPLACE "/manifest.json$" "")
 add_test(NAME Lint_AppManifests COMMAND ${MARATHON_DEV_BIN} lint --system-app ${_app_manifests})
 add_test(NAME Lint_DevInit COMMAND sh ${CMAKE_SOURCE_DIR}/tests/lint/check-dev-init.sh ${MARATHON_DEV_BIN})
 
+# The session script's keyring, seeded when missing or empty
+add_test(NAME Script_SessionKeyring COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-session-keyring.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-shell/marathon-shell-session)
 # The modem's suspend hook (marathon-base-config) against stub mmcli/systemctl
 add_test(NAME Script_ModemSleep COMMAND sh ${CMAKE_SOURCE_DIR}/tests/packaging/test-modem-sleep.sh ${CMAKE_SOURCE_DIR}/packaging/packages/marathon-base-config/marathon-modem-sleep)
 # Mobile data's IPv6 behind Wi-Fi (marathon-base-config) against a stub busctl and ip

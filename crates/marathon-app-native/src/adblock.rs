@@ -41,7 +41,7 @@ pub mod qobject {
         fn changed(self: Pin<&mut Self>);
         #[qsignal]
         fn failed(self: Pin<&mut Self>, error: &QString);
-        /// allow()'s site, as the domain kept.
+        /// `allow()`'s site, as the domain kept.
         #[qsignal]
         #[cxx_name = "siteAllowed"]
         fn site_allowed(self: Pin<&mut Self>, domain: &QString);

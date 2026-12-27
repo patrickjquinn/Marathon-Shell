@@ -52,8 +52,8 @@ pub mod qobject {
         #[cxx_name = "clearRoute"]
         fn clear_route(self: Pin<&mut Routing>);
 
-        /// `geojson` is a FeatureCollection of the route's LineString, for
-        /// MapLibre's route source; `maneuvers` the banner's and list's
+        /// `geojson` is a `FeatureCollection` of the route's `LineString`, for
+        /// `MapLibre`'s route source; `maneuvers` the banner's and list's
         /// steps; distance in metres.
         #[qsignal]
         #[cxx_name = "routeReady"]
