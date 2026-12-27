@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=23
+pkgrel=24
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -145,6 +145,18 @@ _mt6789="
 	0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
 	0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 	0192-tools-include-Define-__s128-and-__u128.patch
+	0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+	0194-dt-bindings-soc-mediatek-dvfsrc-Add-MT6789.patch
+	0195-soc-mediatek-mtk-dvfsrc-Add-support-for-MT6789.patch
+	0196-arm64-dts-mediatek-mt6789-Add-the-DVFSRC.patch
+	0197-soc-mediatek-mtk-dvfsrc-Give-the-MT6893-its-bandwidt.patch
+	0198-interconnect-mediatek-emi-Start-each-aggregation-fro.patch
+	0199-soc-mediatek-mtk-dvfsrc-Check-the-DRAM-type-against-.patch
+	0200-dt-bindings-display-mediatek-ovl-Add-interconnects.patch
+	0201-drm-mediatek-ovl-Request-the-scanout-bandwidth-from-.patch
+	0202-dt-bindings-gpu-mali-bifrost-Add-interconnects.patch
+	0203-arm64-dts-mediatek-mt6789-Give-the-display-its-memor.patch
+	0204-arm64-dts-mediatek-mt6789-Scale-the-GPU-s-bandwidth-.patch
 	0214-mm-fix-incorrect-flush-address-in-direct-page-table-.patch
 "
 _board="
@@ -504,6 +516,18 @@ c26de581c5434adad0b506b2cb1656880a055c07866b03856852224b9d4096bf912b88b437f0ef5d
 9c7d118afd86bb53b0a1c8aac08810b99712b2a4538f6cd4918ab76c7d069022c7cfca5f3abf572ea6150e475419e92058d984d81894920000365de5f2567ffb  0189-scsi-ufs-mediatek-Set-the-adapt-type-only-on-a-UniPr.patch
 d367af203cfcbbf6a8f9e4abe7a41770f3d8f8d3c60f2a3b7f0d9477c2bae71f842b4a99db0735ed4f3329b3fcdea5997fb962c61c797001ed68f68026ffa22b  0190-clk-mediatek-mt6789-Leave-frequency-hopping-to-the-M.patch
 ec2e108ae9d71c3bf7539deabd7ba05e6a8053cf106a0e1ae12a99040eb24c02077c0bdd1b44f274238584ffe0c1c0081a752d45e160f327e2842b6a19c46615  0192-tools-include-Define-__s128-and-__u128.patch
+ed90a626d2fd21f7b1a4826cd0dce07d6419f1f7f7d6ce1074c5f4fadae95ed730f1b07316b4deeab8142b514492c038ff943c36b62d11e2269e322cd036191a  0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+5093d46b8ae627a945434d81fe3d2881611a511814335c7ef393d0738a990bb7efe4e12b8f28f4990b4691b5589e4b7729f438e9af2f7c845306cb56f8452b40  0194-dt-bindings-soc-mediatek-dvfsrc-Add-MT6789.patch
+c7f57d415e4f0c812490c37797edc093099de546db4c5c0a213d4c9aea143b3f0f318a13b414ef97d8a25b58950202098efc2d4902455fa052ca5c5550a818e9  0195-soc-mediatek-mtk-dvfsrc-Add-support-for-MT6789.patch
+4bcbcd7f9a5cc8b225863af27ae50c2d5e53bae89dbf26ad611e3fd20e8ed5e121a5b59ae8fe925b585fac210f2ab8fc88e232aeb8cecd2896b435d6d8311123  0196-arm64-dts-mediatek-mt6789-Add-the-DVFSRC.patch
+13a6ebe4d99fa0841ee37a2be340021b07f5d9bf18536bc2b67adf3bb06206291e8512036050fec6de703c1bf6f572ad90d5d67b40656c607d7fc271bc2b86b6  0197-soc-mediatek-mtk-dvfsrc-Give-the-MT6893-its-bandwidt.patch
+ef2e4bec5df06eacfb68c425c1350bd956a6078516066dee4b3db0bd4e090e4fd3081ed81242c4f976a9e19aa5efb6a67dd613226eeddf046b649fbcf2f66a7e  0198-interconnect-mediatek-emi-Start-each-aggregation-fro.patch
+1eb283106610951d57d90516154fc5ccb21e593408cfa9a3f6b7ef836c9ce9ab842ce05c7b125575d835c2ff36b9b5792743b8839d7a72cf1ea49b8a19861252  0199-soc-mediatek-mtk-dvfsrc-Check-the-DRAM-type-against-.patch
+17fc33203a5e11a759fc1479778e4a8c6a39bdcc225f873bc703cd6c6559feda12048deddc2ca2a55e8706ee6adeab1327af98d7e5a267b2f205e07aef5e3599  0200-dt-bindings-display-mediatek-ovl-Add-interconnects.patch
+4206434e411fdf082af0db4b1a16dc4a53089a31069cd9950e6c2057ffdb786295040a4b29485605d88603d28357429e6cfe38f0f9167e1e81143618365ef8f5  0201-drm-mediatek-ovl-Request-the-scanout-bandwidth-from-.patch
+d29ef3b0124894ff3de5ebd370a5e326f6cb3ae93a9989e80b9b99f01586bb5c75a260775d8175814e8505c8cf2f022d0100bdcc9598d275d8cfb077471a0946  0202-dt-bindings-gpu-mali-bifrost-Add-interconnects.patch
+c5b3b6e8d791d7a82197437539ae58e7cdffc1d14691cb11022d201cd9a6a3e1f334a045e55ead45a26f0091d2479ae9b72cf7510f811ef9bbb2dcb25a3debf7  0203-arm64-dts-mediatek-mt6789-Give-the-display-its-memor.patch
+8541b1183ac20722bcfbbd49d8a8e25a3661c10285a936d5e48fd2cad6991ae427534d44e19f47b4207186620daae601b4f236d0d328cfc7ac9e538028d54632  0204-arm64-dts-mediatek-mt6789-Scale-the-GPU-s-bandwidth-.patch
 6c80c74d1a76f0819fa465da12e344ab92b235e26c28cd2949baed5c8e76f55dda045fabeac0e8fc3c8790a7932e2982eacdfadbaa695d926f6e6aa02208e7f5  0214-mm-fix-incorrect-flush-address-in-direct-page-table-.patch
 7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
 4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
