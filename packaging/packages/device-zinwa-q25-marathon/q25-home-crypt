@@ -5,11 +5,13 @@
 # shell's PIN pad asks for it, as on the other carrier phones, typed on the
 # screen or the keyboard; Plymouth's prompt if the pad cannot start, unl0kr's
 # on-screen keyboard without a keyboard. The first boot makes the container
-# and copies /home in.
+# and copies /home in. A developer image nobody types a PIN on starts without
+# /home after three minutes: its key then logs in over Wi-Fi and unlocks it.
 set -u
 name=q25-home
 mapper=/dev/mapper/$name
 pad=/run/q25-home-crypt/pin-pad
+unattended=/run/q25-home-crypt/unattended
 
 log() {
 	echo "q25-home-crypt: $*" > /dev/kmsg
@@ -45,6 +47,11 @@ has_keyboard() {
 	return 1
 }
 
+# Built with MARATHON_DEV_SSH_KEY, which no image for other people is.
+dev_image() {
+	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
+}
+
 # marathon-shell-bin's PIN pad (marathon-carrier-home-crypt's), drawn in
 # software on dumb buffers: the GPU is not set up this early
 # (q25-gpu-prepare). It runs $open with each PIN and says "open" once one
@@ -68,7 +75,12 @@ pin_pad() {
 			MARATHON_FORCE_DPI=240 /usr/bin/marathon-shell-bin --home-unlock -- $open
 	) > "$pad.out" &
 	pid=$!
+	if dev_image; then
+		(sleep 180 && : > "$unattended" && kill $pid) > /dev/null 2>&1 &
+		timer=$!
+	fi
 	read -r line < "$pad.out"
+	[ -z "${timer:-}" ] || kill "$timer" 2> /dev/null
 	plymouth reactivate 2> /dev/null
 	[ "$line" = open ] && kill $pid
 	wait $pid
@@ -96,6 +108,10 @@ unlock() {
 	if cryptsetup status "$name" > /dev/null 2>&1; then
 		pin_typed=1
 		return 0
+	fi
+	if [ -e "$unattended" ]; then
+		log "developer image: no PIN typed, starting without /home"
+		return 1
 	fi
 	log "the PIN pad failed; Plymouth asks instead"
 	prompt="Enter PIN"
