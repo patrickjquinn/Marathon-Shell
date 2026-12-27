@@ -20,8 +20,10 @@ Page {
         dialog.accepted.connect(() => OwnNumber.save(dialog.number.trim()));
     }
 
-    onStatusChanged: if (status === PageStatus.Active && ready)
-        Modem.loadApn()
+    onStatusChanged: if (status === PageStatus.Active && ready) {
+        Modem.loadApn();
+        Modem.loadCallWaiting();
+    }
     onConnectedChanged: if (ready)
         Modem.loadApn()
 
@@ -33,6 +35,14 @@ Page {
         }
         function onFailed(error) {
             Notices.show(qsTr("Couldn't save the number: %1").arg(error));
+        }
+    }
+
+    Connections {
+        target: Modem
+
+        function onCallWaitingFailed() {
+            Notices.show(qsTr("The network didn't allow that."));
         }
     }
 
@@ -76,6 +86,17 @@ Page {
                 automaticCheck: false
                 checked: Modem.dataRoamingAllowed
                 onClicked: Modem.setDataRoamingAllowed(!Modem.dataRoamingAllowed)
+            }
+            TextSwitch {
+                objectName: "callWaitingSwitch"
+                visible: page.ready && Modem.callWaitingKnown
+                text: qsTr("Call waiting")
+                description: qsTr("Hear about a second call while you're on one. Your operator keeps this setting.")
+                automaticCheck: false
+                busy: Modem.callWaitingBusy
+                checked: Modem.callWaiting
+                onClicked: if (!busy)
+                    Modem.setCallWaiting(!Modem.callWaiting)
             }
             ComboBox {
                 objectName: "modeCombo"

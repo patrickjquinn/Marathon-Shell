@@ -32,7 +32,30 @@ QtObject {
     property int allowedModes: 14
     property var firmwareMissing: []
 
+    property bool callWaiting: false
+    property bool callWaitingKnown: false
+    property bool callWaitingBusy: false
+    // What the network says; null when it does not answer.
+    property var networkCallWaiting: false
+    property bool refuseCallWaiting: false
+    signal callWaitingFailed
+    function loadCallWaiting() {
+        callWaitingKnown = networkCallWaiting !== null;
+        callWaiting = networkCallWaiting === true;
+    }
+    function setCallWaiting(on) {
+        if (refuseCallWaiting)
+            callWaitingFailed();
+        else
+            callWaiting = networkCallWaiting = on;
+    }
+
     function reset() {
+        callWaiting = false;
+        callWaitingKnown = false;
+        callWaitingBusy = false;
+        networkCallWaiting = false;
+        refuseCallWaiting = false;
         apn = "";
         customApn = "";
         carrierApns = [];

@@ -1214,6 +1214,23 @@ impl Modem1 {
         Ok(crate::apn::read(&bus).await)
     }
 
+    /// Whether the network lets a second call through; the SIM's operator
+    /// keeps it, so this asks there.
+    async fn get_call_waiting(&self, #[zbus(header)] h: Header<'_>) -> fdo::Result<bool> {
+        ipc::admit(&h, "Modem", &["network", "system"]).await?;
+        call_waiting(None)
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
+    async fn set_call_waiting(&self, on: bool, #[zbus(header)] h: Header<'_>) -> fdo::Result<()> {
+        ipc::admit(&h, "Modem", &["system"]).await?;
+        call_waiting(Some(on))
+            .await
+            .map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        Ok(())
+    }
+
     /// "" for automatic: the carrier's attach APN. Mobile data, if on,
     /// comes up again on it as if switched on.
     #[zbus(name = "SetApn")]
@@ -2469,6 +2486,28 @@ fn refused(qt: &Qt, answer: zbus::Result<()>) -> zbus::Result<()> {
     answer
 }
 
+/// Turns call waiting on or off if told to; whether it is on.
+async fn call_waiting(set: Option<bool>) -> zbus::Result<bool> {
+    let bus = io::system_bus().await?;
+    let objects = ObjectManagerProxy::builder(&bus)
+        .destination(MM)
+        .path("/org/freedesktop/ModemManager1")
+        .build()
+        .await?
+        .get_managed_objects()
+        .await?;
+    let (modem, _) = objects
+        .into_iter()
+        .find(|(_, interfaces)| interfaces.keys().any(|i| i.as_str() == VOICE))
+        .ok_or(zbus::Error::InterfaceNotFound)?;
+    let voice = VoiceProxy::builder(&bus).path(modem).build().await?;
+    if let Some(on) = set {
+        voice.call_waiting_setup(on).await?;
+        return Ok(on);
+    }
+    voice.call_waiting_query().await
+}
+
 async fn hangup_all(bus: &zbus::Connection, modem: OwnedObjectPath) -> zbus::Result<()> {
     VoiceProxy::builder(bus)
         .path(modem)
@@ -2807,6 +2846,8 @@ trait Voice {
     fn hangup_all(&self) -> zbus::Result<()>;
     fn hold_and_accept(&self) -> zbus::Result<()>;
     fn hangup_and_accept(&self) -> zbus::Result<()>;
+    fn call_waiting_setup(&self, enable: bool) -> zbus::Result<()>;
+    fn call_waiting_query(&self) -> zbus::Result<bool>;
 }
 
 #[zbus::proxy(

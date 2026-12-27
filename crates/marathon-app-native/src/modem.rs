@@ -44,7 +44,27 @@ pub mod qobject {
         #[qproperty(QString, custom_apn, cxx_name = "customApn", READ, NOTIFY = apn_changed)]
         /// The carrier's APNs for the SIM: maps of name, apn, user, password.
         #[qproperty(QList_QVariant, carrier_apns, cxx_name = "carrierApns", READ, NOTIFY = apn_changed)]
+        /// Whether the network lets a second call through, after
+        /// loadCallWaiting(); unknown until it answers.
+        #[qproperty(bool, call_waiting, cxx_name = "callWaiting", READ, NOTIFY = call_waiting_changed)]
+        #[qproperty(bool, call_waiting_known, cxx_name = "callWaitingKnown", READ, NOTIFY = call_waiting_changed)]
+        /// The network is being asked to change it.
+        #[qproperty(bool, call_waiting_busy, cxx_name = "callWaitingBusy", READ, NOTIFY = call_waiting_changed)]
         type Modem = super::ModemRust;
+
+        #[qsignal]
+        #[cxx_name = "callWaitingChanged"]
+        fn call_waiting_changed(self: Pin<&mut Self>);
+        /// The network would not change it.
+        #[qsignal]
+        #[cxx_name = "callWaitingFailed"]
+        fn call_waiting_failed(self: Pin<&mut Self>);
+        #[qinvokable]
+        #[cxx_name = "loadCallWaiting"]
+        fn load_call_waiting(self: &Modem);
+        #[qinvokable]
+        #[cxx_name = "setCallWaiting"]
+        fn set_call_waiting(self: Pin<&mut Modem>, on: bool);
 
         #[qsignal]
         #[cxx_name = "apnChanged"]
@@ -109,6 +129,9 @@ pub struct ModemRust {
     apn: QString,
     custom_apn: QString,
     carrier_apns: QList<QVariant>,
+    call_waiting: bool,
+    call_waiting_known: bool,
+    call_waiting_busy: bool,
 }
 
 impl cxx_qt::Initialize for Modem {
@@ -142,6 +165,47 @@ impl Modem {
         disable_data() => "DisableData";
         set_data_roaming_allowed(allowed: bool) => "SetDataRoamingAllowed";
         set_allowed_modes(allowed: u32) => "SetAllowedModes";
+    }
+
+    fn load_call_waiting(&self) {
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            let on = MODEM.ask::<_, bool>("GetCallWaiting", &()).await;
+            if let Err(e) = &on {
+                marathon_rt::log::warn("modem", format_args!("GetCallWaiting: {e}"));
+            }
+            qt.queue(move |mut obj| {
+                let mut m = obj.as_mut().rust_mut();
+                m.call_waiting_known = on.is_ok();
+                m.call_waiting = on.unwrap_or_default();
+                obj.call_waiting_changed();
+            })
+            .ok();
+        });
+    }
+
+    fn set_call_waiting(mut self: Pin<&mut Self>, on: bool) {
+        self.as_mut().rust_mut().call_waiting_busy = true;
+        self.as_mut().call_waiting_changed();
+        let qt = self.qt_thread();
+        io::spawn(async move {
+            let result = MODEM.reply("SetCallWaiting", &(on,)).await;
+            if let Err(e) = &result {
+                marathon_rt::log::warn("modem", format_args!("SetCallWaiting: {e}"));
+            }
+            qt.queue(move |mut obj| {
+                let mut m = obj.as_mut().rust_mut();
+                m.call_waiting_busy = false;
+                if result.is_ok() {
+                    m.call_waiting = on;
+                }
+                obj.as_mut().call_waiting_changed();
+                if result.is_err() {
+                    obj.call_waiting_failed();
+                }
+            })
+            .ok();
+        });
     }
 
     fn load_apn(&self) {
