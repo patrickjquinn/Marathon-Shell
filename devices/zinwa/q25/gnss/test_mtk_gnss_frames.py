@@ -1,11 +1,14 @@
 """python3 -I test_mtk_gnss_frames.py — synthetic frames only."""
 import importlib.machinery
+import importlib.util
 import os
 import unittest
 
-tool = importlib.machinery.SourceFileLoader(
+loader = importlib.machinery.SourceFileLoader(
     "frames", os.path.join(os.path.dirname(os.path.abspath(__file__)), "mtk-gnss-frames")
-).load_module()
+)
+tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(tool)
 
 
 def frame(mid, payload):

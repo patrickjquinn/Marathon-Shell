@@ -547,15 +547,18 @@ mkdir -p /home/user/.marathon 2>/dev/null
 # Service Error" in Authenticator and the like). Seed a plain-text "login"
 # keyring as the default when none exists, then start the daemon and unlock it.
 # Plain text because the session has no password to derive a key from: the
-# secrets are as safe as the device and this mode-600 file.
+# secrets are as safe as the device and this mode-600 file. A phone that lost
+# power right after has both files empty, which is as good as none.
 if command -v gnome-keyring-daemon >/dev/null 2>&1 && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     keyrings="$HOME/.local/share/keyrings"
-    if [ ! -e "$keyrings/default" ]; then
+    if [ ! -s "$keyrings/default" ] || [ ! -s "$keyrings/$(cat "$keyrings/default").keyring" ]; then
         mkdir -p "$keyrings" && chmod 700 "$keyrings"
-        printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
-            > "$keyrings/login.keyring"
+        [ -s "$keyrings/login.keyring" ] ||
+            printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
+                > "$keyrings/login.keyring"
         printf login > "$keyrings/default"
         chmod 600 "$keyrings/login.keyring" "$keyrings/default"
+        sync
     fi
     gnome-keyring-daemon --replace --components=secrets --daemonize >/dev/null 2>&1 || true
     busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
