@@ -3800,7 +3800,10 @@ Item {
         onLoaded: {
             item.pinShown = Qt.binding(() => shell.showPinScreen);
             shell.incomingCallOverlay = item;
-            item.show(calls.ringing, calls.contactName(calls.ringing));
+            if (calls.waits)
+                item.showWaiting(calls.waiting, calls.contactName(calls.waiting));
+            else
+                item.show(calls.ringing, calls.contactName(calls.ringing));
         }
         onActiveChanged: {
             if (!active)
@@ -3888,6 +3891,9 @@ Item {
         id: calls
 
         property string ringing: ""
+        // A second call waits while one is up; its number, if it has one.
+        property bool waits: false
+        property string waiting: ""
         property bool active: false
 
         function contactName(number) {
@@ -3909,13 +3915,57 @@ Item {
                 incomingCallOverlayLoader.active = true;
         }
 
+        function onWaitingCall(number) {
+            waits = true;
+            waiting = number;
+            Display.turnScreenOn("waiting call");
+            if (shell.incomingCallOverlay)
+                shell.incomingCallOverlay.showWaiting(number, contactName(number));
+            else
+                incomingCallOverlayLoader.active = true;
+        }
+
+        // The waiting call was answered, declined or given up.
+        function onCallsChanged() {
+            if (!waits)
+                return;
+            const all = JSON.parse(Modem.calls);
+            const call = all.find(c => c.state === "waiting");
+            const overlay = shell.incomingCallOverlay;
+            if (call) {
+                waiting = call.number;
+                if (overlay && overlay.waiting) {
+                    overlay.callerNumber = call.number;
+                    overlay.callerName = contactName(call.number);
+                }
+                return;
+            }
+            waits = false;
+            // The call that was up ended first: this one rings now.
+            if (!overlay || Modem.callState === "incoming")
+                return;
+            if (overlay.waiting)
+                overlay.hide();
+            overlay.callerNumber = Modem.activeNumber;
+            overlay.callerName = contactName(Modem.activeNumber);
+            overlay.answeredAt = all[0]?.answeredMs || Date.now();
+            if (!overlay.inCall && !overlay.isRinging)
+                shell.unloadCallOverlay();
+        }
+
+        // The network would not take the waiting call: offer it again.
+        function onCallActionFailed() {
+            if (waits)
+                onWaitingCall(waiting);
+        }
+
         // The network can give the caller's number after the call rings.
         function onActiveNumberChanged(number) {
             if (!active || number === "")
                 return;
             if (Modem.callState === "incoming")
                 ringing = number;
-            if (shell.incomingCallOverlay) {
+            if (shell.incomingCallOverlay && !shell.incomingCallOverlay.waiting) {
                 shell.incomingCallOverlay.callerNumber = number;
                 shell.incomingCallOverlay.callerName = contactName(number);
             }
@@ -3936,6 +3986,9 @@ Item {
             // The call's end may find the screen proximity-blanked at the ear.
             if (state !== "active")
                 Display.turnScreenOn("call " + state);
+            // A second call still waits over this one.
+            if (state === "active" && waits)
+                return;
             if (shell.incomingCallOverlay) {
                 if (state === "active" && shell.incomingCallOverlay.isRinging)
                     shell.incomingCallOverlay.connected();

@@ -573,6 +573,15 @@ TestCase {
         pad.z = 0;
     }
 
+    function test_theClockClearsTheCallStrip() {
+        const clock = findChild(lockScreen, "lockClock");
+        const strip = findChild(lockScreen, "callStrip");
+        Modem.callState = "active";
+        verify(strip.visible);
+        tryVerify(() => clock.mapToItem(lockScreen, 0, 0).y >= strip.y + strip.height);
+        Modem.callState = "idle";
+    }
+
     function test_theClockTakesTheBackdropsTone() {
         const tone = findChild(lockScreen, "lockClockTone");
         const clock = findChild(lockScreen, "lockClock");

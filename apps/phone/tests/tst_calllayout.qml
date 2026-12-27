@@ -52,6 +52,7 @@ TestCase {
         tryVerify(() => app.pageStack.currentPage !== null);
         app.call("5551234567");
         tryVerify(() => app.callPage !== null && !app.pageStack.busy);
+        waitForRendering(app.callPage);
         return app.callPage;
     }
 
@@ -81,6 +82,7 @@ TestCase {
     function test_tallControlsAtTheBottomCallerAbove() {
         const page = callPage(testCase.tall);
         verifyRow(page, ["speaker", "keypad", "mute"]);
+        verifyRow(page, ["hold", "add"]);
         const end = rect(page, findChild(page, "endCallDisc"));
         const speaker = rect(page, findChild(page, "speakerDisc"));
         verify(end.y > speaker.y + speaker.height, "End call under the controls");
@@ -115,7 +117,7 @@ TestCase {
 
     function test_squareCallFits() {
         const page = callPage(testCase.square);
-        verifyRow(page, ["speaker", "keypad", "mute"]);
+        verifyRow(page, ["speaker", "keypad", "mute", "hold", "add"]);
         const status = rect(page, findChild(page, "statusLabel"));
         const speaker = rect(page, findChild(page, "speakerDisc"));
         verify(status.y >= 0 && status.y + status.height < speaker.y, "the caller clear of the controls");

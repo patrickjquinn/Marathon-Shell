@@ -23,8 +23,18 @@ pub mod qobject {
         #[qproperty(QString, call_state, cxx_name = "callState", READ, NOTIFY = call_state_changed)]
         #[qproperty(bool, has_modem, cxx_name = "hasModem", READ, NOTIFY = modem_changed)]
         #[qproperty(QString, active_number, cxx_name = "activeNumber", READ, NOTIFY = active_number_changed)]
+        /// Every call there is, the one in front first, as JSON:
+        /// `[{number, state, incoming, answeredMs}]`.
+        #[qproperty(QString, calls, READ, NOTIFY = calls_changed)]
         type Telephony = super::TelephonyRust;
 
+        #[qsignal]
+        #[cxx_name = "callsChanged"]
+        fn calls_changed(self: Pin<&mut Self>);
+        /// Holding, swapping or joining was refused.
+        #[qsignal]
+        #[cxx_name = "callActionFailed"]
+        fn call_action_failed(self: Pin<&mut Self>);
         #[qsignal]
         #[cxx_name = "callStateChanged"]
         fn call_state_changed(self: Pin<&mut Self>, state: &QString);
@@ -70,6 +80,13 @@ pub mod qobject {
         fn answer(self: &Telephony);
         #[qinvokable]
         fn hangup(self: &Telephony);
+        /// Holds the call, takes it back, or swaps it with the one on hold.
+        #[qinvokable]
+        #[cxx_name = "holdCall"]
+        fn hold_call(self: &Telephony);
+        #[qinvokable]
+        #[cxx_name = "mergeCalls"]
+        fn merge_calls(self: &Telephony);
         #[qinvokable]
         #[cxx_name = "sendDTMF"]
         fn send_dtmf(self: &Telephony, digit: &QString);
@@ -107,6 +124,7 @@ pub struct TelephonyRust {
     call_state: QString,
     has_modem: bool,
     active_number: QString,
+    calls: QString,
 }
 
 type Qt = cxx_qt::CxxQtThread<Telephony>;
@@ -141,6 +159,15 @@ impl cxx_qt::Initialize for Telephony {
         relay(
             qt.clone(),
             TELEPHONY,
+            "CallsChanged",
+            |obj, (c,): (String,)| show_calls(obj, &c),
+        );
+        relay(qt.clone(), TELEPHONY, "CallActionFailed", |obj, ()| {
+            obj.call_action_failed();
+        });
+        relay(
+            qt.clone(),
+            TELEPHONY,
             "CallFailed",
             |obj, (r,): (String,)| obj.call_failed(&QString::from(&r)),
         );
@@ -164,7 +191,11 @@ async fn refresh(qt: &Qt, asked: &mut bool) {
     let state = TELEPHONY.ask::<_, String>("CallState", &()).await;
     let modem = TELEPHONY.ask::<_, bool>("HasModem", &()).await;
     let number = TELEPHONY.ask::<_, String>("ActiveNumber", &()).await;
+    let calls = TELEPHONY.ask::<_, String>("Calls", &()).await;
     qt.queue(move |mut obj| {
+        if let Ok(c) = calls {
+            show_calls(obj.as_mut(), &c);
+        }
         if let Ok(s) = state {
             show_state(obj.as_mut(), &s);
         }
@@ -183,6 +214,14 @@ fn show_state(mut obj: Pin<&mut Telephony>, state: &str) {
     if obj.call_state != state {
         obj.as_mut().rust_mut().call_state = state.clone();
         obj.call_state_changed(&state);
+    }
+}
+
+fn show_calls(mut obj: Pin<&mut Telephony>, calls: &str) {
+    let calls = QString::from(calls);
+    if obj.calls != calls {
+        obj.as_mut().rust_mut().calls = calls;
+        obj.calls_changed();
     }
 }
 
@@ -205,6 +244,8 @@ impl Telephony {
     crate::shell::calls! { TELEPHONY;
         answer() => "Answer";
         hangup() => "Hangup";
+        hold_call() => "HoldCall";
+        merge_calls() => "MergeCalls";
         set_speakerphone(on: bool) => "SetSpeakerphone";
         set_call_muted(muted: bool) => "SetCallMuted";
         dial(number: &QString) => "Dial";

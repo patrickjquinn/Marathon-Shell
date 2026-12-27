@@ -21,14 +21,20 @@ Page {
             return Phone.duration((endedAt - phone.callStartedAt) / 1000);
         if (connected && phone.callStartedAt > 0)
             return Phone.duration((now - phone.callStartedAt) / 1000);
-        if (phone.callState === "held")
+        if (held)
             return qsTr("On hold");
         return qsTr("Calling…");
     }
     // Square and landscape: the open keypad goes beside the call, as in the dialer.
     readonly property bool keypadBeside: keypadOpen && width > height
     readonly property real sideWidth: keypadBeside ? width - keypad.naturalWidth * keypad.scale - Theme.horizontalPageMargin : width
-    readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / 3)
+    readonly property bool held: phone.callState === "held"
+    readonly property bool joined: phone.otherCall !== null && phone.otherCall.state === "active" && connected
+    // Two calls, one of them talking: joined calls go on hold together.
+    readonly property bool swaps: phone.otherCall !== null && phone.otherCall.state !== phone.callState
+    // One row where the screen is wide, two on a tall one.
+    readonly property bool oneRow: width > height
+    readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / (oneRow && !keypadOpen ? 5 : 3))
 
     function sendTone(digit) {
         Telephony.sendDTMF(digit);
@@ -112,6 +118,21 @@ Page {
                 Accessible.name: root.connected || root.endedAt > 0 ? qsTr("Call duration %1").arg(text) : text
             }
             Label {
+                objectName: "otherCallLabel"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                visible: root.phone.otherCall !== null && root.endedAt === 0
+                text: {
+                    if (!root.phone.otherCall)
+                        return "";
+                    const number = root.phone.otherCall.number;
+                    const who = root.phone.contactName(number) || Phone.format(number) || qsTr("Unknown caller");
+                    return root.joined ? qsTr("Joined with %1").arg(who) : qsTr("%1 on hold").arg(who);
+                }
+                color: Theme.secondaryColor
+                truncationMode: TruncationMode.Fade
+            }
+            Label {
                 objectName: "endedLabel"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
@@ -146,8 +167,12 @@ Page {
     }
 
     // The controls in a thumb's reach, End call under them.
-    Row {
+    Grid {
         id: controls
+
+        columns: root.oneRow ? 2 : 1
+        rowSpacing: Theme.paddingLarge
+        horizontalItemAlignment: Grid.AlignHCenter
 
         x: Math.round((root.sideWidth - width) / 2)
         anchors {
@@ -156,36 +181,66 @@ Page {
         }
         visible: root.endedAt === 0
 
-        CallButton {
-            name: "speaker"
-            width: root.column
-            checkable: true
-            checked: root.speaker
-            icon: "image://theme/icon-m-speaker"
-            text: qsTr("Speaker")
-            onClicked: {
-                root.speaker = !root.speaker;
-                Telephony.setSpeakerphone(root.speaker);
+        Row {
+            CallButton {
+                name: "speaker"
+                width: root.column
+                checkable: true
+                checked: root.speaker
+                icon: "image://theme/icon-m-speaker"
+                text: qsTr("Speaker")
+                onClicked: {
+                    root.speaker = !root.speaker;
+                    Telephony.setSpeakerphone(root.speaker);
+                }
+            }
+            CallButton {
+                name: "keypad"
+                width: root.column
+                checked: root.keypadOpen
+                icon: "image://theme/icon-m-dialpad"
+                text: qsTr("Keypad")
+                onClicked: root.keypadOpen = !root.keypadOpen
+            }
+            CallButton {
+                name: "mute"
+                width: root.column
+                checkable: true
+                checked: root.muted
+                icon: "image://theme/icon-m-mic-mute"
+                text: qsTr("Mute")
+                onClicked: {
+                    root.muted = !root.muted;
+                    Telephony.setCallMuted(root.muted);
+                }
             }
         }
-        CallButton {
-            name: "keypad"
-            width: root.column
-            checked: root.keypadOpen
-            icon: "image://theme/icon-m-dialpad"
-            text: qsTr("Keypad")
-            onClicked: root.keypadOpen = !root.keypadOpen
-        }
-        CallButton {
-            name: "mute"
-            width: root.column
-            checkable: true
-            checked: root.muted
-            icon: "image://theme/icon-m-mic-mute"
-            text: qsTr("Mute")
-            onClicked: {
-                root.muted = !root.muted;
-                Telephony.setCallMuted(root.muted);
+        Row {
+            visible: !root.keypadOpen
+
+            CallButton {
+                name: "hold"
+                width: root.column
+                enabled: root.connected || root.held
+                // With one of two calls on hold it changes over to the other.
+                checkable: !root.swaps
+                checked: checkable && root.held
+                icon: root.swaps ? "image://theme/icon-m-sync" : "image://theme/icon-m-pause"
+                text: root.swaps ? qsTr("Swap") : qsTr("Hold")
+                onClicked: Telephony.holdCall()
+            }
+            CallButton {
+                name: "add"
+                width: root.column
+                enabled: (root.connected || root.held) && !root.joined
+                icon: root.phone.otherCall ? "image://theme/icon-m-people" : "image://theme/icon-m-add"
+                text: root.phone.otherCall ? qsTr("Join") : qsTr("Add call")
+                onClicked: {
+                    if (root.phone.otherCall)
+                        Telephony.mergeCalls();
+                    else
+                        root.phone.addCall();
+                }
             }
         }
     }
@@ -206,8 +261,11 @@ Page {
         icon: "image://theme/icon-m-end-call"
         text: qsTr("End call")
         onClicked: {
+            const last = root.phone.otherCall === null || root.joined;
             Telephony.hangup();
-            root.phone.closeCallPages();
+            // With another call the page goes on with that one.
+            if (last)
+                root.phone.closeCallPages();
         }
     }
 }
