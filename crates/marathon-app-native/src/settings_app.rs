@@ -46,7 +46,7 @@ pub mod qobject {
 
         #[qsignal]
         fn changed(self: Pin<&mut Self>);
-        /// save()'s outcome: "sim", "phone" when the SIM would not take it,
+        /// `save()`'s outcome: "sim", "phone" when the SIM would not take it,
         /// or "" when the number was forgotten.
         #[qsignal]
         fn saved(self: Pin<&mut Self>, kept: &QString);

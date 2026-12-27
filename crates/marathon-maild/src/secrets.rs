@@ -84,5 +84,17 @@ pub async fn credential(account: &Account) -> Result<String, String> {
     if account.provider.is_empty() {
         return Ok(secret);
     }
-    crate::oauth::access_token(&account.provider, account.id, &secret).await
+    let (token, renewed) =
+        crate::oauth::access_token(&account.provider, account.id, &secret).await?;
+    // The old one goes on working for now: failing to keep the new one is no
+    // reason to stop the mail.
+    if let Some(renewed) = renewed {
+        if let Err(e) = store(account.id, &renewed).await {
+            marathon_rt::log::warn(
+                "Mail",
+                format_args!("the new sign-in token was not kept: {e}"),
+            );
+        }
+    }
+    Ok(token)
 }

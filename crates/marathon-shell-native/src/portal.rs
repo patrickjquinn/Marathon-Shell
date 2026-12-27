@@ -45,7 +45,7 @@ pub mod qobject {
 
         /// mode ("open", "save", "saveMany"), title, acceptLabel, multiple,
         /// directory, filters [{name, globs, mimes}], filterIndex, folder,
-        /// name, files (SaveMany), choices [{id, label, options [{id, label}], value}]
+        /// name, files (`SaveMany`), choices [{id, label, options [{id, label}], value}]
         #[qsignal]
         fn requested(self: Pin<&mut FileChooser>, request: &QMap_QString_QVariant);
         /// The request went (the app closed it, or a newer one replaced it).

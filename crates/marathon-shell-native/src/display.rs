@@ -24,6 +24,7 @@ use cxx_qt_lib::QString;
 use futures_lite::{future, StreamExt};
 use zbus::fdo;
 use zbus::message::Header;
+use zbus::object_server::SignalEmitter;
 
 use crate::io::{self, read};
 use crate::ipc::{self, value, State};
@@ -2087,6 +2088,19 @@ impl Sensor1 {
         crate::compass::ask(crate::compass::Ask::Release(sender(&h)?)).await;
         Ok(())
     }
+
+    // `ipc::signal` sends these; a client that connects by the introspection,
+    // as QML's DBusInterface does, hears only what is named here.
+    #[zbus(signal)]
+    async fn heading_changed(
+        emitter: &SignalEmitter<'_>,
+        heading: f64,
+        calibrated: bool,
+    ) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn proximity_changed(emitter: &SignalEmitter<'_>, near: bool) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn ambient_light_changed(emitter: &SignalEmitter<'_>, lux: i32) -> zbus::Result<()>;
 }
 
 fn sender(h: &Header<'_>) -> fdo::Result<String> {
