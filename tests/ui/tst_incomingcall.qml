@@ -96,6 +96,18 @@ TestCase {
         verify(findChild(call, "silenceCall").visible);
     }
 
+    function test_aSecondCallAnsweredWhileLockedStaysOnScreen() {
+        SessionStore.isLocked = true;
+        const call = host.item;
+        call.hide();
+        Modem.callState = "active";
+        host.active = true;
+        host.item.showWaiting("+1234567890", "");
+        host.item.answerWaiting(false);
+        verify(host.item.inCall);
+        verify(host.item.visible);
+    }
+
     function test_aCallAnsweredElsewhereOpensThePhone() {
         host.item.connected();
         compare(UIStore.opened, ["phone"]);

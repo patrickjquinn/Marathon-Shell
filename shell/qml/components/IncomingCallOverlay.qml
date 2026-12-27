@@ -78,8 +78,7 @@ Item {
     // The call that is up goes on hold, or ends.
     function answerWaiting(endCurrent) {
         HapticManager.heavy();
-        hide();
-        UIStore.openApp("phone", qsTr("Phone"), "");
+        connected();
         // Last: the calls changing can unload this overlay.
         Modem.answerWaiting(endCurrent);
     }

@@ -295,6 +295,7 @@ Item {
         Item {
             id: lockNowBar
 
+            objectName: "callStrip"
             readonly property bool callActive: Modem.callState === "active" || Modem.callState === "ringing"
             // Wall-clock timestamp of the most recent "active" transition.
             // Reset to 0 whenever the call leaves the active state so the
@@ -440,7 +441,7 @@ Item {
             objectName: "lockNotifications"
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: statusBar.bottom
+            anchors.top: lockNowBar.visible ? lockNowBar.bottom : statusBar.bottom
             anchors.bottom: lockScreenBottomBar.top
             anchors.bottomMargin: Silica.Theme.paddingLarge
             clip: true
@@ -465,7 +466,7 @@ Item {
                 // Where the clock sits: lower with nothing below it.
                 Item {
                     width: 1
-                    height: Math.max(0, lockClock.screenY - statusBar.height - parent.spacing)
+                    height: Math.max(0, lockClock.screenY - lockScroller.y - parent.spacing)
 
                     Behavior on height {
                         NumberAnimation {

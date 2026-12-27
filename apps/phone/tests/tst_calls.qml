@@ -201,6 +201,17 @@ TestCase {
         compare(findChild(page, "otherCallLabel").text, "Grace Hopper on hold");
     }
 
+    function test_joinedCallsGoOnHoldTogether() {
+        const app = inCall("active", [Object.assign(held("0871234567"), {
+                state: "active"
+            })]);
+        const page = app.callPage;
+        compare(findChild(page, "holdLabel").text, "Hold");
+        verify(!findChild(page, "addButton").enabled);
+        findChild(page, "holdButton").clicked(null);
+        compare(Telephony.log.slice(1), ["hold"]);
+    }
+
     function test_endingOneOfTwoCallsKeepsThePage() {
         const app = inCall("active", [held("0871234567")]);
         findChild(app.callPage, "endCallButton").clicked(null);

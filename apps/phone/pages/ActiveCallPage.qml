@@ -30,6 +30,8 @@ Page {
     readonly property real sideWidth: keypadBeside ? width - keypad.naturalWidth * keypad.scale - Theme.horizontalPageMargin : width
     readonly property bool held: phone.callState === "held"
     readonly property bool joined: phone.otherCall !== null && phone.otherCall.state === "active" && connected
+    // Two calls, one of them talking: joined calls go on hold together.
+    readonly property bool swaps: phone.otherCall !== null && phone.otherCall.state !== phone.callState
     // One row where the screen is wide, two on a tall one.
     readonly property bool oneRow: width > height
     readonly property real column: Math.round((sideWidth - 2 * Theme.paddingLarge) / (oneRow && !keypadOpen ? 5 : 3))
@@ -220,11 +222,11 @@ Page {
                 name: "hold"
                 width: root.column
                 enabled: root.connected || root.held
-                // With two calls it changes over to the other.
-                checkable: !root.phone.otherCall
+                // With one of two calls on hold it changes over to the other.
+                checkable: !root.swaps
                 checked: checkable && root.held
-                icon: root.phone.otherCall ? "image://theme/icon-m-sync" : "image://theme/icon-m-pause"
-                text: root.phone.otherCall ? qsTr("Swap") : qsTr("Hold")
+                icon: root.swaps ? "image://theme/icon-m-sync" : "image://theme/icon-m-pause"
+                text: root.swaps ? qsTr("Swap") : qsTr("Hold")
                 onClicked: Telephony.holdCall()
             }
             CallButton {
