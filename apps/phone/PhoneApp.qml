@@ -293,6 +293,8 @@ ApplicationWindow {
                 } else {
                     root.finishCall();
                 }
+            } else if (state === "dialing" || state === "ringing") {
+                root.callStartedAt = 0;
             } else if (state === "active") {
                 if (root.callStartedAt === 0)
                     root.callStartedAt = Date.now();

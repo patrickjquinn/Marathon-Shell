@@ -244,6 +244,18 @@ TestCase {
         compare(findChild(page, "muteButton").Accessible.name, "Mute");
     }
 
+    // ModemManager says "active" for a moment as a call is dialled.
+    function test_theTimerStartsWhenTheCallIsAnswered() {
+        const app = makeApp();
+        app.call("0891234567");
+        Telephony.callState = "active";
+        Telephony.callState = "dialing";
+        compare(app.callStartedAt, 0);
+        Telephony.callState = "ringing";
+        Telephony.callState = "active";
+        verify(app.callStartedAt > 0);
+    }
+
     function test_callDurationShownWhenConnected() {
         const app = makeApp();
         app.call("5551234567");

@@ -331,6 +331,8 @@ impl LoggedCall {
         });
         if state == "active" {
             call.answered_ms.get_or_insert(now);
+        } else {
+            call.answered_ms = None;
         }
     }
 
@@ -2866,6 +2868,9 @@ mod tests {
     fn an_outgoing_call_is_logged_from_its_dialing_answered_or_not() {
         let mut unanswered = None;
         LoggedCall::track(&mut unanswered, "dialing", "1234", 1_000);
+        // ModemManager says "active" for a moment as it dials.
+        LoggedCall::track(&mut unanswered, "active", "1234", 1_005);
+        LoggedCall::track(&mut unanswered, "dialing", "1234", 1_010);
         LoggedCall::track(&mut unanswered, "ringing", "1234", 3_000);
         assert_eq!(
             unanswered.map(|c| (c.kind(), c.started_ms, c.duration(9_000))),
