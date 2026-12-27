@@ -565,6 +565,20 @@ impl Modem {
         self.as_mut().set_call_state("active");
     }
 
+    /// The call shown as answered still rings.
+    fn answer_refused(mut self: Pin<&mut Self>, path: &str) {
+        if self.call.as_deref() != Some(path) || self.call_state.to_string() != "active" {
+            return;
+        }
+        if let Some(logged) = &mut self.as_mut().rust_mut().logged {
+            logged.answered_ms = None;
+        }
+        self.as_mut().set_call_state("incoming");
+        let number = self.active_number.clone();
+        self.as_mut().incoming_call(&number);
+        self.call_action_failed();
+    }
+
     fn hangup(mut self: Pin<&mut Self>) {
         // Joined calls end together.
         if self.other.as_ref().is_some_and(|o| o.state == "active") {
@@ -2441,7 +2455,14 @@ async fn act(
         Command::Call(call, action) => {
             let call = CallProxy::builder(bus).path(call).build().await?;
             match action {
-                CallAction::Accept => call.accept().await,
+                CallAction::Accept => {
+                    let path = call.inner().path().to_string();
+                    let answer = call.accept().await;
+                    if answer.is_err() {
+                        qt.queue(move |obj| obj.answer_refused(&path)).ok();
+                    }
+                    answer
+                }
                 // A call ModemManager already ended may still be up at the modem.
                 CallAction::Hangup => match call.hangup().await {
                     Ok(()) => Ok(()),

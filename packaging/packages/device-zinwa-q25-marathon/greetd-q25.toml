@@ -1,8 +1,10 @@
-# Use the Q25 session process for BOTH first login and subsequent logins.
 [terminal]
 vt = 1
+# greetd starts this as the greeter once the shell is gone, a session polkit
+# trusts only while nobody is logged in over SSH. It ends at once, and greetd
+# with it: started again, it logs in through initial_session.
 [default_session]
-command = "/usr/libexec/marathon/q25-shell-session"
+command = "/bin/true"
 user = "user"
 [initial_session]
 command = "/usr/libexec/marathon/q25-shell-session"

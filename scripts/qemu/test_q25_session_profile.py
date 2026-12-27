@@ -110,11 +110,11 @@ class Q25Session(unittest.TestCase):
         self.ready()
         self.assertEqual(self.run_wrapper()['env']['MARATHON_PRESENT_STATS'], '1')
 
-    def test_both_greetd_sessions_select_wrapper(self):
+    def test_greetd_logs_the_shell_in_and_never_greets(self):
         c = tomllib.loads((PROFILE / 'greetd-q25.toml').read_text())
-        for session in ['default_session', 'initial_session']:
-            self.assertEqual(c[session]['command'], '/usr/libexec/marathon/q25-shell-session')
-            self.assertEqual(c[session]['user'], 'user')
+        self.assertEqual(c['initial_session']['command'], '/usr/libexec/marathon/q25-shell-session')
+        self.assertEqual(c['initial_session']['user'], 'user')
+        self.assertEqual(c['default_session']['command'], '/bin/true')
 
     def test_normal_launcher_respects_basic_and_defaults_threaded(self):
         line = next(l for l in LAUNCHER.read_text().splitlines() if l.startswith('export QSG_RENDER_LOOP='))
