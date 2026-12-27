@@ -75,7 +75,8 @@ runs:
 
     # GitHub answers 429 often (commit archives of large trees, raw files),
     # and abuild's wget does not retry: fetch the sources with retries into
-    # the distfiles abuild looks in (MARATHON_APK_WORK_DIR).
+    # the distfiles abuild looks in (MARATHON_APK_WORK_DIR). The build writes
+    # the checksums anew, so a wrong answer must be caught here.
     - name: Fetch the sources
       id: fetch
       if: steps.store.outputs.hit != 'true'
@@ -96,7 +97,19 @@ runs:
             name=${src%%::*}
             [ "$name" != "$src" ] || name=${url##*/}
             mkdir -p "$dist"
-            if curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url"; then
+            # shellcheck disable=SC1090,SC2154 # the APKBUILD's list, its names expanded
+            want=$( (set +u; srcdir=/; . "$f" >/dev/null 2>&1; printf '%s\n' "$sha512sums") |
+              awk -v n="$name" 'length($1) == 128 && $2 == n { print $1 }')
+            for try in 1 2 3 4 5; do
+              curl -sSfL -o "$dist/$name" --retry 10 --retry-delay 30 --retry-all-errors "$url" || break
+              got=$(sha512sum < "$dist/$name" | cut -d' ' -f1)
+              [ -n "$want" ] && [ "$got" != "$want" ] || break
+              echo "::warning::$l: $name is not the file its APKBUILD names (try $try): $(file -b "$dist/$name" | cut -c1-80)"
+              rm -f "$dist/$name"
+              [ "$try" -lt 5 ] || { echo "::error::$l: $url never matched its checksum"; exit 1; }
+              sleep 30
+            done
+            if [ -s "$dist/$name" ]; then
               echo "dir=/mb/apkwork" >> "$GITHUB_OUTPUT"
             else
               rm -f "$dist/$name"
