@@ -616,6 +616,21 @@ TestCase {
         verify(!SettingsController.bluetoothDialogVisible);
     }
 
+    function test_callWaiting() {
+        const s = open("cellular");
+        const sw = child(s.page, "callWaitingSwitch");
+        tryVerify(() => sw.visible);
+        verify(!sw.checked);
+        sw.clicked(null);
+        verify(sw.checked);
+        Modem.refuseCallWaiting = true;
+        sw.clicked(null);
+        verify(sw.checked);
+        Modem.networkCallWaiting = null;
+        Modem.loadCallWaiting();
+        verify(!sw.visible);
+    }
+
     function test_cellular() {
         const s = open("cellular");
         verify(!child(s.page, "placeholder").enabled);
