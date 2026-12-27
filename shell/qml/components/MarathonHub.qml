@@ -211,7 +211,7 @@ Rectangle {
     color: "transparent"
 
     // Over the whole scene, sampled where the Hub lies, so it stays put
-    // while the peek slides and widens the Hub.
+    // while the peek slides the Hub.
     FrostedBackdrop {
         id: frost
 
@@ -223,8 +223,8 @@ Rectangle {
         tone: ambience.tone
     }
 
-    // The scene's size, not the hub's: the peek animates the hub's width,
-    // and each new size would reload the blurred wallpaper mid-animation.
+    // The scene's size, not the hub's: each new size reloads the blurred
+    // wallpaper.
     KeelAmbienceBackground {
         id: ambience
 
