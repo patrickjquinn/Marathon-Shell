@@ -1,0 +1,95 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 12:20:00 +0800
+Subject: [PATCH] mtk-ccci: answer the P-CSCF discovery requests (+EIMSPDIS)
+
+After the IMS PDN activation and the +EIMSPDN confirm, the modem's IMS
+controller asks the host to discover the P-CSCF, once per method on the
+interface it brings up:
+
+  +EIMSPDIS: <tranid>, <em_ind>, <method>, "<iface>"
+
+The stock RIL (RmcDcImsDc2ReqHandler::handlePcscfAddressDiscovery)
+acknowledges each request with the same transaction and method:
+
+  AT+EIMSPDIS= <tranid>, <method>, 0
+
+Without that answer the modem waits and the IMS stack never gets a P-CSCF:
+volte_imsm_93 only logs "pcscf not support" / "Can't get pcscf from isim"
+(the China Mobile ISIM service table has no P-CSCF) and no SIP REGISTER is
+ever sent. Handle the URC in the mtk-ccci plugin and reply like the RIL.
+---
+--- a/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
++++ b/src/plugins/mtk-ccci/mm-broadband-modem-mtk-ccci.c
+@@ -60,6 +60,7 @@
+     GRegex *eif_ifup_regex;
+     GRegex *eif_ifchg_regex;
+     GRegex *eimspdn_regex;
++    GRegex *eimspdis_regex;
+     GRegex *eaic_regex;
+     GRegex *call_progress_regex;
+     GRegex *no_carrier_regex;
+@@ -350,6 +351,33 @@
+     mm_base_modem_at_command (MM_BASE_MODEM (self), command, 10, FALSE, NULL, NULL);
+ }
+ 
++/* The modem's IMS controller asks the AP to discover P-CSCF, once per method
++ * on an interface (+EIMSPDIS: <tranid>, <em_ind>, <method>, "<iface>"). The
++ * stock RIL acknowledges each request with the same transaction and method
++ * (AT+EIMSPDIS= <tranid>, <method>, 0); without the answer the modem waits
++ * and IMS never registers. */
++static void
++eimspdis_received (MMPortSerialAt          *port,
++                   GMatchInfo              *match_info,
++                   MMBroadbandModemMtkCcci *self)
++{
++    g_autofree gchar *command = NULL;
++    g_autofree gchar *iface = NULL;
++    guint             tranid;
++    guint             em_ind;
++    guint             method;
++
++    if (!mm_get_uint_from_match_info (match_info, 1, &tranid) ||
++        !mm_get_uint_from_match_info (match_info, 2, &em_ind) ||
++        !mm_get_uint_from_match_info (match_info, 3, &method))
++        return;
++    iface = g_match_info_fetch (match_info, 4);
++    mm_obj_msg (self, "P-CSCF discovery: method %u on %s (tranid %u, %s)",
++                method, iface, tranid, em_ind ? "emergency" : "normal");
++    command = g_strdup_printf ("+EIMSPDIS= %u, %u, 0", tranid, method);
++    mm_base_modem_at_command (MM_BASE_MODEM (self), command, 10, FALSE, NULL, NULL);
++}
++
+ /* While a bearer activates a PDN, the +EIF: ifup in the activation's reply
+  * is the bearer's: leave it in the reply */
+ void
+@@ -470,6 +498,12 @@
+             NULL);
+         mm_port_serial_at_add_unsolicited_msg_handler (
+             ports[i],
++            self->priv->eimspdis_regex,
++            (MMPortSerialAtUnsolicitedMsgFn) eimspdis_received,
++            self,
++            NULL);
++        mm_port_serial_at_add_unsolicited_msg_handler (
++            ports[i],
+             self->priv->eaic_regex,
+             (MMPortSerialAtUnsolicitedMsgFn) eaic_received,
+             self,
+@@ -1538,6 +1572,8 @@
+                                                G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->eimspdn_regex = g_regex_new ("\\r\\n\\+EIMSPDN:\\s*\"notify\"\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)[^\\r\\n]*\\r\\n",
+                                              G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
++    self->priv->eimspdis_regex = g_regex_new ("\\r\\n\\+EIMSPDIS:\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*\"([^\"]*)\"\\r\\n",
++                                              G_REGEX_RAW | G_REGEX_OPTIMIZE, 0, NULL);
+     self->priv->pdns = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+ }
+ 
+@@ -1562,6 +1598,7 @@
+     g_regex_unref (self->priv->eif_ifup_regex);
+     g_regex_unref (self->priv->eif_ifchg_regex);
+     g_regex_unref (self->priv->eimspdn_regex);
++    g_regex_unref (self->priv->eimspdis_regex);
+     g_hash_table_unref (self->priv->pdns);
+     mm_netagent_mtk_ccci_free (self->priv->netagent);
+     g_regex_unref (self->priv->eaic_regex);
