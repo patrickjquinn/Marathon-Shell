@@ -30,6 +30,7 @@ if [ -n "${DECKARD_SRC:-}" ]; then
 fi
 
 podman run --rm -i \
+    -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     --security-opt label=disable \
     --net=host \
     -e LOCAL_COMMIT="$LOCAL_COMMIT" \
@@ -38,6 +39,9 @@ podman run --rm -i \
     -v "$WORK_DIR:/work:z" \
     alpine:edge sh -s <<'CSCRIPT'
 set -euo pipefail
+if [ -n "${ALPINE_MIRROR:-}" ]; then
+    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" > /etc/apk/repositories
+fi
 
 apk add --no-cache --quiet abuild rsync curl ca-certificates build-base 2>&1 | tail -3 || true
 

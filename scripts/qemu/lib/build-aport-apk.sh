@@ -49,6 +49,7 @@ if [ -n "${MARATHON_CCACHE_DIR:-}" ]; then
 fi
 
 podman run --rm -i \
+    -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     --net=host \
     "${WORK_MOUNT_ARGS[@]}" \
     -e PKG="$PKG" \
@@ -60,6 +61,14 @@ podman run --rm -i \
     -v "$MKOSI_PKG_DIR:/out:z" \
     "$ALPINE_IMAGE" sh -s <<'CSCRIPT'
 set -euo pipefail
+# ALPINE_MIRROR: replace the CDN lines with a fast mirror (apk takes the first
+# repository that has a package, so appending behind dl-cdn.alpinelinux.org
+# would never be reached). mirror.nura.eco measured 21 KB/s on the campus
+# network vs 2.3 MB/s for USTC; 2026-12-24. nura stays last for pmOS-only pkgs.
+if [ -n "${ALPINE_MIRROR:-}" ]; then
+    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" \
+        > /etc/apk/repositories
+fi
 echo https://mirror.postmarketos.org/postmarketos/master >> /etc/apk/repositories
 apk add --no-cache --quiet abuild rsync 2>&1 | tail -3 || true
 
