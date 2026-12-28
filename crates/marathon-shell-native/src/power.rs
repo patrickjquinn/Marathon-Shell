@@ -1043,9 +1043,6 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
         boost: None,
     };
     actor.lifelong = actor.inhibit("marathon-shell", "Handle wake events").await;
-    actor.read_critical_action(&qt).await;
-    actor.read_battery(&qt).await;
-    actor.read_profile(&qt).await;
 
     let events = commands
         .map(Event::Command)
@@ -1055,6 +1052,10 @@ async fn run(qt: Qt, commands: Receiver<Command>) {
         .or(actor.battery_events(UPOWER_PATH, UPOWER).await)
         .or(actor.profile_events().await);
     let mut events = std::pin::pin!(events);
+    // Read once listening: a charger plugged in in between would stay unseen.
+    actor.read_critical_action(&qt).await;
+    actor.read_battery(&qt).await;
+    actor.read_profile(&qt).await;
     while let Some(event) = events.next().await {
         match event {
             Event::Command(command) => actor.handle(&qt, command).await,
