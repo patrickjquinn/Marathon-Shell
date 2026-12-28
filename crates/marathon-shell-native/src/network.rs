@@ -850,7 +850,10 @@ const ACTIVATED: u32 = 2;
 const DEACTIVATED: u32 = 4;
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const DEVICE_NEED_AUTH: u32 = 60;
+const DEVICE_ACTIVATED: u32 = 100;
 const DEVICE_FAILED: u32 = 120;
+/// Why a device failed: no password, or a network that didn't answer in time.
+const REASON_NO_SECRETS: u32 = 7;
 const CONNECTIVITY_PORTAL: u32 = 2;
 /// Longer than `NetworkManager`'s own DHCP wait (45 s), so its reason wins.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -928,6 +931,16 @@ trait Wireless {
     fn get_all_access_points(&self) -> zbus::Result<Vec<OwnedObjectPath>>;
     #[zbus(property)]
     fn active_access_point(&self) -> zbus::Result<OwnedObjectPath>;
+}
+
+#[zbus::proxy(
+    interface = "org.freedesktop.NetworkManager.AgentManager",
+    default_service = "org.freedesktop.NetworkManager",
+    default_path = "/org/freedesktop/NetworkManager/AgentManager"
+)]
+trait AgentManager {
+    fn register(&self, identifier: &str) -> zbus::Result<()>;
+    fn unregister(&self) -> zbus::Result<()>;
 }
 
 #[zbus::proxy(
@@ -1129,18 +1142,22 @@ fn device_state_failure(state: u32, reason: u32) -> Option<String> {
 /// A Wi-Fi device's reason for failing a connection, for the person.
 fn device_failure(reason: u32) -> String {
     const IP_CONFIG_UNAVAILABLE: u32 = 5;
-    const NO_SECRETS: u32 = 7;
     const SUPPLICANT_DISCONNECT: u32 = 8;
     const SUPPLICANT_TIMEOUT: u32 = 11;
     const SSID_NOT_FOUND: u32 = 53;
     match reason {
         // A disconnect during the handshake is how a wrong WPA key shows.
-        NO_SECRETS | SUPPLICANT_DISCONNECT => fl!("network-wrong-password"),
+        REASON_NO_SECRETS | SUPPLICANT_DISCONNECT => fl!("network-wrong-password"),
         SUPPLICANT_TIMEOUT => fl!("network-timeout"),
         SSID_NOT_FOUND => fl!("network-not-found"),
         IP_CONFIG_UNAVAILABLE => fl!("network-no-address"),
         _ => fl!("network-couldnt-connect"),
     }
+}
+
+/// How long to leave a saved network that failed: 30 s, doubling to half an hour.
+fn retry_wait(failures: u32) -> Duration {
+    Duration::from_secs((30 << failures.min(6)).min(1800))
 }
 
 fn connectivity_name(state: u32) -> &'static str {
@@ -1202,6 +1219,8 @@ enum Event {
     ConnectTimeout(OwnedObjectPath),
     /// Time to read the active connections again (`Actor::links_soon`).
     LinksDue,
+    /// Time to try the saved networks again (`Actor::retry_later`).
+    RetryDue,
     PortalRecheck,
     /// A notification was tapped or one of its actions chosen.
     NoticeAction(u32),
@@ -1233,6 +1252,9 @@ struct Actor {
     airplane_bluetooth: Vec<OwnedObjectPath>,
     /// A read of the active connections is on its way.
     links_due: bool,
+    /// Failures since Wi-Fi last connected, and whether a retry is on its way.
+    wifi_failures: u32,
+    retry_due: bool,
 }
 
 async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
@@ -1262,6 +1284,8 @@ async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
         rescan,
         airplane_bluetooth: Vec::new(),
         links_due: false,
+        wifi_failures: 0,
+        retry_due: false,
     };
     let events = commands
         .map(Event::Command)
@@ -1280,6 +1304,9 @@ async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
             Event::Command(command) => actor.handle(command).await,
             Event::Closed => break,
             Event::WirelessEnabled(enabled) => {
+                if enabled {
+                    actor.retry_saved().await;
+                }
                 actor
                     .qt
                     .queue(move |obj| obj.apply_wifi_enabled(enabled))
@@ -1288,6 +1315,10 @@ async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
             Event::WwanEnabled(wwan) => actor.publish_wwan(wwan),
             Event::ActiveChanged => actor.links_soon(),
             Event::LinksDue => actor.links_now().await,
+            Event::RetryDue => {
+                actor.retry_due = false;
+                actor.retry_saved().await;
+            }
             Event::DevicesChanged => {
                 actor.detect_hardware().await;
                 actor.scan().await;
@@ -1936,10 +1967,16 @@ impl Actor {
         if self.wifi_device.as_ref() != Some(path) {
             return;
         }
+        if state == DEVICE_ACTIVATED {
+            self.wifi_failures = 0;
+        }
         let Some(message) = device_state_failure(state, reason) else {
             return;
         };
         let Some(active) = self.pending.as_mut().and_then(|p| p.path.take()) else {
+            if state == DEVICE_FAILED && reason == REASON_NO_SECRETS {
+                self.retry_later();
+            }
             return;
         };
         self.pending = None;
@@ -1947,6 +1984,35 @@ impl Actor {
         self.qt
             .queue(move |obj| obj.connection_failed(&QString::from(message.as_str())))
             .ok();
+    }
+
+    fn retry_later(&mut self) {
+        if std::mem::replace(&mut self.retry_due, true) {
+            return;
+        }
+        let (due, wait) = (self.rescan.clone(), retry_wait(self.wifi_failures));
+        self.wifi_failures += 1;
+        io::spawn(async move {
+            Timer::after(wait).await;
+            due.send(Event::RetryDue).await.ok();
+        });
+    }
+
+    /// `NetworkManager` takes a network that didn't answer for one with a wrong
+    /// password, and never joins it by itself again, not even after Wi-Fi is
+    /// turned off and on. It tries again when a secret agent registers.
+    async fn retry_saved(&self) {
+        let retried = async {
+            let agents = AgentManagerProxy::new(&self.bus).await?;
+            agents.register("org.marathonos.Shell").await?;
+            agents.unregister().await
+        };
+        if let Err(e) = retried.await {
+            log::warn(
+                "network",
+                format_args!("can't retry the saved networks: {e}"),
+            );
+        }
     }
 
     async fn on_connect_timeout(&mut self, path: &OwnedObjectPath) {
@@ -2270,8 +2336,8 @@ pub(crate) fn set_rfkill(types: &[&str], block: bool) -> usize {
 mod tests {
     use super::{
         activation_error, connectivity_name, deactivation_error, device_failure,
-        device_state_failure, merge, security, ssid_text, visible_wifi_settings, wifi_settings,
-        AccessPoint, Value, DEVICE_FAILED, DEVICE_NEED_AUTH,
+        device_state_failure, merge, retry_wait, security, ssid_text, visible_wifi_settings,
+        wifi_settings, AccessPoint, Value, DEVICE_FAILED, DEVICE_NEED_AUTH,
     };
 
     #[test]
@@ -2306,6 +2372,12 @@ mod tests {
         assert_eq!(device_failure(53), "Network not found");
         assert_eq!(device_failure(5), "The network gave no address");
         assert_eq!(device_failure(36), "Couldn't connect");
+    }
+
+    #[test]
+    fn a_failed_network_is_left_longer_each_time() {
+        let waits: Vec<_> = [0, 1, 2, 6, 40].map(|n| retry_wait(n).as_secs()).to_vec();
+        assert_eq!(waits, [30, 60, 120, 1800, 1800]);
     }
 
     #[test]
