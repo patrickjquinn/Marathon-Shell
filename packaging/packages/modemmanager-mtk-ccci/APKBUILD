@@ -21,13 +21,15 @@
 # SIM inserted or removed while running is picked up), 0133 (messages are
 # read once the modem's SMS service is up, on +EIND: 1), 0134 (a text mode
 # listing releases the storage it locked), 0135 (and reports a part it
-# couldn't add instead of reading a NULL error).
+# couldn't add instead of reading a NULL error), 0137 (the modem's P-CSCF
+# discovery requests (+EIMSPDIS) are answered like the stock RIL does, so
+# IMS gets a P-CSCF and VoLTE registers).
 # It provides modemmanager, so installing it (q25-modem depends on it)
 # replaces Alpine's daemon; nothing else pulls it in. libmm-glib stays
 # Alpine's. Keep pkgver and _commit in sync with Alpine's modemmanager.
 pkgname=modemmanager-mtk-ccci
 pkgver=1.25.95_git20261005
-pkgrel=28
+pkgrel=29
 _commit=7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a
 pkgdesc="ModemManager with MediaTek CCCI (SoC modem) support"
 url="https://www.freedesktop.org/wiki/Software/ModemManager"
@@ -88,6 +90,7 @@ source="https://gitlab.freedesktop.org/mobile-broadband/ModemManager/-/archive/$
 	0134-broadband-modem-release-mem1-after-text-mode-listing.patch
 	0135-broadband-modem-report-a-text-mode-part-that-cant-be-added.patch
 	0136-iface-modem-voice-tell-two-calls-with-the-same-number-apart.patch
+	0137-mtk-ccci-answer-the-P-CSCF-discovery-requests.patch
 	"
 builddir="$srcdir"/ModemManager-$_commit
 
@@ -118,6 +121,7 @@ package() {
 		"$pkgdir"/usr/share/doc
 }
 sha512sums="
+65bde42b237594402981259cf31d7d08458f0d7a35abfc2e88afb232fb1795d67edcf8d157d16c096f5805e3ec01d57c801290cce01997a7fa266c922a9cb35a  0137-mtk-ccci-answer-the-P-CSCF-discovery-requests.patch
 e049eecc104c989f516402ca7c21e3374c152e3840cf05c34ac91bc8e3305c83b53693bc0964f657664d4156baaac1a4e0fa35dd577733623dd669b67f1675f6  ModemManager-7f0bf17ab518cd78925cf7e53cc0d5c42f88b41a.tar.gz
 6fab86c27502b29be0c6610d835a3249a4a81993eb986cff2c3ea9393fadd3f693ba4bb0532ae0e50a83d359559511859dd05f7ea2f0cb52839f535a7e49f8a0  modemmanager.rules
 f06e9b89acab5b61c5965658d62551b0f168066384674f7c4dd56feb6f811c82c640470e634e32d8c4ef62290588cf974aa5f213e5c67e797a06d33e61fa24ec  0001-intel-XMM7360-fix-big-endian-handling-of-ASN-integer.patch
