@@ -1,0 +1,81 @@
+# Zinwa P26 (Passport) session, UI profile and board policy. The touch
+# rails (GPIO27 display touchscreen, GPIO159 keyboard-face touchpad) must be
+# raised in userspace: the vendor DT describes them as synaptics,power-gpio
+# and mainline rmi4 only knows regulators, so nothing would power the two
+# Synaptics DSX sensors otherwise. p26-touch-power holds the lines and
+# p26-touch-bind rebinds the sensors once they answer (the first probe after
+# power-up usually returns -ENXIO while the sensor boots).
+pkgname=device-zinwa-p26-marathon
+pkgver=1.0.0
+pkgrel=12
+pkgdesc="Zinwa Passport (P26) Marathon session, UI profile and board policy"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0"
+options="!check"
+makedepends="gcc musl-dev linux-headers"
+depends="device-zinwa-p26 marathon-phone marathon-carrier neard neard-systemd q25-connsys-firmware wpa_supplicant wpa_supplicant-systemd networkmanager-cli p26-md1-firmware p26-modem marathon-gnssd p26-gnss-firmware fcitx5"
+source="device-profile.conf p26-touch-power.c p26-touch-bind p26-touch-power.service 61-p26-sensors.rules eglfs-kms.json p26-shell-session greetd-p26.toml 50-p26-session.conf p26-audio.modprobe.conf p26-mt6366.conf HiFi.conf VoiceCall.conf VoiceCallBT.conf p26-audio-wireplumber.conf 61-p26-iosched.rules 50-p26-gnssd.conf 10-p26-sleep.conf zz-p26-suspend.conf"
+
+build() {
+	# Ship the C source as the truth and build the binary here (no opaque
+	# blob in the aports tree). abuild does not create $builddir for an
+	# aport with no archive, so make it ourselves.
+	mkdir -p "$builddir"
+	$CC -static -O2 -o "$builddir/p26-touch-power" "$srcdir/p26-touch-power.c"
+}
+
+package() {
+	install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+
+	install -Dm755 "$builddir/p26-touch-power" "$pkgdir/usr/libexec/marathon/p26-touch-power"
+	install -Dm755 "$srcdir/p26-touch-bind" "$pkgdir/usr/libexec/marathon/p26-touch-bind"
+	install -Dm644 "$srcdir/p26-touch-power.service" "$pkgdir/usr/lib/systemd/system/p26-touch-power.service"
+	install -d "$pkgdir/usr/lib/systemd/system/sysinit.target.wants"
+	ln -s ../p26-touch-power.service "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/p26-touch-power.service"
+
+	install -Dm644 "$srcdir/61-p26-sensors.rules" "$pkgdir/usr/lib/udev/rules.d/61-p26-sensors.rules"
+
+	install -Dm644 "$srcdir/eglfs-kms.json" "$pkgdir/etc/zinwa-p26/eglfs-kms.json"
+	install -Dm755 "$srcdir/p26-shell-session" "$pkgdir/usr/libexec/marathon/p26-shell-session"
+	install -Dm644 "$srcdir/greetd-p26.toml" "$pkgdir/etc/greetd/p26-config.toml"
+	install -Dm644 "$srcdir/50-p26-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-p26-session.conf"
+
+	# Audio: the MT6789 AFE + MT6366 codec + OCA72390 speaker PA, the same chain
+	# as the Q25 (card driver "p26-mt6366"), so its UCM sequences and module
+	# options carry over.
+	install -Dm644 "$srcdir/p26-audio.modprobe.conf" "$pkgdir/usr/lib/modprobe.d/p26-audio.conf"
+	install -Dm644 "$srcdir/p26-mt6366.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/p26-mt6366/p26-mt6366.conf"
+	install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Zinwa/P26/HiFi.conf"
+	install -Dm644 "$srcdir/VoiceCall.conf" "$pkgdir/usr/share/alsa/ucm2/Zinwa/P26/VoiceCall.conf"
+	install -Dm644 "$srcdir/VoiceCallBT.conf" "$pkgdir/usr/share/alsa/ucm2/Zinwa/P26/VoiceCallBT.conf"
+	install -Dm644 "$srcdir/p26-audio-wireplumber.conf" "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/55-p26-audio.conf"
+	install -Dm644 "$srcdir/61-p26-iosched.rules" "$pkgdir/usr/lib/udev/rules.d/61-p26-iosched.rules"
+	install -Dm644 "$srcdir/50-p26-gnssd.conf" \
+		"$pkgdir/usr/lib/systemd/system/marathon-gnssd.service.d/50-p26-gnssd.conf"
+
+	# Suspend-to-idle: the P26 kernel advertises s2idle only (PSCI cluster
+	# deep standby); AllowSuspend lets logind/systemctl suspend reach it.
+	install -Dm644 "$srcdir/10-p26-sleep.conf" "$pkgdir/etc/systemd/sleep.conf.d/10-p26-sleep.conf"
+	install -Dm644 "$srcdir/zz-p26-suspend.conf" "$pkgdir/etc/systemd/logind.conf.d/zz-p26-suspend.conf"
+}
+sha512sums="
+24ff4f4c0b4a4404924b35ad3d23670d29b78a5a5e98a4b88bee13ee4cc61bc4d0ab7d55c620c75344fefd34930715b5014e71642b30918ff8795aacbb5e28de  device-profile.conf
+5ce01fad1ed9f06d3d86b5a6d2281503e4305ab6d120adf395f0c83487b6b9b290615726e0f88a7f292edaa3465b48fa723a7e518cd587804c7a57b1ca8d932a  p26-touch-power.c
+9e7053451fdc813bccdaaf436ef9a34fed27d0715ee31a055e4e55592c4348c122d9afc6eb90b767fd184c6a6d50bfc7c1c770ab2ae3d1dfa18245f79064196f  p26-touch-bind
+42260a71731ee7551450a9b0283dcba35623daa7070d35db2ab66c4d29b4afae3a20749f1ce9a1c93ed5c0d5ca37557de285113e132a8bcc81b5b2eb3b4d5ba9  p26-touch-power.service
+0ff788108189a2fbccecec811f1c81af2557ac05b9e15535d82b595babcef8237110bb7b14b227f76a5cb6f922c14186202c69286effd5ac18b16568c47200e8  61-p26-sensors.rules
+82cef90594475c4b6d930faea9da3338ad4c3f3fff37315b0b51274038c38d139320d06fec0819e83d0adea98f24a9b789c7c2ae5796c2e241a16503307ca86c  eglfs-kms.json
+97f39daf8f7b45798d32f9b0d5f3729b8347ad3fa21fae4a30dc83ae527f9827056d5772f27eded5e36857449da02d408e1afb32024031d789c3d63f918d12ef  p26-shell-session
+0a03925b88ba49410273fdf699e78d835c2a11fe46f87a5ad3403cae8d13d54bb7c8e9001ebee5fc5d721d70ac83131f8ee927747e1994e3220c468e24d4902a  greetd-p26.toml
+9359220b0de57cb8075acbbc6d7daceffac63b3665722ec61217f4812e00b1902d79dedbe9a72b7423c602ac748c34470b97896680d9891d1109aeb1c5f2374a  50-p26-session.conf
+bc62f4aaf005f6aa71e6e3924d57af0fbeda769d1d0fefb45d410d70df85dc4aa696ed3788bf067c4f909cb6eecbf9045cbc10e8c66bcb231bb3b93ca8337146  p26-audio.modprobe.conf
+876841bff922a8c59fc6ee989f4ce392b56d8a73238833381142386368b7eb62fc4038310b8a1a6b6c5c417b5da9d52177d15c733a4f5dca1fa043d3b1911596  p26-mt6366.conf
+fd3f2099939b9354e2c904f083a2a5c6d05e17b3b8fcf4a630071ea52d9043935d9cfea4df627e9b93be0b60ce06e476bc3e5f3d993eb19ec727e2198462545d  HiFi.conf
+5d5c72c9d14e632281a7413ac92634b8e2d98134d3448c73862455b048cb8414809493cccd243ac489668bba0675a69e4c0580b4fa8bf406b402f10c2bf786d0  VoiceCall.conf
+53c4cb7ac8a9a95e29247bd67b998a70253a2926b62b6f2e57e5b72ce6ebed850553891ed37bcfa284afc79f81df4928332b8068ff72458253914a36470d8bc3  VoiceCallBT.conf
+cfe3bbac8554bb343fef933609340db956679decb02a0f3c071627aad5b35d5888525e7088d30a041620135285e8d6f0d8a189e1b1c3519ef1aa032611ccb3c4  p26-audio-wireplumber.conf
+089cd50ab23ec1d5077a2daf6890cd4215cacb04062eeff740d05d2506847b1e9f26905624f93973a96a070cc9169822839a2f2e828d5858aea58482d1a4131a  61-p26-iosched.rules
+73c29ab9e540d58f353d40c4689e6e0ce51588667a46cf7fa7ee0471e75f462e431d465bd04d16834fe76b80d948e067e2376bfcf6ab6de5d6b4800b552ceafe  50-p26-gnssd.conf
+31addaefd3740139ced3a42fdac981a25f90a3db9041e68b3cc593ef98e51905fd9dae9971817a6322a7c69140731006d1563c1e363fe2b87c0ac554933ab0f7  10-p26-sleep.conf
+dd437ca1bb6eff4b66a0aa1b4aefa63a8f3c7ef4d4c5c37f377744ceae14d8500cbd14e6d38379c603aa907bd39643dceb471d9e581a9df97d36d5f5e93c60fc  zz-p26-suspend.conf"
