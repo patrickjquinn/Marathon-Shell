@@ -1,0 +1,38 @@
+# Zinwa P26 (Passport) deviceinfo, initramfs modules and kernel command
+# line. Draft: mirrors device-zinwa-q25's layout; the panel and keyboard
+# drivers are built into linux-zinwa-p26 (=y), so they need no initfs
+# entry, and the out-of-tree modules (connsys, modem, audio) are phase 2.
+pkgname=device-zinwa-p26
+pkgdesc="Zinwa Passport (P26)"
+pkgver=1
+pkgrel=1
+url="https://github.com/patrickjquinn/Marathon-Shell"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	linux-zinwa-p26>=7.0.0
+	postmarketos-base
+	make-dynpart-mappings
+	systemd-boot
+	unl0kr-fbforcerefresh
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	../device-zinwa-q25/kernel-cmdline.conf
+	modules-initfs
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="
+7ecc55baf42dddd2d48d9d5cb5413388fde9e312edd4396ccd6b7e217097f22e740b4369f067c24b59067b281668e318cd73c09d86c7c72a199e904cd9a65b60  deviceinfo
+76201a98cab0d9a32891e06a8110606100a4926b66d5fe8c37e117715ecf88ca92596ccd46c3ae144e18ef395948c05ab5fbfcb9e33ca88026fdec3221fa28bd  kernel-cmdline.conf
+67416a85f8372f1d702c0ed2a55da7ec778c837af9dd649f0eaec3fa194c9706eaef1893eb461e984c5b14555c15b59a043213085ad188ad78744d46b746d156  modules-initfs"

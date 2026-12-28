@@ -1,0 +1,32 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Please use double quotes only. You can source this file in shell
+# scripts.
+
+deviceinfo_format_version="0"
+deviceinfo_name="Zinwa Passport (P26)"
+deviceinfo_codename="zinwa-p26"
+deviceinfo_manufacturer="Zinwa"
+deviceinfo_year="2025"
+deviceinfo_arch="aarch64"
+deviceinfo_chassis="handset"
+
+# The kernel aport we build alongside (linux-zinwa-p26); explicit so the
+# default linux-<vendor>-<codename> rule cannot drift.
+deviceinfo_kernel="linux-zinwa-p26"
+
+# Device related
+deviceinfo_drm="true"
+deviceinfo_external_storage="true"
+deviceinfo_rootfs_image_sector_size="4096"
+
+# Zram swap: LZ4 is the fastest backend the kernel has (Marathon
+# PERFORMANCE_VALIDATION.md); the pmOS default is zstd, slower to
+# decompress on every swap-in.
+deviceinfo_zram_swap_algo="lz4"
+
+# U-Boot is the BL33 and boots systemd-boot through its EFI implementation
+# (same layout as the Q25; the P26's vendor LK chain is phase 2).
+deviceinfo_boot_filesystem="fat32"
+deviceinfo_flash_method="mtkclient"
+deviceinfo_flash_pagesize="4096"
+deviceinfo_flash_sparse="true"
