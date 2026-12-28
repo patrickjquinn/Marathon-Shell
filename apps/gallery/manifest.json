@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "gallery",
   "name": "Gallery",
+  "nameI18n": { "zh": "图库" },
   "description": "Your photos and videos",
   "version": "1.0.0",
   "entryPoint": "GalleryApp.qml",

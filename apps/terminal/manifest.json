@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "terminal",
   "name": "Terminal",
+  "nameI18n": { "zh": "终端" },
   "description": "A command-line shell",
   "version": "1.0.0",
   "entryPoint": "TerminalApp.qml",

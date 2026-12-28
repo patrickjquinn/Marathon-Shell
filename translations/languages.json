@@ -4,5 +4,6 @@
   {"code": "fr", "nativeName": "Français", "englishName": "French", "status": "preview"},
   {"code": "es", "nativeName": "Español", "englishName": "Spanish", "status": "preview"},
   {"code": "ga", "nativeName": "Gaeilge", "englishName": "Irish", "status": "preview"},
+  {"code": "zh", "nativeName": "中文", "englishName": "Chinese", "status": "preview"},
   {"code": "en_XA", "nativeName": "[Ëñğļîšĥ]", "englishName": "Pseudo", "status": "pseudo"}
 ]

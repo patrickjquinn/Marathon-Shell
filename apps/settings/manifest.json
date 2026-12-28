@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "settings",
   "name": "Settings",
+  "nameI18n": { "zh": "设置" },
   "description": "The phone's settings: Wi-Fi, Bluetooth, display, sound and more",
   "version": "1.0.0",
   "entryPoint": "SettingsApp.qml",
@@ -115,6 +116,11 @@
       "title": "Time zone",
       "description": "Choose the time zone by city",
       "keywords": ["time zone", "timezone", "city", "region", "utc"]
+    },
+    "language": {
+      "title": "Language",
+      "description": "The language Marathon's interface speaks",
+      "keywords": ["language", "locale", "region", "chinese", "中文", "语言", "english", "interface"]
     },
     "battery": {
       "title": "Battery",

@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "calculator",
   "name": "Calculator",
+  "nameI18n": { "zh": "计算器" },
   "description": "Work out sums, percentages and other calculations",
   "version": "1.0.0",
   "entryPoint": "CalculatorApp.qml",

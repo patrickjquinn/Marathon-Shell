@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "notes",
   "name": "Notes",
+  "nameI18n": { "zh": "笔记" },
   "description": "Write notes and find what you noted",
   "version": "1.0.0",
   "entryPoint": "NotesApp.qml",

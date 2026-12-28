@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "messages",
   "name": "Messages",
+  "nameI18n": { "zh": "信息" },
   "description": "Text messages: read conversations and send texts",
   "version": "1.0.0",
   "entryPoint": "MessagesApp.qml",

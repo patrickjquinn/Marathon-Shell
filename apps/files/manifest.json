@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "files",
   "name": "Files",
+  "nameI18n": { "zh": "文件" },
   "description": "Find, open, share, rename and delete your files",
   "version": "1.0.0",
   "entryPoint": "FilesApp.qml",

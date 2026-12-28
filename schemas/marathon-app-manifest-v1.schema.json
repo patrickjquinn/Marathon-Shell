@@ -37,6 +37,13 @@
       "minLength": 1,
       "maxLength": 64
     },
+    "nameI18n": {
+      "description": "Display name per language, keyed by a code from translations/languages.json (zh, de, fr, es, ga). Falls back to name.",
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
     "version": {
       "description": "The app's semantic version.",
       "$ref": "#/$defs/semver"

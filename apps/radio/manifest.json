@@ -2,6 +2,7 @@
   "manifestVersion": 1,
   "id": "radio",
   "name": "Radio",
+  "nameI18n": { "zh": "收音机" },
   "version": "1.0.0",
   "description": "The world's radio on a globe, and FM from your headphones",
   "icon": "assets/icon.svg",
