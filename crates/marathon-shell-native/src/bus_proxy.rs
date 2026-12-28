@@ -544,7 +544,7 @@ mod tests {
                 .unwrap(),
         );
         for _ in 0..100 {
-            if dir.join("socket").exists() {
+            if std::os::unix::net::UnixStream::connect(dir.join("socket")).is_ok() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));

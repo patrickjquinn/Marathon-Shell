@@ -736,7 +736,7 @@ mod tests {
                 .unwrap(),
         );
         for _ in 0..100 {
-            if socket.exists() {
+            if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
