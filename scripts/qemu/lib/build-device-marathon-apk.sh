@@ -40,12 +40,20 @@ if grep -qw 'device-profile\.conf' "$APORT/APKBUILD"; then
 fi
 
 podman run --rm -i \
+    -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     -e DEVICE="$DEVICE" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$GENERATED:/generated:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
     alpine:edge sh -s <<'CSCRIPT'
 set -euo pipefail
+# ALPINE_MIRROR: replace the CDN lines with a fast mirror (apk takes the first
+# repository that has a package). The device package build was missed when the
+# other builders got this; cdn.alpinelinux.org is ~33 KB/s here.
+if [ -n "${ALPINE_MIRROR:-}" ]; then
+    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" \
+        > /etc/apk/repositories
+fi
 apk add --no-cache --quiet abuild rsync 2>&1 | tail -3 || true
 
 mkdir -p /root/.abuild

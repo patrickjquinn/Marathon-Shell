@@ -49,6 +49,7 @@ tar -C "$PACIFIC_SRC" --exclude=crates/target --exclude=apps/pacific/app/target 
     -czf "$WORK_DIR/distfiles/pacific-$PKGVER.tar.gz" crates apps/pacific apps/keel-actions.service.in tools/keel-launcher
 
 podman run --rm -i \
+    -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     --net=host \
     -e TARGET="$TARGET" \
     -e WEBVIEW="$WEBVIEW" \
@@ -60,6 +61,9 @@ podman run --rm -i \
     -e CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-4}" \
     alpine:edge sh -s <<'CSCRIPT'
 set -euo pipefail
+if [ -n "${ALPINE_MIRROR:-}" ]; then
+    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" > /etc/apk/repositories
+fi
 
 apk add --no-cache --quiet abuild rsync curl ca-certificates git bash build-base 2>&1 | tail -3 || true
 newest() { ls -1v /out/"$1"-[0-9]*.apk | tail -1; }
