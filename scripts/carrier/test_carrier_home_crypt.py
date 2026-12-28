@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Where the encrypted /home's container is looked for, by the root's kind."""
+import contextlib
 import os
 import re
 import signal
@@ -94,7 +95,8 @@ class Unattended(unittest.TestCase):
                 run.wait(4)
             except subprocess.TimeoutExpired:
                 pass
-            os.killpg(run.pid, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(run.pid, signal.SIGKILL)
             run.wait()
             out = out.read_text().strip()
             return {'01': 'open', '1': 'goes on'}.get(out, 'waits' if not out else out)
