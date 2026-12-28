@@ -40,6 +40,7 @@ if grep -qw 'device-profile\.conf' "$APORT/APKBUILD"; then
 fi
 
 podman run --rm -i \
+    --net=host \
     -e DEVICE="$DEVICE" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$GENERATED:/generated:z,ro" \
