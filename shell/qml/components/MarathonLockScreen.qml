@@ -223,8 +223,10 @@ Item {
     // re-asserting a screen that is already on leaves the session alone.
     Connections {
         function onScreenOnChanged() {
-            if (Display.screenOn)
-                SessionStore.showLock();
+            if (!Display.screenOn)
+                return;
+            lockScreen.refreshedAt = Date.now();
+            SessionStore.showLock();
         }
 
         target: Display
