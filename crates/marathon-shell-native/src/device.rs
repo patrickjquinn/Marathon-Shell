@@ -316,6 +316,11 @@ fn panel_rotation(name: &str) -> i32 {
 }
 
 /// /proc/bus/input/devices, which needs no access to the devices: a `kbd`
+/// handler with a full key map, not a power button. The key bits are counted
+/// rather than the string length, and EV_REP is not required: the P26's
+/// Awinic AW95016 driver (awinic,aw95016-key) reports EV_SYN|EV_KEY only and
+/// its B: KEY= line is short (29 keys), while the power button, the keypad
+/// and the touchscreens have 1-2 keys each.
 /// handler with key repeat and a full key map, not a power button.
 fn has_hardware_keyboard() -> bool {
     const EV_REP: u64 = 1 << 20;
@@ -333,6 +338,13 @@ fn has_hardware_keyboard() -> bool {
                     .unwrap_or("")
                     .trim()
             };
+            // Each whitespace-separated group is one 64-bit word of the key
+            // bitmask, in hex (up to 16 digits).
+            let keys: u32 = field("B: KEY=")
+                .split_whitespace()
+                .map(|w| u64::from_str_radix(w, 16).unwrap_or(0).count_ones())
+                .sum();
+            field("H: Handlers=").split(' ').any(|h| h == "kbd") && keys >= 20
             let ev = u64::from_str_radix(field("B: EV="), 16).unwrap_or(0);
             field("H: Handlers=").split(' ').any(|h| h == "kbd")
                 && ev & EV_REP != 0

@@ -221,6 +221,8 @@ pub mod qobject {
         /// `AndroidRotationChanged` and Android lays its apps out for it.
         #[qinvokable]
         #[cxx_name = "setAndroidRotation"]
+        /// The keyboard light follows the screen: lit while the screen is on,
+        /// out with it (or under Nightshade).
         fn set_android_rotation(self: Pin<&mut Display>, rotation: i32);
         /// A key was pressed: the keyboard lights while the screen is on.
         #[qinvokable]
@@ -862,6 +864,9 @@ impl Display {
             self.as_mut().brightness_changed();
             self.as_mut().set_dim(dim);
         }
+        if !on {
+            self.as_mut().keyboard_used();
+        }
         set!(self, nightshade, nightshade_changed, on);
         self.want_sensors();
     }
@@ -1114,7 +1119,11 @@ impl Display {
         }
         self.want_sensors();
     }
+    /// The keyboard light follows the screen: lit while it is on (and
+    /// Nightshade, the dim bedside clock, is not), out with the screen.
 
+        let lit = self.screen_on && !self.nightshade;
+        self.as_mut().set_keyboards_lit(lit);
     fn keyboard_used(mut self: Pin<&mut Self>) {
         if !self.screen_on {
             return;

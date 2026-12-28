@@ -692,10 +692,53 @@ fn battery_warning(
     }
 }
 
+/// The SoC keypad's two columns, as the running device tree maps them.
+/// `linux,keymap` cells are big-endian, MATRIX_KEY(row, col, code) =
+/// row << 24 | col << 16 | code (the kernel's input-matrix-keymap.h).
+fn keypad_columns() -> Option<(u32, u32)> {
+    let dir = std::fs::read_dir("/sys/firmware/devicetree/base/soc").ok()?;
+    for entry in dir.flatten() {
+        let name = entry.file_name();
+        if !name.as_encoded_bytes().starts_with(b"keypad") {
+            continue;
+        }
+        let bytes = std::fs::read(entry.path().join("linux,keymap")).ok()?;
+        let mut cols = [None; 2];
+        for cell in bytes.chunks_exact(4) {
+            let v = u32::from_be_bytes([cell[0], cell[1], cell[2], cell[3]]);
+            let col = (v >> 16) & 0xff;
+            let code = v & 0xffff;
+            if col < 2 && cols[col as usize].is_none() {
+                cols[col as usize] = Some(code);
+            }
+        }
+        return Some((cols[0]?, cols[1]?));
+    }
+    None
+}
+
+/// The side key names when the running device tree predates the P26 keypad
+/// fix: its keymap is the Q25's (col 0 = KEY_VOLUMEDOWN, col 1 =
+/// KEY_ASSISTANT), while on the P26's PCB col 0 (GPIO66) is the middle
+/// (camera/assist) key and col 1 (GPIO67) the volume-down key. The DTS in
+/// the kernel tree is corrected; until that kernel is baked and flashed the
+/// two names are swapped here so the middle key does what the setting says.
+fn keypad_swapped() -> bool {
+    static SWAPPED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SWAPPED.get_or_init(|| {
+        matches!(keypad_columns(), Some((114, 583))) // KEY_VOLUMEDOWN, KEY_ASSISTANT
+    })
+}
+
 /// The side keys besides power, by the name `sideKeyPressed` gives them.
 fn side_key(code: KeyCode) -> Option<&'static str> {
+    let swapped = keypad_swapped();
     match code {
         KeyCode::KEY_VOLUMEUP => Some("volumeUp"),
+        KeyCode::KEY_VOLUMEDOWN => Some(if swapped { "assist" } else { "volumeDown" }),
+        KeyCode::KEY_ASSISTANT | KeyCode::KEY_VOICECOMMAND => {
+            Some(if swapped { "volumeDown" } else { "assist" })
+        }
         KeyCode::KEY_VOLUMEDOWN => Some("volumeDown"),
         KeyCode::KEY_ASSISTANT | KeyCode::KEY_VOICECOMMAND => Some("assist"),
         _ => None,

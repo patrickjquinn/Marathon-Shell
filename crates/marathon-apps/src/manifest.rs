@@ -444,6 +444,12 @@ mod tests {
             json!({ "WEBKIT_LAYERS_TILE_SIZE": "1024", "JSC_numberOfGCMarkers": "2" }),
         );
         assert_eq!(lint_manifest(&webkit, THIRD_PARTY), Vec::new());
+        let translated = with(
+            manifest(),
+            "/nameI18n",
+            json!({ "zh": "笔记", "pt_BR": "Notas" }),
+        );
+        assert_eq!(lint_manifest(&translated, THIRD_PARTY), Vec::new());
     }
 
     #[test]
@@ -451,6 +457,11 @@ mod tests {
         let cases = [
             (without(manifest(), "testedOn"), ""),
             (with(manifest(), "/category", json!("utilities")), ""),
+            (
+                with(manifest(), "/nameI18n", json!({ "Chinese": "笔记" })),
+                "/nameI18n",
+            ),
+            (with(manifest(), "/nameI18n", json!({ "zh": "" })), "/nameI18n/zh"),
             (
                 with(manifest(), "/permissions", json!(["phone"])),
                 "/permissions/0",

@@ -3,6 +3,7 @@ import MarathonOS.Shell 1.0
 import Nemo.Configuration 1.0
 import QtQuick
 import QtQuick.Window
+import QtWayland.Compositor
 import Sailfish.Silica 1.0 as Silica
 
 Item {
@@ -439,6 +440,13 @@ Item {
     function runAssistAction(action) {
         if (action === "none" || !SettingsManagerCpp.firstRunComplete)
             return;
+        // The side middle key as the input-language switch (Chinese / English
+        // of the external IME): works in any app and needs neither Pilot nor
+        // an unlocked screen for anything but the switch itself.
+        if (action === "language") {
+            InputMethodEngine.toggleLanguage();
+            return;
+        }
         if (action !== "camera" && !PilotClient.available) {
             Logger.warn("Shell", "Assistant key: Pilot is not available");
             return;
@@ -4276,6 +4284,37 @@ Item {
         function onStep(dx, dy) {
             pageView.trackpadStep(dx, dy);
         }
+    // The external IME's candidate window (zwp_input_popup_surface_v2): fcitx5's
+    // classicui draws its candidate list into a wayland surface of its own; the
+    // protocol carries no position, so the shell floats it just above the
+    // on-screen keyboard (or the bottom edge while that is down).
+    WaylandQuickItem {
+        id: imeCandidateWindow
+
+        readonly property var popupSurface: shell.compositor ? shell.compositor.imePopupSurface : null
+
+        visible: surface !== null && surface !== undefined
+        surface: popupSurface
+        inputEventsEnabled: true
+        focusOnClick: false
+        z: 99980
+        // WaylandQuickItem does not size itself to the surface: the client's
+        // committed size. fcitx5 draws its candidate list at its configured
+        // font size (classicui.conf Font=Sans 29 matches this panel's
+        // Constants.scaleFactor 3), so the item is drawn 1:1 and floated just
+        // above the on-screen keyboard.
+        width: surface ? surface.destinationSize.width : 0
+        height: surface ? surface.destinationSize.height : 0
+        x: Math.max(0, Math.round((shell.width - width) / 2))
+        // Above the on-screen keyboard's top edge: the keyboard sits on the
+        // nav bar's safe area (VirtualKeyboard bottomMargin), so its top is
+        // shell.height - safeAreaBottom - height. (Without safeAreaBottom the
+        // candidate box overlapped the digit row by that ~54 px.)
+        y: Math.max(0, Math.round(shell.height - Constants.safeAreaBottom - height -
+                                  (virtualKeyboard.active && virtualKeyboard.shown === 1 ? virtualKeyboard.height : 0) -
+                                  12 * Constants.scaleFactor))
+    }
+
         function onActivated() {
             pageView.trackpadActivate();
         }

@@ -16,6 +16,9 @@ use crate::{paths, signature};
 pub struct App {
     pub id: String,
     pub name: String,
+    /// Display name per language (`translations/languages.json` codes);
+    /// [`App::localized_name`] falls back to `name`.
+    pub name_i18n: std::collections::BTreeMap<String, String>,
     pub icon: String,
     pub entry_point: String,
     pub version: String,
@@ -84,6 +87,17 @@ impl App {
         }
         dir.clone_into(&mut app.path);
         Some(app)
+    }
+
+    /// The display name in `language`: its `nameI18n` entry, exact code or
+    /// primary subtag (`zh_CN` and `zh-Hans` are `zh`), else the manifest's `name`.
+    pub fn localized_name(&self, language: &str) -> &str {
+        let language = language.trim();
+        let primary = language.split(['_', '-']).next().unwrap_or(language);
+        self.name_i18n
+            .get(language)
+            .or_else(|| self.name_i18n.get(primary))
+            .unwrap_or(&self.name)
     }
 
     pub fn deep_links_json(&self) -> String {
@@ -297,6 +311,18 @@ mod tests {
                 ("WEBKIT_LAYERS_TILE_SIZE", "512"),
             ]
         );
+    }
+
+    #[test]
+    fn localized_names_fall_back_to_the_manifest_name() {
+        let mut a = app("1.0.0", true, "");
+        a.name = "Phone".into();
+        a.name_i18n.insert("zh".into(), "电话".into());
+        assert_eq!(a.localized_name("zh"), "电话");
+        assert_eq!(a.localized_name("zh_CN"), "电话");
+        assert_eq!(a.localized_name("zh-Hans"), "电话");
+        assert_eq!(a.localized_name("de"), "Phone");
+        assert_eq!(a.localized_name(""), "Phone");
     }
 
     #[test]

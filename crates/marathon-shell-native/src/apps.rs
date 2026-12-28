@@ -321,13 +321,21 @@ fn from_desktop(map: &QMap<QMapPair_QString_QVariant>) -> Option<App> {
 }
 
 fn from_manifest(m: &marathon_apps::apps::App) -> Option<App> {
+    let name = m.localized_name(marathon_i18n::current()).to_owned();
+    // The manifest's own name still finds the app in another language.
+    let mut search_terms = Vec::new();
+    if name != m.name {
+        search_terms.push(m.name.to_lowercase());
+    }
     let app = App {
         id: m.id.clone(),
+        name,
         name: m.name.clone(),
         icon: m.icon.clone(),
         kind: "marathon".to_owned(),
         permissions: m.permissions.clone(),
         background_capabilities: m.background_capabilities.clone(),
+        search_terms,
         ..App::default()
     };
     (!app.icon.is_empty()).then_some(app)
@@ -344,8 +352,10 @@ fn strings(items: &[String]) -> QStringList {
 fn manifest_map(m: &marathon_apps::apps::App) -> QMap<QMapPair_QString_QVariant> {
     let mut map = QMap::<QMapPair_QString_QVariant>::default();
     let text = |s: &str| QVariant::from(&QString::from(s));
+    let name = m.localized_name(marathon_i18n::current()).to_owned();
     for (key, value) in [
         ("id", &m.id),
+        ("name", &name),
         ("name", &m.name),
         ("icon", &m.icon),
         ("toolkit", &m.toolkit),
