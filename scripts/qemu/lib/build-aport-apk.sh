@@ -9,6 +9,12 @@
 # depends are other local packages. JOBS=<n> caps abuild's make jobs, which
 # default to every CPU. MARATHON_CCACHE_DIR=<dir> keeps a compiler cache
 # there (CI keeps it between runs).
+#
+# Native cross builds: ALPINE_IMAGE=alpine-amd64 CARCH=aarch64 runs abuild in
+# an x86_64 container for a package whose arch= is aarch64. This only works
+# for aports whose makedepends are arch-generic host tools (kernels build with
+# LLVM=1, so clang/lld are all that matters) — abuild's -r would try to
+# install aarch64 packages into the x86_64 root, so CARCH implies NO_DEPS.
 set -euo pipefail
 
 PKG="${1:-${APORT:?usage: $0 <pkgname> (or APORT=<pkgname>)}}"
@@ -18,6 +24,11 @@ MARATHON_IMAGE_DIR="${MARATHON_IMAGE_DIR:-$(cd "$SCRIPT_DIR/../../.." && pwd)/pa
 APORTS_SRC="$MARATHON_IMAGE_DIR/packages"
 MKOSI_PKG_DIR="${MKOSI_PKG_DIR:-$DURANIUM_DIR/mkosi.packages}"
 PMOS_KEY="$DURANIUM_DIR/pmaports/main/postmarketos-keys/build.postmarketos.org.rsa.pub"
+ALPINE_IMAGE="${ALPINE_IMAGE:-alpine:edge}"
+CARCH="${CARCH:-}"
+if [ -n "$CARCH" ]; then
+    NO_DEPS="${NO_DEPS:-1}"
+fi
 
 [ -f "$APORTS_SRC/$PKG/APKBUILD" ] || { echo "error: no aport $APORTS_SRC/$PKG" >&2; exit 1; }
 [ -f "$PMOS_KEY" ] || { echo "error: postmarketOS key not found at $PMOS_KEY" >&2; exit 1; }
@@ -45,10 +56,11 @@ podman run --rm -i \
     -e DEPS_FLAG="$([ "${NO_DEPS:-0}" = 1 ] && echo -d || echo -r)" \
     -e WPE_BUILD_JOBS="${WPE_BUILD_JOBS:-}" \
     -e JOBS="${JOBS:-}" \
+    ${CARCH:+-e CARCH="$CARCH"} \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$PMOS_KEY:/etc/apk/keys/build.postmarketos.org.rsa.pub:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
-    alpine:edge sh -s <<'CSCRIPT'
+    "$ALPINE_IMAGE" sh -s <<'CSCRIPT'
 set -euo pipefail
 # ALPINE_MIRROR: replace the CDN lines with a fast mirror (apk takes the first
 # repository that has a package, so appending behind dl-cdn.alpinelinux.org
