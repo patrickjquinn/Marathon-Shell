@@ -58,10 +58,12 @@ struct RouteEnum {
 struct State {
     graph: Graph,
     core: pw::core::CoreRc,
-    nodes: HashMap<u32, (PwNode, NodeListener)>,
-    devices: HashMap<u32, (Device, DeviceListener)>,
-    clients: HashMap<u32, (PwClient, ClientListener)>,
-    metadata: HashMap<u32, (Metadata, PwMetadata, MetadataListener)>,
+    // Each listener is dropped before its proxy: destroying a proxy the server
+    // has already removed frees it, and the listener's hook is linked into it.
+    nodes: HashMap<u32, (NodeListener, PwNode)>,
+    devices: HashMap<u32, (DeviceListener, Device)>,
+    clients: HashMap<u32, (ClientListener, PwClient)>,
+    metadata: HashMap<u32, (Metadata, MetadataListener, PwMetadata)>,
     /// The Route param flags each device last announced; their serial bit
     /// flips whenever its routes change.
     route_flags: HashMap<u32, ParamInfoFlags>,
@@ -359,7 +361,7 @@ fn bind(
                 })
                 .register();
             node.subscribe_params(&[ParamType::Props]);
-            state.borrow_mut().nodes.insert(id, (node, listener));
+            state.borrow_mut().nodes.insert(id, (listener, node));
         }
         ObjectType::Device if prop("media.class") == Some("Audio/Device") => {
             let Ok(device) = registry.bind::<Device, _>(global) else {
@@ -395,7 +397,7 @@ fn bind(
                     }
                 })
                 .register();
-            state.borrow_mut().devices.insert(id, (device, listener));
+            state.borrow_mut().devices.insert(id, (listener, device));
         }
         ObjectType::Client => bind_client(registry, state, global),
         ObjectType::Metadata => {
@@ -419,7 +421,7 @@ fn bind(
             state
                 .borrow_mut()
                 .metadata
-                .insert(id, (which, metadata, listener));
+                .insert(id, (which, listener, metadata));
         }
         _ => {}
     }
@@ -451,7 +453,7 @@ fn bind_client(
             s.changed();
         })
         .register();
-    state.borrow_mut().clients.insert(id, (client, listener));
+    state.borrow_mut().clients.insert(id, (listener, client));
 }
 
 impl State {
@@ -561,7 +563,7 @@ impl State {
     /// Replies carry the protocol's sequence, which pipewire-rs does not
     /// return, so one enumeration runs at a time per device.
     fn enumerate_routes(&mut self, device: u32) {
-        let Some((proxy, _)) = self.devices.get(&device) else {
+        let Some((_, proxy)) = self.devices.get(&device) else {
             return;
         };
         proxy.enum_params(0, Some(ParamType::Route), 0, u32::MAX);
@@ -624,7 +626,7 @@ impl State {
                 let props = props_value(volumes.as_ref(), *mute);
                 match target {
                     Target::Node(id) => {
-                        let (Some((node, _)), Some(bytes)) =
+                        let (Some((_, node)), Some(bytes)) =
                             (self.nodes.get(id), serialize(&props))
                         else {
                             return false;
@@ -634,7 +636,7 @@ impl State {
                             .is_some()
                     }
                     Target::Route { device, route } => {
-                        let (Some((dev, _)), Some(bytes)) = (
+                        let (Some((_, dev)), Some(bytes)) = (
                             self.devices.get(device),
                             serialize(&route_value(*route, props)),
                         ) else {
@@ -652,7 +654,7 @@ impl State {
                 type_,
                 value,
             } => {
-                let Some((_, m, _)) = self
+                let Some((_, _, m)) = self
                     .metadata
                     .values()
                     .find(|(which, _, _)| which == metadata)
