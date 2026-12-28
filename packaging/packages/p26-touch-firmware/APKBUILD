@@ -1,0 +1,27 @@
+# Synaptics DSX touchscreen firmware for the Zinwa P26 (Passport), pulled
+# from the phone's own stock /vendor/firmware (proprietary, never committed
+# upstream: see .gitignore). The mainline rmi4 driver does not load them at
+# boot — the sensors run the config flashed into their own NVM, which is
+# what these files were written from — so they are kept in the image for
+# re-flashing through the rmi4 sysfs update_fw attribute if a sensor ever
+# loses its config. Names are kept as the vendor's so the paths below are
+# what update_fw takes verbatim.
+pkgname=p26-touch-firmware
+pkgver=20261201
+pkgrel=1
+pkgdesc="P26 Synaptics DSX display and keyboard-face touch firmware from the stock vendor partition"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="custom:proprietary"
+options="!check !strip !tracedeps"
+source="passport_display.bin passport_keyboard.bin"
+package() {
+    local f
+    for f in $source; do
+        install -Dm644 "$srcdir/$f" "$pkgdir/usr/lib/firmware/$f"
+    done
+}
+sha512sums="
+8b7374f3e217f42f0ac3d73625c17675251ebe2d703ba72e2a8d05475192ca5343327ca8a0c4a515db139464d7a19adfa966c6467d4772f44259533fa1fbe330  passport_display.bin
+e6cff798aecba70a345bf91d14942fb27df8c9a0c9b9b54ee9c11b8abcd05a983755d76541fb91cdbefb958e31113d5771d90d2c1b25e782ded506f3c514e440  passport_keyboard.bin
+"
