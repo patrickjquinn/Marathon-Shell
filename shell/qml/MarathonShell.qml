@@ -911,10 +911,10 @@ Item {
             }
 
             // Only Quick Settings over the lock screen: the bar closes it.
-            // The swipe brings it in with the home screen or the PIN pad,
-            // still to the touch until the swipe is done.
+            // The swipe brings it in with the home screen, still to the
+            // touch until the swipe is done; the PIN pad has none.
             PropertyChanges {
-                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || lockScreen.swipeProgress > 0)
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || (lockScreen.swipeProgress > 0 && shell.sessionOpen))
                 navBar.opacity: UIStore.quickSettingsHeight > 0 ? 1 : Math.pow(lockScreen.swipeProgress, 0.7)
                 navBar.enabled: UIStore.quickSettingsHeight > 0
                 navBar.pinScreenMode: lockScreen.swipeProgress > 0 && !shell.sessionOpen
@@ -944,8 +944,10 @@ Item {
                 appWindow.visible: false
             }
 
+            // The pad has the whole screen, as at boot. The bar comes only to
+            // close Quick Settings or the password's keyboard.
             PropertyChanges {
-                navBar.visible: Constants.navBarShown
+                navBar.visible: Constants.navBarShown && (UIStore.quickSettingsHeight > 0 || virtualKeyboard.active)
                 navBar.pinScreenMode: true
             }
         },
