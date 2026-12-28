@@ -1,0 +1,11 @@
+[Unit]
+Description=P26 MD1: ccci_rpcd
+Requires=p26-modem-stack.service p26-modem-nv.service
+After=p26-modem-stack.service p26-modem-nv.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStartPre=/bin/mkdir -p /run/p26-modem/props
+ExecStart=/usr/libexec/p26-modem/ccci_rpcd 0
+Restart=on-failure
+RestartSec=2

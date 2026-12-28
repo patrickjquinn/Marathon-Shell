@@ -1,0 +1,10 @@
+[Unit]
+Description=P26 IMS: the stock IMS runtime, from its copy on the carrier
+Wants=p26-stock-copy.service
+After=p26-stock-copy.service local-fs.target
+PartOf=p26-modem.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/p26-modem/p26-ims-runtime prepare

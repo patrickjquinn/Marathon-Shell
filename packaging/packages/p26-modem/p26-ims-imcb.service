@@ -1,0 +1,12 @@
+[Unit]
+Description=P26 IMS: control bridge to the modem (volte_imcb)
+Requires=p26-ims-runtime.service
+Wants=p26-ims-logd.service p26-ims-propd.service p26-ims-ua.service
+After=p26-ims-logd.service p26-ims-propd.service p26-ims-ua.service p26-ccci-mdinit.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStartPre=/usr/libexec/p26-modem/p26-modem-up wait
+ExecStart=/usr/libexec/p26-modem/p26-ims-runtime run +CAP_WAKE_ALARM ccci_imsa ccci_imsc ccci_imsdc ccci_imsem ccci_imsv -- /p26-ims-exec -s volte_imsa1:stream:660 -s volte_imsa2:stream:660 -s volte_ut:stream:660 -- /vendor/bin/volte_imcb
+Restart=always
+RestartSec=2

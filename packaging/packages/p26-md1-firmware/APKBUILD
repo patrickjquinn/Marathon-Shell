@@ -1,0 +1,19 @@
+# The MD1 modem image is MediaTek's and not redistributable, so this package
+# carries no firmware: p26-stock-copy copies it (the first 64 MiB of the
+# phone's own md1img_a) to the carrier, which outlives every root, and this
+# package only links the name the kernel's q25-md1-owner asks for to it.
+pkgname=p26-md1-firmware
+pkgver=20261226
+pkgrel=1
+pkgdesc="P26 MD1 modem image link for the q25-md1-owner loader"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="Apache-2.0"
+options="!check !strip !tracedeps"
+depends="p26-modem"
+
+package() {
+	install -d "$pkgdir/usr/lib/firmware/p26-md1"
+	ln -s /.p26-carrier/root/var/lib/marathon/stock-firmware/md1img.img \
+		"$pkgdir/usr/lib/firmware/p26-md1/md1img.img"
+}

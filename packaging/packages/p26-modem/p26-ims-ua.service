@@ -1,0 +1,11 @@
+[Unit]
+Description=P26 IMS: user agent (volte_ua)
+Requires=p26-ims-runtime.service
+Wants=p26-ims-logd.service p26-ims-propd.service p26-ims-stack.service
+After=p26-ims-logd.service p26-ims-propd.service p26-ims-stack.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStart=/usr/libexec/p26-modem/p26-ims-runtime run  -- /p26-ims-exec -s volte_ua:stream:660 -- /vendor/bin/volte_ua
+Restart=always
+RestartSec=2
