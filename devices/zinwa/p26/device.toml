@@ -1,0 +1,91 @@
+# Zinwa P26 (Passport) bring-up policy. The mainline kernel, its panel and
+# keyboard drivers, the board DT and the UI bake are in; the vendor radios'
+# out-of-tree modules (connsys, modem owner, audio) and the P26 U-Boot BL33
+# for the stock LK chain are packaged and run on the phone; what is still
+# open is written on each capability below.
+schema = 1
+vendor = "zinwa"
+codename = "p26"
+id = "zinwa-p26"
+name = "Zinwa Passport (P26)"
+manufacturer = "Zinwa"
+soc = "mt6789"
+status = "bring-up"
+class = "phone"
+package = "device-zinwa-p26-marathon"
+
+# Every capability, true or false; a false one says why not yet (docs/PORTING.md).
+[capabilities]
+carrier = true            # the root is a file on a userdata carrier (boot.carrier)
+luks = true               # a carrier device takes the encrypted /home
+boot_counting = true      # a carrier device counts a new root's boots
+ota = "carrier"           # updates through the carrier's templates
+plymouth = true           # plymouth draws the splash (socs/mt6789.toml)
+splash = "animated"
+eink = false              # the panel is not e-paper
+deckard = false           # Android apps: phase 2
+modem = true              # MT6789 MD1 over ECCCI (p26-modem + ModemManager mtk-ccci)
+gnss = true               # CONNSYS GNSS via mtk-connsys-gps (/dev/stpgps) + marathon-gnssd
+camera = true             # WL2868C + IMX134 (front) / S5KJN1 (rear), libcamera simple pipeline + softisp
+nfc = true                # ST21NFCD on i2c3 0x08 (st_nci_i2c) + neard
+keyboard = true           # Awinic AW95016 via linux-zinwa-p26
+trackpad = true           # the Passport keyboard's capacitive touchpad
+
+# mkosi bakes the root alone; the wrapper puts it on the userdata carrier
+# beside an ESP made from the root's /boot, as for the Q25. Phase 1 has no
+# overlay aport: the shell runs on its built-in defaults until the
+# peripheral stack and UI policy land with device-zinwa-p26-marathon.
+[build]
+target = "zinwa-p26"
+wrapper = "scripts/build-zinwa-p26-image.sh"
+bootloader = "none"
+
+# The stock LK partitions are replaced by a BL33 U-Boot (spliced into the
+# phone's own lk image by the flash script, scripts/p26/build-p26-uboot.sh)
+# which loads systemd-boot from the nested-GPT ESP inside the carrier.
+[boot]
+method = "uefi"
+partition_table = "gpt"
+
+# The root is a file on the userdata carrier, booted by p26.rootfs_file=.
+[boot.carrier]
+name = "p26"
+dtb = "mediatek/mt8781-zinwa-p26.dtb"
+
+# 7.0.0-p26, built from the MT6789 tree the Q25's kernel uses.
+[kernel]
+package = "linux-zinwa-p26"
+version = "7.0.0"
+
+[display]
+panel = "Zinwa Q30 HD1440, a 1440x1440 command-mode DSI panel (zinwa,q30-hd1440)"
+interface = "dsi"
+width = 1440
+height = 1440
+# UI policy (3x), not a measurement of the panel's physical density. The
+# panel is 80x80 mm (4.45" over the diagonal, 458 DPI); no diagonal_in:
+# the 1440x1440 square is denser than the splash's 2x rule (upright from
+# 1200 lines) expects, which is a screen-orientation heuristic, not a rule
+# that fits a square panel.
+scale_dpi = 480
+quirks = [
+  "backlight is held by the bootloader's disp_pwm0 until the mediatek,mt6789-disp-pwm mainline driver lands (phase 2); the panel node has no backlight phandle",
+  "command-mode panel: mainline mtk-drm only drives video panels, so the P26 tree adds mtk_mutex_cmd_mode_sof() (MUTEX_SOF_SINGLE_MODE) and kicks one frame per 16 ms work item (OVL PRE_TRIGGER -> mutex pulse -> mmsys 0f0 bit0 -> DSI CMDQ 0x002c3909 + START)",
+]
+
+[input]
+touch = "Synaptics DSX rmi4 on i2c0 0x67 (panel) and i2c6 0x20 (keyboard-face touchpad); both need their power rail (GPIO27 / GPIO159) raised and then an rmi4 rebind (p26-touch-power.service)"
+keyboard = "Awinic AW95016 5x6 key matrix on i2c2 0x20 (awinic,aw95016-key), 29 keys"
+
+[hardware]
+modem = "MT6789 MD1 over ECCCI, LTE, VoLTE/IMS (p26-modem: ccci_mdinit/fsd/rpcd + the stock IMS stack; ModemManager mtk-ccci)"
+gps = "MT6789 CONNSYS GNSS via the in-tree mtk-connsys-gps driver (/dev/stpgps) and marathon-gnssd; the DSP image is cut from the phone's stock libmnl.so by p26-gnss-firmware"
+wifi = "MT6789 CONNSYS (phase 2: mt6789-platform's services are not packaged for p26 yet)"
+sensors = ["InvenSense ICM-42607-P accelerometer/gyroscope on SPI2 (inv_icm42607_spi)", "MEMSIC MMC5603 magnetometer on i2c1 0x30 (mmc5633)", "TYHX HX32062SE ambient light and proximity on i2c9 0x2b (hx32062se)", "MT6358 AUXADC die temperature (MT6358)"]
+battery = "3900 mAh Li-ion; the board DT's charge-full-design-microamp-hours is 3900000, the vendor gauge profile is a 3000 mAh placeholder pending calibration"
+
+[profile]
+# Constants.scaleFactor = DPI / 160, the same logical 480x480 canvas as the
+# Q25 (720x720 at 1.5x). panel_dpi is the true 1440x1440 over 80x80 mm.
+force_dpi = 480
+panel_dpi = 458
