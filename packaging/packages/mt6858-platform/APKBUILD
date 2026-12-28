@@ -46,7 +46,5 @@ package() {
 	for unit in mt6858-connsys-nvram.service mt6858-connsys.path mt6858-connsys.timer; do
 		ln -s ../$unit "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/$unit"
 	done
-	ln -s ../mt6858-bluetooth.service "$pkgdir/usr/lib/systemd/system/bluetooth.target.wants/mt6858-bluetooth.service
-b0e4e82e837c37af1af8f6a8d805cffe1851699001772a0f747ae907df5f262f9f5876600074f4b0a82cba328983b9f28b12d426262084cb1df9edff642161e4  mt6858-wifi-scan.nm.conf
-"
+	ln -s ../mt6858-bluetooth.service "$pkgdir/usr/lib/systemd/system/bluetooth.target.wants/mt6858-bluetooth.service"
 }
