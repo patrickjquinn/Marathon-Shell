@@ -163,18 +163,27 @@ Item {
                 width: layout.unitsWide(1)
                 text: "."
                 displayText: "."
+                onClicked: {
+                    layout.keyClicked(".");
+                }
             }
 
             Key {
                 width: layout.unitsWide(1)
                 text: ":"
                 displayText: ":"
+                onClicked: {
+                    layout.keyClicked(":");
+                }
             }
 
             Key {
                 width: layout.unitsWide(1)
                 text: "-"
                 displayText: "-"
+                onClicked: {
+                    layout.keyClicked("-");
+                }
             }
 
             Key {
