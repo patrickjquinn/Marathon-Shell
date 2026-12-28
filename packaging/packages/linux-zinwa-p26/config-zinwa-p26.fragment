@@ -1,0 +1,49 @@
+# The P26's differences from config-zinwa-q25.aarch64.
+CONFIG_LOCALVERSION="-p26"
+# Hard keyboard: an AW95016 I2C GPIO expander scanned as a matrix keypad.
+# Built in so the keypad is up before any module loads, for the unlock prompt.
+CONFIG_KEYBOARD_AW95016=y
+# The 1440x1440 video-mode panel, built in for the same early-display reason.
+CONFIG_DRM_PANEL_ZINWA_Q30_HD1440=y
+# DISP_PWM0 hardware dimming (GPIO84): the mainline pwm-mtk-disp driver
+# handles mediatek,mt6789-disp-pwm natively; pwm-backlight drives it.
+# Shipping LOS kernel: PWM_MTK_DISP=m, leds-mtk-pwm.ko — we take the
+# mainline route instead of the vendor leds stack.
+CONFIG_PWM=y
+CONFIG_PWM_MTK_DISP=y
+CONFIG_BACKLIGHT_PWM=y
+# Panic/console telemetry in the DT-described ramoops region (0x48090000).
+# Q25's base config only has PSTORE_RAM=m; built in so pstore is up from
+# the very first boot — the main crash-observation channel on this device.
+CONFIG_PSTORE=y
+CONFIG_PSTORE_RAM=y
+CONFIG_PSTORE_CONSOLE=y
+CONFIG_PSTORE_PMSG=y
+# MT6375 SubPMIC on I2C5 @ 0x34 (MFD + charger + gauge ported from the
+# MT6895-mainline tree; modules, matching the shipping kernel's =m).
+CONFIG_MFD_MT6375=m
+CONFIG_CHARGER_CLASS=m
+CONFIG_MT6375_CHARGER=m
+
+# fbdev needs large contiguous dma alloc (dumb buffer 8.3MB), -12 without CMA
+CONFIG_CMA=y
+CONFIG_DMA_CMA=y
+CONFIG_CMA_SIZE_MBYTES=64
+
+# MT6789 CONNSYS (BTIF/EMI/STP/WMT) core + mac80211 Wi-Fi + STP HCI — in-tree
+# driver copied from cpday11-dev/linux 7.4 (tech debt #27). Modules for round 1:
+# no firmware and no services yet (they come in their own rounds).
+CONFIG_MTK_CONNSYS=m
+CONFIG_MTK_CONNSYS_WIFI=m
+CONFIG_BT_MTKSTP=m
+# CONNSYS GNSS (mtk-connsys-gps: /dev/stpgps L1, /dev/stpgps2 L5, LNA pinctrl)
+# — P26 DTS already carries the gnss node; the driver was never compiled in.
+CONFIG_MTK_CONNSYS_GPS=m
+# Front camera: the P26 module is a Sony IMX134 (chip id 0x0134 at I2C 0x10,
+# not the Q25's IMX111 at 0x1a). The driver is the mainline one in
+# drivers/media/i2c/imx134.c.
+CONFIG_VIDEO_IMX134=m
+# USB Type-C / PD sink: Unisemipower UPM7610 TCPC on I2C5 @ 0x60 (sink-only,
+# negotiates 9V/3A with a PD charger; the base config's stale =y was dropped
+# by olddefconfig because the driver was not in the tree).
+CONFIG_TYPEC_UPM7610=y

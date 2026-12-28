@@ -1,0 +1,32 @@
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1379,6 +1379,29 @@
+ 		reg = <0 0x10001000 0 0x1000>;
+ 	};
+ 
++	/*
++	 * SoC AUXADC and the modem's ADC channel, as in the live FDT
++	 * (p26-host.dts: /soc/auxadc@11001000 and /soc/md_auxadc). The
++	 * ECCCI ccci_adc driver binds "mediatek,md_auxadc" and reads channel 2
++	 * through IIO ("md-channel"); without it ccci_get_adc_mV() stays 0,
++	 * BOOT_INFO.boot_attributes has the "phone" bit clear and the modem is
++	 * told it is running on an EVB.
++	 */
++	auxadc: auxadc@11001000 {
++		compatible = "mediatek,mt6765-auxadc";
++		reg = <0 0x11001000 0 0x1000>;
++		interrupts = <GIC_SPI 96 IRQ_TYPE_EDGE_RISING 0>;
++		clocks = <&infracfg_ao CLK_IFRAO_AUXADC>;
++		clock-names = "main";
++		#io-channel-cells = <1>;
++	};
++
++	md_auxadc: md-auxadc {
++		compatible = "mediatek,md_auxadc";
++		io-channels = <&auxadc 2>;
++		io-channel-names = "md-channel";
++	};
++
+ 	mddriver {
+ 		compatible = "mediatek,mddriver";
+ 		mediatek,mdhif_type = <6>;

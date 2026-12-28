@@ -1,0 +1,52 @@
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -57,6 +57,49 @@
+ 		mediatek,md_product_name_model_id = <0x0f0f0f0f>;
+ 	};
+ 
++	/*
++	 * Modem view of the GPIO/SIM pins (read by ccci_rpcd via
++	 * of_find_compatible_node("mediatek,gpio_usage_mapping") and
++	 * of_get_named_gpio). Values follow the live FDT (p26-host.dts,
++	 * /soc/gpio_usage_mapping): GPIO_SIM1/2_HOT_PLUG = 23/24,
++	 * SIM1 SCLK/SRST/SIO = 77/78/79, SIM2 = 80/81/82,
++	 * FDD_BAND_SUPPORT_DETECT_1ST_PIN = 111.
++	 */
++	gpio_usage_mapping {
++		compatible = "mediatek,gpio_usage_mapping";
++		GPIO_SIM1_HOT_PLUG = <&pio 23 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM2_HOT_PLUG = <&pio 24 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM1_SCLK = <&pio 77 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM1_SRST = <&pio 78 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM1_SIO = <&pio 79 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM2_SCLK = <&pio 80 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM2_SRST = <&pio 81 GPIO_ACTIVE_HIGH>;
++		GPIO_SIM2_SIO = <&pio 82 GPIO_ACTIVE_HIGH>;
++		GPIO_FDD_BAND_SUPPORT_DETECT_1ST_PIN = <&pio 111 GPIO_ACTIVE_HIGH>;
++	};
++
++	/* SIM hot-plug EINT attributes, copied from the live FDT (both slots;
++	 * ccci reads them by node name in port_rpc.c). debounce 0x2710 us. */
++	MD1_SIM1_HOT_PLUG_EINT {
++		compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
++		interrupts = <0 4>;
++		debounce = <0 0x2710>;
++		dedicated = <0 0>;
++		src_pin = <0 1>;
++		sockettype = <0 0>;
++		status = "okay";
++	};
++
++	MD1_SIM2_HOT_PLUG_EINT {
++		compatible = "mediatek,md1_sim2_hot_plug_eint-eint";
++		interrupts = <1 4>;
++		debounce = <1 0x2710>;
++		dedicated = <1 0>;
++		src_pin = <1 2>;
++		sockettype = <1 0>;
++		status = "okay";
++	};
++
+ 	chosen {
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;

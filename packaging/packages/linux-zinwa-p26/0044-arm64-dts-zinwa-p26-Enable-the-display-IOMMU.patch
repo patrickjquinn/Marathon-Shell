@@ -1,0 +1,27 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1636,6 +1636,14 @@
+ 	status = "okay";
+ };
+ 
++&smi_sub_comm_disp0 {
++	status = "okay";
++};
++
++&smi_sub_comm_disp1 {
++	status = "okay";
++};
++
+ &larb0 {
+ 	status = "okay";
+ };
+@@ -1644,6 +1652,10 @@
+ 	status = "okay";
+ };
+ 
++&iommu_mm {
++	status = "okay";
++};
++
+ /* MIPI D-PHY (already has an mt8183 fallback in the dtsi). */
+ &mipi_tx0 {
+ 	status = "okay";

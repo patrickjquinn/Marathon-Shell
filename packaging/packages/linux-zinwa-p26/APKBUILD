@@ -1,0 +1,532 @@
+# Zinwa P26 (Passport) kernel: ellyq's mtk_g99-mainline (MT6789 tree) at
+# 978b8b67 with the Q25 series (shared, referenced from linux-zinwa-q25) plus
+# the P26 series below and its config. The P26 series covers the panel/
+# keyboard drivers, their bindings, the board DT, the MT6375 charger chain
+# (0006-0008), and the DISP_PWM backlight (0009-0011); see the commit messages.
+#
+# Draft: the Q25 out-of-tree modules (connsys, modem owner, audio) are phase 2
+# and not packaged here yet; this builds the kernel + p26 DTB only.
+pkgname=linux-zinwa-p26
+pkgver=7.0.0
+pkgrel=33
+_commit=978b8b672d68e43b08c891132b974255489889aa
+_release=7.0.0-p26
+_mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
+# The MT6789 AFE (linux-mediatek/linux) that modules/audio builds against.
+_sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
+_afe="
+	mt6789-afe-clk.c
+	mt6789-afe-clk.h
+	mt6789-afe-common.h
+	mt6789-afe-control.c
+	mt6789-afe-gpio.c
+	mt6789-afe-gpio.h
+	mt6789-afe-pcm.c
+	mt6789-dai-adda.c
+	mt6789-dai-hostless.c
+	mt6789-dai-hw-gain.c
+	mt6789-dai-i2s.c
+	mt6789-dai-pcm.c
+	mt6789-dai-src.c
+	mt6789-interconnection.h
+	mt6789-misc-control.c
+	mt6789-mt6366.c
+	mt6789-reg.h
+"
+pkgdesc="Zinwa Passport (P26) kernel"
+url="https://gitlab.nura.eco/ellyq/mtk_g99-mainline"
+arch="aarch64"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps"
+makedepends="bison clang findutils flex kmod lld llvm openssl-dev patch perl python3 zstd"
+source="	mtk_g99-mainline-$_commit.tar.gz::https://gitlab.nura.eco/ellyq/mtk_g99-mainline/-/archive/$_commit/mtk_g99-mainline-$_commit.tar.gz
+	android_kernel_ikko_mindone-$_mindone.tar.gz::https://github.com/iasnezhkov/android_kernel_ikko_mindone/archive/$_mindone.tar.gz
+	../linux-zinwa-q25/config-zinwa-q25.aarch64
+	config-zinwa-p26.fragment
+	../linux-zinwa-q25/0001-drm-mediatek-Add-MT6789-display-support.patch
+	../linux-zinwa-q25/0002-power-supply-bq256xx-ensure-charging-is-enabled-at-p.patch
+	../linux-zinwa-q25/0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
+	../linux-zinwa-q25/0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch
+	../linux-zinwa-q25/0005-arm64-dts-mediatek-mt8781-zinwa-q25-describe-the-boa.patch
+	../linux-zinwa-q25/0006-arm64-dts-mediatek-zinwa-q25-match-the-accepted-boot.patch
+	../linux-zinwa-q25/0007-arm64-dts-mediatek-zinwa-q25-describe-audio-sensors-.patch
+	../linux-zinwa-q25/0008-arm64-dts-mediatek-zinwa-q25-let-the-panel-sleep-in-.patch
+	../linux-zinwa-q25/0009-mfd-mt6358-Fix-AUD-and-MISC-top-interrupt-status-bit.patch
+	../linux-zinwa-q25/0010-arm64-dts-mediatek-zinwa-q25-reserve-a-camera-pool.patch
+	../linux-zinwa-q25/0011-arm64-dts-mediatek-zinwa-q25-describe-the-MD1-modem.patch
+	../linux-zinwa-q25/0012-dt-bindings-iio-imu-icm42600-Add-mount-matrix.patch
+	../linux-zinwa-q25/0013-dt-bindings-iio-imu-icm42600-Add-icm42607.patch
+	../linux-zinwa-q25/0014-iio-imu-inv_icm42607-Add-inv_icm42607-Core-Driver.patch
+	../linux-zinwa-q25/0015-iio-imu-inv_icm42607-Add-SPI-For-icm42607.patch
+	../linux-zinwa-q25/0016-iio-imu-inv_icm42607-Add-PM-support-for-icm42607.patch
+	../linux-zinwa-q25/0017-iio-imu-inv_icm42607-Add-Accelerometer-for-icm42607.patch
+	../linux-zinwa-q25/0018-iio-imu-inv_icm42607-Add-Gyroscope-to-icm42607.patch
+	../linux-zinwa-q25/0019-iio-imu-inv_icm42607-Add-Temp-Support-in-icm42607.patch
+	../linux-zinwa-q25/0020-iio-imu-inv_icm42607-propagate-runtime-suspend-error.patch
+	../linux-zinwa-q25/0021-iio-imu-inv_icm42607-restore-runtime-PM-on-system-re.patch
+	../linux-zinwa-q25/0022-media-i2c-imx111-Fix-the-Bayer-order-of-the-unflippe.patch
+	../linux-zinwa-q25/0023-media-i2c-imx111-Derive-the-data-depth-from-the-requ.patch
+	../linux-zinwa-q25/0024-media-i2c-s5kjn1-Report-the-crop-height-not-the-widt.patch
+	../linux-zinwa-q25/0025-iio-magnetometer-mmc5633-Cancel-the-bridge-offset-an.patch
+	../linux-zinwa-q25/0026-pinctrl-mediatek-mt6789-Drop-the-unused-EH-driving-t.patch
+	../linux-zinwa-q25/0027-dt-bindings-gnss-add-MediaTek-MT6789-CONNSYS-GNSS.patch
+	../linux-zinwa-q25/0028-arm64-dts-mediatek-mt8781-zinwa-q25-describe-the-GNS.patch
+	../linux-zinwa-q25/0029-arm64-dts-mediatek-mt8781-zinwa-q25-Build-with-overl.patch
+	../linux-zinwa-q25/0030-Input-synaptics-rmi4-add-support-for-reset-gpios.patch
+	../linux-zinwa-q25/0031-Input-synaptics-rmi4-hold-reset-while-the-sensor-is-.patch
+	../linux-zinwa-q25/0032-clk-mediatek-mt6789-Parent-the-I2C-wrapper-gates-to-.patch
+	../linux-zinwa-q25/0033-dt-bindings-power-mediatek-Add-MT6789-power-controll.patch
+	../linux-zinwa-q25/0034-pmdomain-mediatek-Add-MT6789-power-domains.patch
+	../linux-zinwa-q25/0035-dt-bindings-watchdog-mediatek-mtk-wdt-Add-MT6789.patch
+	../linux-zinwa-q25/0036-watchdog-mtk_wdt-Add-MT6789-TOPRGU-reset-support.patch
+	../linux-zinwa-q25/0037-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-reset-co.patch
+	../linux-zinwa-q25/0038-arm64-dts-mediatek-mt8781-zinwa-q25-Take-the-CONN-MC.patch
+	../linux-zinwa-q25/0039-arm64-dts-mediatek-mt8781-zinwa-q25-Supply-the-GPU-p.patch
+	../linux-zinwa-q25/0040-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-the-bootloa.patch
+	../linux-zinwa-q25/0041-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-VBIF28-on.patch
+	../linux-zinwa-q25/0042-arm64-dts-mediatek-mt8781-zinwa-q25-Supply-UFS-VCC-f.patch
+	../linux-zinwa-q25/0043-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-the-modem-s.patch
+	../linux-zinwa-q25/0044-soc-mediatek-mtk-mutex-Defer-until-the-mutex-device-.patch
+	../linux-zinwa-q25/0045-clk-mediatek-mt6789-Park-the-GPU-mux-during-MFGPLL-r.patch
+	../linux-zinwa-q25/0046-drm-mediatek-mtk_dsi-Stop-the-engine-the-bootloader-.patch
+	../linux-zinwa-q25/0047-drm-mediatek-dsi-Register-DSI-host-after-preparing-e.patch
+	../linux-zinwa-q25/0048-drm-mediatek-mtk_dsi-Run-the-link-at-the-peripheral-.patch
+	../linux-zinwa-q25/0049-dt-bindings-vendor-prefixes-Add-Zinwa.patch
+	../linux-zinwa-q25/0050-dt-bindings-regulator-ti-tps65132-Add-OCS-OCP2131.patch
+	../linux-zinwa-q25/0051-dt-bindings-display-panel-Add-Zinwa-Q20-HD720.patch
+	../linux-zinwa-q25/0052-drm-panel-Add-Zinwa-Q20-HD720-panel-driver.patch
+	../linux-zinwa-q25/0053-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-pan.patch
+	../linux-zinwa-q25/0054-dt-bindings-iio-light-Add-TYHX-HX32062SE.patch
+	../linux-zinwa-q25/0055-iio-light-Add-TYHX-HX32062SE-ambient-light-and-proxi.patch
+	../linux-zinwa-q25/0056-arm64-dts-mediatek-mt8781-zinwa-q25-Set-the-proximit.patch
+	../linux-zinwa-q25/0057-dt-bindings-input-Add-Zinwa-Q25-keyboard.patch
+	../linux-zinwa-q25/0058-Input-add-driver-for-BBQ10-BBQ20-I2C-keyboards.patch
+	../linux-zinwa-q25/0059-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-key.patch
+	../linux-zinwa-q25/0060-ASoC-dt-bindings-awinic-aw87390-Add-Orient-Chip-OCA7.patch
+	../linux-zinwa-q25/0061-ASoC-codecs-aw87390-Add-OCA72390-support-for-the-Zin.patch
+	../linux-zinwa-q25/0062-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-aw87390-.patch
+	../linux-zinwa-q25/0063-power-supply-core-Fix-supplied_from-for-nodes-with-s.patch
+	../linux-zinwa-q25/0064-dt-bindings-power-supply-Add-MediaTek-MT6358-fuel-ga.patch
+	../linux-zinwa-q25/0065-dt-bindings-mfd-mediatek-mt6397-Add-the-MT6358-fuel-.patch
+	../linux-zinwa-q25/0066-mfd-mt6397-Add-the-MT6358-fuel-gauge.patch
+	../linux-zinwa-q25/0067-power-supply-Add-MediaTek-MT6358-fuel-gauge-driver.patch
+	../linux-zinwa-q25/0068-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-PMIC-fue.patch
+	../linux-zinwa-q25/0069-dt-bindings-mfd-mediatek-mt6397-Describe-the-MT6358-.patch
+	../linux-zinwa-q25/0070-mfd-mt6397-Add-the-MT6358-clock-buffers.patch
+	../linux-zinwa-q25/0071-clk-Add-MediaTek-MT6358-clock-buffer-driver.patch
+	../linux-zinwa-q25/0072-dt-bindings-net-nfc-st-st-nci-Add-ST21NFCD.patch
+	../linux-zinwa-q25/0073-nfc-st-nci-i2c-Enable-an-optional-reference-clock.patch
+	../linux-zinwa-q25/0074-nfc-st-nci-Add-support-for-the-ST21NFCD.patch
+	../linux-zinwa-q25/0075-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-NFC.patch
+	../linux-zinwa-q25/0076-clk-mediatek-mt6789-Keep-the-SCP-clock-on.patch
+	../linux-zinwa-q25/0077-drm-mediatek-Add-the-MT6789-DSI-to-the-DDP-component.patch
+	../linux-zinwa-q25/0078-drm-mediatek-Remove-conflicting-framebuffers.patch
+	../linux-zinwa-q25/0079-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-modem-o.patch
+	../linux-zinwa-q25/0080-regulator-tps65132-Retry-the-first-read-before-regis.patch
+	../linux-zinwa-q25/0081-dt-bindings-display-mediatek-gamma-Add-MT6789.patch
+	../linux-zinwa-q25/0082-drm-mediatek-gamma-Run-the-MT6789-gamma-in-relay-mod.patch
+	../linux-zinwa-q25/0083-drm-mediatek-dsi-Stop-a-link-the-bootloader-left-run.patch
+	../linux-zinwa-q25/0084-arm64-dts-mediatek-mt8781-zinwa-q25-Constrain-the-GP.patch
+	../linux-zinwa-q25/0085-dt-bindings-input-mediatek-mt6779-keypad-Add-MT6789.patch
+	../linux-zinwa-q25/0086-arm64-dts-mediatek-mt6789-Add-the-keypad-controller.patch
+	../linux-zinwa-q25/0087-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-volume-d.patch
+	../linux-zinwa-q25/0088-drm-panel-zinwa-q20-hd720-Turn-the-display-on-in-ena.patch
+	../linux-zinwa-q25/0089-Input-bbqx0kbd-Report-the-trackpad.patch
+	../linux-zinwa-q25/0090-arm64-dts-mediatek-mt8781-zinwa-q25-Make-the-trackpa.patch
+	../linux-zinwa-q25/0091-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-flash-LE.patch
+	../linux-zinwa-q25/0092-Input-bbqx0kbd-Don-t-lose-the-trackpad-to-an-edge-le.patch
+	../linux-zinwa-q25/0093-Input-bbqx0kbd-Service-what-is-pending-at-probe.patch
+	../linux-zinwa-q25/0094-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-keypad-.patch
+	../linux-zinwa-q25/0095-arm64-dts-mediatek-mt8781-zinwa-q25-Move-the-TEE-sec.patch
+	../linux-zinwa-q25/0096-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-PMI.patch
+	../linux-zinwa-q25/0097-arm64-dts-mediatek-mt6789-Add-the-CPU-idle-states.patch
+	../linux-zinwa-q25/0098-clk-mediatek-mt6789-Keep-the-bus-thermal-debug-and-C.patch
+	../linux-zinwa-q25/0099-clk-mediatek-mt6789-Keep-the-trace-bus-clock-on.patch
+	../linux-zinwa-q25/0100-clk-mediatek-mt6789-Parent-the-IMGSYS-gates-to-img1_.patch
+	../linux-zinwa-q25/0101-dt-bindings-ufs-mediatek-ufs-Add-MT6789.patch
+	../linux-zinwa-q25/0102-dt-bindings-ufs-mediatek-ufs-Describe-the-resets-and.patch
+	../linux-zinwa-q25/0103-dt-bindings-phy-mediatek-ufs-phy-Add-MT6789.patch
+	../linux-zinwa-q25/0104-arm64-dts-mediatek-mt6789-Give-the-UFS-host-its-tick.patch
+	../linux-zinwa-q25/0105-arm64-dts-mediatek-mt6789-Add-the-MCUSYS-and-system-.patch
+	../linux-zinwa-q25/0106-arm64-dts-mediatek-mt8781-zinwa-q25-Order-the-GPU-do.patch
+	../linux-zinwa-q25/0107-soc-mediatek-mtk-mutex-Enable-runtime-PM.patch
+	../linux-zinwa-q25/0108-drm-mediatek-Let-the-display-power-domain-go-off-wit.patch
+	../linux-zinwa-q25/0109-drm-mediatek-Link-the-DRM-device-to-its-components-S.patch
+	../linux-zinwa-q25/0110-arm64-dts-mediatek-Describe-the-Zinwa-Q25-display-s-.patch
+	../linux-zinwa-q25/0111-memory-mtk-smi-Restore-the-MT6789-display-SMI-as-the.patch
+	../linux-zinwa-q25/0112-memory-mtk-smi-Keep-the-MT6789-display-ports-untrans.patch
+	../linux-zinwa-q25/0113-usb-musb-mediatek-Suspend-a-peripheral-port-without-.patch
+	../linux-zinwa-q25/0114-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-USB-por.patch
+	../linux-zinwa-q25/0115-drm-mediatek-Bind-the-display-components-without-a-d.patch
+	../linux-zinwa-q25/0116-arm64-dts-mediatek-mt8781-zinwa-q25-Leave-the-modem-.patch
+	../linux-zinwa-q25/0117-spi-mt65xx-Unprepare-the-clock-between-transfers-on-.patch
+	../linux-zinwa-q25/0118-arm64-dts-mediatek-mt6789-Bring-up-the-display-s-reg.patch
+	../linux-zinwa-q25/0119-arm64-dts-mediatek-mt8781-zinwa-q25-Take-I2C-from-MA.patch
+	../linux-zinwa-q25/0120-sched-psi-Do-not-wake-idle-CPUs-to-update-the-averag.patch
+	../linux-zinwa-q25/0121-power-supply-bq256xx-Read-the-charger-state-before-t.patch
+	../linux-zinwa-q25/0122-drm-mediatek-Keep-the-system-idle-states-off-while-a.patch
+	../linux-zinwa-q25/0123-mfd-mt6397-Power-off-MT6358-through-the-PMIC.patch
+	../linux-zinwa-q25/0124-arm64-dts-mediatek-mt8781-zinwa-q25-Power-off-throug.patch
+	../linux-zinwa-q25/0125-mfd-mt6397-Clear-the-MT6358-start-latches-the-bootlo.patch
+	../linux-zinwa-q25/0126-usb-musb-gadget-Don-t-drop-an-OUT-packet-that-arrives.patch
+	../linux-zinwa-q25/0127-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-measured.patch
+	../linux-zinwa-q25/0128-power-supply-mt6358-gauge-Seed-again-once-the-batter.patch
+	../linux-zinwa-q25/0129-power-supply-mt6358-gauge-Follow-the-voltage-down-ne.patch
+	../linux-zinwa-q25/0130-power-supply-bq256xx-Charge-at-the-battery-s-constan.patch
+	../linux-zinwa-q25/0131-power-supply-bq256xx-Restore-the-input-current-limit.patch
+	../linux-zinwa-q25/0132-arm64-dts-mediatek-mt8781-zinwa-q25-Draw-3-A-from-a-.patch
+	../linux-zinwa-q25/0133-media-i2c-s5kjn1-Expose-the-analogue-gain-code.patch
+	../linux-zinwa-q25/0134-media-i2c-imx111-Don-t-shorten-a-mode-s-frame-below-it.patch
+	../linux-zinwa-q25/0135-i2c-mt65xx-Hold-a-CPU-latency-request-during-transfe.patch
+	../linux-zinwa-q25/0136-media-i2c-s5kjn1-Write-runs-of-data-port-registers-i.patch
+	../linux-zinwa-q25/0137-xfrm-use-compat-translator-only-for-u64-alignment-mismatch.patch
+	../linux-zinwa-q25/0138-media-i2c-dw9714-Move-the-lens-gradually-to-a-new-fo.patch
+	../linux-zinwa-q25/0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
+	../linux-zinwa-q25/0184-media-i2c-imx111-Report-the-pixel-rate-the-frames-ar.patch
+	../linux-zinwa-q25/0205-media-i2c-s5kjn1-Report-the-pixel-array-and-its-acti.patch
+	../linux-zinwa-q25/0206-media-i2c-imx111-Report-the-pixel-array-and-each-mod.patch
+	0001-dt-bindings-display-panel-Add-Zinwa-Q30-HD1440.patch
+	0002-dt-bindings-input-Add-Awinic-AW95016-keyboard.patch
+	0003-drm-panel-Add-Zinwa-Q30-HD1440-panel-driver.patch
+	0004-Input-add-driver-for-Awinic-AW95016-keyboards.patch
+	0005-arm64-dts-mediatek-Add-the-Zinwa-P26-Passport-board.patch
+	0006-arm64-dts-mt8781-zinwa-p26-enable-i2c5-and-add-the-M.patch
+	0007-mfd-mt6375-add-the-MediaTek-MT6375-SubPMIC-core-driv.patch
+	0008-power-supply-add-the-MT6375-charger.patch
+	0009-arm64-dts-mt8781-zinwa-p26-DISP_PWM-backlight-skelet.patch
+	0010-arm64-dts-mt8781-zinwa-p26-DISP_PWM0-pinctrl-on-GPIO.patch
+	0011-drm-panel-zinwa-q30-hd1440-reconcile-with-the-vendor.patch
+	0012-arm64-dts-mt8781-zinwa-p26-align-reserved-memory-with-the-live-FDT.patch
+	0013-arm64-dts-mt8781-zinwa-p26-drop-the-simplefb-clocks-and-power-domain.patch
+	0014-drm-mediatek-mtk_dsi-give-MT6789-its-own-DSI-register-data.patch
+	0015-pwm-mtk-disp-bypass-the-MT6789-DISP_PWM-double-buffer.patch
+	0016-p26-display-cmdmode-and-input-fixes.patch
+	0017-mediatek-connsys-mt6789-bt-wifi.patch
+	0018-arm64-dts-zinwa-p26-add-gpio-usage-mapping-and-sim-eint.patch
+	0019-arm64-dts-zinwa-p26-give-mddriver-the-modem-rail-supplies.patch
+	0020-arm64-dts-zinwa-p26-add-the-soc-auxadc-and-the-modem-adc-channel.patch
+	0021-iio-adc-mt6577_auxadc-add-IIO_CHAN_INFO_RAW.patch
+	0022-ASoC-codecs-aw87390-add-the-ocs-oca72390-DT-compatible-for-the-P26.patch
+	0023-arm64-dts-zinwa-p26-add-the-upm6922-charger-node.patch
+	0024-power-supply-bq256xx-battery-charge-voltage-and-no-battery-psy.patch
+	0025-arm64-dts-zinwa-p26-describe-the-cameras-WL2868C-IMX111-S5KJN1.patch
+	0026-arm64-dts-zinwa-p26-wire-up-the-CONNSYS-GNSS-receiver.patch
+	0027-arm64-dts-zinwa-p26-add-the-vibration-motor.patch
+	0028-media-i2c-add-a-driver-for-the-Sony-IMX134-sensor.patch
+	0029-arm64-dts-zinwa-p26-switch-the-front-camera-to-the-IMX134.patch
+	0030-soc-mediatek-mtk-connsys-gps-boot-the-GNSS-DSP-on-open.patch
+	0031-usb-typec-tcpm-add-the-Unisemipower-UPM7610-TCPCI-driver.patch
+	0032-arm64-dts-zinwa-p26-add-the-UPM7610-USB-Type-C-controller.patch
+	0033-power-supply-bq256xx-add-the-VBUS-OVP-threshold-setting.patch
+	0034-arm64-dts-zinwa-p26-set-the-charger-VBUS-OVP-to-14V.patch
+	0035-nfc-st-nci-No-secure-element-is-not-a-discovery-failure.patch
+	0036-arm64-dts-zinwa-p26-add-the-second-speaker-PA.patch
+	0037-media-i2c-imx134-report-the-pixel-array-windows-via.patch
+	../linux-zinwa-q25/0172-dt-bindings-thermal-mediatek-Add-MT6789-LVTS.patch
+	../linux-zinwa-q25/0173-thermal-drivers-mediatek-lvts-Make-the-measurement-ti.patch
+	../linux-zinwa-q25/0174-thermal-drivers-mediatek-lvts-Scale-the-calibration-b.patch
+	../linux-zinwa-q25/0175-thermal-drivers-mediatek-lvts-Add-MT6789-support.patch
+	../linux-zinwa-q25/0176-dt-bindings-nvmem-mediatek-efuse-Add-MT6789.patch
+	../linux-zinwa-q25/0177-arm64-dts-mediatek-mt6789-Add-the-efuse.patch
+	../linux-zinwa-q25/0178-arm64-dts-mediatek-mt6789-Add-the-LVTS-thermal-senso.patch
+	../linux-zinwa-q25/0179-arm64-dts-mediatek-mt6789-Add-the-thermal-zones.patch
+	../linux-zinwa-q25/0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+	0038-arm64-dts-zinwa-p26-Add-the-board-NTC-thermal-zones.patch
+	0039-arm64-dts-zinwa-p26-enable-USB-OTG-host.patch
+	0040-power-supply-bq256xx-add-the-OTG-VBUS-boost-regulator.patch
+	0041-usb-mte-otg-force-session-signals-and-restart-the-controller.patch
+	0042-bluetooth-btmtk-stp-hide-the-unsupported-codec-commands.patch
+	0043-iommu-smi-dts-mt6789-Add-the-MM-IOMMU-and-display-port-mappings.patch
+	0044-arm64-dts-zinwa-p26-Enable-the-display-IOMMU.patch
+	0045-arm64-dts-zinwa-p26-Disable-the-MT6375-node.patch
+	0046-arm64-dts-mt6789-Add-the-cluster-s2idle-PSCI-state.patch
+	0047-pmdomain-tphy-eint-dsi-MT6789-deep-standby-resume-fixes.patch
+	0048-arm64-dts-zinwa-p26-Add-the-battery-thermal-zone-and-board-NTC-trips.patch
+"
+for _f in $_afe; do
+	source="$source $_f::https://raw.githubusercontent.com/linux-mediatek/linux/$_sound/sound/soc/mediatek/mt6789/$_f"
+done
+builddir="$srcdir/mtk_g99-mainline-$_commit"
+
+unpack() {
+	tar -C "$srcdir" -xzf "$SRCDEST/mtk_g99-mainline-$_commit.tar.gz"
+	tar -C "$srcdir" -xzf "$SRCDEST/android_kernel_ikko_mindone-$_mindone.tar.gz" \
+		"android_kernel_ikko_mindone-$_mindone/mindone/modules"
+}
+
+prepare() {
+	default_prepare
+	cp "$srcdir/config-zinwa-q25.aarch64" .config
+	ARCH=arm64 scripts/kconfig/merge_config.sh -m .config \
+		"$srcdir/config-zinwa-p26.fragment"
+	make ARCH=arm64 LLVM=1 olddefconfig
+	local afe="$srcdir/mt6789-sound/sound/soc/mediatek/mt6789" f
+	mkdir -p "$afe"
+	for f in $_afe; do
+		cp "$srcdir/$f" "$afe/"
+	done
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH=arm64 LLVM=1 Image vmlinuz.efi modules mediatek/mt8781-zinwa-p26.dtb
+	[ "$(cat include/config/kernel.release)" = "$_release" ]
+	MT6789_SOUND="$srcdir/mt6789-sound" JOBS="${JOBS:-2}" \
+		sh "$startdir/modules/build.sh" "$builddir" "$builddir" \
+		"$srcdir/android_kernel_ikko_mindone-$_mindone" "$srcdir/p26-modules"
+}
+
+package() {
+	make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+		modules_install
+	rm -f "$pkgdir"/usr/lib/modules/$_release/build
+	install -Dm644 arch/arm64/boot/vmlinuz.efi "$pkgdir"/boot/linux.efi
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/boot/vmlinuz
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/usr/lib/modules/$_release/vmlinuz
+	install -Dm644 arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dtb \
+		"$pkgdir"/boot/dtbs/mediatek/mt8781-zinwa-p26.dtb
+	install -Dm644 include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/zinwa-p26/kernel.release
+	# Out-of-tree modem modules: md1-owner in extra/, the ECCCI stack in extra/p26-modem.
+	local out="$srcdir/p26-modules/modules" extra="$pkgdir/usr/lib/modules/$_release/extra"
+	install -Dm644 "$out/q25-md1-owner.ko" "$extra/q25-md1-owner.ko"
+	for m in ccci_util_lib ccmni ccci_md_all ccci_ccif ccci_dpmaif; do
+		install -Dm644 "$out/$m.ko" "$extra/p26-modem/$m.ko"
+	done
+	# The Q25 audio tree (MT6789 AFE + MT6358 codec + machine driver + accdet),
+	# the P26 board match is in the machine driver (zinwa,p26-mt6366-sound).
+	for m in snd-soc-mt6358 snd-soc-mtk-common snd-soc-mt6789-afe \
+		q25-mt6366-card q25-mt6358-accdet; do
+		install -Dm644 "$out/$m.ko" "$extra/p26-audio/$m.ko"
+	done
+	# The camera receive chain and the WL2868C rail PMIC (out-of-tree, same
+	# MT6789 port as the Q25) live in extra/p26-camera.
+	for m in wl2868c-regulator videobuf2-common videobuf2-memops videobuf2-v4l2 \
+		videobuf2-dma-contig phy-mtk-mipi-csi-2-1 mtk-seninf6s mtk-camsv6s; do
+		install -Dm644 "$out/$m.ko" "$extra/p26-camera/$m.ko"
+	done
+	depmod -b "$pkgdir/usr" -a "$_release" 2>/dev/null || true
+}
+
+sha512sums="
+f9db3854b30561388a39b291ca07b9abb6e02eef9605b77ebe25c93a600c39156aa09c6eefbd4029ab3df00096d8d038ce6c3a24c27a9c830be5a004044d832d  0172-dt-bindings-thermal-mediatek-Add-MT6789-LVTS.patch
+f8d71b1afa32334beaa69118a64c46d68d721a52b052dd93fa02bfa19b52ddda1645b7fcf2c535ff731db38769e3d7cbd69c2cbbbe7ca827a1b0d327c942aa21  0173-thermal-drivers-mediatek-lvts-Make-the-measurement-ti.patch
+09d01a592901cc5fa5d68022f30dd6b6cc77199d5e66c1c6b15d679bc6c2f35e6aacbab9ac708eac19850c07eba09887129f22c5028aec9e34a7b4daecd0eb0e  0174-thermal-drivers-mediatek-lvts-Scale-the-calibration-b.patch
+a89398327651433f677fe19e22122c21c0ef2c4e183a8a5e0fd9dd5f26e752d9a1a474c9b6ceca3836404be51bedba4a277346b07e339a48f24d6c8eda167969  0175-thermal-drivers-mediatek-lvts-Add-MT6789-support.patch
+ae701f16976870d5fcf563bf05c18d81da340bb638804b840765272e5e511a31f7a365bff0bd96a3a6dffb77c567dda978bfce1adacd20450d1f284f54dc6b17  0176-dt-bindings-nvmem-mediatek-efuse-Add-MT6789.patch
+ec054d8902a9d26f9a47c12b67736a49067ccf3660ab0ea885e85d3e00cc8df729cfa8661c25cf80a1581543439b15225577b116d380a9678715503d8b061731  0177-arm64-dts-mediatek-mt6789-Add-the-efuse.patch
+c6c08f075554971eee5fb8f2248776b93b50ecdea59c56280293e7fb567d301433b77001feb0acfd35bac9538d1b324455337cba19bef6cbd366ad8d224802a2  0178-arm64-dts-mediatek-mt6789-Add-the-LVTS-thermal-senso.patch
+03fa9b6b8c64bf288731e75256446407a67ad8abe4c21e131704be16ca513e6f92629d4f1b97065c1e775e50fbd6db9f8d44d50f855424e97f309d52ffcce991  0179-arm64-dts-mediatek-mt6789-Add-the-thermal-zones.patch
+ed90a626d2fd21f7b1a4826cd0dce07d6419f1f7f7d6ce1074c5f4fadae95ed730f1b07316b4deeab8142b514492c038ff943c36b62d11e2269e322cd036191a  0193-arm64-dts-mediatek-mt6789-Let-the-LVTS-interrupts-dr.patch
+518e445b98e7e82e96211c07778bec8dfa5003e750b158c8961fcfd2cf00c809b9f67a97023c87e6441fa604af8213fc010353c8a2244d3ea348889be6a723bd  0038-arm64-dts-zinwa-p26-Add-the-board-NTC-thermal-zones.patch
+82da220024ecad96882e2aa8c99c1974560d49d0a1a00b335cd02c7982362eb6c01a68a08692a077a6eda92b2ed43e4d1cecc76a2507da0df5a7882b8f7fd94e  0036-arm64-dts-zinwa-p26-add-the-second-speaker-PA.patch
+d3aec914a91289fd246e63bbfbb7a8be74084183be26495524c0de68f1faf1be1afbda0c878c63c52f4fe50e299c485ec2b1836f2455394056438bd82d5a616c  0037-media-i2c-imx134-report-the-pixel-array-windows-via.patch
+25c8ff1bde08bb1e5e6f9273ee62eadbfcbf69df92e0474bc7e32379311486178345b026874015ea9295eeb24eb992be4a0829e260c094836cfe3ab4150b234a  0035-nfc-st-nci-No-secure-element-is-not-a-discovery-failure.patch
+0f9ba8cb3a0cf757b75147ccf508da7381e72a3e3e600f00bce1214b50dc256126b3701d97897f728c224e1146e097163dfc4f63df004843456c08671acbed89  0033-power-supply-bq256xx-add-the-VBUS-OVP-threshold-setting.patch
+916252eda1ea720a3d27deb4bb88bbded50ddc084e0fa3775890e1323356847697eb1795b42d59568a6699a0dc1448564cd1ad58b8ef588f10ad036c2f583341  0034-arm64-dts-zinwa-p26-set-the-charger-VBUS-OVP-to-14V.patch
+5f3911a13de1afce78e5ab4f2a2bc6c1e5040dc1a44a43fc5d52a699df6fcde69067b7d31f27a5fa3d1e5ee12d5018ea23d2d62eae064b4db5fd652292924ab9  0031-usb-typec-tcpm-add-the-Unisemipower-UPM7610-TCPCI-driver.patch
+c8702ea08b544c4c7d15ec0d75409b127323321a66d7e1ab7e4c58738d7353850adc35b0ed7f55bf824a705a70570f0cff2d5028e6a931b52fc3c7fe3ec33eae  0032-arm64-dts-zinwa-p26-add-the-UPM7610-USB-Type-C-controller.patch
+ce7add214b925d148d9f0c41dbbd3d761993d248aeb3e717485c0eba75d36df949272489464b344015de455ade5d9737837babe463ca03ac25b0990021202d6a  0030-soc-mediatek-mtk-connsys-gps-boot-the-GNSS-DSP-on-open.patch
+c468a32d4c474a3b3aaf42bc0a5da3089b398293dd074a113fad2d49879bc6ddbe20db409ff89197b5b4aa5083910386bd00880a4d69fc61b0671a0d213f1931  0028-media-i2c-add-a-driver-for-the-Sony-IMX134-sensor.patch
+4b35c03217251e366f33456a7a076ce8ebab615c749e957ba8d67862a1c66d9012d08df99d8760f470f25cede8c1a662a0d0cf68ee10a01f1253a5aef4cff1f4  0029-arm64-dts-zinwa-p26-switch-the-front-camera-to-the-IMX134.patch
+daff8c1ea8b2c5f746e97479ba5c4496105ad9f7370e54e3f43d3680a89fa80d9b4fec45fa277168a1cbcb5e1000909fe0a436b9029a368ac8439b0a8e58f6be  0027-arm64-dts-zinwa-p26-add-the-vibration-motor.patch
+63219005bbd1b7672ed6b12cc35d2b9a5daa078f6303206ebb6f36e881e13840a047c382b3de38a77c98f4cf54a9ae6cfb8b7269afa6941207ecda425154323b  0026-arm64-dts-zinwa-p26-wire-up-the-CONNSYS-GNSS-receiver.patch
+9183fc331fc7d6e19bde84f932a8be7d239b35cc6d7cca5d067e17d248bf6c2035be46e615d44401f21d59979c3d72d7a602ff1110dc4f0eaf8939f6ecde6480  mtk_g99-mainline-978b8b672d68e43b08c891132b974255489889aa.tar.gz
+36633b752a148bf5c6b4b7f255f6d0ef134d2a17029e1e74827a3387c3ce0ae58b363cf00e275ffad4506e43caf4ee6978b536659bdbb9ebab1728c65cd274f8  android_kernel_ikko_mindone-9cd73c15f312cfd1e40a22d871de65a2fb2c5791.tar.gz
+480c458a8a569753e5cfaf227d23928ed95ddf523127d5d252b1cb4d311f58025f48edda554203eb74a6a0bf1f6a04bb23496a221d76eab2628791c2a3ff3b61  config-zinwa-q25.aarch64
+4d9efadb3f8cf9dd4205b8d3882c4285e122afb5a425f9d346e1a204e26ef386ded04e2af598c6af756f5894586082ad5c7e883c206dc6c3ca8417c6cda7d829  config-zinwa-p26.fragment
+017ce5ea8d1746d09b1ae902892f1670aab940e656210e7c5e05979e863e8f2baaeb322c38cdec9a07881e7a07165039b75e7383c1a966b6992fe26f995d6ff9  0061-ASoC-codecs-aw87390-Add-OCA72390-support-for-the-Zin.patch
+04b2ae3b39e10c732354d56016246bb0a180b6449ace9b9d33c669828d90858ffdfe3397b6601c13528ee0e0acc1079149a5877cc249baeba6518c5ab2e7bb9b  0063-power-supply-core-Fix-supplied_from-for-nodes-with-s.patch
+0774fb5712b739658aa161c0a4690737936b8890ab85ab01656814d0e983af7f8d9f69899924cca44b91b0a3332157aad041ceadebf43436dcb6f6fdab018379  0087-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-volume-d.patch
+07ec17c416827d08d844970691156421fe62b01e108973387e51b9e488b9e135cc085734195a7083f33c28e29b6db20f5951fda20dc59e0d3d83ab000b78da3d  0085-dt-bindings-input-mediatek-mt6779-keypad-Add-MT6789.patch
+08c2c4ca80b44ea834ea90bbcc3cc23baee7d10f9d40e81dbdae37274c993b23ad902c877acc183d5259810f11647cb29ab9b71ecefa05aedc5bcd19236fad3f  0135-i2c-mt65xx-Hold-a-CPU-latency-request-during-transfe.patch
+0a170fe0df490213a80a1f6862f659d4153ab9cbbcf56f6a8460c1a092e0f67008b2067458461388ae80c0417584155bb63261cd2185739814f94b352c18be42  0131-power-supply-bq256xx-Restore-the-input-current-limit.patch
+0a92bbfc97933522f9e378b8af5a261b988421febd50d172dc8efce8f4c4d4edb88d7c23309f84daf93cf72622ea2fc22379ee0c81fbf7a4c0b1ba24359dc658  0133-media-i2c-s5kjn1-Expose-the-analogue-gain-code.patch
+0d7e1db7b6f9080bae6688eff2f56b7d065402525e3fde47d39cc0db1b23d8e7b6dc1bfe840328f68654aa2390e10b2f71b78fc01bde207c5a5827bd90d277b2  0128-power-supply-mt6358-gauge-Seed-again-once-the-batter.patch
+0fbc0391a09be0d99915ca3af96f2ecc33196707524a6ef61b041b8602c9e2f47ecab56bd3d2421bb8a11145bb54afdf82ab6867941ae4fe53d3b34c8c858a0a  0079-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-modem-o.patch
+1179f35dda0efda0bbc37a532d634414711484028c3713f64740c9fa0a7908ac8d872c5fae733195237edc4f6366d001b6b1b9a6facdae86ba303cd3ba282b86  0123-mfd-mt6397-Power-off-MT6358-through-the-PMIC.patch
+1973b7d5b4cce86169854c0fbf497af26b2de218ee10e8a4f3c03e64468e6898da94986a8aa9f34e50a156a5ceccbfb3f5c0ec458ede1bc4dec214d264a96016  0010-arm64-dts-mediatek-zinwa-q25-reserve-a-camera-pool.patch
+19f87b6a20d145fd94d5e6f034bd3ea72dc8bb4d4d4ea746b81c2f91e0326fab8aaa67e2c4b1cb7724cc40606b228f414ae715a6db498b5dc6ca2da30dd30c41  0064-dt-bindings-power-supply-Add-MediaTek-MT6358-fuel-ga.patch
+19ff0bf45779b29b2a32e87bcbae5daf4a27e705cf9153b868c222188c1af0691be0586809a798f2c5fb45d42bb130bfc96506afe3a5ddccc22df1cbefd44b42  0038-arm64-dts-mediatek-mt8781-zinwa-q25-Take-the-CONN-MC.patch
+1c886629b9e74fa4ab6180e0cd4a06f9fa3136f74cd76598b8f12af8ee1ea4f2f41d4850f7f25c50e10e48ef0e766631aca948bc54ae527eecc29e6d45e5fe17  0040-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-the-bootloa.patch
+1d0e4dfdf1bd73c53b1a005b8609658fd333f62280794c806d738a1fd3e5776502b6b20801bd22b029d00fabc207b7e674655ad916733ace59d652f912fcfb38  0084-arm64-dts-mediatek-mt8781-zinwa-q25-Constrain-the-GP.patch
+2215cbb9faed0cbda9338d12e4fe983d738337faa6b9d839da64fbfe5cc18c90581156a911c4da771fa5ecb6af2b02c1a0389b8ca62b8903ddde908b4419e265  0045-clk-mediatek-mt6789-Park-the-GPU-mux-during-MFGPLL-r.patch
+23668d7a126379662b0bed4df55b014a7b242f823dfa44b72dfc2140b4cea3e58567b8630e886553a8ebf47e5d948834c5b66a644e5bf5225e2917d75d2c988b  0090-arm64-dts-mediatek-mt8781-zinwa-q25-Make-the-trackpa.patch
+237f2e1a17c333d911420edc2e3c294be6d50033de38c8f8f16e03bb71118db3db9d04b1708087f29ba649b5ad856a784f3f741bd3db2a2d4878ea432b7336a4  0055-iio-light-Add-TYHX-HX32062SE-ambient-light-and-proxi.patch
+246550bb7b5ef3cfe37c546712af914dcfee74d80de6dded25684ab7c0e0cce283faf6588225a6ecff969ff1f9b0b0c5169db59060b7613fc9749efc5001887a  0112-memory-mtk-smi-Keep-the-MT6789-display-ports-untrans.patch
+247f3136e1b76b6586e3615b260109a411cf1b02b10932c63d9fac1c9bb5cdb69f2232d788ca5a40951d4657813d51091157d86c94cd3d66829397909aca1214  0107-soc-mediatek-mtk-mutex-Enable-runtime-PM.patch
+25b30e94af219e836f9161dc0809dc3c11fd72195ca2dbfb4642fa111970cdf0e072872e478b64728a70f361d2c7079a28d65594414656e466e9c7fce4f25b40  0044-soc-mediatek-mtk-mutex-Defer-until-the-mutex-device-.patch
+262cf2ffa1da591bfcbaf9079fd6439be1cb6bf3225bfc888bce621c6089fbfd494a59bc6ab4ebe41ecce1a862380d096bc11e2bd047d4231b2aa8a8965b5bc9  0049-dt-bindings-vendor-prefixes-Add-Zinwa.patch
+2804ae1fed87621f68c13690f30bf55d075bcf1dff1e61e638d093ab6420fbba8d48cf926f2123bd1d93893a4ae3cca14d0695a64b06cf05f76fe9b536872b3b  0006-arm64-dts-mediatek-zinwa-q25-match-the-accepted-boot.patch
+28282f859bd9fb81288934826b0d56ffcb669877b6a090996c90b91e9b9bda8b9b8fe19979625b78866b35b27e735ab250ee6810bc3cfd105a0aa1961c0ad567  0015-iio-imu-inv_icm42607-Add-SPI-For-icm42607.patch
+2845dad450faa286acd94aa78180a4d53f7a21c21d1bb1ac1a1360841598201fb31368c7ea4348ae616b5d4a06474b07c1214f2b0d58894a3304a451bb64a3e7  0080-regulator-tps65132-Retry-the-first-read-before-regis.patch
+2a2b98425ca05699e70f01ae16d0b5345abf3f4edd9aa91f4bb3e8d907f12a2c6b5e7cf8997ab1e921893e006e75f21afb06877416688a4f6bceddd5a0f87932  0074-nfc-st-nci-Add-support-for-the-ST21NFCD.patch
+2c2199950a2b06c9d4c256a740df967ead7c9025a82e061d93df036c200cae0d998f42b0a842fbbec3ff6a055423a3f6e123b209b6b8c910bd491451e4a1b25d  0037-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-reset-co.patch
+2c5cc00d7614c803ad21767b0795e89365d529e513a2073c0f300f393a873880aa64983f816bd8aeab8fef1fa3d9497ac4a42c439ab4dd67fca88633e26f3df2  0125-mfd-mt6397-Clear-the-MT6358-start-latches-the-bootlo.patch
+2d5295c80e374e3dc705e7eba38de77413ea17080bdca408f4552c2f13bef40a0a516b19e2075d1189841ab94e0b11299fc9aaaf7cff81ac5312052424626396  0066-mfd-mt6397-Add-the-MT6358-fuel-gauge.patch
+30291ac447d2b339c996ca432c3688fe95bf4f4274ffa9f8fe37c30e0eb88db4b1c827c0debcbb5a9996f1e4ea86a6d336448bcd9b9094ea293a95dba90caf64  0011-arm64-dts-mediatek-zinwa-q25-describe-the-MD1-modem.patch
+328c1f317d0235802eb64794589e7909f70d1d6831eb6c5abf6e9958d207656ef6f96acb6db2bce2646cb4a3028475d37f001c2729a59b3dc007eda023f9c10e  0117-spi-mt65xx-Unprepare-the-clock-between-transfers-on-.patch
+330c01e50a18f757230ada76ab7df76941e783dddd7c0eea128aea5519473be316067f78e8065b911cba24cd3339f618b58ac49e7bb53b67d0ff1a453926e166  0051-dt-bindings-display-panel-Add-Zinwa-Q20-HD720.patch
+36d80402fd646aa598f874d2f31dcccaa9e9454a9ec136a56364111eea3d8769ef38ca21b229cb69518222466b985a25d5fc7a526559fcd078163b6feee475d1  0089-Input-bbqx0kbd-Report-the-trackpad.patch
+39dbf52ee624fbcadfa4e43f531a66942b963fc8037af45dd017bbbba1b955860d56be3a3e22cd66908bb06c251dd3f9d824a487e79fe971e90501f9ff25d976  0017-iio-imu-inv_icm42607-Add-Accelerometer-for-icm42607.patch
+3ad05f349c9a57c08a2449342bbd7bed4759b1a6f80d4c4c96b17e094e10b6c5e36e553c58cf155feb17b5d886125977b9b3bd5a9f938fe33b08bf71b7dfe4a2  0058-Input-add-driver-for-BBQ10-BBQ20-I2C-keyboards.patch
+3bbd64da3950e75997c9aaa9e6917c6d065305e45198512a836b795f4c5d6fe66b271143d3dc30035c64219a9212c1454fd882a37f83898d3eb1aaa565b71af0  0091-arm64-dts-mediatek-mt8781-zinwa-q25-Add-the-flash-LE.patch
+4191cab445d950e12e3624ad4268beb327672cfb25a053f986444f2fdd6d1f47772e8607088bc1712dedfba4780839888479d9a03bd98d5f2e14337e4a7a7ce0  0050-dt-bindings-regulator-ti-tps65132-Add-OCS-OCP2131.patch
+4288242f011a0a4bc0a412700613a10e10ba7176de73e2c7a40b77b37604e12991d0e5ca52085754c39802ce983e4e77185592a929dd7b7e5b02df69840e7386  0072-dt-bindings-net-nfc-st-st-nci-Add-ST21NFCD.patch
+45dbc769d095c4be65e3436e4a4e56471feb52b6860901795b4a6ad4e5b1b0414ea1c59474112dd930d7372441b68daee3a81d2d9c94c310c8e01a25d8214793  0124-arm64-dts-mediatek-mt8781-zinwa-q25-Power-off-throug.patch
+468c1e4ed916d8d2899037bd0381a63e48cf981282fc8892c17d50870708431f6787d92757d9c185980a6045189a9fbce6d538c89435477361baf0379d1b3aac  0119-arm64-dts-mediatek-mt8781-zinwa-q25-Take-I2C-from-MA.patch
+472ae98487f4b8a20601e7a1ffa87c20fe85dfb6eb0ef49eadf21cfce060e0f9c36cb1df7d9a93151e7f2cdde046e6eac83c470bf8472e84af4d915c3d8d02d5  0056-arm64-dts-mediatek-mt8781-zinwa-q25-Set-the-proximit.patch
+472f264adf4a51f5c5944f06a7ad6027caca30c73d911ca358016a4e260d9e22a326ad49bb801d71c7a485ae9f972c86009185926d9439d8ebba18174076e653  0099-clk-mediatek-mt6789-Keep-the-trace-bus-clock-on.patch
+47472dedbf44ffa171d18137e8b1eaf3dea9d92d29ddeb3284611090b53f51b89efe97c8673c1355d2caf4c13da941320e5214fd8677227d5bcd41e3478f2090  0018-iio-imu-inv_icm42607-Add-Gyroscope-to-icm42607.patch
+4826004e525a4d1c321af7cf30d3cef1613f2e2d0019e980ba66c2d2ad7cc2397f76b6719b6077e656f2adebada924fd16572a36eb8747a0a69331374fa0b4ab  0104-arm64-dts-mediatek-mt6789-Give-the-UFS-host-its-tick.patch
+49a58b596a5143a8ec734098761984bfc9a4fa69bc5062e651702537b879793e33a471e1ce59fe8b9272d60b81eb1da4c94dec6366709d4fa5f576d125ec2f54  0007-arm64-dts-mediatek-zinwa-q25-describe-audio-sensors-.patch
+4a81d12e27a822ac863c04d3ab4a3e2a3f9fa8a954c73cd03dea56ee0b681454d2e5cf03d0bbb432202a67c7655cb0fc134eeada77c6684b0c4bf1d7669eba31  0115-drm-mediatek-Bind-the-display-components-without-a-d.patch
+4accbeb48339be58bc918622926408e97cfaaf2a9de42203f2d8a1ddd4c92a75ccb6cc7f01ab6dfb7ae81661a48e90c43e897ac6a5993681dd0f5f74a7b2c111  0029-arm64-dts-mediatek-mt8781-zinwa-q25-Build-with-overl.patch
+4da771d2ffdcefc3bffe10232019a412f5849d28cf05d85fe2ea86d49d086f97d431784076e7e451460b76422910f139612245f6b6078f3e798a7b821af6d2b1  0005-arm64-dts-mediatek-mt8781-zinwa-q25-describe-the-boa.patch
+51797b5426c655724b56c074c3daab57ca84bda2013ace3c59b57a11999b6643082047d9fbe1d82b5f292ec6b727e38dc56b6f1767bbeb9d23ba8730c1388e8f  0041-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-VBIF28-on.patch
+51f66b81b0cbd61d58afc862c939c1190be5d93bcff039eeb1ff641dc7f19ce9e35d383271b2110d5735133d9807cf5f99a641b88b8240fcfda8e080f527da07  0008-arm64-dts-mediatek-zinwa-q25-let-the-panel-sleep-in-.patch
+52369c49c6739673887cdfc25d153a82beadc053bf05649d31756687b56882584a270f04c4656ce19c5e73ece6d2ae3a606d1121f0785af667b33071f6d9edd2  0136-media-i2c-s5kjn1-Write-runs-of-data-port-registers-i.patch
+53bf5b7b5a8e022026cf0f6386c4415c24641c35a78f947dd1e93d00da2c6401989790d16f6bfbecf0f44f6c2e8bbbfe09d96225eb3f9b05dca273a98487932a  0030-Input-synaptics-rmi4-add-support-for-reset-gpios.patch
+5af3d650ac3ac881926c969ad4382a5cc501c80b2244b63790bb13b3b3014f630449e5d64f01cc98725728926b1d6ad471780de655c57b296bb90f080da64698  0101-dt-bindings-ufs-mediatek-ufs-Add-MT6789.patch
+5c11e45c77b442edbdb21d15fc2800012f37f62af66bad849e8453332b15111451784297ae39c9994c1236c4eea46befdfb49f7c6f27b5567bc4bdc4cdb39bd1  0068-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-PMIC-fue.patch
+5c782d28215bbe824a0da5e14b712b5743e819fa6a66c221eb11ac6ebdfd34dddf4058439a78e5db4f1bcb6a9ab0efe6f819afcd1e5dbd0e0f107a648144e4ea  0138-media-i2c-dw9714-Move-the-lens-gradually-to-a-new-fo.patch
+610cf096e6151deb9341b91c9c92dc2b684b68bf3373b970070740c3d65a0e84b93224967f1a6c1fa2396f0ab12aaf6ca12288edd92b130cac7cd8134e39f199  0142-nfc-st-nci-Consume-the-ST21NFCD-s-firmware-log-notif.patch
+5d35c52429c3e98fd0d7b0b8447cd164ce3e7a27b374c9be0df329e467918e2049fe7d84491dd5395a572d00fcef13168df0834ec93de74c40302f1817244bd5  0019-iio-imu-inv_icm42607-Add-Temp-Support-in-icm42607.patch
+67b85898c333744b875f5ba0bb31563d951e4c176c8f908ba7d8a96555b021a30b18929ab14c37660e831ba90bab7d1a3353243ebf2730e709a19e667ff49f35  0027-dt-bindings-gnss-add-MediaTek-MT6789-CONNSYS-GNSS.patch
+67c1fb0e05b4ce8588e15367612d27c51c81ad30ed900bdb8576ac9c208ff7a276a643486b54b4e60fda2675ac2c999ad56fa04904779d8abc80747a88e9310f  0025-iio-magnetometer-mmc5633-Cancel-the-bridge-offset-an.patch
+67ec788e00b900c9723ae5ced6b8e900d14b8d07b15b6b44e01615d1a530b1c1a65d10be5752edd19e12807bb9c3e51056309e8eb2efc03829e62c87b956895d  0137-xfrm-use-compat-translator-only-for-u64-alignment-mismatch.patch
+68fe186af802e35c9098a35df1fdba02a5c0e5b58889709cff5d4a1e0a1e706166d37c8abced4b02f58a351c0953018a8d27cf256e7128f96dc7a1956b91d02b  0016-iio-imu-inv_icm42607-Add-PM-support-for-icm42607.patch
+69923ee6d65fc5a1891602ce3c4787ba6c29be37626ad67c96b2875757876ae81cf1c67c936e8d764e4f4c52c2ac2058a240c4f2865f1d11ad6fac9828fd7ea4  0022-media-i2c-imx111-Fix-the-Bayer-order-of-the-unflippe.patch
+6b2e216024f60d44a6f41879e189b20b742a452a752ce7725ade7416e588b0003647de61ef4cf84fd5e418d03a86beea5b2727b3c57258aaca991c4c5c43f6a7  0067-power-supply-Add-MediaTek-MT6358-fuel-gauge-driver.patch
+6e872663efd87c0047745bd09be78096d7ae760571466e200c37800a3c192464b8c01f35cfa25c35f46e283ac007d9e9762bbef8a094d9c21920b2152b6adf0c  0118-arm64-dts-mediatek-mt6789-Bring-up-the-display-s-reg.patch
+6fd50356462ceccb1672c64871256e1e014bdf953b18c50095d55d04f0e2cd3a16060f509e602399d5551c7ded97791c538e9cc74c15f4bcebb8f496fc10fc52  0060-ASoC-dt-bindings-awinic-aw87390-Add-Orient-Chip-OCA7.patch
+7020e89b5fe7d3d8273726c7c6e665901aa1c35de4467c7e309b617c856567c1398e40672559b26ea73453c8bf313eedf3bab553fe9e87b2114db14a36f8b23d  0075-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-NFC.patch
+718d3a4479a3363998335b23de216dd40dd8e3f0d0babd474d2163230cb31ea5103d1f02463072fcb4edcff33a03a12ebc98e26595884dabbf97a5331bca555f  0001-drm-mediatek-Add-MT6789-display-support.patch
+72752b03d98ca01ca35c3eb4fd40517eed760c909aa73baaf41b0d0879640c4bd4b6124ccdc2ff2831a1746e478cff7eb16d34c6536ed781ac0efc4864274661  0069-dt-bindings-mfd-mediatek-mt6397-Describe-the-MT6358-.patch
+74806e42189c8f28c8ca67e816bc80779776c1518aaa7a0d5c0fe94775f709eeddbd9651c21e3d84765b4a232d9d941f87b2e9711518e895197a5ef183d0f6fa  0054-dt-bindings-iio-light-Add-TYHX-HX32062SE.patch
+7c41343ab41cf2cd00632f28e9ca323900318f38d064dbd33870b84b8d28405a2734ffe4f03287607aa411e0525cfb0195b95850d0e4000c376e1aaa9072a211  0013-dt-bindings-iio-imu-icm42600-Add-icm42607.patch
+8274fabebffd523e5504c35c2e5c4ae0fd4fba229cd38dd87b642d0ff4fee8f18ac7468f4c272e0b3583a000eb7989dd4f6a3ef032c1b1273f9f5258f0f50bc0  0065-dt-bindings-mfd-mediatek-mt6397-Add-the-MT6358-fuel-.patch
+838e38a48ddda61ff485e49c9862496c83058703ab35615de76cdab79550d8df8e0ec58d40216b51df0ec4a00cfc25747b5eed59114fd955a9376408083c61c6  0130-power-supply-bq256xx-Charge-at-the-battery-s-constan.patch
+8ae9f5846691b36194087b04c11fe35cc42f610c1aad1da1eb82c4b97d7d1cf72d2244b09b59b5ccbd09c13700c871e49426cee6a66bbae8eac01a2a064aa682  0032-clk-mediatek-mt6789-Parent-the-I2C-wrapper-gates-to-.patch
+8b860342b2dc4a3a1175b01b2cbc34f73b002dcb60f450ee8086e2fc997cfca6ec99c17e7c4e1f69941c23e3ea2474f3b08f9fba28929d9c155300f406fb1c44  0083-drm-mediatek-dsi-Stop-a-link-the-bootloader-left-run.patch
+8beb0b111dab337dfcc05282e2cadc097a7929be58dc16f67c2dccc31261ed08514967042e11756f5009aa01a20aeb9d30cbc4ab23a6b0dd55187d6fa194ea06  0081-dt-bindings-display-mediatek-gamma-Add-MT6789.patch
+8c2917b6f12393b2ee94504d9ea35e3388fd215c84b190efff66c5cc930de04fec5e1165bcc146693ee58aee4612eef99306835e2d95e9c519deb76261445281  0057-dt-bindings-input-Add-Zinwa-Q25-keyboard.patch
+96714b388754bde02c492f3a3a6ab0b981ed9f278717f8b4b7daf62fd44bd6b919cd9528dbd7dc072c1490bd8d9753342eaddca2899aab0b212ce02673ff29a4  0122-drm-mediatek-Keep-the-system-idle-states-off-while-a.patch
+973776f6293412c4d282f0aec30615040924ff7e0316b24a199c885ce209795b371e0b8609eb1f185c0064c339018b98fda3364da99b63c9cb6e41ef42fb161c  0110-arm64-dts-mediatek-Describe-the-Zinwa-Q25-display-s-.patch
+979fd2d158d3cbe1c5f3a7d24bb4d3f98e82180891b6ed5214176638eab583ec6d3912fada4a52d37beb7ad209573bd6e9d20ca90ad9fc15952b27edf69077b8  0076-clk-mediatek-mt6789-Keep-the-SCP-clock-on.patch
+991a121fd8ce7e0f9f4de54aa0637198b9ab2ba103d80cc24d2f3836f07377636f6f30c898b9e85e1595667272eaf296e0a8bb30e5b0a55f7f046f6142322ed9  0082-drm-mediatek-gamma-Run-the-MT6789-gamma-in-relay-mod.patch
+9a4b4e94326b628dfe92defcac436fab86ca7b40d765ec48a2f56a825173932639a4d450aa3529d610ce3648ee35c405ab01134cc1075f9d0e3b3f78a52356c0  0094-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-keypad-.patch
+ebe881e510cda3762860069c5f96ef72566a914a5ba27d315bcd4abe0ecb69fcabe444ea4966124c3174d099239926425f50f45f7a792aa00dff40c7eb837f19  0105-arm64-dts-mediatek-mt6789-Add-the-MCUSYS-and-system-.patch
+9ab7574722e4f62243ced8ec5660a3ecf459003bf68b3c8708d7b65d413e0791835b8822291e10d23801545fd7c977d92322231e2c9957ba3afd577c401d6713  0021-iio-imu-inv_icm42607-restore-runtime-PM-on-system-re.patch
+9f0586dc6ec86a5893e8fcf64e91255a9f64375d33e96d57bc199b15807b38610b2c1b5fd03ade40f8bc787a0a33bc717d0e9d97f167526d471cf000166c85d5  0004-iio-adc-mt6359-auxadc-Include-the-ADC-resolution-in-.patch
+a48144931d859091351364f15c221b75e2dbb8c842178666a9df27a838f0c3798a7a9ee8353e866d4de8fb17959c3904150953fbb5626968ced27d8b45d8dc28  0062-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-aw87390-.patch
+a619e92848a54652eabe741dba2e32fadaa359168bf3688ccfa6c6981bcb6deac3447fe0a8827e75da663f37b4efe6890b284f49716af08837104d59e312ed32  0120-sched-psi-Do-not-wake-idle-CPUs-to-update-the-averag.patch
+a62d59417a81fc8a578b0bb6c778c80c983acea0ffc740c9e288fa404a076f202c61469a619c1cb52786614cb1eb8c66538f33f8f76d75726ea4261bc71b390d  0096-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-PMI.patch
+a64957c3c048ea0a308d7704843212506bc99bb26d7be1fd05e7ca0c06ba250bee9dc9f0d76b48fcd8d3672bce9b95923d19ad0cfadf0dd4f7517d0761bdf63f  0033-dt-bindings-power-mediatek-Add-MT6789-power-controll.patch
+a701099e3386327fdabc1968d93424747c757efef45e2fd25181f1965246831b5e7b4effe41a9a682f9d665b0a8119aa698398802e2dc45ca93cf47caaecea19  0020-iio-imu-inv_icm42607-propagate-runtime-suspend-error.patch
+a8e4674c2f29d3cd8e1b5d2c508480e9e1282f479345f656aa5fd5a5d4eb500bcf7f7f2a6a6e564270e8c23c3444a325873b7456ebe505852a227049308205d6  0047-drm-mediatek-dsi-Register-DSI-host-after-preparing-e.patch
+a8fa8215b51938cea3445420b142ff4612d3426376d9c7cc4cff0dab0e9a3294babdfaaed5612a33f7ad545eaa6dc1c2e717278c86d56e95d2bb12dfb6fcc491  0048-drm-mediatek-mtk_dsi-Run-the-link-at-the-peripheral-.patch
+ab5913bdfebb0a5124ccb4112eadf729de0e619dc9c160bacee6a26db42e2da266ccd2728b06203a5f700fed9ae61279a6919e3e66446cb8bb9ff45b7d476a1f  0046-drm-mediatek-mtk_dsi-Stop-the-engine-the-bootloader-.patch
+abb95138f83fbdbe4479142b356b91e8b20a8faa9c8e23d12455b9d4960576def578ee896081f73258eb63a6e9da93bc591ee1785f4f0028af1f0818a885f87e  0132-arm64-dts-mediatek-mt8781-zinwa-q25-Draw-3-A-from-a-.patch
+abda8855ffec284501810cbd8026e12adaa20abaeb028d3de47f85111fac50fdf4d2412ec9a1b099e33e83c5873fddfc6e69097d5b2d4fccbe04f7d28810a787  0077-drm-mediatek-Add-the-MT6789-DSI-to-the-DDP-component.patch
+af0a625bf4aad326f06b64e9f88354f46b0284accd69130408c5f21b194c911cf8ad968cada76c114567e821b2a365922bd346dabaf75255fe5d4fa265b54ba9  0003-pinctrl-mediatek-mt6789-guard-the-sleep-PM-ops.patch
+b1bb91bee8874aac17450ecd681c6e7065bece324beda81c187f99b020c6bc76e6c873b1fbbd2f162db8e712cc3fef3feec17a146d5ace809f801609eef6dd3f  0034-pmdomain-mediatek-Add-MT6789-power-domains.patch
+b265234c80a51e26ae9a901a875d12a67af4f43f5e5de592bf5e9a8dc29043f014ed16d8e375b9467007f887172188952dff4bd57ce06f1303dcf1b467d1b538  0078-drm-mediatek-Remove-conflicting-framebuffers.patch
+b26bb1a75708b9041fee919269c49fa500ed8295069e2d0aab9cd8f66103f517c5e15ebef5a5fb02135117a108ba28a3da3f5034e33cfd8890e161547fc5f035  0086-arm64-dts-mediatek-mt6789-Add-the-keypad-controller.patch
+b384eb0a745cabc582cb7e74e27d62669de2cabead637945edcf4ccf473b493c96036f3e71882338b4346dff9c1eaab5df63af9f180b6ea7c988c372514107c3  0031-Input-synaptics-rmi4-hold-reset-while-the-sensor-is-.patch
+b4ac1dc10995e5eeca328dadac16e6135892d0cca1e5cf9251e0a56a20e26b0bbb7f69995959028eb3ad38b43aa45c12bdaf4abbe41d70cebc318121c1534c2e  0024-media-i2c-s5kjn1-Report-the-crop-height-not-the-widt.patch
+bd1b22ca0671b9bef2b97b10b55146f9e9d0e0434dd634b390a111e36b4bf13319ec5b7d7de626f43eb87cc6bac001c2eafbbe9f9519befefda35cda32e3c8ed  0106-arm64-dts-mediatek-mt8781-zinwa-q25-Order-the-GPU-do.patch
+bfd88fb65ffe55914cb2909c5c3ee8ead29a5ef94445ffdf9abf9bf55ff9f4c8ee1a9068b459f03ed4444de1b6f71a052131d75b253cd441a870c332029c39b1  0114-arm64-dts-mediatek-mt8781-zinwa-q25-Give-the-USB-por.patch
+bfe12060f4e71f9a3861800884753c5717940ddef38c905a41e82acfaade3880831a0d338b6ffe6630fc7fa51dfef11da3f7ad349c51711fcf9c38c781f3c01b  0059-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-key.patch
+c03b968b2dedb00a4c7a15483d3eceb0bf31174b4f7680541bdd717cfad1fad4d66cc4c10d511cd182cd2a0749d87d4cafbcecb1d4f77918d0c47de763376d18  0053-arm64-dts-mediatek-mt8781-zinwa-q25-Describe-the-pan.patch
+c46f161e14ae3e7632768fd4cb7c581080b9a62de18c4dac9254f2e7b9089150e6f68a7e0a4c1797603291180e89211e0122700d37fefa894c64a0daedf8eab9  0009-mfd-mt6358-Fix-AUD-and-MISC-top-interrupt-status-bit.patch
+c542777721b20fb01d8f407e88dfe0e6590beadb2e0b0cdec45dc983b8208e550528fe8f19601464fa5944c7914fac650fa2940a747c5cd93e067b054186c777  0036-watchdog-mtk_wdt-Add-MT6789-TOPRGU-reset-support.patch
+cae60eb269341d6ddd691264c87702a1cb88b46bef3c922dce4b0f8c3e136f6fd3cf3e95faa0bc0449b72b53c0b1d7fe4931d95152fbc4d4d89f1d5e072c37f9  0028-arm64-dts-mediatek-mt8781-zinwa-q25-describe-the-GNS.patch
+cdc01e504b920c57b270707aeff5ca51034bcd6c3cf92ea7e80a516c5b58e54beda8c423f16a6c344c6c1c601ee2cd4e6818891dd8baf13e0d691a785d1b7e3b  0095-arm64-dts-mediatek-mt8781-zinwa-q25-Move-the-TEE-sec.patch
+d128744a2a7e46f5f8b2fb3fcdbbe772eb259b95a2872542f664b4b81a6df1e927d681e84cebc16cf96f586335279c81eef676da90458d35be66747373920ee7  0042-arm64-dts-mediatek-mt8781-zinwa-q25-Supply-UFS-VCC-f.patch
+d3d5031ccfe4f06d5d809195edf1fbe53fc4ab73d04b305bc9332556778d1d7b7674a2f56e47cf877bdb05de940bc2c96c3a4621290694332e7b696434305107  0121-power-supply-bq256xx-Read-the-charger-state-before-t.patch
+d6570db0481bb04a0518218c5b7a18a79fcb883929f357e93071afad9c8fc127f2fd676eedf85ecd84789209cbe9188f0391d8055d2c1b157c785e368b284931  0111-memory-mtk-smi-Restore-the-MT6789-display-SMI-as-the.patch
+d736335ca4252f52034e820b818d1c4c89e1f1458f4f01b6936bd9c00788b375d8b63dfb3d87ed5b0b70e36602efe018d669ce389f6420f29ed892292eecae2d  0116-arm64-dts-mediatek-mt8781-zinwa-q25-Leave-the-modem-.patch
+d7f3296d6902859b69a1703e0524e6003979c24890f35797336f06e9ab50a71f48ac8c35a974fe6e9160b183a6b2232335c608c34ac7387b14af5cf94cb8bbc3  0134-media-i2c-imx111-Don-t-shorten-a-mode-s-frame-below-it.patch
+d8509e9b5921aeac0906495a4616c302f4d46fcae350fe342e7c16f7b6dbdd22cc434dc602abf04c5ad1e43547a07da79b17e9286353551798d11b6fc7989112  0070-mfd-mt6397-Add-the-MT6358-clock-buffers.patch
+d9a2d996cf0f54aac9ae287b4f0bf39e7cad9dd1aca33f1fc23039fa97996aeb2f85e0de72bf02ed172b5754557d822ff8c62496cdfa9a18b48dcaebfd6ef9cf  0093-Input-bbqx0kbd-Service-what-is-pending-at-probe.patch
+de234330673d2b7f2642bc1b4477db181fd005e3f1660bdde80bd6255a794b92dc4f50b55d03fe3d740be86e69a358414cdf1089bb873ecd64c95762ac4f93b0  0098-clk-mediatek-mt6789-Keep-the-bus-thermal-debug-and-C.patch
+df3d58b0c34a2381ca05818b91bbad8a34d1154f989ed28a458923a80a110c95091d10413007a98cef7c1286b4bc3779138a0ac042da65eca0a615521455ae49  0026-pinctrl-mediatek-mt6789-Drop-the-unused-EH-driving-t.patch
+e135c9b202af8728506a53af79f0033c553027f99108f93edee09581c12994d7f1e16b6fdd379332dcd64d166696d2e4ca4f8ed5a575c2d2d294b28939f8e2f9  0129-power-supply-mt6358-gauge-Follow-the-voltage-down-ne.patch
+e3cbd9107c06add4ba4d6a95a00f5cfad11f38e0187080ac730fb951436102dacde080487511778731df408ccf044b15f9ed1907e00c7901708a32facdfbeb13  0113-usb-musb-mediatek-Suspend-a-peripheral-port-without-.patch
+e79a6181fe1b5c5549bc9bce62df1a0bc19521bedb1f3166568844cec304eb8e9f7eb0e480fa704a1017c7f4535b69113c3b4f98b6be3e8b22c0fca7d9edde96  0035-dt-bindings-watchdog-mediatek-mtk-wdt-Add-MT6789.patch
+e7f3125fc6a7eea1b41a9f88016f531671542c67e4d5fc86a294e5330a188f018e24b5fcae0df7094d2d25c0bed9b8082182c556596d2232d433092222517ee7  0103-dt-bindings-phy-mediatek-ufs-phy-Add-MT6789.patch
+e82807f0e63dd30aea21fc1ae37744c7908edec9ae61fadcaa59ab35edbd11013cdfe0c2a7c0b2f25513394c66efcc5dae9e385f01051c1d26292a911ce15802  0102-dt-bindings-ufs-mediatek-ufs-Describe-the-resets-and.patch
+e85a31d1572a57fa994830699b817b8709d82fa26969d9fb5466353b321afbe06fd9deb52813af8f9a88bb95a6aa7cbf74ccbeb50fea5ff29c59ea0e48515e36  0109-drm-mediatek-Link-the-DRM-device-to-its-components-S.patch
+e8b67c2350158611d3b0f6dc8dec2769204897d97e1f70b39a86384f525217a40a43f60460ebf340328613f439036b8778135313f71e4e407f503f931466e972  0073-nfc-st-nci-i2c-Enable-an-optional-reference-clock.patch
+e8deb4628461a7b967b96defc76f0a5d8584ab2ced69f7ff1939dcc8de8279b9c691aa1086f2819d2377435eaf24c69af4af6df5b02d649511db077de90441ea  0127-arm64-dts-mediatek-mt8781-zinwa-q25-Use-the-measured.patch
+eab74735bb8f8300ddfd1bfd19283f881d41c2c3c41cd346af013b652d29131b140ae5fdc22bc377055e40d17591cd448b8429807a08c3c148ee260a471b24a2  0014-iio-imu-inv_icm42607-Add-inv_icm42607-Core-Driver.patch
+eb13320d2e5e130257f06ed56623956e8aa21bd72604d99ea0d3042e930c454209925de8a622079652fc97a040f443b116ef4de5b4beb42286c794adc48a6151  0108-drm-mediatek-Let-the-display-power-domain-go-off-wit.patch
+ed8d9f9744ae1df91a8f50d9d3a30dc7813223ccbd4fb90562e6032a924c1bbc01fd3d18d154fde737824824624f7daa56f1c7863a472f088686fceda58bcaaa  0012-dt-bindings-iio-imu-icm42600-Add-mount-matrix.patch
+edd702e60f3dd71af43a6c0cc886c538b08857032e89660bea4783e8257fdc208ba2c4e1ec87407b080c9571763c7cbfa210b08cd0e7d623220cd484828f81f2  0097-arm64-dts-mediatek-mt6789-Add-the-CPU-idle-states.patch
+eebd6b5f2e2b7984e9002932bd26b2f16f3b0ffaebaa2dadcf1e0d52292daeb994bb183fca82df6b47d0a658c29c193fa83aee408e9b40908549c6b1edd19440  0043-arm64-dts-mediatek-mt8781-zinwa-q25-Keep-the-modem-s.patch
+efc178c105812369c599b18c4d1004b2bf6ab12b332c162d89959746dd8e9549bfe70a234530c04d483540b4358890b545be116aa2055acb063b375538db2de6  0039-arm64-dts-mediatek-mt8781-zinwa-q25-Supply-the-GPU-p.patch
+f30f4bf59bc5561073819a93d23d80edfe50cb137b6f9c93ca2b2537d1b7689ee46ace2696e71e98c3d869ef44bec65abd979d1572ea77969d99507f838ff6b7  0088-drm-panel-zinwa-q20-hd720-Turn-the-display-on-in-ena.patch
+f394ab16e759c83ea4449ea897b88cc1ecf451f0d83347eb37d50e5a92dd5fcf5a11722da1f35ec593bfba7cbbd7bf4f715530cb0617823bb98edd9fd4ab1c5b  0126-usb-musb-gadget-Don-t-drop-an-OUT-packet-that-arrives.patch
+f4e0fd9862dad98b15aa3a64424d436c4c22c053914b0df54157bdaf82b27d10d9ff0ac296b387f19b4db145e2eb4734175cbf6f27f10c96f969da60c4f42b4f  0023-media-i2c-imx111-Derive-the-data-depth-from-the-requ.patch
+f5d9f417e63686dbbd2bf29f2e581cd0c904864b872089231d592c00dfe9b0cd674b2a4211cdd053fd38fd3d66efb3a267034dbce2796b4e55d40ffa162c4b8b  0052-drm-panel-Add-Zinwa-Q20-HD720-panel-driver.patch
+f736054af18af87662190cda57b219ade70a697983cd452b99849a8b26724bdbae13903538a63c704611ace8d1373245c3eb9209a71a0be134b599762e4d271d  0100-clk-mediatek-mt6789-Parent-the-IMGSYS-gates-to-img1_.patch
+f7f2b01eb3226d240c4732ae8a30361719e2eb808086bd0ddfa19e4c3fb7e3953eebecdef3cc41193117d8cb8a2a89e3af84c15cfc8540fc77ae948e8527acde  0071-clk-Add-MediaTek-MT6358-clock-buffer-driver.patch
+f82694450975687bec9024228ece95159ff54b78f091db5f55ab6d91b421fbdbda9ddfa7f459d482c86a3ec0054bfb4c0af0017e7ea84e53e4d41d49ebf4114f  0092-Input-bbqx0kbd-Don-t-lose-the-trackpad-to-an-edge-le.patch
+fae7d50d65607e43f9dbafa5613f134ce4bb9b3954ac34b82f25a4d6c868578de9a5582eaccd7885284c50df644fd1f9d57cd5221dd210e9fe36976a351afb34  0002-power-supply-bq256xx-ensure-charging-is-enabled-at-p.patch
+4afe2635e9a24628c6535de82a272800c363e73e80ff78029722b8e9b235667f952936671b3fc2d4001331903e53e14bb622f7c30cfc024aae3f2935374dc1dd  0001-dt-bindings-display-panel-Add-Zinwa-Q30-HD1440.patch
+f4104f546646b693496e47bfd2fbed4d5dca942f3bace45b2a60b0c8c2ed3ddd26a543b1e54d317c0f5b5688c52dbda9d226e50e24f22e42abaab91ab7c5cfb0  0002-dt-bindings-input-Add-Awinic-AW95016-keyboard.patch
+3248d1a61a37823c170c15ad49137934e29d583847e08f937b2f4b58125ed1f5bf5ce7259be7eae8e156e86147512a5b1266f476542ab192b01c3ee98548b8a2  0003-drm-panel-Add-Zinwa-Q30-HD1440-panel-driver.patch
+cb7e82026366d962b8f67fa19a973d2cc714f4b13a1cfd313eab2a68708324ca6dcce26c137932c7f5993c9cbc3c5649385e2e64fee901bc278dab6c513578fc  0004-Input-add-driver-for-Awinic-AW95016-keyboards.patch
+016707b770cc09f064b7f0b007fe0a2584179f847344aa95d5cb9162e315e5b1db2e79cabeda18513f9a6dbb59d02eaf48d3151396d0c909a2279e3bc89a018e  0005-arm64-dts-mediatek-Add-the-Zinwa-P26-Passport-board.patch
+892eb7229ddc74c5c4694a024df4d180ba32d26ae30cbaa15138474eda31993583443b36ba1199acca7c0baf386e9e63e3dc23ac26196402475827c285700697  0006-arm64-dts-mt8781-zinwa-p26-enable-i2c5-and-add-the-M.patch
+470d05a9daed433432bdc719c2560d2eb74a5d9c98d32e7dc28a09e6b5dbef3e702a0a2d341daf34c3511aab95168cd91645a0c8950534fdddba34e66eef1c09  0007-mfd-mt6375-add-the-MediaTek-MT6375-SubPMIC-core-driv.patch
+3162b965625cb7860b045663d1bf9e807c93cec6efcad8b823ea0825a2afc3805f1b8b2f9d662014e00d858420e3bf40e9afb48d9e584ae5728d0f308549b51d  0008-power-supply-add-the-MT6375-charger.patch
+2579b9565a86a5ec982d121997ba8b70cf741193d2e8066fb668ebde8a7dbaad43eaaf6f8fe6539262462f1bb1b783b31416765f3951a5a9d092e2dfb5f73b8b  0009-arm64-dts-mt8781-zinwa-p26-DISP_PWM-backlight-skelet.patch
+1826392d7fe8cc0a11fd83a08e578204aa2b63ddf2a00ba78c3a23e425c8d0cc5e7bb316564ba4bf02e4852e3c975c066a0367c65de9f1d9b2ea1fd7f28ffb24  0010-arm64-dts-mt8781-zinwa-p26-DISP_PWM0-pinctrl-on-GPIO.patch
+b81961267c65321e51327a20960b8764572f09f5cc8d4000aec8666a434d599f896637c264feb21e94f7cd8d22160a2c759095bd5d4f710a5ee0ecab133b07b0  0011-drm-panel-zinwa-q30-hd1440-reconcile-with-the-vendor.patch
+49dee753910821eeb8b2ee645ba369fe22130f5dda1130557f0313da6dbeb4b3eeda2cc94164ec4a2ef44e50c398797a35672fcffe8253f8204da3135eca02f4  0012-arm64-dts-mt8781-zinwa-p26-align-reserved-memory-with-the-live-FDT.patch
+6e049c43b8614ad9c9a5ed49e0037856f3df167be065065bc121eb8588d92cf9e7ca586470687341c11645ef51b6c60bc04ae7997ec3ca416899ed84fa38e369  0013-arm64-dts-mt8781-zinwa-p26-drop-the-simplefb-clocks-and-power-domain.patch
+fc9baf6926864fd2975968a93f7fb2accacdbff131e66759f19d00f88a2780a15e23784ae88a2c39b65dd7de2580f46a903a495faa21b51f01b2606e76d00e62  0014-drm-mediatek-mtk_dsi-give-MT6789-its-own-DSI-register-data.patch
+df80bb4d4e5115b26a117a68856bdc9421c0fe283bcc36f361dcd7e61412db6f592001fbaa1e5cf00735807ff795cbf49dbc01da77032d2a45280c6e45cb1837  0015-pwm-mtk-disp-bypass-the-MT6789-DISP_PWM-double-buffer.patch
+979c470c034fefd69d0d3d41e26f50bb6d3e5b72e96d5df58d5c08039bd6d7f3a76cf8b4b3b7c710a6114406cbd33ae495375e6ba0c1b9c18d967c2f677180c6  0016-p26-display-cmdmode-and-input-fixes.patch
+d8afc6034c92efe3ab75c2da7e54d6f191ff9636e8b013f5fe8c91c661d59f345774b41d8205d8ad31d3b6096d8b8a62d64be5e9cbc61fd0e596e5aae7d93b76  0017-mediatek-connsys-mt6789-bt-wifi.patch
+95504e711068bf3a3a1be23daf96d6c8b61de127b57457c6df22b423dc0b328a330da6ff2f66a8f0875b83cb46760fb071b420e999667e268bd0c30186209ff5  0018-arm64-dts-zinwa-p26-add-gpio-usage-mapping-and-sim-eint.patch
+f5563795672cf41b97c459409320bfdb3976583e41ed0ab0e2c511f31182dc2c309d16a4109175868b5b79bfab8e4ae512ed9786b3dec29cb6e544b0c5881bd5  0019-arm64-dts-zinwa-p26-give-mddriver-the-modem-rail-supplies.patch
+59da352da3a3c6f6a942ea32b264324f613d7cb4a42bebbd7d1fd0e2dcb1734ef4cecd4abecc1adac5ce88ab348f387529939ce93ffb857322b4fddb4508611a  0020-arm64-dts-zinwa-p26-add-the-soc-auxadc-and-the-modem-adc-channel.patch
+7a1ab90d5399809aa391be7c619cd842b4fda270e30c6ed2f2e0c08f300d2d4baa7ecbefa35b1b697e3c7b04ac8a5a009087069981ff635394078f02384315ba  0021-iio-adc-mt6577_auxadc-add-IIO_CHAN_INFO_RAW.patch
+33ad70de28f56dcbf68777097814f32b3f379a74a5da58234b4273de1f3ab7c04067594e12e6d1f5e3e2787bfc9e0d5a37b2e6ff113168d46c328c2ee1a2f84c  0022-ASoC-codecs-aw87390-add-the-ocs-oca72390-DT-compatible-for-the-P26.patch
+96d90297a6884ea1506def703afaf782b716eda65db13431c40a1fed14f7eb5e0e83b783912f47646317caf0e33d132035d563992e23bf3c5df707d612a66438  0023-arm64-dts-zinwa-p26-add-the-upm6922-charger-node.patch
+8f206859024639c122e649011818a4c14bfda61d6bdcbdf4b1688a79845d4cc792f921bb094d5a204b32ee162b830e79835e4488efe973bf388b4430109bd807  0024-power-supply-bq256xx-battery-charge-voltage-and-no-battery-psy.patch
+7d72c06c7dc357b5c77ea136c9e45c771230913ac7c0d1d73041ef59632ba2fc12840701a2768e1d3cadb8ffc85340d166046faaaa2394c4ffd7447789f82045  0184-media-i2c-imx111-Report-the-pixel-rate-the-frames-ar.patch
+fbd109e1e93bc11705315802833c66bf7a8ad1509e0b8297e16291eac0b99526f68caf6b31ddf4061f8bf3f0fc233529afd98289ba833c27626c5e0602e889ab  0205-media-i2c-s5kjn1-Report-the-pixel-array-and-its-acti.patch
+280985d5bb97f19337c61cb40e3508812621c423f53bdf6a3c83003c507d68c0c00ebb1c6de9169da2907bd7b8af75e0767f17b8af3524374ed52357ee89a1ec  0206-media-i2c-imx111-Report-the-pixel-array-and-each-mod.patch
+ce7461a9dbaca9fa939d30fd9fd09c833a72c5f2c32ce8199cd3b42e0204d1e3abb73975e939b6488d702f73861adc548d57f24a9ba24157a25732b8701ce851  0025-arm64-dts-zinwa-p26-describe-the-cameras-WL2868C-IMX111-S5KJN1.patch
+7d703c42152a69039f1762c093ef473c9359c3fbfd4ee7910a2b3ee7c28f3b1976d4a55d12e13db97e3994f84e731dd4fb7c9425e6bcf5800a66b7ee9a23350d  mt6789-afe-clk.c
+4ddb9529cf3263c8f8498d5fdf78fcec3d823d94ab8819ecf4f044f1a1a97718561568ca6b850432f5592a7fb1aa2c7edb3fcdae294738d435d79c5103b000ed  mt6789-afe-clk.h
+d1cfc07579620b2ddb80e361a308aa9bce8c26aef1b89272f1b46c58da8c9d31ee1f05cde76e51cdd15bbee2e7de97c81e3a94a8e8f2856b39c6e86e3bc38964  mt6789-afe-common.h
+bcaaaee61f9c6b3cbf4771715975cd8c90f01009637624b36c18569e4ae6c04056e9cdd06127643f0c9ddeaa3d0ee56b7eba643a044fa436d0cfbc916a9b356c  mt6789-afe-control.c
+fc6d70cdc7a53076e56fc7d04ae98009687f6b3023f1eed87f517e0aad6246fee0f83c572899ccf73b2aa85a5d6554bd67f8c16ede412badf5f77e731a0411b5  mt6789-afe-gpio.c
+f402410a5846bf3fd86ba0fbe78229abeb091d933ec670a62f3819a241532efd467d616d192ef2e1e60e05886cf81b1b84e653439c235c10a37f202fbaa62876  mt6789-afe-gpio.h
+39bb1d247dd66ebe3842a4ab4a0bfd27a96c9e2a99fd7272c388d5463bdbc92643cb21d6448bf8f4731b351c923c19ef3c83433bf09835bfc0bdb9051af8912a  mt6789-afe-pcm.c
+f36d900da43bd03dd40b0ba77cd953227aa91066cb4370671ffd097b253a0fdd64dc4f6ff5529625f67fd553d7916161bfd46baf094eabbc4f82ce7cf102ee0a  mt6789-dai-adda.c
+21310c5d736230578e43009d359ff048c35c2614e252df8a76275e1559e3597cd928f9fb5292833a60de2a289cbc83de6a67a34c98f8be87436413ebbf8b6f3f  mt6789-dai-hostless.c
+6c1e45aa621ca1ca80bdcdbc7364498500f5d56d7658f981f68b1afa1809a4e1a8ba36a3a1b121990bb65a86f34510b3b0dee6ed071f58766cf282cb0a922c58  mt6789-dai-hw-gain.c
+83b682c2ea4d9781086dc8935f0d346a8a97841fcce11e6b18eb59a8b8d10151fa7489d1fb3309324a6150410fef44291bda0f073ee1c114ba5d189747bfad05  mt6789-dai-i2s.c
+c3fb1d607374dd688886a4f65721f30dc0f094a89e0c53368cc997d9e7dac7a9ae24029c00e447f84cd3b6e052c1665956ab9921952c062f0913a6e10d54d27f  mt6789-dai-pcm.c
+42398f0e08e745105c78b77e50c61b26f8401703e9e63c828df82c811dc999636d8f345c260c548b053cbad5647ab02cce5be9061b6b3440dccfefb78316303f  mt6789-dai-src.c
+25c44e1f1512f5a00c61ea76030478860b5dba5861e4ddc815bb956558fca2906552bbd6d94b3e9d9bbf830e1bbf632040f214eecd6d92ad0a1c6f1541eb4236  mt6789-interconnection.h
+5e216cb71372137c2362d71f20c62826d5d650876005501ddc4acdb836a2cc674124584bd6773a78918e24405fcbbb1060847c13788a12e97e76d0d244c0e940  mt6789-misc-control.c
+d9bad2600e2476271cc81c6760218213493071c80a9c75900b99017a5bea0d4458b39f1555742d47868e76a0f4826907664039bc53fc9c457f3b1482932563cf  mt6789-mt6366.c
+870a4627bfc6ecdae2bd34c124d97561f3010ccc9867a4c2fef896dffdd5f2d9c4041e6f0b088e9191b15bea14e823593a0d83983003cdf523b76a727cde057f  mt6789-reg.h
+2d68a2b0a9eed993ce78eb06634af10b96322dae17b2fa6fadd5ae77bad2a77a45c88524e698cd3f45d99929e9990bc71177da1fe01a64193b900231ef957442  0039-arm64-dts-zinwa-p26-enable-USB-OTG-host.patch
+362f68d6941b1bb5d2520b1f72fe11c765b85a53a6ba3a1283ed72f79ba5972f9a9edb426e63c1fe54e79ad0bfb9f4c15b9053e5214095fc68677d190f1f7bc2  0040-power-supply-bq256xx-add-the-OTG-VBUS-boost-regulator.patch
+a10176a7271d7656dba7a0ad9cf13c07e6092924c3b23edd4017a474bf62336a1a2117556be0556b7f15e642752017cd1703c16b257297fdc30073935136d78f  0041-usb-mte-otg-force-session-signals-and-restart-the-controller.patch
+5d8f5c98b8373409b867e280d692146ca0d833cfb301fb94a9f2e03be458a009751ab1d41e858c0fe17f869a7c3d6a359d41578ab59d108c227ceab4434b73c0  0042-bluetooth-btmtk-stp-hide-the-unsupported-codec-commands.patch
+e5309878a6ba5494141d131eaf2ca8b2a8dce3a27edc1aba61ad8863afe8ced5686a9eb5c0cd3b5a26bb976f52c57da8736fc4d3d2e1830bdc1397acd5692e17  0043-iommu-smi-dts-mt6789-Add-the-MM-IOMMU-and-display-port-mappings.patch
+60ffe041701985c72d8a8968b6fb63126bd18b7bf5471b7cf8a8993f2afd1d34c448597a2440f9cbf90f7b68d36013f9c47ff016319e18a212f66c50ff71d4d8  0044-arm64-dts-zinwa-p26-Enable-the-display-IOMMU.patch
+a7da3d018ba4656063ef3e5f2707b38a3f09365ff742bc49aa0b9705199c839aec4ee47d9c57b44773a01f34ba5f5cdb36d516522032141d3d4b46ac19aac87b  0045-arm64-dts-zinwa-p26-Disable-the-MT6375-node.patch
+7bfad5312afc87f54fdeff7da4b0c22791789a085c118c8af6d88268d6420389a8a6db05e74d2f03eb224af2936ab1008c264146a3256c0273c78b8a63ee368c  0046-arm64-dts-mt6789-Add-the-cluster-s2idle-PSCI-state.patch
+fc011e2734fc0fee8c2cd223ecc37305e8a0aae06c0e4906003cf387a474142f1816582632ef71ab23b3e4e866e248bee5429afaed58c0e2fdbf456f8771fb11  0047-pmdomain-tphy-eint-dsi-MT6789-deep-standby-resume-fixes.patch
+744e8573fe417ac4b8b15635a3a36080fda9fc304c0f2ab96c5ea552ae90850b59b4450283e0f85e3a96fe6179fb82cee6124305c928b5e6dcb2217bb318e8e6  0048-arm64-dts-zinwa-p26-Add-the-battery-thermal-zone-and-board-NTC-trips.patch
+"

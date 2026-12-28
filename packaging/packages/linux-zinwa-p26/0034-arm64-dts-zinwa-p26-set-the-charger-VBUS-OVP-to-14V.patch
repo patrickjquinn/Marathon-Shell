@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 11:00:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26: set the charger VBUS OVP to 14 V
+
+The UPM7610 now negotiates a 9 V USB-PD contract; the UPM6922 charger's
+default VBUS OVP is 6.5 V, which trips at 9 V and hides VBUS. Set the
+threshold to 14 V, the value the stock driver programs (vac-ovp 14000).
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1817,6 +1817,7 @@
+ 		compatible = "ti,bq25601";
+ 		reg = <0x6b>;
+ 		ti,no-battery-psy;
++		ti,vbus-ovp-microvolt = <14000000>;
+ 		interrupts-extended = <&pio 37 IRQ_TYPE_EDGE_FALLING>;
+ 		input-voltage-limit-microvolt = <4600000>;
+ 		input-current-limit-microamp = <3000000>;

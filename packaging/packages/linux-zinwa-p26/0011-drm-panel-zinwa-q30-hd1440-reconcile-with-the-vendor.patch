@@ -1,0 +1,87 @@
+From f93b36056be701cfa9ac36eba3258ca85ea0549f Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@smu.edu.cn>
+Date: Tue, 1 Dec 2026 20:53:52 +0800
+Subject: [PATCH 11/11] drm/panel: zinwa-q30-hd1440: reconcile with the vendor
+ xelex 5.10 driver
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Cross-checked the driver against the now-available xelex 5.10 vendor
+tree (LineageOS/android_kernel_xelex_mt6789 @ lineage-24.0, the tree
+the shipping LOS v2 kernel was built from):
+
+- the vendor panel driver DOES send a DCS init sequence after a
+  60/200/60 ms reset pulse (0x53 0x2c ... 0x11, 0x29) — the existing
+  driver already carries the same table; fix the DTS comment that
+  claimed a bootloader-initialised VDO panel;
+- add the vendor compatible 'mediatek,q30_panel_general,vdo' as an
+  alias;
+- keep MIPI_DSI_MODE_EOT_PACKET out: it is an MTK vendor flag and
+  does not exist in mainline;
+- the vendor PLL is 386 MHz (772 Mbit/s per lane) while mainline mtk
+  DSI computes 858 Mbit/s from the mode — verify on device;
+- device DTB atag,videolfb-lcmname says nt36672e_...: the actual
+  panel identity needs an on-device check (q30 overlay +
+  passport_keyboard.bin point the other way).
+
+Vendor wiring notes for the record: disp_pwm GPIO84 (pinfunc 550),
+q30_v1_factory overlay pwms = <&disp_pwm 0 39385>, max-hw-brightness
+1023, panel reset = pio85, optional vci gpio unresolvable from the
+stock DTB.
+---
+ .../boot/dts/mediatek/mt8781-zinwa-p26.dts     | 18 ++++++++++++------
+ drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c |  2 ++
+ 2 files changed, 14 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+index 2d96e864c..27dedad6c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1418,18 +1418,24 @@ &mipi_tx0 {
+ };
+ 
+ /* DSI host + the Zinwa P26 "q30_v1" 1440x1440 video-mode panel.
+- * Timing lives in the panel driver (panel-q30-hd1440-lcm-dsi-vdo.c stripped
+- * to mainline drm_panel, task 4): 1440x1440@60, PLL 386 MHz (data 772 Mbit/s),
+- * HSA/HBP/HFP 4/30/125, VSA/VBP/VFP 4/16/30, 80x80 mm, no DCS init seq (VDO,
+- * bootloader-initialised). Vendor reset is GPIO85, active-high convention as
+- * in the LOS driver (logic 1 = released). */
++ * Timing + init live in panel-zinwa-q30-hd1440.c (ported from the
++ * xelex 5.10 panel-q30-hd1440-lcm-dsi-vdo.c): 1440x1440@60, vendor PLL
++ * 386 MHz (data 772 Mbit/s), HSA/HBP/HFP 4/30/125, VSA/VBP/VFP 4/16/30,
++ * 80x80 mm, and the vendor driver DOES send a DCS init sequence
++ * (0x53 0x2c ... 0x11 sleep out, 0x29 display on) after a
++ * 60/200/60 ms reset pulse — the panel is not bootloader-initialised.
++ * Vendor reset is GPIO85, active-high convention as in the LOS driver
++ * (logic 1 = released). NOTE: the device DTB's atag,videolfb-lcmname
++ * says "nt36672e_..." — verify the actual panel identity on the
++ * device (the q30 overlay + passport_keyboard.bin point the other
++ * way) before trusting either init table. */
+ &dsi0 {
+ 	status = "okay";
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
+ 
+ 	panel@0 {
+-		compatible = "zinwa,q30-hd1440"; /* TODO: new driver, task 4 */
++		compatible = "zinwa,q30-hd1440";
+ 		reg = <0>;
+ 		reset-gpios = <&pio 85 GPIO_ACTIVE_HIGH>;
+ 		backlight = <&backlight>;
+diff --git a/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c b/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c
+index 1df94f51b..4219d89e7 100644
+--- a/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c
++++ b/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c
+@@ -227,6 +227,8 @@ static void q30_remove(struct mipi_dsi_device *dsi)
+ 
+ static const struct of_device_id q30_of_match[] = {
+ 	{ .compatible = "zinwa,q30-hd1440" },
++	/* the vendor driver's name, kept as an alias */
++	{ .compatible = "mediatek,q30_panel_general,vdo" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, q30_of_match);
+-- 
+2.53.0
+

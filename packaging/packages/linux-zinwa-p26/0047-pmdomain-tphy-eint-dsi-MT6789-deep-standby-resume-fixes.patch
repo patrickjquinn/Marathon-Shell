@@ -1,0 +1,214 @@
+diff --git a/drivers/gpu/drm/mediatek/mtk_dsi.c b/drivers/gpu/drm/mediatek/mtk_dsi.c
+index b9b7b34f2..bbf1aecb8 100644
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -817,12 +817,12 @@ static void mtk_dsi_set_interrupt_enable(struct mtk_dsi *dsi)
+ 
+ static void mtk_dsi_irq_data_set(struct mtk_dsi *dsi, u32 irq_bit)
+ {
+-	dsi->irq_data |= irq_bit;
++	WRITE_ONCE(dsi->irq_data, dsi->irq_data | irq_bit);
+ }
+ 
+ static void mtk_dsi_irq_data_clear(struct mtk_dsi *dsi, u32 irq_bit)
+ {
+-	dsi->irq_data &= ~irq_bit;
++	WRITE_ONCE(dsi->irq_data, dsi->irq_data & ~irq_bit);
+ }
+ 
+ static s32 mtk_dsi_wait_for_irq_done(struct mtk_dsi *dsi, u32 irq_flag,
+diff --git a/drivers/pinctrl/mediatek/mtk-eint.c b/drivers/pinctrl/mediatek/mtk-eint.c
+index 2a3c04eed..3d171f88d 100644
+--- a/drivers/pinctrl/mediatek/mtk-eint.c
++++ b/drivers/pinctrl/mediatek/mtk-eint.c
+@@ -14,6 +14,7 @@
+ #include <linux/delay.h>
+ #include <linux/err.h>
+ #include <linux/gpio/driver.h>
++#include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/irqchip/chained_irq.h>
+ #include <linux/irqdomain.h>
+@@ -303,6 +304,25 @@ static void mtk_eint_irq_release_resources(struct irq_data *d)
+ 	gpiochip_unlock_as_irq(gpio_c, gpio_n);
+ }
+ 
++static int mtk_eint_irq_set_irqchip_state(struct irq_data *d,
++					  enum irqchip_irq_state which,
++					  bool state)
++{
++	struct mtk_eint *eint = irq_data_get_irq_chip_data(d);
++	unsigned int mask = BIT(eint->pins[d->hwirq].index & 0x1f);
++
++	if (which != IRQCHIP_STATE_PENDING)
++		return -EINVAL;
++
++	if (state)
++		writel(mask, mtk_eint_get_offset(eint, d->hwirq,
++						 eint->regs->soft_set));
++	else
++		mtk_eint_ack(d);
++
++	return 0;
++}
++
+ static struct irq_chip mtk_eint_irq_chip = {
+ 	.name = "mt-eint",
+ 	.irq_disable = mtk_eint_mask,
+@@ -311,6 +331,7 @@ static struct irq_chip mtk_eint_irq_chip = {
+ 	.irq_ack = mtk_eint_ack,
+ 	.irq_set_type = mtk_eint_set_type,
+ 	.irq_set_wake = mtk_eint_irq_set_wake,
++	.irq_set_irqchip_state = mtk_eint_irq_set_irqchip_state,
+ 	.irq_request_resources = mtk_eint_irq_request_resources,
+ 	.irq_release_resources = mtk_eint_irq_release_resources,
+ };
+diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
+index 52ea84e54..6b2a95033 100644
+--- a/drivers/pmdomain/core.c
++++ b/drivers/pmdomain/core.c
+@@ -3226,7 +3226,7 @@ static int __genpd_dev_pm_attach(struct device *dev, struct device *base_dev,
+ 	if (ret)
+ 		goto err;
+ 
+-	if (power_on) {
++	if (power_on && !(pd->flags & GENPD_FLAG_NO_ATTACH_POWER_ON)) {
+ 		genpd_lock(pd);
+ 		ret = genpd_power_on(pd, 0);
+ 		genpd_unlock(pd);
+diff --git a/drivers/pmdomain/mediatek/mt6789-pm-domains.h b/drivers/pmdomain/mediatek/mt6789-pm-domains.h
+index 5001fc483..3b3c5cf93 100644
+--- a/drivers/pmdomain/mediatek/mt6789-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6789-pm-domains.h
+@@ -24,7 +24,8 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6789[] = {
+ 			BUS_PROT_WR_IGN(INFRA, MT6789_TOP_AXI_PROT_EN_INFRA_VDNR_MD,
+ 					0x0B84, 0x0B88, 0x0B90),
+ 		},
+-		.caps = MTK_SCPD_MODEM_PWRSEQ | MTK_SCPD_EXT_BUCK_ISO,
++		.caps = MTK_SCPD_MODEM_PWRSEQ | MTK_SCPD_EXT_BUCK_ISO |
++			MTK_SCPD_ACTIVE_WAKEUP,
+ 	},
+ 	[MT6789_POWER_DOMAIN_CONN] = {
+ 		.name = "conn",
+@@ -39,7 +40,9 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6789[] = {
+ 			BUS_PROT_WR_IGN(INFRA, MT6789_TOP_AXI_PROT_EN_1_CONN,
+ 					0x02A8, 0x02AC, 0x0258),
+ 		},
+-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		.caps = MTK_SCPD_KEEP_DEFAULT_OFF |
++			MTK_SCPD_ACTIVE_WAKEUP |
++			MTK_SCPD_NO_ATTACH_POWER_ON,
+ 	},
+ 	[MT6789_POWER_DOMAIN_MFG0] = {
+ 		.name = "mfg0",
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index 8416f1311..71b4b85de 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -880,6 +880,9 @@ generic_pm_domain *scpsys_add_one_domain(struct scpsys *scpsys, struct device_no
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_ACTIVE_WAKEUP))
+ 		pd->genpd.flags |= GENPD_FLAG_ACTIVE_WAKEUP;
+ 
++	if (MTK_SCPD_CAPS(pd, MTK_SCPD_NO_ATTACH_POWER_ON))
++		pd->genpd.flags |= GENPD_FLAG_NO_ATTACH_POWER_ON;
++
+ 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_KEEP_DEFAULT_OFF))
+ 		pm_genpd_init(&pd->genpd, NULL, true);
+ 	else
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.h b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+index f608e6ec4..c337a6221 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.h
+@@ -17,6 +17,7 @@
+ #define MTK_SCPD_MODEM_PWRSEQ		BIT(10)
+ #define MTK_SCPD_SKIP_RESET_B		BIT(11)
+ #define MTK_SCPD_INFRA_PWR_CTL		BIT(12)
++#define MTK_SCPD_NO_ATTACH_POWER_ON	BIT(13)
+ #define MTK_SCPD_CAPS(_scpd, _x)	((_scpd)->data ?		\
+ 					 (_scpd)->data->caps & (_x) :	\
+ 					 (_scpd)->hwv_data->caps & (_x))
+diff --git a/include/linux/pm_domain.h b/include/linux/pm_domain.h
+index 93ba0143c..9e7ec2033 100644
+--- a/include/linux/pm_domain.h
++++ b/include/linux/pm_domain.h
+@@ -133,6 +133,10 @@ struct dev_pm_domain_list {
+ #define GENPD_FLAG_DEV_NAME_FW	 (1U << 8)
+ #define GENPD_FLAG_NO_SYNC_STATE (1U << 9)
+ #define GENPD_FLAG_NO_STAY_ON	 (1U << 10)
++/* Do not power on the domain at genpd_dev_pm_attach(); the consumer
++ * sequences its regulators/EMI remap first and asks for power via
++ * runtime PM. */
++#define GENPD_FLAG_NO_ATTACH_POWER_ON (1U << 11)
+ 
+ enum gpd_status {
+ 	GENPD_STATE_ON = 0,	/* PM domain is on */
+diff --git a/drivers/phy/mediatek/phy-mtk-tphy.c b/drivers/phy/mediatek/phy-mtk-tphy.c
+--- a/drivers/phy/mediatek/phy-mtk-tphy.c
++++ b/drivers/phy/mediatek/phy-mtk-tphy.c
+@@ -299,6 +299,7 @@
+ 	bool avoid_rx_sen_degradation;
+ 	bool sw_pll_48m_to_26m;
+ 	bool sw_efuse_supported;
++	bool force_otg_vbus;
+ 	u8 slew_ref_clock_mhz;
+ 	u8 slew_rate_coefficient;
+ 	enum mtk_phy_version version;
+@@ -879,6 +880,25 @@
+ 	void __iomem *com = u2_banks->com;
+ 	u32 index = instance->index;
+ 
++	if (tphy->pdata->force_otg_vbus) {
++		/*
++		 * Wake USB2 PHY out of cold-boot suspend when the bootloader
++		 * did not initialize USB (e.g. battery boot without cable or
++		 * after deep sleep).
++		 */
++		mtk_phy_set_bits(com + U3P_U2PHYDTM0, P2C_FORCE_SUSPENDM);
++		mtk_phy_clear_bits(com + U3P_U2PHYDTM0, P2C_RG_SUSPENDM);
++		mtk_phy_set_bits(com + U3P_U2PHYDTM0, P2C_RG_SUSPENDM);
++		usleep_range(30, 50);
++		mtk_phy_clear_bits(com + U3P_U2PHYDTM0,
++				   P2C_FORCE_SUSPENDM | P2C_RG_SUSPENDM |
++				   P2C_FORCE_UART_EN | P2C_RG_XCVRSEL |
++				   P2C_RG_DATAIN | P2C_DTM0_PART_MASK);
++		mtk_phy_clear_bits(com + U3P_U2PHYDTM1, P2C_RG_UART_EN);
++		mtk_phy_clear_bits(com + U3P_U2PHYACR4, P2C_U2_GPIO_CTR_MSK);
++		mtk_phy_clear_bits(com + U3P_USBPHYACR6, PA6_RG_U2_BC11_SW_EN);
++	}
++
+ 	/* OTG Enable */
+ 	mtk_phy_set_bits(com + U3P_USBPHYACR6, PA6_RG_U2_OTG_VBUSCMP_EN);
+ 
+@@ -900,6 +920,8 @@
+ 	mtk_phy_set_bits(com + U3P_U2PHYDTM1, P2C_RG_BVALID | P2C_RG_IDPULLUP);
+ 	mtk_phy_set_bits(com + U3P_U2PHYDTM1, P2C_FORCE_AVALID | P2C_FORCE_VBUSVALID |
+ 			 P2C_FORCE_SESSEND | P2C_FORCE_BVALID | P2C_FORCE_IDPULLUP);
++	if (tphy->pdata->force_otg_vbus)
++		usleep_range(800, 1000);
+ 
+ 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, index);
+ }
+@@ -1569,6 +1591,15 @@
+ 	.version = MTK_PHY_V3,
+ };
+ 
++static const struct mtk_phy_pdata mt6789_pdata = {
++	.avoid_rx_sen_degradation = false,
++	.sw_efuse_supported = true,
++	.force_otg_vbus = true,
++	.slew_ref_clock_mhz = 26,
++	.slew_rate_coefficient = 28,
++	.version = MTK_PHY_V2,
++};
++
+ static const struct mtk_phy_pdata mt8173_pdata = {
+ 	.avoid_rx_sen_degradation = true,
+ 	.slew_ref_clock_mhz = 26,
+@@ -1585,6 +1616,7 @@
+ static const struct of_device_id mtk_tphy_id_table[] = {
+ 	{ .compatible = "mediatek,mt2701-u3phy", .data = &tphy_v1_pdata },
+ 	{ .compatible = "mediatek,mt2712-u3phy", .data = &tphy_v2_pdata },
++	{ .compatible = "mediatek,mt6789-tphy", .data = &mt6789_pdata },
+ 	{ .compatible = "mediatek,mt8173-u3phy", .data = &mt8173_pdata },
+ 	{ .compatible = "mediatek,mt8195-tphy", .data = &mt8195_pdata },
+ 	{ .compatible = "mediatek,generic-tphy-v1", .data = &tphy_v1_pdata },

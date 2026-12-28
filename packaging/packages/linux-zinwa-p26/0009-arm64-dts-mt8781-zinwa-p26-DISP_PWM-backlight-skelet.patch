@@ -1,0 +1,65 @@
+From 3695b765275e5dd684a7e77e48650b8714db9a8e Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@smu.edu.cn>
+Date: Tue, 1 Dec 2026 20:34:16 +0800
+Subject: [PATCH 09/11] arm64: dts: mt8781-zinwa-p26: DISP_PWM backlight
+ skeleton
+
+Unlike the MT6895 boards (pure panel DCS 0x51) the P26 dims through
+DISP_PWM0 hardware dimming: the stock DTB carries disp_pwm0@1100e000
+and an mtk_leds lcd-backlight with max-hw-brightness 0x7ff (11-bit
+PWM). Enable disp_pwm0, add a pwm-backlight skeleton (period 2048 ns
+placeholder levels) and hook it to the q30-hd1440 panel node for the
+task-4 panel driver.
+
+TODO(phase 2): the PWM output pin is not described in the stock DTB
+(the vendor leds_mtk muxes it internally); find it by probing the
+device or from the 5.10 vendor leds_mtk/pinctrl source and add the
+pinctrl. Brightness levels are placeholders.
+---
+ .../boot/dts/mediatek/mt8781-zinwa-p26.dts    | 26 +++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+index 8bf2a3b9e..c8d496c72 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1432,6 +1432,7 @@ panel@0 {
+ 		compatible = "zinwa,q30-hd1440"; /* TODO: new driver, task 4 */
+ 		reg = <0>;
+ 		reset-gpios = <&pio 85 GPIO_ACTIVE_HIGH>;
++		backlight = <&backlight>;
+ 
+ 		port {
+ 			panel_in: endpoint {
+@@ -1634,3 +1635,28 @@ otg_vbus: otg {
+ &usb2 {
+ 	vbus-supply = <&otg_vbus>;
+ };
++
++/* ------------------------------------------------------------------ *
++ * LCD backlight — DISP_PWM0 hardware dimming. The stock DTB carries
++ * disp_pwm0@1100e000 and an mtk_leds "lcd-backlight" with
++ * max-hw-brightness 0x7ff (11-bit PWM), so unlike the MT6895 boards
++ * (pure panel DCS 0x51) the P26 dims through the display PWM.
++ *
++ * TODO(phase 2): the PWM output pin is not described in the stock
++ * DTB (the vendor leds_mtk driver muxes it internally); find it by
++ * probing the device (or the 5.10 vendor leds_mtk/pinctrl source)
++ * and add the pinctrl. Brightness levels are placeholders until the
++ * panel driver (task 4) says what the lcm driver actually sent.
++ * ------------------------------------------------------------------ */
++&disp_pwm0 {
++	status = "okay";
++};
++
++/ {
++	backlight: backlight {
++		compatible = "pwm-backlight";
++		pwms = <&disp_pwm0 0 2048>;
++		brightness-levels = <0 1 2 4 8 16 32 64 128 255>;
++		default-brightness-level = <8>;
++	};
++};
+-- 
+2.53.0
+

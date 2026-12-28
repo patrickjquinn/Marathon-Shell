@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 08:30:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26: add the vibration motor (regulator-haptic on MT6366 vibr LDO)
+
+The motor sits on the MT6366 "vibr" LDO, like the stock
+regulator-vibrator. Describe it with the mainline regulator-haptic so
+the shell discovers it as an evdev FF_RUMBLE device.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -2182,3 +2182,17 @@
+ 		};
+ 	};
+ };
++
++/*
++ * Vibration motor on the MT6366 vibr LDO, driven by the mainline
++ * regulator-haptic (same arrangement as the stock regulator-vibrator).
++ * The shell finds it as an evdev FF_RUMBLE device.
++ */
++&{/} {
++	vibrator {
++		compatible = "regulator-haptic";
++		haptic-supply = <&mt6366_vibr_reg>;
++		min-microvolt = <1200000>;
++		max-microvolt = <3300000>;
++	};
++};

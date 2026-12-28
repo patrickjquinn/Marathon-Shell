@@ -1,0 +1,129 @@
+diff --git a/drivers/power/supply/bq256xx_charger.c b/drivers/power/supply/bq256xx_charger.c
+index 08ee92fde..8d9a04e18 100644
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -10,12 +10,15 @@
+ #include <linux/module.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
++#include <linux/regulator/driver.h>
++#include <linux/regulator/machine.h>
+ #include <linux/types.h>
+ #include <linux/usb/phy.h>
+ #include <linux/device.h>
+ #include <linux/moduleparam.h>
+ #include <linux/slab.h>
+ #include <linux/acpi.h>
++#include <linux/of.h>
+ 
+ #define BQ256XX_MANUFACTURER "Texas Instruments"
+ 
+@@ -83,6 +86,16 @@
+ 
+ #define BQ256XX_CHG_CONFIG_MASK		BIT(4)
+ #define BQ256XX_CHG_CONFIG_BIT_SHIFT	4
++#define BQ256XX_OTG_CONFIG_MASK		BIT(5)
++#define BQ256XX_OTG_CONFIG_BIT_SHIFT	5
++
++/* REG06: VBUS boost voltage (OTG) and the boost current limit in REG02 */
++#define BQ256XX_BOOSTV_MASK		GENMASK(5, 4)
++#define BQ256XX_BOOSTV_BIT_SHIFT	4
++#define BQ256XX_BOOSTV_5V		1
++#define BQ256XX_BOOST_LIM_MASK		BIT(7)
++#define BQ256XX_BOOST_LIM_SHIFT		7
++#define BQ256XX_BOOST_LIM_1P2A		1
+ 
+ #define BQ256XX_ITERM_MASK		GENMASK(3, 0)
+ #define BQ256XX_ITERM_STEP_uA		60000
+@@ -1782,6 +1795,71 @@ static int bq256xx_parse_dt(struct bq256xx_device *bq,
+ 	return 0;
+ }
+ 
++/*
++ * OTG VBUS boost: the port controller's source role enables this regulator,
++ * which puts the charger in boost mode (REG01 OTG_CONFIG) and gives the USB
++ * port 5 V through the charger's own boost converter. The boost voltage is
++ * 5 V and the boost current limit 1.2 A, the vendor's defaults for the
++ * UPM6922 (register-compatible with the BQ25601).
++ */
++static int bq256xx_otg_vbus_enable(struct regulator_dev *rdev)
++{
++	struct bq256xx_device *bq = rdev_get_drvdata(rdev);
++	int ret;
++
++	ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_2,
++				 BQ256XX_BOOSTV_MASK,
++				 BQ256XX_BOOSTV_5V << BQ256XX_BOOSTV_BIT_SHIFT);
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGE_CURRENT_LIMIT,
++				 BQ256XX_BOOST_LIM_MASK,
++				 BQ256XX_BOOST_LIM_1P2A << BQ256XX_BOOST_LIM_SHIFT);
++	if (ret)
++		return ret;
++
++	return regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
++				  BQ256XX_OTG_CONFIG_MASK,
++				  BQ256XX_OTG_CONFIG_MASK);
++}
++
++static int bq256xx_otg_vbus_disable(struct regulator_dev *rdev)
++{
++	struct bq256xx_device *bq = rdev_get_drvdata(rdev);
++
++	return regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
++				  BQ256XX_OTG_CONFIG_MASK, 0);
++}
++
++static int bq256xx_otg_vbus_is_enabled(struct regulator_dev *rdev)
++{
++	struct bq256xx_device *bq = rdev_get_drvdata(rdev);
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(bq->regmap, BQ256XX_CHARGER_CONTROL_0, &val);
++	if (ret)
++		return ret;
++
++	return !!(val & BQ256XX_OTG_CONFIG_MASK);
++}
++
++static const struct regulator_ops bq256xx_otg_vbus_ops = {
++	.enable = bq256xx_otg_vbus_enable,
++	.disable = bq256xx_otg_vbus_disable,
++	.is_enabled = bq256xx_otg_vbus_is_enabled,
++};
++
++static const struct regulator_desc bq256xx_otg_vbus_desc = {
++	.name = "usb_otg_vbus",
++	.of_match = "usb-otg-vbus",
++	.type = REGULATOR_VOLTAGE,
++	.owner = THIS_MODULE,
++	.ops = &bq256xx_otg_vbus_ops,
++	.n_voltages = 1,
++};
++
+ static int bq256xx_probe(struct i2c_client *client)
+ {
+ 	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+@@ -1866,6 +1944,19 @@ static int bq256xx_probe(struct i2c_client *client)
+ 		return ret;
+ 	}
+ 
++	if (dev->of_node && of_get_child_by_name(dev->of_node, "usb-otg-vbus")) {
++		struct regulator_config cfg = {
++			.dev = dev,
++			.driver_data = bq,
++		};
++		struct regulator_dev *rdev;
++
++		rdev = devm_regulator_register(dev, &bq256xx_otg_vbus_desc, &cfg);
++		if (IS_ERR(rdev))
++			return dev_err_probe(dev, PTR_ERR(rdev),
++					     "cannot register the OTG VBUS regulator\n");
++	}
++
+ 	return ret;
+ }
+ 

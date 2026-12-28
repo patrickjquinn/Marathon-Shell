@@ -1,0 +1,150 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 08:30:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26 + connsys: wire up the CONNSYS GNSS receiver
+
+The P26 DTS already carries a gnss child under the CONNSYS node, but
+nothing instantiated it and the in-tree mtk-connsys-gps driver matches
+"mediatek,mt6789-gps"/"mediatek,gps", not the "mediatek,mt6789-gnss"
+compatible the node uses. As a result /dev/stpgps, /dev/gps_emi and
+/dev/fw_log_gps never appeared.
+
+- mtk_connsys_core: of_platform_populate() the CONNSYS child nodes in
+  probe (and depopulate in remove); the node is not a simple-bus.
+- mtk_connsys_gps: also match "mediatek,mt6789-gnss".
+- pinctrl: use the driver's LNA state names
+  (gps_l1_lna_disable / gps_l1_lna_dsp_ctrl / gps_l1_lna_enable and the
+  L5 equivalents on GPIO87) instead of default/active.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/soc/mediatek/mtk_connsys/mtk_connsys_core.c | 12 ++++++++++++
+ drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c  |  1 +
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts   | 47 ++++++++++++++++++--
+ 3 files changed, 57 insertions(+), 3 deletions(-)
+
+--- a/drivers/soc/mediatek/mtk_connsys/mtk_connsys_core.c
++++ b/drivers/soc/mediatek/mtk_connsys/mtk_connsys_core.c
+@@ -11,6 +11,7 @@
+ #include <linux/delay.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/slab.h>
+ #include <linux/suspend.h>
+@@ -763,6 +764,16 @@
+ 		mtk_connsys_global_dev = connsys;
+ 
+ 	/*
++	 * The CONNSYS node is not a simple-bus, so instantiate its child
++	 * nodes (the GNSS receiver) as platform devices explicitly. Deferred
++	 * children are retried by the driver core once CONNSYS is ready.
++	 */
++	ret = of_platform_populate(pdev->dev.of_node, NULL, NULL, &pdev->dev);
++	if (ret)
++		dev_warn(&pdev->dev, "failed to populate CONNSYS children: %d\n",
++			 ret);
++
++	/*
+ 	 * Coordinate with MT6789 CCCI modem if present and enabled in DT so
+ 	 * CONNSYS boots after MD1 HS2 + MCIF settle (with fallback timeout if
+ 	 * userspace does not boot the modem).
+@@ -813,6 +824,7 @@
+ 	cancel_delayed_work_sync(&connsys->init_work);
+ 	cancel_work_sync(&connsys->reset_work);
+ 
++	of_platform_depopulate(&pdev->dev);
+ 	mtk_connsys_unregister_bt_aux(connsys);
+ 
+ 	scoped_guard(spinlock_irqsave, &mtk_connsys_global_lock) {
+--- a/drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c
++++ b/drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c
+@@ -1360,6 +1360,7 @@
+ }
+ 
+ static const struct of_device_id mtk_connsys_gps_of_match[] = {
++	{ .compatible = "mediatek,mt6789-gnss" },
+ 	{ .compatible = "mediatek,mt6789-gps" },
+ 	{ .compatible = "mediatek,gps" },
+ 	{ }
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1620,21 +1620,52 @@
+  * Physical QWERTY: AW95016 on I2C2, see &i2c2 above.
+  * ------------------------------------------------------------------ */
+ 
+-/* GNSS L1 LNA enable on GPIO25; function 2 hands the pin to the GNSS DSP. */
++/*
++ * GNSS external LNA enables: L1 on GPIO25, L5 on GPIO87. Function 2 hands
++ * the pin to the GNSS DSP; as a GPIO it holds the LNA off (low) or on.
++ * The state names are the ones mtk-connsys-gps looks up.
++ */
+ &pio {
+-	gnss_lna_off_pins: gnss-lna-off-pins {
++	gnss_l1_lna_off_pins: gnss-l1-lna-off-pins {
+ 		pins {
+ 			pinmux = <BOARD_PINMUX(25, 0)>;
+ 			output-low;
+ 		};
+ 	};
+ 
+-	gnss_lna_dsp_pins: gnss-lna-dsp-pins {
++	gnss_l1_lna_dsp_pins: gnss-l1-lna-dsp-pins {
+ 		pins {
+ 			pinmux = <BOARD_PINMUX(25, 2)>;
+ 		};
+ 	};
+ 
++	gnss_l1_lna_on_pins: gnss-l1-lna-on-pins {
++		pins {
++			pinmux = <BOARD_PINMUX(25, 0)>;
++			output-high;
++		};
++	};
++
++	gnss_l5_lna_off_pins: gnss-l5-lna-off-pins {
++		pins {
++			pinmux = <BOARD_PINMUX(87, 0)>;
++			output-low;
++		};
++	};
++
++	gnss_l5_lna_dsp_pins: gnss-l5-lna-dsp-pins {
++		pins {
++			pinmux = <BOARD_PINMUX(87, 2)>;
++		};
++	};
++
++	gnss_l5_lna_on_pins: gnss-l5-lna-on-pins {
++		pins {
++			pinmux = <BOARD_PINMUX(87, 0)>;
++			output-high;
++		};
++	};
++
+ 	keypad_pins: keypad-default-state {
+ 		pins-cols {
+ 			pinmux = <BOARD_PINMUX(66, 1)>, <BOARD_PINMUX(67, 1)>;
+@@ -1661,9 +1692,18 @@
+ &consys {
+ 	gnss {
+ 		compatible = "mediatek,mt6789-gnss";
+-		pinctrl-names = "default", "active";
+-		pinctrl-0 = <&gnss_lna_off_pins>;
+-		pinctrl-1 = <&gnss_lna_dsp_pins>;
++		pinctrl-names = "gps_l1_lna_disable",
++				"gps_l1_lna_dsp_ctrl",
++				"gps_l1_lna_enable",
++				"gps_l5_lna_disable",
++				"gps_l5_lna_dsp_ctrl",
++				"gps_l5_lna_enable";
++		pinctrl-0 = <&gnss_l1_lna_off_pins>;
++		pinctrl-1 = <&gnss_l1_lna_dsp_pins>;
++		pinctrl-2 = <&gnss_l1_lna_on_pins>;
++		pinctrl-3 = <&gnss_l5_lna_off_pins>;
++		pinctrl-4 = <&gnss_l5_lna_dsp_pins>;
++		pinctrl-5 = <&gnss_l5_lna_on_pins>;
+ 	};
+ };
+ 

@@ -1,0 +1,82 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+index 44ed4c980..fab746081 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1725,10 +1725,21 @@ &ufs {
+ 
+ &usb2 {
+ 	status = "okay";
+-	dr_mode = "peripheral";
++	dr_mode = "otg";
+ 	maximum-speed = "high-speed";
+-	/* TODO: VBUS supply — the phase-1 draft has no charger node (MT6375,
+-	 * phase 2); re-add power-supplies once the charger driver lands. */
++	usb-role-switch;
++
++	ports {
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		port@0 {
++			reg = <0>;
++			usb2_role: endpoint {
++				remote-endpoint = <&typec_hs>;
++			};
++		};
++	};
+ };
+ 
+ /* ------------------------------------------------------------------ *
+@@ -1936,6 +1947,13 @@ charger: charger@6b {
+ 		input-voltage-limit-microvolt = <4600000>;
+ 		input-current-limit-microamp = <3000000>;
+ 		monitored-battery = <&battery>;
++
++		/* OTG boost (the UPM6922's own VBUS source): the TCPC enables
++		 * it while the port is the source, so a USB device in host
++		 * mode gets 5 V. */
++		charger_otg: usb-otg-vbus {
++			regulator-name = "usb-otg-vbus";
++		};
+ 	};
+ 
+ 	/*
+@@ -1954,14 +1972,34 @@ upm7610_typec: usb-typec@60 {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&tcpc_pins_default>;
+ 
++		otg-vbus-supply = <&charger_otg>;
++
+ 		connector {
+ 			compatible = "usb-c-connector";
+ 			label = "USB-C";
+-			power-role = "sink";
+-			data-role = "device";
++			power-role = "dual";
++			data-role = "dual";
++			try-power-role = "sink";
+ 			op-sink-microwatt = <27000000>;
+-			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
+-				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)>;
++			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE |
++					       PDO_FIXED_DATA_SWAP)
++				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM |
++					       PDO_FIXED_DUAL_ROLE |
++					       PDO_FIXED_DATA_SWAP)>;
++			source-pdos = <PDO_FIXED(5000, 1500, PDO_FIXED_DUAL_ROLE |
++						 PDO_FIXED_DATA_SWAP)>;
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					reg = <0>;
++					typec_hs: endpoint {
++						remote-endpoint = <&usb2_role>;
++					};
++				};
++			};
+ 		};
+ 	};
+ };

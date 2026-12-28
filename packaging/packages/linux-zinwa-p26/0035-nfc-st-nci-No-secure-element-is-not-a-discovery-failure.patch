@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 11:10:00 +0800
+Subject: [PATCH] nfc: st-nci: no secure element is not a discovery failure
+
+A board without an eSE or UICC (the Zinwa P26 and Q25 describe neither in
+their DT) still ran the HCI network setup in st_nci_discover_se: the
+controller does not answer CORE_CONN_CREATE, so every power-on logged a
+0.6 s __nci_request timeout and then "SE discovery failed" from the NFC
+core. Skip the setup and succeed when there is no secure element to find.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/nfc/st-nci/se.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+--- a/drivers/nfc/st-nci/se.c
++++ b/drivers/nfc/st-nci/se.c
+@@ -621,6 +621,17 @@
+ 	int se_count = 0;
+ 	struct st_nci_info *info = nci_get_drvdata(ndev);
+ 
++	/*
++	 * Nothing to discover when the board has no secure element (the DT
++	 * describes neither an eSE nor a UICC). Skip the HCI network setup:
++	 * the controller does not answer it when there is none, which left a
++	 * CORE_CONN_CREATE timeout and a "SE discovery failed" error at every
++	 * power-on.
++	 */
++	if (!info->se_info.se_status->is_uicc_present &&
++	    !info->se_info.se_status->is_ese_present)
++		return 0;
++
+ 	r = st_nci_hci_network_init(ndev);
+ 	if (r != 0)
+ 		return r;

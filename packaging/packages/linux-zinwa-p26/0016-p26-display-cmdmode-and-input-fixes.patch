@@ -1,0 +1,1849 @@
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -75,6 +75,23 @@
+ 			height = <1440>;
+ 			stride = <(1440 * 4)>;
+ 			format = "a8r8g8b8";
++			/* Held by simpledrm until mediatek-drm takes the pipeline
++			 * over (Q25 0040/0140): the bootloader still scans out on
++			 * this domain and these clocks. */
++			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
++			clocks = <&mmsys CLK_MM_DISP_MUTEX0>,
++				 <&mmsys CLK_MM_APB_BUS>,
++				 <&mmsys CLK_MM_DISP_OVL0>,
++				 <&mmsys CLK_MM_DISP_RDMA0>,
++				 <&mmsys CLK_MM_DISP_COLOR0>,
++				 <&mmsys CLK_MM_DISP_CCORR0>,
++				 <&mmsys CLK_MM_DISP_AAL0>,
++				 <&mmsys CLK_MM_DISP_GAMMA0>,
++				 <&mmsys CLK_MM_DISP_POSTMASK0>,
++				 <&mmsys CLK_MM_DISP_DITHER0>,
++				 <&mmsys CLK_MM_DSI0>,
++				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
++				 <&mmsys CLK_MM_DISP_26M>;
+ 		};
+ 	};
+ 
+@@ -1635,10 +1652,11 @@
+ };
+ 
+ /* MT6375 charger OTG boost: mtu3 enables it when the role switch
+- * flips to host so OTG devices get VBUS (mt6895-mainline parity). */
+-&usb2 {
+-	vbus-supply = <&otg_vbus>;
+-};
++ * flips to host so OTG devices get VBUS (mt6895-mainline parity).
++ * NOTE: vbus-supply = <&otg_vbus> is deliberately NOT set: otg_vbus comes
++ * from the mt6375 charger (a module that is not in the initramfs), so
++ * fw_devlink would keep usb2 deferred and the gadget (enx 172.16.42.2 /
++ * sshd) would never come up. Q25 only has power-supplies here. */
+ 
+ /* ------------------------------------------------------------------ *
+  * LCD backlight — DISP_PWM0 hardware dimming (GPIO84, mode 1).
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.c
+@@ -353,6 +353,7 @@
+ 	.config = mtk_ovl_config,
+ 	.start = mtk_ovl_start,
+ 	.stop = mtk_ovl_stop,
++	.quiesce = mtk_ovl_quiesce,
+ 	.register_vblank_cb = mtk_ovl_register_vblank_cb,
+ 	.unregister_vblank_cb = mtk_ovl_unregister_vblank_cb,
+ 	.enable_vblank = mtk_ovl_enable_vblank,
+@@ -383,6 +384,7 @@
+ 	.config = mtk_rdma_config,
+ 	.start = mtk_rdma_start,
+ 	.stop = mtk_rdma_stop,
++	.quiesce = mtk_rdma_quiesce,
+ 	.register_vblank_cb = mtk_rdma_register_vblank_cb,
+ 	.unregister_vblank_cb = mtk_rdma_unregister_vblank_cb,
+ 	.enable_vblank = mtk_rdma_enable_vblank,
+--- a/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
++++ b/drivers/gpu/drm/mediatek/mtk_ddp_comp.h
+@@ -58,6 +58,7 @@
+ 		       unsigned int bpc, struct cmdq_pkt *cmdq_pkt);
+ 	void (*start)(struct device *dev);
+ 	void (*stop)(struct device *dev);
++	void (*quiesce)(struct device *dev);
+ 	void (*register_vblank_cb)(struct device *dev,
+ 				   void (*vblank_cb)(void *),
+ 				   void *vblank_cb_data);
+@@ -100,6 +101,12 @@
+ 	const struct mtk_ddp_comp_funcs *funcs;
+ };
+ 
++static inline void mtk_ddp_comp_quiesce(struct mtk_ddp_comp *comp)
++{
++	if (comp->funcs && comp->funcs->quiesce)
++		comp->funcs->quiesce(comp->dev);
++}
++
+ static inline int mtk_ddp_comp_power_on(struct mtk_ddp_comp *comp)
+ {
+ 	if (comp->funcs && comp->funcs->power_on)
+--- a/drivers/gpu/drm/mediatek/mtk_disp_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_disp_drv.h
+@@ -96,6 +96,7 @@
+ 		       struct cmdq_pkt *cmdq_pkt);
+ void mtk_ovl_start(struct device *dev);
+ void mtk_ovl_stop(struct device *dev);
++void mtk_ovl_quiesce(struct device *dev);
+ unsigned int mtk_ovl_supported_rotations(struct device *dev);
+ void mtk_ovl_register_vblank_cb(struct device *dev,
+ 				void (*vblank_cb)(void *),
+@@ -152,6 +153,7 @@
+ 			   struct cmdq_pkt *cmdq_pkt);
+ void mtk_rdma_start(struct device *dev);
+ void mtk_rdma_stop(struct device *dev);
++void mtk_rdma_quiesce(struct device *dev);
+ void mtk_rdma_register_vblank_cb(struct device *dev,
+ 				 void (*vblank_cb)(void *),
+ 				 void *vblank_cb_data);
+@@ -177,3 +179,9 @@
+ void mtk_padding_start(struct device *dev);
+ void mtk_padding_stop(struct device *dev);
+ #endif
++
++bool mtk_dsi_dev_is_cmd_mode(struct device *dev);
++bool mtk_dsi_dev_output_enabled(struct device *dev);
++void mtk_dsi_cmd_mode_trigger(struct device *dev);
++
++void mtk_ovl_cmd_mode_pre_trigger(struct device *dev);
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -24,14 +25,18 @@
+ #define OVL_FME_CPL_INT					BIT(1)
+ #define DISP_REG_OVL_INTSTA			0x0008
+ #define DISP_REG_OVL_EN				0x000c
++#define DISP_OVL_BYPASS_SHADOW				BIT(22)
+ #define DISP_REG_OVL_RST			0x0014
+ #define DISP_REG_OVL_ROI_SIZE			0x0020
+ #define DISP_REG_OVL_DATAPATH_CON		0x0024
+ #define OVL_LAYER_SMI_ID_EN				BIT(0)
++#define OVL_GCLAST_EN					BIT(24)
++#define OVL_OUTPUT_CLAMP				BIT(26)
+ #define OVL_BGCLR_SEL_IN				BIT(2)
+ #define OVL_LAYER_AFBC_EN(n)				BIT(4+n)
+ #define DISP_REG_OVL_ROI_BGCLR			0x0028
+ #define DISP_REG_OVL_SRC_CON			0x002c
++#define DISP_OVL_FORCE_RELAY_MODE			BIT(8)
+ #define DISP_REG_OVL_CON(n)			(0x0030 + 0x20 * (n))
+ #define DISP_REG_OVL_SRC_SIZE(n)		(0x0038 + 0x20 * (n))
+ #define DISP_REG_OVL_OFFSET(n)			(0x003c + 0x20 * (n))
+@@ -41,6 +46,12 @@
+ #define OVL_CONST_BLEND					BIT(28)
+ #define DISP_REG_OVL_RDMA_CTRL(n)		(0x00c0 + 0x20 * (n))
+ #define DISP_REG_OVL_RDMA_GMC(n)		(0x00c8 + 0x20 * (n))
++#define DISP_REG_OVL_RDMA_FIFO_CTRL(n)		(0x00d0 + 0x20 * (n))
++#define OVL_RDMA_GMC_MT6789			0x03ff03ff
++#define OVL_RDMA_FIFO_CTRL_MT6789		0x01200000
++#define DISP_REG_OVL_RDMA_BURST_CON1		0x01f4
++#define OVL_RDMA_BURST16_EN			BIT(28)
++#define DISP_REG_OVL_GDRDY_PRD			0x0208
+ #define DISP_REG_OVL_ADDR_MT2701		0x0040
+ #define DISP_REG_OVL_CLRFMT_EXT			0x02d0
+ #define OVL_CON_CLRFMT_BIT_DEPTH_MASK(n)		(GENMASK(1, 0) << (4 * (n)))
+@@ -150,6 +161,9 @@
+ 	const u32 *formats;
+ 	size_t num_formats;
+ 	bool supports_clrfmt_ext;
++	bool bypass_shadow;
++	bool force_relay_mode;
++	bool mt6789_cold_start;
+ };
+ 
+ /*
+@@ -260,15 +274,76 @@
+ void mtk_ovl_start(struct device *dev)
+ {
+ 	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
++	unsigned int en = 0x1;
+ 
+ 	if (ovl->data->smi_id_en) {
+ 		unsigned int reg;
+ 
+ 		reg = readl(ovl->regs + DISP_REG_OVL_DATAPATH_CON);
+ 		reg = reg | OVL_LAYER_SMI_ID_EN;
++		if (ovl->data->force_relay_mode)
++			reg |= OVL_GCLAST_EN | OVL_OUTPUT_CLAMP;
+ 		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_DATAPATH_CON);
+ 	}
+-	writel_relaxed(0x1, ovl->regs + DISP_REG_OVL_EN);
++	if (ovl->data->force_relay_mode) {
++		unsigned int reg;
++
++		reg = readl(ovl->regs + DISP_REG_OVL_SRC_CON);
++		reg |= DISP_OVL_FORCE_RELAY_MODE;
++		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_SRC_CON);
++
++		reg = readl(ovl->regs + DISP_REG_OVL_RDMA_BURST_CON1);
++		reg |= OVL_RDMA_BURST16_EN;
++		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_RDMA_BURST_CON1);
++
++		writel_relaxed(0xffffffff, ovl->regs + DISP_REG_OVL_GDRDY_PRD);
++	}
++	if (ovl->data->mt6789_cold_start) {
++		unsigned int i;
++
++		for (i = 0; i < ovl->data->layer_nr; i++) {
++			writel_relaxed(OVL_RDMA_GMC_MT6789,
++				       ovl->regs + DISP_REG_OVL_RDMA_GMC(i));
++			writel_relaxed(OVL_RDMA_FIFO_CTRL_MT6789,
++				       ovl->regs + DISP_REG_OVL_RDMA_FIFO_CTRL(i));
++		}
++	}
++	if (ovl->data->bypass_shadow)
++		en |= DISP_OVL_BYPASS_SHADOW;
++	writel_relaxed(en, ovl->regs + DISP_REG_OVL_EN);
++}
++
++/*
++ * Stop a pipeline the bootloader left running: let the frame in flight end
++ * with no layer fetching, so no read is left outstanding, then reset.
++ */
++void mtk_ovl_quiesce(struct device *dev)
++{
++	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
++	u32 val;
++
++	if (!(readl(ovl->regs + DISP_REG_OVL_EN) & BIT(0)))
++		return;
++
++	writel(0, ovl->regs + DISP_REG_OVL_INTEN);
++	writel(0, ovl->regs + DISP_REG_OVL_SRC_CON);
++	writel(0, ovl->regs + DISP_REG_OVL_INTSTA);
++	if (readl_poll_timeout(ovl->regs + DISP_REG_OVL_INTSTA, val,
++			       val & OVL_FME_CPL_INT, 1000, 50000))
++		dev_warn(dev, "no frame done while stopping the bootloader's pipeline\n");
++	writel(0, ovl->regs + DISP_REG_OVL_EN);
++	writel(1, ovl->regs + DISP_REG_OVL_RST);
++	writel(0, ovl->regs + DISP_REG_OVL_RST);
++}
++
++/* Vendor command-mode PRE_TRIGGER pulse: reset OVL so it restarts the
++ * frame scan cleanly (mediatek_v2 mtk_ovl_config_trigger). */
++void mtk_ovl_cmd_mode_pre_trigger(struct device *dev)
++{
++	struct mtk_disp_ovl *ovl = dev_get_drvdata(dev);
++
++	writel(0x1, ovl->regs + DISP_REG_OVL_RST);
++	writel(0x0, ovl->regs + DISP_REG_OVL_RST);
+ }
+ 
+ void mtk_ovl_stop(struct device *dev)
+@@ -327,6 +402,11 @@
+ 	mtk_ddp_write_relaxed(cmdq_pkt, OVL_COLOR_ALPHA, &ovl->cmdq_reg,
+ 			      ovl->regs, DISP_REG_OVL_ROI_BGCLR);
+ 
++	if (ovl->data->bypass_shadow)
++		mtk_ddp_write_mask(cmdq_pkt, DISP_OVL_BYPASS_SHADOW,
++				   &ovl->cmdq_reg, ovl->regs,
++				   DISP_REG_OVL_EN, DISP_OVL_BYPASS_SHADOW);
++
+ 	mtk_ddp_write(cmdq_pkt, 0x1, &ovl->cmdq_reg, ovl->regs, DISP_REG_OVL_RST);
+ 	mtk_ddp_write(cmdq_pkt, 0x0, &ovl->cmdq_reg, ovl->regs, DISP_REG_OVL_RST);
+ }
+@@ -640,6 +720,16 @@
+ 	priv->data = of_device_get_match_data(dev);
+ 	platform_set_drvdata(pdev, priv);
+ 
++	/*
++	 * Disable and clear pending interrupts before requesting the IRQ (as
++	 * mtk_disp_rdma_probe does): the bootloader can leave OVL INTEN/INTSTA
++	 * set; the level IRQ would then storm before the CRTC registers its
++	 * vblank callback (handler returns IRQ_NONE -> the kernel disables the
++	 * line: "Disabling IRQ", vblanks never arrive, flip_done times out).
++	 */
++	writel(0x0, priv->regs + DISP_REG_OVL_INTEN);
++	writel(0x0, priv->regs + DISP_REG_OVL_INTSTA);
++
+ 	ret = devm_request_irq(dev, irq, mtk_disp_ovl_irq_handler,
+ 			       IRQF_TRIGGER_NONE, dev_name(dev), priv);
+ 	if (ret < 0)
+@@ -698,6 +788,22 @@
+ 	.num_formats = ARRAY_SIZE(mt8173_formats),
+ };
+ 
++static const struct mtk_disp_ovl_data mt6789_ovl_driver_data = {
++	.addr = DISP_REG_OVL_ADDR_MT8173,
++	.gmc_bits = 8,
++	.layer_nr = 4,
++	.fmt_rgb565_is_0 = true,
++	.smi_id_en = true,
++	.bypass_shadow = true,
++	.force_relay_mode = true,
++	.mt6789_cold_start = true,
++	.blend_modes = BIT(DRM_MODE_BLEND_PREMULTI) |
++		       BIT(DRM_MODE_BLEND_COVERAGE) |
++		       BIT(DRM_MODE_BLEND_PIXEL_NONE),
++	.formats = mt8173_formats,
++	.num_formats = ARRAY_SIZE(mt8173_formats),
++};
++
+ static const struct mtk_disp_ovl_data mt8192_ovl_driver_data = {
+ 	.addr = DISP_REG_OVL_ADDR_MT8173,
+ 	.gmc_bits = 10,
+@@ -742,6 +848,8 @@
+ static const struct of_device_id mtk_disp_ovl_driver_dt_match[] = {
+ 	{ .compatible = "mediatek,mt2701-disp-ovl",
+ 	  .data = &mt2701_ovl_driver_data},
++	{ .compatible = "mediatek,mt6789-disp-ovl",
++	  .data = &mt6789_ovl_driver_data},
+ 	{ .compatible = "mediatek,mt8173-disp-ovl",
+ 	  .data = &mt8173_ovl_driver_data},
+ 	{ .compatible = "mediatek,mt8183-disp-ovl",
+--- a/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
+@@ -28,6 +28,8 @@
+ #define RDMA_REG_UPDATE_INT				BIT(0)
+ #define DISP_REG_RDMA_GLOBAL_CON		0x0010
+ #define RDMA_ENGINE_EN					BIT(0)
++#define RDMA_RG_PIXEL_10_BIT				BIT(3)
++#define RDMA_SOFT_RESET					BIT(4)
+ #define RDMA_MODE_MEMORY				BIT(1)
+ #define DISP_REG_RDMA_SIZE_CON_0		0x0014
+ #define RDMA_MATRIX_ENABLE				BIT(17)
+@@ -45,6 +47,12 @@
+ #define MEM_MODE_INPUT_SWAP				BIT(8)
+ #define DISP_RDMA_MEM_SRC_PITCH			0x002c
+ #define DISP_RDMA_MEM_GMC_SETTING_0		0x0030
++#define DISP_RDMA_MEM_GMC_SETTING_1		0x0034
++#define DISP_RDMA_MEM_GMC_SETTING_2		0x003c
++#define DISP_RDMA_SRAM_CASCADE			0x00c8
++#define DISP_REG_RDMA_SHADOW_UPDATE		0x00bc
++#define RDMA_BYPASS_SHADOW				BIT(1)
++#define RDMA_READ_WORK_REG				BIT(2)
+ #define DISP_REG_RDMA_FIFO_CON			0x0040
+ #define RDMA_FIFO_UNDERFLOW_EN				BIT(31)
+ #define RDMA_FIFO_PSEUDO_SIZE(bytes)			(((bytes) / 16) << 16)
+@@ -72,6 +80,9 @@
+ 	unsigned int fifo_size;
+ 	const u32 *formats;
+ 	size_t num_formats;
++	bool bypass_shadow;
++	bool zero_fifo_threshold;
++	bool mt6789_cold_start;
+ };
+ 
+ /*
+@@ -176,6 +187,19 @@
+ 			 RDMA_ENGINE_EN);
+ }
+ 
++/* Stop and reset an engine the bootloader left running. */
++void mtk_rdma_quiesce(struct device *dev)
++{
++	struct mtk_disp_rdma *rdma = dev_get_drvdata(dev);
++
++	if (!(readl(rdma->regs + DISP_REG_RDMA_GLOBAL_CON) & RDMA_ENGINE_EN))
++		return;
++
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_ENGINE_EN, 0);
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_SOFT_RESET, RDMA_SOFT_RESET);
++	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_SOFT_RESET, 0);
++}
++
+ void mtk_rdma_stop(struct device *dev)
+ {
+ 	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_ENGINE_EN, 0);
+@@ -190,6 +214,20 @@
+ 	struct mtk_disp_rdma *rdma = dev_get_drvdata(dev);
+ 	u32 rdma_fifo_size;
+ 
++	if (rdma->data->bypass_shadow) {
++		if (!cmdq_pkt &&
++		    (readl(rdma->regs + DISP_REG_RDMA_GLOBAL_CON) & RDMA_ENGINE_EN)) {
++			writel(0x0, rdma->regs + DISP_REG_RDMA_INT_ENABLE);
++			writel(RDMA_SOFT_RESET, rdma->regs + DISP_REG_RDMA_GLOBAL_CON);
++			writel(0x0, rdma->regs + DISP_REG_RDMA_GLOBAL_CON);
++			writel(0x0, rdma->regs + DISP_REG_RDMA_INT_STATUS);
++		}
++		mtk_ddp_write_mask(cmdq_pkt, RDMA_BYPASS_SHADOW | RDMA_READ_WORK_REG,
++				   &rdma->cmdq_reg, rdma->regs,
++				   DISP_REG_RDMA_SHADOW_UPDATE,
++				   RDMA_BYPASS_SHADOW | RDMA_READ_WORK_REG);
++	}
++
+ 	mtk_ddp_write_mask(cmdq_pkt, width, &rdma->cmdq_reg, rdma->regs,
+ 			   DISP_REG_RDMA_SIZE_CON_0, 0xfff);
+ 	mtk_ddp_write_mask(cmdq_pkt, height, &rdma->cmdq_reg, rdma->regs,
+@@ -206,11 +244,25 @@
+ 	 * output threshold to 70% of max fifo size to make sure the
+ 	 * threhold will not overflow
+ 	 */
+-	threshold = rdma_fifo_size * 7 / 10;
++	threshold = rdma->data->zero_fifo_threshold ? 0 : rdma_fifo_size * 7 / 10;
+ 	reg = RDMA_FIFO_UNDERFLOW_EN |
+ 	      RDMA_FIFO_PSEUDO_SIZE(rdma_fifo_size) |
+ 	      RDMA_OUTPUT_VALID_FIFO_THRESHOLD(threshold);
+ 	mtk_ddp_write(cmdq_pkt, reg, &rdma->cmdq_reg, rdma->regs, DISP_REG_RDMA_FIFO_CON);
++
++	if (rdma->data->mt6789_cold_start) {
++		mtk_ddp_write_mask(cmdq_pkt, RDMA_RG_PIXEL_10_BIT,
++				   &rdma->cmdq_reg, rdma->regs,
++				   DISP_REG_RDMA_GLOBAL_CON, RDMA_RG_PIXEL_10_BIT);
++		mtk_ddp_write(cmdq_pkt, 0x8797074c, &rdma->cmdq_reg, rdma->regs,
++			      DISP_RDMA_MEM_GMC_SETTING_0);
++		mtk_ddp_write(cmdq_pkt, 0x074c06b7, &rdma->cmdq_reg, rdma->regs,
++			      DISP_RDMA_MEM_GMC_SETTING_1);
++		mtk_ddp_write(cmdq_pkt, 0x00000100, &rdma->cmdq_reg, rdma->regs,
++			      DISP_RDMA_MEM_GMC_SETTING_2);
++		mtk_ddp_write(cmdq_pkt, 0x04200140, &rdma->cmdq_reg, rdma->regs,
++			      DISP_RDMA_SRAM_CASCADE);
++	}
+ }
+ 
+ static unsigned int rdma_fmt_convert(struct mtk_disp_rdma *rdma,
+@@ -388,6 +440,15 @@
+ 	.num_formats = ARRAY_SIZE(mt8173_formats),
+ };
+ 
++static const struct mtk_disp_rdma_data mt6789_rdma_driver_data = {
++	.fifo_size = 48992,
++	.formats = mt8173_formats,
++	.num_formats = ARRAY_SIZE(mt8173_formats),
++	.bypass_shadow = true,
++	.zero_fifo_threshold = true,
++	.mt6789_cold_start = true,
++};
++
+ static const struct mtk_disp_rdma_data mt8183_rdma_driver_data = {
+ 	.fifo_size = 5 * SZ_1K,
+ 	.formats = mt8173_formats,
+@@ -405,6 +466,8 @@
+ 	  .data = &mt2701_rdma_driver_data},
+ 	{ .compatible = "mediatek,mt8173-disp-rdma",
+ 	  .data = &mt8173_rdma_driver_data},
++	{ .compatible = "mediatek,mt6789-disp-rdma",
++	  .data = &mt6789_rdma_driver_data},
+ 	{ .compatible = "mediatek,mt8183-disp-rdma",
+ 	  .data = &mt8183_rdma_driver_data},
+ 	{ .compatible = "mediatek,mt8195-disp-rdma",
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.c
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.c
+@@ -5,13 +5,21 @@
+  */
+ 
+ #include <linux/aperture.h>
++#include <linux/clk.h>
+ #include <linux/component.h>
++#include <linux/delay.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
++#include <linux/regmap.h>
++#include <linux/slab.h>
+ #include <linux/dma-mapping.h>
++#include <linux/debugfs.h>
++#include <linux/io.h>
++#include <linux/seq_file.h>
+ 
+ #include <drm/clients/drm_client_setup.h>
+ #include <drm/drm_atomic.h>
+@@ -298,6 +306,10 @@
+ 	.main_path = mt8186_mtk_ddp_main,
+ 	.main_len = ARRAY_SIZE(mt8186_mtk_ddp_main),
+ 	.mmsys_dev_num = 1,
++	.sw0_rst_offset = 0x160,
++	/* mutex, OVL0, RDMA0, OVL0_2L, AAL0, CCORR0, COLOR0, GAMMA0, POSTMASK0, DITHER0, DSI0 */
++	.fw_engine_resets = BIT(0) | BIT(2) | BIT(3) | BIT(4) | BIT(8) | BIT(9) | BIT(10) |
++			    BIT(13) | BIT(14) | BIT(16) | BIT(19),
+ };
+ 
+ static const struct mtk_mmsys_driver_data mt8188_vdosys0_driver_data = {
+@@ -647,6 +659,188 @@
+ 	return dev == (struct device *)data;
+ }
+ 
++/*
++ * A bootloader pipeline can stop mid-frame before the takeover, and then only
++ * a reset of its engines lets the first modeset get a frame through.
++ */
++static void mtk_drm_reset_fw_engines(struct mtk_drm_private *private)
++{
++	u32 mask = private->data->fw_engine_resets;
++	unsigned int reg = private->data->sw0_rst_offset;
++	struct regmap *mmsys;
++
++	if (!mask)
++		return;
++	mmsys = syscon_node_to_regmap(private->mmsys_dev->of_node);
++	if (IS_ERR(mmsys))
++		return;
++	regmap_clear_bits(mmsys, reg, mask);
++	usleep_range(1000, 1100);
++	regmap_set_bits(mmsys, reg, mask);
++}
++
++/*
++ * The bootloader's pipeline still scans out on the power and clocks the
++ * firmware framebuffer holds. Keep them until the first modeset has
++ * enabled the pipeline itself, and stop and reset the bootloader's engines
++ * first: reprogramming them mid-fetch can leave the pipeline wedged until
++ * its power domain cycles.
++ */
++static void mtk_drm_hold_fw_display(struct mtk_drm_private *private)
++{
++	struct device_node *np;
++	int i = 0, n;
++
++	np = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
++	if (!np)
++		return;
++	if (!of_device_is_available(np)) {
++		of_node_put(np);
++		return;
++	}
++
++	if (private->data->main_len) {
++		private->fw_comp = &private->ddp_comp[private->data->main_path[0]];
++		if (!private->fw_comp->dev || mtk_ddp_comp_power_on(private->fw_comp) < 0)
++			private->fw_comp = NULL;
++	}
++
++	n = of_count_phandle_with_args(np, "clocks", "#clock-cells");
++	if (n > 0)
++		private->fw_clks = kcalloc(n, sizeof(*private->fw_clks), GFP_KERNEL);
++	if (!private->fw_clks) {
++		of_node_put(np);
++		return;
++	}
++	for (i = 0; i < n; i++) {
++		private->fw_clks[i] = of_clk_get(np, i);
++		if (IS_ERR(private->fw_clks[i]) || clk_prepare_enable(private->fw_clks[i])) {
++			if (!IS_ERR(private->fw_clks[i]))
++				clk_put(private->fw_clks[i]);
++			break;
++		}
++	}
++	of_node_put(np);
++	private->fw_num_clks = i;
++
++	/* With it all held, stop the bootloader's engines, source first. */
++	if (private->fw_num_clks != n || !private->fw_comp)
++		return;
++	for (i = 0; i < private->data->main_len; i++)
++		mtk_ddp_comp_quiesce(&private->ddp_comp[private->data->main_path[i]]);
++	mtk_drm_reset_fw_engines(private);
++}
++
++void mtk_drm_release_fw_display(struct mtk_drm_private *private)
++{
++	while (private->fw_num_clks > 0) {
++		struct clk *clk = private->fw_clks[--private->fw_num_clks];
++
++		clk_disable_unprepare(clk);
++		clk_put(clk);
++	}
++	kfree(private->fw_clks);
++	private->fw_clks = NULL;
++	if (private->fw_comp) {
++		mtk_ddp_comp_power_off(private->fw_comp);
++		private->fw_comp = NULL;
++	}
++}
++
++
++/* ---- display register snapshot helpers (2026-12-25 bring-up diagnostics) ---- */
++struct mtk_dump_block {
++	const char *name;
++	phys_addr_t base;
++	u32 size;
++};
++
++static const struct mtk_dump_block mtk_dump_blocks[] = {
++	{ "mmsys",    0x14000000, 0x1000 },
++	{ "ovl0",     0x14005000, 0x1000 },
++	{ "rdma0",    0x14007000, 0x1000 },
++	{ "color0",   0x14009000, 0x1000 },
++	{ "ccorr0",   0x1400b000, 0x1000 },
++	{ "aal0",     0x1400c000, 0x1000 },
++	{ "gamma0",   0x1400d000, 0x1000 },
++	{ "postmask0", 0x1400e000, 0x1000 },
++	{ "dither0",  0x14012000, 0x1000 },
++	{ "dsi0",     0x14013000, 0x1000 },
++	{ "mipi_tx0", 0x11f60000, 0x1000 },
++};
++
++static void mtk_dump_block_seq(struct seq_file *m, const struct mtk_dump_block *b)
++{
++	void __iomem *base = ioremap(b->base, b->size);
++	u32 off;
++
++	if (!base) {
++		seq_printf(m, "%s: ioremap failed\n", b->name);
++		return;
++	}
++	seq_printf(m, "== %s @ %pa ==\n", b->name, &b->base);
++	for (off = 0; off < b->size; off += 16) {
++		u32 v0 = readl(base + off), v1 = readl(base + off + 4);
++		u32 v2 = readl(base + off + 8), v3 = readl(base + off + 12);
++
++		if (!(v0 | v1 | v2 | v3))
++			continue;
++		seq_printf(m, "  %03x: %08x %08x %08x %08x\n", off, v0, v1, v2, v3);
++	}
++	iounmap(base);
++}
++
++static int mtk_dump_regs_show(struct seq_file *m, void *data)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(mtk_dump_blocks); i++)
++		mtk_dump_block_seq(m, &mtk_dump_blocks[i]);
++	return 0;
++}
++
++static int mtk_dump_regs_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, mtk_dump_regs_show, NULL);
++}
++
++static const struct file_operations mtk_dump_regs_fops = {
++	.owner = THIS_MODULE,
++	.open = mtk_dump_regs_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
++static struct dentry *mtk_dump_debugfs;
++
++static void mtk_dump_regs_printk(struct device *dev, const char *tag)
++{
++	int i;
++
++	dev_info(dev, "display register snapshot (%s):\n", tag);
++	for (i = 0; i < ARRAY_SIZE(mtk_dump_blocks); i++) {
++		const struct mtk_dump_block *b = &mtk_dump_blocks[i];
++		void __iomem *base = ioremap(b->base, b->size);
++		u32 off;
++
++		if (!base)
++			continue;
++		dev_info(dev, "== %s @ %pa ==\n", b->name, &b->base);
++		for (off = 0; off < b->size; off += 16) {
++			u32 v0 = readl(base + off), v1 = readl(base + off + 4);
++			u32 v2 = readl(base + off + 8), v3 = readl(base + off + 12);
++
++			if (!(v0 | v1 | v2 | v3))
++				continue;
++			dev_info(dev, "  %03x: %08x %08x %08x %08x\n", off,
++				 v0, v1, v2, v3);
++		}
++		iounmap(base);
++	}
++}
++/* ---- end display register snapshot helpers ---- */
++
+ static int mtk_drm_bind(struct device *dev)
+ {
+ 	struct mtk_drm_private *private = dev_get_drvdata(dev);
+@@ -669,7 +863,11 @@
+ 	if (!mtk_drm_get_all_drm_priv(dev))
+ 		return 0;
+ 
++	/* Snapshot the bootloader-left display state before touching anything. */
++	mtk_dump_regs_printk(dev, "pre-takeover");
++
+ 	/* Take the display from a firmware framebuffer driver. */
++	mtk_drm_hold_fw_display(private);
+ 	ret = aperture_remove_all_conflicting_devices(mtk_drm_driver.name);
+ 	if (ret)
+ 		goto err_put_dev;
+@@ -695,6 +893,11 @@
+ 
+ 	drm_client_setup(drm, NULL);
+ 
++	if (!mtk_dump_debugfs && debugfs_initialized())
++		mtk_dump_debugfs = debugfs_create_file("mediatek_display_regs", 0444,
++						       NULL, NULL,
++						       &mtk_dump_regs_fops);
++
+ 	return 0;
+ 
+ err_deinit:
+@@ -705,6 +908,7 @@
+ 	for (i = 0; i < private->data->mmsys_dev_num; i++)
+ 		private->all_drm_private[i]->drm = NULL;
+ err_put_dev:
++	mtk_drm_release_fw_display(private);
+ 	put_device(private->mutex_dev);
+ 	return ret;
+ }
+@@ -717,6 +921,7 @@
+ 	if (private->drm_master) {
+ 		drm_dev_unregister(private->drm);
+ 		mtk_drm_kms_deinit(private->drm);
++		mtk_drm_release_fw_display(private);
+ 		drm_dev_put(private->drm);
+ 		put_device(private->mutex_dev);
+ 	}
+--- a/drivers/gpu/drm/mediatek/mtk_drm_drv.h
++++ b/drivers/gpu/drm/mediatek/mtk_drm_drv.h
+@@ -44,6 +44,8 @@
+ 	unsigned int num_conn_routes;
+ 
+ 	bool shadow_register;
++	unsigned int sw0_rst_offset;
++	u32 fw_engine_resets;
+ 	unsigned int mmsys_id;
+ 	unsigned int mmsys_dev_num;
+ 
+@@ -67,6 +69,9 @@
+ 	struct drm_atomic_state *suspend_state;
+ 	unsigned int mbox_index;
+ 	struct mtk_drm_private **all_drm_private;
++	struct clk **fw_clks;
++	int fw_num_clks;
++	struct mtk_ddp_comp *fw_comp;
+ };
+ 
+ extern struct platform_driver mtk_disp_aal_driver;
+@@ -82,4 +87,6 @@
+ extern struct platform_driver mtk_ethdr_driver;
+ extern struct platform_driver mtk_mdp_rdma_driver;
+ extern struct platform_driver mtk_padding_driver;
++void mtk_drm_release_fw_display(struct mtk_drm_private *private);
++
+ #endif /* MTK_DRM_DRV_H */
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -49,6 +49,8 @@
+ #define DSI_RESET			BIT(0)
+ #define DSI_EN				BIT(1)
+ #define DPHY_RESET			BIT(2)
++#define DSI_CM_MODE_WAIT_DATA_EVERY_LINE_EN	BIT(24)
++#define DSI_CM_WAIT_FIFO_FULL_EN	BIT(27)
+ 
+ #define DSI_MODE_CTRL		0x14
+ #define MODE				(3)
+@@ -95,9 +97,13 @@
+ #define DSI_CMDQ_SIZE		0x60
+ #define CMDQ_SIZE			0x3f
+ #define CMDQ_SIZE_SEL		BIT(15)
++#define DSI_CMD_TYPE1_HS	0x6c
++#define CMD_HS_HFP_BLANKING_HS_EN	BIT(16)
+ 
+ #define DSI_HSTX_CKL_WC		0x64
+ #define HSTX_CKL_WC			GENMASK(15, 2)
++#define DSI_MEM_CONTI		0x90
++#define DSI_WMEM_CONTI		0x3c
+ 
+ #define DSI_RX_DATA0		0x74
+ #define DSI_RX_DATA1		0x78
+@@ -147,6 +153,7 @@
+ /* DSI_SHADOW_DEBUG */
+ #define FORCE_COMMIT			BIT(0)
+ #define BYPASS_SHADOW			BIT(1)
++#define READ_WORKING			BIT(2)
+ 
+ /* CMDQ related bits */
+ #define CONFIG				GENMASK(7, 0)
+@@ -195,6 +202,10 @@
+ 	bool has_size_ctl;
+ 	bool cmdq_long_packet_ctl;
+ 	bool support_per_frame_lp;
++	/* MT6789: vendor (mediatek_v2) D-PHY timing formulas and VDO byte
++	 * counts; the q30 panel's phy_timcon overrides (clk_hs_prpr 0x2a,
++	 * clk_hs_post 0x23) are applied on top. */
++	bool mt6789_timing;
+ };
+ 
+ struct mtk_dsi {
+@@ -223,6 +234,7 @@
+ 	int refcount;
+ 	bool enabled;
+ 	bool lanes_ready;
++	bool boot_reset_done;
+ 	u32 irq_data;
+ 	wait_queue_head_t irq_wait_queue;
+ 	const struct mtk_dsi_driver_data *driver_data;
+@@ -238,12 +250,154 @@
+ 	return container_of(h, struct mtk_dsi, host);
+ }
+ 
++/* The q30 panel (and the vendor driver) is a command-mode panel: no
++ * MIPI_DSI_MODE_VIDEO in mode_flags. The DSI controller then wraps the
++ * RDMA pixel stream in DCS write_mem_start/write_mem_continue packets,
++ * paced by the panel's TE signal (EXT_TE_EN). */
++static inline bool mtk_dsi_is_cmd_mode(struct mtk_dsi *dsi)
++{
++	return !(dsi->mode_flags & MIPI_DSI_MODE_VIDEO);
++}
++
+ static void mtk_dsi_mask(struct mtk_dsi *dsi, u32 offset, u32 mask, u32 data)
+ {
+ 	u32 temp = readl(dsi->regs + offset);
+ 
+ 	writel((temp & ~mask) | (data & mask), dsi->regs + offset);
+ }
++/* Called from mtk_crtc for the output DSI device. */
++bool mtk_dsi_dev_is_cmd_mode(struct device *dev)
++{
++	struct mtk_dsi *dsi = dev_get_drvdata(dev);
++
++	return dsi && mtk_dsi_is_cmd_mode(dsi);
++}
++
++bool mtk_dsi_dev_output_enabled(struct device *dev)
++{
++	struct mtk_dsi *dsi = dev_get_drvdata(dev);
++
++	return dsi && dsi->enabled;
++}
++
++/*
++ * The vendor driver's per-frame command-mode trigger
++ * (mediatek_v2 mtk_dsi_config_trigger, MTK_TRIG_FLAG_TRIGGER):
++ * put the DCS Write_Memory_Start long packet in the DSI CMDQ, pulse the
++ * DSI engine reset and start the frame. With DSI_MEM_CONTI=0x3C the pixel
++ * stream from RDMA then goes out as the Write_Memory_Continue packets.
++ * The MMSYS_MISC bit0 write of the vendor sequence is done by mtk_crtc.
++ */
++void mtk_dsi_cmd_mode_trigger(struct device *dev)
++{
++	struct mtk_dsi *dsi = dev_get_drvdata(dev);
++	u32 val;
++
++	if (!dsi || !mtk_dsi_is_cmd_mode(dsi))
++		return;
++
++	writel(0x002c3909, dsi->regs + dsi->driver_data->reg_cmdq_off);
++	writel(CMDQ_SIZE_SEL | 1, dsi->regs + DSI_CMDQ_SIZE);
++	mtk_dsi_mask(dsi, DSI_CMD_TYPE1_HS, CMD_HS_HFP_BLANKING_HS_EN,
++		     CMD_HS_HFP_BLANKING_HS_EN);
++	mtk_dsi_mask(dsi, DSI_CON_CTRL, DSI_RESET, DSI_RESET);
++	mtk_dsi_mask(dsi, DSI_CON_CTRL, DSI_RESET, 0);
++	writel(0, dsi->regs + DSI_START);
++	writel(1, dsi->regs + DSI_START);
++
++	/* The vendor's EOF half of the trigger (MTK_TRIG_FLAG_EOF): wait
++	 * for the engine to go idle and clear the HFP HS blanking bit
++	 * again. */
++	readl_poll_timeout(dsi->regs + DSI_INTSTA, val, !(val & DSI_BUSY),
++			   10, 50000);
++	mtk_dsi_mask(dsi, DSI_CMD_TYPE1_HS, CMD_HS_HFP_BLANKING_HS_EN, 0);
++}
++
++
++/*
++ * The MT6789 vendor driver's D-PHY timing (mediatek_v2 mtk_dsi.c
++ * mtk_dsi_dphy_timconfig, default branch) with the q30 panel's
++ * ext_params.phy_timcon overrides (clk_hs_prpr 0x2a, clk_hs_post 0x23).
++ * The mainline formulas below target mt8183-class PHYs and differ in
++ * every field; on the 1440p 4-lane q30 panel they are far off what the
++ * vendor programs.
++ */
++static void mtk_dsi_phy_timconfig_mt6789(struct mtk_dsi *dsi)
++{
++	struct mtk_phy_timing *timing = &dsi->phy_timing;
++	u32 data_rate_mhz = DIV_ROUND_UP(dsi->data_rate, HZ_PER_MHZ);
++	u32 ui, cycle_time;
++	u32 lpx, hs_prpr, hs_zero, hs_trail;
++	u32 clk_hs_prpr, clk_zero, clk_trail, clk_hs_post, clk_hs_exit;
++	u32 timcon0, timcon1, timcon2, timcon3;
++
++	ui = 1000 / data_rate_mhz;
++	if (!ui)
++		ui = 1;
++	cycle_time = 8000 / data_rate_mhz;
++
++	lpx = 75 / cycle_time + 1;
++	hs_prpr = (64 + 5 * ui) / cycle_time + 1;
++	hs_zero = (200 + 10 * ui) / cycle_time;
++	hs_zero = hs_zero > hs_prpr ? hs_zero - hs_prpr : hs_zero;
++	hs_trail = max((9 * ui) / cycle_time, (80 + 5 * ui) / cycle_time);
++
++	timing->ta_get = 5 * lpx;
++	timing->ta_sure = 3 * lpx / 2;
++	timing->ta_go = 4 * lpx;
++	timing->da_hs_exit = 125 / cycle_time + 1;
++
++	clk_hs_prpr = 64 / cycle_time;
++	clk_zero = 350 / cycle_time;
++	clk_zero = clk_zero > clk_hs_prpr ? clk_zero - clk_hs_prpr : clk_zero;
++	clk_trail = 80 / cycle_time;
++	clk_hs_exit = 125 / cycle_time + 1;
++	clk_hs_post = (90 + 52 * ui) / cycle_time;
++	timing->clk_hs_zero = clk_zero;
++	timing->clk_hs_trail = clk_trail;
++
++	/* q30 ext_params.phy_timcon */
++	clk_hs_prpr = 0x2a;
++	clk_hs_post = 0x23;
++
++	/* vendor constraints for non-mt676x/mt6885 disp mmsys */
++	if (lpx % 2)
++		lpx++;
++	if (hs_prpr % 2)
++		hs_prpr++;
++	hs_prpr = max(hs_prpr, 6u);
++	if (!(timing->da_hs_exit % 2))
++		timing->da_hs_exit++;
++
++	timing->lpx = lpx;
++	timing->da_hs_prepare = hs_prpr;
++	timing->da_hs_zero = hs_zero;
++	timing->da_hs_trail = hs_trail;
++	timing->clk_hs_prepare = clk_hs_prpr;
++	timing->clk_hs_post = clk_hs_post;
++	timing->clk_hs_exit = clk_hs_exit;
++
++	timcon0 = FIELD_PREP(LPX, lpx) |
++		  FIELD_PREP(HS_PREP, hs_prpr) |
++		  FIELD_PREP(HS_ZERO, hs_zero) |
++		  FIELD_PREP(HS_TRAIL, hs_trail);
++	timcon1 = FIELD_PREP(TA_GO, timing->ta_go) |
++		  FIELD_PREP(TA_SURE, timing->ta_sure) |
++		  FIELD_PREP(TA_GET, timing->ta_get) |
++		  FIELD_PREP(DA_HS_EXIT, timing->da_hs_exit);
++	timcon2 = FIELD_PREP(CONT_DET, 3) |
++		  FIELD_PREP(DA_HS_SYNC, 1) |
++		  FIELD_PREP(CLK_ZERO, clk_zero) |
++		  FIELD_PREP(CLK_TRAIL, clk_trail);
++	timcon3 = FIELD_PREP(CLK_HS_PREP, clk_hs_prpr) |
++		  FIELD_PREP(CLK_HS_POST, clk_hs_post) |
++		  FIELD_PREP(CLK_HS_EXIT, clk_hs_exit);
++
++	writel(timcon0, dsi->regs + DSI_PHY_TIMECON0);
++	writel(timcon1, dsi->regs + DSI_PHY_TIMECON1);
++	writel(timcon2, dsi->regs + DSI_PHY_TIMECON2);
++	writel(timcon3, dsi->regs + DSI_PHY_TIMECON3);
++}
+ 
+ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
+ {
+@@ -251,6 +405,11 @@
+ 	u32 data_rate_mhz = DIV_ROUND_UP(dsi->data_rate, HZ_PER_MHZ);
+ 	struct mtk_phy_timing *timing = &dsi->phy_timing;
+ 
++	if (dsi->driver_data->mt6789_timing) {
++		mtk_dsi_phy_timconfig_mt6789(dsi);
++		return;
++	}
++
+ 	timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
+ 	timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
+ 	timing->da_hs_zero = (170 * data_rate_mhz + 10 * 1000) / 8000 + 1 -
+@@ -292,9 +451,23 @@
+ 	writel(timcon3, dsi->regs + DSI_PHY_TIMECON3);
+ }
+ 
++#define DSI_DEBUG_SEL		0x170
++#define MM_RST_SEL		BIT(10)
++
+ static void mtk_dsi_enable(struct mtk_dsi *dsi)
+ {
+ 	mtk_dsi_mask(dsi, DSI_CON_CTRL, DSI_EN, DSI_EN);
++
++	/* MT6789: the DSI waits for the FIFO to fill before sending
++	 * (advan-x1 0027, vendor need_wait_fifo). */
++	if (dsi->driver_data->mt6789_timing)
++		mtk_dsi_mask(dsi, DSI_CON_CTRL, DSI_CM_WAIT_FIFO_FULL_EN,
++			     DSI_CM_WAIT_FIFO_FULL_EN);
++
++	/* MT6789: select the multimedia subsystem reset for the DSI
++	 * controller (DSI_DEBUG_SEL bit 10). */
++	if (dsi->driver_data->mt6789_timing)
++		mtk_dsi_mask(dsi, DSI_DEBUG_SEL, MM_RST_SEL, MM_RST_SEL);
+ }
+ 
+ static void mtk_dsi_disable(struct mtk_dsi *dsi)
+@@ -389,10 +562,23 @@
+ 	if (dsi->mode_flags & MIPI_DSI_CLOCK_NON_CONTINUOUS)
+ 		regval |= HSTX_CKLP_EN;
+ 
+-	if (dsi->mode_flags & MIPI_DSI_MODE_NO_EOT_PACKET)
++	/* MT6789: never set DIS_EOT for video transfers (advan-x1 0027
++	 * disable_video_eot); the vendor only toggles it around HS
++	 * command packets. */
++	if ((dsi->mode_flags & MIPI_DSI_MODE_NO_EOT_PACKET) &&
++	    !dsi->driver_data->mt6789_timing)
+ 		regval |= DIS_EOT;
+ 
++	/* EXT_TE_EN is set by mtk_output_dsi_enable() for command-mode
++	 * panels, after the panel init table has gone out (vendor
++	 * mtk_output_dsi_enable: TXRX_CTRL |= EXT_TE_EN | HSTX_CKLP_EN). */
++
+ 	writel(regval, dsi->regs + DSI_TXRX_CTRL);
++
++	/* MT6789: pixel stream in command mode goes out as
++	 * Write_Memory_Continue packets (advan-x1 0027 wm_conti). */
++	if (dsi->driver_data->mt6789_timing)
++		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
+ }
+ 
+ static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
+@@ -519,6 +705,24 @@
+ 	else
+ 		dsi_tmp_buf_bpp = 3;
+ 
++	/* The MT6789 vendor driver's (mediatek_v2 mtk_dsi_calc_vdo_timing)
++	 * byte counts: the porch lengths aligned to 4 bytes, with the
++	 * front porch shortened by 12 bytes; the mainline per-line formula
++	 * subtracts the d-phy cycles from HFP/HBP instead. */
++	if (dsi->driver_data->mt6789_timing) {
++		horizontal_sync_active_byte =
++			ALIGN(vm->hsync_len * dsi_tmp_buf_bpp - 10, 4);
++		horizontal_backporch_byte =
++			ALIGN(vm->hback_porch * dsi_tmp_buf_bpp - 10, 4);
++		horizontal_frontporch_byte =
++			ALIGN(vm->hfront_porch * dsi_tmp_buf_bpp - 12, 4);
++
++		writel(horizontal_sync_active_byte, dsi->regs + DSI_HSA_WC);
++		writel(horizontal_backporch_byte, dsi->regs + DSI_HBP_WC);
++		writel(horizontal_frontporch_byte, dsi->regs + DSI_HFP_WC);
++		return;
++	}
++
+ 	horizontal_sync_active_byte = (vm->hsync_len * dsi_tmp_buf_bpp - 10);
+ 
+ 	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO_SYNC_PULSE)
+@@ -649,10 +853,12 @@
+ 	status = readl(dsi->regs + DSI_INTSTA) & flag;
+ 
+ 	if (status) {
++		int tries = 0;
++
+ 		do {
+ 			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+ 			tmp = readl(dsi->regs + DSI_INTSTA);
+-		} while (tmp & DSI_BUSY);
++		} while ((tmp & DSI_BUSY) && ++tries < 1000);
+ 
+ 		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
+ 		mtk_dsi_irq_data_set(dsi, status);
+@@ -664,9 +870,31 @@
+ 
+ static s32 mtk_dsi_switch_to_cmd_mode(struct mtk_dsi *dsi, u8 irq_flag, u32 t)
+ {
++	u32 val;
++	int ret;
++
+ 	mtk_dsi_irq_data_clear(dsi, irq_flag);
++	writel(~(u32)irq_flag, dsi->regs + DSI_INTSTA);
+ 	mtk_dsi_set_cmd_mode(dsi);
+ 
++	/* MT6789: the VM_DONE interrupt does not survive the 26 MHz LP
++	 * domain crossing right after the mode switch; poll the engine
++	 * idle bit instead (advan-x1 0027 poll_for_idle, vendor
++	 * mtk_dsi_poll_for_idle). */
++	if (dsi->driver_data->mt6789_timing) {
++		udelay(5);
++		ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
++					 !(val & DSI_BUSY), 100,
++					 (u32)t * 1000);
++		if (ret) {
++			DRM_WARN("failed to switch cmd mode: intsta=0x%08x\n", val);
++			mtk_dsi_enable(dsi);
++			mtk_dsi_reset_engine(dsi);
++			return -ETIME;
++		}
++		return 0;
++	}
++
+ 	if (!mtk_dsi_wait_for_irq_done(dsi, irq_flag, t)) {
+ 		DRM_ERROR("failed to switch cmd mode\n");
+ 		return -ETIME;
+@@ -745,41 +973,74 @@
+ 		goto err_disable_engine_clk;
+ 	}
+ 
+-	/*
+-	 * A link the bootloader left running takes no commands until it has
+-	 * been stopped the way mtk_dsi_poweroff() stops it.
+-	 */
+-	if (readl(dsi->regs + DSI_TXRX_CTRL)) {
+-		mtk_dsi_set_interrupt_enable(dsi);
+-		mtk_dsi_link_off(dsi);
+-
+-		phy_power_on(dsi->phy);
+-		ret = clk_prepare_enable(dsi->engine_clk);
+-		if (ret < 0) {
+-			dev_err(dev, "Failed to enable engine clock: %d\n", ret);
+-			goto err_phy_power_off;
+-		}
+-		ret = clk_prepare_enable(dsi->digital_clk);
+-		if (ret < 0) {
+-			dev_err(dev, "Failed to enable digital clock: %d\n", ret);
+-			goto err_disable_engine_clk;
+-		}
++	/* MT6789 bootloader takeover (advan-x1 0027 takeover_from_bootloader):
++	 * stop the stream the bootloader left running, wait for the engine
++	 * to go idle, mask and clear the interrupts, then reset the engine
++	 * and the D-PHY so the first page flip does not race a frame in
++	 * flight. */
++	if (dsi->driver_data->mt6789_timing) {
++		u32 val;
++		int ret2;
++
++		dev_info(dev, "MT6789 bootloader takeover (mode=0x%x intsta=0x%x)\n",
++			 readl(dsi->regs + DSI_MODE_CTRL),
++			 readl(dsi->regs + DSI_INTSTA));
++		writel(0, dsi->regs + DSI_START);
++		mtk_dsi_disable(dsi);
++		ret2 = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
++					  !(val & DSI_BUSY), 10, 50000);
++		if (ret2)
++			dev_warn(dev, "DSI takeover: engine did not go idle\n");
++		mtk_dsi_mask(dsi, DSI_INTEN, ~0, 0);
++		writel(0, dsi->regs + DSI_INTSTA);
++		mtk_dsi_reset_engine(dsi);
++		mtk_dsi_reset_dphy(dsi);
++		dsi->lanes_ready = false;
+ 	}
+ 
+ 	mtk_dsi_stop(dsi);
+ 	mtk_dsi_set_cmd_mode(dsi);
+ 	mtk_dsi_enable(dsi);
+ 
+-	if (dsi->driver_data->has_shadow_ctl)
+-		writel(FORCE_COMMIT | BYPASS_SHADOW,
+-		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
++	if (dsi->driver_data->has_shadow_ctl) {
++		u32 shadow = FORCE_COMMIT | BYPASS_SHADOW;
++
++		/* MT6789 bypasses the shadow registers and reads back the
++		 * working set (advan-x1 0027 shadow_read_working). */
++		if (dsi->driver_data->mt6789_timing)
++			shadow = BYPASS_SHADOW | READ_WORKING;
++		writel(shadow, dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
++	}
+ 
+ 	mtk_dsi_reset_engine(dsi);
++	/* mtk_dsi_reset_engine() does not touch DSI_MODE_CTRL; set command
++	 * mode so the first command does not wait for VM_DONE from a
++	 * bootloader-left video stream (upstream 12a1df6c09). */
++	mtk_dsi_set_cmd_mode(dsi);
+ 	mtk_dsi_phy_timconfig(dsi);
+ 
+ 	mtk_dsi_ps_control(dsi, true);
+-	mtk_dsi_set_vm_cmd(dsi);
+-	mtk_dsi_config_vdo_timing(dsi);
++	if (mtk_dsi_is_cmd_mode(dsi)) {
++		/* Command mode: the DSI wraps each RDMA frame in DCS
++		 * write_mem_start / write_mem_continue packets, triggered by
++		 * the panel's TE. No VDO timing, no VM_CMD (this mirrors
++		 * the bootloader's working cmd-mode register state). */
++		writel(0, dsi->regs + DSI_VSA_NL);
++		writel(0, dsi->regs + DSI_VBP_NL);
++		writel(0, dsi->regs + DSI_VFP_NL);
++		writel(0, dsi->regs + DSI_HSA_WC);
++		writel(0, dsi->regs + DSI_HBP_WC);
++		writel(0, dsi->regs + DSI_HFP_WC);
++		writel(DSI_WMEM_CONTI, dsi->regs + DSI_MEM_CONTI);
++		/* q30 has lp_perline_en = 0: the vendor's mtk_dsi_ps_control()
++		 * clears WAIT_DATA_EVERY_LINE in command mode for that case. */
++		mtk_dsi_mask(dsi, DSI_CON_CTRL,
++			     DSI_CM_MODE_WAIT_DATA_EVERY_LINE_EN, 0);
++	} else {
++		mtk_dsi_set_vm_cmd(dsi);
++		mtk_dsi_config_vdo_timing(dsi);
++	}
++	writel(0, dsi->regs + DSI_INTSTA);
+ 	mtk_dsi_set_interrupt_enable(dsi);
+ 
+ 	return 0;
+@@ -809,6 +1070,8 @@
+ 		dsi->lanes_ready = true;
+ 		mtk_dsi_rxtx_control(dsi);
+ 		usleep_range(30, 100);
++		if (dsi->driver_data->mt6789_timing)
++			mtk_dsi_clk_hs_mode(dsi, 0);
+ 		mtk_dsi_reset_dphy(dsi);
+ 		mtk_dsi_clk_ulp_mode_leave(dsi);
+ 		mtk_dsi_lane0_ulp_mode_leave(dsi);
+@@ -824,10 +1087,16 @@
+ 		return;
+ 
+ 	mtk_dsi_lane_ready(dsi);
++	if (mtk_dsi_is_cmd_mode(dsi))
++		mtk_dsi_mask(dsi, DSI_TXRX_CTRL, EXT_TE_EN | HSTX_CKLP_EN,
++			     EXT_TE_EN | HSTX_CKLP_EN);
+ 	mtk_dsi_set_mode(dsi);
+ 	mtk_dsi_clk_hs_mode(dsi, 1);
+ 
+-	mtk_dsi_start(dsi);
++	/* In command mode the frame is started by the per-frame trigger
++	 * (mtk_dsi_cmd_mode_trigger from mtk_crtc), not here. */
++	if (!mtk_dsi_is_cmd_mode(dsi))
++		mtk_dsi_start(dsi);
+ 
+ 	dsi->enabled = true;
+ }
+@@ -1142,9 +1411,41 @@
+ {
+ 	mtk_dsi_wait_for_idle(dsi);
+ 	mtk_dsi_irq_data_clear(dsi, flag);
++	writel(~(u32)flag, dsi->regs + DSI_INTSTA);
+ 	mtk_dsi_cmdq(dsi, msg);
+ 	mtk_dsi_start(dsi);
+ 
++	/* MT6789: do not test !DSI_BUSY right after DSI_START; the start
++	 * crosses into the 26 MHz LP clock domain before DSI_BUSY
++	 * asserts, so an immediate check returns before the transfer
++	 * begins and the next CMDQ write clobbers the in-flight command.
++	 * Wait for the completion flag first, then !DSI_BUSY (advan-x1
++	 * 0027 poll_for_idle). */
++	if (dsi->driver_data->mt6789_timing) {
++		u32 val;
++		int ret;
++
++		/* The IRQ handler clears the INTSTA flag it captured, so
++		 * the completion bit can be in either INTSTA or irq_data
++		 * (advan: (val | atomic_read(&irq_data)) & flag). */
++		ret = read_poll_timeout(readl, val,
++					((val | dsi->irq_data) & flag) == flag,
++					10, 500000, false,
++					dsi->regs + DSI_INTSTA);
++		if (!ret)
++			ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
++						 !(val & DSI_BUSY),
++						 10, 500000);
++		if (ret) {
++			DRM_WARN("DSI command timeout: intsta=0x%08x\n", val);
++			mtk_dsi_enable(dsi);
++			mtk_dsi_reset_engine(dsi);
++			return -ETIME;
++		}
++		writel(~(u32)flag, dsi->regs + DSI_INTSTA);
++		return 0;
++	}
++
+ 	if (!mtk_dsi_wait_for_irq_done(dsi, flag, 2000))
+ 		return -ETIME;
+ 	else
+@@ -1332,6 +1633,7 @@
+ 	.reg_shadow_dbg_off = 0x190,
+ 	.has_shadow_ctl = true,
+ 	.has_size_ctl = true,
++	.mt6789_timing = true,
+ };
+ 
+ static const struct mtk_dsi_driver_data mt8186_dsi_driver_data = {
+--- a/drivers/gpu/drm/mediatek/mtk_crtc.c
++++ b/drivers/gpu/drm/mediatek/mtk_crtc.c
+@@ -4,6 +4,11 @@
+  */
+ 
+ #include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/debugfs.h>
++#include <linux/fs.h>
++#include <linux/uaccess.h>
++#include <linux/ktime.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/mailbox_controller.h>
+ #include <linux/of.h>
+@@ -23,6 +27,7 @@
+ 
+ #include "mtk_crtc.h"
+ #include "mtk_ddp_comp.h"
++#include "mtk_disp_drv.h"
+ #include "mtk_drm_drv.h"
+ #include "mtk_gem.h"
+ #include "mtk_plane.h"
+@@ -75,6 +80,13 @@
+ 	spinlock_t			config_lock;
+ 
+ 	struct pm_qos_request		cpu_latency;
++
++	/*
++	 * Command-mode panels (no MIPI_DSI_MODE_VIDEO) only send a frame when
++	 * the DSI is kicked; this work sends one frame per refresh.
++	 */
++	struct delayed_work		cmd_kick;
++	bool				cmd_kick_active;
+ };
+ 
+ /*
+@@ -102,6 +114,119 @@
+ 	return container_of(s, struct mtk_crtc_state, base);
+ }
+ 
++static struct mtk_ddp_comp *mtk_crtc_dsi_comp(struct mtk_crtc *mtk_crtc)
++{
++	int i;
++
++	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
++		struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[i];
++
++		if (comp->id == DDP_COMPONENT_DSI0 || comp->id == DDP_COMPONENT_DSI1)
++			return comp;
++	}
++	return NULL;
++}
++
++static bool mtk_crtc_is_cmd_mode(struct mtk_crtc *mtk_crtc)
++{
++	struct mtk_ddp_comp *comp = mtk_crtc_dsi_comp(mtk_crtc);
++
++	return comp && mtk_dsi_dev_is_cmd_mode(comp->dev);
++}
++
++/*
++ * One command-mode frame, the vendor's trigger sequence
++ * (mediatek_v2 mtk_crtc_start_trig_loop / mtk_dsi_config_trigger):
++ * PRE_TRIGGER pulses the OVL reset, then the mutex is triggered, the
++ * MMSYS misc early-enable bit is set and the DSI starts the frame with
++ * a Write_Memory_Start command. Process context only, under hw_lock.
++ */
++static void mtk_crtc_cmd_kick(struct mtk_crtc *mtk_crtc)
++{
++	struct mtk_ddp_comp *ovl = mtk_crtc->ddp_comp_nr ? mtk_crtc->ddp_comp[0] : NULL;
++	struct mtk_ddp_comp *comp = mtk_crtc_dsi_comp(mtk_crtc);
++
++	if (!comp)
++		return;
++
++	mutex_lock(&mtk_crtc->hw_lock);
++	if (ovl && ovl->dev)
++		mtk_ovl_cmd_mode_pre_trigger(ovl->dev);
++	mtk_mutex_cmd_mode_trigger(mtk_crtc->mutex);
++	mtk_mmsys_update_bits_dev(mtk_crtc->mmsys_dev, 0x0f0, BIT(0), BIT(0));
++	mtk_dsi_cmd_mode_trigger(comp->dev);
++	mutex_unlock(&mtk_crtc->hw_lock);
++}
++
++/*
++ * Command-mode frame pacing: the panel refreshes at 60 Hz (16.6 ms) and
++ * the DSI transfer of one 1440x1440 RGB888 frame at 4 lanes x 772 Mbit/s
++ * takes ~16.0 ms of that budget. Kicking and then sleeping a further
++ * 16 ms after the transfer finished spent two periods per frame (31 Hz),
++ * so every animation ran at half rate. Sleep only what is left of the
++ * period, measured from the start of the kick; the remaining ~0.6 ms
++ * needs usleep_range(), as a jiffy is 4 ms at HZ=250.
++ */
++#define CMD_KICK_PERIOD_US	16667
++
++static void mtk_crtc_cmd_kick_work(struct work_struct *work)
++{
++	struct mtk_crtc *mtk_crtc = container_of(to_delayed_work(work),
++						 struct mtk_crtc, cmd_kick);
++	struct mtk_ddp_comp *comp = mtk_crtc_dsi_comp(mtk_crtc);
++	ktime_t start;
++	s64 left_us;
++
++	if (!mtk_crtc->cmd_kick_active || !mtk_crtc->enabled)
++		return;
++
++	/* The CRTC is enabled before the bridge/panel is prepared: wait for
++	 * the DSI output to be enabled (panel init table sent) before the
++	 * first frame is kicked, otherwise the kick clobbers the DCS init
++	 * commands. */
++	start = ktime_get();
++	if (comp && mtk_dsi_dev_output_enabled(comp->dev))
++		mtk_crtc_cmd_kick(mtk_crtc);
++	left_us = CMD_KICK_PERIOD_US - ktime_us_delta(ktime_get(), start);
++	if (left_us > 0)
++		usleep_range(left_us, left_us + 200);
++	schedule_delayed_work(&mtk_crtc->cmd_kick, 0);
++}
++
++/* Debugfs single-shot command-mode frame trigger (process context):
++ * writing a non-zero number kicks that many frames (paced 16 ms). */
++static struct mtk_crtc *mtk_cmd_kick_crtc;
++static struct dentry *mtk_cmd_kick_debugfs;
++
++static ssize_t mtk_cmd_kick_write(struct file *f, const char __user *buf,
++				  size_t len, loff_t *off)
++{
++	char kbuf[32];
++	unsigned int n, i;
++
++	if (len >= sizeof(kbuf))
++		return -EINVAL;
++	if (copy_from_user(kbuf, buf, len))
++		return -EFAULT;
++	kbuf[len] = 0;
++	if (kstrtouint(kbuf, 10, &n))
++		return -EINVAL;
++
++	if (mtk_cmd_kick_crtc && mtk_cmd_kick_crtc->enabled) {
++		for (i = 0; i < n; i++) {
++			mtk_crtc_cmd_kick(mtk_cmd_kick_crtc);
++			if (n > 1)
++				msleep(16);
++		}
++	}
++	return len;
++}
++
++static const struct file_operations mtk_cmd_kick_fops = {
++	.owner = THIS_MODULE,
++	.write = mtk_cmd_kick_write,
++};
++
+ static void mtk_crtc_finish_page_flip(struct mtk_crtc *mtk_crtc)
+ {
+ 	struct drm_crtc *crtc = &mtk_crtc->base;
+@@ -410,6 +518,11 @@
+ 	}
+ 	if (!mtk_ddp_comp_add(mtk_crtc->ddp_comp[i], mtk_crtc->mutex))
+ 		mtk_mutex_add_comp(mtk_crtc->mutex, mtk_crtc->ddp_comp[i]->id);
++	/* In command mode there is no DSI VSYNC to start a frame: use the
++	 * mutex single-shot SOF source so each MUTEX_EN pulse starts one
++	 * frame (vendor mtk_disp_mutex_src_set cmd-mode branch). */
++	if (mtk_crtc_is_cmd_mode(mtk_crtc))
++		mtk_mutex_cmd_mode_sof(mtk_crtc->mutex);
+ 	mtk_mutex_enable(mtk_crtc->mutex);
+ 
+ 	for (i = 0; i < mtk_crtc->ddp_comp_nr; i++) {
+@@ -502,6 +615,9 @@
+ 	unsigned int i;
+ 	unsigned int local_layer;
+ 
++	if (!state)
++		return;
++
+ 	/*
+ 	 * TODO: instead of updating the registers here, we should prepare
+ 	 * working registers in atomic_commit and let the hardware command
+@@ -660,6 +776,9 @@
+ 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
+ 	struct mtk_drm_private *priv = crtc->dev->dev_private;
+ 
++	if (!mtk_crtc->base.state || !crtc->dev->vblank)
++		return;
++
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ 	struct drm_device *dev = mtk_crtc->base.dev;
+ 	if (!priv->data->shadow_register && !mtk_crtc->cmdq_client.chan)
+@@ -809,8 +928,20 @@
+ 		return;
+ 	}
+ 
++	/* The pipeline now holds its own power and clocks. */
++	mtk_drm_release_fw_display(dev->dev_private);
++
+ 	drm_crtc_vblank_on(crtc);
+ 	mtk_crtc->enabled = true;
++	if (mtk_crtc_is_cmd_mode(mtk_crtc)) {
++		mtk_cmd_kick_crtc = mtk_crtc;
++		if (!mtk_cmd_kick_debugfs && debugfs_initialized())
++			mtk_cmd_kick_debugfs = debugfs_create_file("p26_cmd_kick",
++								   0200, NULL, NULL,
++								   &mtk_cmd_kick_fops);
++		mtk_crtc->cmd_kick_active = true;
++		schedule_delayed_work(&mtk_crtc->cmd_kick, msecs_to_jiffies(16));
++	}
+ 	cpu_latency_qos_add_request(&mtk_crtc->cpu_latency, MTK_CRTC_CPU_LATENCY_US);
+ }
+ 
+@@ -846,7 +977,17 @@
+ 				   msecs_to_jiffies(500));
+ #endif
+ 	/* Wait for planes to be disabled */
+-	drm_crtc_wait_one_vblank(crtc);
++	if (mtk_crtc_is_cmd_mode(mtk_crtc)) {
++		/* Command mode has no hardware vblank, and the DSI/panel are
++		 * already switched off: the bridge post_disable runs before
++		 * the crtc disable, so no frame can complete any more and
++		 * drm_crtc_wait_one_vblank() would always time out (1 s per
++		 * disable). Stop the per-frame kick loop instead. */
++		mtk_crtc->cmd_kick_active = false;
++		cancel_delayed_work_sync(&mtk_crtc->cmd_kick);
++	} else {
++		drm_crtc_wait_one_vblank(crtc);
++	}
+ 
+ 	drm_crtc_vblank_off(crtc);
+ 	mtk_crtc_ddp_hw_fini(mtk_crtc);
+@@ -1135,6 +1276,7 @@
+ 	drm_crtc_enable_color_mgmt(&mtk_crtc->base, 0, has_ctm, gamma_lut_size);
+ 	mutex_init(&mtk_crtc->hw_lock);
+ 	spin_lock_init(&mtk_crtc->config_lock);
++	INIT_DELAYED_WORK(&mtk_crtc->cmd_kick, mtk_crtc_cmd_kick_work);
+ 
+ #if IS_REACHABLE(CONFIG_MTK_CMDQ)
+ 	i = priv->mbox_index++;
+--- a/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c
++++ b/drivers/gpu/drm/panel/panel-zinwa-q30-hd1440.c
+@@ -108,6 +108,7 @@
+ 	msleep(10);
+ 
+ 	ctx->prepared = true;
++	dev_info(dev, "q30 panel prepared (init table sent)\n");
+ 
+ 	return 0;
+ }
+@@ -138,8 +139,10 @@
+ }
+ 
+ /*
+- * The vendor panel header's timing: 1440x1440 at 60 Hz on a 386 MHz PLL,
+- * 80x80 mm. PCLK = (1440 + 125 + 4 + 30) * (1440 + 30 + 4 + 16) * 60 = 142951 kHz.
++ * The vendor panel header's timing: 1440x1440 at 60 Hz, 80x80 mm,
++ * porches 125/4/30 and 30/4/16. PCLK = 1599 * 1490 * 60 = 142951 kHz
++ * (the vendor driver's PCLK_MODE0_IN_KHZ). The DSI link rate is derived
++ * from the mode: 142951 kHz * 24 bpp / 4 lanes = 857.7 Mbit/s per lane.
+  */
+ static const struct drm_display_mode q30_mode = {
+ 	.clock = 142951,
+@@ -162,8 +165,22 @@
+ 	return drm_connector_helper_get_modes_fixed(connector, &q30_mode);
+ }
+ 
++static int q30_enable(struct drm_panel *panel)
++{
++	dev_info(panel->dev, "q30 panel enabled\n");
++	return 0;
++}
++
++static int q30_disable(struct drm_panel *panel)
++{
++	dev_info(panel->dev, "q30 panel disabled\n");
++	return 0;
++}
++
+ static const struct drm_panel_funcs q30_panel_funcs = {
+ 	.prepare = q30_prepare,
++	.enable = q30_enable,
++	.disable = q30_disable,
+ 	.unprepare = q30_unprepare,
+ 	.get_modes = q30_get_modes,
+ };
+@@ -202,9 +219,14 @@
+ 	mipi_dsi_set_drvdata(dsi, ctx);
+ 
+ 	dsi->lanes = 4;
++	/* The bootloader drives the panel with its DSI PLL at 872 MHz
++	 * (0x86276276 PCW, txdiv 4); the panel locks at that rate. */
++	dsi->hs_rate = 872000000;
+ 	dsi->format = MIPI_DSI_FMT_RGB888;
+-	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
+-			  MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
++	/* fix13c: command mode (the vendor panel driver and the bootloader
++	 * both drive this panel without MIPI_DSI_MODE_VIDEO), with the
++	 * MT6789 DSI quirks and the fixed command-completion poll. */
++	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
+ 
+ 	drm_panel_add(&ctx->panel);
+ 
+--- a/drivers/soc/mediatek/mtk-mmsys.c
++++ b/drivers/soc/mediatek/mtk-mmsys.c
+@@ -18,6 +18,7 @@
+ #include "mt8173-mmsys.h"
+ #include "mt8183-mmsys.h"
+ #include "mt8186-mmsys.h"
++#include "mt6789-mmsys.h"
+ #include "mt8188-mmsys.h"
+ #include "mt8192-mmsys.h"
+ #include "mt8195-mmsys.h"
+@@ -90,8 +91,8 @@
+  */
+ static const struct mtk_mmsys_driver_data mt6789_mmsys_driver_data = {
+ 	.clk_driver = "clk-mt6789-mm",
+-	.routes = mmsys_mt8186_routing_table,
+-	.num_routes = ARRAY_SIZE(mmsys_mt8186_routing_table),
++	.routes = mmsys_mt6789_routing_table,
++	.num_routes = ARRAY_SIZE(mmsys_mt6789_routing_table),
+ 	.sw0_rst_offset = MT8186_MMSYS_SW0_RST_B,
+ 	.num_resets = 32,
+ };
+@@ -193,6 +194,14 @@
+ 	writel_relaxed(tmp, mmsys->regs + offset);
+ }
+ 
++void mtk_mmsys_update_bits_dev(struct device *dev, u32 offset, u32 mask, u32 val)
++{
++	struct mtk_mmsys *mmsys = dev_get_drvdata(dev);
++
++	mtk_mmsys_update_bits(mmsys, offset, mask, val, NULL);
++}
++EXPORT_SYMBOL_GPL(mtk_mmsys_update_bits_dev);
++
+ void mtk_mmsys_ddp_connect(struct device *dev,
+ 			   enum mtk_ddp_comp_id cur,
+ 			   enum mtk_ddp_comp_id next)
+--- a/drivers/soc/mediatek/mtk-mutex.c
++++ b/drivers/soc/mediatek/mtk-mutex.c
+@@ -24,6 +24,7 @@
+ #define MT8183_MUTEX0_MOD1			0x34
+ #define MT8183_MUTEX0_SOF0			0x2c
+ 
++#define DISP_REG_MUTEX_CFG			0x08
+ #define DISP_REG_MUTEX_EN(n)			(0x20 + 0x20 * (n))
+ #define DISP_REG_MUTEX(n)			(0x24 + 0x20 * (n))
+ #define DISP_REG_MUTEX_RST(n)			(0x28 + 0x20 * (n))
+@@ -60,6 +61,7 @@
+ #define MT8186_MUTEX_MOD_DISP_POSTMASK0		9
+ #define MT8186_MUTEX_MOD_DISP_DITHER0		10
+ #define MT8186_MUTEX_MOD_DISP_RDMA1		17
++#define MT6789_MUTEX_MOD_DISP_DSI0		14
+ 
+ #define MT8186_MUTEX_SOF_SINGLE_MODE		0
+ #define MT8186_MUTEX_SOF_DSI0			1
+@@ -357,6 +359,7 @@
+ 	const u16 mutex_mod1_reg;
+ 	const u16 mutex_sof_reg;
+ 	const bool no_clk;
++	const bool need_dsi_mod;
+ };
+ 
+ struct mtk_mutex_ctx {
+@@ -456,6 +459,20 @@
+ 	[MUTEX_MOD_IDX_MDP_CCORR0] = MT8183_MUTEX_MOD_MDP_CCORR0,
+ };
+ 
++static const u8 mt6789_mutex_mod[DDP_COMPONENT_ID_MAX] = {
++	[DDP_COMPONENT_AAL0] = MT8186_MUTEX_MOD_DISP_AAL0,
++	[DDP_COMPONENT_CCORR] = MT8186_MUTEX_MOD_DISP_CCORR0,
++	[DDP_COMPONENT_COLOR0] = MT8186_MUTEX_MOD_DISP_COLOR0,
++	[DDP_COMPONENT_DITHER0] = MT8186_MUTEX_MOD_DISP_DITHER0,
++	[DDP_COMPONENT_DSI0] = MT6789_MUTEX_MOD_DISP_DSI0,
++	[DDP_COMPONENT_GAMMA] = MT8186_MUTEX_MOD_DISP_GAMMA0,
++	[DDP_COMPONENT_OVL0] = MT8186_MUTEX_MOD_DISP_OVL0,
++	[DDP_COMPONENT_OVL_2L0] = MT8186_MUTEX_MOD_DISP_OVL0_2L,
++	[DDP_COMPONENT_POSTMASK0] = MT8186_MUTEX_MOD_DISP_POSTMASK0,
++	[DDP_COMPONENT_RDMA0] = MT8186_MUTEX_MOD_DISP_RDMA0,
++	[DDP_COMPONENT_RDMA1] = MT8186_MUTEX_MOD_DISP_RDMA1,
++};
++
+ static const u8 mt8186_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+ 	[DDP_COMPONENT_AAL0] = MT8186_MUTEX_MOD_DISP_AAL0,
+ 	[DDP_COMPONENT_CCORR] = MT8186_MUTEX_MOD_DISP_CCORR0,
+@@ -789,6 +806,15 @@
+ 	.mutex_table_mod = mt8186_mdp_mutex_table_mod,
+ };
+ 
++static const struct mtk_mutex_data mt6789_mutex_driver_data = {
++	.mutex_mod = mt6789_mutex_mod,
++	.mutex_sof = mt8186_mutex_sof,
++	.mutex_mod_reg = MT8183_MUTEX0_MOD0,
++	.mutex_mod1_reg = MT8183_MUTEX0_MOD1,
++	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
++	.need_dsi_mod = true,
++};
++
+ static const struct mtk_mutex_data mt8186_mutex_driver_data = {
+ 	.mutex_mod = mt8186_mutex_mod,
+ 	.mutex_sof = mt8186_mutex_sof,
+@@ -879,7 +905,26 @@
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+ 						 mutex[mutex->id]);
+-	return clk_prepare_enable(mtx->clk);
++	int ret;
++
++	ret = clk_prepare_enable(mtx->clk);
++	if (ret)
++		return ret;
++
++	/*
++	 * Our users only prepare a disabled mutex. An enabled one was left
++	 * running by the bootloader, with its own modules, which would keep
++	 * getting triggered alongside ours: start from an empty mutex.
++	 */
++	if (readl_relaxed(mtx->regs + DISP_REG_MUTEX_EN(mutex->id)) & BIT(0)) {
++		writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_EN(mutex->id));
++		writel_relaxed(0, mtx->regs + mtx->data->mutex_mod_reg + 0x20 * mutex->id);
++		if (mtx->data->mutex_mod1_reg)
++			writel_relaxed(0, mtx->regs + mtx->data->mutex_mod1_reg +
++				       0x20 * mutex->id);
++	}
++
++	return 0;
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_prepare);
+ 
+@@ -905,6 +950,14 @@
+ 	switch (id) {
+ 	case DDP_COMPONENT_DSI0:
+ 		sof_id = MUTEX_SOF_DSI0;
++		if (mtx->data->need_dsi_mod) {
++			offset = DISP_REG_MUTEX_MOD(mtx, mtx->data->mutex_mod[id],
++						    mutex->id);
++			mod_id = mtx->data->mutex_mod[id] % 32;
++			reg = readl_relaxed(mtx->regs + offset);
++			reg |= BIT(mod_id);
++			writel_relaxed(reg, mtx->regs + offset);
++		}
+ 		break;
+ 	case DDP_COMPONENT_DSI1:
+ 		sof_id = MUTEX_SOF_DSI0;
+@@ -955,6 +1008,15 @@
+ 
+ 	switch (id) {
+ 	case DDP_COMPONENT_DSI0:
++		if (mtx->data->need_dsi_mod) {
++			offset = DISP_REG_MUTEX_MOD(mtx, mtx->data->mutex_mod[id],
++						    mutex->id);
++			mod_id = mtx->data->mutex_mod[id] % 32;
++			reg = readl_relaxed(mtx->regs + offset);
++			reg &= ~BIT(mod_id);
++			writel_relaxed(reg, mtx->regs + offset);
++		}
++		fallthrough;
+ 	case DDP_COMPONENT_DSI1:
+ 	case DDP_COMPONENT_DSI2:
+ 	case DDP_COMPONENT_DSI3:
+@@ -989,6 +1051,39 @@
+ }
+ EXPORT_SYMBOL_GPL(mtk_mutex_enable);
+ 
++/* Per-frame trigger in command mode (vendor mtk_disp_mutex_enable_cmdq):
++ * clear MUTEX_CFG, then pulse MUTEX_EN for this mutex. */
++void mtk_mutex_cmd_mode_trigger(struct mtk_mutex *mutex)
++{
++	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
++						 mutex[mutex->id]);
++
++	WARN_ON(&mtx->mutex[mutex->id] != mutex);
++
++	writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_CFG);
++	writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_EN(mutex->id));
++	writel_relaxed(1, mtx->regs + DISP_REG_MUTEX_EN(mutex->id));
++}
++EXPORT_SYMBOL_GPL(mtk_mutex_cmd_mode_trigger);
++
++/* Command mode uses the mutex's single-shot SOF source (the vendor's
++ * mtk_disp_mutex_src_set(is_cmd_mode=true) writes MUTEX_SOF_SINGLE_MODE):
++ * there is no DSI VSYNC in command mode, so the video-mode DSI0 SOF
++ * source never fires and the per-frame MUTEX_EN pulse would never
++ * restart the pipe. */
++void mtk_mutex_cmd_mode_sof(struct mtk_mutex *mutex)
++{
++	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
++						 mutex[mutex->id]);
++
++	WARN_ON(&mtx->mutex[mutex->id] != mutex);
++
++	writel_relaxed(mtx->data->mutex_sof[MUTEX_SOF_SINGLE_MODE],
++		       mtx->regs +
++		       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg, mutex->id));
++}
++EXPORT_SYMBOL_GPL(mtk_mutex_cmd_mode_sof);
++
+ int mtk_mutex_enable_by_cmdq(struct mtk_mutex *mutex, void *pkt)
+ {
+ 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
+@@ -1140,6 +1235,7 @@
+ 	{ .compatible = "mediatek,mt8167-disp-mutex", .data = &mt8167_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8173-disp-mutex", .data = &mt8173_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8183-disp-mutex", .data = &mt8183_mutex_driver_data },
++	{ .compatible = "mediatek,mt6789-disp-mutex", .data = &mt6789_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8186-disp-mutex", .data = &mt8186_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8186-mdp3-mutex", .data = &mt8186_mdp_mutex_driver_data },
+ 	{ .compatible = "mediatek,mt8188-disp-mutex", .data = &mt8188_mutex_driver_data },
+--- a/include/linux/soc/mediatek/mtk-mmsys.h
++++ b/include/linux/soc/mediatek/mtk-mmsys.h
+@@ -84,6 +84,8 @@
+ 	DDP_COMPONENT_ID_MAX,
+ };
+ 
++void mtk_mmsys_update_bits_dev(struct device *dev, u32 offset, u32 mask, u32 val);
++
+ void mtk_mmsys_ddp_connect(struct device *dev,
+ 			   enum mtk_ddp_comp_id cur,
+ 			   enum mtk_ddp_comp_id next);
+--- a/include/linux/soc/mediatek/mtk-mutex.h
++++ b/include/linux/soc/mediatek/mtk-mutex.h
+@@ -72,6 +72,8 @@
+ void mtk_mutex_add_comp(struct mtk_mutex *mutex,
+ 			enum mtk_ddp_comp_id id);
+ void mtk_mutex_enable(struct mtk_mutex *mutex);
++void mtk_mutex_cmd_mode_trigger(struct mtk_mutex *mutex);
++void mtk_mutex_cmd_mode_sof(struct mtk_mutex *mutex);
+ int mtk_mutex_enable_by_cmdq(struct mtk_mutex *mutex,
+ 			     void *pkt);
+ void mtk_mutex_disable(struct mtk_mutex *mutex);
+--- a/drivers/input/keyboard/aw95016-key.c
++++ b/drivers/input/keyboard/aw95016-key.c
+@@ -364,6 +364,10 @@
+ 	if (error)
+ 		return dev_err_probe(dev, error, "Failed to init chip\n");
+ 
++	error = input_register_device(kbd->input);
++	if (error)
++		return dev_err_probe(dev, error, "Failed to register input device\n");
++
+ 	kbd->backlight = devm_gpiod_get_optional(dev, "backlight",
+ 						 GPIOD_OUT_LOW);
+ 	if (IS_ERR(kbd->backlight))
+--- a/drivers/soc/mediatek/mt6789-mmsys.h
++++ b/drivers/soc/mediatek/mt6789-mmsys.h
+@@ -0,0 +1,70 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * MT6789 (Helio G99) display subsystem: mt8186-generation routing plus the
++ * MT6789 OVL->RDMA scheduling (ultra select, SODI request, EMI request)
++ * that the bootloader sets and the display needs, as used by the Coolpad
++ * CPDAY11 MT6789 mainline port (cpday11-dev/linux 12611531).
++ */
++
++#ifndef __SOC_MEDIATEK_MT6789_MMSYS_H
++#define __SOC_MEDIATEK_MT6789_MMSYS_H
++
++#include "mt8186-mmsys.h"
++
++#define MT6789_MMSYS_MISC			0x0F0
++#define MT6789_OVL_RDMA_ULTRA_SEL_MASK		(GENMASK(7, 6) | GENMASK(3, 2))
++
++#define MT6789_MMSYS_SODI_REQ_MASK		0x0F4
++#define MT6789_SODI_REQ_RDMA0_MASK		(GENMASK(13, 12) | GENMASK(9, 8))
++#define MT6789_SODI_REQ_RDMA0_PD_EN		(BIT(12) | BIT(8))
++
++#define MT6789_MMSYS_EMI_REQ_CTL		0x0F8
++#define MT6789_EMI_REQ_CTL_MASK			(GENMASK(9, 8) | BIT(5) | BIT(1))
++#define MT6789_EMI_REQ_CTL_RDMA0_EN		(BIT(9) | BIT(8))
++
++static const struct mtk_mmsys_routes mmsys_mt6789_routing_table[] = {
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT8186_DISP_OVL0_MOUT_EN, MT8186_OVL0_MOUT_EN_MASK,
++		    MT8186_OVL0_MOUT_TO_RDMA0),
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT8186_DISP_RDMA0_SEL_IN, MT8186_RDMA0_SEL_IN_MASK,
++		    MT8186_RDMA0_FROM_OVL0),
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT8186_MMSYS_OVL_CON, MT8186_MMSYS_OVL0_CON_MASK,
++		    MT8186_OVL0_GO_BLEND),
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT6789_MMSYS_MISC, MT6789_OVL_RDMA_ULTRA_SEL_MASK,
++		    MT6789_OVL_RDMA_ULTRA_SEL_MASK),
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT6789_MMSYS_SODI_REQ_MASK, MT6789_SODI_REQ_RDMA0_MASK,
++		    MT6789_SODI_REQ_RDMA0_PD_EN),
++	MMSYS_ROUTE(OVL0, RDMA0,
++		    MT6789_MMSYS_EMI_REQ_CTL, MT6789_EMI_REQ_CTL_MASK,
++		    MT6789_EMI_REQ_CTL_RDMA0_EN),
++	MMSYS_ROUTE(RDMA0, COLOR0,
++		    MT8186_DISP_RDMA0_SOUT_SEL, MT8186_RDMA0_SOUT_SEL_MASK,
++		    MT8186_RDMA0_SOUT_TO_COLOR0),
++	MMSYS_ROUTE(DITHER0, DSI0,
++		    MT8186_DISP_DITHER0_MOUT_EN, MT8186_DITHER0_MOUT_EN_MASK,
++		    MT8186_DITHER0_MOUT_TO_DSI0),
++	MMSYS_ROUTE(DITHER0, DSI0,
++		    MT8186_DISP_DSI0_SEL_IN, MT8186_DSI0_SEL_IN_MASK,
++		    MT8186_DSI0_FROM_DITHER0),
++	MMSYS_ROUTE(OVL_2L0, RDMA1,
++		    MT8186_DISP_OVL0_2L_MOUT_EN, MT8186_OVL0_2L_MOUT_EN_MASK,
++		    MT8186_OVL0_2L_MOUT_TO_RDMA1),
++	MMSYS_ROUTE(OVL_2L0, RDMA1,
++		    MT8186_DISP_RDMA1_SEL_IN, MT8186_RDMA1_SEL_IN_MASK,
++		    MT8186_RDMA1_FROM_OVL0_2L),
++	MMSYS_ROUTE(OVL_2L0, RDMA1,
++		    MT8186_MMSYS_OVL_CON, MT8186_MMSYS_OVL0_2L_CON_MASK,
++		    MT8186_OVL0_2L_GO_BLEND),
++	MMSYS_ROUTE(RDMA1, DPI0,
++		    MT8186_DISP_RDMA1_MOUT_EN, MT8186_RDMA1_MOUT_EN_MASK,
++		    MT8186_RDMA1_MOUT_TO_DPI0_SEL),
++	MMSYS_ROUTE(RDMA1, DPI0,
++		    MT8186_DISP_DPI0_SEL_IN, MT8186_DPI0_SEL_IN_MASK,
++		    MT8186_DPI0_FROM_RDMA1),
++};
++
++#endif /* __SOC_MEDIATEK_MT6789_MMSYS_H */

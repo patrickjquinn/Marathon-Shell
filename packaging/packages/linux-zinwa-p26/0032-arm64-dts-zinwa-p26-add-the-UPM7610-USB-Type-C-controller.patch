@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 10:40:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26: add the UPM7610 USB Type-C controller
+
+Describe the UPM7610 on I2C5 @ 0x60 (INT GPIO35, active low) with a
+sink-only USB-C connector: it negotiates a PD contract for charging (5 V
+and 9 V, up to 3 A as the stock phone asks) while the MUSB controller stays
+the fixed peripheral gadget (usb2 dr_mode = "peripheral"), so nothing about
+the USB gadget / SSH path changes.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 38 ++
+ 1 file changed, 38 insertions(+)
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -24,6 +24,7 @@
+ #include <dt-bindings/clock/mediatek,mt6789-clk.h>
+ #include <dt-bindings/power/mediatek,mt6789-power.h>
+ #include <dt-bindings/phy/phy.h>
++#include <dt-bindings/usb/pd.h>
+ #include <dt-bindings/regulator/mediatek,mt6397-regulator.h>
+ #include <dt-bindings/pinctrl/mediatek,mt6789-pinfunc.h>
+ #include <dt-bindings/iio/adc/mediatek,mt6358-auxadc.h>
+@@ -1673,6 +1674,16 @@
+ 			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+ 		};
+ 	};
++
++	/* UPM7610 Type-C port controller interrupt on GPIO35 (vendor
++	 * upm7610pd,intr_gpio = <&pio 35 0>): open-drain, active low. */
++	tcpc_pins_default: tcpc-pins {
++		pins-irq {
++			pinmux = <BOARD_PINMUX(35, 0)>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
+ };
+ 
+ /* Volume down + assistant on the SoC keypad (CONFIRMED: P26 vendor kpd .kl
+@@ -1811,6 +1822,33 @@
+ 		input-current-limit-microamp = <3000000>;
+ 		monitored-battery = <&battery>;
+ 	};
++
++	/*
++	 * USB Type-C / PD port controller — Unisemipower UPM7610 on I2C5
++	 * @ 0x60, INT = GPIO35 (vendor q30 upm7610pd,intr_gpio = <&pio 35 0>).
++	 * Sink-only: it negotiates a PD contract for charging only, so the
++	 * gadget stays on the fixed peripheral controller (usb2 stays
++	 * dr_mode = "peripheral"). The stock phone asks for 5 V and 9 V up to
++	 * 3 A (vendor pd,sink-pdo-data 190c8 1912c 2d0c8 2d12c + PPS); 9 V/3 A
++	 * is 27 W, within the UPM6922 main charger's 3 A ICHG.
++	 */
++	upm7610_typec: usb-typec@60 {
++		compatible = "unisemipower,upm7610";
++		reg = <0x60>;
++		interrupts-extended = <&pio 35 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&tcpc_pins_default>;
++
++		connector {
++			compatible = "usb-c-connector";
++			label = "USB-C";
++			power-role = "sink";
++			data-role = "device";
++			op-sink-microwatt = <27000000>;
++			sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)
++				     PDO_FIXED(9000, 3000, PDO_FIXED_USB_COMM)>;
++		};
++	};
+ };
+ 
+ /* MT6375 charger OTG boost: mtu3 enables it when the role switch

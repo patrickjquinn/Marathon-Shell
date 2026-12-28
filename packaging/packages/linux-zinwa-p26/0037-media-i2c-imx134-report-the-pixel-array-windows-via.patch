@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 11:40:00 +0800
+Subject: [PATCH] media: i2c: imx134: report the pixel array windows via the selection API
+
+libcamera's camera sensor class asks the subdev for the native size, the
+readable/active areas and the current crop (V4L2_SEL_TGT_NATIVE_SIZE,
+CROP_BOUNDS, CROP_DEFAULT and CROP) and warns for every target the driver
+does not answer ("Unable to get rectangle 3 on pad 0/0"). Add get_selection,
+as the IMX111 driver next to it already does: the native array is
+3280x2464, the modes read out the 3200x2400 window at (40, 32).
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/media/i2c/imx134.c | 52 +++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 46 insertions(+), 6 deletions(-)
+
+--- a/drivers/media/i2c/imx134.c
++++ b/drivers/media/i2c/imx134.c
+@@ -94,6 +94,10 @@
+ #define IMX134_LINK_FREQ		375000000ULL
+ #define IMX134_PIXEL_RATE		150000000ULL
+ 
++/* Pixel array (native): 3280x2464; the modes read out an 3200x2400 window
++ * starting at (40, 32). */
++#define IMX134_NATIVE_WIDTH		3280U
++#define IMX134_NATIVE_HEIGHT		2464U
+ #define IMX134_PIXEL_ARRAY_WIDTH	3200U
+ #define IMX134_PIXEL_ARRAY_HEIGHT	2400U
+ 
+@@ -112,6 +116,9 @@
+ 	u32 width;
+ 	u32 height;
+ 
++	/* Area read out, from the first active pixel */
++	struct v4l2_rect crop;
++
+ 	/* Default vertical and horizontal total length */
+ 	u32 vtl_def;
+ 	u32 htl_def;
+@@ -576,6 +583,7 @@
+ 	[IMX134_MODE_3200x2400] = {
+ 		.width = 3200,
+ 		.height = 2400,
++		.crop = { 40, 32, 3200, 2400 },
+ 		.vtl_def = 2422,
+ 		.htl_def = 3600,
+ 		.reg_list = {
+@@ -586,6 +594,7 @@
+ 	[IMX134_MODE_1600x1200] = {
+ 		.width = 1600,
+ 		.height = 1200,
++		.crop = { 40, 32, 3200, 2400 },
+ 		.vtl_def = 1388,
+ 		.htl_def = 3600,
+ 		.reg_list = {
+@@ -1013,6 +1022,33 @@
+ 	return 0;
+ }
+ 
++static int imx134_get_selection(struct v4l2_subdev *sd,
++				struct v4l2_subdev_state *state,
++				struct v4l2_subdev_selection *sel)
++{
++	const struct v4l2_mbus_framefmt *fmt;
++
++	switch (sel->target) {
++	case V4L2_SEL_TGT_CROP:
++		fmt = v4l2_subdev_state_get_format(state, sel->pad);
++		sel->r = v4l2_find_nearest_size(imx134_modes,
++						ARRAY_SIZE(imx134_modes),
++						width, height, fmt->width,
++						fmt->height)->crop;
++		return 0;
++	case V4L2_SEL_TGT_NATIVE_SIZE:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++		sel->r.left = 0;
++		sel->r.top = 0;
++		sel->r.width = IMX134_NATIVE_WIDTH;
++		sel->r.height = IMX134_NATIVE_HEIGHT;
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
+ static int imx134_init_state(struct v4l2_subdev *sd,
+ 			     struct v4l2_subdev_state *sd_state)
+ {
+@@ -1043,6 +1079,7 @@
+ 	.enum_frame_size = imx134_enum_frame_size,
+ 	.get_fmt = v4l2_subdev_get_fmt,
+ 	.set_fmt = imx134_set_format,
++	.get_selection = imx134_get_selection,
+ 	.enable_streams = imx134_enable_streams,
+ 	.disable_streams = imx134_disable_streams,
+ };

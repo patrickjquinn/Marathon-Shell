@@ -1,0 +1,1460 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 09:20:00 +0800
+Subject: [PATCH] media: i2c: add a driver for the Sony IMX134 sensor
+
+The P26's front camera module is a Sony IMX134 (chip id 0x0134 at I2C
+address 0x10), not the IMX111 of the Q25: the stock driver's
+cam1_enable_sensor names both and the module answers at 0x10 with
+0x0016/0x0017 = 0x01/0x34. There is no mainline IMX134 driver.
+
+The driver follows imx111.c: CCI regmap, runtime PM, V4L2 subdev, and
+the Sony 256/(256-code) analogue gain. The register tables are the stock
+q30 kernel's imx134_mipi_raw sequence: global init, the 3200x2400 17 fps
+capture mode and the 1600x1200 30 fps preview mode (PLL from the 24 MHz
+CMMCLK0, 750 Mbit/s per lane, 150 MHz pixel clock).
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/media/i2c/Makefile |    1 +
+ drivers/media/i2c/Kconfig  |    9 ++
+ drivers/media/i2c/imx134.c | 1404 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 1414 insertions(+)
+ create mode 100644 drivers/media/i2c/imx134.c
+
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -147,6 +147,16 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called imx111.
+ 
++config VIDEO_IMX134
++	tristate "Sony IMX134 sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a V4L2 sensor driver for the Sony IMX134 camera
++	  sensor.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called imx134.
++
+ config VIDEO_IMX208
+ 	tristate "Sony IMX208 sensor support"
+ 	help
+--- a/drivers/media/i2c/Makefile
++++ b/drivers/media/i2c/Makefile
+@@ -46,6 +46,7 @@
+ obj-$(CONFIG_VIDEO_HI846) += hi846.o
+ obj-$(CONFIG_VIDEO_HI847) += hi847.o
+ obj-$(CONFIG_VIDEO_I2C) += video-i2c.o
++obj-$(CONFIG_VIDEO_IMX134) += imx134.o
+ obj-$(CONFIG_VIDEO_IMX111) += imx111.o
+ obj-$(CONFIG_VIDEO_IMX208) += imx208.o
+ obj-$(CONFIG_VIDEO_IMX214) += imx214.o
+--- /dev/null
++++ b/drivers/media/i2c/imx134.c
+@@ -0,0 +1,1404 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Sony IMX134 CMOS image sensor driver
++ *
++ * The IMX134 is the 8 MP front camera of the Zinwa Passport (P26). Its
++ * register set matches the other Sony CCI sensors: 16-bit register
++ * addresses, 16-bit big-endian exposure, a 256/(256-code) analogue gain
++ * and the same orientation register as the IMX111.
++ */
++
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/kernel.h>
++#include <linux/media.h>
++#include <linux/module.h>
++#include <linux/pm_runtime.h>
++#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++#include <linux/types.h>
++#include <linux/videodev2.h>
++#include <linux/units.h>
++
++#include <media/media-entity.h>
++#include <media/v4l2-async.h>
++#include <media/v4l2-cci.h>
++#include <media/v4l2-ctrls.h>
++#include <media/v4l2-device.h>
++#include <media/v4l2-fwnode.h>
++#include <media/v4l2-subdev.h>
++#include <media/v4l2-mediabus.h>
++
++/* product information registers */
++#define IMX134_PRODUCT_ID_HI		CCI_REG8(0x0016)
++#define IMX134_PRODUCT_ID_LO		CCI_REG8(0x0017)
++#define   IMX134_CHIP_ID			0x0134
++
++#define IMX134_STREAMING_MODE		CCI_REG8(0x0100)
++#define   IMX134_MODE_STANDBY			0
++#define   IMX134_MODE_STREAMING			1
++#define IMX134_IMAGE_ORIENTATION	CCI_REG8(0x0101)
++#define   IMX134_IMAGE_HFLIP			BIT(0)
++#define   IMX134_IMAGE_VFLIP			BIT(1)
++#define IMX134_GROUP_WRITE		CCI_REG8(0x0104)
++#define   IMX134_GROUP_WRITE_ON			1
++#define IMX134_DATA_DEPTH		CCI_REG16(0x0112)
++#define   IMX134_DATA_DEPTH_RAW10		0x0a
++
++/* exposure control */
++#define IMX134_INTEGRATION_TIME		CCI_REG16(0x0202)
++#define IMX134_INTEGRATION_TIME_MIN		1
++#define IMX134_INTEGRATION_TIME_STEP		1
++#define IMX134_INTEGRATION_TIME_OFFSET		8
++
++/* analogue gain: 256 / (256 - code) */
++#define IMX134_REG_ANALOG_GAIN		CCI_REG8(0x0205)
++#define IMX134_ANA_GAIN_MIN			0
++#define IMX134_ANA_GAIN_MAX			232
++#define IMX134_ANA_GAIN_STEP			1
++#define IMX134_ANA_GAIN_DEFAULT			0
++
++/* digital gain control */
++#define IMX134_REG_DIG_GAIN_GREENR	CCI_REG16(0x020e)
++#define IMX134_REG_DIG_GAIN_RED		CCI_REG16(0x0210)
++#define IMX134_REG_DIG_GAIN_BLUE	CCI_REG16(0x0212)
++#define IMX134_REG_DIG_GAIN_GREENB	CCI_REG16(0x0214)
++#define IMX134_DGTL_GAIN_MIN			0x0100
++#define IMX134_DGTL_GAIN_MAX			0x0fff
++#define IMX134_DGTL_GAIN_DEFAULT		0x0100
++#define IMX134_DGTL_GAIN_STEP			1
++
++/* frame timing registers */
++#define IMX134_VERTICAL_TOTAL_LENGTH	CCI_REG16(0x0340)
++#define IMX134_VTL_MAX				0xffff
++#define IMX134_HORIZONTAL_TOTAL_LENGTH	CCI_REG16(0x0342)
++#define IMX134_HTL_MAX				0xffff
++#define IMX134_HBLANK_MIN			16
++
++/* test pattern registers */
++#define IMX134_TEST_PATTERN		CCI_REG8(0x0601)
++#define   IMX134_TEST_PATTERN_OFF		0
++#define   IMX134_TEST_PATTERN_BARS		2
++#define IMX134_TEST_PATTERN_ENABLE	CCI_REG8(0x30d8)
++#define   IMX134_TEST_PATTERN_ENABLE_ON		0x10
++#define   IMX134_TEST_PATTERN_MODE	CCI_REG8(0x0600)
++
++/*
++ * The sensor's MIPI PLL runs from the 24 MHz CMMCLK0: pre-divider 12,
++ * multiplier 375, 2 lanes -> 750 Mbit/s per lane (375 MHz link frequency)
++ * and a 150 MHz pixel clock, as the stock driver comments state.
++ */
++#define IMX134_EXTCLK_RATE		24000000ULL
++#define IMX134_LINK_FREQ		375000000ULL
++#define IMX134_PIXEL_RATE		150000000ULL
++
++#define IMX134_PIXEL_ARRAY_WIDTH	3200U
++#define IMX134_PIXEL_ARRAY_HEIGHT	2400U
++
++enum {
++	IMX134_MODE_3200x2400,
++	IMX134_MODE_1600x1200,
++};
++
++static const struct regulator_bulk_data imx134_supplies[] = {
++	{ .supply = "iovdd" },
++	{ .supply = "dvdd" },
++	{ .supply = "avdd" },
++};
++
++struct imx134_mode {
++	u32 width;
++	u32 height;
++
++	/* Default vertical and horizontal total length */
++	u32 vtl_def;
++	u32 htl_def;
++
++	struct {
++		const struct cci_reg_sequence *regs;
++		u32 num_of_regs;
++	} reg_list;
++};
++
++struct imx134 {
++	struct regmap *regmap;
++
++	struct clk *extclk;
++	struct gpio_desc *reset;
++	struct regulator_bulk_data *supplies;
++
++	struct v4l2_fwnode_endpoint bus_cfg;
++	struct v4l2_subdev sd;
++	struct media_pad pad;
++
++	/* V4L2 Controls */
++	struct v4l2_ctrl_handler hdl;
++	struct v4l2_ctrl *pixel_rate;
++	struct v4l2_ctrl *link_freq;
++	struct v4l2_ctrl *exposure;
++	struct v4l2_ctrl *vblank;
++	struct v4l2_ctrl *hblank;
++	struct v4l2_ctrl *hflip;
++	struct v4l2_ctrl *vflip;
++
++	/* Current mode */
++	const struct imx134_mode *cur_mode;
++
++	s64 default_link_freq;
++};
++
++/*
++ * This table MUST contain 4 entries per format, to cover the various flip
++ * combinations in the order
++ * - no flip
++ * - h flip
++ * - v flip
++ * - h&v flips
++ */
++static const u32 imx134_mbus_formats[] = {
++	MEDIA_BUS_FMT_SRGGB10_1X10,
++	MEDIA_BUS_FMT_SGRBG10_1X10,
++	MEDIA_BUS_FMT_SGBRG10_1X10,
++	MEDIA_BUS_FMT_SBGGR10_1X10,
++};
++
++static const struct cci_reg_sequence imx134_global_init[] = {
++	{ CCI_REG8(0x0101), 0x00 },
++	{ CCI_REG8(0x0105), 0x01 },
++	{ CCI_REG8(0x0110), 0x00 },
++	{ CCI_REG8(0x0220), 0x01 },
++	{ CCI_REG8(0x3302), 0x11 },
++	{ CCI_REG8(0x3833), 0x20 },
++	{ CCI_REG8(0x3893), 0x00 },
++	{ CCI_REG8(0x3906), 0x08 },
++	{ CCI_REG8(0x3907), 0x01 },
++	{ CCI_REG8(0x391b), 0x01 },
++	{ CCI_REG8(0x3c09), 0x01 },
++	{ CCI_REG8(0x600a), 0x00 },
++	{ CCI_REG8(0x3008), 0xb0 },
++	{ CCI_REG8(0x320a), 0x01 },
++	{ CCI_REG8(0x320d), 0x10 },
++	{ CCI_REG8(0x3216), 0x2e },
++	{ CCI_REG8(0x322c), 0x02 },
++	{ CCI_REG8(0x3409), 0x0c },
++	{ CCI_REG8(0x340c), 0x2d },
++	{ CCI_REG8(0x3411), 0x39 },
++	{ CCI_REG8(0x3414), 0x1e },
++	{ CCI_REG8(0x3427), 0x04 },
++	{ CCI_REG8(0x3480), 0x1e },
++	{ CCI_REG8(0x3484), 0x1e },
++	{ CCI_REG8(0x3488), 0x1e },
++	{ CCI_REG8(0x348c), 0x1e },
++	{ CCI_REG8(0x3490), 0x1e },
++	{ CCI_REG8(0x3494), 0x1e },
++	{ CCI_REG8(0x3511), 0x8f },
++	{ CCI_REG8(0x3617), 0x2d },
++	{ CCI_REG8(0x380a), 0x00 },
++	{ CCI_REG8(0x380b), 0x00 },
++	{ CCI_REG8(0x4103), 0x00 },
++	{ CCI_REG8(0x4243), 0x9a },
++	{ CCI_REG8(0x4330), 0x01 },
++	{ CCI_REG8(0x4331), 0x90 },
++	{ CCI_REG8(0x4332), 0x02 },
++	{ CCI_REG8(0x4333), 0x58 },
++	{ CCI_REG8(0x4334), 0x03 },
++	{ CCI_REG8(0x4335), 0x20 },
++	{ CCI_REG8(0x4336), 0x03 },
++	{ CCI_REG8(0x4337), 0x84 },
++	{ CCI_REG8(0x433c), 0x01 },
++	{ CCI_REG8(0x4340), 0x02 },
++	{ CCI_REG8(0x4341), 0x58 },
++	{ CCI_REG8(0x4342), 0x03 },
++	{ CCI_REG8(0x4343), 0x52 },
++	{ CCI_REG8(0x4364), 0x0b },
++	{ CCI_REG8(0x4368), 0x00 },
++	{ CCI_REG8(0x4369), 0x0f },
++	{ CCI_REG8(0x436a), 0x03 },
++	{ CCI_REG8(0x436b), 0xa8 },
++	{ CCI_REG8(0x436c), 0x00 },
++	{ CCI_REG8(0x436d), 0x00 },
++	{ CCI_REG8(0x436e), 0x00 },
++	{ CCI_REG8(0x436f), 0x06 },
++	{ CCI_REG8(0x4281), 0x21 },
++	{ CCI_REG8(0x4282), 0x18 },
++	{ CCI_REG8(0x4283), 0x04 },
++	{ CCI_REG8(0x4284), 0x08 },
++	{ CCI_REG8(0x4287), 0x7f },
++	{ CCI_REG8(0x4288), 0x08 },
++	{ CCI_REG8(0x428b), 0x7f },
++	{ CCI_REG8(0x428c), 0x08 },
++	{ CCI_REG8(0x428f), 0x7f },
++	{ CCI_REG8(0x4297), 0x00 },
++	{ CCI_REG8(0x4298), 0x7e },
++	{ CCI_REG8(0x4299), 0x7e },
++	{ CCI_REG8(0x429a), 0x7e },
++	{ CCI_REG8(0x42a4), 0xfb },
++	{ CCI_REG8(0x42a5), 0x7e },
++	{ CCI_REG8(0x42a6), 0xdf },
++	{ CCI_REG8(0x42a7), 0xb7 },
++	{ CCI_REG8(0x42af), 0x03 },
++	{ CCI_REG8(0x4207), 0x03 },
++	{ CCI_REG8(0x4216), 0x08 },
++	{ CCI_REG8(0x4217), 0x08 },
++	{ CCI_REG8(0x4218), 0x00 },
++	{ CCI_REG8(0x421b), 0x20 },
++	{ CCI_REG8(0x421f), 0x04 },
++	{ CCI_REG8(0x4222), 0x02 },
++	{ CCI_REG8(0x4223), 0x22 },
++	{ CCI_REG8(0x422e), 0x54 },
++	{ CCI_REG8(0x422f), 0xfb },
++	{ CCI_REG8(0x4230), 0xff },
++	{ CCI_REG8(0x4231), 0xfe },
++	{ CCI_REG8(0x4232), 0xff },
++	{ CCI_REG8(0x4235), 0x58 },
++	{ CCI_REG8(0x4236), 0xf7 },
++	{ CCI_REG8(0x4237), 0xfd },
++	{ CCI_REG8(0x4239), 0x4e },
++	{ CCI_REG8(0x423a), 0xfc },
++	{ CCI_REG8(0x423b), 0xfd },
++	{ CCI_REG8(0x4300), 0x00 },
++	{ CCI_REG8(0x4316), 0x12 },
++	{ CCI_REG8(0x4317), 0x22 },
++	{ CCI_REG8(0x4318), 0x00 },
++	{ CCI_REG8(0x4319), 0x00 },
++	{ CCI_REG8(0x431a), 0x00 },
++	{ CCI_REG8(0x4324), 0x03 },
++	{ CCI_REG8(0x4325), 0x20 },
++	{ CCI_REG8(0x4326), 0x03 },
++	{ CCI_REG8(0x4327), 0x84 },
++	{ CCI_REG8(0x4328), 0x03 },
++	{ CCI_REG8(0x4329), 0x20 },
++	{ CCI_REG8(0x432a), 0x03 },
++	{ CCI_REG8(0x432b), 0x20 },
++	{ CCI_REG8(0x432c), 0x01 },
++	{ CCI_REG8(0x432d), 0x01 },
++	{ CCI_REG8(0x4338), 0x02 },
++	{ CCI_REG8(0x4339), 0x00 },
++	{ CCI_REG8(0x433a), 0x00 },
++	{ CCI_REG8(0x433b), 0x02 },
++	{ CCI_REG8(0x435a), 0x03 },
++	{ CCI_REG8(0x435b), 0x84 },
++	{ CCI_REG8(0x435e), 0x01 },
++	{ CCI_REG8(0x435f), 0xff },
++	{ CCI_REG8(0x4360), 0x01 },
++	{ CCI_REG8(0x4361), 0xf4 },
++	{ CCI_REG8(0x4362), 0x03 },
++	{ CCI_REG8(0x4363), 0x84 },
++	{ CCI_REG8(0x437b), 0x01 },
++	{ CCI_REG8(0x4401), 0x3f },
++	{ CCI_REG8(0x4402), 0xff },
++	{ CCI_REG8(0x4404), 0x13 },
++	{ CCI_REG8(0x4405), 0x26 },
++	{ CCI_REG8(0x4406), 0x07 },
++	{ CCI_REG8(0x4408), 0x20 },
++	{ CCI_REG8(0x4409), 0xe5 },
++	{ CCI_REG8(0x440a), 0xfb },
++	{ CCI_REG8(0x440c), 0xf6 },
++	{ CCI_REG8(0x440d), 0xea },
++	{ CCI_REG8(0x440e), 0x20 },
++	{ CCI_REG8(0x4410), 0x00 },
++	{ CCI_REG8(0x4411), 0x00 },
++	{ CCI_REG8(0x4412), 0x3f },
++	{ CCI_REG8(0x4413), 0xff },
++	{ CCI_REG8(0x4414), 0x1f },
++	{ CCI_REG8(0x4415), 0xff },
++	{ CCI_REG8(0x4416), 0x20 },
++	{ CCI_REG8(0x4417), 0x00 },
++	{ CCI_REG8(0x4418), 0x1f },
++	{ CCI_REG8(0x4419), 0xff },
++	{ CCI_REG8(0x441a), 0x20 },
++	{ CCI_REG8(0x441b), 0x00 },
++	{ CCI_REG8(0x441d), 0x40 },
++	{ CCI_REG8(0x441e), 0x1e },
++	{ CCI_REG8(0x441f), 0x38 },
++	{ CCI_REG8(0x4420), 0x01 },
++	{ CCI_REG8(0x4444), 0x00 },
++	{ CCI_REG8(0x4445), 0x00 },
++	{ CCI_REG8(0x4446), 0x1d },
++	{ CCI_REG8(0x4447), 0xf9 },
++	{ CCI_REG8(0x4452), 0x00 },
++	{ CCI_REG8(0x4453), 0xa0 },
++	{ CCI_REG8(0x4454), 0x08 },
++	{ CCI_REG8(0x4455), 0x00 },
++	{ CCI_REG8(0x4456), 0x0f },
++	{ CCI_REG8(0x4457), 0xff },
++	{ CCI_REG8(0x4458), 0x18 },
++	{ CCI_REG8(0x4459), 0x18 },
++	{ CCI_REG8(0x445a), 0x3f },
++	{ CCI_REG8(0x445b), 0x3a },
++	{ CCI_REG8(0x445c), 0x00 },
++	{ CCI_REG8(0x445d), 0x28 },
++	{ CCI_REG8(0x445e), 0x01 },
++	{ CCI_REG8(0x445f), 0x90 },
++	{ CCI_REG8(0x4460), 0x00 },
++	{ CCI_REG8(0x4461), 0x60 },
++	{ CCI_REG8(0x4462), 0x00 },
++	{ CCI_REG8(0x4463), 0x00 },
++	{ CCI_REG8(0x4464), 0x00 },
++	{ CCI_REG8(0x4465), 0x00 },
++	{ CCI_REG8(0x446c), 0x00 },
++	{ CCI_REG8(0x446d), 0x00 },
++	{ CCI_REG8(0x446e), 0x00 },
++	{ CCI_REG8(0x452a), 0x02 },
++	{ CCI_REG8(0x0712), 0x01 },
++	{ CCI_REG8(0x0713), 0x00 },
++	{ CCI_REG8(0x0714), 0x01 },
++	{ CCI_REG8(0x0715), 0x00 },
++	{ CCI_REG8(0x0716), 0x01 },
++	{ CCI_REG8(0x0717), 0x00 },
++	{ CCI_REG8(0x0718), 0x01 },
++	{ CCI_REG8(0x0719), 0x00 },
++	{ CCI_REG8(0x4500), 0x1f },
++};
++
++static const struct cci_reg_sequence mode_3200x2400[] = {
++	{ CCI_REG8(0x011e), 0x18 },
++	{ CCI_REG8(0x011f), 0x00 },
++	{ CCI_REG8(0x0301), 0x0a },
++	{ CCI_REG8(0x0303), 0x01 },
++	{ CCI_REG8(0x0305), 0x0c },
++	{ CCI_REG8(0x0309), 0x0a },
++	{ CCI_REG8(0x030b), 0x01 },
++	{ CCI_REG8(0x030c), 0x01 },
++	{ CCI_REG8(0x030d), 0x77 },
++	{ CCI_REG8(0x030e), 0x01 },
++	{ CCI_REG8(0x3a06), 0x11 },
++	{ CCI_REG8(0x0108), 0x01 },
++	{ CCI_REG8(0x0112), 0x0a },
++	{ CCI_REG8(0x0113), 0x0a },
++	{ CCI_REG8(0x0381), 0x01 },
++	{ CCI_REG8(0x0383), 0x01 },
++	{ CCI_REG8(0x0385), 0x01 },
++	{ CCI_REG8(0x0387), 0x01 },
++	{ CCI_REG8(0x0390), 0x00 },
++	{ CCI_REG8(0x0391), 0x11 },
++	{ CCI_REG8(0x0392), 0x00 },
++	{ CCI_REG8(0x0401), 0x00 },
++	{ CCI_REG8(0x0404), 0x00 },
++	{ CCI_REG8(0x0405), 0x10 },
++	{ CCI_REG8(0x4082), 0x01 },
++	{ CCI_REG8(0x4083), 0x01 },
++	{ CCI_REG8(0x7006), 0x04 },
++	{ CCI_REG8(0x0700), 0x00 },
++	{ CCI_REG8(0x3a63), 0x00 },
++	{ CCI_REG8(0x4100), 0xf8 },
++	{ CCI_REG8(0x4203), 0xff },
++	{ CCI_REG8(0x4344), 0x00 },
++	{ CCI_REG8(0x441c), 0x01 },
++	{ CCI_REG8(0x0340), 0x09 },
++	{ CCI_REG8(0x0341), 0x76 },
++	{ CCI_REG8(0x0342), 0x0e },
++	{ CCI_REG8(0x0343), 0x10 },
++	{ CCI_REG8(0x0344), 0x00 },
++	{ CCI_REG8(0x0345), 0x28 },
++	{ CCI_REG8(0x0346), 0x00 },
++	{ CCI_REG8(0x0347), 0x20 },
++	{ CCI_REG8(0x0348), 0x0c },
++	{ CCI_REG8(0x0349), 0xa7 },
++	{ CCI_REG8(0x034a), 0x09 },
++	{ CCI_REG8(0x034b), 0x7f },
++	{ CCI_REG8(0x034c), 0x0c },
++	{ CCI_REG8(0x034d), 0x80 },
++	{ CCI_REG8(0x034e), 0x09 },
++	{ CCI_REG8(0x034f), 0x60 },
++	{ CCI_REG8(0x0350), 0x00 },
++	{ CCI_REG8(0x0351), 0x00 },
++	{ CCI_REG8(0x0352), 0x00 },
++	{ CCI_REG8(0x0353), 0x00 },
++	{ CCI_REG8(0x0354), 0x0c },
++	{ CCI_REG8(0x0355), 0x80 },
++	{ CCI_REG8(0x0356), 0x09 },
++	{ CCI_REG8(0x0357), 0x60 },
++	{ CCI_REG8(0x301d), 0x30 },
++	{ CCI_REG8(0x3310), 0x0c },
++	{ CCI_REG8(0x3311), 0x80 },
++	{ CCI_REG8(0x3312), 0x09 },
++	{ CCI_REG8(0x3313), 0x60 },
++	{ CCI_REG8(0x331c), 0x01 },
++	{ CCI_REG8(0x331d), 0xae },
++	{ CCI_REG8(0x4084), 0x00 },
++	{ CCI_REG8(0x4085), 0x00 },
++	{ CCI_REG8(0x4086), 0x00 },
++	{ CCI_REG8(0x4087), 0x00 },
++	{ CCI_REG8(0x4400), 0x00 },
++	{ CCI_REG8(0x0830), 0x77 },
++	{ CCI_REG8(0x0831), 0x2f },
++	{ CCI_REG8(0x0832), 0x5f },
++	{ CCI_REG8(0x0833), 0x37 },
++	{ CCI_REG8(0x0834), 0x37 },
++	{ CCI_REG8(0x0835), 0x37 },
++	{ CCI_REG8(0x0836), 0xbf },
++	{ CCI_REG8(0x0837), 0x3f },
++	{ CCI_REG8(0x0839), 0x1f },
++	{ CCI_REG8(0x083a), 0x17 },
++	{ CCI_REG8(0x083b), 0x02 },
++	{ CCI_REG8(0x0202), 0x09 },
++	{ CCI_REG8(0x0203), 0x72 },
++	{ CCI_REG8(0x0205), 0x00 },
++	{ CCI_REG8(0x020e), 0x01 },
++	{ CCI_REG8(0x020f), 0x00 },
++	{ CCI_REG8(0x0210), 0x01 },
++	{ CCI_REG8(0x0211), 0x00 },
++	{ CCI_REG8(0x0212), 0x01 },
++	{ CCI_REG8(0x0213), 0x00 },
++	{ CCI_REG8(0x0214), 0x01 },
++	{ CCI_REG8(0x0215), 0x00 },
++	{ CCI_REG8(0x0230), 0x00 },
++	{ CCI_REG8(0x0231), 0x00 },
++	{ CCI_REG8(0x0233), 0x00 },
++	{ CCI_REG8(0x0234), 0x00 },
++	{ CCI_REG8(0x0235), 0x40 },
++	{ CCI_REG8(0x0238), 0x00 },
++	{ CCI_REG8(0x0239), 0x04 },
++	{ CCI_REG8(0x023b), 0x00 },
++	{ CCI_REG8(0x023c), 0x01 },
++	{ CCI_REG8(0x33b0), 0x04 },
++	{ CCI_REG8(0x33b1), 0x00 },
++	{ CCI_REG8(0x33b3), 0x00 },
++	{ CCI_REG8(0x33b4), 0x01 },
++	{ CCI_REG8(0x3800), 0x00 },
++	{ CCI_REG8(0x3a43), 0x01 },
++};
++
++static const struct cci_reg_sequence mode_1600x1200[] = {
++	{ CCI_REG8(0x011e), 0x18 },
++	{ CCI_REG8(0x011f), 0x00 },
++	{ CCI_REG8(0x0301), 0x0a },
++	{ CCI_REG8(0x0303), 0x01 },
++	{ CCI_REG8(0x0305), 0x0c },
++	{ CCI_REG8(0x0309), 0x0a },
++	{ CCI_REG8(0x030b), 0x02 },
++	{ CCI_REG8(0x030c), 0x01 },
++	{ CCI_REG8(0x030d), 0x77 },
++	{ CCI_REG8(0x030e), 0x01 },
++	{ CCI_REG8(0x3a06), 0x12 },
++	{ CCI_REG8(0x0108), 0x01 },
++	{ CCI_REG8(0x0112), 0x0a },
++	{ CCI_REG8(0x0113), 0x0a },
++	{ CCI_REG8(0x0381), 0x01 },
++	{ CCI_REG8(0x0383), 0x01 },
++	{ CCI_REG8(0x0385), 0x01 },
++	{ CCI_REG8(0x0387), 0x01 },
++	{ CCI_REG8(0x0390), 0x01 },
++	{ CCI_REG8(0x0391), 0x22 },
++	{ CCI_REG8(0x0392), 0x00 },
++	{ CCI_REG8(0x0401), 0x00 },
++	{ CCI_REG8(0x0404), 0x00 },
++	{ CCI_REG8(0x0405), 0x10 },
++	{ CCI_REG8(0x4082), 0x01 },
++	{ CCI_REG8(0x4083), 0x01 },
++	{ CCI_REG8(0x7006), 0x04 },
++	{ CCI_REG8(0x0700), 0x00 },
++	{ CCI_REG8(0x3a63), 0x00 },
++	{ CCI_REG8(0x4100), 0xf8 },
++	{ CCI_REG8(0x4203), 0xff },
++	{ CCI_REG8(0x4344), 0x00 },
++	{ CCI_REG8(0x441c), 0x01 },
++	{ CCI_REG8(0x0340), 0x05 },
++	{ CCI_REG8(0x0341), 0x6c },
++	{ CCI_REG8(0x0342), 0x0e },
++	{ CCI_REG8(0x0343), 0x10 },
++	{ CCI_REG8(0x0344), 0x00 },
++	{ CCI_REG8(0x0345), 0x28 },
++	{ CCI_REG8(0x0346), 0x00 },
++	{ CCI_REG8(0x0347), 0x20 },
++	{ CCI_REG8(0x0348), 0x0c },
++	{ CCI_REG8(0x0349), 0xa7 },
++	{ CCI_REG8(0x034a), 0x09 },
++	{ CCI_REG8(0x034b), 0x7f },
++	{ CCI_REG8(0x034c), 0x06 },
++	{ CCI_REG8(0x034d), 0x40 },
++	{ CCI_REG8(0x034e), 0x04 },
++	{ CCI_REG8(0x034f), 0xb0 },
++	{ CCI_REG8(0x0350), 0x00 },
++	{ CCI_REG8(0x0351), 0x00 },
++	{ CCI_REG8(0x0352), 0x00 },
++	{ CCI_REG8(0x0353), 0x00 },
++	{ CCI_REG8(0x0354), 0x06 },
++	{ CCI_REG8(0x0355), 0x40 },
++	{ CCI_REG8(0x0356), 0x04 },
++	{ CCI_REG8(0x0357), 0xb0 },
++	{ CCI_REG8(0x301d), 0x30 },
++	{ CCI_REG8(0x3310), 0x06 },
++	{ CCI_REG8(0x3311), 0x40 },
++	{ CCI_REG8(0x3312), 0x04 },
++	{ CCI_REG8(0x3313), 0xb0 },
++	{ CCI_REG8(0x331c), 0x00 },
++	{ CCI_REG8(0x331d), 0x78 },
++	{ CCI_REG8(0x4084), 0x00 },
++	{ CCI_REG8(0x4085), 0x00 },
++	{ CCI_REG8(0x4086), 0x00 },
++	{ CCI_REG8(0x4087), 0x00 },
++	{ CCI_REG8(0x4400), 0x00 },
++	{ CCI_REG8(0x0830), 0x5f },
++	{ CCI_REG8(0x0831), 0x1f },
++	{ CCI_REG8(0x0832), 0x3f },
++	{ CCI_REG8(0x0833), 0x27 },
++	{ CCI_REG8(0x0834), 0x1f },
++	{ CCI_REG8(0x0835), 0x17 },
++	{ CCI_REG8(0x0836), 0x67 },
++	{ CCI_REG8(0x0837), 0x27 },
++	{ CCI_REG8(0x0839), 0x1f },
++	{ CCI_REG8(0x083a), 0x17 },
++	{ CCI_REG8(0x083b), 0x02 },
++	{ CCI_REG8(0x0202), 0x05 },
++	{ CCI_REG8(0x0203), 0x68 },
++	{ CCI_REG8(0x0205), 0x00 },
++	{ CCI_REG8(0x020e), 0x01 },
++	{ CCI_REG8(0x020f), 0x00 },
++	{ CCI_REG8(0x0210), 0x01 },
++	{ CCI_REG8(0x0211), 0x00 },
++	{ CCI_REG8(0x0212), 0x01 },
++	{ CCI_REG8(0x0213), 0x00 },
++	{ CCI_REG8(0x0214), 0x01 },
++	{ CCI_REG8(0x0215), 0x00 },
++	{ CCI_REG8(0x0230), 0x00 },
++	{ CCI_REG8(0x0231), 0x00 },
++	{ CCI_REG8(0x0233), 0x00 },
++	{ CCI_REG8(0x0234), 0x00 },
++	{ CCI_REG8(0x0235), 0x40 },
++	{ CCI_REG8(0x0238), 0x00 },
++	{ CCI_REG8(0x0239), 0x04 },
++	{ CCI_REG8(0x023b), 0x00 },
++	{ CCI_REG8(0x023c), 0x01 },
++	{ CCI_REG8(0x33b0), 0x04 },
++	{ CCI_REG8(0x33b1), 0x00 },
++	{ CCI_REG8(0x33b3), 0x00 },
++	{ CCI_REG8(0x33b4), 0x01 },
++	{ CCI_REG8(0x3800), 0x00 },
++	{ CCI_REG8(0x3a43), 0x01 },
++};
++/* counts: init=186 cap=106 prev=106 */
++
++static const struct imx134_mode imx134_modes[] = {
++	[IMX134_MODE_3200x2400] = {
++		.width = 3200,
++		.height = 2400,
++		.vtl_def = 2422,
++		.htl_def = 3600,
++		.reg_list = {
++			.regs = mode_3200x2400,
++			.num_of_regs = ARRAY_SIZE(mode_3200x2400),
++		},
++	},
++	[IMX134_MODE_1600x1200] = {
++		.width = 1600,
++		.height = 1200,
++		.vtl_def = 1388,
++		.htl_def = 3600,
++		.reg_list = {
++			.regs = mode_1600x1200,
++			.num_of_regs = ARRAY_SIZE(mode_1600x1200),
++		},
++	},
++};
++
++static inline struct imx134 *sd_to_imx134(struct v4l2_subdev *sd)
++{
++	return container_of_const(sd, struct imx134, sd);
++}
++
++static inline struct imx134 *ctrl_to_imx134(struct v4l2_ctrl *ctrl)
++{
++	return container_of_const(ctrl->handler, struct imx134, hdl);
++}
++
++static u32 imx134_get_format_code(struct imx134 *sensor, u32 code, bool test)
++{
++	u32 i;
++
++	for (i = 0; i < ARRAY_SIZE(imx134_mbus_formats); i++)
++		if (imx134_mbus_formats[i] == code)
++			break;
++
++	if (i >= ARRAY_SIZE(imx134_mbus_formats))
++		i = 0;
++
++	if (test)
++		return imx134_mbus_formats[i];
++
++	i = (i & ~3) | (sensor->vflip->val ? 2 : 0) |
++	    (sensor->hflip->val ? 1 : 0);
++
++	return imx134_mbus_formats[i];
++}
++
++static int imx134_update_digital_gain(struct imx134 *sensor, u32 val)
++{
++	int ret = 0;
++
++	cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++			IMX134_GROUP_WRITE_ON,
++			IMX134_GROUP_WRITE_ON, &ret);
++
++	cci_write(sensor->regmap, IMX134_REG_DIG_GAIN_GREENR, val, &ret);
++	cci_write(sensor->regmap, IMX134_REG_DIG_GAIN_RED, val, &ret);
++	cci_write(sensor->regmap, IMX134_REG_DIG_GAIN_BLUE, val, &ret);
++	cci_write(sensor->regmap, IMX134_REG_DIG_GAIN_GREENB, val, &ret);
++
++	cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++			IMX134_GROUP_WRITE_ON, 0, &ret);
++
++	return ret;
++}
++
++static int imx134_set_ctrl(struct v4l2_ctrl *ctrl)
++{
++	struct imx134 *sensor = ctrl_to_imx134(ctrl);
++	struct device *dev = regmap_get_device(sensor->regmap);
++	int ret = 0;
++
++	if (ctrl->id == V4L2_CID_VBLANK) {
++		s64 max = sensor->cur_mode->height + ctrl->val -
++			  IMX134_INTEGRATION_TIME_OFFSET;
++
++		ret = __v4l2_ctrl_modify_range(sensor->exposure,
++					       sensor->exposure->minimum,
++					       max, sensor->exposure->step,
++					       max);
++		if (ret)
++			return ret;
++	}
++
++	/*
++	 * Applying V4L2 control value only happens
++	 * when power is up for streaming
++	 */
++	if (!pm_runtime_get_if_in_use(dev))
++		return 0;
++
++	switch (ctrl->id) {
++	case V4L2_CID_ANALOGUE_GAIN:
++		cci_write(sensor->regmap, IMX134_REG_ANALOG_GAIN, ctrl->val,
++			  &ret);
++		break;
++	case V4L2_CID_DIGITAL_GAIN:
++		ret = imx134_update_digital_gain(sensor, ctrl->val);
++		break;
++	case V4L2_CID_EXPOSURE:
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON,
++				IMX134_GROUP_WRITE_ON, &ret);
++		cci_write(sensor->regmap, IMX134_INTEGRATION_TIME, ctrl->val,
++			  &ret);
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON, 0, &ret);
++		break;
++	case V4L2_CID_HBLANK:
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON,
++				IMX134_GROUP_WRITE_ON, &ret);
++		cci_write(sensor->regmap, IMX134_HORIZONTAL_TOTAL_LENGTH,
++			  sensor->cur_mode->width + ctrl->val, &ret);
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON, 0, &ret);
++		break;
++	case V4L2_CID_VBLANK:
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON,
++				IMX134_GROUP_WRITE_ON, &ret);
++		cci_write(sensor->regmap, IMX134_VERTICAL_TOTAL_LENGTH,
++			  sensor->cur_mode->height + ctrl->val, &ret);
++		cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++				IMX134_GROUP_WRITE_ON, 0, &ret);
++		break;
++	case V4L2_CID_HFLIP:
++	case V4L2_CID_VFLIP:
++		cci_write(sensor->regmap, IMX134_IMAGE_ORIENTATION,
++			  sensor->hflip->val | sensor->vflip->val << 1, &ret);
++		break;
++	case V4L2_CID_TEST_PATTERN:
++		if (ctrl->val) {
++			cci_write(sensor->regmap,
++				  IMX134_TEST_PATTERN_ENABLE,
++				  IMX134_TEST_PATTERN_ENABLE_ON, &ret);
++			cci_write(sensor->regmap,
++				  IMX134_TEST_PATTERN_MODE, 0x00, &ret);
++			cci_write(sensor->regmap, IMX134_TEST_PATTERN,
++				  IMX134_TEST_PATTERN_BARS, &ret);
++		} else {
++			cci_write(sensor->regmap,
++				  IMX134_TEST_PATTERN_ENABLE, 0x00, &ret);
++		}
++		break;
++	default:
++		ret = -EINVAL;
++	}
++
++	pm_runtime_put(dev);
++
++	return ret;
++}
++
++static const struct v4l2_ctrl_ops imx134_ctrl_ops = {
++	.s_ctrl = imx134_set_ctrl,
++};
++
++static const char * const test_pattern_menu[] = {
++	"Disabled",
++	"Color Bars",
++};
++
++static int imx134_init_controls(struct imx134 *sensor)
++{
++	const struct v4l2_ctrl_ops *ops = &imx134_ctrl_ops;
++	struct device *dev = regmap_get_device(sensor->regmap);
++	const struct imx134_mode *mode = sensor->cur_mode;
++	struct v4l2_fwnode_device_properties props;
++	struct v4l2_ctrl_handler *hdl = &sensor->hdl;
++	int ret;
++
++	ret = v4l2_fwnode_device_parse(dev, &props);
++	if (ret < 0)
++		return ret;
++
++	v4l2_ctrl_handler_init(hdl, 13);
++
++	sensor->pixel_rate = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_PIXEL_RATE,
++					       IMX134_PIXEL_RATE,
++					       IMX134_PIXEL_RATE, 1,
++					       IMX134_PIXEL_RATE);
++
++	sensor->link_freq = v4l2_ctrl_new_int_menu(hdl, NULL,
++						   V4L2_CID_LINK_FREQ, 0, 0,
++						   &sensor->default_link_freq);
++	if (sensor->link_freq)
++		sensor->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_ANALOGUE_GAIN,
++			  IMX134_ANA_GAIN_MIN, IMX134_ANA_GAIN_MAX,
++			  IMX134_ANA_GAIN_STEP, IMX134_ANA_GAIN_DEFAULT);
++
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_DIGITAL_GAIN,
++			  IMX134_DGTL_GAIN_MIN, IMX134_DGTL_GAIN_MAX,
++			  IMX134_DGTL_GAIN_STEP, IMX134_DGTL_GAIN_DEFAULT);
++
++	sensor->hflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HFLIP, 0, 1, 1,
++					  0);
++	if (sensor->hflip)
++		sensor->hflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
++
++	sensor->vflip = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VFLIP, 0, 1, 1,
++					  0);
++	if (sensor->vflip)
++		sensor->vflip->flags |= V4L2_CTRL_FLAG_MODIFY_LAYOUT;
++
++	sensor->vblank = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VBLANK,
++					   mode->vtl_def - mode->height,
++					   IMX134_VTL_MAX - mode->height, 1,
++					   mode->vtl_def - mode->height);
++	sensor->hblank = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HBLANK,
++					   IMX134_HBLANK_MIN,
++					   IMX134_HTL_MAX - mode->width, 1,
++					   mode->htl_def - mode->width);
++
++	/*
++	 * The maximum coarse integration time is the frame length in lines
++	 * minus the margin.
++	 */
++	sensor->exposure = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE,
++					     IMX134_INTEGRATION_TIME_MIN,
++					     mode->vtl_def -
++					     IMX134_INTEGRATION_TIME_OFFSET,
++					     IMX134_INTEGRATION_TIME_STEP,
++					     mode->vtl_def -
++					     IMX134_INTEGRATION_TIME_OFFSET);
++
++	v4l2_ctrl_new_fwnode_properties(hdl, ops, &props);
++
++	v4l2_ctrl_new_std_menu_items(hdl, ops, V4L2_CID_TEST_PATTERN,
++				     ARRAY_SIZE(test_pattern_menu) - 1, 0, 0,
++				     test_pattern_menu);
++
++	if (hdl->error)
++		return hdl->error;
++
++	sensor->sd.ctrl_handler = hdl;
++
++	return 0;
++};
++
++static int imx134_enable_streams(struct v4l2_subdev *sd,
++				 struct v4l2_subdev_state *state, u32 pad,
++				 u64 streams_mask)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++	struct device *dev = regmap_get_device(sensor->regmap);
++	const struct imx134_mode *mode = sensor->cur_mode;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret < 0)
++		return ret;
++
++	/* The stock driver waits 30 ms before and after the mode table. */
++	msleep(30);
++
++	/* Apply default values of current mode */
++	ret = cci_multi_reg_write(sensor->regmap, mode->reg_list.regs,
++				  mode->reg_list.num_of_regs, NULL);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize the sensor\n");
++		goto err_rpm_put;
++	}
++
++	cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++			IMX134_GROUP_WRITE_ON,
++			IMX134_GROUP_WRITE_ON, &ret);
++	cci_write(sensor->regmap, IMX134_DATA_DEPTH,
++		  IMX134_DATA_DEPTH_RAW10 | IMX134_DATA_DEPTH_RAW10 << 8, &ret);
++	cci_update_bits(sensor->regmap, IMX134_GROUP_WRITE,
++			IMX134_GROUP_WRITE_ON, 0, &ret);
++
++	if (ret)
++		goto err_rpm_put;
++
++	ret = __v4l2_ctrl_handler_setup(&sensor->hdl);
++	if (ret)
++		goto err_rpm_put;
++
++	ret = cci_write(sensor->regmap, IMX134_STREAMING_MODE,
++			IMX134_MODE_STREAMING, NULL);
++	if (ret)
++		dev_err(dev, "failed to start stream");
++
++	/* vflip and hflip cannot change during streaming */
++	__v4l2_ctrl_grab(sensor->vflip, true);
++	__v4l2_ctrl_grab(sensor->hflip, true);
++
++	msleep(30);
++
++	return 0;
++
++err_rpm_put:
++	pm_runtime_put_autosuspend(dev);
++	return ret;
++}
++
++static int imx134_disable_streams(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *state, u32 pad,
++				  u64 streams_mask)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++	struct device *dev = regmap_get_device(sensor->regmap);
++	int ret;
++
++	ret = cci_write(sensor->regmap, IMX134_STREAMING_MODE,
++			IMX134_MODE_STANDBY, NULL);
++	if (ret)
++		dev_err(dev, "failed to stop stream\n");
++
++	__v4l2_ctrl_grab(sensor->vflip, false);
++	__v4l2_ctrl_grab(sensor->hflip, false);
++
++	pm_runtime_put_autosuspend(dev);
++
++	return ret;
++}
++
++static int imx134_initialize(struct imx134 *sensor)
++{
++	struct device *dev = regmap_get_device(sensor->regmap);
++	int ret = 0;
++
++	msleep(30);
++
++	cci_multi_reg_write(sensor->regmap, imx134_global_init,
++			    ARRAY_SIZE(imx134_global_init), &ret);
++	if (ret < 0) {
++		dev_err(dev, "Failed to initialize the sensor\n");
++		return ret;
++	}
++
++	return 0;
++}
++
++/* ----------------------------------------------------------------------------
++ * IMX134 Pad Subdev Init and Operations
++ */
++static int imx134_enum_mbus_code(struct v4l2_subdev *sd,
++				 struct v4l2_subdev_state *sd_state,
++				 struct v4l2_subdev_mbus_code_enum *code)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++
++	if (code->index >= ARRAY_SIZE(imx134_mbus_formats) / 4)
++		return -EINVAL;
++
++	code->code = imx134_get_format_code(sensor,
++					    imx134_mbus_formats[code->index *
++					    4], false);
++
++	return 0;
++}
++
++static int imx134_enum_frame_size(struct v4l2_subdev *sd,
++				  struct v4l2_subdev_state *sd_state,
++				  struct v4l2_subdev_frame_size_enum *fse)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++	u32 code;
++
++	if (fse->index >= ARRAY_SIZE(imx134_modes))
++		return -EINVAL;
++
++	code = imx134_get_format_code(sensor, fse->code, true);
++	if (fse->code != code)
++		return -EINVAL;
++
++	fse->min_width = imx134_modes[fse->index].width;
++	fse->max_width = fse->min_width;
++	fse->min_height = imx134_modes[fse->index].height;
++	fse->max_height = fse->min_height;
++
++	return 0;
++}
++
++static int imx134_set_format(struct v4l2_subdev *sd,
++			     struct v4l2_subdev_state *state,
++			     struct v4l2_subdev_format *format)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++	struct v4l2_mbus_framefmt *mbus_fmt = &format->format;
++	struct v4l2_mbus_framefmt *fmt;
++	const struct imx134_mode *mode;
++
++	mode = v4l2_find_nearest_size(imx134_modes, ARRAY_SIZE(imx134_modes),
++				      width, height,
++				      mbus_fmt->width, mbus_fmt->height);
++
++	fmt = v4l2_subdev_state_get_format(state, format->pad);
++
++	if (format->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
++		int ret;
++
++		sensor->cur_mode = mode;
++
++		ret = __v4l2_ctrl_modify_range(sensor->vblank,
++					       mode->vtl_def - mode->height,
++					       IMX134_VTL_MAX - mode->height,
++					       1,
++					       mode->vtl_def - mode->height);
++		if (ret)
++			return ret;
++
++		ret = __v4l2_ctrl_s_ctrl(sensor->vblank, mode->vtl_def -
++					 mode->height);
++		if (ret)
++			return ret;
++
++		ret = __v4l2_ctrl_modify_range(sensor->hblank,
++					       IMX134_HBLANK_MIN,
++					       IMX134_HTL_MAX - mode->width,
++					       1,
++					       mode->htl_def - mode->width);
++		if (ret)
++			return ret;
++
++		ret = __v4l2_ctrl_s_ctrl(sensor->hblank, mode->htl_def -
++					 mode->width);
++		if (ret)
++			return ret;
++	}
++
++	fmt->code = imx134_get_format_code(sensor, mbus_fmt->code, false);
++	fmt->width = mode->width;
++	fmt->height = mode->height;
++	fmt->colorspace = V4L2_COLORSPACE_RAW;
++
++	*mbus_fmt = *fmt;
++
++	return 0;
++}
++
++static int imx134_init_state(struct v4l2_subdev *sd,
++			     struct v4l2_subdev_state *sd_state)
++{
++	struct imx134 *sensor = sd_to_imx134(sd);
++	const struct imx134_mode *mode = sensor->cur_mode;
++	struct v4l2_mbus_framefmt *fmt;
++
++	fmt = v4l2_subdev_state_get_format(sd_state, 0);
++
++	fmt->code = MEDIA_BUS_FMT_SRGGB10_1X10;
++	fmt->width = mode->width;
++	fmt->height = mode->height;
++	fmt->field = V4L2_FIELD_NONE;
++	fmt->colorspace = V4L2_COLORSPACE_RAW;
++	fmt->ycbcr_enc = V4L2_YCBCR_ENC_601;
++	fmt->quantization = V4L2_QUANTIZATION_FULL_RANGE;
++	fmt->xfer_func = V4L2_XFER_FUNC_NONE;
++
++	return 0;
++}
++
++static const struct v4l2_subdev_video_ops imx134_video_ops = {
++	.s_stream = v4l2_subdev_s_stream_helper,
++};
++
++static const struct v4l2_subdev_pad_ops imx134_pad_ops = {
++	.enum_mbus_code = imx134_enum_mbus_code,
++	.enum_frame_size = imx134_enum_frame_size,
++	.get_fmt = v4l2_subdev_get_fmt,
++	.set_fmt = imx134_set_format,
++	.enable_streams = imx134_enable_streams,
++	.disable_streams = imx134_disable_streams,
++};
++
++static const struct v4l2_subdev_ops imx134_subdev_ops = {
++	.video = &imx134_video_ops,
++	.pad = &imx134_pad_ops,
++};
++
++static const struct media_entity_operations imx134_subdev_entity_ops = {
++	.link_validate = v4l2_subdev_link_validate,
++};
++
++static const struct v4l2_subdev_internal_ops imx134_internal_ops = {
++	.init_state = imx134_init_state,
++};
++
++static int imx134_init_subdev(struct imx134 *sensor, struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct v4l2_subdev *sd = &sensor->sd;
++	struct media_pad *pad = &sensor->pad;
++	struct v4l2_ctrl_handler *hdl = &sensor->hdl;
++	int ret;
++
++	/* Initialize the subdev. */
++	v4l2_i2c_subdev_init(sd, client, &imx134_subdev_ops);
++
++	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
++	sd->internal_ops = &imx134_internal_ops;
++
++	/* Initialize the media entity. */
++	sd->entity.function = MEDIA_ENT_F_CAM_SENSOR;
++	sd->entity.ops = &imx134_subdev_entity_ops;
++	pad->flags = MEDIA_PAD_FL_SOURCE;
++
++	ret = media_entity_pads_init(&sd->entity, 1, pad);
++	if (ret < 0) {
++		dev_err(dev, "failed to init entity pads: %d", ret);
++		return ret;
++	}
++
++	/* Initialize the control handler. */
++	ret = imx134_init_controls(sensor);
++	if (ret)
++		goto error;
++
++	return 0;
++error:
++	v4l2_ctrl_handler_free(hdl);
++	media_entity_cleanup(&sd->entity);
++	return ret;
++};
++
++/* ----------------------------------------------------------------------------
++ * Power Management
++ */
++
++static int imx134_power_on(struct imx134 *sensor)
++{
++	int ret;
++
++	if (sensor->reset)
++		gpiod_set_value(sensor->reset, 1);
++
++	ret = regulator_bulk_enable(ARRAY_SIZE(imx134_supplies),
++				    sensor->supplies);
++	if (ret < 0)
++		return ret;
++
++	usleep_range(500, 600);
++
++	if (sensor->reset)
++		gpiod_set_value(sensor->reset, 0);
++
++	usleep_range(200, 250);
++
++	ret = clk_prepare_enable(sensor->extclk);
++	if (ret < 0)
++		goto error_regulator;
++
++	usleep_range(200, 250);
++
++	return 0;
++
++error_regulator:
++	regulator_bulk_disable(ARRAY_SIZE(imx134_supplies), sensor->supplies);
++	return ret;
++}
++
++static void imx134_power_off(struct imx134 *sensor)
++{
++	if (sensor->reset)
++		gpiod_set_value(sensor->reset, 1);
++	usleep_range(1000, 2000);
++
++	clk_disable_unprepare(sensor->extclk);
++	regulator_bulk_disable(ARRAY_SIZE(imx134_supplies), sensor->supplies);
++}
++
++static int __maybe_unused imx134_pm_runtime_resume(struct device *dev)
++{
++	struct v4l2_subdev *sd = dev_get_drvdata(dev);
++	struct imx134 *sensor = sd_to_imx134(sd);
++	int ret;
++
++	ret = imx134_power_on(sensor);
++	if (ret)
++		return ret;
++
++	ret = imx134_initialize(sensor);
++	if (ret) {
++		imx134_power_off(sensor);
++		return ret;
++	}
++
++	return 0;
++}
++
++static int __maybe_unused imx134_pm_runtime_suspend(struct device *dev)
++{
++	struct v4l2_subdev *sd = dev_get_drvdata(dev);
++	struct imx134 *sensor = sd_to_imx134(sd);
++
++	imx134_power_off(sensor);
++
++	return 0;
++}
++
++static const struct dev_pm_ops imx134_pm_ops = {
++	SET_RUNTIME_PM_OPS(imx134_pm_runtime_suspend,
++			   imx134_pm_runtime_resume, NULL)
++};
++
++/* ----------------------------------------------------------------------------
++ * Probe & Remove
++ */
++
++static int imx134_identify_module(struct imx134 *sensor)
++{
++	struct device *dev = regmap_get_device(sensor->regmap);
++	u64 hi, lo;
++	int ret = 0;
++
++	cci_read(sensor->regmap, IMX134_PRODUCT_ID_HI, &hi, &ret);
++	cci_read(sensor->regmap, IMX134_PRODUCT_ID_LO, &lo, &ret);
++	if (ret)
++		return ret;
++
++	if ((hi << 8 | lo) != IMX134_CHIP_ID) {
++		dev_err(dev, "chip id mismatch: %x!=%04llx", IMX134_CHIP_ID,
++			hi << 8 | lo);
++		return -ENXIO;
++	}
++
++	dev_dbg(dev, "module IMX%04llx\n", hi << 8 | lo);
++
++	return 0;
++}
++
++static int imx134_clk_init(struct imx134 *sensor)
++{
++	struct device *dev = regmap_get_device(sensor->regmap);
++	u64 extclk_rate;
++
++	extclk_rate = clk_get_rate(sensor->extclk);
++	if (extclk_rate != IMX134_EXTCLK_RATE)
++		return dev_err_probe(dev, -EINVAL,
++				     "Unsupported EXTCLK rate %llu\n",
++				     extclk_rate);
++
++	if (sensor->bus_cfg.nr_of_link_frequencies != 1 ||
++	    sensor->bus_cfg.link_frequencies[0] != IMX134_LINK_FREQ)
++		return dev_err_probe(dev, -EINVAL,
++				     "Invalid link-frequency, expected %llu\n",
++				     IMX134_LINK_FREQ);
++
++	return 0;
++}
++
++static int imx134_parse_dt(struct imx134 *sensor)
++{
++	struct device *dev = regmap_get_device(sensor->regmap);
++	struct fwnode_handle *fwnode = dev_fwnode(dev);
++	struct fwnode_handle *ep;
++	int ret;
++
++	ep = fwnode_graph_get_next_endpoint(fwnode, NULL);
++	if (!ep) {
++		dev_err(dev, "No endpoint found\n");
++		return -EINVAL;
++	}
++
++	ret = v4l2_fwnode_endpoint_alloc_parse(ep, &sensor->bus_cfg);
++	fwnode_handle_put(ep);
++	if (ret < 0) {
++		dev_err(dev, "Failed to parse endpoint\n");
++		goto error;
++	}
++
++	sensor->bus_cfg.bus_type = V4L2_MBUS_CSI2_DPHY;
++
++	/* Check the number of MIPI CSI2 data lanes */
++	if (sensor->bus_cfg.bus.mipi_csi2.num_data_lanes > 2) {
++		dev_err(dev, "number of lanes is more than 2\n");
++		ret = -EINVAL;
++		goto error;
++	}
++
++	return 0;
++
++error:
++	v4l2_fwnode_endpoint_free(&sensor->bus_cfg);
++	return ret;
++}
++
++static int imx134_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct imx134 *sensor;
++	int ret;
++
++	sensor = devm_kzalloc(dev, sizeof(*sensor), GFP_KERNEL);
++	if (!sensor)
++		return -ENOMEM;
++
++	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
++	if (IS_ERR(sensor->regmap))
++		return dev_err_probe(dev, PTR_ERR(sensor->regmap),
++				     "Failed to allocate register map\n");
++
++	sensor->extclk = devm_v4l2_sensor_clk_get(dev, NULL);
++	if (IS_ERR(sensor->extclk))
++		return dev_err_probe(dev, PTR_ERR(sensor->extclk),
++				     "Failed to get clock\n");
++
++	sensor->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(sensor->reset))
++		return dev_err_probe(dev, PTR_ERR(sensor->reset),
++				     "Failed to get reset GPIO\n");
++
++	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(imx134_supplies),
++					    imx134_supplies,
++					    &sensor->supplies);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "Failed to get regulators\n");
++
++	ret = imx134_parse_dt(sensor);
++	if (ret < 0)
++		return ret;
++
++	ret = imx134_clk_init(sensor);
++	if (ret < 0)
++		goto error_ep_free;
++
++	ret = imx134_power_on(sensor);
++	if (ret < 0) {
++		dev_err_probe(dev, ret, "Could not power on the device\n");
++		goto error_ep_free;
++	}
++
++	ret = imx134_identify_module(sensor);
++	if (ret < 0) {
++		dev_err_probe(dev, ret, "Could not identify module\n");
++		goto error_power_off;
++	}
++
++	sensor->cur_mode = &imx134_modes[IMX134_MODE_3200x2400];
++	sensor->default_link_freq = IMX134_LINK_FREQ;
++
++	ret = imx134_initialize(sensor);
++	if (ret < 0)
++		goto error_power_off;
++
++	ret = imx134_init_subdev(sensor, client);
++	if (ret < 0) {
++		dev_err(dev, "failed to init controls: %d", ret);
++		goto error_v4l2_ctrl_handler_free;
++	}
++
++	ret = v4l2_subdev_init_finalize(&sensor->sd);
++	if (ret)
++		goto error_v4l2_ctrl_handler_free;
++
++	pm_runtime_set_active(dev);
++	pm_runtime_enable(dev);
++
++	ret = v4l2_async_register_subdev_sensor(&sensor->sd);
++	if (ret < 0) {
++		dev_err(dev, "failed to register V4L2 subdev: %d", ret);
++		goto error_pm;
++	}
++
++	pm_runtime_set_autosuspend_delay(dev, 1000);
++	pm_runtime_use_autosuspend(dev);
++	pm_runtime_idle(dev);
++
++	return 0;
++
++error_pm:
++	v4l2_subdev_cleanup(&sensor->sd);
++	pm_runtime_disable(dev);
++	pm_runtime_set_suspended(dev);
++
++error_v4l2_ctrl_handler_free:
++	v4l2_ctrl_handler_free(&sensor->hdl);
++	media_entity_cleanup(&sensor->sd.entity);
++
++error_power_off:
++	imx134_power_off(sensor);
++
++error_ep_free:
++	v4l2_fwnode_endpoint_free(&sensor->bus_cfg);
++
++	return ret;
++}
++
++static void imx134_remove(struct i2c_client *client)
++{
++	struct v4l2_subdev *sd = i2c_get_clientdata(client);
++	struct imx134 *sensor = sd_to_imx134(sd);
++
++	v4l2_async_unregister_subdev(&sensor->sd);
++	v4l2_subdev_cleanup(sd);
++	media_entity_cleanup(&sensor->sd.entity);
++	v4l2_ctrl_handler_free(&sensor->hdl);
++	v4l2_fwnode_endpoint_free(&sensor->bus_cfg);
++
++	/*
++	 * Disable runtime PM. In case runtime PM is disabled in the kernel,
++	 * make sure to turn power off manually.
++	 */
++	pm_runtime_disable(&client->dev);
++	if (!pm_runtime_status_suspended(&client->dev)) {
++		imx134_power_off(sensor);
++		pm_runtime_set_suspended(&client->dev);
++	}
++}
++
++static const struct of_device_id imx134_of_match[] = {
++	{ .compatible = "sony,imx134" },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, imx134_of_match);
++
++static struct i2c_driver imx134_i2c_driver = {
++	.driver = {
++		.name = "imx134",
++		.of_match_table = imx134_of_match,
++		.pm = &imx134_pm_ops,
++	},
++	.probe = imx134_probe,
++	.remove = imx134_remove,
++};
++module_i2c_driver(imx134_i2c_driver);
++
++MODULE_AUTHOR("marathon-shell <marathon@localhost>");
++MODULE_DESCRIPTION("Sony IMX134 CMOS Image Sensor driver");
++MODULE_LICENSE("GPL");

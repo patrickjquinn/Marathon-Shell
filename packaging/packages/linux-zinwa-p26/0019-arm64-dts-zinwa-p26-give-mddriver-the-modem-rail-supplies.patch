@@ -1,0 +1,20 @@
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1397,6 +1397,17 @@
+ 		ccci-infracfg = <&infracfg_ao>;
+ 		ccci-topckgen = <&topckgen>;
+ 		ccci_spmsleep = <&apccci_mdo1>;
++		/*
++		 * The modem rail voltages, as in the live FDT (p26-host.dts,
++		 * /soc/mddriver: md_vmodem = md_vsram = <0xc96a8 0xc96a8>, 825 mV).
++		 * The ECCCI md1_pmic_setting_on() walks md_reg_table ("md_vmodem",
++		 * "md_vsram"); without these supplies it gets -ENODEV and skips
++		 * the whole step, leaving CP at the PMIC defaults (625 / 775 mV).
++		 */
++		md_vmodem-supply = <&mt6366_vmodem_reg>;
++		md_vmodem = <825000 825000>;
++		md_vsram-supply = <&mt6366_vsram_core_reg>;
++		md_vsram = <825000 825000>;
+ 	};
+ 
+ 	ccifdriver@10209000 {

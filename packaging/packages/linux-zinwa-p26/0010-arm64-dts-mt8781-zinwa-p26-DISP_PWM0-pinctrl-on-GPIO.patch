@@ -1,0 +1,77 @@
+From 164df933ef8052dbf0b62b89d09533417955f1d8 Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@smu.edu.cn>
+Date: Tue, 1 Dec 2026 20:50:46 +0800
+Subject: [PATCH 10/11] arm64: dts: mt8781-zinwa-p26: DISP_PWM0 pinctrl on
+ GPIO84
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The backlight TODO is closed from the xelex 5.10 vendor tree
+(LineageOS/android_kernel_xelex_mt6789 @ lineage-24.0): its
+mt6789-pinfunc.h defines PINMUX_GPIO84__FUNC_DISP_PWM (mode 1) and
+the q30 panel driver comments that GPIO84 is muxed to DISP_PWM by
+pinmux, not requested as a plain GPIO. The q30_v1_factory overlay
+dims with pwms = <&disp_pwm 0 39385> (~25.4 kHz) — replace the
+placeholder 2048 ns period with that value.
+---
+ .../boot/dts/mediatek/mt8781-zinwa-p26.dts    | 34 +++++++++++++------
+ 1 file changed, 24 insertions(+), 10 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+index c8d496c72..2d96e864c 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1637,25 +1637,39 @@ &usb2 {
+ };
+ 
+ /* ------------------------------------------------------------------ *
+- * LCD backlight — DISP_PWM0 hardware dimming. The stock DTB carries
+- * disp_pwm0@1100e000 and an mtk_leds "lcd-backlight" with
+- * max-hw-brightness 0x7ff (11-bit PWM), so unlike the MT6895 boards
+- * (pure panel DCS 0x51) the P26 dims through the display PWM.
++ * LCD backlight — DISP_PWM0 hardware dimming (GPIO84, mode 1).
++ * The stock DTB carries disp_pwm0@1100e000 and an mtk_leds
++ * "lcd-backlight" with max-hw-brightness 0x7ff (11-bit PWM), so
++ * unlike the MT6895 boards (pure panel DCS 0x51) the P26 dims
++ * through the display PWM.
+  *
+- * TODO(phase 2): the PWM output pin is not described in the stock
+- * DTB (the vendor leds_mtk driver muxes it internally); find it by
+- * probing the device (or the 5.10 vendor leds_mtk/pinctrl source)
+- * and add the pinctrl. Brightness levels are placeholders until the
+- * panel driver (task 4) says what the lcm driver actually sent.
++ * The vendor LEDs driver muxes GPIO84 to DISP_PWM internally; the
++ * xelex 5.10 tree spells it out (mt6789-pinfunc.h:550
++ * PINMUX_GPIO84__FUNC_DISP_PWM, confirmed by the q30 panel driver's
++ * comment) and the q30_v1_factory overlay dims with
++ * pwms = <&disp_pwm 0 39385> (~25.4 kHz). The panel driver also
++ * accepts a 0x51 DCS brightness (vendor init uses 0x80), so the
++ * task-4 panel driver can double-check this route on the device.
+  * ------------------------------------------------------------------ */
++&pio {
++	disp_pwm0_pins: disp-pwm0-pins {
++		pins-cmd-dat {
++			pinmux = <BOARD_PINMUX(84, 1)>;
++			bias-disable;
++		};
++	};
++};
++
+ &disp_pwm0 {
+ 	status = "okay";
++	pinctrl-names = "default";
++	pinctrl-0 = <&disp_pwm0_pins>;
+ };
+ 
+ / {
+ 	backlight: backlight {
+ 		compatible = "pwm-backlight";
+-		pwms = <&disp_pwm0 0 2048>;
++		pwms = <&disp_pwm0 0 39385>;
+ 		brightness-levels = <0 1 2 4 8 16 32 64 128 255>;
+ 		default-brightness-level = <8>;
+ 	};
+-- 
+2.53.0
+

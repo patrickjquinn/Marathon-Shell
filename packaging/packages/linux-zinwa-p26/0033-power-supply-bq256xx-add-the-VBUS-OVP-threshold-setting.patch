@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 11:00:00 +0800
+Subject: [PATCH] power: supply: bq256xx: add the VBUS OVP threshold setting
+
+REG06 bits 7:6 select the VBUS over-voltage protection threshold
+(5.85/6.5/11/14 V). The power-on default, 6.5 V, is meant for 5 V
+input: with a USB-PD charger that negotiates 9 V the charger trips OVP
+and reports no input at all (VBUS_STAT = 0), so it never starts charging
+even though the Type-C port has a contract.
+
+Read the threshold from an optional "ti,vbus-ovp-microvolt" property
+and program it in hw_init. The Zinwa P26's UPM6922 (BQ25601 clone with
+an HV input path) uses 14 V like its stock driver's vac-ovp setting.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/power/supply/bq256xx_charger.c            | 33 +++++++++++++++++++++
+ .../devicetree/bindings/power/supply/bq256xx.yaml |  5 ++++
+ 2 files changed, 38 insertions(+)
+
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -43,6 +43,13 @@
+ #define BQ256XX_TS_IGNORE		BIT(6)
+ #define BQ256XX_TS_IGNORE_SHIFT		6
+ 
++#define BQ256XX_VBUS_OVP_MASK		GENMASK(7, 6)
++#define BQ256XX_VBUS_OVP_SHIFT		6
++#define BQ256XX_VBUS_OVP_5P85V		0
++#define BQ256XX_VBUS_OVP_6P5V		1
++#define BQ256XX_VBUS_OVP_11V		2
++#define BQ256XX_VBUS_OVP_14V		3
++
+ #define BQ256XX_VINDPM_MASK		GENMASK(3, 0)
+ #define BQ256XX_VINDPM_STEP_uV		100000
+ #define BQ256XX_VINDPM_OFFSET_uV	3900000
+@@ -171,6 +178,7 @@
+ 	u32 iterm;
+ 	u32 iprechg;
+ 	u32 vindpm;
++	u32 vbus_ovp;
+ 	u32 ichg_max;
+ 	u32 vbatreg_max;
+ 	bool ts_ignore;
+@@ -1611,6 +1619,33 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (bq->init_data.vbus_ovp) {
++		u32 code;
++
++		switch (bq->init_data.vbus_ovp) {
++		case 5850000:
++			code = BQ256XX_VBUS_OVP_5P85V;
++			break;
++		case 6500000:
++			code = BQ256XX_VBUS_OVP_6P5V;
++			break;
++		case 11000000:
++			code = BQ256XX_VBUS_OVP_11V;
++			break;
++		case 14000000:
++			code = BQ256XX_VBUS_OVP_14V;
++			break;
++		default:
++			return -EINVAL;
++		}
++		ret = regmap_update_bits(bq->regmap,
++					 BQ256XX_CHARGER_CONTROL_2,
++					 BQ256XX_VBUS_OVP_MASK,
++					 code << BQ256XX_VBUS_OVP_SHIFT);
++		if (ret)
++			return ret;
++	}
++
+ 	/*
+ 	 * The bootloader may hand the charger over with charging disabled
+ 	 * (CHG_CONFIG=0) and/or the input path in Hi-Z, with the I2C watchdog
+@@ -1739,6 +1774,9 @@
+ 	if (ret)
+ 		bq->init_data.iindpm = bq->chip_info->bq256xx_def_iindpm;
+ 
++	device_property_read_u32(bq->dev, "ti,vbus-ovp-microvolt",
++				 &bq->init_data.vbus_ovp);
++
+ 	bq->init_data.ts_ignore = device_property_read_bool(bq->dev, "ti,no-thermistor");
+ 
+ 	return 0;
+--- a/Documentation/devicetree/bindings/power/supply/bq256xx.yaml
++++ b/Documentation/devicetree/bindings/power/supply/bq256xx.yaml
+@@ -66,6 +66,11 @@
+       Interrupt sends an active low, 256 μs pulse to host to report the charger
+       device status and faults.
+ 
++  ti,vbus-ovp-microvolt:
++    description: VBUS over-voltage protection threshold (5850/6500/11000/14000 mV)
++    $ref: /schemas/types.yaml#/definitions/uint32
++    enum: [ 5850000, 6500000, 11000000, 14000000 ]
++
+   ti,no-thermistor:
+     type: boolean
+     description: Indicates that no thermistor is connected to the TS pin
