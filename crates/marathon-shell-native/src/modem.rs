@@ -2012,6 +2012,13 @@ async fn discover(
     if state.path.as_ref() == Some(&path) {
         return true;
     }
+    // Listened to before it is read: a property that changed in between, the
+    // operator's name as the modem registers, would never be heard of.
+    *events = Some(modem_events(bus, path.clone()).await);
+    let interfaces = match manager.get_managed_objects().await {
+        Ok(mut objects) => objects.remove(&path).unwrap_or(interfaces),
+        Err(_) => interfaces,
+    };
     let voice = interfaces.keys().any(|i| i.as_str() == VOICE);
     *state = Snapshot {
         path: Some(path.clone()),
@@ -2049,7 +2056,6 @@ async fn discover(
     for broadcast in broadcasts {
         load_broadcast(bus, qt, broadcast).await;
     }
-    *events = Some(modem_events(bus, path).await);
     true
 }
 
