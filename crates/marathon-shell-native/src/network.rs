@@ -1263,8 +1263,6 @@ async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
         airplane_bluetooth: Vec::new(),
         links_due: false,
     };
-    actor.start().await;
-
     let events = commands
         .map(Event::Command)
         .chain(stream::once(Event::Closed))
@@ -1275,6 +1273,8 @@ async fn run(qt: Qt, commands: Receiver<Command>, taps: Receiver<u32>) {
         .or(Timer::interval(Duration::from_secs(30)).map(|_| Event::Rescan))
         .or(Timer::interval(Duration::from_secs(15)).map(|_| Event::PortalRecheck));
     let mut events = std::pin::pin!(events);
+    // Read once listening: a link that came up in between would stay unseen.
+    actor.start().await;
     while let Some(event) = events.next().await {
         match event {
             Event::Command(command) => actor.handle(command).await,
