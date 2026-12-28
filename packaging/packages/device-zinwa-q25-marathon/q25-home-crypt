@@ -6,7 +6,9 @@
 # screen or the keyboard; Plymouth's prompt if the pad cannot start, unl0kr's
 # on-screen keyboard without a keyboard. The first boot makes the container
 # and copies /home in. A developer image nobody types a PIN on starts without
-# /home after three minutes: its key then logs in over Wi-Fi and unlocks it.
+# /home after three minutes, as does any image whose boot entry root gave
+# marathon.unattended=1, to test a restart with nobody at the phone: a key
+# already on the phone then logs in over Wi-Fi and unlocks it.
 set -u
 name=q25-home
 mapper=/dev/mapper/$name
@@ -52,6 +54,10 @@ dev_image() {
 	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
 }
 
+goes_on_alone() {
+	dev_image || grep -qw 'marathon\.unattended=1' /proc/cmdline
+}
+
 # marathon-shell-bin's PIN pad (marathon-carrier-home-crypt's), drawn in
 # software on dumb buffers: the GPU is not set up this early
 # (q25-gpu-prepare). It runs $open with each PIN and says "open" once one
@@ -75,7 +81,7 @@ pin_pad() {
 			MARATHON_FORCE_DPI=240 /usr/bin/marathon-shell-bin --home-unlock -- $open
 	) > "$pad.out" &
 	pid=$!
-	if dev_image; then
+	if goes_on_alone; then
 		(sleep 180 && : > "$unattended" && kill $pid) > /dev/null 2>&1 &
 		timer=$!
 	fi
@@ -110,7 +116,7 @@ unlock() {
 		return 0
 	fi
 	if [ -e "$unattended" ]; then
-		log "developer image: no PIN typed, starting without /home"
+		log "no PIN typed, starting without /home"
 		return 1
 	fi
 	log "the PIN pad failed; Plymouth asks instead"
