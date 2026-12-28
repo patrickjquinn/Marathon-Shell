@@ -33,6 +33,13 @@ alsa_devs_om = ObjectManager {
   }
 }
 
+bluez_devs_om = ObjectManager {
+  Interest {
+    type = "device",
+    Constraint { "device.api", "=", "bluez5" },
+  }
+}
+
 function speakerphone ()
   return Settings.get_boolean ("marathon.call.speakerphone")
 end
@@ -112,11 +119,25 @@ SimpleEventHook {
     -- Any call profile, as WirePlumber's own script chose, where none
     -- differs by output.
     local any = nil
+    -- p26-call-audio puts the call on a Bluetooth SCO headset by switching
+    -- the bluez card to headset-head-unit: route the modem to the userspace
+    -- front ends (DL2/UL2) instead of the codec in that case.
+    local bt = false
+    for d in bluez_devs_om:iterate () do
+      for p in d:iterate_params ("Profile") do
+        local profile = cutils.parseParam (p, "Profile")
+        if profile and string.find (profile.name, "^headset%-head%-unit") then
+          bt = true
+        end
+      end
+    end
 
     for p in device:iterate_params ("EnumProfile") do
       local profile = cutils.parseParam (p, "EnumProfile")
       if profile and profile.available ~= "no" then
-        if named then
+        if bt and string.find (profile.name, "^Voice Call BT") then
+          best = profile
+        elseif named and not bt then
           if profile.name == named then
             best = profile
           end
