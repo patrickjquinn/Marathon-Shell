@@ -1,0 +1,15 @@
+[Unit]
+Description=P26 touch power rails (GPIO27 touchscreen, GPIO159 touchpad)
+DefaultDependencies=no
+After=systemd-udev-trigger.service systemd-modules-load.service
+Before=sysinit.target systemd-udev-settle.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/marathon/p26-touch-power
+ExecStartPost=/bin/sh -c "sleep 1; /usr/libexec/marathon/p26-touch-bind; true"
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=sysinit.target

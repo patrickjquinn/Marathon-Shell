@@ -1,0 +1,7 @@
+# Zinwa P26: ICM-42607-P accelerometer frame -> iio-sensor-proxy frame.
+# The panel is square (1440x1440), so "upright" is the keyboard-face/hinge
+# side. Verify with a tilt: hold the device upright, screen toward you, and
+# check /sys/bus/iio/devices/iio:device3/in_accel_*_raw plus the shell's
+# orientation. iio-sensor-proxy reads the udev property, not the driver's
+# mount_matrix attribute (same arrangement as the Q25's 61-q25-sensor-local).
+SUBSYSTEM=="iio", ATTR{name}=="icm42607p-accel", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, 1"

@@ -1,0 +1,6 @@
+# P26 storage is UFS (sda/sdb/sdc), which marathon-base-config's
+# 61-marathon-iosched.rules does not cover (it sets BFQ on mmcblk and
+# io_poll on nvme). PERFORMANCE_VALIDATION.md picks kyber for UFS/mobile
+# flash for interactive read latency, and 128 KB read-ahead as the mmcblk
+# rule does; the stock 1024 KB read-ahead pulls too much per small read.
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]", ATTR{queue/scheduler}="kyber", ATTR{queue/read_ahead_kb}="128"

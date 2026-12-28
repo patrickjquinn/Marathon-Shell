@@ -1,0 +1,9 @@
+# Use the P26 session wrapper for BOTH first login and subsequent logins.
+[terminal]
+vt = 1
+[default_session]
+command = "/usr/libexec/marathon/p26-shell-session"
+user = "user"
+[initial_session]
+command = "/usr/libexec/marathon/p26-shell-session"
+user = "user"
