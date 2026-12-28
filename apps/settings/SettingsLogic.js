@@ -15,6 +15,7 @@ const pages = {
     wallpaper: "AmbiencePage.qml",
     datetime: "DateTimePage.qml",
     timezone: "TimeZonePage.qml",
+    language: "LanguagePage.qml",
     sound: "SoundPage.qml",
     notifications: "NotificationsPage.qml",
     storage: "StoragePage.qml",
@@ -100,6 +101,7 @@ const sections = [
             { page: "notifications", title: qsTr("Notifications"), icon: "image://theme/icon-m-notifications", keywords: "alerts lock screen per-app do not disturb" },
             { page: "quicksettings", title: qsTr("Quick settings"), icon: "image://theme/icon-m-toggle", keywords: "tiles shade toggles" },
             { page: "datetime", title: qsTr("Date and time"), icon: "image://theme/icon-m-clock", keywords: "time zone timezone clock 24-hour 12-hour format city" },
+            { page: "language", title: qsTr("Language"), icon: "image://theme/icon-m-language", keywords: "language locale region 中文 chinese english input system" },
             { page: "battery", title: qsTr("Battery"), icon: "image://theme/icon-m-battery", keywords: "power saver profile charging" },
             { page: "storage", title: qsTr("Storage"), icon: "image://theme/icon-m-storage", keywords: "disk space memory usage free" },
             { page: "keyboard", title: qsTr("Keyboard"), icon: "image://theme/icon-m-keyboard", keywords: "language autocorrect predictions typing capitalize speed keys shortcuts launch apps remap remapping key mapping" },
@@ -299,6 +301,7 @@ function scaleDescription(scale, deviceDefault) {
 // What the key between the volume keys does (Settings.assistKeyPress, assistKeyHold).
 const assistKeyActions = [
     { id: "camera", title: qsTr("Open Camera") },
+    { id: "language", title: qsTr("Switch Chinese / English") },
     { id: "pilot", title: qsTr("Ask Pilot") },
     { id: "pilot-voice", title: qsTr("Talk to Pilot") },
     { id: "none", title: qsTr("Do nothing") }

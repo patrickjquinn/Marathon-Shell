@@ -16,6 +16,14 @@ Page {
     // Only present once the app runner shares the shell's wallpaper list.
     readonly property var wallpapers: typeof Wallpapers !== "undefined" ? Wallpapers : null
 
+    // The native name of the language the system speaks; English when the
+    // setting is unset, which is what resolve() falls back to.
+    function languageName(code) {
+        const wanted = code || "en";
+        const found = Settings.availableLanguages.find(l => l.code === wanted);
+        return found ? found.nativeName : "English";
+    }
+
     // No mobile network entry on devices without a modem, no erasing
     // where the image can't erase itself, no Android apps without Android,
     // no developer tools without SSH and no assistant key without the key.
@@ -42,6 +50,8 @@ Page {
             return Audio.muted ? qsTr("Muted") : qsTr("Volume %1%").arg(Logic.percent(Audio.volume));
         case "datetime":
             return Logic.zoneCity(Settings.timeZone);
+        case "language":
+            return page.languageName(Settings.language);
         case "battery":
             return Logic.batterySummary(Power.batteryLevel, Power.isCharging);
         case "storage":

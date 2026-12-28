@@ -47,6 +47,15 @@ QtObject {
     property bool showNotificationBadges: true
     property var enabledQuickSettingsTiles: ["wifi", "bluetooth"]
     property string deviceName: "Librem 5"
+    property string language: ""
+    property var availableLanguages: [
+        { code: "en", nativeName: "English", englishName: "English", status: "complete" },
+        { code: "de", nativeName: "Deutsch", englishName: "German", status: "preview" },
+        { code: "fr", nativeName: "Français", englishName: "French", status: "preview" },
+        { code: "es", nativeName: "Español", englishName: "Spanish", status: "preview" },
+        { code: "ga", nativeName: "Gaeilge", englishName: "Irish", status: "preview" },
+        { code: "zh", nativeName: "中文", englishName: "Chinese", status: "preview" }
+    ]
     property int autoLockTimeout: 0
     property bool automaticTime: true
     property bool automaticTimeZone: true
@@ -96,6 +105,7 @@ QtObject {
         showNotificationBadges = true;
         enabledQuickSettingsTiles = ["wifi", "bluetooth"];
         deviceName = "Librem 5";
+        language = "";
         autoLockTimeout = 0;
         automaticTime = true;
         automaticTimeZone = true;

@@ -35,12 +35,13 @@ TestCase {
     }
 
     function test_assistKeyWithoutPilot() {
-        compare(Logic.assistKeyChoices(true).map(a => a.id), ["camera", "pilot", "pilot-voice", "none"]);
-        compare(Logic.assistKeyChoices(false).map(a => a.id), ["camera", "none"]);
+        compare(Logic.assistKeyChoices(true).map(a => a.id), ["camera", "language", "pilot", "pilot-voice", "none"]);
+        compare(Logic.assistKeyChoices(false).map(a => a.id), ["camera", "language", "none"]);
         compare(Logic.assistKeyAction("pilot-voice", true), "pilot-voice");
         compare(Logic.assistKeyAction("pilot-voice", false), "none");
         compare(Logic.assistKeyAction("pilot", false), "none");
         compare(Logic.assistKeyAction("camera", false), "camera");
+        compare(Logic.assistKeyAction("language", false), "language");
     }
 
     function test_pageFile() {

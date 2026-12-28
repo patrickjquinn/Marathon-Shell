@@ -225,6 +225,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "language"
+        title: qsTr("Language")
+        description: "The language Marathon's interface speaks, and the one the first-run setup offers."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "battery"
         title: qsTr("Battery")
         description: "Charge, time left, the power profile (performance, balanced, power saver) and battery history."
