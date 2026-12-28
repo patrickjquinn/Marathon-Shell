@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000001 Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@smu.edu.cn>
+Date: Mon, 28 Dec 2026 04:30:00 +0800
+Subject: [PATCH] feat(base): seed Chinese (system language zh, assistant key as the language switch) for zinwa-p26
+
+The Zinwa P26 image ships Chinese: the shell's zh catalogs, the app names'
+nameI18n and the fcitx5 WowType input method are in the image, and the P26
+keyboard has no number row for the OOBE language picker. Seed the system
+language (system/language=zh) and the side key as the Chinese/English
+switch (keys/assistPress=language) in the factory Marathon Shell.conf.
+Other devices keep the English default (PMOS_DEVICE gate).
+---
+ mkosi.images/base/mkosi.postinst | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/mkosi.images/base/mkosi.postinst b/mkosi.images/base/mkosi.postinst
+index a1f1ac8..a7f603b 100755
+--- a/mkosi.images/base/mkosi.postinst
++++ b/mkosi.images/base/mkosi.postinst
+@@ -75,6 +75,17 @@ hiddenApps=@Invalid()
+ [General]
+ EOF
+ 
++# The Zinwa P26 image ships Chinese: the shell's zh catalogs, the app names'
++# nameI18n and the fcitx5 WowType input method are baked in, and the P26
++# keyboard has no number row for the OOBE language picker. Seed the system
++# language, and the side key as the Chinese/English switch, in the factory
++# config so a fresh flash comes up in Chinese.
++if [ "${PMOS_DEVICE:-}" = zinwa-p26 ]; then
++    sed -i 's/^firstRunComplete=false$/firstRunComplete=false\nlanguage=zh/' \
++        "$FACTORY/Marathon Shell.conf"
++    printf '\n[keys]\nassistPress=language\n' >> "$FACTORY/Marathon Shell.conf"
++fi
++
+ # Factory tree: pre-grant common permissions so apps can launch without prompts
+ FACTORY_PERMS="$BUILDROOT/usr/share/factory/home/$USER_NAME/.config/marathon"
+ mkdir -p "$FACTORY_PERMS"

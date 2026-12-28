@@ -1,0 +1,39 @@
+From a5e5d843bc5acf0e6e4d3651b0c7a394f4b03eca Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@master>
+Date: Sat, 26 Dec 2026 19:35:45 +0800
+Subject: [PATCH] postmarketos: let MARATHON_ALPINE_MIRROR override
+ dl-cdn.alpinelinux.org
+
+---
+ mkosi/distribution/postmarketos.py | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/mkosi/distribution/postmarketos.py b/mkosi/distribution/postmarketos.py
+index 40e97387..87856763 100644
+--- a/mkosi/distribution/postmarketos.py
++++ b/mkosi/distribution/postmarketos.py
+@@ -1,5 +1,6 @@
+ # SPDX-License-Identifier: LGPL-2.1-or-later
+ 
++import os
+ from collections.abc import Iterable
+ 
+ from mkosi.config import Architecture, Config
+@@ -87,9 +88,13 @@ class Installer(DistributionInstaller, distribution=Distribution.postmarketos):
+         # Alpine repos
+         # Note: "testing" is enabled here because it's also enabled by default when pmbootstrap builds pmOS
+         # images, sometimes pmOS pkgs temporarily depend on things in testing.
++        # MARATHON_ALPINE_MIRROR overrides dl-cdn.alpinelinux.org: the campus
++        # network reaches it at ~20 KB/s and the package-manager metadata sync
++        # runs once per image (several times per bake). USTC is ~2 MB/s.
++        alpine = os.environ.get("MARATHON_ALPINE_MIRROR", "https://dl-cdn.alpinelinux.org/alpine").rstrip("/")
+         for repo_name in ["main", "community", "testing"]:
+             yield ApkRepository(
+-                url=f"https://dl-cdn.alpinelinux.org/alpine/{context.config.release}/{repo_name}"
++                url=f"{alpine}/{context.config.release}/{repo_name}"
+             )
+ 
+         # postmarketOS repos
+-- 
+2.53.0
+

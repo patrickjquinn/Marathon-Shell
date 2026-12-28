@@ -10,4 +10,11 @@
 	<!-- It lists eir's broadband dongle APN first, which eir refuses to a
 	     phone once the attach PDN is gone. -->
 	<apn carrier="eir Mobile Data" mcc="272" mnc="03" apn="data.myeirmobile.ie" type="default,supl,ia"/>
+	<!-- China Mobile: only mnc 00 is in mobile-broadband-provider-info; the
+	     SIMs in the field also use 02/04/07/08 (IMSI 46007...). cmnet is the
+	     internet APN for all of them. -->
+	<apn carrier="China Mobile Internet" mcc="460" mnc="02" apn="cmnet" type="default,supl,ia"/>
+	<apn carrier="China Mobile Internet" mcc="460" mnc="04" apn="cmnet" type="default,supl,ia"/>
+	<apn carrier="China Mobile Internet" mcc="460" mnc="07" apn="cmnet" type="default,supl,ia"/>
+	<apn carrier="China Mobile Internet" mcc="460" mnc="08" apn="cmnet" type="default,supl,ia"/>
 </apns>

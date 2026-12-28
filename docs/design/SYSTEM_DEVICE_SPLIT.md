@@ -178,9 +178,10 @@ from the trailer). With `<name>.rootfs_file=`
 instead, the same hook boots a legacy root file, so a fallback to the
 root a phone had before still works.
 
-Space: `home.luks` is made 72 GiB short of the carrier, room kept for the
+Space: `home.luks` is made 32 GiB short of the carrier, room kept for the
 roots. A pair takes about 2.3 GB (Size, below); two pairs and two legacy
-roots (3.5 GB each, sparse 8 GiB files) take under 12 GB.
+roots (3.5 GB each, sparse 8 GiB files) take under 12 GB, so 32 GiB of free
+blocks leaves room for the grown 32 GiB root and its OTA copies.
 
 ### GPT A/B: Raspberry Pi 5, HackberryPi CM5, the QEMU dev-sim
 

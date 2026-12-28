@@ -152,7 +152,8 @@ holds anything is never reformatted.
 ## First boot (Q25)
 
 With no `home.luks` beside the root image, `q25-home-crypt` makes one (sparse,
-the carrier's free space less 72 GiB for two root images, at least 8 GiB),
+the carrier's free space less 32 GiB for the root image and its OTA copies,
+at least 8 GiB),
 formats it with the empty passphrase, makes ext4 inside and copies the root's
 `/home` in, marked by `.marathon-seeded`. A new root image from an update
 finds the same container. The root's own `/home` stays under the mount, so

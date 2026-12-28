@@ -87,6 +87,7 @@ Required: `manifestVersion`, `id`, `name`, `version`, `entryPoint`, `icon`,
 | `manifestVersion` | `1` | The manifest format. |
 | `id` | string | The app id: the install directory, the Wayland `app_id`, the permission store key and the `org.marathonos.<id>` D-Bus name. Lowercase letters, digits, `_` and `-` in dot-separated parts, each starting with a letter. Third-party apps use reverse-DNS; single words are Marathon's. |
 | `name` | string | Display name in the app grid and search. |
+| `nameI18n` | object | Display name per language: code → name, keyed by a code from `translations/languages.json` (`zh`, `de`, ...). Falls back to `name` (`marathon_apps::apps::App::localized_name`). |
 | `version` | string | Semantic version, `MAJOR.MINOR.PATCH`. |
 | `entryPoint` | string | The main `.qml` file, relative to the manifest. |
 | `icon` | string | An `.svg` or `.png`, relative to the manifest. |

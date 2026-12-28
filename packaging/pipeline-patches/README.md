@@ -9,7 +9,7 @@ patched tree is left alone if its log contains the newest patch's subject.
 The tree it produces (`~/.cache/marathon-build/duranium/` by default) is
 generated. To change duranium, add the next numbered patch here.
 
-There are 63 patches. **There is no 0011**: it vendored a loose
+There are 64 patches. **There is no 0011**: it vendored a loose
 `StoreApp.qml` copy and was removed by 0019.
 
 | # | Subject | What it is for |
@@ -91,6 +91,12 @@ of the pinned mkosi commit (`dc801b00`). Drop one when the pin moves past it.
 | # | Subject | What it is for |
 |---|---------|----------------|
 | 0001 | postmarketos: install postmarketos-base-core | Upstream 6b6c198e. mkosi made `/usr/sbin` a directory before installing; `postmarketos-base-core` 80 ships it as a symlink to `bin`, so apk failed with "failed to commit usr/sbin: Is a directory". mkosi now installs base-core first and makes no directories of its own, so 0063's merge no longer has anything to do. |
+
+0068 seeds the factory `Marathon Shell.conf` of Zinwa P26 images with
+`system/language=zh` and `keys/assistPress=language` (Chinese catalogs,
+app-name `nameI18n` and the WowType IME are baked into the image; the P26
+keyboard has no digits for the OOBE language picker). Other devices keep the
+English default.
 
 0052 preserves migrated home configuration and authorized keys. Regression checks
 run the generated seeder and real tmpfiles against existing/fresh homes:
