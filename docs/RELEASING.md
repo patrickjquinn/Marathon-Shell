@@ -190,6 +190,23 @@ for t in /usr/lib/sysupdate.d/*.transfer; do
 done
 ```
 
+A release image waits at the PIN for ever, with no network on the Q25 and
+the MP01. With nobody at the phone, test in this order:
+
+- **A developer image of the same commit first** (step 4): it starts without
+  `/home` three minutes after the PIN is asked for, and its key logs in over
+  Wi-Fi.
+- **Then the release image,** once the developer image has restarted
+  unattended. The phone needs root's key from an earlier developer image,
+  which updates carry over. After the install, run `q25-root-install arm`
+  (`marathon-carrier-root-install arm`) and copy the new
+  `marathon-<name>-b-*+3.conf` entry to `marathon-<name>-c-once+1.conf`, with
+  `marathon.unattended=1` added to its options, a `version` newer than the
+  others', and its own name: `sync-boot` rewrites a `-b-` entry and restarts
+  to the PIN. Delete it after the test.
+- **Never the last phone you can reach.** Say what brings it back before
+  restarting it, and have seen that work.
+
 1. Settings > Software updates > Check, then install and restart.
 2. The phone asks for the PIN at the boot splash.
 3. Check that `IMAGE_VERSION` in `/usr/lib/os-release` is the new version and
