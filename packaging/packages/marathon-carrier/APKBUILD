@@ -6,7 +6,7 @@
 # the Q25's q25-* units made generic; the Q25 still ships its own.
 pkgname=marathon-carrier
 pkgver=1.0.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Marathon userdata carrier: encrypted /home, root growth and over-the-air root install"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="noarch"
@@ -36,6 +36,7 @@ source="
 	marathon-carrier-bridge
 	marathon-carrier-bridge.service
 	marathon-carrier-bridge.timer
+	marathon-carrier-sshd.conf
 "
 
 package() {
@@ -52,6 +53,7 @@ package() {
 		install -Dm644 "$srcdir/marathon-carrier-$unit.service" \
 			"$pkgdir/usr/lib/systemd/system/marathon-carrier-$unit.service"
 	done
+	install -Dm644 "$srcdir/marathon-carrier-sshd.conf" "$pkgdir/usr/lib/systemd/system/sshd.service.d/50-marathon-carrier.conf"
 	install -Dm644 "$srcdir/marathon-carrier-bridge.timer" "$pkgdir/usr/lib/systemd/system/marathon-carrier-bridge.timer"
 	install -Dm644 "$srcdir/marathon-carrier-home.target" "$pkgdir/usr/lib/systemd/system/marathon-carrier-home.target"
 	# CARRIER_BOOT_BEHIND_PIN=1: the system boots while the PIN is asked.
@@ -95,7 +97,7 @@ package() {
 }
 
 sha512sums="
-206eb2aede5869e3e31579b0851dbeaa3799df0f11fe92229e4ef6380bc2b5f89ad7860dd6dd10a3a498ccc069110ad24c6d7fae9de5625feca430fbba33178d  marathon-carrier-home-crypt
+b4541e788d9ff7e72cd361641c4a93bef979481ffe6fd9bad0f248ef28fa3a40cd7f58fc02bf690eeb70e7a4b8db7b854fb8554249b0d4227b542445c500de33  marathon-carrier-home-crypt
 4a981e472bbaa686df63dafa7ec6ba94d66131ca9822e6261abc34e7e120e125be30e89cc9a30e87e58b0cb7eb2814db2738903324c8c6123da8bbcd6fca1983  marathon-carrier-home-crypt.service
 65e57c08159cc3b18d86f13d4812fd917b3bcc0eff6377ffadd79cddc77f0bce3bb54cfbfa1034776d1a5959f460b81ebd0d5f82e27b3cdf783ee3e57a1f54ae  marathon-carrier-home-unlock
 084cf44a6a681f386a06913e434098a2b2a2f124b675fe29c9431abdb8e020bd3a863e33c39812e6dc2775ccdb52cbefad534d07f77f40a40aa14738fdca04a2  marathon-carrier-unl0kr.conf
@@ -117,4 +119,5 @@ bfba7bad89a9ebe0862f339a78b6567cc959e5686f27153f0fb02a97716ba9add37e208d84e49e89
 c452744dee99a868cbc38f730b189446be58ec66065062f1f6415a19b3540c95ae7f2fc1b74ed9bdd61810761d86e1d78e16f0322ba71b367793539fe32f1c47  marathon-carrier-bridge
 190b63dffcbc7177468c4cc16ec4d8e0c1c910bfa27ebbf04a8cc6ddc2e852672c63acad19f6244e0cb8615aa62a466ef7be6352561de6289dc86ec179869a9a  marathon-carrier-bridge.service
 4d331f3c618a78fa9f2e08e30a08616df658825b53c01824949363d8e86d876399da2c49eb8eab3fd9fd72e2710e0ed94fa211b7074c43204eef7c03468f07b8  marathon-carrier-bridge.timer
+1697036fe6ef43330fe9b38483b854279381aaffb86e6bf0ff3d30354dcd427c82c3876231e08cfab4b652d0cde3d62d20cb3df110d410e0a5afd7851a15f0ae  marathon-carrier-sshd.conf
 "

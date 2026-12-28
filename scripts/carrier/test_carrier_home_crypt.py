@@ -62,6 +62,9 @@ class Unattended(unittest.TestCase):
             if dev:
                 (tmp / 'dev').touch()
             wait = f'sleep .3; touch {tmp}/open' if pin else 'exec sleep 60'
+            sshd = tmp / 'no-sshd'
+            sshd.write_text(f'#!/bin/sh\ntouch {tmp}/sshd-ran\n')
+            sshd.chmod(0o755)
             for cmd, body in {
                 'findmnt': 'echo overlay',
                 'cryptsetup': f'[ "$1" = status ] && [ -e {tmp}/open ]',
@@ -98,6 +101,7 @@ class Unattended(unittest.TestCase):
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(run.pid, signal.SIGKILL)
             run.wait()
+            self.sshd_ran = (tmp / 'sshd-ran').exists()
             out = out.read_text().strip()
             return {'01': 'open', '1': 'goes on'}.get(out, 'waits' if not out else out)
 
@@ -123,6 +127,15 @@ class Unattended(unittest.TestCase):
     def test_behind_the_pin_too(self):
         self.assertEqual(self.unlock('mp01', behind=True), 'waits')
         self.assertEqual(self.unlock('mp01', dev=True, behind=True), 'goes on')
+
+    def test_a_developer_image_logs_in_over_usb_unless_its_own_sshd_is_up(self):
+        self.unlock('mp01', dev=True)
+        self.assertTrue(self.sshd_ran)
+        self.unlock('mp01')
+        self.assertFalse(self.sshd_ran)
+        for how in ({'behind': True}, {'cmdline': 'marathon.carrier.early=1'}):
+            self.unlock('mp01', dev=True, **how)
+            self.assertFalse(self.sshd_ran)
 
 
 if __name__ == '__main__':
