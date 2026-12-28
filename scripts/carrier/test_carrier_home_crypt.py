@@ -120,9 +120,9 @@ class Unattended(unittest.TestCase):
                 with self.subTest(name, keyboard=keyboard):
                     self.assertEqual(self.unlock(name, pin=True, dev=True, keyboard=keyboard), 'open')
 
-    def test_behind_the_pin_it_waits(self):
-        self.assertEqual(self.unlock('mp01', dev=True, behind=True), 'waits')
-        self.assertEqual(self.unlock('mp01', dev=True, cmdline='marathon.carrier.early=1'), 'waits')
+    def test_behind_the_pin_too(self):
+        self.assertEqual(self.unlock('mp01', behind=True), 'waits')
+        self.assertEqual(self.unlock('mp01', dev=True, behind=True), 'goes on')
 
 
 if __name__ == '__main__':

@@ -5,11 +5,10 @@
 # is asked for where it can be typed: Plymouth's prompt with a keyboard, the
 # shell's PIN pad without one, unl0kr's on-screen keyboard if the pad cannot
 # start. A developer image also takes it over the USB network
-# (marathon-carrier-home-unlock). Where the boot waits for the PIN, a
-# developer image nobody types it on starts without /home after three
-# minutes, as does any image whose boot entry root gave
-# marathon.unattended=1: a key already on the phone then logs in over Wi-Fi
-# and unlocks it. The first boot makes the container and
+# (marathon-carrier-home-unlock). A developer image nobody types it on
+# starts without /home after three minutes, as does any image whose boot
+# entry root gave marathon.unattended=1: a key already on the phone then
+# logs in over Wi-Fi and unlocks it. The first boot makes the container and
 # copies /home in. The Q25's q25-home-crypt, for every carrier device.
 set -u
 conf=/usr/share/marathon/carrier.conf
@@ -64,10 +63,9 @@ dev_image() {
 	[ -e /usr/share/factory/etc/ssh/sshd_config.d/99-marathon-dev.conf ]
 }
 
-# Not where the system boots behind the PIN: that phone is on Wi-Fi already.
+# Also where the system boots behind the PIN: the Jolla's Wi-Fi starts only
+# after the shell or multi-user.target, and both wait for the PIN.
 goes_on_alone() {
-	grep -qx CARRIER_BOOT_BEHIND_PIN=1 "$conf" && return 1
-	grep -qw 'marathon\.carrier\.early=1' /proc/cmdline && return 1
 	dev_image || grep -qw 'marathon\.unattended=1' /proc/cmdline
 }
 
