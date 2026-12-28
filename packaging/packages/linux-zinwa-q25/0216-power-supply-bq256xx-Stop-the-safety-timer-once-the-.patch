@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Mon, 28 Dec 2026 17:30:00 +0000
+Subject: [PATCH] power: supply: bq256xx: Stop the safety timer once the
+ battery is full
+
+Turning charging off and on was meant to restart a charge whose safety
+timer had expired. It does not: on the Zinwa Q25's bq25601 the fault stays
+after toggling CHG_CONFIG, EN_TIMER and EN_HIZ, each for up to several
+seconds, and after a register reset. Only the loss of input power clears
+it, so a phone left on its charger stopped charging for good.
+
+Turn the timer off when a charge terminates and on again when power goes,
+instead of trying to recover. A battery that never fills still stops
+charging when the timer expires.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -151,6 +151,7 @@
+ 
+ #define BQ256XX_NUM_WD_VAL	4
+ #define BQ256XX_WATCHDOG_MASK	GENMASK(5, 4)
++#define BQ256XX_EN_TIMER_MASK	BIT(3)
+ #define BQ256XX_WATCHDOG_MAX	1600000
+ #define BQ256XX_WATCHDOG_DIS	0
+ #define BQ256XX_WDT_BIT_SHIFT	4
+@@ -233,7 +234,8 @@
+  * @init_data: initialization data
+  * @chip_info: device variant information
+  * @state: device status and faults
+- * @charged: the charge reached termination since power was applied
++ * @charged: the charge reached termination since power was applied, and the
++ *	safety timer is off
+  * @watchdog_timer: watchdog timer value in milliseconds
+  */
+ struct bq256xx_device {
+@@ -957,41 +959,31 @@
+ 	return 0;
+ }
+ 
+-/* Charging turned off and on starts a new charge cycle and safety timer. */
+-static int bq256xx_restart_charge(struct bq256xx_device *bq)
+-{
+-	int ret;
+-
+-	ret = regmap_clear_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
+-				BQ256XX_CHG_CONFIG_MASK);
+-	if (ret)
+-		return ret;
+-
+-	return regmap_set_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
+-			       BQ256XX_CHG_CONFIG_MASK);
+-}
+-
+ /*
+- * The safety timer runs on after a full charge and then stops all charging
+- * until power is unplugged. It guards against a battery that never fills,
+- * which this one did. The interrupt can miss a termination that follows the
+- * start of a charge at once, so every reading of the state is looked at.
+- * Called with the lock held.
++ * The fast charge safety timer guards against a battery that never fills. It
++ * runs on after a full charge, and once it has expired only the loss of input
++ * power lets the chip charge again: neither CHG_CONFIG, EN_TIMER, EN_HIZ nor
++ * a register reset does. So it is off from termination until power goes.
++ * The interrupt can miss a termination that follows the start of a charge at
++ * once, so every reading of the state is looked at. Called with the lock held.
+  */
+ static void bq256xx_follow_charge(struct bq256xx_device *bq,
+ 				  const struct bq256xx_state *state)
+ {
++	bool charged = bq->charged;
++
+ 	if (state->chrg_stat == BQ256XX_CHRG_STAT_CHRG_TERM)
+-		bq->charged = true;
++		charged = true;
+ 	else if (!state->online)
+-		bq->charged = false;
++		charged = false;
+ 
+-	if (!bq->charged || state->chrg_fault != BQ256XX_CHRG_FAULT_CST_EXPIRE)
++	if (charged == bq->charged)
+ 		return;
+ 
+-	bq->charged = false;
+-	dev_info(bq->dev, "safety timer expired after a full charge, restarting the charge\n");
+-	bq256xx_restart_charge(bq);
++	if (!regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_1,
++				BQ256XX_EN_TIMER_MASK,
++				charged ? 0 : BQ256XX_EN_TIMER_MASK))
++		bq->charged = charged;
+ }
+ 
+ static int bq256xx_get_charger_property(struct power_supply *psy,
+@@ -1626,13 +1618,23 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	/* A safety timer that expired before a reboot is still expired. */
+-	if (bq->state.chrg_fault == BQ256XX_CHRG_FAULT_CST_EXPIRE)
+-		dev_info(bq->dev, "safety timer expired, restarting the charge\n");
+-	ret = bq256xx_restart_charge(bq);
++	ret = regmap_set_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
++			      BQ256XX_CHG_CONFIG_MASK);
+ 	if (ret)
+ 		return ret;
+ 
++	/* A battery that was full before a reboot left the timer off. */
++	mutex_lock(&bq->lock);
++	bq->charged = false;
++	ret = regmap_set_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_1,
++			      BQ256XX_EN_TIMER_MASK);
++	mutex_unlock(&bq->lock);
++	if (ret)
++		return ret;
++
++	if (bq->state.chrg_fault == BQ256XX_CHRG_FAULT_CST_EXPIRE)
++		dev_warn(bq->dev, "safety timer expired, no charging until power is unplugged\n");
++
+ 	ret = power_supply_get_battery_info(bq->charger, &bat_info);
+ 	if (ret == -ENOMEM)
+ 		return ret;
