@@ -2,7 +2,7 @@
 # Maintainer: Patrick Quinn <patrick@jquinn.com>
 pkgname=marathon-shell
 pkgver=1.0.0
-pkgrel=600
+pkgrel=604
 pkgdesc="Marathon Shell - Modern Wayland compositor with Qt6/QML"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -130,6 +130,19 @@ builddir="$srcdir/Marathon-Shell-main"
 # cargo fetch reaches crates.io for crates/.
 options="net !check"
 
+# Cross build (amd64 host -> aarch64 target, the default): when
+# CARCH is not this machine's arch, CMake needs a toolchain file naming the
+# target sysroot and Qt's host tools, and cargo needs CARGO_BUILD_TARGET.
+_qt_dir=/usr/lib/cmake/Qt6
+_cross_args=""
+# CARCH is empty when another script sources this APKBUILD for pkgver/pkgrel.
+if [ -n "${CARCH:-}" ] && [ "$CARCH" != "$(uname -m)" ]; then
+	[ -n "${MARATHON_CROSS_TOOLCHAIN:-}" ] || \
+		die "cross build needs MARATHON_CROSS_TOOLCHAIN (cmake toolchain file)"
+	_cross_args="-DCMAKE_TOOLCHAIN_FILE=$MARATHON_CROSS_TOOLCHAIN -DQT_HOST_PATH=/usr"
+	_qt_dir="${MARATHON_CROSS_SYSROOT:-/sysroot}/usr/lib/cmake/Qt6"
+fi
+
 prepare() {
 	default_prepare
 	cargo fetch --manifest-path "$builddir/crates/Cargo.toml" --locked
@@ -174,7 +187,7 @@ build() {
 		-DCMAKE_SKIP_BUILD_RPATH=TRUE \
 		-DCMAKE_BUILD_WITH_INSTALL_RPATH=TRUE \
 		-DCMAKE_INSTALL_RPATH=\$ORIGIN \
-		-DQt6_DIR=/usr/lib/cmake/Qt6 \
+		-DQt6_DIR=$_qt_dir $_cross_args \
 		-DMARATHON_REQUIRE_INPUT_SUPPORT=ON \
 		-DMARATHON_VERSION="$pkgver-r$pkgrel"
 	cmake --build build
@@ -188,7 +201,7 @@ build() {
 		-DCMAKE_SKIP_BUILD_RPATH=TRUE \
 		-DCMAKE_BUILD_WITH_INSTALL_RPATH=TRUE \
 		-DCMAKE_INSTALL_RPATH=\$ORIGIN \
-		-DQt6_DIR=/usr/lib/cmake/Qt6
+		-DQt6_DIR=$_qt_dir $_cross_args
 	cmake --build build-apps
 
 	# linux-dmabuf-v1 v4 compositor plugin (etnaviv HW app rendering). A
@@ -202,7 +215,7 @@ build() {
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_C_FLAGS_RELEASE="$_opt_flags" \
 		-DCMAKE_CXX_FLAGS_RELEASE="$_opt_flags" \
-		-DQt6_DIR=/usr/lib/cmake/Qt6
+		-DQt6_DIR=$_qt_dir $_cross_args
 	cmake --build build-dmabuf
 }
 
@@ -280,7 +293,8 @@ package() {
 	# via /dev/uinput so the QEMU automation harness can drive real
 	# evdev events into libinput → the Wayland compositor, instead of
 	# the virtio-tablet "mouse" path which mis-tests touch gestures.
-	install -Dm755 crates/target/release/marathon-touchctl \
+	# cargo puts cross-built binaries under target/<target>/release/
+	install -Dm755 "crates/target/${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}release/marathon-touchctl" \
 		"$pkgdir/usr/bin/marathon-touchctl"
 
 	# OOM-score pinning sidecar (PWR-2). The shell needs oom_score_adj
@@ -382,7 +396,7 @@ icontheme() {
 
 sha512sums="
 1c66550c57c95c688fa8a91b41fbdd6ee7c9f085c949c61de9f647f526bd9c36bdb6b24d2cb472509c619f1842a60679b3bb736c99827de9f178623f39e29837  marathon-shell-1.0.0.tar.gz
-6a4b2bfc320b92a4b20951bca7f552154b2df302cd9b14d917b6a675536bbe46125a2111385e1b334b8c52f9aaa5a951f2135befbb2aeb975624166f90809f0f  marathon-shell-session
+a36405d701d79cee38ea2ec555a883048f4e99dcea2864853687b3e426de6abfc8a641986d59af0f07a629624235943e72732e36dd7b15916cce4aa9df053c62  marathon-shell-session
 8290f5c45f3ba269ae7c17c3204c569386eb0aac88dcff8a480bdca09c73fe6ea9f4007d9d01de54a2ce8844acca87601a1722581d5d8f5c65a0356ea978b055  99-marathon-rtprio.conf
 382eeb10087265bc6cd09f6a7327b4d37d9b124fc8f9d393fef9a326352672f23853f4fe80a50cd7d8984a09a798fa7dafdde178210f11f39a54ed497fe83bff  marathon-shell-tmpfiles.conf
 "

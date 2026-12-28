@@ -547,18 +547,15 @@ mkdir -p /home/user/.marathon 2>/dev/null
 # Service Error" in Authenticator and the like). Seed a plain-text "login"
 # keyring as the default when none exists, then start the daemon and unlock it.
 # Plain text because the session has no password to derive a key from: the
-# secrets are as safe as the device and this mode-600 file. A phone that lost
-# power right after has both files empty, which is as good as none.
+# secrets are as safe as the device and this mode-600 file.
 if command -v gnome-keyring-daemon >/dev/null 2>&1 && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     keyrings="$HOME/.local/share/keyrings"
-    if [ ! -s "$keyrings/default" ] || [ ! -s "$keyrings/$(cat "$keyrings/default").keyring" ]; then
+    if [ ! -e "$keyrings/default" ]; then
         mkdir -p "$keyrings" && chmod 700 "$keyrings"
-        [ -s "$keyrings/login.keyring" ] ||
-            printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
-                > "$keyrings/login.keyring"
+        printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
+            > "$keyrings/login.keyring"
         printf login > "$keyrings/default"
         chmod 600 "$keyrings/login.keyring" "$keyrings/default"
-        sync
     fi
     gnome-keyring-daemon --replace --components=secrets --daemonize >/dev/null 2>&1 || true
     busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
@@ -592,6 +589,34 @@ if command -v systemctl >/dev/null 2>&1; then
         # leaving them in a broken-pipe restart loop.
         systemctl --user restart xdg-desktop-portal-gtk.service \
             xdg-desktop-portal.service >/dev/null 2>&1 || true
+    ) </dev/null >/dev/null 2>&1 &
+fi
+
+# ---- External IME: fcitx5 + WowType ----------------------------------------
+#
+# Wait for the shell's first frame (the same ready-marker pattern as the
+# portal block above), start fcitx5, then pin the input group's current IM
+# to wowtype: the profile (Items/0=wowtype) selects it at startup already,
+# this guards against fcitx5 5.1.x falling back to the keyboard layout. The
+# shell advertises zwp_input_method_manager_v2 and
+# zwp_virtual_keyboard_manager_v1, which fcitx5's waylandim binds to (see
+# shell/src/wayland/inputmethodv2.cpp). Set MARATHON_NO_FCITX5=1 in the
+# session environment to turn it off.
+if command -v fcitx5 >/dev/null 2>&1 && [ -z "${MARATHON_NO_FCITX5:-}" ]; then
+    (
+        while [ ! -e "$XDG_RUNTIME_DIR/marathon-shell-ready" ]; do
+            kill -0 $$ 2>/dev/null || exit 0
+            sleep 0.2
+        done
+        sleep 2
+        fcitx5 -d >/dev/null 2>&1 &
+        i=0
+        while [ $i -lt 40 ]; do
+            busctl --user call org.fcitx.Fcitx5 /controller \
+                org.fcitx.Fcitx.Controller1 SetCurrentIM s wowtype >/dev/null 2>&1 && break
+            sleep 0.5
+            i=$((i+1))
+        done
     ) </dev/null >/dev/null 2>&1 &
 fi
 
