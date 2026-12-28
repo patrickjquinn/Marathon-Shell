@@ -19,6 +19,8 @@ set(SOURCES
     src/services/wakeonkeyfilter.cpp
     src/services/waketouchfilter.h
     src/services/waketouchfilter.cpp
+    src/services/touchpadscale.h
+    src/services/touchpadscale.cpp
     src/services/sceneturn.h
     src/services/sceneturn.cpp
     src/services/inputcontext.h
@@ -74,6 +76,10 @@ if(TARGET Qt6::WaylandCompositor)
         src/wayland/xdgactivationv1.cpp
         src/wayland/marathonsurfacev1.h
         src/wayland/marathonsurfacev1.cpp
+        src/wayland/inputmethodv2.h
+        src/wayland/inputmethodv2.cpp
+        src/wayland/virtualkeyboardv1.h
+        src/wayland/virtualkeyboardv1.cpp
         src/wayland/toplevelconfigure.h
         src/wayland/toplevelconfigure.cpp
         src/wayland/remotetextinputtarget.h
@@ -111,6 +117,8 @@ if(TARGET Qt6::WaylandCompositor)
         # Qt does not export the C xdg_toplevel_interface marathon-surface-v1 references.
         marathon_scan_protocol(xdg-shell              xdg-shell)
         marathon_scan_protocol(marathon-surface-v1    marathon-surface-v1)
+        marathon_scan_protocol(input-method-v2        input-method-v2)
+        marathon_scan_protocol(virtual-keyboard-v1     virtual-keyboard-v1)
         message(STATUS "Wayland scanner found - enabling custom protocols: text-input-v3, security-context-v1, fifo-v1, commit-timing-v1, linux-dmabuf-v1, wl_drm, fractional-scale-v1, xdg-activation-v1, marathon-surface-v1")
     else()
         message(WARNING "wayland-scanner not found - custom protocols disabled")
@@ -198,6 +206,7 @@ set(QML_FILES
     qml/keyboard/UI/KeyboardTouch.qml
     qml/keyboard/UI/LanguageSelector.qml
     qml/keyboard/Layouts/QwertyLayout.qml
+    qml/keyboard/Layouts/DigitRowLayout.qml
     qml/keyboard/Layouts/DynamicLayout.qml
     qml/keyboard/Layouts/SymbolLayout.qml
     qml/keyboard/Layouts/EmojiLayout.qml

@@ -137,6 +137,50 @@ Item {
         spacing: 0
 
         Row {
+            id: numberRow
+
+            readonly property real keyWidth: layout.unitsWide(1)
+
+            width: parent.width
+            spacing: layout.gap
+
+            Repeater {
+                model: [
+                    { "char": "1", "alts": ["!"] },
+                    { "char": "2", "alts": ["@"] },
+                    { "char": "3", "alts": ["#"] },
+                    { "char": "4", "alts": ["$"] },
+                    { "char": "5", "alts": ["%"] },
+                    { "char": "6", "alts": ["^"] },
+                    { "char": "7", "alts": ["&"] },
+                    { "char": "8", "alts": ["*"] },
+                    { "char": "9", "alts": ["("] },
+                    { "char": "0", "alts": [")"] }
+                ]
+
+                Key {
+                    required property var modelData
+
+                    width: numberRow.keyWidth
+                    text: modelData.char
+                    displayText: modelData.char
+                    alternateText: modelData.alts.length > 0 ? modelData.alts[0] : ""
+                    alternateChars: modelData.alts
+                    onClicked: layout.keyClicked(modelData.char)
+                    onAlternateSelected: function (character) {
+                        layout.keyClicked(character);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: parent.width
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
+        }
+
+        Row {
             id: row1
             readonly property real keyWidth: (width - spacing * 9) / 10
 

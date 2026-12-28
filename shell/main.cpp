@@ -71,6 +71,7 @@
 #include "src/services/einkinput.h"
 #include "src/services/inputboost.h"
 #include "src/services/touchresampler.h"
+#include "src/services/touchpadscale.h"
 #include "marathon-shell-native/src/audio.cxxqt.h"
 #include "marathon-shell-native/src/modem.cxxqt.h"
 #include "marathon-shell-native/src/settings.cxxqt.h"
@@ -1110,6 +1111,19 @@ int main(int argc, char *argv[]) {
                      keyboardModifiers, [keyboardModifiers](WaylandCompositor *wc) {
                          wc->setKeyboardModifiers(keyboardModifiers);
                      });
+    // Route key events to an external IME (fcitx5 + WowType) when it holds the
+    // seat's keyboard grab.
+    QObject::connect(compositorManager, &WaylandCompositorManager::compositorCreated,
+                     inputMethodEngine, [inputMethodEngine](WaylandCompositor *wc) {
+                         inputMethodEngine->setImeKeyForwarder([wc](QKeyEvent *event) {
+                             return wc->forwardImeKeyEvent(event);
+                         });
+                         inputMethodEngine->setExternalImeActive(wc->imeActive());
+                         QObject::connect(wc, &WaylandCompositor::imeActiveChanged,
+                                          inputMethodEngine, [inputMethodEngine, wc]() {
+                                              inputMethodEngine->setExternalImeActive(wc->imeActive());
+                                          });
+                     });
 #endif
     auto *notificationService = new Notifications();
     notificationService->setParent(&app);
@@ -1817,6 +1831,26 @@ int main(int argc, char *argv[]) {
                 Q_UNUSED(resampler);
 #endif
             }
+        }
+    }
+
+    // The P26 keyboard's capacitive touchpad is an absolute touchscreen to Qt
+    // (mapped across the whole panel): its touches would tap random spots on
+    // the screen. KeyboardTouchpad consumes them and turns the strip into a
+    // relative pointer (20% gain) with tap-to-click; no click while a text
+    // field is taking input.
+    for (QObject *root : engine.rootObjects()) {
+        if (auto *win = qobject_cast<QQuickWindow *>(root)) {
+            auto typingProbe = [compositorManager]() -> bool {
+#ifdef HAVE_WAYLAND
+                WaylandCompositor *compositor = compositorManager->compositor();
+                return compositor && compositor->focusedTextInputEnabled();
+#else
+                Q_UNUSED(compositorManager);
+                return false;
+#endif
+            };
+            new KeyboardTouchpad(win, typingProbe);
         }
     }
 

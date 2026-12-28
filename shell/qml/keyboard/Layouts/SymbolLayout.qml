@@ -136,11 +136,11 @@ Item {
 
             Key {
                 width: 1.5 * row4.unit - row4.spacing
-                text: "ABC"  // i18n: not user-facing
-                //: Keyboard key that returns to the letter layout; use your script's first letters
-                displayText: qsTr("ABC")
+                text: "123"  // i18n: not user-facing
+                //: Keyboard key that returns to the number row layout
+                displayText: qsTr("123")
                 isSpecial: true
-                onClicked: layout.layoutSwitchClicked("qwerty")
+                onClicked: layout.layoutSwitchClicked("digits")
             }
 
             Key {

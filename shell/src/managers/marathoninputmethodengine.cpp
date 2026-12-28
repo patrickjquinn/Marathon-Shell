@@ -8,6 +8,9 @@
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
 #include <QWindow>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 
 #include <utility>
 
@@ -110,6 +113,29 @@ void MarathonInputMethodEngine::setInputMethodDecides(std::function<bool(QObject
     m_inputMethodDecides = std::move(decides);
 }
 
+void MarathonInputMethodEngine::setImeKeyForwarder(std::function<bool(QKeyEvent *)> forwarder) {
+    m_imeKeyForwarder = std::move(forwarder);
+}
+
+void MarathonInputMethodEngine::setExternalImeActive(bool active) {
+    if (m_externalImeActive == active)
+        return;
+    m_externalImeActive = active;
+    emit externalImeActiveChanged();
+}
+
+bool MarathonInputMethodEngine::forwardImeKey(QKeyEvent *event) {
+    return m_imeKeyForwarder && m_imeKeyForwarder(event);
+}
+
+void MarathonInputMethodEngine::toggleLanguage() {
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.wowtype.Input"), QStringLiteral("/org/wowtype/Input"),
+        QStringLiteral("org.wowtype.Input1"), QStringLiteral("SetMode"));
+    call << QStringLiteral("toggle");
+    QDBusConnection::sessionBus().asyncCall(call, 1000);
+}
+
 void MarathonInputMethodEngine::onInputMethodVisibleChanged() {
     bool visible = m_inputMethod ? m_inputMethod->isVisible() : false;
 
@@ -130,6 +156,12 @@ void MarathonInputMethodEngine::onCursorRectangleChanged() {
 // A hardware keyboard's first letter of a sentence, typed as a capital the
 // way the on-screen keyboard shifts for it (and BlackBerry's keyboards did).
 bool MarathonInputMethodEngine::capitalise(QObject *obj, const QKeyEvent *key) {
+    // An external IME (fcitx5 + WowType) takes the typed keys itself and
+    // composes pinyin from them: capitalising here commits an English capital
+    // ("N") before the IME ever sees the key, so the first letter of a
+    // Chinese word came out as English. The IME's own context handles case.
+    if (m_externalImeActive)
+        return false;
     const bool held = m_heldCapital != 0 && key->nativeScanCode() == m_heldCapital;
     if (key->type() == QEvent::KeyRelease || key->isAutoRepeat()) {
         if (held && key->type() == QEvent::KeyRelease && !key->isAutoRepeat())

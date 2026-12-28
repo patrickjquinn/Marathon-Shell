@@ -22,6 +22,9 @@ class MarathonInputMethodEngine : public QObject {
     Q_PROPERTY(bool hasActiveFocus READ hasActiveFocus NOTIFY hasActiveFocusChanged)
     Q_PROPERTY(int cursorPosition READ cursorPosition NOTIFY cursorPositionChanged)
     Q_PROPERTY(QRect inputItemRect READ inputItemRect NOTIFY inputItemRectChanged)
+    // An external IME (fcitx5 + WowType) is handling the focused field: the
+    // keyboard leaves composing/prediction to it and its keys go to the IME.
+    Q_PROPERTY(bool externalImeActive READ externalImeActive NOTIFY externalImeActiveChanged)
 
   public:
     explicit MarathonInputMethodEngine(const marathon::Settings *settings,
@@ -45,9 +48,22 @@ class MarathonInputMethodEngine : public QObject {
     // Qt::InputMethodHints of the focused field (an app's text-input hints arrive through its surface item).
     Q_INVOKABLE int  focusHints() const;
     Q_INVOKABLE void showKeyboard(bool show);
+    // Switch the active external IME (fcitx5 + WowType) between Chinese and
+    // English: WowType's control interface on the session bus (SetMode
+    // "toggle"), the same change a single Shift does.
+    Q_INVOKABLE void toggleLanguage();
     // Focus objects whose editor's own input method says when the keyboard
     // shows (an Android app's): focus alone doesn't show it.
     void setInputMethodDecides(std::function<bool(QObject *)> decides);
+    // An external IME (fcitx5 + WowType) is active for the focused field.
+    void setImeKeyForwarder(std::function<bool(QKeyEvent *)> forwarder);
+    void setExternalImeActive(bool active);
+    bool externalImeActive() const {
+        return m_externalImeActive;
+    }
+    // The on-screen keyboard's synthetic keys: when the external IME is
+    // active, forward them to it (true when consumed).
+    bool forwardImeKey(QKeyEvent *event);
 
   signals:
     void activeChanged();
@@ -59,6 +75,7 @@ class MarathonInputMethodEngine : public QObject {
     void inputItemUnfocused();
     void keyboardRequested();
     void keyboardHideRequested();
+    void externalImeActiveChanged();
 
   private slots:
     void onInputMethodVisibleChanged();
@@ -81,6 +98,8 @@ class MarathonInputMethodEngine : public QObject {
     // The text before the cursor at the last capital: a field reporting it still has not caught up.
     std::optional<QString>         m_capitalisedAt;
     std::function<bool(QObject *)> m_inputMethodDecides;
+    std::function<bool(QKeyEvent *)> m_imeKeyForwarder;
+    bool                             m_externalImeActive = false;
 };
 
 #endif

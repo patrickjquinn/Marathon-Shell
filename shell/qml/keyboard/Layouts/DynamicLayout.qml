@@ -18,6 +18,21 @@ Item {
     // Only the grid shown, joined or split, has keys.
     readonly property bool split: dynamicLayout.banks.split
     readonly property var rows: dynamicLayout.layoutData ? dynamicLayout.layoutData.rows : []
+    // Always-visible number row above the letters (long press a digit for its
+    // symbol), as Gboard's number row: digits typed inline with letters
+    // need no switch to the symbol page.
+    readonly property var numberRowKeys: [
+        { "char": "1", "alts": ["!"] },
+        { "char": "2", "alts": ["@"] },
+        { "char": "3", "alts": ["#"] },
+        { "char": "4", "alts": ["$"] },
+        { "char": "5", "alts": ["%"] },
+        { "char": "6", "alts": ["^"] },
+        { "char": "7", "alts": ["&"] },
+        { "char": "8", "alts": ["*"] },
+        { "char": "9", "alts": ["("] },
+        { "char": "0", "alts": [")"] }
+    ]
     // Every row on one grid of key widths, so keys stand under each other:
     // the longest row of letters fills it, a shorter one is centred, and
     // the letters' row with shift and backspace gives them what is left.
@@ -127,6 +142,41 @@ Item {
         width: bank.trailing ? dynamicLayout.banks.second : dynamicLayout.banks.first
         x: bank.trailing !== dynamicLayout.rtl ? dynamicLayout.width - width : 0
         spacing: 0
+
+        Row {
+            id: bankNumberRow
+
+            readonly property var keys: KeyBanks.half(dynamicLayout.numberRowKeys, bank.trailing)
+            readonly property real keyWidth: bank.unitsWide(1)
+
+            width: bank.width
+            spacing: dynamicLayout.gap
+            layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            Repeater {
+                model: bankNumberRow.keys
+
+                Key {
+                    required property var modelData
+
+                    width: bankNumberRow.keyWidth
+                    text: modelData.char
+                    displayText: modelData.char
+                    alternateText: modelData.alts.length > 0 ? modelData.alts[0] : ""
+                    alternateChars: modelData.alts
+                    onClicked: dynamicLayout.keyClicked(modelData.char)
+                    onAlternateSelected: function (character) {
+                        dynamicLayout.keyClicked(character);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: bank.width
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
+        }
 
         Repeater {
             model: dynamicLayout.split ? dynamicLayout.rows : []
@@ -271,6 +321,40 @@ Item {
         visible: !dynamicLayout.banks.split
         width: parent.width
         spacing: 0
+
+        Row {
+            id: numberRow
+
+            readonly property real keyWidth: dynamicLayout.unitsWide(1)
+
+            width: parent.width
+            spacing: dynamicLayout.gap
+            layoutDirection: dynamicLayout.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            Repeater {
+                model: dynamicLayout.numberRowKeys
+
+                Key {
+                    required property var modelData
+
+                    width: numberRow.keyWidth
+                    text: modelData.char
+                    displayText: modelData.char
+                    alternateText: modelData.alts.length > 0 ? modelData.alts[0] : ""
+                    alternateChars: modelData.alts
+                    onClicked: dynamicLayout.keyClicked(modelData.char)
+                    onAlternateSelected: function (character) {
+                        dynamicLayout.keyClicked(character);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: parent.width
+            height: Math.round(Constants.scaleFactor)
+            color: MColors.keyboardFret
+        }
 
         Repeater {
             id: rowRepeater

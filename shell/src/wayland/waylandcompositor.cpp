@@ -15,6 +15,8 @@
 #include "src/wayland/sharedclipboard.h"
 #include "src/wayland/xdgactivationv1.h"
 #include "src/wayland/marathonsurfacev1.h"
+#include "src/wayland/inputmethodv2.h"
+#include "src/wayland/virtualkeyboardv1.h"
 #include "src/wayland/toplevelconfigure.h"
 #include "marathon-surface-v1-server.h"
 #include "src/components/windowtextureitem.h"
@@ -50,6 +52,7 @@
 #include <QTouchEvent>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QInputMethodQueryEvent>
 #include <qpa/qplatformnativeinterface.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -284,6 +287,20 @@ WaylandCompositor::WaylandCompositor(QQuickWindow *window)
     // connectTextInputs()).
     m_textInputManagerV3 = new QWaylandTextInputManagerV3(this);
     watchTextInputBinds();
+
+    // The external-IME slot: fcitx5's waylandim frontend binds
+    // zwp_input_method_manager_v2 to become the seat's input method. Created
+    // unconditionally; it only does anything once a client binds it.
+    m_inputMethodManager = new MarathonInputMethodManagerV2(this);
+    // fcitx5's waylandim-v2 frontend needs the virtual-keyboard manager as
+    // well as input-method-v2 before it initialises its input method.
+    m_virtualKeyboardManager = new MarathonVirtualKeyboardManagerV1(this);
+    connect(m_inputMethodManager, &MarathonInputMethodManagerV2::popupSurfaceChanged, this,
+            &WaylandCompositor::imePopupSurfaceChanged);
+    connect(qGuiApp, &QGuiApplication::focusObjectChanged, this,
+            [this](QObject *) { updateShellTextInput(); });
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState) { updateShellTextInput(); });
 
     m_securityContextManager = new SecurityContextManagerV1(this);
 
@@ -1601,8 +1618,13 @@ void WaylandCompositor::handleTextInputBound(wl_client *client) {
 void WaylandCompositor::handleTextInputSurfaceEnabled(QWaylandSurface *surface) {
     m_textInputSurfaces.insert(surface);
     InputItemGeometry::refresh(m_window);
+    if (defaultSeat() && surface == defaultSeat()->keyboardFocus()) {
     if (defaultSeat() && surface == defaultSeat()->keyboardFocus())
         emit nativeTextInputPanelRequested(true);
+        if (m_inputMethodManager)
+            m_inputMethodManager->textInputEnabled(defaultSeat(), surface);
+        emit imeActiveChanged();
+    }
 }
 
 // The client surface with keyboard focus, if one is on screen: the seat's
@@ -1638,15 +1660,89 @@ bool WaylandCompositor::focusedTextInputEnabled() const {
     return focus && m_textInputSurfaces.contains(focus);
 }
 
+bool WaylandCompositor::forwardImeKeyEvent(QKeyEvent *event) {
+    if (!m_inputMethodManager || !defaultSeat())
+        return false;
+    return m_inputMethodManager->forwardKeyEvent(defaultSeat(), event);
+}
+
+bool WaylandCompositor::imeActive() const {
+    return m_inputMethodManager && defaultSeat() &&
+        m_inputMethodManager->hasActiveTextInput(defaultSeat());
+}
+
+QWaylandSurface *WaylandCompositor::imePopupSurface() const {
+    return m_inputMethodManager && defaultSeat() ?
+        m_inputMethodManager->popupSurface(defaultSeat()) :
+        nullptr;
+}
+
+// The shell's own text fields are QML items, not text-input-v3 clients: the
+// IME slot has to be told about their focus directly, with the same
+// activate/deactivate + surrounding-text dance the wayland path does.
+void WaylandCompositor::updateShellTextInput() {
+    if (!m_inputMethodManager || !defaultSeat())
+        return;
+    QObject *focus  = QGuiApplication::focusObject();
+    bool     active = false;
+    if (focus && !qobject_cast<QWaylandQuickItem *>(focus)) {
+        QInputMethodQueryEvent query(Qt::ImEnabled | Qt::ImHints);
+        QGuiApplication::sendEvent(focus, &query);
+        active            = query.value(Qt::ImEnabled).toBool();
+        const auto hints  = Qt::InputMethodHints(query.value(Qt::ImHints).toInt());
+        // PIN / password / number fields keep plain direct input: an IME
+        // composing pinyin there would hide what is typed and change the keys.
+        if (hints & (Qt::ImhSensitiveData | Qt::ImhHiddenText | Qt::ImhDigitsOnly |
+                     Qt::ImhFormattedNumbersOnly | Qt::ImhDialableCharactersOnly))
+            active = false;
+    }
+    m_inputMethodManager->setShellTextInput(defaultSeat(), active);
+    emit imeActiveChanged();
+}
+
+// A virtual-keyboard key the IME did not consume: to a wayland client through
+// the seat's keyboard (what the old code always did), or to the shell's own
+// focused QML item as a QKeyEvent.
+void WaylandCompositor::deliverImeVirtualKey(uint32_t code, bool pressed) {
+    QObject *focus = QGuiApplication::focusObject();
+    if (!focus)
+        return;
+    QWaylandKeyboard *keyboard = defaultSeat() ? defaultSeat()->keyboard() : nullptr;
+    if (qobject_cast<QWaylandQuickItem *>(focus)) {
+        if (keyboard) {
+            if (pressed)
+                keyboard->sendKeyPressEvent(code);
+            else
+                keyboard->sendKeyReleaseEvent(code);
+        }
+        return;
+    }
+    xkb_state *state = keyboard ? QWaylandKeyboardPrivate::get(keyboard)->xkbState() : nullptr;
+    const xkb_keysym_t sym  = state ? xkb_state_key_get_one_sym(state, code) : XKB_KEY_NoSymbol;
+    const Qt::KeyboardModifiers mods = QGuiApplication::keyboardModifiers();
+    const int     key  = state ? QXkbCommon::keysymToQtKey(sym, mods, state, code) : 0;
+    const QString text = state ? QXkbCommon::lookupString(state, code) : QString();
+    QKeyEvent event(pressed ? QEvent::KeyPress : QEvent::KeyRelease, key, mods, code, sym, 0,
+                    text, false, 1);
+    QCoreApplication::sendEvent(focus, &event);
+}
+
 void WaylandCompositor::handleTextInputUpdate(Qt::InputMethodQueries queries) {
     if (queries & Qt::ImHints)
         emit textInputHintsChanged();
+    if (m_inputMethodManager && defaultSeat())
+        m_inputMethodManager->textInputUpdated(defaultSeat(), queries);
 }
 
 void WaylandCompositor::handleTextInputSurfaceDisabled(QWaylandSurface *surface) {
     m_textInputSurfaces.remove(surface);
+    if (defaultSeat() && surface == defaultSeat()->keyboardFocus()) {
     if (defaultSeat() && surface == defaultSeat()->keyboardFocus())
         emit nativeTextInputPanelRequested(false);
+        if (m_inputMethodManager)
+            m_inputMethodManager->textInputDisabled(defaultSeat(), surface);
+        emit imeActiveChanged();
+    }
 }
 
 void WaylandCompositor::handleXdgToplevelCreated(QWaylandXdgToplevel *toplevel,
@@ -3469,6 +3565,13 @@ bool WaylandCompositor::eventFilter(QObject *watched, QEvent *event) {
                 return true;
             }
         }
+        // An external IME (fcitx5 + WowType) is active for the focused field:
+        // after the shell's own shortcuts, a key is the IME's. It either
+        // consumes it (pinyin preedit/commit back through input-method-v2) or
+        // passes it back through its virtual keyboard.
+        if ((type == QEvent::KeyPress || type == QEvent::KeyRelease) && !m_remapping &&
+            forwardImeKeyEvent(static_cast<QKeyEvent *>(event)))
+            return true;
     }
 
     return QObject::eventFilter(watched, event);

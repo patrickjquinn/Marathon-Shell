@@ -43,6 +43,8 @@ class WlDrmManager;
 class NativeClientScale;
 class XdgActivationV1;
 class MarathonSurfaceManagerV1;
+class MarathonInputMethodManagerV2;
+class MarathonVirtualKeyboardManagerV1;
 class SharedClipboard;
 class QMimeData;
 class QWaylandPresentationTime;
@@ -83,6 +85,11 @@ class WaylandCompositor : public QWaylandCompositor {
     // Whether the last press of the mic key (KEY_VOICECOMMAND) typed a
     // character, as with the MP01's Alt, rather than being the assistant key.
     Q_PROPERTY(bool voiceKeyTyped READ voiceKeyTyped NOTIFY voiceKeyTypedChanged)
+    // The external IME's candidate window surface (zwp_input_popup_surface_v2),
+    // or null while it is not showing.
+    Q_PROPERTY(QWaylandSurface *imePopupSurface READ imePopupSurface NOTIFY imePopupSurfaceChanged)
+    // An external IME (fcitx5 + WowType) is activated for the focused field.
+    Q_PROPERTY(bool imeActive READ imeActive NOTIFY imeActiveChanged)
 
   public:
     // CLOCK_MONOTONIC, and the CRTC's last vblank on it (-1: none known).
@@ -175,6 +182,15 @@ class WaylandCompositor : public QWaylandCompositor {
     Q_INVOKABLE void setCompositorActive(bool active, bool keepPicture = false);
     // The app with keyboard focus has text input enabled (it takes text).
     Q_INVOKABLE bool focusedTextInputEnabled() const;
+    // An external IME (fcitx5 + WowType) holds this seat's keyboard grab: the
+    // key event is forwarded to it and consumed. True when consumed.
+    bool forwardImeKeyEvent(QKeyEvent *event);
+    // A key from the IME's virtual keyboard (zwp_virtual_keyboard_v1) that the
+    // IME passed through: goes to the focused wayland client, or as a QKeyEvent
+    // to the shell's own focused field. code is the xkb scan code (evdev + 8).
+    void                      deliverImeVirtualKey(uint32_t code, bool pressed);
+    QWaylandSurface          *imePopupSurface() const;
+    bool                      imeActive() const;
     // What the trackpad's swipes are for: the shell's own screen, an
     // Android window, or another app's.
     enum TrackpadFocus : std::uint8_t {
@@ -267,6 +283,8 @@ class WaylandCompositor : public QWaylandCompositor {
     void keyPressed();
     void nativeTextInputPanelRequested(bool show);
     void textInputHintsChanged();
+    void imePopupSurfaceChanged();
+    void imeActiveChanged();
     // An honoured xdg-activation request for a mapped toplevel. launchPid is
     // the process the shell launched with the token, or -1.
     void surfaceActivated(QWaylandSurface *surface, int surfaceId, QWaylandXdgSurface *xdgSurface,
@@ -289,6 +307,9 @@ class WaylandCompositor : public QWaylandCompositor {
                        const std::optional<marathon::ProcessCommand> &runner);
     // The client surface with keyboard focus, if one is on screen.
     QWaylandSurface *focusedClientSurface() const;
+    // The shell's own QML text field (not a wayland surface item) took or lost
+    // input-method focus: activate the external IME's slot for it.
+    void updateShellTextInput();
     QString          focusedToolkit() const;
     // unhandled replaces nativeBackUnhandled when the key was not back.
     void watchNativeBack(QWaylandSurface *surface, int surfaceId,
@@ -370,6 +391,8 @@ class WaylandCompositor : public QWaylandCompositor {
     NativeClientScale                      *m_nativeClientScale      = nullptr;
     XdgActivationV1                        *m_xdgActivation          = nullptr;
     MarathonSurfaceManagerV1               *m_marathonSurfaceManager = nullptr;
+    MarathonInputMethodManagerV2           *m_inputMethodManager     = nullptr;
+    MarathonVirtualKeyboardManagerV1       *m_virtualKeyboardManager  = nullptr;
     QWaylandIdleInhibitManagerV1           *m_idleInhibitManager     = nullptr;
     QWaylandPresentationTime               *m_presentationTime       = nullptr;
     QWaylandQuickOutput                    *m_output                 = nullptr;

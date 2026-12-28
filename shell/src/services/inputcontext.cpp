@@ -1,6 +1,7 @@
 #include "inputcontext.h"
 
 #include "managers/marathoninputcontext.h"
+#include "managers/marathoninputmethodengine.h"
 #include "marathon-shell-native/src/eink.cxxqt.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <QInputMethodEvent>
 #include <QInputMethodQueryEvent>
 #include <QKeyEvent>
+#include "shellsingletons.h"
 
 namespace {
     // Text and replacements go in as input-method events: they reach the
@@ -28,20 +30,52 @@ namespace {
 
     // A synthetic key needs the scan code and keysym a real keyboard sends, or
     // the compositor forwards it to apps as keycode 0. Scan codes are evdev
-    // codes plus the XKB offset of 8.
-    void sendKey(Qt::Key key, quint32 scanCode, quint32 keysym) {
+    // codes plus the XKB offset of 8. With an external IME active the key goes
+    // to it instead (it composes or passes it back), like a hardware key.
+    void sendKey(Qt::Key key, quint32 scanCode, quint32 keysym, const QString &text = {}) {
         QObject *focus = QGuiApplication::focusObject();
         if (!focus)
             return;
         // Named so an input method service's window can take it as a keyboard key.
         static const QInputDevice keyboard(QStringLiteral("marathon-osk"), 0,
                                            QInputDevice::DeviceType::Keyboard);
-        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, scanCode, keysym, 0, {}, false, 1,
-                        &keyboard);
-        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, keysym, 0, {}, false,
-                          1, &keyboard);
+        QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier, scanCode, keysym, 0, text, false,
+                        1, &keyboard);
+        QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier, scanCode, keysym, 0, text,
+                          false, 1, &keyboard);
+        MarathonInputMethodEngine *engine = shellSingleton<MarathonInputMethodEngine>;
+        if (engine && engine->externalImeActive() && engine->forwardImeKey(&press)) {
+            engine->forwardImeKey(&release);
+            return;
+        }
         QGuiApplication::sendEvent(focus, &press);
         QGuiApplication::sendEvent(focus, &release);
+    }
+
+    // US-layout evdev codes for the characters the on-screen keyboard types,
+    // so a letter can go to the IME as a real key (evdev + 8 = scan code).
+    bool characterKey(QChar c, Qt::Key *key, quint32 *scanCode) {
+        static constexpr quint32 letters[26] = {
+            30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, // a..m
+            49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44  // n..z
+        };
+        static constexpr quint32 digits[10] = {11, 2, 3, 4, 5, 6, 7, 8, 9, 10}; // 0..9
+        if (c >= u'a' && c <= u'z') {
+            *key      = Qt::Key(quint32(Qt::Key_A) + (c.unicode() - u'a'));
+            *scanCode = letters[c.unicode() - u'a'] + 8;
+            return true;
+        }
+        if (c >= u'0' && c <= u'9') {
+            *key      = Qt::Key(quint32(Qt::Key_0) + (c.unicode() - u'0'));
+            *scanCode = digits[c.unicode() - u'0'] + 8;
+            return true;
+        }
+        if (c == u' ') {
+            *key      = Qt::Key_Space;
+            *scanCode = 57 + 8;
+            return true;
+        }
+        return false;
     }
 
     // What the field reports before its cursor, or nothing when it reports no
@@ -201,6 +235,19 @@ bool InputContext::hasActiveFocus() const {
 void InputContext::insertText(const QString &text) {
     if (text.isEmpty())
         return;
+    // With an external IME (fcitx5 + WowType) active, a typed letter is a key
+    // to the IME: it composes pinyin and commits the Chinese itself.
+    MarathonInputMethodEngine *engine = shellSingleton<MarathonInputMethodEngine>;
+    if (engine && engine->externalImeActive() && text.size() == 1) {
+        Qt::Key key    = Qt::Key_unknown;
+        quint32 scan   = 0;
+        if (characterKey(text.at(0), &key, &scan)) {
+            sendKey(key, scan, text.at(0).unicode(), text);
+            marathon::eink::key();
+            emit textInserted(text);
+            return;
+        }
+    }
     sendCommit(text);
     marathon::eink::key();
     emit textInserted(text);

@@ -7,13 +7,16 @@ Rectangle {
     id: keyboard
 
     property bool active: false
-    property string currentLayout: "dynamic"
+    // The on-screen keyboard shows one row (digits/symbols): the hardware
+    // keyboard types the letters.
+    property string currentLayout: "digits"
     property bool shifted: false
     property bool capsLock: false
     property string currentWord: ""
     // Hints of the field being typed into; search, password, URL and number fields opt out of composing.
     property int fieldHints: 0
-    readonly property bool fieldWantsPlainInput: (fieldHints & (Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | Qt.ImhHiddenText | Qt.ImhUrlCharactersOnly | Qt.ImhEmailCharactersOnly | Qt.ImhDigitsOnly | Qt.ImhFormattedNumbersOnly | Qt.ImhDialableCharactersOnly)) !== 0
+    // An external IME (fcitx5 + WowType) composes for the field: no shell predictions either.
+    readonly property bool fieldWantsPlainInput: (fieldHints & (Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | Qt.ImhHiddenText | Qt.ImhUrlCharactersOnly | Qt.ImhEmailCharactersOnly | Qt.ImhDigitsOnly | Qt.ImhFormattedNumbersOnly | Qt.ImhDialableCharactersOnly)) !== 0 || InputMethodEngine.externalImeActive
     property var currentPredictions: []
     property real lastSpaceTime: 0
     property real lastShiftTime: 0
@@ -447,9 +450,10 @@ Rectangle {
             id: predictionLoader
 
             width: parent.width
-            height: Math.round(40 * Constants.scaleFactor)
+            // No prediction bar: the keyboard is the one digit row alone.
+            height: 0
             active: true
-            visible: true
+            visible: false
             asynchronous: false
 
             sourceComponent: PredictionBar {
@@ -483,7 +487,8 @@ Rectangle {
                 "number": numberLayout,
                 "phone": phoneLayout,
                 "emoji": emojiLayout,
-                "terminal": terminalLayout
+                "terminal": terminalLayout,
+                "digits": digitRowLayout
             }
 
             y: predictionLoader.height
@@ -750,6 +755,19 @@ Rectangle {
                     keyboard.moveCursor(direction);
                 }
             }
+            DigitRowLayout {
+                id: digitRowLayout
+
+                anchors.fill: parent
+                anchors.margins: 0
+                visible: keyboard.currentLayout === "digits"
+                onKeyClicked: function (text) {
+                    keyboard.handleKeyPress(text);
+                }
+                onLayoutSwitchClicked: function (layout) {
+                    keyboard.currentLayout = layout;
+                }
+            }
             KeyboardTouch {
                 id: keyboardTouch
 
@@ -807,8 +825,8 @@ Rectangle {
             keyboard.updateCurrentWord();
         }
         onRecommendedLayoutChanged: {
-            if (keyboard.active && recommendedLayout !== keyboard.currentLayout)
-                keyboard.currentLayout = recommendedLayout;
+            // The keyboard is the single digit row for every field; the
+            // hint-driven letter/symbol layouts are not used.
         }
     }
 
