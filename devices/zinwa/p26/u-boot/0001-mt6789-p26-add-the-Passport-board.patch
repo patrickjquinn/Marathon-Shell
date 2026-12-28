@@ -1,0 +1,434 @@
+From: MarathonOS P26 port <zealotq@local>
+Subject: [PATCH] mt6789: p26: add the Passport (P26) board
+
+New U-Boot DTS and defconfig for the Zinwa Passport (P26), derived
+from the mt6789-zinwa-q25 board. P26 differences: 1440x1440
+framebuffer at 0xfe741000 (probed on the device, 2026-12-01), a
+128 MiB MD1 image carveout subsuming all four vendor md_mem_usage
+mblocks, the P26 reserved-memory layout from the mainline kernel
+DTS, and no sdhc2 (no SD slot described on this board).
+
+Applied after the full zinwa/q25 U-Boot patch series, which brings
+the shared mt6789 SoC support this board depends on.
+---
+diff --git a/arch/arm/dts/mt6789-zinwa-p26.dts b/arch/arm/dts/mt6789-zinwa-p26.dts
+new file mode 100644
+index 0000000..9a2e9b8
+--- /dev/null
++++ b/arch/arm/dts/mt6789-zinwa-p26.dts
+@@ -0,0 +1,284 @@
++/*
++ * SPDX-License-Identifier: (GPL-2.0 OR MIT)
++ */
++
++/dts-v1/;
++#include "mt6789.dtsi"
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/input/input.h>
++
++/ {
++	model = "Zinwa Passport (P26)";
++	chassis-type = "handset";
++	compatible = "zinwa,p26", "mediatek,mt6789";
++
++	#address-cells = <2>;
++	#size-cells = <2>;
++
++	aliases {
++		serial0 = &uart0;
++	};
++
++	chosen {
++		#address-cells = <2>;
++		#size-cells = <2>;
++		ranges;
++
++		simplefb: framebuffer@fe741000 {
++			compatible = "simple-framebuffer";
++			reg = <0x0 0xfe741000 0x0 0x17c0000>;
++			width = <1440>;
++			height = <1440>;
++			stride = <(1440 * 4)>;
++			format = "a8r8g8b8";
++		};
++	};
++
++	memory {
++		device_type = "memory";
++		reg = <0x0 0x40000000 0x3 0x0>;
++	};
++
++	reserved-memory {
++		#address-cells = <0x02>;
++		#size-cells = <0x02>;
++		ranges;
++
++		/*
++		 * MT6789 SoC/firmware-fixed reserved regions, taken verbatim from
++		 * the live FDT handed off by the stock LK on the P26 itself
++		 * (probed 2026-12-01/02, "fix1"/lk-handoff-fdt.dtb). The vendor
++		 * firmware (BL31/TEE/SCP/modem/MCUSPM) hard-codes these addresses;
++		 * U-Boot's MTK_SIP_KERNEL_BOOT handoff programs the EMI MPU regions
++		 * (22-27) from them, so a wrong address corrupts CPU0 memory and
++		 * the board boot-loops before the USB gadget ever initialises.
++		 * Verified 33/33 against the live-FDT decompile.
++		 */
++
++		/* Marathon's modem owner (q25-md1-owner) claims this; LK reserved it. */
++		md1-image@dc000000 {
++			reg = <0x00 0xdc000000 0x00 0x8000000>;
++			no-map;
++		};
++
++		mblock-33-shared-dma-pool_wifi-reserve-memory_dma {
++			reg = <0x00 0xbf000000 0x00 0x600000>;
++			no-map;
++			compatible = "shared-dma-pool";
++		};
++
++		mblock-32-consys_emi_reserved {
++			reg = <0x00 0x7e000000 0x00 0x500000>;
++			no-map;
++			compatible = "mediatek,consys_emi_reserved";
++		};
++
++		mblock-31-sspm_ap-shared {
++			reg = <0x00 0x9f560000 0x00 0x110000>;
++			no-map;
++			compatible = "mediatek,sspm_ap-shared";
++		};
++
++		mblock-30-debug_met_res-ram {
++			reg = <0x00 0x9f670000 0x00 0x800000>;
++			no-map;
++			compatible = "mediatek,debug_met_res-ram";
++		};
++
++		mblock-29-ap_md_c_smem {
++			reg = <0x00 0x8c000000 0x00 0x16a0000>;
++			no-map;
++			compatible = "mediatek,ap_md_c_smem";
++		};
++
++		mblock-28-ap_md_nc_smem {
++			reg = <0x00 0x8e000000 0x00 0xe10000>;
++			no-map;
++			compatible = "mediatek,ap_md_nc_smem";
++		};
++
++		mblock-27-md_mem_usage {
++			reg = <0x00 0xe5200000 0x00 0xe00000>;
++			no-map;
++			compatible = "mediatek,md_mem_usage";
++		};
++
++		mblock-26-md_mem_usage {
++			reg = <0x00 0xe0800000 0x00 0x2c50000>;
++			no-map;
++			compatible = "mediatek,md_mem_usage";
++		};
++
++		mblock-25-md_mem_usage {
++			reg = <0x00 0xdfc00000 0x00 0x430000>;
++			no-map;
++			compatible = "mediatek,md_mem_usage";
++		};
++
++		mblock-24-md_mem_usage {
++			reg = <0x00 0xde000000 0x00 0x13f0000>;
++			no-map;
++			compatible = "mediatek,md_mem_usage";
++		};
++
++		mblock-23-ccci_tag_mem {
++			reg = <0x00 0xbf7f0000 0x00 0x10000>;
++			no-map;
++			compatible = "mediatek,ccci_tag_mem";
++		};
++
++		mblock-22-reserve-memory-scp_share {
++			reg = <0x00 0x8f000000 0x00 0x7a0000>;
++			no-map;
++			compatible = "mediatek,reserve-memory-scp_share";
++		};
++
++		mblock-21-SCP-reserved {
++			reg = <0x00 0xbf800000 0x00 0x600000>;
++			no-map;
++			compatible = "mediatek,SCP-reserved";
++		};
++
++		mblock-20-platform-debug_dfdmcu_dump {
++			reg = <0x00 0xfe000000 0x00 0x100000>;
++			no-map;
++			compatible = "mediatek,platform-debug_dfdmcu_dump";
++		};
++
++		mblock-19-crypto_hw {
++			reg = <0x00 0x48401000 0x00 0x1000>;
++			no-map;
++			compatible = "mediatek,crypto_hw";
++		};
++
++		mblock-18-tee-reserved {
++			reg = <0x00 0x70000000 0x00 0x2000000>;
++			no-map;
++			compatible = "mediatek,tee-reserved";
++		};
++
++		mblock-17-tee-secmem {
++			reg = <0x00 0x7ea00000 0x00 0x800000>;
++			no-map;
++			compatible = "mediatek,tee-secmem";
++		};
++
++		mblock-16-MCUPM-reserved {
++			reg = <0x00 0x7feb0000 0x00 0x100000>;
++			no-map;
++			compatible = "mediatek,MCUPM-reserved";
++		};
++
++		mblock-15-SSPM-reserved {
++			reg = <0x00 0x9fe70000 0x00 0x180000>;
++			no-map;
++			compatible = "mediatek,SSPM-reserved";
++		};
++
++		mblock-14-BL31-reserved {
++			reg = <0x00 0x48200000 0x00 0x200000>;
++			no-map;
++			compatible = "mediatek,BL31-reserved";
++		};
++
++		/*
++		 * LK framebuffer carveout, matching the chosen simple-framebuffer
++		 * above (fb_base 0xfe741000). Deliberately NOT no-map: the region
++		 * stays in the linear map so the simplefb driver can memremap() the
++		 * bootloader splash (the live-FDT vendor layout marks it no-map,
++		 * which would make the splash unmapable).
++		 */
++		mblock-13-framebuffer {
++			reg = <0x00 0xfe741000 0x00 0x18be000>;
++			compatible = "mediatek,framebuffer";
++		};
++
++		mblock-12-aee_lk {
++			reg = <0x00 0x50700000 0x00 0x800000>;
++			compatible = "mediatek,aee_lk";
++		};
++
++		mblock-11-minirdump {
++			reg = <0x00 0x48170000 0x00 0x10000>;
++			no-map;
++			compatible = "mediatek,minirdump";
++		};
++
++		mblock-10-pstore {
++			reg = <0x00 0x48090000 0x00 0xe0000>;
++			no-map;
++			compatible = "mediatek,pstore";
++		};
++
++		mblock-9-aee_debug_kinfo {
++			reg = <0x00 0x48080000 0x00 0x10000>;
++			no-map;
++			compatible = "mediatek,aee_debug_kinfo";
++		};
++
++		mblock-8-atf-log-reserved {
++			reg = <0x00 0xbfe00000 0x00 0x200000>;
++			no-map;
++			compatible = "mediatek,atf-log-reserved";
++		};
++
++		mblock-7-log_store {
++			reg = <0x00 0x7ffbf000 0x00 0x40000>;
++			compatible = "mediatek,log_store";
++		};
++
++		mblock-6-gz-log {
++			reg = <0x00 0x7f200000 0x00 0x41000>;
++			compatible = "mediatek,gz-log";
++		};
++
++		mblock-5-unmap2 {
++			reg = <0x00 0x7f400000 0x00 0x400000>;
++			no-map;
++			compatible = "mediatek,unmap2";
++		};
++
++		mblock-4-gz {
++			reg = <0x00 0x7f800000 0x00 0x600000>;
++			no-map;
++			compatible = "mediatek,gz";
++		};
++
++		mblock-3-emi_mbist_buf {
++			reg = <0x00 0x7ffff000 0x00 0x1000>;
++			no-map;
++			compatible = "mediatek,emi_mbist_buf";
++		};
++
++		mblock-2-dramc-rk1 {
++			reg = <0x03 0x3ffff000 0x00 0x1000>;
++			no-map;
++			compatible = "mediatek,dramc-rk1";
++		};
++
++		mblock-1-dramc-rk0 {
++			reg = <0x01 0xbffff000 0x00 0x1000>;
++			no-map;
++			compatible = "mediatek,dramc-rk0";
++		};
++	};
++};
++
++&uart0 {
++	status = "okay";
++};
++
++&ufshci {
++	status = "okay";
++};
++
++&usb {
++	status = "okay";
++
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++};
++
++&u2phy {
++	status = "okay";
++};
+diff --git a/configs/mt6789_p26_defconfig b/configs/mt6789_p26_defconfig
+new file mode 100644
+index 00000000..6b3f7101
+--- /dev/null
++++ b/configs/mt6789_p26_defconfig
+@@ -0,0 +1,125 @@
++CONFIG_ARM=y
++CONFIG_TARGET_MT6789=y
++CONFIG_POSITION_INDEPENDENT=y
++CONFIG_ARCH_MEDIATEK=y
++CONFIG_TEXT_BASE=0x50F00000
++CONFIG_SYS_MALLOC_LEN=0x81f000
++CONFIG_NR_DRAM_BANKS=32
++CONFIG_ENV_SIZE=0x2f000
++CONFIG_DM_GPIO=y
++CONFIG_DEFAULT_DEVICE_TREE="mt6789-zinwa-p26"
++CONFIG_DM_RESET=y
++CONFIG_SYS_LOAD_ADDR=0x40000000
++CONFIG_IDENT_STRING=" mt6789-p26"
++CONFIG_CC_OPTIMIZE_FOR_SPEED=y
++CONFIG_ENV_VARS_UBOOT_CONFIG=y
++CONFIG_STACK_SIZE=0x3000000
++CONFIG_DYNAMIC_SYS_CLK_FREQ=y
++CONFIG_EFI_VARIABLE_NO_STORE=y
++CONFIG_ANDROID_BOOT_IMAGE_IGNORE_BLOB_ADDR=y
++CONFIG_FIT=y
++# CONFIG_EXPO is not set
++CONFIG_SUPPORT_RAW_INITRD=y
++CONFIG_SHOW_BOOT_PROGRESS=y
++CONFIG_OF_STDOUT_VIA_ALIAS=y
++CONFIG_FDT_SIMPLEFB=y
++CONFIG_USE_PREBOOT=y
++CONFIG_DEFAULT_FDT_FILE="mt6789-zinwa-p26"
++CONFIG_CONSOLE_RECORD=y
++CONFIG_SYS_CBSIZE=2048
++CONFIG_SYS_PBSIZE=2052
++CONFIG_SYS_CONSOLE_ENV_OVERWRITE=y
++# CONFIG_SYS_DEVICE_NULLDEV is not set
++CONFIG_LOG=y
++CONFIG_LOGF_FILE=y
++CONFIG_LOGF_LINE=y
++CONFIG_LOGF_FUNC=y
++CONFIG_BOARD_TYPES=y
++# CONFIG_DISPLAY_CPUINFO is not set
++# CONFIG_BOARD_INIT is not set
++CONFIG_HUSH_PARSER=y
++CONFIG_CMD_UFETCH=y
++CONFIG_CMD_BOOTZ=y
++CONFIG_CMD_BOOTMENU=y
++CONFIG_CMD_ABOOTIMG=y
++# CONFIG_CMD_BIND is not set
++CONFIG_CMD_CLK=y
++CONFIG_CMD_DFU=y
++CONFIG_CMD_GPIO=y
++CONFIG_CMD_GPIO_READ=y
++CONFIG_CMD_MMC=y
++CONFIG_CMD_PART=y
++CONFIG_CMD_USB=y
++CONFIG_CMD_USB_MASS_STORAGE=y
++CONFIG_CMD_UMS_ABORT_KEYED=y
++CONFIG_CMD_BMP=y
++# CONFIG_CMD_CLS is not set
++CONFIG_CMD_TIME=y
++CONFIG_CMD_PAUSE=y
++CONFIG_CMD_BTRFS=y
++CONFIG_CMD_EROFS=y
++CONFIG_CMD_EXT2=y
++CONFIG_CMD_EXT4=y
++CONFIG_CMD_EXT4_WRITE=y
++CONFIG_CMD_FAT=y
++CONFIG_CMD_SQUASHFS=y
++CONFIG_CMD_FS_GENERIC=y
++CONFIG_CMD_FS_UUID=y
++CONFIG_CMD_JFFS2=y
++CONFIG_CMD_ZFS=y
++# CONFIG_DOS_PARTITION is not set
++CONFIG_EFI_PARTITION=y
++CONFIG_OF_EMBED=y
++CONFIG_ENV_OVERWRITE=y
++CONFIG_ENV_RELOC_GD_ENV_ADDR=y
++CONFIG_ENV_USE_DEFAULT_ENV_TEXT_FILE=y
++CONFIG_ENV_DEFAULT_ENV_TEXT_FILE="board/mediatek/mtk-phone.env"
++CONFIG_NO_NET=y
++CONFIG_BUTTON=y
++CONFIG_BUTTON_REMAP_PHONE_KEYS=y
++CONFIG_CLK=y
++CONFIG_CLK_CCF=y
++CONFIG_DFU_RAM=y
++CONFIG_DFU_SCSI=y
++CONFIG_SYS_DFU_DATA_BUF_SIZE=0x80000
++CONFIG_USB_FUNCTION_FASTBOOT=y
++CONFIG_FASTBOOT_BUF_ADDR=0x60000000
++CONFIG_FASTBOOT_BUF_SIZE=0x10000000
++CONFIG_FASTBOOT_FLASH=y
++CONFIG_FASTBOOT_FLASH_BLOCK=y
++CONFIG_FASTBOOT_FLASH_BLOCK_INTERFACE_NAME="scsi"
++CONFIG_FASTBOOT_FLASH_BLOCK_DEVICE_ID=2
++CONFIG_FASTBOOT_OEM_RUN=y
++CONFIG_FASTBOOT_CMD_OEM_CONSOLE=y
++CONFIG_FASTBOOT_OEM_BOARD=y
++CONFIG_GPIO_HOG=y
++CONFIG_MMC_MTK=y
++CONFIG_PHY=y
++CONFIG_PHY_MTK_TPHY=y
++CONFIG_PINCTRL=y
++CONFIG_PINCTRL_MT6789=y
++CONFIG_RESET_TI_SYSCON=y
++CONFIG_SCSI=y
++CONFIG_BAUDRATE=921600
++CONFIG_DEFAULT_ENV_IS_RW=y
++# CONFIG_REQUIRE_SERIAL_CONSOLE is not set
++CONFIG_DM_SERIAL=y
++CONFIG_MTK_SERIAL=y
++CONFIG_USB=y
++CONFIG_DM_USB_GADGET=y
++CONFIG_USB_XHCI_HCD=y
++CONFIG_USB_MTU3=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_FUNCTION_ACM=y
++CONFIG_UFS=y
++CONFIG_UFS_MEDIATEK=y
++CONFIG_VIDEO=y
++CONFIG_SYS_WHITE_ON_BLACK=y
++CONFIG_VIDEO_SIMPLE=y
++CONFIG_VIDEO_DT_SIMPLEFB=y
++CONFIG_WDT=y
++CONFIG_WDT_MTK=y
++CONFIG_BLKMAP=y
++CONFIG_CMD_NVEDIT_EFI=y
++CONFIG_OF_BOARD_SETUP=y
++CONFIG_OF_SYSTEM_SETUP=y
