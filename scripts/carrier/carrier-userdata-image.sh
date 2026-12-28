@@ -191,7 +191,9 @@ start=$CARRIER_START, size=$CARRIER_SECTORS, type=B921B045-1DF0-41C3-AF44-4C6F28
 EOF
 dd if="$ESP" of="$DISK" bs=$SECTOR seek=$ESP_START conv=notrunc,sparse status=none
 OFFSET=$((CARRIER_START * SECTOR))
-mke2fs -q -t ext4 -b $SECTOR -L pmOS_root -U "$ROOT_UUID" -E offset=$OFFSET,root_owner=0:0 \
+# 1% reserved blocks: root has no reserved blocks, and the carrier only holds
+# the root image and home.luks, so the default 5% would hide ~11 GiB from /home.
+mke2fs -q -t ext4 -m 1 -b $SECTOR -L pmOS_root -U "$ROOT_UUID" -E offset=$OFFSET,root_owner=0:0 \
     -d "$TREE" "$DISK" $CARRIER_SECTORS
 # mke2fs -d keeps the builder's ownership, and the root file may be a
 # hard link to ROOT.

@@ -69,6 +69,26 @@ if [ -z "$DEVICE" ] || [ "$DEVICE" = "-h" ] || [ "$DEVICE" = "--help" ]; then
     sed -n '2,/^set -euo pipefail/p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
+# Zinwa P26 (Passport): its kernel, device package and touch firmware, the
+# modem (p26-modem with its ModemManager plugin) and GNSS (marathon-gnssd and
+# the DSP-image extractor p26-gnss-firmware), and the Panfrost mesa.
+if [ "$DEVICE" = zinwa-p26 ]; then
+    for aport in "$APORTS_DIR/linux-zinwa-p26" "$APORTS_DIR/device-zinwa-p26" \
+        "$APORTS_DIR/p26-touch-firmware" "$APORTS_DIR/q25-connsys-firmware" \
+        "$APORTS_DIR/p26-md1-firmware" "$APORTS_DIR/p26-modem" \
+        "$APORTS_DIR/p26-gnss-firmware"; do
+        name="$(basename "$aport")"
+        APORT="$name" NO_DEPS=1 build_if_missing "$name" "$name-[0-9]*.apk" \
+            "$LIB/build-aport-apk.sh" "$aport/APKBUILD"
+    done
+    # Satellite positioning, from this tree.
+    PILOT_PKGS=marathon-gnssd build_if_missing "marathon-gnssd" 'marathon-gnssd-[0-9]*.apk' \
+        "$LIB/build-pilot-apk.sh" "$APORTS_DIR/marathon-gnssd/APKBUILD"
+    APORT=modemmanager-mtk-ccci build_if_missing "modemmanager-mtk-ccci" 'modemmanager-mtk-ccci-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/modemmanager-mtk-ccci/APKBUILD"
+    APORT=mesa build_if_missing "mesa" 'mesa-[0-9]*.apk' \
+        "$LIB/build-aport-apk.sh" "$APORTS_DIR/mesa/APKBUILD"
+fi
 shift
 case "$DEVICE" in
     -*) echo "first arg must be the target device, not an option ($DEVICE)" >&2; exit 64 ;;
