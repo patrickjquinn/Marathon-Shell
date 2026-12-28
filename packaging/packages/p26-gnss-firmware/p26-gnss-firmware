@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+"""Cut the GNSS DSP image out of the phone's own stock libmnl.so.
+
+The image is MediaTek's and not redistributable, so no package carries it:
+it sits inside the stock positioning library, libmnl.so, from the phone's
+vendor partition, which p26-stock-copy keeps on the carrier. This cuts the
+MT6789 L1 image out of it at the place recorded for that exact library
+build.
+"""
+import hashlib
+import os
+import sys
+
+LIBMNL = "/.p26-carrier/root/var/lib/marathon/stock-firmware/gnss/libmnl.so"
+DST = "/var/lib/p26-gnss/gnss-l1-dsp.bin"
+
+# libmnl.so sha256 -> (offset, length, image sha256). Offsets come from the
+# MT6789 branch of the library's DSP boot routine (docs/hardware/mt6789-gnss.md).
+KNOWN = {
+    "c0eba0a260afd162caf10e298e4adea9865504f05567af71cd85b17a13a8deca":
+        (0x3DFCBA, 0x118A0, "2b01f7489d3490c97e80b7b88a2d44a6e03dc39d52cdea70d5c1c2a4dcc3400c"),
+    "18859dad668acd992a07a5898c8b8cff781e9825ab689bc900da4a78b306634b":
+        (0x3DFCBA, 0x118A0, "2b01f7489d3490c97e80b7b88a2d44a6e03dc39d52cdea70d5c1c2a4dcc3400c"),
+}
+
+
+def main():
+    try:
+        with open(LIBMNL, "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        raise SystemExit(f"p26-gnss-firmware: no {LIBMNL}; the phone's GNSS software is missing") from None
+    entry = KNOWN.get(hashlib.sha256(data).hexdigest())
+    if entry is None:
+        raise SystemExit("p26-gnss-firmware: unknown libmnl.so build, add it to KNOWN")
+    start, length, digest = entry
+    image = data[start:start + length]
+    if hashlib.sha256(image).hexdigest() != digest:
+        raise SystemExit("p26-gnss-firmware: image checksum mismatch")
+    os.makedirs(os.path.dirname(DST), exist_ok=True)
+    with open(DST + ".new", "wb") as f:
+        f.write(image)
+    os.chmod(DST + ".new", 0o644)
+    os.replace(DST + ".new", DST)
+    print(f"p26-gnss-firmware: wrote {DST} ({length} bytes)")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
