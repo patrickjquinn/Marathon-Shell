@@ -1,0 +1,11 @@
+[Unit]
+Description=P26 MD1: load the modem image and hand off to the CCCI stack
+ConditionPathExists=/proc/device-tree/soc/mddriver
+After=local-fs.target systemd-udev-settle.service
+PartOf=p26-modem.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/p26-modem/p26-modem-up owner
+ExecStop=/usr/libexec/p26-modem/p26-modem-up down

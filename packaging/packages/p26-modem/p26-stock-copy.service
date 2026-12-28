@@ -1,0 +1,15 @@
+[Unit]
+Description=P26: keep the phone's own modem, IMS and GNSS software on the carrier
+Documentation=https://github.com/patrickjquinn/Marathon-Shell/blob/main/docs/hardware/mt6789-ims.md
+RequiresMountsFor=/.p26-carrier/root
+Wants=dev-disk-by\x2dpartlabel-super.device
+After=dev-disk-by\x2dpartlabel-super.device
+Before=p26-modem-owner.service p26-ims-runtime.service p26-gnss-firmware.service greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/p26-modem/p26-stock-copy
+
+[Install]
+WantedBy=multi-user.target

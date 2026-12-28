@@ -1,0 +1,30 @@
+# P26 MD1 modem image (md1img_a), read from the phone's own partition. The
+# image is MediaTek's and not redistributable; the P26 DTS asks the
+# q25-md1-owner driver for p26-md1/md1img.img. MOLY.LR13.R2.MP.V85.3.
+#
+# pkgrel 1: three 2/4-byte MIPS16e patches (p26-md1img-msp-bypass.py) bypass
+# the CP's NVRAM security-check asserts that fire before Jul 2026's records
+# decrypt with the key the modem derives today:
+#   nvram_sec_check() nvram_main.c:3133 (MSP complement check, LID 0xF008)
+#   nvram_io.c:1852 and :1901 FAULT_ASSERT (LID 0xF006, NV01 lock record)
+# With them the modem reaches READY (md1:4), serves AT on ttyC0 and rewrites
+# the NVRAM records with its current key.  Root cause of the key mismatch is
+# still open; dropping this patch needs a fixed record or a proven key.
+pkgname=p26-md1-firmware
+pkgver=20261226
+pkgrel=1
+pkgdesc="P26 MD1 modem image (md1img_a) for the q25-md1-owner loader"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="custom:proprietary"
+options="!check !strip !tracedeps"
+source="md1img.img p26-md1img-msp-bypass.py"
+package() {
+	install -Dm644 "$srcdir/md1img.img" "$pkgdir/usr/lib/firmware/p26-md1/md1img.img"
+	install -Dm755 "$srcdir/p26-md1img-msp-bypass.py" \
+		"$pkgdir/usr/share/p26-md1-firmware/p26-md1img-msp-bypass.py"
+}
+sha512sums="
+c5797cba20fd3ff64ef6467a5207817910733e97a7741acf8efed3f6665169c66ff117a3df9109647ffb9974f0692ae6fa6ceadaa652e5119975914c7a0f0b7f  md1img.img
+3364c0301472d68531356615907774cd973580717ee726083e9d41b3cdf061f3a8c7b7ddd30df84a666ee58d6db2f0e8293144f2bb7ea4fe748e20c657922084  p26-md1img-msp-bypass.py
+"

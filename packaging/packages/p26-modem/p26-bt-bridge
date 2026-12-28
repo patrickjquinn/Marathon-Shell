@@ -1,0 +1,106 @@
+#!/usr/bin/python3
+# p26-bt-bridge start|stop: link the modem's userspace front ends (ALSA card
+# profile "Voice Call BT": sink = hw:0,3 DL2 -> modem uplink, source =
+# hw:0,4 UL2 <- modem downlink) with the Bluetooth SCO nodes in PipeWire.
+# Runs as the session user (pactl/pw-loopback need their PipeWire).
+import json
+import os
+import signal
+import subprocess
+import sys
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"),
+                       "p26-bt-bridge.pids")
+
+
+def find_nodes():
+    out = subprocess.run(["pw-dump"], capture_output=True, text=True)
+    try:
+        dump = json.loads(out.stdout or "[]")
+    except ValueError:
+        dump = []
+    bt_in = bt_out = alsa_in = alsa_out = None
+    for obj in dump:
+        props = obj.get("info", {}).get("props", {})
+        name = props.get("node.name", "")
+        cls = props.get("media.class", "")
+        dev = props.get("device.name", "")
+        if cls == "Audio/Sink" and name.startswith("bluez_output."):
+            bt_out = name
+        elif cls == "Audio/Source" and name.startswith("bluez_input."):
+            bt_in = name
+        elif cls == "Audio/Sink" and name.startswith("alsa_output.platform-sound."):
+            alsa_out = name
+        elif cls == "Audio/Source" and name.startswith("alsa_input.platform-sound."):
+            alsa_in = name
+    return bt_in, bt_out, alsa_in, alsa_out
+
+
+def running():
+    try:
+        with open(PIDFILE) as f:
+            pids = [int(x) for x in f if x.strip()]
+    except (FileNotFoundError, ValueError):
+        return False
+    for pid in pids:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+    return bool(pids)
+
+
+def start():
+    if running():
+        print("p26-bt-bridge: already running")
+        return 0
+    bt_in, bt_out, alsa_in, alsa_out = find_nodes()
+    if not all((bt_in, bt_out, alsa_in, alsa_out)):
+        print("p26-bt-bridge: missing nodes: in=%s out=%s alsa_in=%s alsa_out=%s"
+              % (bt_in, bt_out, alsa_in, alsa_out), file=sys.stderr)
+        return 1
+    # Downlink: modem voice (ALSA source, UL2) -> SCO speaker.
+    down = subprocess.Popen(
+        ["pw-loopback", "-n", "p26-call-dl", "-l", "20",
+         "-C", alsa_in, "-P", bt_out],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    # Uplink: SCO microphone -> modem uplink (ALSA sink, DL2).
+    up = subprocess.Popen(
+        ["pw-loopback", "-n", "p26-call-ul", "-l", "20",
+         "-C", bt_in, "-P", alsa_out],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    with open(PIDFILE, "w") as f:
+        f.write("%d\n%d\n" % (down.pid, up.pid))
+    print("p26-bt-bridge: %s -> %s, %s -> %s" % (alsa_in, bt_out, bt_in, alsa_out))
+    return 0
+
+
+def stop():
+    try:
+        with open(PIDFILE) as f:
+            pids = [int(x) for x in f if x.strip()]
+    except (FileNotFoundError, ValueError):
+        pids = []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    try:
+        os.unlink(PIDFILE)
+    except FileNotFoundError:
+        pass
+    print("p26-bt-bridge: stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "start":
+        sys.exit(start())
+    if cmd == "stop":
+        sys.exit(stop())
+    print("usage: p26-bt-bridge start|stop", file=sys.stderr)
+    sys.exit(2)

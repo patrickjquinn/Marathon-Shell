@@ -1,0 +1,10 @@
+[Unit]
+Description=P26 MD1 cellular modem stack
+ConditionPathExists=/proc/device-tree/soc/mddriver
+Wants=p26-modem-owner.service p26-modem-stack.service p26-modem-nv.service p26-ccci-rpcd.service p26-ccci-fsd.service p26-ccci-mdinit.service p26-modem-init.service
+Wants=p26-call-audio.service
+Wants=p26-stock-copy.service p26-ims-runtime.service p26-ims-logd.service p26-ims-propd.service p26-ims-stack.service p26-ims-ua.service p26-ims-imcb.service p26-ims-imsm.service
+After=p26-modem-init.service
+
+[Install]
+WantedBy=multi-user.target

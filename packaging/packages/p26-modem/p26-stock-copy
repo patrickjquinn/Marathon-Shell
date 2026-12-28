@@ -1,0 +1,364 @@
+#!/usr/bin/python3 -I
+"""Keep the phone's own IMS and GNSS software on the carrier.
+
+MediaTek's IMS daemons (volte_stack, volte_ua, volte_imcb, volte_imsm_93),
+the system libraries and runtime APEX they run on, and vendor's libmnl.so
+(which holds the GNSS DSP image p26-gnss-firmware cuts out) are not
+redistributable: they come from the phone's own Android partition. An
+Android update or a ROM in the other slot can overwrite them, so they are
+copied once, from a slot whose vendor and system are the same build, to the
+carrier, which outlives every root. After that nothing reads Android's
+partitions.
+
+  p26-stock-copy           copy, unless the carrier holds a complete copy
+  p26-stock-copy verify    check the copy against its SHA256SUMS
+
+What could not be copied is named in MISSING (ims, gnss) for the shell, and
+each slot's reason goes to the journal.
+"""
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.environ.get("MARATHON_PYTHON", "/usr/lib/marathon/python"))
+import marathon_lp
+
+PARTS = os.environ.get("P26_STOCK_PARTS", "/dev/disk/by-partlabel")
+STORE = os.environ.get("P26_STOCK_STORE", "/.p26-carrier/root/var/lib/marathon/stock-firmware")
+MISSING = os.environ.get("P26_STOCK_MISSING", "/run/marathon-modem-firmware-missing")
+
+DAEMONS = ("volte_stack", "volte_ua", "volte_imcb", "volte_imsm_93")
+DLOPENED = ("libnetd_client.so",)  # bionic's libc loads it
+LIBMNL = "/lib64/mt6789/libmnl.so"
+RUNTIME = "/apex/com.android.runtime/"
+COMPONENTS = ("ims", "gnss")
+
+SECTOR = marathon_lp.SECTOR
+
+
+class Refused(Exception):
+    pass
+
+
+def log(msg, level=""):
+    print(f"{level}p26-stock-copy: {msg}", file=sys.stderr, flush=True)
+
+
+def lp_partitions(super_dev, slot):
+    """Slot's partitions in super's metadata: name -> [(offset, length)] in bytes."""
+    try:
+        return marathon_lp.partitions(super_dev, slot)
+    except ValueError as e:
+        raise Refused(str(e)) from None
+
+
+@contextlib.contextmanager
+def lp_device(super_dev, name, runs):
+    """A read-only device for one logical partition of super."""
+    if not runs or None in runs:
+        raise Refused(f"{name} is not a plain partition in super")
+    if len(runs) == 1:
+        yield f"{super_dev}?offset={runs[0][0]}"
+        return
+    table, at = "", 0
+    for off, length in runs:
+        table += f"{at} {length // SECTOR} linear {super_dev} {off // SECTOR}\n"
+        at += length // SECTOR
+    dm = f"p26-stock-{name}"
+    subprocess.run(["dmsetup", "create", "--readonly", dm], input=table, text=True, check=True)
+    try:
+        yield f"/dev/mapper/{dm}"
+    finally:
+        subprocess.run(["dmsetup", "remove", dm], check=False)
+
+
+class Ext4:
+    """An ext4 file system read through debugfs: nothing is mounted or written."""
+
+    def __init__(self, dev, name):
+        self.dev, self.name = dev, name
+        if b"Type: directory" not in self.debugfs("stat /").stdout:
+            raise Refused(f"{name} holds no ext4 file system")
+
+    def debugfs(self, cmd):
+        return subprocess.run(["debugfs", "-R", cmd, self.dev], capture_output=True, check=False)
+
+    def read(self, path):
+        r = self.debugfs(f"cat {path}")
+        if b"not found" in r.stderr or b"not a regular file" in r.stderr.lower():
+            raise Refused(f"{self.name} has no {path}")
+        return r.stdout
+
+    def copy(self, path, dest_root):
+        """PATH, a file or symlink, to the same path under DEST_ROOT."""
+        dest = dest_root + path
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        self.debugfs(f"rdump {path} {os.path.dirname(dest)}")
+        if not os.path.lexists(dest):
+            raise Refused(f"{self.name} has no {path}")
+        return dest
+
+
+def prop(data, key):
+    m = re.search(rb"^" + re.escape(key.encode()) + rb"=(.*)$", data, re.M)
+    return m.group(1).strip().decode() if m else None
+
+
+def elf_needed(path):
+    """(64-bit, [DT_NEEDED]) of the ELF file at PATH."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:4] != b"\x7fELF" or data[4] not in (1, 2):
+        raise Refused(f"{os.path.basename(path)} is not an ELF file")
+    wide = data[4] == 2
+    if wide:
+        phoff, = struct.unpack_from("<Q", data, 0x20)
+        phsize, phnum = struct.unpack_from("<HH", data, 0x36)
+        ph, dyn = "<IIQQQQQQ", "<qQ"
+    else:
+        phoff, = struct.unpack_from("<I", data, 0x1C)
+        phsize, phnum = struct.unpack_from("<HH", data, 0x2A)
+        ph, dyn = "<IIIIIIII", "<iI"
+    loads, dynamic = [], None
+    for i in range(phnum):
+        h = struct.unpack_from(ph, data, phoff + i * phsize)
+        # (type, offset, vaddr, filesz): the field order differs between the classes.
+        kind, off, vaddr, size = (h[0], h[2], h[3], h[5]) if wide else (h[0], h[1], h[2], h[4])
+        if kind == 1:
+            loads.append((vaddr, off, size))
+        elif kind == 2:
+            dynamic = (off, size)
+    if dynamic is None:
+        return wide, []
+
+    def file_offset(addr):
+        for vaddr, off, size in loads:
+            if vaddr <= addr < vaddr + size:
+                return addr - vaddr + off
+        raise Refused(f"{os.path.basename(path)} is cut short")
+
+    step, entries = struct.calcsize(dyn), []
+    for at in range(dynamic[0], dynamic[0] + dynamic[1], step):
+        tag, val = struct.unpack_from(dyn, data, at)
+        if tag == 0:
+            break
+        entries.append((tag, val))
+    strtab = file_offset(dict(entries).get(5, 0))
+    return wide, [data[strtab + v:data.index(b"\0", strtab + v)].decode() for t, v in entries if t == 1]
+
+
+def runtime_payload(system, tmp):
+    """The runtime APEX's file system: its ext4 payload is the zip's first entry, stored."""
+    apex = os.path.join(tmp, "runtime.apex")
+    with open(apex, "wb") as f:
+        f.write(system.read("/system/apex/com.android.runtime.apex"))
+    with open(apex, "rb") as f:
+        head = f.read(30)
+    if head[:4] != b"PK\3\4" or struct.unpack_from("<H", head, 8)[0] != 0:
+        raise Refused("system's runtime APEX is not a stored zip")
+    name_len, extra_len = struct.unpack_from("<HH", head, 26)
+    return Ext4(f"{apex}?offset={30 + name_len + extra_len}", "the runtime APEX")
+
+
+def copy_ims(system, vendor, tmp, dest):
+    """The IMS daemons, the libraries they load, and the runtime APEX, under DEST."""
+    os.makedirs(f"{dest}/runtime")
+    runtime_payload(system, tmp).debugfs(f"rdump / {dest}/runtime")
+    system.copy("/system/build.prop", dest + "/system")
+    vendor.copy("/build.prop", dest + "/vendor")
+    todo = [vendor.copy(f"/bin/{d}", dest + "/vendor") for d in DAEMONS]
+    seen = set()
+    while todo:
+        path = todo.pop()
+        wide, names = elf_needed(path)
+        libdir, linker = ("lib64", "linker64") if wide else ("lib", "linker")
+        if linker not in seen:
+            seen.add(linker)
+            if not os.path.isfile(f"{dest}/runtime/bin/{linker}"):
+                raise Refused(f"the runtime APEX has no {linker}")
+            system.copy(f"/system/bin/{linker}", dest + "/system")
+        for name in (*names, *DLOPENED):
+            if (libdir, name) in seen:
+                continue
+            seen.add((libdir, name))
+            todo.append(find_lib(system, vendor, libdir, name, dest))
+
+
+def find_lib(system, vendor, libdir, name, dest):
+    """Copy NAME as the Android linker finds it, without a namespace config."""
+    for fs, path, root in ((system, f"/system/{libdir}/{name}", "/system"), (vendor, f"/{libdir}/{name}", "/vendor")):
+        try:
+            got = fs.copy(path, dest + root)
+        except Refused:
+            continue
+        if not os.path.islink(got):
+            return got
+        target = os.readlink(got)
+        if target.startswith(RUNTIME) and os.path.isfile(f"{dest}/runtime/{target[len(RUNTIME):]}"):
+            return f"{dest}/runtime/{target[len(RUNTIME):]}"
+        raise Refused(f"{path} points at {target}, which is not in the runtime APEX")
+    raise Refused(f"no {libdir}/{name} on system or vendor")
+
+
+def copy_gnss(vendor, dest):
+    """Vendor's libmnl.so, which holds the GNSS DSP image, under DEST."""
+    data = vendor.read(LIBMNL)
+    os.makedirs(f"{dest}/gnss", exist_ok=True)
+    with open(f"{dest}/gnss/libmnl.so", "wb") as f:
+        f.write(data)
+
+
+def survey(slot, stage):
+    """Copy what slot SLOT holds to STAGE; its manifest, with what it lacks and why."""
+    n = "ab".index(slot)
+    got = {"slot": slot, "missing": [], "problems": []}
+
+    def lacks(component, why):
+        got["missing"].append(component)
+        if str(why) not in got["problems"]:
+            got["problems"].append(str(why))
+
+    try:
+        parts = lp_partitions(f"{PARTS}/super", n)
+        for p in (f"system_{slot}", f"vendor_{slot}"):
+            if f"{p}-cow" in parts:
+                raise Refused(f"{p} is in the middle of an Android update")
+        with contextlib.ExitStack() as stack, tempfile.TemporaryDirectory(dir=stage) as tmp:
+            vendor = Ext4(stack.enter_context(lp_device(f"{PARTS}/super", f"vendor_{slot}",
+                                                        parts.get(f"vendor_{slot}"))), f"vendor_{slot}")
+            got["vendor_fingerprint"] = prop(vendor.read("/build.prop"), "ro.vendor.build.fingerprint")
+            system = Ext4(stack.enter_context(lp_device(f"{PARTS}/super", f"system_{slot}",
+                                                        parts.get(f"system_{slot}"))), f"system_{slot}")
+            got["system_fingerprint"] = prop(system.read("/system/build.prop"), "ro.system.build.fingerprint")
+            if got["system_fingerprint"] != got["vendor_fingerprint"]:
+                raise Refused(f"system_{slot} ({got['system_fingerprint']}) and "
+                              f"vendor_{slot} ({got['vendor_fingerprint']}) are different builds")
+            copy_ims(system, vendor, tmp, f"{stage}/ims")
+            try:
+                copy_gnss(vendor, stage)
+            except (Refused, OSError) as e:
+                shutil.rmtree(f"{stage}/gnss", ignore_errors=True)
+                lacks("gnss", e)
+    except (Refused, OSError, subprocess.CalledProcessError) as e:
+        shutil.rmtree(f"{stage}/ims", ignore_errors=True)
+        shutil.rmtree(f"{stage}/gnss", ignore_errors=True)
+        lacks("ims", e)
+        if "gnss" not in got["missing"]:
+            lacks("gnss", e)
+    got["missing"] = [c for c in COMPONENTS if c in got["missing"]]
+    return got
+
+
+def rank(manifest):
+    return [c not in manifest["missing"] for c in COMPONENTS]
+
+
+def checksums(root):
+    lines = []
+    for d, _, files in sorted(os.walk(root)):
+        for name in sorted(files):
+            path = os.path.join(d, name)
+            if not os.path.islink(path) and name != "SHA256SUMS":
+                with open(path, "rb") as f:
+                    lines.append(f"{hashlib.sha256(f.read()).hexdigest()}  {os.path.relpath(path, root)}\n")
+    return "".join(lines)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+
+
+def report(missing):
+    if missing:
+        os.makedirs(os.path.dirname(MISSING), exist_ok=True)
+        with open(MISSING + ".new", "w") as f:
+            f.write("".join(c + "\n" for c in missing))
+        os.replace(MISSING + ".new", MISSING)
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(MISSING)
+
+
+def held_missing(manifest):
+    """Held manifest's missing list, plus components its tree lacks (older copy)."""
+    missing = set(manifest.get("missing", [])) if manifest else set(COMPONENTS)
+    if manifest:
+        for c in COMPONENTS:
+            if c not in missing and not os.path.exists(f"{STORE}/{c}"):
+                missing.add(c)
+    return [c for c in COMPONENTS if c in missing]
+
+
+def copy():
+    held = load(f"{STORE}/manifest.json")
+    held_missing_now = held_missing(held)
+    if held and not held_missing_now:
+        return report([])
+    best = None
+    for slot in "ab":
+        stage = f"{STORE}.new-{slot}"
+        shutil.rmtree(stage, ignore_errors=True)
+        os.makedirs(stage)
+        got = survey(slot, stage)
+        for why in got["problems"]:
+            log(f"slot {slot}: {why}", "<4>")
+        if best is None or rank(got) > rank(best):
+            best = got
+        if not got["missing"]:
+            break
+    for slot in "ab":
+        if slot != best["slot"]:
+            shutil.rmtree(f"{STORE}.new-{slot}", ignore_errors=True)
+    stage = f"{STORE}.new-{best['slot']}"
+    if held and rank({"missing": held_missing_now}) >= rank(best):
+        shutil.rmtree(stage)
+        return report(held_missing_now)
+    if best["missing"] == list(COMPONENTS):
+        shutil.rmtree(stage)
+        log("no slot holds the stock IMS/GNSS software; VoLTE, IMS SMS and GNSS are unavailable", "<3>")
+        return report(best["missing"])
+    best["copied"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with open(f"{stage}/manifest.json", "w") as f:
+        json.dump(best, f, indent=1)
+        f.write("\n")
+    with open(f"{stage}/SHA256SUMS", "w") as f:
+        f.write(checksums(stage))
+    os.sync()
+    if os.path.exists(STORE):
+        os.replace(STORE, f"{STORE}.old")
+    os.replace(stage, STORE)
+    shutil.rmtree(f"{STORE}.old", ignore_errors=True)
+    os.sync()
+    have = [c for c in COMPONENTS if c not in best["missing"]]
+    log(f"copied {', '.join(have)} from slot {best['slot']}")
+    if best["missing"]:
+        log(f"missing: {', '.join(best['missing'])}", "<3>")
+    return report(best["missing"])
+
+
+def verify():
+    with open(f"{STORE}/SHA256SUMS") as f:
+        want = f.read()
+    if checksums(STORE) != want:
+        log(f"{STORE} does not match its SHA256SUMS", "<3>")
+        return 1
+    print(f"p26-stock-copy: {STORE} matches its SHA256SUMS")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["verify"]:
+        sys.exit(verify())
+    sys.exit(copy())

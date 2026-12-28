@@ -1,0 +1,7 @@
+# P26 MD1. With the modem DTB the owner autoloads.
+# ECCCI starts only after the owner's handoff, through p26-modem.target.
+blacklist ccci_util_lib
+blacklist ccmni
+blacklist ccci_md_all
+blacklist ccci_ccif
+blacklist ccci_dpmaif

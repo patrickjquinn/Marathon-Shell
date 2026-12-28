@@ -1,0 +1,13 @@
+[Unit]
+Description=P26 MD1: the modem's audio peer, speech on during voice calls
+After=ModemManager.service p26-modem-init.service
+# Its call signals come from this ModemManager: follow it when it restarts.
+PartOf=ModemManager.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStart=/usr/libexec/p26-modem/p26-call-audio
+# Stopping takes p26-speech down with it, which turns any speech off.
+KillMode=control-group
+Restart=on-failure
+RestartSec=5

@@ -1,0 +1,10 @@
+[Unit]
+Description=P26 MD1: load the ECCCI modules (util, ccmni, md_all, ccif, dpmaif)
+Requires=p26-modem-owner.service
+After=p26-modem-owner.service
+PartOf=p26-modem.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/p26-modem/p26-modem-up stack
