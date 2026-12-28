@@ -20,7 +20,7 @@ if(APPLE AND EXISTS "/opt/homebrew/opt/qt@6")
 endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Qml Quick LinguistTools)
-set(MARATHON_LANGUAGES de fr es ga en_XA)
+set(MARATHON_LANGUAGES de fr es ga zh en_XA)
 set(QT_I18N_TRANSLATED_LANGUAGES ${MARATHON_LANGUAGES})
 
 
