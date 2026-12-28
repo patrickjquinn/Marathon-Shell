@@ -108,6 +108,28 @@ TestCase {
         compare(hub.dayLabel(isoDay(10)), Qt.formatDate(ten, "d MMMM"));
     }
 
+    // A row keeps its delegate for as long as the shell runs.
+    function test_agesAndDaysMoveOn() {
+        const now = Date.now();
+        const label = () => hub.relativeTime(now - 2 * 3600000);
+        const stale = () => hub.refreshedAt = now - 2 * 3600000;
+        stale();
+        compare(label(), "now");
+        SystemStatusStore.timeString = "07:01";
+        tryVerify(() => label() === "2h");
+        hub.visible = false;
+        stale();
+        SystemStatusStore.timeString = "07:02";
+        wait(0);
+        compare(label(), "now");
+        hub.visible = true;
+        compare(label(), "2h");
+        hub.refreshedAt = now + 86400000;
+        compare(hub.dayLabel(isoDay(0)), "Yesterday");
+        hub.refreshedAt = now;
+        SystemStatusStore.timeString = "07:00";
+    }
+
     function test_filtersOnlyWithMoreThanOneApp() {
         const filters = findChild(hub, "hubFilters");
         addNotification(1, "mail");

@@ -21,6 +21,9 @@ Rectangle {
     property var backdrops: []
     // As a page, it frosts only while on screen.
     property bool frostShown: true
+    readonly property bool onScreen: visible && frostShown
+    // What the ages and day headings are measured from.
+    property double refreshedAt: Date.now()
     property var agenda: []
     // An app id narrows the list to that app; "" shows everything.
     property string filterApp: ""
@@ -46,7 +49,7 @@ Rectangle {
     // "Today", "Yesterday", a weekday within the week, then the date.
     function dayLabel(day) {
         const date = new Date(day + "T00:00:00");
-        const today = new Date();
+        const today = new Date(refreshedAt);
         today.setHours(0, 0, 0, 0);
         const days = Math.round((today - date) / 86400000);
         if (days <= 0)
@@ -81,6 +84,10 @@ Rectangle {
         hub.agenda = Agenda.forDay(events.concat(CalendarEventsClient.events), new Date());
     }
 
+    onOnScreenChanged: {
+        if (onScreen)
+            refreshedAt = Date.now();
+    }
     onVisibleChanged: {
         if (visible) {
             list.contentY = list.originY;
@@ -96,6 +103,14 @@ Rectangle {
         refreshAgenda();
         WeatherClient.refresh();
         refreshSources();
+    }
+
+    Connections {
+        target: SystemStatusStore
+        enabled: hub.onScreen
+        function onTimeStringChanged() {
+            hub.refreshedAt = Date.now();
+        }
     }
 
     Connections {
@@ -726,8 +741,7 @@ Rectangle {
     function relativeTime(ts) {
         if (!ts)
             return "";
-        const now = Date.now();
-        const diff = now - ts;
+        const diff = refreshedAt - ts;
         if (diff < 60 * 1000)
             //: Age of a notification under a minute
             return qsTr("now");
