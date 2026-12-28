@@ -190,8 +190,8 @@ for t in /usr/lib/sysupdate.d/*.transfer; do
 done
 ```
 
-A release image waits at the PIN for ever, with no network on the Q25 and
-the MP01. With nobody at the phone, test in this order:
+A release image waits at the PIN for ever, with no network: the Jolla
+boots behind it, but starts its Wi-Fi only once the PIN is in. With nobody at the phone, test in this order:
 
 - **A developer image of the same commit first** (step 4): it starts without
   `/home` three minutes after the PIN is asked for, and its key logs in over
