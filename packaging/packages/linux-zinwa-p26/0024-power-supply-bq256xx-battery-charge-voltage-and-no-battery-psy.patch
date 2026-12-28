@@ -1,0 +1,62 @@
+From: zealotq <zealotq@smu.edu.cn>
+Subject: [PATCH] power: supply: bq256xx: battery charge voltage and no-battery-psy
+Date: Mon, 28 Dec 2026 05:36:00 +0800
+
+Two small things the P26 needs from the bq256xx driver:
+
+- Program VBATREG from the battery's constant-charge-voltage-max-microvolt
+  (4440 mV on the P26) instead of the chip default (4208 mV), falling back
+  to the default when the battery says nothing.  The battery's
+  constant-charge-current-max-microamp is already used for ICHG (Q25 0130).
+- Skip registering the driver's own battery power supply when the charger
+  node carries "ti,no-battery-psy": boards with a separate fuel gauge
+  (MT6358 on the P26) would otherwise have two battery supplies.
+
+Taken from CPDAY11 a078ace8 (drivers/power/supply hunk only).
+---
+ drivers/power/supply/bq256xx_charger.c | 25 +++++++++++++++++++++----
+ 1 file changed, 21 insertions(+), 4 deletions(-)
+
+
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -1571,12 +1571,19 @@
+ 		return PTR_ERR(bq->charger);
+ 	}
+ 
+-	bq->battery = devm_power_supply_register(bq->dev,
+-						      &bq256xx_battery_desc,
+-						      psy_cfg);
+-	if (IS_ERR(bq->battery)) {
+-		dev_err(dev, "power supply register battery failed\n");
+-		return PTR_ERR(bq->battery);
++	/*
++	 * A board with its own fuel gauge (e.g. MT6358's) sets
++	 * ti,no-battery-psy so the charger does not register a second
++	 * battery power supply.
++	 */
++	if (!device_property_read_bool(dev, "ti,no-battery-psy")) {
++		bq->battery = devm_power_supply_register(bq->dev,
++							 &bq256xx_battery_desc,
++							 psy_cfg);
++		if (IS_ERR(bq->battery)) {
++			dev_err(dev, "power supply register battery failed\n");
++			return PTR_ERR(bq->battery);
++		}
+ 	}
+ 	return 0;
+ }
+@@ -1676,7 +1683,13 @@
+ 	if (ret)
+ 		return ret;
+ 
++	/*
++	 * Charge to the battery's own constant charge voltage: the chip's
++	 * default is what bat_info holds when the battery says nothing.
++	 */
+ 	ret = bq->chip_info->bq256xx_set_vbatreg(bq,
++				bat_info->constant_charge_voltage_max_uv > 0 ?
++				bat_info->constant_charge_voltage_max_uv :
+ 				bq->chip_info->bq256xx_def_vbatreg);
+ 	if (ret)
+ 		return ret;

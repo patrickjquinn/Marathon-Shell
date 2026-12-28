@@ -1,0 +1,31 @@
+From 60ededc2f0013288e1bc81c585f0240b1762d22e Mon Sep 17 00:00:00 2001
+From: P26 port team <port@zinwa.invalid>
+Date: Thu, 24 Dec 2026 17:00:00 +0800
+Subject: [PATCH] pwm: mtk-disp: bypass the MT6789 DISP_PWM double-buffer commit
+
+The MT6789 DISP_PWM data used the commit path (con 0xC, mask 0x1) that
+the MT8186-style controllers need. On MT6789 that register double-buffers,
+and the backlight path wants the bls_debug bypass (reg 0x80, mask 0x3)
+instead. The driver already implements the bls_debug branch; this only
+corrects the MT6789 data.
+
+Ported from the Coolpad CPDAY11 MT6789 mainline-7.4 port
+(cpday11-dev/linux @ d933f4ea, mahoshojoHCG, 2026-12-23), verified on
+CPDAY11 hardware.
+
+---
+--- a/drivers/pwm/pwm-mtk-disp.c
++++ b/drivers/pwm/pwm-mtk-disp.c
+@@ -279,9 +279,9 @@
+ 	.con0 = 0x18,
+ 	.con0_sel = 0x0,
+ 	.con1 = 0x1C,
+-	.has_commit = true,
+-	.commit = 0xC,
+-	.commit_mask = 0x1,
++	.has_commit = false,
++	.bls_debug = 0x80,
++	.bls_debug_mask = 0x3,
+ };
+ 
+ static const struct mtk_pwm_data mt8173_pwm_data = {

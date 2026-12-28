@@ -1,0 +1,20 @@
+mt6789-afe-pcm: Cache AFE_AUD_PAD_TOP
+
+The AUD_PAD_TOP DAPM supply sits on AFE_AUD_PAD_TOP, so DAPM reads the
+register when the card binds. The register was volatile, and the AFE is
+runtime suspended then with its regmap cache-only, so the read failed
+with -EBUSY on every boot. Only the monitor field in bits 15-31 changes
+under the driver, and nothing reads it; keep the register in the cache.
+
+diff --git a/sound/soc/mediatek/mt6789/mt6789-afe-pcm.c b/sound/soc/mediatek/mt6789/mt6789-afe-pcm.c
+index 754bc7f..cc35373 100644
+--- a/sound/soc/mediatek/mt6789/mt6789-afe-pcm.c
++++ b/sound/soc/mediatek/mt6789/mt6789-afe-pcm.c
+@@ -1852,7 +1852,6 @@ static bool mt6789_is_volatile_reg(struct device *dev, unsigned int reg)
+ 	case AFE_ASRC_2CH_CON13:
+ 	case AFE_ADDA_MTKAIF_MON0:
+ 	case AFE_ADDA_MTKAIF_MON1:
+-	case AFE_AUD_PAD_TOP:
+ 	case AFE_DL_NLE_R_MON0:
+ 	case AFE_DL_NLE_R_MON1:
+ 	case AFE_DL_NLE_R_MON2:

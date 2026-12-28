@@ -1,0 +1,548 @@
+From 5f6a36607ad12346b723fd5133635345ab8ea90a Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 1 Dec 2026 12:33:27 +0800
+Subject: [PATCH 4/5] Input: add driver for Awinic AW95016 keyboards
+
+The AW95016 is a capacitive-touch/GPIO chip; the Zinwa Passport (P26)
+scans its hard keyboard with it. While idle the driver leaves every port
+an input with interrupts enabled on the matrix rows, so a keypress pulls
+a row line and falls the alert edge. On an alert it masks the interrupts,
+makes the columns open-drain outputs, and scans: it drives each column
+low in turn, reads the rows, and reports the cells through the matrix
+keymap. It rescans every 20 ms while a key is held, and when every key
+is released it restores the interrupt-idle state. The key backlight is a
+GPIO the driver exposes as an LED class device.
+
+The port direction and interrupt semantics (DIR 0 output, MAK 0 enabled,
+the latched alert cleared by reading the input registers) follow the
+vendor driver shipped with the LineageOS xelex_mt6789 kernel,
+drivers/input/keyboard/aw95016, GPL v2.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ MAINTAINERS                          |   7 +
+ drivers/input/keyboard/Kconfig       |  12 +
+ drivers/input/keyboard/Makefile      |   1 +
+ drivers/input/keyboard/aw95016-key.c | 459 +++++++++++++++++++++++++++
+ 4 files changed, 479 insertions(+)
+ create mode 100644 drivers/input/keyboard/aw95016-key.c
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 3289c8d72..ee97657b1 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -4280,6 +4280,13 @@ S:	Maintained
+ F:	Documentation/devicetree/bindings/iio/adc/avia-hx711.yaml
+ F:	drivers/iio/adc/hx711.c
+ 
++AWINIC AW95016 KEYBOARD DRIVER
++M:	Patrick Quinn <patrick.jm.quinn@gmail.com>
++S:	Maintained
++L:	linux-input@vger.kernel.org
++F:	Documentation/devicetree/bindings/input/awinic,aw95016-key.yaml
++F:	drivers/input/keyboard/aw95016-key.c
++
+ AWINIC AW99706 WLED BACKLIGHT DRIVER
+ M:	Junjie Cao <caojunjie650@gmail.com>
+ S:	Maintained
+diff --git a/drivers/input/keyboard/Kconfig b/drivers/input/keyboard/Kconfig
+index 2be25a051..b01cd7734 100644
+--- a/drivers/input/keyboard/Kconfig
++++ b/drivers/input/keyboard/Kconfig
+@@ -804,4 +804,16 @@ config KEYBOARD_CYPRESS_SF
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called cypress-sf.
+ 
++config KEYBOARD_AW95016
++	tristate "Awinic AW95016 keyboard"
++	depends on I2C
++	select INPUT_MATRIXKMAP
++	select LEDS_CLASS
++	help
++	  Say Y here if you want to use a hard keyboard scanned by an Awinic
++	  AW95016 capacitive-touch/GPIO chip, as on the Zinwa Passport (P26).
++
++	  To compile this driver as a module, choose M here; the module will
++	  be called aw95016-key.
++
+ endif
+diff --git a/drivers/input/keyboard/Makefile b/drivers/input/keyboard/Makefile
+index fd40ed2f3..33b25c0d1 100644
+--- a/drivers/input/keyboard/Makefile
++++ b/drivers/input/keyboard/Makefile
+@@ -13,6 +13,7 @@ obj-$(CONFIG_KEYBOARD_AMIGA)		+= amikbd.o
+ obj-$(CONFIG_KEYBOARD_APPLESPI)		+= applespi.o
+ obj-$(CONFIG_KEYBOARD_ATARI)		+= atakbd.o
+ obj-$(CONFIG_KEYBOARD_ATKBD)		+= atkbd.o
++obj-$(CONFIG_KEYBOARD_AW95016)		+= aw95016-key.o
+ obj-$(CONFIG_KEYBOARD_BBQX0)		+= bbqx0kbd.o
+ obj-$(CONFIG_KEYBOARD_BCM)		+= bcm-keypad.o
+ obj-$(CONFIG_KEYBOARD_CAP11XX)		+= cap11xx.o
+diff --git a/drivers/input/keyboard/aw95016-key.c b/drivers/input/keyboard/aw95016-key.c
+new file mode 100644
+index 000000000..0efe20fc4
+--- /dev/null
++++ b/drivers/input/keyboard/aw95016-key.c
+@@ -0,0 +1,459 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Awinic AW95016 keyboard driver.
++ *
++ * The AW95016 is a capacitive-touch/GPIO chip; the Zinwa Passport (P26)
++ * scans its hard keyboard with it. Five input ports (P1.0-P1.4) and six
++ * output ports (P0.2-P0.7) form the key matrix; a falling alert edge says
++ * an input port changed state. The driver drives the columns low one at a
++ * time, reads the rows, and reports cells through the matrix keymap, so
++ * the keymap comes from linux,keymap in the DT.
++ *
++ * While a key is held the driver keeps scanning every 20 ms from a work
++ * item; when every key is released it restores the interrupt-idle state.
++ * The key backlight is a GPIO exposed as an LED class device.
++ *
++ * Port semantics follow the chip as the vendor driver uses them: DIR bit
++ * 1 = output, 0 = input; DOMD bit 1 = open-drain; MAK bit 1 = interrupt
++ * disabled, 0 = enabled; the latched alert is cleared by reading the
++ * input registers. (As in the vendor driver shipped with the LineageOS
++ * xelex_mt6789 kernel, drivers/input/keyboard/aw95016, copyright
++ * Shanghai Awinic Technology Co., Ltd., GPL v2.)
++ */
++
++#include <linux/bits.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/input.h>
++#include <linux/input/matrix_keypad.h>
++#include <linux/interrupt.h>
++#include <linux/leds.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/slab.h>
++#include <linux/workqueue.h>
++
++#define AW95016_REG_P0_INPUT		0x00
++#define AW95016_REG_P1_INPUT		0x01
++#define AW95016_REG_P0_OUTPUT		0x02
++#define AW95016_REG_P1_OUTPUT		0x03
++#define AW95016_REG_P0_DIR		0x06
++#define AW95016_REG_P1_DIR		0x07
++#define AW95016_REG_P0_MAK		0x12
++#define AW95016_REG_P1_MAK		0x13
++#define AW95016_REG_P0_DOMD		0x16
++#define AW95016_REG_P1_DOMD		0x17
++#define AW95016_REG_RESET		0x70
++
++#define AW95016_CHIP_ID			0x80
++#define AW95016_NUM_PORTS		16
++#define AW95016_SCAN_PERIOD_MS		20
++
++struct aw95016_kbd {
++	struct i2c_client *client;
++	struct regmap *map;
++	struct input_dev *input;
++	struct gpio_desc *reset;
++	struct gpio_desc *backlight;
++	struct led_classdev backlight_led;
++	struct delayed_work scan_work;
++	unsigned long input_mask;
++	unsigned long output_mask;
++	unsigned int output_nums;
++	unsigned int row_shift;
++	unsigned int *new_state;
++	unsigned int *old_state;
++};
++
++static const struct regmap_config aw95016_regmap_config = {
++	.reg_bits = 8,
++	.val_bits = 8,
++	.max_register = AW95016_REG_RESET,
++};
++
++/* Read the two input-port registers as a 16-bit port state. */
++static int aw95016_read_inputs(struct aw95016_kbd *kbd, unsigned int *state)
++{
++	unsigned int p0, p1;
++	int ret;
++
++	ret = regmap_read(kbd->map, AW95016_REG_P0_INPUT, &p0);
++	if (ret)
++		return ret;
++
++	ret = regmap_read(kbd->map, AW95016_REG_P1_INPUT, &p1);
++	if (ret)
++		return ret;
++
++	*state = p0 | (p1 << 8);
++
++	return 0;
++}
++
++static int aw95016_write_pair(struct aw95016_kbd *kbd, u8 reg, u16 value)
++{
++	int ret;
++
++	ret = regmap_write(kbd->map, reg, value & 0xff);
++	if (ret)
++		return ret;
++
++	return regmap_write(kbd->map, reg + 1, (value >> 8) & 0xff);
++}
++
++/*
++ * Idle (armed): the columns are open-drain outputs driven low, the rows
++ * are inputs with interrupts enabled (MAK 0 = enabled), and the latched
++ * alert is cleared. A keypress connects a row to a low column, pulls the
++ * row down, and falls the alert line.
++ */
++static int aw95016_idle(struct aw95016_kbd *kbd)
++{
++	unsigned int state;
++	int ret;
++
++	/* columns: output (DIR bit 1), rows: input (bit 0) */
++	ret = aw95016_write_pair(kbd, AW95016_REG_P0_DIR, (u16)kbd->output_mask);
++	if (ret)
++		return ret;
++
++	/* open-drain for the whole bank */
++	ret = aw95016_write_pair(kbd, AW95016_REG_P0_DOMD, 0xffff);
++	if (ret)
++		return ret;
++
++	/* columns driven low */
++	ret = aw95016_write_pair(kbd, AW95016_REG_P0_OUTPUT, 0);
++	if (ret)
++		return ret;
++
++	/* interrupts on the rows only */
++	ret = aw95016_write_pair(kbd, AW95016_REG_P0_MAK,
++				 (u16)~kbd->input_mask);
++	if (ret)
++		return ret;
++
++	/* clear any latched alert */
++	return aw95016_read_inputs(kbd, &state);
++}
++
++static void aw95016_scan(struct work_struct *work)
++{
++	struct aw95016_kbd *kbd =
++		container_of(work, struct aw95016_kbd, scan_work.work);
++	struct device *dev = &kbd->client->dev;
++	unsigned short *keymap = kbd->input->keycode;
++	unsigned int changed;
++	unsigned int col_pos = 0;
++	unsigned int col;
++	unsigned int row;
++	int ret;
++
++	/* Drive each column low in turn (others high), read the rows. */
++	for_each_set_bit(col, &kbd->output_mask, AW95016_NUM_PORTS) {
++		unsigned int out = kbd->output_mask & ~BIT(col);
++		unsigned int state;
++
++		ret = aw95016_write_pair(kbd, AW95016_REG_P0_OUTPUT,
++					 (u16)out);
++		if (ret) {
++			dev_err_ratelimited(dev, "scan write failed: %d\n", ret);
++			break;
++		}
++		ret = aw95016_read_inputs(kbd, &state);
++		if (ret) {
++			dev_err_ratelimited(dev, "scan read failed: %d\n", ret);
++			break;
++		}
++		kbd->new_state[col_pos] = state & kbd->input_mask;
++		col_pos++;
++	}
++
++	changed = 0;
++	for (col_pos = 0; col_pos < kbd->output_nums; col_pos++)
++		changed |= kbd->new_state[col_pos] ^ kbd->old_state[col_pos];
++	changed &= kbd->input_mask;
++
++	if (changed) {
++		unsigned int row_idx = 0;
++
++		for_each_set_bit(row, &kbd->input_mask, AW95016_NUM_PORTS) {
++			unsigned int col_idx = 0;
++
++			if (changed & BIT(row)) {
++				for_each_set_bit(col, &kbd->output_mask,
++						 AW95016_NUM_PORTS) {
++					bool was = kbd->old_state[col_idx] & BIT(row);
++					bool now = kbd->new_state[col_idx] & BIT(row);
++
++					if (was != now)
++						input_report_key(kbd->input,
++							keymap[MATRIX_SCAN_CODE(row_idx,
++								col_idx, kbd->row_shift)],
++							was);
++					col_idx++;
++				}
++			}
++			row_idx++;
++		}
++		input_event(kbd->input, EV_SYN, SYN_REPORT, 0);
++	}
++
++	memcpy(kbd->old_state, kbd->new_state,
++	       kbd->output_nums * sizeof(*kbd->old_state));
++
++	/* All rows high again: every key released, go back to idle. */
++	{
++		bool all_released = true;
++		int i;
++
++		for (i = 0; i < kbd->output_nums; i++)
++			if (kbd->new_state[i] != kbd->input_mask)
++				all_released = false;
++
++		if (all_released) {
++			aw95016_idle(kbd);
++			enable_irq(kbd->client->irq);
++			return;
++		}
++	}
++
++	mod_delayed_work(system_wq, &kbd->scan_work,
++			 msecs_to_jiffies(AW95016_SCAN_PERIOD_MS));
++}
++
++static irqreturn_t aw95016_irq(int irq, void *data)
++{
++	struct aw95016_kbd *kbd = data;
++	unsigned int state;
++
++	disable_irq_nosync(irq);
++
++	/* mask all port interrupts, then clear the latched alert */
++	aw95016_write_pair(kbd, AW95016_REG_P0_MAK, 0xffff);
++	aw95016_read_inputs(kbd, &state);
++
++	schedule_delayed_work(&kbd->scan_work, msecs_to_jiffies(1));
++
++	return IRQ_HANDLED;
++}
++
++static int aw95016_backlight_update(struct led_classdev *led,
++				    enum led_brightness brightness)
++{
++	struct aw95016_kbd *kbd = container_of(led, struct aw95016_kbd,
++					       backlight_led);
++
++	gpiod_set_value_cansleep(kbd->backlight, brightness);
++
++	return 0;
++}
++
++static int aw95016_reset(struct aw95016_kbd *kbd)
++{
++	unsigned int id;
++	int ret;
++	int i;
++
++	/* The line is declared active-high: released, 1 ms low, released. */
++	gpiod_set_value_cansleep(kbd->reset, 1);
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(kbd->reset, 0);
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(kbd->reset, 1);
++	usleep_range(6000, 6500);
++
++	for (i = 0; i < 5; i++) {
++		ret = regmap_read(kbd->map, AW95016_REG_RESET, &id);
++		if (ret)
++			return ret;
++		if (id == AW95016_CHIP_ID)
++			return 0;
++		msleep(5);
++	}
++
++	return -ENODEV;
++}
++
++static int aw95016_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	unsigned int rows, cols;
++	struct aw95016_kbd *kbd;
++	int error;
++	int i;
++
++	kbd = devm_kzalloc(dev, sizeof(*kbd), GFP_KERNEL);
++	if (!kbd)
++		return -ENOMEM;
++
++	kbd->client = client;
++	i2c_set_clientdata(client, kbd);
++
++	kbd->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(kbd->reset))
++		return dev_err_probe(dev, PTR_ERR(kbd->reset),
++				     "Failed to get reset-gpios\n");
++
++	kbd->map = devm_regmap_init_i2c(client, &aw95016_regmap_config);
++	if (IS_ERR(kbd->map))
++		return dev_err_probe(dev, PTR_ERR(kbd->map),
++				     "Failed to init regmap\n");
++
++	error = aw95016_reset(kbd);
++	if (error)
++		return dev_err_probe(dev, error, "Chip not found\n");
++
++	error = device_property_read_u16(dev, "awinic,input-port-mask",
++					 (u16 *)&kbd->input_mask);
++	if (error)
++		return dev_err_probe(dev, error,
++				     "Failed to read awinic,input-port-mask\n");
++	error = device_property_read_u16(dev, "awinic,output-port-mask",
++					 (u16 *)&kbd->output_mask);
++	if (error)
++		return dev_err_probe(dev, error,
++				     "Failed to read awinic,output-port-mask\n");
++
++	kbd->output_nums = hweight16((u16)kbd->output_mask);
++	if (!kbd->output_nums || !hweight16((u16)kbd->input_mask))
++		return dev_err_probe(dev, -EINVAL, "Empty port masks\n");
++
++	kbd->new_state = devm_kcalloc(dev, kbd->output_nums,
++				      sizeof(*kbd->new_state), GFP_KERNEL);
++	kbd->old_state = devm_kcalloc(dev, kbd->output_nums,
++				      sizeof(*kbd->old_state), GFP_KERNEL);
++	if (!kbd->new_state || !kbd->old_state)
++		return -ENOMEM;
++
++	/* All released: every input port reads high. */
++	for (i = 0; i < kbd->output_nums; i++)
++		kbd->new_state[i] = kbd->old_state[i] = kbd->input_mask;
++
++	kbd->input = devm_input_allocate_device(dev);
++	if (!kbd->input)
++		return -ENOMEM;
++
++	kbd->input->name = "P26-keyboard";
++	kbd->input->id.bustype = BUS_I2C;
++
++	error = matrix_keypad_parse_properties(dev, &rows, &cols);
++	if (error)
++		return error;
++	if (rows != hweight16((u16)kbd->input_mask) || cols != kbd->output_nums)
++		return dev_err_probe(dev, -EINVAL,
++				     "keypad size does not match the port masks\n");
++
++	kbd->row_shift = get_count_order(cols);
++	error = matrix_keypad_build_keymap(NULL, NULL, rows, cols, NULL,
++					   kbd->input);
++	if (error)
++		return dev_err_probe(dev, error, "Failed to build keymap\n");
++
++	error = devm_request_threaded_irq(dev, client->irq, NULL, aw95016_irq,
++					  IRQF_TRIGGER_LOW | IRQF_ONESHOT,
++					  "aw95016", kbd);
++	if (error)
++		return dev_err_probe(dev, error, "Failed to request IRQ\n");
++
++	INIT_DELAYED_WORK(&kbd->scan_work, aw95016_scan);
++
++	error = aw95016_idle(kbd);
++	if (error)
++		return dev_err_probe(dev, error, "Failed to init chip\n");
++
++	kbd->backlight = devm_gpiod_get_optional(dev, "backlight",
++						 GPIOD_OUT_LOW);
++	if (IS_ERR(kbd->backlight))
++		return dev_err_probe(dev, PTR_ERR(kbd->backlight),
++				     "Failed to get backlight-gpios\n");
++
++	if (kbd->backlight) {
++		kbd->backlight_led.name = devm_kasprintf(dev, GFP_KERNEL,
++							 "%s::kbd_backlight",
++							 dev_name(dev));
++		if (!kbd->backlight_led.name)
++			return -ENOMEM;
++		kbd->backlight_led.max_brightness = 1;
++		kbd->backlight_led.brightness_set_blocking = aw95016_backlight_update;
++		error = devm_led_classdev_register(dev, &kbd->backlight_led);
++		if (error)
++			return dev_err_probe(dev, error,
++					     "Failed to register backlight LED\n");
++	}
++
++	return 0;
++}
++
++static int aw95016_suspend(struct device *dev)
++{
++	struct aw95016_kbd *kbd = dev_get_drvdata(dev);
++	int i;
++
++	cancel_delayed_work_sync(&kbd->scan_work);
++	disable_irq(kbd->client->irq);
++	for (i = 0; i < kbd->output_nums; i++)
++		kbd->new_state[i] = kbd->old_state[i] = kbd->input_mask;
++	aw95016_idle(kbd);
++	gpiod_set_value_cansleep(kbd->backlight, 0);
++
++	return 0;
++}
++
++static int aw95016_resume(struct device *dev)
++{
++	struct aw95016_kbd *kbd = dev_get_drvdata(dev);
++	int ret;
++
++	ret = aw95016_reset(kbd);
++	if (ret)
++		return ret;
++
++	ret = aw95016_idle(kbd);
++	if (ret)
++		return ret;
++
++	enable_irq(kbd->client->irq);
++
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(aw95016_pm_ops, aw95016_suspend, aw95016_resume);
++
++static void aw95016_shutdown(struct i2c_client *client)
++{
++	struct aw95016_kbd *kbd = i2c_get_clientdata(client);
++
++	cancel_delayed_work_sync(&kbd->scan_work);
++	gpiod_set_value_cansleep(kbd->backlight, 0);
++}
++
++static const struct of_device_id aw95016_of_match[] = {
++	{ .compatible = "awinic,aw95016-key" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, aw95016_of_match);
++
++static const struct i2c_device_id aw95016_id[] = {
++	{ "awinic,aw95016-key" },
++	{ }
++};
++MODULE_DEVICE_TABLE(i2c, aw95016_id);
++
++static struct i2c_driver aw95016_driver = {
++	.driver = {
++		.name = "aw95016-key",
++		.of_match_table = aw95016_of_match,
++		.pm = pm_sleep_ptr(&aw95016_pm_ops),
++	},
++	.probe = aw95016_probe,
++	.shutdown = aw95016_shutdown,
++	.id_table = aw95016_id,
++};
++module_i2c_driver(aw95016_driver);
++
++MODULE_AUTHOR("Patrick Quinn <patrick.jm.quinn@gmail.com>");
++MODULE_DESCRIPTION("Awinic AW95016 keyboard driver");
++MODULE_LICENSE("GPL");
+-- 
+2.53.0
+

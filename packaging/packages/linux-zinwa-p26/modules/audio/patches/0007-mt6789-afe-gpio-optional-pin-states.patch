@@ -1,0 +1,32 @@
+mt6789-afe-gpio: Treat the pin states a board does not describe as optional
+
+The AFE looks up a pin state for every interface it can drive, but a
+board describes only the ones it wires: neither the Zinwa Q25 nor the
+Minimal Phone MP01 routes I2S0-3 out, so each boot logged eight lookup
+errors, and two lines per state besides. Look the states up quietly, as
+mt8186-afe-gpio does; selecting one that is missing still warns.
+
+diff --git a/sound/soc/mediatek/mt6789/mt6789-afe-gpio.c b/sound/soc/mediatek/mt6789/mt6789-afe-gpio.c
+index 3d2f78e..46f30d7 100644
+--- a/sound/soc/mediatek/mt6789/mt6789-afe-gpio.c
++++ b/sound/soc/mediatek/mt6789/mt6789-afe-gpio.c
+@@ -50,17 +50,13 @@ int mt6789_afe_gpio_init(struct mtk_base_afe *afe)
+ 		return -ENODEV;
+ 	}
+ 	for (i = 0; i < ARRAY_SIZE(aud_gpios); i++) {
+-		dev_info(afe->dev, "%s(), aud_gpios[%d]: %s\n", __func__, i, aud_gpios[i].name);
+-		if (aud_gpios[i].name == NULL) {
+-			dev_info(afe->dev, "%s(), aud_gpios[%d]: %s NULL, bypass\n",
+-				 __func__, i, aud_gpios[i].name);
++		if (!aud_gpios[i].name)
+ 			continue;
+-		}
+ 		aud_gpios[i].gpioctrl = pinctrl_lookup_state(aud_pinctrl,
+ 							     aud_gpios[i].name);
+ 		if (IS_ERR(aud_gpios[i].gpioctrl)) {
+ 			ret = PTR_ERR(aud_gpios[i].gpioctrl);
+-			dev_err(afe->dev, "%s(), pinctrl_lookup_state %s fail, ret %d\n",
++			dev_dbg(afe->dev, "%s(), pinctrl_lookup_state %s fail, ret %d\n",
+ 				__func__, aud_gpios[i].name, ret);
+ 		} else {
+ 			aud_gpios[i].gpio_prepare = true;

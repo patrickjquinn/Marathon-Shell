@@ -1,0 +1,71 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] eccci: dpmaif: undo a failed start so the next one can run
+
+dpmaif_start() leaves the hif in HIFDPMAIF_STATE_PWROFF when it fails, with
+the RX BATs already filled and the DPMAIF clock on. dpmaif_stop() returns
+early in that state, so the next restart finds the BAT ring full ("alloc bat
+buf not enough") and fails too: one failed start kept data down until a
+reboot.
+
+Run the stop teardown when a start fails after dpmaif_late_init(): it frees
+the RX buffers, resets the rings and the IP and drops the clock. Mark the
+hif PWROFF once dpmaif_late_init() has run, so a failed first start is
+undone the same way and is not initialised twice.
+
+Applies with -p1 on top of 0004.
+---
+--- a/ccci_dpmaif/ccci_hif_dpmaif_v1.c
++++ b/ccci_dpmaif/ccci_hif_dpmaif_v1.c
+@@ -3959,6 +3959,7 @@ static int dpmaif_do_start(unsigned char hif_id)
+ 		ret = dpmaif_late_init(hif_id);
+ 		if (ret < 0)
+ 			return ret;
++		dpmaif_ctrl->dpmaif_state = HIFDPMAIF_STATE_PWROFF;
+ 	}
+ #ifdef DPMAIF_DEBUG_LOG
+ 	CCCI_HISTORY_TAG_LOG(-1, TAG, "dpmaif:start\n");
+@@ -4498,11 +4499,8 @@ void dpmaif_hw_reset_for_6789(unsigned char md_id)
+ 		DPMAIF_SLEEP_PROTECT_CTRL_WA);
+ }
+ 
+-static int dpmaif_stop(unsigned char hif_id)
++static void dpmaif_teardown(unsigned char hif_id)
+ {
+-	if (dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWROFF
+-		|| dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_MIN)
+-		return 0;
+ #ifdef DPMAIF_DEBUG_LOG
+ 	CCCI_HISTORY_LOG(-1, TAG, "dpmaif:stop\n");
+ #else
+@@ -4536,6 +4534,14 @@ static int dpmaif_stop(unsigned char hif_id)
+ #ifdef DPMAIF_DEBUG_LOG
+ 	CCCI_HISTORY_LOG(-1, TAG, "dpmaif:stop end\n");
+ #endif
++}
++
++static int dpmaif_stop(unsigned char hif_id)
++{
++	if (dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWROFF
++		|| dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_MIN)
++		return 0;
++	dpmaif_teardown(hif_id);
+ 	return 0;
+ }
+ 
+@@ -4565,10 +4571,15 @@ static struct device *dpmaif_md1_dev(void)
+ static int dpmaif_start(unsigned char hif_id)
+ {
+ 	struct device *md1_dev = dpmaif_md1_dev();
++	int ret;
+ 
+ 	if (md1_dev && pm_runtime_suspended(md1_dev))
+ 		return 0;
+-	return dpmaif_do_start(hif_id);
++	ret = dpmaif_do_start(hif_id);
++	/* Leave nothing half started for dpmaif_stop() to skip */
++	if (ret < 0 && dpmaif_ctrl->dpmaif_state == HIFDPMAIF_STATE_PWROFF)
++		dpmaif_teardown(hif_id);
++	return ret;
+ }
+ 
+ /* =======================================================

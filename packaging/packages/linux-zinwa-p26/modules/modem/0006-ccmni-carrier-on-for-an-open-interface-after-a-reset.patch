@@ -1,0 +1,30 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] ccmni: turn the carrier back on for an open interface after a reset
+
+A modem stop turns every ccmni carrier off, and READY turns it back on only
+for ccmni-lan: the others get it in ccmni_open(), because Android's netd
+closes and reopens the interface for each data call. ModemManager and
+NetworkManager keep the interface up across a modem reset and reuse it, so
+after a restart the new bearer came up on an interface with no carrier
+(NO-CARRIER, every packet dropped in TX) until it was taken down and up by
+hand.
+
+On READY, turn the carrier on for an interface that is open, as
+ccmni_open() would. Closed interfaces still wait for their open.
+
+Applies with -p1 on top of 0005.
+---
+--- a/ccmni/ccmni.c
++++ b/ccmni/ccmni.c
+@@ -1827,8 +1827,10 @@ static void ccmni_md_state_callback(int md_id, int ccmni_idx,
+ 		 * don't carrire on other interface,
+ 		 * MD data link may be not ready.
+ 		 * carrirer on it in ccmni_open
++		 * Q25: and on one still open across a modem reset, which
++		 * nothing closes and reopens here.
+ 		 */
+-		if (IS_CCMNI_LAN(ccmni->dev)) {
++		if (IS_CCMNI_LAN(ccmni->dev) || atomic_read(&ccmni->usage) > 0) {
+ 			netif_tx_start_all_queues(ccmni->dev);
+ 			netif_carrier_on(ccmni->dev);
+ 		}

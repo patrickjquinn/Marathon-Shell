@@ -1,0 +1,47 @@
+diff --git a/drivers/bluetooth/btmtk_stp.c b/drivers/bluetooth/btmtk_stp.c
+index dccb918d9..8a01fde38 100644
+--- a/drivers/bluetooth/btmtk_stp.c
++++ b/drivers/bluetooth/btmtk_stp.c
+@@ -31,6 +31,16 @@
+ #define MTK_BT_TX_RETRIES	8
+ #define MTK_HCI_OP_SET_BDADDR	0xFC1A
+ 
++/*
++ * The MT6789 CONNSYS firmware advertises Read Local Supported Codecs v2 and
++ * Read Local Supported Codec Capabilities (Supported Commands octet 45 bits 2
++ * and 3) but rejects both with Unsupported Feature and a stray Command Status
++ * (0x100d); v1 (0x100b) works. Clear the two bits in the command-complete
++ * event before BlueZ sees it, so hci_core never sends them.
++ */
++#define MTK_CMDS_CODECS_OCTET	45
++#define MTK_CMDS_CODECS_V2_CAPS	(BIT(2) | BIT(3))
++
+ struct btmtk_stp {
+ 	struct device *dev;
+ 	struct mtk_connsys_dev *connsys;
+@@ -98,6 +108,16 @@ static void btmtk_stp_reset_rx_state(struct btmtk_stp *bt)
+ 	bt->rx_have_hdr = false;
+ }
+ 
++static void btmtk_stp_fixup_event(struct sk_buff *skb)
++{
++	u8 *d = skb->data;
++
++	/* evt 0x0e plen ncmd op_lo op_hi status commands[64] */
++	if (skb->len >= 6 + 64 && d[0] == HCI_EV_CMD_COMPLETE &&
++	    get_unaligned_le16(d + 3) == HCI_OP_READ_LOCAL_COMMANDS && d[5] == 0)
++		d[6 + MTK_CMDS_CODECS_OCTET] &= ~MTK_CMDS_CODECS_V2_CAPS;
++}
++
+ static void btmtk_stp_feed_h4(struct btmtk_stp *bt, const u8 *data, size_t len)
+ {
+ 	struct hci_dev *hdev = bt->hdev;
+@@ -165,6 +185,8 @@ static void btmtk_stp_feed_h4(struct btmtk_stp *bt, const u8 *data, size_t len)
+ 
+ 				bt->rx_skb = NULL;
+ 				bt->rx_have_hdr = false;
++				if (hci_skb_pkt_type(skb) == HCI_EVENT_PKT)
++					btmtk_stp_fixup_event(skb);
+ 				hdev->stat.byte_rx += skb->len;
+ 				hci_recv_frame(hdev, skb);
+ 			}

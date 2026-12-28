@@ -1,0 +1,44 @@
+From 4012a2b3f1e6b0d67b4af918b9b71779f5490013 Mon Sep 17 00:00:00 2001
+From: P26 port team <port@zinwa.invalid>
+Date: Mon, 7 Dec 2026 17:37:00 +0800
+Subject: [PATCH 13/13] arm64: dts: mt8781-zinwa-p26: drop the simplefb
+ clocks and power-domain
+
+The chosen simple-framebuffer carried the full DISP clock list and the
+DISP power-domain, so the simplefb driver (simplefb_clocks_enable)
+clk_prepare_enable()d all thirteen display clocks and attached the DISP
+power-domain at probe. When mtk-drm later takes the panel over it has to
+re-init the DSI/display pipeline behind clocks the simplefb still holds,
+which is the P26-only difference from the Q25 (whose simplefb node is a
+bare description with no clocks) and the prime suspect for a panel that
+stays dark once the DRM driver binds.
+
+Drop both properties so the node is a plain description of the LK splash
+region, exactly like the Q25's. The region stays mapped through the
+fb_mem reservation (0012), so simplefb can still memremap() it.
+
+Signed-off-by: P26 port team <port@zinwa.invalid>
+---
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -75,20 +75,6 @@
+ 			height = <1440>;
+ 			stride = <(1440 * 4)>;
+ 			format = "a8r8g8b8";
+-			power-domains = <&spm MT6789_POWER_DOMAIN_DISP>;
+-			clocks = <&mmsys CLK_MM_DISP_MUTEX0>,
+-				 <&mmsys CLK_MM_APB_BUS>,
+-				 <&mmsys CLK_MM_DISP_OVL0>,
+-				 <&mmsys CLK_MM_DISP_RDMA0>,
+-				 <&mmsys CLK_MM_DISP_COLOR0>,
+-				 <&mmsys CLK_MM_DISP_CCORR0>,
+-				 <&mmsys CLK_MM_DISP_AAL0>,
+-				 <&mmsys CLK_MM_DISP_GAMMA0>,
+-				 <&mmsys CLK_MM_DISP_POSTMASK0>,
+-				 <&mmsys CLK_MM_DISP_DITHER0>,
+-				 <&mmsys CLK_MM_DSI0>,
+-				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
+-				 <&mmsys CLK_MM_DISP_26M>;
+ 		};
+ 	};
+ 

@@ -1,0 +1,124 @@
+From 85aae508e3a977955f68742e87c51c196793ca57 Mon Sep 17 00:00:00 2001
+From: zealotq <zealotq@smu.edu.cn>
+Date: Tue, 1 Dec 2026 20:29:45 +0800
+Subject: [PATCH 06/11] arm64: dts: mt8781-zinwa-p26: enable i2c5 and add the
+ MT6375 PMIC
+
+The P26 charges and gauges through a MediaTek MT6375 SubPMIC on I2C5
+@ 0x34 (stock base DTB: mt6375@34 on i2c@11017000), not the UPM6922
+the Q25 uses. Skeleton from the stock DTB chg node: aicr 500 mA,
+mivr 4400 mV, cv 4200 mV, ichg 2000 mA, ieoc 150 mA, wdt 40 s,
+vbus_ov 14500 mV, dcdt 600 ms. INT pin = GPIO4 (stock pio interrupt
+<4 8>, trigger assumed level-low pending on-device confirmation).
+
+Node structure and io-channel ordering follow the MT6895-mainline
+port (MT6895-Mainline/linux, 6.18-mt6895-oplus-qqcandy), which has
+this silicon charging and gauging on a shipping device. Needs the
+companion mfd/mt6375 + mt6375-charger drivers.
+---
+ .../boot/dts/mediatek/mt8781-zinwa-p26.dts    | 92 +++++++++++++++++++
+ 1 file changed, 92 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+index ad71fd882..8bf2a3b9e 100644
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1542,3 +1542,95 @@ gnss {
+ 		pinctrl-1 = <&gnss_lna_dsp_pins>;
+ 	};
+ };
++
++/* ------------------------------------------------------------------ *
++ * Charger / fuel gauge — MediaTek MT6375 SubPMIC on I2C5 @ 0x34
++ * (stock base DTB: mt6375@34 on i2c@11017000). Multi-slave part:
++ * the MFD core creates dummy clients for PMU=0x34, TCPC=0x4e,
++ * BM=0x1a, HK1=0x4a, HK2=0x64, TM=0x3f. INT pin = GPIO4 (stock
++ * DTB pio interrupt <4 8>; vendor type 8 assumed level-low —
++ * TODO: confirm the trigger on the device).
++ *
++ * Charging values from the stock DTB chg node: aicr 500 mA,
++ * mivr 4400 mV, cv 4200 mV, ichg 2000 mA, ieoc 150 mA, wdt 40 s,
++ * vbus_ov 14500 mV, dcdt 600 ms. The OTG boost matches the
++ * mt6895 defaults the driver was written for.
++ * ------------------------------------------------------------------ */
++&i2c5 {
++	status = "okay";
++
++	mt6375: mt6375@34 {
++		compatible = "mediatek,mt6375";
++		reg = <0x34>;
++		status = "okay";
++		interrupt-parent = <&pio>;
++		interrupts = <4 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-controller;
++		#interrupt-cells = <1>;
++		wakeup-source;
++
++		mt6375_adc: adc {
++			compatible = "mediatek,mt6375-adc";
++			#io-channel-cells = <1>;
++		};
++
++		chg {
++			compatible = "mediatek,mt6375-chg";
++			phys = <&u2port0 PHY_TYPE_USB2>;
++			phy-names = "usb2-phy";
++			usb = <&usb2>;
++			interrupts = <0x00 0x01 0x08 0x0b 0x17
++				      0x1f 0x12 0x13 0x1b 0x2b>;
++			interrupt-names = "fl_pwr_rdy",
++					  "fl_detach",
++					  "fl_vbus_ov",
++					  "fl_chg_tout",
++					  "fl_wdt",
++					  "fl_bc12_dn",
++					  "fl_aicc_done",
++					  "fl_pe_done",
++					  "fl_batpro_done",
++					  "adc_vbat_mon_ov";
++			/* iio channels, ordered to match the
++			 * mt6375_adc_chan enum (PDVBUS 25V, VSYS, VBAT,
++			 * IBUS, IBAT, TEMPJC, TS, USBDP, USBDM, VREFTS) */
++			io-channels = <&mt6375_adc 11>,
++				      <&mt6375_adc 3>,
++				      <&mt6375_adc 4>,
++				      <&mt6375_adc 5>,
++				      <&mt6375_adc 6>,
++				      <&mt6375_adc 8>,
++				      <&mt6375_adc 10>,
++				      <&mt6375_adc 2>,
++				      <&mt6375_adc 7>,
++				      <&mt6375_adc 9>;
++			chg_name = "primary_chg";
++			aicr = <500>;
++			mivr = <4400>;
++			cv = <4200>;
++			ichg = <2000>;
++			ieoc = <150>;
++			wdt = <40000>;
++			vbus_ov = <14500>;
++			vrec = <100>;
++			chg_tmr = <10>;
++			chg_tmr_en;
++			dcdt_sel = <600>;
++
++			otg_vbus: otg {
++				regulator-compatible = "mt6375,otg-vbus";
++				regulator-name = "usb-otg-vbus";
++				regulator-min-microvolt = <4850000>;
++				regulator-max-microvolt = <5500000>;
++				regulator-min-microamp = <500000>;
++				regulator-max-microamp = <2400000>;
++			};
++		};
++	};
++};
++
++/* MT6375 charger OTG boost: mtu3 enables it when the role switch
++ * flips to host so OTG devices get VBUS (mt6895-mainline parity). */
++&usb2 {
++	vbus-supply = <&otg_vbus>;
++};
+-- 
+2.53.0
+

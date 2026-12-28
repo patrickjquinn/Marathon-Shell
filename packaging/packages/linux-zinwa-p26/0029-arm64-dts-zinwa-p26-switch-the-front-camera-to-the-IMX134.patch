@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 09:20:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26: switch the front camera to the IMX134
+
+The P26 front camera module is an IMX134 at I2C 0x10 (chip id 0x0134),
+not the IMX111 at 0x1a the Q25 carries. Point the i2c4 camera node at it
+with the 375 MHz link frequency its PLL (24 MHz / 12 * 375 = 750 Mbit/s
+per lane) gives.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1867,7 +1867,7 @@
+  * Node layout follows the Q25's working camera overlay (Genio mt8189.dtsi
+  * a246e0c6 with MT6789 addresses and mainline clock indices) — the P26
+  * vendor DT (q30_v1_factory.dts) declares the same cameras and the same
+- * cust_mt6789_camera.dtsi pins: cam0 = S5KJN1 (rear), cam1 = IMX111
++ * cust_mt6789_camera.dtsi pins: cam0 = S5KJN1 (rear), cam1 = IMX134
+  * (front), WL2868C on I2C5 @ 0x2F with the enable/reset on GPIO15,
+  * cam0 rst/pdn = GPIO18/GPIO20, cam1 rst/pdn = GPIO16/GPIO17,
+  * cam0 MCLK = CMMCLK1 (GPIO127, CAMTG2), cam1 MCLK = CMMCLK0 (GPIO126,
+@@ -1961,9 +1961,9 @@
+ 	status = "okay";
+ 	clock-frequency = <400000>;
+ 
+-	camera@1a {
+-		compatible = "sony,imx111";
+-		reg = <0x1a>;
++	camera@10 {
++		compatible = "sony,imx134";
++		reg = <0x10>;
+ 		/* CAMTG drives CMMCLK0 (GPIO126) */
+ 		clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+ 		assigned-clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+@@ -1977,10 +1977,10 @@
+ 		status = "okay";
+ 
+ 		port {
+-			imx111_seninf0: endpoint {
++			imx134_seninf0: endpoint {
+ 				data-lanes = <1 2>;
+-				link-frequencies = /bits/ 64 <542400000>;
+-				remote-endpoint = <&seninf0_imx111>;
++				link-frequencies = /bits/ 64 <375000000>;
++				remote-endpoint = <&seninf0_imx134>;
+ 			};
+ 		};
+ 	};
+@@ -2093,9 +2093,9 @@
+ 				port@0 {
+ 					reg = <0>;
+ 
+-					seninf0_imx111: endpoint {
++					seninf0_imx134: endpoint {
+ 						data-lanes = <1 2>;
+-						remote-endpoint = <&imx111_seninf0>;
++						remote-endpoint = <&imx134_seninf0>;
+ 					};
+ 				};
+ 

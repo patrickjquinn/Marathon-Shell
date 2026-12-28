@@ -1,0 +1,43 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] eccci: dpmaif: no vendor DVFSRC call with the mainline DVFSRC
+
+md_spd_dvfs_fn.c asks the vendor DVFSRC (mt-plat/dvfsrc-exp.h) for an OPP's
+peak bandwidth when CONFIG_MTK_DVFSRC is set. Mainline's MTK_DVFSRC has no
+dvfsrc_get_required_opp_peak_bw(), so with it enabled ccci_dpmaif fails
+modpost. Keep the request at 0, as it is without the DVFSRC.
+
+Applies with -p1 on top of 0006.
+---
+--- a/ccci_dpmaif/md_spd_dvfs_fn.c
++++ b/ccci_dpmaif/md_spd_dvfs_fn.c
+@@ -24,9 +24,6 @@
+ #include <linux/pm_qos.h>
+ #include <linux/cpufreq.h>
+ #include <linux/interconnect.h>
+-#if IS_ENABLED(CONFIG_MTK_DVFSRC)
+-#include <mt-plat/dvfsrc-exp.h>
+-#endif
+ #include <linux/of.h>
+ 
+ static unsigned int s_cluster_num;
+@@ -129,20 +126,12 @@
+ 		curr_lvl = lvl;
+ 		switch (lvl) {
+ 		case 0:
+-#if IS_ENABLED(CONFIG_MTK_DVFSRC)
+-			peak_bw = dvfsrc_get_required_opp_peak_bw(np_node, 1); /* <<< Note here */
+-#else
+ 			peak_bw = 0;
+-#endif
+ 			icc_set_bw(net_icc_path, 0, peak_bw);
+ 			pr_info("ccci: spd: dram:0\n");
+ 			break;
+ 		case 1:
+-#if IS_ENABLED(CONFIG_MTK_DVFSRC)
+-			peak_bw = dvfsrc_get_required_opp_peak_bw(np_node, 0); /* <<< Note here */
+-#else
+ 			peak_bw = 0;
+-#endif
+ 			icc_set_bw(net_icc_path, 0, peak_bw);
+ 			pr_info("ccci: spd: dram: 1\n");
+ 			break;

@@ -1,0 +1,93 @@
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Subject: [PATCH] eccci: start DPMAIF after powering MD1 on a restart
+
+The ECCCI FSM starts DPMAIF on BOOT_WAITING_FOR_HS1, before md_cd_start()
+powers MD1. At the first boot MD1 is still on then, held by the modem
+probe's runtime-PM reference. On a restart the stop has powered MD1 off,
+so DPMAIF's DL BAT/PIT init handshakes never complete
+("drv1_dpmaif_dl_bat_init_done 2nd fail", "drv1_dpmaif_dl_add_bat_cnt
+cost too long"), the start fails, and MD1, READY with no data path,
+asserts in LTE RRC (errc_chm_main.c) about 40 s later. Every warm restart
+looped like that until a reboot.
+
+Leave the start to md_cd_start() when MD1 is off at HS1: the modem
+device (mediatek,mddriver, whose runtime PM holds MD1's power domain) is
+runtime-suspended then. md_cd_start() starts DPMAIF once md_cd_power_on()
+has powered MD1, before it lets MD1 go, as at the first boot; there it
+returns at once when the HS1 start already ran.
+
+Applies with -p1 on top of 0003.
+---
+--- a/ccci_dpmaif/ccci_hif_dpmaif_v1.c
++++ b/ccci_dpmaif/ccci_hif_dpmaif_v1.c
+@@ -27,6 +27,8 @@
+ #include <linux/of_irq.h>
+ #include <linux/of_address.h>
+ #include <linux/syscore_ops.h>
++#include <linux/of_platform.h>
++#include <linux/pm_runtime.h>
+ #if IS_ENABLED(CONFIG_MTK_AEE_FEATURE)
+ #include <mt-plat/aee.h>
+ #endif
+@@ -3942,7 +3944,7 @@ void __weak ccci_set_clk_by_id(int idx, unsigned int on)
+ 	CCCI_ERROR_LOG(-1, TAG, "%s: not defined!\n", __func__);
+ }
+ 
+-static int dpmaif_start(unsigned char hif_id)
++static int dpmaif_do_start(unsigned char hif_id)
+ {
+ 	struct dpmaif_rx_queue *rxq = NULL;
+ 	struct dpmaif_tx_queue *txq = NULL;
+@@ -4537,6 +4539,38 @@ static int dpmaif_stop(unsigned char hif_id)
+ 	return 0;
+ }
+ 
++/* The modem device: its runtime PM holds MD1's power domain. */
++static struct device *dpmaif_md1_dev(void)
++{
++	static struct device *md1_dev;
++	struct device_node *np;
++	struct platform_device *pdev;
++
++	if (md1_dev)
++		return md1_dev;
++	np = of_find_compatible_node(NULL, NULL, "mediatek,mddriver");
++	pdev = np ? of_find_device_by_node(np) : NULL;
++	of_node_put(np);
++	if (pdev)
++		md1_dev = &pdev->dev;
++	return md1_dev;
++}
++
++/*
++ * DPMAIF's DL BAT/PIT init handshakes complete only while MD1 is powered.
++ * The first start, on BOOT_WAITING_FOR_HS1, runs with MD1 still on; a
++ * restart gets there with MD1 off, so md_cd_start() starts DPMAIF once it
++ * has powered MD1, before letting it go.
++ */
++static int dpmaif_start(unsigned char hif_id)
++{
++	struct device *md1_dev = dpmaif_md1_dev();
++
++	if (md1_dev && pm_runtime_suspended(md1_dev))
++		return 0;
++	return dpmaif_do_start(hif_id);
++}
++
+ /* =======================================================
+  *
+  * Descriptions: State part start(4/3): Misc -- 4.
+--- a/ccci_md_all/modem_sys1.c
++++ b/ccci_md_all/modem_sys1.c
+@@ -416,6 +416,11 @@ static int md_cd_start(struct ccci_modem *md)
+ 			goto out;
+ 		}
+ 	}
++	/* Q25: a restart reached HS1 with MD1 off and left DPMAIF to us */
++	ret = ccci_hif_start(DPMAIF_HIF_ID);
++	if (ret)
++		CCCI_ERROR_LOG(md->index, TAG, "start DPMAIF fail %d\n", ret);
++	ret = 0;
+ #ifdef SET_EMI_STEP_BY_STAGE
+ 	ccci_set_mem_access_protection_1st_stage(md);
+ #endif
