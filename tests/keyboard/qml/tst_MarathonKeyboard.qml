@@ -97,8 +97,18 @@ TestCase {
 
     function test_tappedPunctuationTypes_data() {
         return [
-            { tag: "email", hints: Qt.ImhEmailCharactersOnly, layout: "email", keys: [".", "_", "-", "@", ".com", ".net"] },
-            { tag: "url", hints: Qt.ImhUrlCharactersOnly, layout: "url", keys: [".", ":", "-", "/", ".com", "www."] }
+            {
+                tag: "email",
+                hints: Qt.ImhEmailCharactersOnly,
+                layout: "email",
+                keys: [".", "_", "-", "@", ".com", ".net"]
+            },
+            {
+                tag: "url",
+                hints: Qt.ImhUrlCharactersOnly,
+                layout: "url",
+                keys: [".", ":", "-", "/", ".com", "www."]
+            }
         ];
     }
 
