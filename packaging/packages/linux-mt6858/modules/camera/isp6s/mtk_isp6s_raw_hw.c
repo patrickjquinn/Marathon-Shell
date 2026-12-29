@@ -230,6 +230,115 @@ static void mtk_raw_params_write(struct mtk_raw *raw)
 	}
 }
 
+/* A table to fill, or NULL while all are queued or in use. */
+struct mtk_raw_lsc_table *mtk_raw_lsc_get(struct mtk_raw *raw)
+{
+	struct mtk_raw_lsc_table *table = NULL;
+	unsigned long flags;
+	unsigned int i;
+
+	spin_lock_irqsave(&raw->lock, flags);
+	for (i = 0; i < MTK_RAW_LSC_TABLES && !table; i++) {
+		/* The frame before the one it was replaced for may read it to its end. */
+		if (raw->lsc[i].state == MTK_RAW_LSC_FREE ||
+		    (raw->lsc[i].state == MTK_RAW_LSC_RETIRED &&
+		     (s32)(raw->sequence - raw->lsc[i].retired) > 0))
+			table = &raw->lsc[i];
+	}
+	if (table)
+		table->state = MTK_RAW_LSC_QUEUED;
+	spin_unlock_irqrestore(&raw->lock, flags);
+
+	return table;
+}
+
+/* Give back a table that never reached the pipe. */
+void mtk_raw_lsc_put(struct mtk_raw *raw, struct mtk_raw_lsc_table *table)
+{
+	unsigned long flags;
+
+	if (!table)
+		return;
+	spin_lock_irqsave(&raw->lock, flags);
+	table->state = MTK_RAW_LSC_FREE;
+	spin_unlock_irqrestore(&raw->lock, flags);
+}
+
+/* A gain of 1.0 everywhere */
+void mtk_raw_lsc_identity(struct mtk_raw_lsc_table *table)
+{
+	u16 *coeff = table->vaddr;
+	unsigned int i;
+
+	for (i = 0; i < 16 * 16 * 4 * 12; i++)
+		coeff[i] = i % 12 == 11 ? 0x1000 : 0;
+}
+
+/* Called with raw->lock held; the address latches at the frame's start. */
+static void mtk_raw_lsc_use(struct mtk_raw *raw, struct mtk_raw_lsc_table *table, u32 frame)
+{
+	if (raw->lsc_cur) {
+		raw->lsc_cur->state = MTK_RAW_LSC_RETIRED;
+		raw->lsc_cur->retired = frame;
+	}
+	table->state = MTK_RAW_LSC_IN_USE;
+	raw->lsc_cur = table;
+	raw_write(raw, DMA_LSCI + DMA_BASE_ADDR, table->daddr);
+}
+
+/*
+ * The table's DMA has no frame counter: it reads as long as it is enabled,
+ * and must be exactly while LSC is. So both stay on for the whole stream,
+ * with a table of ones until the params bring one.
+ */
+static int mtk_raw_lsc_start(struct mtk_raw *raw, u32 w, u32 h)
+{
+	const u32 n = MTK_ISP6S_LSC_BLOCKS, bw = w / 2 / n, bh = h / 2 / n;
+	struct mtk_raw_lsc_table *table = mtk_raw_lsc_get(raw);
+	unsigned long flags;
+
+	if (!table)
+		return -EBUSY;
+	mtk_raw_lsc_identity(table);
+
+	raw_write(raw, LSC_CTL1, LSC_CTL1_BASE);
+	raw_write(raw, LSC_CTL2, FIELD_PREP(LSC_NUM, n - 1) | bw);
+	raw_write(raw, LSC_CTL3, FIELD_PREP(LSC_NUM, n - 1) | bh);
+	raw_write(raw, LSC_LBLOCK, (w / 2 - (n - 1) * bw) << 16 | (h / 2 - (n - 1) * bh));
+	raw_write(raw, LSC_RATIO_0, LSC_RATIO_FULL);
+	raw_write(raw, LSC_RATIO_1, LSC_RATIO_FULL);
+	raw_write(raw, LSC_GAIN_TH, 0);
+
+	raw_write(raw, DMA_LSCI + DMA_OFST_ADDR, 0);
+	raw_write(raw, DMA_LSCI + DMA_DRS, 0x8019000c);
+	raw_write(raw, DMA_LSCI + DMA_XSIZE, LSC_ROW_BYTES - 1);
+	raw_write(raw, DMA_LSCI + DMA_YSIZE, n - 1);
+	raw_write(raw, DMA_LSCI + DMA_STRIDE, LSC_ROW_BYTES);
+	raw_write(raw, DMA_LSCI + DMA_CON, 0x80000080);
+	raw_write(raw, DMA_LSCI + DMA_CON2, 0x00c00006);
+	raw_write(raw, DMA_LSCI + DMA_CON3, 0);
+
+	spin_lock_irqsave(&raw->lock, flags);
+	mtk_raw_lsc_use(raw, table, 0);
+	spin_unlock_irqrestore(&raw->lock, flags);
+
+	return 0;
+}
+
+/* Called once the pipe is reset: nothing reads a table any more. */
+static void mtk_raw_lsc_stop(struct mtk_raw *raw)
+{
+	unsigned long flags;
+	unsigned int i;
+
+	spin_lock_irqsave(&raw->lock, flags);
+	raw->lsc_cur = NULL;
+	for (i = 0; i < MTK_RAW_LSC_TABLES; i++)
+		if (raw->lsc[i].state != MTK_RAW_LSC_QUEUED)
+			raw->lsc[i].state = MTK_RAW_LSC_FREE;
+	spin_unlock_irqrestore(&raw->lock, flags);
+}
+
 /*
  * Take the next params buffer, if any, into the pipe: its blocks replace the
  * current settings from frame @frame on, the sequence the buffer returns with.
@@ -255,6 +364,13 @@ static void mtk_raw_params_next(struct mtk_raw *raw, u32 frame)
 		memcpy(raw->params.ccm, buf->params.ccm, sizeof(raw->params.ccm));
 	raw->params.enabled = (raw->params.enabled & ~buf->params_set) | buf->params.enabled;
 	mtk_raw_params_write(raw);
+	if (buf->lsc) {
+		if (raw->lsc_cur)
+			mtk_raw_lsc_use(raw, buf->lsc, frame);
+		else
+			buf->lsc->state = MTK_RAW_LSC_FREE;
+		buf->lsc = NULL;
+	}
 
 	buf->vb.sequence = frame;
 	buf->vb.vb2_buf.timestamp = ktime_get_ns();
@@ -460,6 +576,12 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 		mtk_raw_setup_aa(raw, w, h);
 		dma |= RAW_DMA_AAO;
 	}
+	mtk_raw_lsc_stop(raw);
+	if (yuvnode->streaming) {
+		ret = mtk_raw_lsc_start(raw, w, h);
+		if (ret)
+			return ret;
+	}
 
 	/*
 	 * Two pixels per cycle from the TG: SEP_R1 takes them, MRG_R3 merges them
@@ -476,7 +598,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 	fmt_sel |= FIELD_PREP(FMT_SEL_TG_PIX_MODE, 1);
 
 	raw_write(raw, CAMCTL_EN, CAMCTL_EN_TG | CAMCTL_EN_SEP | CAMCTL_EN_CRP_R3 |
-		  CAMCTL_EN_TOP | (yuvnode->streaming ? CAMCTL_EN_DYUV : 0) |
+		  CAMCTL_EN_TOP | (yuvnode->streaming ? CAMCTL_EN_DYUV | CAMCTL_EN_LSC : 0) |
 		  (statnode->streaming ? CAMCTL_EN_AA : 0));
 	raw_write(raw, CAMCTL_EN2, BIT(11) | BIT(13) |
 		  (yuvnode->streaming ? CAMCTL_EN2_DM : 0) |
@@ -518,6 +640,7 @@ int mtk_raw_hw_start(struct mtk_raw *raw)
 
 	raw_write(raw, CAMCTL_INT_EN, RAW_INT_MASK);
 	raw_write(raw, CAMCTL_DMA_EN, dma);
+	raw_write(raw, CAMCTL_DMA2_EN, yuvnode->streaming ? RAW_DMA2_LSCI : 0);
 	raw_update(raw, TG_SEN_MODE, 0, TG_SEN_MODE_CMOS_EN);
 	raw_update(raw, TG_VF_CON, 0, TG_VF_CON_VFDATA_EN);
 
@@ -530,7 +653,9 @@ void mtk_raw_hw_stop(struct mtk_raw *raw)
 	raw_update(raw, TG_SEN_MODE, TG_SEN_MODE_CMOS_EN, 0);
 	raw_write(raw, CAMCTL_INT_EN, 0);
 	raw_write(raw, CAMCTL_DMA_EN, 0);
+	raw_write(raw, CAMCTL_DMA2_EN, 0);
 	mtk_raw_reset(raw);
+	mtk_raw_lsc_stop(raw);
 }
 
 static void mtk_raw_node_frame_done(struct mtk_raw *raw, struct mtk_raw_video *node,
@@ -592,9 +717,10 @@ irqreturn_t mtk_raw_irq(int irq, void *data)
 
 	if (status & (INT_TG_ERR | INT_TG_GBERR | INT_DMA_ERR))
 		dev_err_ratelimited(raw->dev,
-				    "int 0x%08x tg 0x%08x dma err imgo 0x%08x yuvo 0x%08x aao 0x%08x\n",
+				    "int 0x%08x tg 0x%08x dma err imgo 0x%08x yuvo 0x%08x aao 0x%08x lsci 0x%08x\n",
 				    status, raw_read(raw, TG_INTER_ST), raw_read(raw, DMA_ERR_IMGO),
-				    raw_read(raw, DMA_ERR_YUVO), raw_read(raw, DMA_ERR_AAO));
+				    raw_read(raw, DMA_ERR_YUVO), raw_read(raw, DMA_ERR_AAO),
+				    raw_read(raw, DMA_ERR_LSCI));
 
 	return IRQ_HANDLED;
 }
