@@ -230,9 +230,9 @@ namespace {
     StillPhoto photoOf(std::shared_ptr<FrameBufferAllocator>   allocator,
                        const std::vector<const FrameBuffer *> &buffers,
                        const StreamConfiguration              &stream) {
-        auto       frames = std::make_shared<StillFrames>(std::move(allocator), buffers);
-        const int  width = int(stream.size.width), height = int(stream.size.height),
-                   stride = int(stream.stride);
+        auto      frames = std::make_shared<StillFrames>(std::move(allocator), buffers);
+        const int width = int(stream.size.width), height = int(stream.size.height),
+                  stride = int(stream.stride);
         if (stream.pixelFormat != formats::NV12) {
             return [frames, width, height, stride]() -> QImage {
                 if (frames->count() == 0)
