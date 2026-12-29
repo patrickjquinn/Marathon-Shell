@@ -1,0 +1,32 @@
+# Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
+# Alpine's package with one patch: WebKit's proxy works inside an app's own.
+pkgname=xdg-dbus-proxy
+pkgver=0.1.9
+pkgrel=100
+pkgdesc="Filtering proxy for D-Bus connections"
+url="https://github.com/flatpak/xdg-dbus-proxy/"
+arch="all"
+license="LGPL-2.1-or-later"
+depends="dbus"
+makedepends="glib-dev meson"
+source="https://github.com/flatpak/xdg-dbus-proxy/releases/download/$pkgver/xdg-dbus-proxy-$pkgver.tar.xz
+	0001-Let-a-proxy-run-behind-another-proxy.patch
+	"
+
+build() {
+	abuild-meson -Dman=disabled . output
+	meson compile -C output
+}
+
+check() {
+	meson test -C output
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install -C output
+}
+
+sha512sums="
+531b1b80fcf003def0b81ab6191f40c4b1cc01f4b984df05a5fec0eee2fd70183f80d4309e89636a5b317a54654fd34539be29201a17a0ed6e8e72794bf716da  xdg-dbus-proxy-0.1.9.tar.xz
+7b7b0b46c60d6155777c3e69105a7545941a2f0674a915406deb037881bc6ebddb18319dd7e71e9f240708b4fd5a26c1510b65bd61a8e45fca5554cd3031d9ad  0001-Let-a-proxy-run-behind-another-proxy.patch
+"
