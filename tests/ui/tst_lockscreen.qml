@@ -277,7 +277,7 @@ TestCase {
         verify(print.error);
         compare(print.coverage, 0);
         compare(HapticManager.played, ["light", "heavy"]);
-        tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
+        tryCompare(HapticManager, "played", ["light", "heavy", "heavy"], 1000);
         // Lifting and touching again reads afresh.
         Security.fingerprintTouching = false;
         Security.fingerprintTouching = true;
