@@ -304,6 +304,12 @@ mod tests {
             .arg("5")
             .spawn()
             .unwrap();
+        // spawn returns just before the kernel gives the child its new program.
+        let started = Instant::now();
+        while running_exe(child.id()) != Some(fs::canonicalize(&exe).unwrap()) {
+            assert!(started.elapsed() < Duration::from_secs(5), "never ran");
+            std::thread::yield_now();
+        }
         // An update unlinks the old file and puts a new one at the same path.
         fs::remove_file(&exe).unwrap();
         fs::copy("/bin/sleep", &exe).unwrap();
