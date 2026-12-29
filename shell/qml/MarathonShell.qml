@@ -1507,8 +1507,9 @@ Item {
     }
 
     // The power key, read from /dev/input whichever window has focus. A
-    // press while the screen is off wakes it on release; a short press locks
-    // and blanks it; a long one opens the power menu.
+    // press while the screen is off wakes it at once, as a finger may rest on
+    // a key that is also the sensor; a short press locks and blanks it; a long
+    // one opens the power menu.
     Connections {
         function onPowerKeyPressed(device) {
             shell.powerButtonPressed = true;
@@ -1518,7 +1519,9 @@ Item {
                 Logger.info("Shell", "Power + Volume Up combo - Taking Screenshot");
                 screenshotFlash.trigger();
                 ScreenshotService.captureScreen(shell);
-            } else if (Display.screenOn && !Display.nightshade && !Display.sleepScreen) {
+            } else if (!Display.screenOn) {
+                Display.turnScreenOn("power key on " + device);
+            } else if (!Display.nightshade && !Display.sleepScreen) {
                 powerButtonTimer.start();
             }
         }
@@ -1536,6 +1539,11 @@ Item {
             } else if (!Display.screenOn || Display.sleepScreen) {
                 Display.turnScreenOn("power key on " + device);
             }
+        }
+
+        function onWakeTapped() {
+            if (!Display.screenOn && SettingsManagerCpp.doubleTapToWake)
+                Display.turnScreenOn("double tap");
         }
 
         // A flip cover: closing it locks and blanks, opening it wakes.
@@ -2682,6 +2690,7 @@ Item {
         z: Constants.zIndexLockScreen
         comboLength: comboEntry.combo.length
         inSetup: !SettingsManagerCpp.firstRunComplete
+        keyDown: shell.powerButtonPressed
         onIdleExpired: reason => nightshade.idle(reason)
         onUnlockAccepted: {
             Logger.state("Shell", "locked", "unlocked");

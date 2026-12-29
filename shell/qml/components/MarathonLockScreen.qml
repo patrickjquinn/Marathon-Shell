@@ -27,6 +27,8 @@ Item {
     property bool fingerprintMissed: false
     // fprintd says a finger is on the sensor; false where the driver can't tell.
     readonly property bool fingerprintTouching: fingerprintReady && Security.fingerprintTouching
+    // The power key is held, which may be the sensor too.
+    property bool keyDown: false
     // Reading from a touch until the sensor answers. The driver drops the
     // finger for a moment while it scores a frame and retakes, so a lift
     // only ends it after readingHold.
@@ -139,6 +141,9 @@ Item {
     // A new touch starts a fresh read.
     onFingerprintTouchingChanged: {
         if (fingerprintTouching) {
+            // Felt: the sensor has the finger. A press on it already buzzed.
+            if (!fingerprintReading && !keyDown)
+                HapticManager.light();
             fingerprintMissed = false;
             fingerprintReading = true;
             readingHold.stop();

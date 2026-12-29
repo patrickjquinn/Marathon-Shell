@@ -88,6 +88,7 @@ pub mod qobject {
         /// Nightshade: on the charger within its hours, the idle timer leaves a
         /// dim bedside clock up instead of turning the screen off.
         #[qproperty(bool, nightshade_enabled, cxx_name = "nightshadeEnabled", READ, WRITE = set_nightshade_enabled, NOTIFY)]
+        #[qproperty(bool, double_tap_to_wake, cxx_name = "doubleTapToWake", READ, WRITE = set_double_tap_to_wake, NOTIFY)]
         /// Minutes after midnight.
         #[qproperty(i32, nightshade_from, cxx_name = "nightshadeFrom", READ, WRITE = set_nightshade_from, NOTIFY)]
         #[qproperty(i32, nightshade_to, cxx_name = "nightshadeTo", READ, WRITE = set_nightshade_to, NOTIFY)]
@@ -201,6 +202,7 @@ pub mod qobject {
         fn set_auto_brightness(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setNightshadeEnabled"]
         fn set_nightshade_enabled(self: Pin<&mut Settings>, value: bool);
+        fn set_double_tap_to_wake(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setNightshadeFrom"]
         fn set_nightshade_from(self: Pin<&mut Settings>, value: i32);
         #[cxx_name = "setNightshadeTo"]
@@ -572,6 +574,7 @@ properties! {
     screen_timeout: i32 = 30_000, "display/screenTimeout", "screenTimeout", screen_timeout_changed, on_screen_timeout_changed, set_screen_timeout(i32);
     auto_brightness: bool = true, "display/autoBrightness", "autoBrightness", auto_brightness_changed, on_auto_brightness_changed, set_auto_brightness(bool);
     nightshade_enabled: bool = false, "display/nightshade", "nightshadeEnabled", nightshade_enabled_changed, on_nightshade_enabled_changed, set_nightshade_enabled(bool);
+    double_tap_to_wake: bool = true, "display/doubleTapToWake", "doubleTapToWake", double_tap_to_wake_changed, on_double_tap_to_wake_changed, set_double_tap_to_wake(bool);
     nightshade_from: i32 = 22 * 60, "display/nightshadeFrom", "nightshadeFrom", nightshade_from_changed, on_nightshade_from_changed, set_nightshade_from(i32);
     nightshade_to: i32 = 7 * 60, "display/nightshadeTo", "nightshadeTo", nightshade_to_changed, on_nightshade_to_changed, set_nightshade_to(i32);
     nightshade_items: QStringList = string_list(&["clock".into(), "battery".into(), "weather".into(), "notifications".into()]), "display/nightshadeItems", "nightshadeItems", nightshade_items_changed, on_nightshade_items_changed, set_nightshade_items(&QStringList);

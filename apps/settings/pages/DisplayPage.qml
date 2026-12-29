@@ -145,6 +145,16 @@ Page {
                 onClicked: Display.fullRefresh()
             }
 
+            TextSwitch {
+                objectName: "doubleTapSwitch"
+                visible: Power.hasTapToWake
+                text: qsTr("Double tap to wake")
+                description: qsTr("Tap the dark screen twice to light it")
+                automaticCheck: false
+                checked: Settings.doubleTapToWake
+                onClicked: Settings.doubleTapToWake = !checked
+            }
+
             SectionHeader {
                 text: qsTr("Night light")
             }
