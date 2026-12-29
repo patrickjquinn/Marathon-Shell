@@ -1,0 +1,40 @@
+# Temporary: copies 26122910's files from the image runs onto draft releases.
+name: stage 26122910
+on:
+  push:
+    branches: [ci/stage-26122910]
+    paths: [.github/workflows/stage-26122910.yml]
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  A: repos/patrickjquinn/Marathon-Shell/actions/artifacts
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {dev: zinwa-q25, title: "Marathon OS for the Zinwa Q25", sums: "18181929105", ids: "18182421656 18182306938"}
+          - {dev: jolla-jp2601, title: "Marathon OS for the Jolla Phone", sums: "18183075657", ids: "18182556611 18183615044"}
+          - {dev: minimal-mp01, title: "Marathon OS for the Minimal Phone MP01", sums: "18180684686", ids: "18181193837 18183165661"}
+    env:
+      TAG: ${{ matrix.dev }}-26122910
+    steps:
+      - run: |
+          set -euo pipefail
+          mkdir out sums
+          for id in ${{ matrix.ids }}; do
+            gh api "$A/$id/zip" > a.zip
+            unzip -j -o a.zip -d out; rm a.zip
+          done
+          gh api "$A/${{ matrix.sums }}/zip" > a.zip
+          unzip -j -o a.zip '*.SHA256SUMS' -d sums; rm a.zip
+          cd out; ls -la
+          for f in *; do awk -v f="$f" '$2==f' ../sums/*.SHA256SUMS | grep . ; done > ../want
+          sha256sum -c ../want
+          cp ../sums/*.SHA256SUMS .
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --target "9d5ecd5d2a63108b1d47b20eb42b4d2f7a2c65ad" --title "${{ matrix.title }} — 26122910" --notes "Staged; notes to follow."
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber *
