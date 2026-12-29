@@ -47,6 +47,7 @@ tar -C "$PILOT_SRC" --exclude=crates/target --exclude=apps/pilot/target \
     -czf "$WORK_DIR/source.tar.gz" crates apps/pilot apps/reef tools/keel-launcher
 
 podman run --rm -i \
+    -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
     --net=host \
     -e PILOT_PKGS="$PILOT_PKGS" \
     -e CARGO_HOME=/work/cargo \
@@ -57,6 +58,9 @@ podman run --rm -i \
     -v "$WORK_DIR:/work:z" \
     alpine:edge sh -s <<'CSCRIPT'
 set -euo pipefail
+if [ -n "${ALPINE_MIRROR:-}" ]; then
+    printf '%s/edge/main\n%s/edge/community\n' "$ALPINE_MIRROR" "$ALPINE_MIRROR" > /etc/apk/repositories
+fi
 
 apk add --no-cache --quiet abuild rsync curl ca-certificates build-base 2>&1 | tail -3 || true
 case " $PILOT_PKGS " in
