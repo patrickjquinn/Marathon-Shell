@@ -19,7 +19,7 @@ history.
 
 | Group | Packages |
 |---|---|
-| Shell and system | `marathon-shell`, `postmarketos-ui-marathon`, `marathon-base-config`, `marathon-mobile-config`, `marathon-plymouth-theme`, `marathon-boot-logo`, `marathon-keyboard-words`, `marathon-llm`, `marathon-llm-runtime`, `umtp-responder` |
+| Shell and system | `marathon-shell`, `postmarketos-ui-marathon`, `marathon-base-config`, `marathon-mobile-config`, `marathon-plymouth-theme`, `marathon-boot-logo`, `marathon-keyboard-words`, `marathon-llm`, `marathon-llm-runtime`, `umtp-responder`, `xdg-dbus-proxy` |
 | Layers (picked by each device's manifest; [`docs/PORTING.md`](../docs/PORTING.md)) | `marathon-phone`, `marathon-android`, `marathon-carrier` |
 | UI framework | `keel-silica` (Sailfish Silica components for Qt 6), `keel-mcp` (MCP server for apps' Keel Actions) |
 | Apps and services | `pacific` (browser), `wpewebkit`, `shoal-pilotd` (Pilot's daemon; the app is `marathon-shell`'s `shoal-pilot` subpackage), `shipwright-reef` (Reef, the store), `marathon-shipwright-apps`, `marathon-gnssd`, `marathon-tohd`, `deckard`, `deckard-images` |
