@@ -1,0 +1,56 @@
+From 360ae51175ff53ad92c2b368fba43f6d1c83c26c Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 14:55:32 +0000
+Subject: [PATCH 423/425] pmdomain: mediatek: Open a domain's SMI clocks before
+ its power-off too
+
+The MT6858's display domain also holds MDPSYS, whose SMI gate is closed
+while nothing uses it. Its part of the bus protection (bit 18 of 0xc1c)
+then never acknowledges, and the domain has not powered off at any
+screen-off on a Jolla Phone (JP2601):
+
+  dis0: bus protection c1c: 00000003 of 00040003 (-110)
+
+The vendor kernel enables mm_smi_common and mdp_smi0 ahead of the
+protection, on the way down as on the way up. Do the same.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index 510e13b..5df05e7 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -850,6 +850,9 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
+ 	struct scpsys *scpsys = pd->scpsys;
+ 	int ret, r;
+ 
++	/* The bus behind these gates only acknowledges its protection clocked */
++	scpsys_smi_cg_open(pd);
++
+ 	ret = scpsys_bus_protect_enable(pd, 0);
+ 	if (ret < 0)
+ 		goto err_bus_protect;
+@@ -888,6 +891,9 @@ static int scpsys_power_off_internal(struct scpsys_domain *pd)
+ 
+ 	scpsys_regulator_disable(pd->supply);
+ 
++	/* The gates went with the domain: nothing to close again */
++	pd->smi_cg_closed = 0;
++
+ 	return 0;
+ 
+ err_bus_protect_subclk:
+@@ -907,6 +913,7 @@ err_sram:
+ 		scpsys_sram_enable(pd);
+ err_bus_protect:
+ 	scpsys_bus_protect_disable(pd, 0);
++	scpsys_smi_cg_restore(pd);
+ 	return ret;
+ }
+ 
+-- 
+2.55.0
+

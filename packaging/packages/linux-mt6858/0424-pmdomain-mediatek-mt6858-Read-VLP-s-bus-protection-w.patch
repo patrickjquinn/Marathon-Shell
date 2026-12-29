@@ -1,0 +1,33 @@
+From b959fda48e21cbc2b54fff9e76cf4187904870cd Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 14:55:32 +0000
+Subject: [PATCH 424/425] pmdomain: mediatek: mt6858: Read VLP's bus protection
+ where it is reported
+
+VLPCFG has its protection's ready bits at 0x220, not at 0x21c as INFRACFG
+does at the same distance from its set register. MM_PROC_DORMANT's never
+showed, so the VCP's domain, and MM_INFRA above it, never powered off:
+
+  mm-proc-dormant: bus protection 21c: 00000000 of 00000100 (-110)
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/pmdomain/mediatek/mt6858-pm-domains.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/pmdomain/mediatek/mt6858-pm-domains.h b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+index f2ea48b..582b491 100644
+--- a/drivers/pmdomain/mediatek/mt6858-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6858-pm-domains.h
+@@ -88,7 +88,7 @@
+ /* VLP_AXI registers */
+ #define MT6858_VLP_AXI_PROT_EN_SET			0x0214
+ #define MT6858_VLP_AXI_PROT_EN_CLR			0x0218
+-#define MT6858_VLP_AXI_PROT_EN_STA			0x021c
++#define MT6858_VLP_AXI_PROT_EN_STA			0x0220
+ 
+ #define MT6858_VLP_AXI_PROT_EN_MM_PROC			BIT(8)
+ #define MT6858_VLP_AXI_PROT_EN_MM_PROC_2ND		(BIT(9) | BIT(10))
+-- 
+2.55.0
+
