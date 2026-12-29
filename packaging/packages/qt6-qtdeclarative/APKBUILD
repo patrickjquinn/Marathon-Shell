@@ -3,13 +3,15 @@
 # without running an AOT-compiled function that JS calls with fewer arguments
 # than it declares, so a pulley menu's close() and Silica's remorse calls did
 # nothing once keel's QML ran as compiled C++. Drop this aport at 6.12.2.
+# Without qt6-qtlanguageserver, so without qmlls: Alpine's static library holds
+# GCC 15 LTO bytecode, which edge's GCC 16 refuses to link.
 # A pkgrel high enough to outrank Alpine's; keep pkgver with Alpine's.
 # The group tag is just to easily find this APKBUILD by some scripts for automation
 # group=qt6
 maintainer="Bart Ribbers <bribbers@disroot.org>"
 pkgname=qt6-qtdeclarative
 pkgver=6.12.1
-pkgrel=100
+pkgrel=101
 pkgdesc="Classes for QML and JavaScript languages"
 url="https://qt.io/"
 # armhf is utterly broken, https://bugreports.qt.io/browse/QTBUG-65246
@@ -28,7 +30,6 @@ makedepends="
 	perl
 	qt6-qtbase-dev
 	qt6-qtbase-private-dev
-	qt6-qtlanguageserver-dev
 	samurai
 	"
 subpackages="
