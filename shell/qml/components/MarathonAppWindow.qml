@@ -125,7 +125,10 @@ Rectangle {
         var hasSurface = (surface !== null && surface !== undefined && sid >= 0);
         if (appWindow.appId === id && hasSurface && appWindow.appContainer && appContentLoader.status === Loader.Ready && appWindow.appContainer["appInstance"] && appWindow.appContainer["appInstance"].visible) {
             // A restore shows the app's own surface again; only another surface is a dialog.
-            if (appWindow.waylandSurface !== null && sid !== appWindow.surfaceId && WaylandCompositorManager.compositor.shellSurfaceById(appWindow.surfaceId)) {
+            // An Android app's other window is another of its screens (Gmail's
+            // reply), full size: it takes the window over, and the one before
+            // comes back once it closes.
+            if (!id.startsWith("deckard.") && appWindow.waylandSurface !== null && sid !== appWindow.surfaceId && WaylandCompositorManager.compositor.shellSurfaceById(appWindow.surfaceId)) {
                 Logger.warn("AppWindow", "Secondary toplevel (dialog) detected for: " + id + " surfaceId " + sid + " (window " + appWindow.surfaceId + ") - creating overlay");
                 var dialog = dialogOverlayComponent.createObject(appWindow, {
                     "dialogSurface": surface,
