@@ -1,0 +1,28 @@
+From 90097a4be13c734be77005da9c73e97f36f51641 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 16:55:17 +0000
+Subject: [PATCH 423/426] dt-bindings: soc: mediatek: dvfsrc: Add MT6858
+
+The MT6858 has a DVFSRC that scales DRAM and VCORE by itself once
+started; its regulators and interconnect are optional.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../devicetree/bindings/soc/mediatek/mediatek,mt8183-dvfsrc.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/soc/mediatek/mediatek,mt8183-dvfsrc.yaml b/Documentation/devicetree/bindings/soc/mediatek/mediatek,mt8183-dvfsrc.yaml
+index 27cce74..81adc5d 100644
+--- a/Documentation/devicetree/bindings/soc/mediatek/mediatek,mt8183-dvfsrc.yaml
++++ b/Documentation/devicetree/bindings/soc/mediatek/mediatek,mt8183-dvfsrc.yaml
+@@ -23,6 +23,7 @@ properties:
+   compatible:
+     oneOf:
+       - enum:
++          - mediatek,mt6858-dvfsrc
+           - mediatek,mt6893-dvfsrc
+           - mediatek,mt8183-dvfsrc
+           - mediatek,mt8195-dvfsrc
+-- 
+2.55.0
+
