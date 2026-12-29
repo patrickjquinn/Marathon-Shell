@@ -1,0 +1,617 @@
+From 11352224ecd57ac8d9c273efff215eda00e54d47 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 14:28:13 +0000
+Subject: [PATCH] goodixmilan: Match a tap, and sooner
+
+The frame held from the open is of a thumb still landing on the power key.
+Where it missed, the finger was read again only once it had been matched,
+some 600 ms after the press: a tap is over in 150, so that second try found
+no finger, and the touch was a miss. Take the frames that follow while the
+first is matched, and try the settled one of those. A touch is still
+matched against twice at most, by the same threshold.
+
+Loading the print's touches took 250 of those 600 ms, each time. Keep the
+last used ones ready, made as soon as a verify starts and again when a
+touch is learned.
+
+Learning runs just as the phone opens: give it a lower priority.
+---
+ libfprint/drivers/goodixmilan/goodixmilan.c  | 257 ++++++++++++++-----
+ libfprint/drivers/goodixmilan/milan-sensor.c |  50 +++-
+ libfprint/drivers/goodixmilan/milan-sensor.h |  11 +-
+ 3 files changed, 246 insertions(+), 72 deletions(-)
+
+diff --git a/libfprint/drivers/goodixmilan/goodixmilan.c b/libfprint/drivers/goodixmilan/goodixmilan.c
+index c852922..67be68f 100644
+--- a/libfprint/drivers/goodixmilan/goodixmilan.c
++++ b/libfprint/drivers/goodixmilan/goodixmilan.c
+@@ -19,6 +19,8 @@
+ 
+ #include <fcntl.h>
+ #include <glib/gstdio.h>
++#include <sys/resource.h>
++#include <unistd.h>
+ 
+ #include "drivers_api.h"
+ #include "milan-sensor.h"
+@@ -103,6 +105,9 @@ struct _FpiDeviceGoodixMilan
+   /* the last pending miss is a held frame whose retake is under way */
+   gboolean            retaking;
+   GMutex              growing;
++  /* the touches last matched against, kept ready: loading them takes longer than a tap */
++  GMutex              ready_lock;
++  struct Ready       *ready;
+   /* deletions so far: learning queued before one is dropped */
+   gint                deletions;
+ 
+@@ -114,13 +119,10 @@ struct _FpiDeviceGoodixMilan
+ typedef struct
+ {
+   guint8   img[MILAN_IMAGE_SIZE];
+-  /* img is the frame held from the open; for a retake, the finger had lifted */
+-  gboolean held, lifted;
++  /* img is the frame held from the open */
++  gboolean held;
+ } Capture;
+ 
+-/* What a capture takes: a touch, or a held frame's retake */
+-enum { CAPTURE_TOUCH, CAPTURE_RETAKE };
+-
+ G_DECLARE_FINAL_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FPI, DEVICE_GOODIXMILAN, FpDevice);
+ G_DEFINE_TYPE (FpiDeviceGoodixMilan, fpi_device_goodixmilan, FP_TYPE_DEVICE);
+ 
+@@ -545,9 +547,9 @@ learn (FpPrint *print, Touches *t, const guint8 *img)
+  * a match marks the learned touch it used
+  */
+ static double
+-touches_score (Touches *t, const guint8 *img, float *new_share, int *best, struct milan_pose *pose, gboolean hits)
++template_score (Touches *t, struct milan_template *tm, const guint8 *img, float *new_share, int *best,
++                struct milan_pose *pose, gboolean hits)
+ {
+-  struct milan_template *tm = touches_template (t);
+   struct milan_view *probe = milan_view_new (img);
+   int view = -1;
+   double score = milan_template_match (tm, probe, new_share, &view, pose);
+@@ -557,12 +559,106 @@ touches_score (Touches *t, const guint8 *img, float *new_share, int *best, struc
+   if (hits && score >= threshold (t) && view >= (int) enrolled)
+     g_array_index (t->hits, gint64, view - enrolled) = g_get_real_time ();
+   milan_view_free (probe);
+-  milan_template_free (tm);
+   if (best)
+     *best = view;
+   return score;
+ }
+ 
++static double
++touches_score (Touches *t, const guint8 *img, float *new_share, int *best, struct milan_pose *pose, gboolean hits)
++{
++  struct milan_template *tm = touches_template (t);
++  double score = template_score (t, tm, img, new_share, best, pose, hits);
++
++  milan_template_free (tm);
++  return score;
++}
++
++/* A print's touches and their template, only read once made */
++typedef struct Ready
++{
++  Touches               *t;
++  struct milan_template *tm;
++} Ready;
++
++static void
++ready_clear (gpointer data)
++{
++  Ready *r = data;
++
++  milan_template_free (r->tm);
++  touches_free (r->t);
++}
++
++static void
++ready_unref (Ready *r)
++{
++  g_atomic_rc_box_release_full (r, ready_clear);
++}
++
++G_DEFINE_AUTOPTR_CLEANUP_FUNC (Ready, ready_unref)
++
++static Ready *
++ready_new (FpPrint *print)
++{
++  Touches *t = print_touches (print);
++  Ready *r;
++
++  if (!t)
++    return NULL;
++  r = g_atomic_rc_box_new (Ready);
++  r->t = t;
++  r->tm = touches_template (t);
++  return r;
++}
++
++static char *
++print_id (FpPrint *print)
++{
++  g_autoptr(GVariant) data = NULL;
++  g_autoptr(GVariant) images = NULL;
++
++  g_object_get (print, "fpi-data", &data, NULL);
++  if (!data || !g_variant_check_format_string (data, "(qaay" LINKS_TYPE ")", FALSE))
++    return NULL;
++  images = g_variant_get_child_value (data, 1);
++  return g_compute_checksum_for_data (G_CHECKSUM_SHA256, g_variant_get_data (images),
++                                      g_variant_get_size (images));
++}
++
++/*
++ * The print's touches, from memory when they were the last used. What was
++ * learned since shows once ready_renew has run, soon after the learning.
++ */
++static Ready *
++ready_get (FpiDeviceGoodixMilan *self, FpPrint *print)
++{
++  g_autofree char *id = print_id (print);
++  Ready *r;
++
++  g_mutex_lock (&self->ready_lock);
++  if (!self->ready || g_strcmp0 (self->ready->t->id, id) != 0)
++    {
++      g_clear_pointer (&self->ready, ready_unref);
++      self->ready = ready_new (print);
++    }
++  r = self->ready ? g_atomic_rc_box_acquire (self->ready) : NULL;
++  g_mutex_unlock (&self->ready_lock);
++  return r;
++}
++
++static void
++ready_renew (FpiDeviceGoodixMilan *self, FpPrint *print)
++{
++  Ready *r = ready_new (print);
++
++  g_mutex_lock (&self->ready_lock);
++  if (self->ready)
++    ready_unref (self->ready);
++  self->ready = r;
++  g_mutex_unlock (&self->ready_lock);
++}
++
+ /* A retry error leaves the action running; anything else ends it */
+ static gboolean
+ is_retry (GError *error)
+@@ -578,14 +674,6 @@ capture_thread (GTask *task, gpointer source, gpointer data, GCancellable *cance
+   FpiDeviceGoodixMilan *self = source;
+   Capture *cap = g_new0 (Capture, 1);
+   GError *error = NULL;
+-  int mode = GPOINTER_TO_INT (g_task_get_task_data (task));
+-
+-  if (mode == CAPTURE_RETAKE)
+-    {
+-      cap->lifted = !milan_sensor_retake (&self->sensor, cap->img);
+-      g_task_return_pointer (task, cap, g_free);
+-      return;
+-    }
+ 
+   /*
+    * A finger still down from the last touch is not a new one; the first
+@@ -653,9 +741,8 @@ capture_ready (GObject *source, GAsyncResult *res, gpointer data)
+   g_free (cap);
+ }
+ 
+-/* A held frame's miss is taken again from settled frames */
+ static void
+-capture (FpiDeviceGoodixMilan *self, CaptureDone done, int mode)
++capture (FpiDeviceGoodixMilan *self, CaptureDone done)
+ {
+   g_autoptr(GTask) task = NULL;
+ 
+@@ -666,10 +753,8 @@ capture (FpiDeviceGoodixMilan *self, CaptureDone done, int mode)
+     self->context = g_main_context_ref_thread_default ();
+   self->sensor.touched = touched;
+   self->sensor.touched_data = self;
+-  if (mode != CAPTURE_RETAKE)
+-    fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NEEDED);
++  fpi_device_report_finger_status (FP_DEVICE (self), FP_FINGER_STATUS_NEEDED);
+   task = g_task_new (self, self->cancellable, capture_ready, done);
+-  g_task_set_task_data (task, GINT_TO_POINTER (mode), NULL);
+   g_task_run_in_thread (task, capture_thread);
+ }
+ 
+@@ -706,7 +791,7 @@ enroll_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+   if (error && is_retry (error))
+     {
+       fpi_device_enroll_progress (dev, self->touches, NULL, error);
+-      capture (self, enroll_sample, CAPTURE_TOUCH);
++      capture (self, enroll_sample);
+       return;
+     }
+   if (error)
+@@ -721,7 +806,7 @@ enroll_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+   fpi_device_enroll_progress (dev, ++self->touches, NULL, NULL);
+   if (self->touches < ENROLL_STAGES)
+     {
+-      capture (self, enroll_sample, CAPTURE_TOUCH);
++      capture (self, enroll_sample);
+       return;
+     }
+ 
+@@ -749,7 +834,7 @@ enroll (FpDevice *dev)
+   if (self->unmatched && g_get_monotonic_time () - self->unmatched_time < DUPLICATE_CHECK_US)
+     add_sample (self, self->unmatched);
+   g_clear_pointer (&self->unmatched, g_free);
+-  capture (self, enroll_sample, CAPTURE_TOUCH);
++  capture (self, enroll_sample);
+ }
+ 
+ static double
+@@ -765,13 +850,14 @@ skin_share (const guint8 *img)
+ 
+ /* The touch's score, traced when asked */
+ static double
+-probes_score (FpiDeviceGoodixMilan *self, Touches *t, Capture *cap)
++probes_score (FpiDeviceGoodixMilan *self, const Ready *ready, Capture *cap)
+ {
+   gint64 start = g_get_monotonic_time (), now = g_get_real_time ();
++  Touches *t = ready->t;
+   struct milan_pose pose = { 0 };
+   float fresh = 1;
+   int view = -1;
+-  double score = touches_score (t, cap->img, &fresh, &view, &pose, FALSE), thr = threshold (t);
++  double score = template_score (t, ready->tm, cap->img, &fresh, &view, &pose, FALSE), thr = threshold (t);
+   g_autofree char *line = NULL;
+ 
+   fp_dbg ("scored %.1f (threshold %.1f) in %" G_GINT64_FORMAT " ms", score, thr,
+@@ -841,17 +927,21 @@ skin_enough (const guint8 *img)
+  * before it; the store is replaced whole, so a reader or an exit midway
+  * sees the old touches or the new, never part of either.
+  */
+-static void
+-grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++static gpointer
++grow_job (gpointer task)
+ {
+-  FpiDeviceGoodixMilan *self = source;
+-  Growth *g = data;
++  FpiDeviceGoodixMilan *self = g_task_get_source_object (task);
++  Growth *g = g_task_get_task_data (task);
+   gint64 start = g_get_monotonic_time ();
+ 
++  /* The phone is opening meanwhile; the matcher's threads inherit this */
++  setpriority (PRIO_PROCESS, gettid (), 10);
+   g_mutex_lock (&self->growing);
+   if (g->deletions == g_atomic_int_get (&self->deletions))
+     {
+       g_autoptr(Touches) t = print_touches (g->print);
++      guint learned = t ? t->learned : 0;
++      g_autofree guint8 *last = learned ? g_memdup2 (g_ptr_array_index (t->learned_images, learned - 1), MILAN_IMAGE_SIZE) : NULL;
+ 
+       if (t && g->confirmed)
+         {
+@@ -859,10 +949,23 @@ grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancella
+           learn (g->print, t, g->img);
+         }
+       else if (t)
+-        grow (g->print, t, g->score, g->img);
++        {
++          grow (g->print, t, g->score, g->img);
++        }
++      if (t && (t->learned != learned ||
++                (last && memcmp (last, g_ptr_array_index (t->learned_images, learned - 1), MILAN_IMAGE_SIZE) != 0)))
++        ready_renew (self, g->print);
+     }
+   g_mutex_unlock (&self->growing);
+   fp_dbg ("growth took %" G_GINT64_FORMAT " ms", (g_get_monotonic_time () - start) / 1000);
++  return NULL;
++}
++
++static void
++grow_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  /* a thread of its own: the pool's would keep the low priority */
++  g_thread_join (g_thread_new ("milan-grow", grow_job, task));
+   g_task_return_boolean (task, TRUE);
+ }
+ 
+@@ -994,42 +1097,45 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+ 
+   if (verify)
+     {
+-      g_autoptr(Touches) t = NULL;
++      g_autoptr(Ready) ready = NULL;
+       FpPrint *print;
++      gboolean match;
+       double score;
+ 
+       fpi_device_get_verify_data (dev, &print);
+-      t = print_touches (print);
+-      if (cap->lifted)
+-        {
+-          self->retaking = FALSE;
+-          fp_dbg ("the finger lifted before a retake");
+-          if (self->sensor.raw && trace_on ())
+-            trace_line (g_get_real_time (), "nocapture retake=1 lifted");
+-          fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
+-          fpi_device_verify_report (dev, FPI_MATCH_FAIL, NULL, NULL);
+-          fpi_device_verify_complete (dev, NULL);
+-          return;
+-        }
+-      score = probes_score (self, t, cap);
+-      /* A frame held from the open is the thumb landing with the key; settled frames may match where it missed */
+-      if (cap->held && score < threshold (t))
++      ready = ready_get (self, print);
++      score = probes_score (self, ready, cap);
++      match = score >= threshold (ready->t);
++      /* The frame held from the open is the thumb landing with the key: one that followed may match where it missed */
++      if (!match && cap->held)
+         {
+           keep_miss (self, print, score, cap->img);
+-          self->retaking = TRUE;
+-          capture (self, match_sample, CAPTURE_RETAKE);
+-          return;
++          cap->held = FALSE;
++          if (milan_sensor_retake (&self->sensor, cap->img))
++            {
++              self->retaking = TRUE;
++              score = probes_score (self, ready, cap);
++              match = score >= threshold (ready->t);
++              if (!match)
++                keep_miss (self, print, score, cap->img);
++              self->retaking = FALSE;
++            }
++          else
++            {
++              fp_dbg ("the finger lifted before a retake");
++              if (self->sensor.raw && trace_on ())
++                trace_line (g_get_real_time (), "nocapture retake=1 lifted");
++            }
+         }
+-      if (score >= threshold (t))
++      else if (!match)
+         {
+-          g_ptr_array_set_size (self->pending, 0);
+-          self->retaking = FALSE;
++          keep_miss (self, print, score, cap->img);
+         }
+-      else
+-        keep_miss (self, print, score, cap->img);
++      if (match)
++        g_ptr_array_set_size (self->pending, 0);
+       fpi_device_report_finger_status (dev, FP_FINGER_STATUS_NONE);
+-      fpi_device_verify_report (dev, score >= threshold (t) ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL,
+-                                NULL, NULL);
++      fpi_device_verify_report (dev, match ? FPI_MATCH_SUCCESS : FPI_MATCH_FAIL, NULL, NULL);
++      milan_sensor_follow_end (&self->sensor);
+       fpi_device_verify_complete (dev, NULL);
+       if (growth_on ())
+         grow_later (self, print, score, cap->img);
+@@ -1044,18 +1150,19 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+       fpi_device_get_identify_data (dev, &prints);
+       for (i = 0; i < prints->len; i++)
+         {
+-          g_autoptr(Touches) t = print_touches (g_ptr_array_index (prints, i));
++          g_autoptr(Ready) ready = ready_new (g_ptr_array_index (prints, i));
+           double score;
+ 
+-          if (!t)
++          if (!ready)
+             continue;
+-          score = probes_score (self, t, cap);
+-          if (score >= threshold (t) && score > best)
++          score = probes_score (self, ready, cap);
++          if (score >= threshold (ready->t) && score > best)
+             {
+               best = score;
+               found = g_ptr_array_index (prints, i);
+             }
+         }
++      milan_sensor_follow_end (&self->sensor);
+       fp_dbg ("identify best score %.1f", best);
+       if (!found)
+         {
+@@ -1069,6 +1176,24 @@ match_sample (FpiDeviceGoodixMilan *self, Capture *cap, GError *error)
+     }
+ }
+ 
++static void
++prepare_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
++{
++  g_autoptr(Ready) ready = ready_get (source, data);
++
++  g_task_return_boolean (task, TRUE);
++}
++
++/* Has the print's touches ready by the time a finger is read */
++static void
++prepare (FpiDeviceGoodixMilan *self, FpPrint *print)
++{
++  g_autoptr(GTask) task = g_task_new (self, NULL, NULL, NULL);
++
++  g_task_set_task_data (task, g_object_ref (print), g_object_unref);
++  g_task_run_in_thread (task, prepare_thread);
++}
++
+ static void
+ match (FpDevice *dev)
+ {
+@@ -1085,7 +1210,9 @@ match (FpDevice *dev)
+           return;
+         }
+     }
+-  capture (FPI_DEVICE_GOODIXMILAN (dev), match_sample, CAPTURE_TOUCH);
++  capture (FPI_DEVICE_GOODIXMILAN (dev), match_sample);
++  if (fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY)
++    prepare (FPI_DEVICE_GOODIXMILAN (dev), print);
+ }
+ 
+ static int
+@@ -1171,6 +1298,9 @@ delete (FpDevice *dev)
+       g_task_set_task_data (task, g_object_ref (print), g_object_unref);
+     }
+   g_atomic_int_inc (&self->deletions);
++  g_mutex_lock (&self->ready_lock);
++  g_clear_pointer (&self->ready, ready_unref);
++  g_mutex_unlock (&self->ready_lock);
+   g_task_run_in_thread (task, delete_thread);
+ }
+ 
+@@ -1213,6 +1343,7 @@ fpi_device_goodixmilan_init (FpiDeviceGoodixMilan *self)
+ 
+   self->pending = g_ptr_array_new_with_free_func ((GDestroyNotify) growth_free);
+   g_mutex_init (&self->growing);
++  g_mutex_init (&self->ready_lock);
+   self->pin_seen = g_get_real_time ();
+   self->pin_monitor = g_file_monitor_file (pin, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+   if (self->pin_monitor)
+@@ -1230,6 +1361,8 @@ finalize (GObject *object)
+   g_ptr_array_unref (self->pending);
+   g_clear_object (&self->pin_monitor);
+   g_mutex_clear (&self->growing);
++  g_clear_pointer (&self->ready, ready_unref);
++  g_mutex_clear (&self->ready_lock);
+   G_OBJECT_CLASS (fpi_device_goodixmilan_parent_class)->finalize (object);
+ }
+ 
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.c b/libfprint/drivers/goodixmilan/milan-sensor.c
+index e5cd98c..4d2eb93 100644
+--- a/libfprint/drivers/goodixmilan/milan-sensor.c
++++ b/libfprint/drivers/goodixmilan/milan-sensor.c
+@@ -524,6 +524,7 @@ milan_sensor_open (struct milan_sensor *s, const char *spidev, GError **error)
+ void
+ milan_sensor_close (struct milan_sensor *s)
+ {
++  milan_sensor_follow_end (s);
+   milan_cmd (&s->bus, 0xc0);
+   milan_close (&s->bus);
+   g_clear_pointer (&s->held, g_free);
+@@ -566,7 +567,7 @@ read_zones (struct milan_sensor *s, uint16_t *now, int *covered, int *raised)
+ static void
+ keep_raw (struct milan_sensor *s, const uint16_t *px)
+ {
+-  if (s->raw)
++  if (s->raw && !s->follow)
+     memcpy (s->raw, px, MILAN_PIXELS * sizeof (*px));
+ }
+ 
+@@ -595,7 +596,7 @@ take_frames (struct milan_sensor *s, uint16_t *px, uint8_t *img, int tries, doub
+   double full = 0;
+   int t, ret, run = 0;
+ 
+-  for (t = 0; t < tries; t++)
++  for (t = 0; t < tries && !g_atomic_int_get (&s->follow_stop); t++)
+     {
+       double contact;
+ 
+@@ -670,6 +671,8 @@ capture_held (struct milan_sensor *s, uint8_t *img, GCancellable *cancellable)
+   return contact;
+ }
+ 
++static gpointer follow (gpointer data);
++
+ gboolean
+ milan_sensor_capture (struct milan_sensor *s,
+                       uint8_t             *img,
+@@ -693,6 +696,8 @@ milan_sensor_capture (struct milan_sensor *s,
+       if (best == -ECANCELED)
+         ret = -ECANCELED;
+       s->held_taken = at_once && best >= MIN_CONTACT;
++      if (s->held_taken)
++        s->follow = g_thread_new ("milan-follow", follow, s);
+     }
+   /* A finger already on the sensor is taken at once */
+   if (ret == 0 && best < MIN_CONTACT)
+@@ -768,16 +773,44 @@ milan_sensor_capture (struct milan_sensor *s,
+   return FALSE;
+ }
+ 
+-gboolean
+-milan_sensor_retake (struct milan_sensor *s, uint8_t *img)
++/*
++ * A tap on the power key is over in some 150 ms, long before the frame held
++ * from the open is matched. That frame is of a thumb still landing, and may
++ * not match: the ones after it are taken meanwhile, for a second try.
++ */
++static gpointer
++follow (gpointer data)
+ {
++  struct milan_sensor *s = data;
+   g_autofree uint16_t *px = g_new (uint16_t, MILAN_PIXELS);
+-  double best;
++  double best = take_frames (s, px, s->follow_img, 1, -EIO);
+ 
+-  best = take_frames (s, px, img, 1, -EIO);
+   if (best >= LIFTED_CONTACT)
+-    best = take_frames (s, px, img, FRAME_TRIES, best);
+-  return best >= MIN_CONTACT;
++    best = take_frames (s, px, s->follow_img, FRAME_TRIES, best);
++  s->followed = best;
++  return NULL;
++}
++
++void
++milan_sensor_follow_end (struct milan_sensor *s)
++{
++  if (!s->follow)
++    return;
++  g_atomic_int_set (&s->follow_stop, TRUE);
++  g_thread_join (g_steal_pointer (&s->follow));
++  g_atomic_int_set (&s->follow_stop, FALSE);
++}
++
++gboolean
++milan_sensor_retake (struct milan_sensor *s, uint8_t *img)
++{
++  if (!s->follow)
++    return FALSE;
++  g_thread_join (g_steal_pointer (&s->follow));
++  if (s->followed < MIN_CONTACT)
++    return FALSE;
++  memcpy (img, s->follow_img, MILAN_IMAGE_SIZE);
++  return TRUE;
+ }
+ 
+ 
+@@ -788,6 +821,7 @@ milan_sensor_wait_lift (struct milan_sensor *s, GCancellable *cancellable, GErro
+   g_autofree uint8_t *img = g_new (uint8_t, MILAN_IMAGE_SIZE);
+   int clear = 0;
+ 
++  milan_sensor_follow_end (s);
+   /*
+    * The detect zones clear before a lifting thumb has left the image: wait
+    * for frames without skin, back to back so that a quick lift is seen.
+diff --git a/libfprint/drivers/goodixmilan/milan-sensor.h b/libfprint/drivers/goodixmilan/milan-sensor.h
+index 6c339c4..3a92348 100644
+--- a/libfprint/drivers/goodixmilan/milan-sensor.h
++++ b/libfprint/drivers/goodixmilan/milan-sensor.h
+@@ -32,6 +32,10 @@ struct milan_sensor
+   uint16_t    *held;			/* a finger's frame from the open, before its lift */
+   gboolean     held_calibrated;		/* and the calibration it is taken against is good */
+   gboolean     held_taken;		/* the last capture was that frame, taken at once */
++  GThread     *follow;			/* takes the frames after it, while it is matched */
++  gint         follow_stop;
++  double       followed;			/* the share of skin in follow_img, or less than 0 */
++  uint8_t      follow_img[MILAN_IMAGE_SIZE];
+   uint16_t    *raw;			/* when set, the last capture's frame is kept here */
+   /* called from the capture's thread when it first sees skin */
+   void       (*touched) (void *data);
+@@ -61,12 +65,15 @@ gboolean milan_sensor_capture (struct milan_sensor *s,
+                                GError             **error);
+ 
+ /*
+- * Captures the finger still on the sensor from settled frames, as after a
+- * frame held from the open; FALSE when it has lifted
++ * The settled frame that followed one held from the open; FALSE when the
++ * finger had lifted by then. Waits for it, at most some hundred ms.
+  */
+ gboolean milan_sensor_retake (struct milan_sensor *s,
+                               uint8_t             *img);
+ 
++/* Ends the frames that follow a held one, within one of them */
++void milan_sensor_follow_end (struct milan_sensor *s);
++
+ 
+ /* Blocks until no finger is on the sensor, then refreshes the no-finger levels */
+ gboolean milan_sensor_wait_lift (struct milan_sensor *s,
+-- 
+2.55.0
+
