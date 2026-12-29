@@ -352,7 +352,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: parent.height
                 width: pinScreen.width - 2 * Silica.Theme.horizontalPageMargin
-                height: pad.spacing + (messageRoom.visible ? messageRoom.height + pad.spacing : 0)
+                height: 2 * pad.spacing + messageRoom.height
                 opacity: errorText.text !== "" ? 1 : 0
 
                 FontMetrics {
@@ -416,13 +416,13 @@ Item {
             }
         }
 
-        // The compact pad's spacing is too tight for the message: two lines held.
+        // The message's own room, clear of the keys. The compact pad's spacing
+        // is tight, so it holds both lines; elsewhere the second one fits in it.
         Item {
             id: messageRoom
 
-            visible: pinScreen.compactLayout
             width: 1
-            height: Math.ceil(errorMetrics.height * 2)
+            height: Math.ceil(errorMetrics.height * (pinScreen.compactLayout ? 2 : 1))
         }
 
         Column {
