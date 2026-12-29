@@ -1,6 +1,9 @@
 [Unit]
 Description=Fingerprint store on the encrypted home
 RequiresMountsFor=/home/.marathon-private /.jp2601-carrier/root
+# The system boots while the PIN is asked for /home.
+After=marathon-carrier-home-crypt.service
+ConditionPathIsMountPoint=/home
 Before=fprintd.service
 
 [Service]
