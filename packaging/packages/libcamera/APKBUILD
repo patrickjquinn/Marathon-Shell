@@ -21,7 +21,8 @@
 # acquired, so a VCM and its supply power down while PipeWire only lists
 # the cameras (0065-0068), and contrast detection autofocus on the
 # hardware ISP, measured on its processed frames (0069, 0070), and the
-# exposure and colour kept from the viewfinder to the photo there (0076); each is
+# exposure and colour kept from the viewfinder to the photo there (0076), and
+# the lens shading corrected in the pipe (0077, 0078); each is
 # written for upstream.
 # 0013-0020 are Milan Zamazal's software ISP autofocus series v2, still in
 # review.
@@ -33,7 +34,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=17
+pkgrel=18
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -141,6 +142,8 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0076-ipa-mtk-isp6s-Keep-the-AGC-and-AWB-state-across-conf.patch
 	0077-libipa-camera_sensor_helper-Add-IMX134-helper.patch
 	0078-libcamera-camera_sensor-Add-IMX134-sensor-properties.patch
+	0079-include-linux-mtk_isp6s_params-Add-the-lens-shading-.patch
+	0080-ipa-mtk-isp6s-Correct-the-lens-shading.patch
 	s5kjn1.yaml
 	imx111.yaml
 	imx134.yaml
@@ -318,6 +321,8 @@ cfcabbcbc8ba24ce96c994a13f30841cb0363964263de6e2fe113b54f1d1a4e903bf6793b54c21a2
 9403357bc21d96ecbc5ebe2d216b43b7d2261eb4bb15cf9ce9dc777ab9cb5200168685c022ee52c296880bd0f1fc5b7542b051b1c448592e94b591b842e616c0  0074-pipeline-mtk-isp6s-Measure-the-focus-over-runs-of-pi.patch
 9027dd98e370952aaa510af11a882c6e7b09980385c96a7bfe31a39a6b7f5379410beed41da9eb24f1edc56cac4c12d22bba576ac07b2a15a8eb7effeccdf2b1  0075-ipa-mtk-isp6s-data-Tune-the-exposure-and-autofocus.patch
 38a2c494b576083527029c9e74358191f6dd74951798971fc901257574aa1ba1400b2dc1815b73f026aa2ca391fcd8b9709f9b4cfc08a1b40e2200d4cb56b307  0076-ipa-mtk-isp6s-Keep-the-AGC-and-AWB-state-across-conf.patch
+a16437896881bf46645f77b745ecafd06ffa8b298109821d105d6227a8cfeea95ea9c06419a80cd50b5a85c9ab6c769cb060cd7d8db9561a3080a5308caa94dc  0079-include-linux-mtk_isp6s_params-Add-the-lens-shading-.patch
+8850d8270ae8ff3342c898b9837d707d510bd35d61ca4895544ae34286ead2ec70cb0e28f572e3d5f9d6a31113986ba33a1b6651ae30525d05a3f72fce4c2ed1  0080-ipa-mtk-isp6s-Correct-the-lens-shading.patch
 1c9345a42c50624cc1f9b4f1a270375749ebcf20cce0cd777dbb2479aa9a105ce49d333d889d7405aca3d3a2f9fed8c3194d85ef27eecf69b7dabbaffad1ab01  s5kjn1.yaml
 a9e2cfad7a92c8f63fd097fcd02dd64bd7782a64b543431536ec1480494091c2e3872206bfb7546981fd08593a42a2337270e4f3ff40787b938843503b0b3065  imx111.yaml
 048767d37e3692dcedc96451dd581e279bd168e4aa761970a4a6b1fea1b9a6ea40c67205c36d0b0b6b6f520ac8394127d274a177e0ed4decb1eae38b7c620a54  imx766.yaml

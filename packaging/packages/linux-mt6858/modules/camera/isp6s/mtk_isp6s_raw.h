@@ -46,6 +46,23 @@ struct mtk_raw_fmt {
 #define MTK_RAW_CCM_MIN		-4096	/* 13-bit signed Q9 */
 #define MTK_RAW_CCM_MAX		4095
 
+/* Lens shading tables: some queued, one in use, some just out of use. */
+#define MTK_RAW_LSC_TABLES	8
+
+enum mtk_raw_lsc_state {
+	MTK_RAW_LSC_FREE,
+	MTK_RAW_LSC_QUEUED,	/* held by a params buffer */
+	MTK_RAW_LSC_IN_USE,	/* programmed */
+	MTK_RAW_LSC_RETIRED,	/* replaced; a frame may still read it */
+};
+
+struct mtk_raw_lsc_table {
+	void *vaddr;
+	dma_addr_t daddr;
+	enum mtk_raw_lsc_state state;	/* protected by raw->lock */
+	u32 retired;			/* sequence it was replaced for */
+};
+
 /* Pipe parameters set through the params node */
 struct mtk_raw_params {
 	u32 enabled;		/* BIT(MTK_ISP6S_PARAMS_*) */
@@ -60,6 +77,7 @@ struct mtk_raw_buffer {
 	dma_addr_t daddr;
 	struct mtk_raw_params params;	/* params node: the parsed buffer */
 	u32 params_set;		/* params node: blocks the buffer carries */
+	struct mtk_raw_lsc_table *lsc;	/* params node: the buffer's table */
 };
 
 struct mtk_raw_node_desc {
@@ -113,6 +131,8 @@ struct mtk_raw {
 	u32 sequence;
 	u32 frame_dma;			/* DMA ports of the running configuration */
 	struct mtk_raw_params params;	/* the pipe's current parameters */
+	struct mtk_raw_lsc_table lsc[MTK_RAW_LSC_TABLES];
+	struct mtk_raw_lsc_table *lsc_cur;	/* NULL while LSC is off */
 };
 
 static inline u32 raw_read(struct mtk_raw *raw, u32 reg)
@@ -133,6 +153,9 @@ static inline void raw_update(struct mtk_raw *raw, u32 reg, u32 mask, u32 val)
 int mtk_raw_hw_start(struct mtk_raw *raw);
 void mtk_raw_hw_stop(struct mtk_raw *raw);
 irqreturn_t mtk_raw_irq(int irq, void *data);
+struct mtk_raw_lsc_table *mtk_raw_lsc_get(struct mtk_raw *raw);
+void mtk_raw_lsc_put(struct mtk_raw *raw, struct mtk_raw_lsc_table *table);
+void mtk_raw_lsc_identity(struct mtk_raw_lsc_table *table);
 
 int mtk_raw_video_register(struct mtk_raw *raw);
 void mtk_raw_video_unregister(struct mtk_raw *raw);
