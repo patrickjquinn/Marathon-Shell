@@ -214,8 +214,9 @@ or used as the content of an Alpine package that depends on
 `marathon-cascades` (`packaging/packages/marathon-cascades`).
 
 Phones run Alpine (musl) on aarch64: build in `alpine:edge` on an aarch64
-machine, with `qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qt5compat-dev
-qt6-qttools-dev`, and `qt6-qtbase-sqlite` for apps that use SQL.
+machine, with `build-base cmake samurai qt6-qtbase-dev qt6-qtdeclarative-dev
+qt6-qt5compat-dev`, and `qt6-qtbase-sqlite` for apps that use SQL. A project
+with translations also needs `lrelease`, from `qt6-qttools`.
 
 ### Reef
 

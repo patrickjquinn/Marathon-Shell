@@ -8,7 +8,7 @@ arch="aarch64"
 license="Apache-2.0"
 depends="qt6-qtbase-sqlite"
 subpackages="$pkgname-dev"
-depends_dev="qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qt5compat-dev qt6-qttools-dev"
+depends_dev="qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qt5compat-dev qt6-qttools"
 makedepends="
 	cmake
 	samurai
