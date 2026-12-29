@@ -49,6 +49,7 @@ TestCase {
         HapticManager.played = [];
         Security.fingerprintTouching = false;
         lockScreen.fingerprintMatched = false;
+        lockScreen.keyDown = false;
         lockScreen.fingerprintReading = false;
         lockScreen.fingerprintNote = "";
         lockScreen.fingerprintMissed = false;
@@ -236,7 +237,27 @@ TestCase {
         verify(print.touching, "a lift holds the reading for a moment");
         tryCompare(print, "touching", false, 2000);
         compare(print.coverage, 0);
+        compare(HapticManager.played, ["light"], "one tick as the sensor feels the finger");
+    }
+
+    // The sensor is the power key: its press has buzzed already.
+    function test_aPressedSensorDoesNotTickToo() {
+        Security.fingerprintAvailable = true;
+        lockScreen.keyDown = true;
+        Security.fingerprintTouching = true;
         compare(HapticManager.played, []);
+    }
+
+    function test_tooManyMissesSayThatThePinIsNeeded() {
+        Security.fingerprintAvailable = true;
+        const label = findChild(lockScreen, "unlockLabel");
+        verify(!label.visible);
+        Security.fingerprintBlocked = "attempts";
+        verify(label.visible);
+        compare(label.text, "PIN needed to use fingerprint");
+        verify(label.width < lockScreen.width, "on one line");
+        Security.fingerprintBlocked = "";
+        verify(!label.visible);
     }
 
     // The driver drops finger-present while it scores a held frame and
@@ -267,8 +288,8 @@ TestCase {
         compare(print.mapToItem(lockScreen, 0, 0).y, at, "the note leaves the print where it is");
         verify(print.error);
         compare(print.coverage, 0);
-        compare(HapticManager.played, ["heavy"]);
-        tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
+        compare(HapticManager.played, ["light", "heavy"]);
+        tryCompare(HapticManager, "played", ["light", "heavy", "heavy"], 1000);
         // Lifting and touching again reads afresh.
         Security.fingerprintTouching = false;
         Security.fingerprintTouching = true;

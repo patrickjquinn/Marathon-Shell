@@ -44,9 +44,9 @@ TestCase {
         guard.screenOn = true;
         guard.available = false;
         guard.unlocking = false;
-        guard.reading = false;
         guard.asked = false;
-        guard.pressOnRead = false;
+        guard.keyUp();
+        guard.pressMatched = false;
         wait(700);
         listenSpy.clear();
         stopSpy.clear();
@@ -56,24 +56,12 @@ TestCase {
         verify(guard.shortPressLocks());
     }
 
-    // The JP2601's sensor is in the power key: pressing it mid-read is a touch.
-    function test_aLonePressIsATouchWhileAFingerIsRead() {
+    // The JP2601's sensor is in the power key: every press touches it, and one
+    // on the lock screen turns the screen off all the same.
+    function test_aPressOnTheLockScreenBlanks() {
         lockedAndOn();
-        guard.reading = true;
-        verify(!guard.shortPressLocks());
-        wait(250);
-        verify(!guard.shortPressLocks(), "a press after the gap is a touch again");
-    }
-
-    function test_aPressWithNoFingerOnTheSensorLocks() {
-        lockedAndOn();
-        verify(guard.shortPressLocks());
-    }
-
-    function test_aDoublePressStillLocks() {
-        lockedAndOn();
-        guard.reading = true;
-        verify(!guard.shortPressLocks());
+        guard.keyDown();
+        guard.keyUp();
         verify(guard.shortPressLocks());
     }
 
@@ -130,12 +118,10 @@ TestCase {
         compare(stopSpy.count, 0);
     }
 
-    // Pressing twice with the enrolled thumb to turn the screen off must
-    // not unlock it again with a match from that thumb.
-    function test_aDoublePressBlankStaysLockedThroughALateMatch() {
+    // Pressing with the enrolled thumb to turn the screen off must not
+    // unlock it again with a match from that thumb.
+    function test_aPressedBlankStaysLockedThroughALateMatch() {
         lockedAndOn();
-        guard.reading = true;
-        verify(!guard.shortPressLocks());
         verify(guard.shortPressLocks());
         guard.screenOn = false;
         wait(0);
@@ -185,14 +171,14 @@ TestCase {
     }
 
     // The press whose touch matched lifts after the match: no lock.
-    function test_aPressBegunOnAReadDoesNotLock() {
+    function test_aPressWhoseFingerMatchedDoesNotLock() {
         lockedAndOn();
-        guard.reading = true;
         guard.keyDown();
         guard.matched();
         guard.unlocking = true;
-        guard.reading = false;
-        verify(!guard.shortPressLocks());
+        wait(700);
+        guard.keyUp();
+        verify(!guard.shortPressLocks(), "however long it is held");
     }
 
     function test_aLonePressJustAfterAMatchIsIgnored() {
@@ -204,18 +190,15 @@ TestCase {
         verify(!guard.shortPressLocks());
     }
 
-    // Unlocked by a finger and the lift done, the next press locks at once,
-    // even while the lock screen still holds its reading glow.
+    // Unlocked by a finger and the lift done, the next press locks at once.
     function test_aPressASecondAfterAFingerUnlockLocks() {
         lockedAndOn();
-        guard.reading = true;
         guard.matched();
         guard.unlocking = true;
         guard.locked = false;
         wait(1000);
         guard.keyDown();
         verify(guard.shortPressLocks());
-        guard.reading = false;
     }
 
     function test_aLonePressLaterAfterAMatchLocks() {
@@ -246,10 +229,7 @@ TestCase {
             guard.screenOn = true;
             compare(listenSpy.count, 1, "a wake listens");
             verify(!guard.shut);
-            verify(guard.shortPressLocks(), "no finger on it, a press locks");
-            guard.reading = true;
-            verify(!guard.shortPressLocks(), "mid-read, a press is a touch");
-            guard.reading = false;
+            verify(guard.shortPressLocks(), "still locked, a press blanks");
             wait(250);
         }
     }

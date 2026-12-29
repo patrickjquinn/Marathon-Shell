@@ -30,6 +30,7 @@ QtObject {
     property real defaultUserScaleFactor: 1
     property int screenTimeout: 60000
     property bool nightshadeEnabled: false
+    property bool doubleTapToWake: true
     property int nightshadeFrom: 1320
     property int nightshadeTo: 420
     property var nightshadeItems: ["clock", "battery", "weather", "notifications"]
@@ -79,6 +80,7 @@ QtObject {
         defaultUserScaleFactor = 1;
         screenTimeout = 60000;
         nightshadeEnabled = false;
+        doubleTapToWake = true;
         nightshadeFrom = 1320;
         nightshadeTo = 420;
         nightshadeItems = ["clock", "battery", "weather", "notifications"];
