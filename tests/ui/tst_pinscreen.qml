@@ -165,6 +165,15 @@ TestCase {
         tryCompare(message, "text", "Or touch the fingerprint sensor", 4000);
     }
 
+    function test_theHintStandsClearOfTheKeysAndTheDots() {
+        Security.fingerprintAvailable = true;
+        const message = findChild(pinScreen, "pinMessage");
+        const key = findChild(pinScreen, "key1");
+        waitForRendering(pinScreen);
+        const bottom = message.mapToItem(null, 0, (message.height + message.contentHeight) / 2).y;
+        verify(key.mapToItem(null, 0, 0).y - bottom >= Silica.Theme.paddingMedium, "clear of the keys");
+    }
+
     function test_errorDoesNotMoveKeypad() {
         const key = findChild(pinScreen, "key1");
         const before = key.mapToItem(null, 0, 0).y;
