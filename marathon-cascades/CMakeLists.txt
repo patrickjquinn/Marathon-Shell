@@ -104,3 +104,7 @@ if(NOT DEFINED CASCADES_MKSPECS_DIR)
     set(CASCADES_MKSPECS_DIR ${_archdata}/mkspecs CACHE PATH "Where qmake6 keeps its features/")
 endif()
 install(FILES mkspecs/cascades10.prf DESTINATION ${CASCADES_MKSPECS_DIR}/features)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
