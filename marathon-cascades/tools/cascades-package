@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Lay out a built BlackBerry 10 app as Marathon installs it.
+
+  cascades-package [--qm FILE.qm]... PROJECT BINARY OUT
+
+PROJECT holds the app's bar-descriptor.xml and assets/. OUT becomes a root to
+unpack on a phone or to hand to a package builder:
+
+  usr/bin/ID                              the program
+  usr/share/ID/                           bar-descriptor.xml, assets/, translations/
+  usr/share/applications/ID.desktop       its place on the home grid, its sandbox
+  usr/share/icons/hicolor/.../apps/ID.png
+
+ID is the descriptor's id. Its permissions become the sandbox's; those that
+name something Marathon does not have are listed.
+"""
+import argparse
+import shutil
+import struct
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+NS = "{http://www.qnx.com/schemas/application/1.0}"
+# BlackBerry 10's permissions as Sailjail's (crates/marathon-keel/src/sailjail.rs).
+PERMISSIONS = {
+    "access_internet": ["Internet"],
+    "access_shared": ["Documents", "Downloads", "Music", "Pictures", "Videos"],
+    "use_camera": ["Camera"],
+    "record_audio": ["Microphone"],
+    "access_location_services": ["Location"],
+    "read_geolocation": ["Location"],
+}
+# Given to every app, or of no meaning here.
+IMPLIED = {"post_notification", "run_native", "run_when_backgrounded", "set_audio_volume",
+           "use_camera_desktop", "read_device_identifying_information"}
+
+
+def text(root, tag):
+    """An element's text; a translated one's first."""
+    element = root.find(NS + tag)
+    if element is None:
+        return ""
+    return " ".join("".join(element.itertext()).split()) if len(element) == 0 else (element[0].text or "").strip()
+
+
+def png_size(path):
+    with open(path, "rb") as file:
+        head = file.read(24)
+    if head[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path} is not a PNG")
+    return struct.unpack(">II", head[16:24])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--qm", action="append", default=[], help="a compiled translation, for app/native/translations")
+    parser.add_argument("project", type=Path)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("out", type=Path)
+    args = parser.parse_args()
+
+    descriptor = args.project / "bar-descriptor.xml"
+    root = ET.parse(descriptor).getroot()
+    app_id = text(root, "id")
+    if not app_id.replace(".", "").replace("-", "").replace("_", "").isalnum() or "." not in app_id:
+        sys.exit(f"{descriptor}: the id {app_id!r} must be a reverse domain name")
+    if args.out.exists():
+        sys.exit(f"{args.out} is there already")
+    organization, _, application = app_id.rpartition(".")
+
+    share = args.out / "usr/share" / app_id
+    (args.out / "usr/bin").mkdir(parents=True)
+    shutil.copy(args.binary, args.out / "usr/bin" / app_id)
+    (args.out / "usr/bin" / app_id).chmod(0o755)
+    shutil.copytree(args.project / "assets", share / "assets")
+    shutil.copy(descriptor, share)
+    if args.qm:
+        (share / "translations").mkdir()
+    for translation in args.qm:
+        shutil.copy(translation, share / "translations")
+
+    icons = [args.project / image.text.strip() for image in root.iterfind(f"{NS}icon/{NS}image")]
+    icons = [icon for icon in icons if icon.is_file()]
+    for icon in icons:
+        width, height = png_size(icon)
+        place = args.out / f"usr/share/icons/hicolor/{width}x{height}/apps"
+        place.mkdir(parents=True, exist_ok=True)
+        shutil.copy(icon, place / f"{app_id}.png")
+    if not icons:
+        print("no icon: the home grid shows a letter", file=sys.stderr)
+
+    asked = [element.text.strip() for element in root.iterfind(f"{NS}permission") if element.text]
+    asked += [element.text.strip() for element in root.iterfind(f"{NS}action") if element.text]
+    granted = sorted({name for permission in asked for name in PERMISSIONS.get(permission, [])})
+    for permission in asked:
+        if permission not in PERMISSIONS and permission not in IMPLIED:
+            print(f"permission {permission} has no equal on Marathon", file=sys.stderr)
+
+    environment = [f"{env.get('var')}={env.get('value')}" for env in root.iterfind(f"{NS}env")
+                   if env.get("var") == "CASCADES_THEME"]
+    command = f"env {' '.join(environment)} {app_id}" if environment else app_id
+    desktop = args.out / "usr/share/applications" / f"{app_id}.desktop"
+    desktop.parent.mkdir(parents=True)
+    desktop.write_text(f"""[Desktop Entry]
+Type=Application
+Name={text(root, "name")}
+Comment={text(root, "description")}
+Exec={command}
+Icon={app_id}
+Terminal=false
+X-Marathon-KeelHost=true
+
+[X-Sailjail]
+Permissions={";".join(granted) or "None"}
+OrganizationName={organization}
+ApplicationName={application}
+""")
+    print(f"{app_id} {text(root, 'versionNumber')}: {args.out}")
+
+
+if __name__ == "__main__":
+    main()

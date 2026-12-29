@@ -17,6 +17,7 @@ foreach(_test layout lists controls panes data)
 endforeach()
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME Cascades_Package COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_package.py)
 
 # How much of real apps' QML works. The projects are not ours to ship:
 # CASCADES_SAMPLES names a directory of checkouts when CMake is run.
