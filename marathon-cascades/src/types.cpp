@@ -186,7 +186,10 @@ namespace bb::cascades {
         TYPE(CheckBox);
         TYPE(ComponentDefinition);
         TYPE(Container);
+        TYPE(ComponentA11ySpecialization);
         TYPE(ContextMenuHandler);
+        TYPE(ControlDelegate);
+        TYPE(CustomA11yObject);
         TYPE(CustomControl);
         TYPE(CustomListItem);
         TYPE(DateTimePicker);
@@ -268,6 +271,8 @@ namespace bb::cascades {
 #define BASE(T) base<T>(#T)
         BASE(AbstractActionItem);
         BASE(AbstractPane);
+        BASE(AbstractTitleBarKindProperties);
+        BASE(AccessibilityProperties);
         BASE(AbstractShortcut);
         BASE(ActionBar);
         BASE(Control);
@@ -285,6 +290,7 @@ namespace bb::cascades {
 #undef BASE
 
 #define ENUM(T) holder<T>(#T)
+        ENUM(A11yComponentActivationType);
         ENUM(A11yMode);
         ENUM(A11yRole);
         ENUM(ActionBarAutoHideBehavior);
@@ -311,7 +317,9 @@ namespace bb::cascades {
         ENUM(HorizontalAlignment);
         ENUM(ImageViewLoadEffect);
         ENUM(ItemGrouping);
+        ENUM(KeyLayout);
         ENUM(LabelAutoSizeFitMode);
+        ENUM(LayoutDirection);
         ENUM(LayoutOrientation);
         ENUM(ListHeaderMode);
         ENUM(ListViewStickToEdgePolicy);
@@ -402,7 +410,7 @@ namespace bb::cascades {
         holder<multimedia::CameraUnit>("CameraUnit", Multimedia);
 
         constexpr auto System = "bb.system";
-        qmlRegisterModule(System, 1, 2);
+        qmlRegisterModule(System, 1, 3);
         type<bb::system::Clipboard>("Clipboard", System);
         type<bb::system::InvokeManager>("InvokeManager", System);
         type<bb::system::SystemCredentialsPrompt>("SystemCredentialsPrompt", System);
@@ -428,11 +436,11 @@ namespace bb::cascades {
         type<bb::data::DataSource>("DataSource", "bb.data");
         holder<bb::data::DataSourceType>("DataSourceType", "bb.data");
 
-        qmlRegisterModule("bb.platform", 1, 0);
+        qmlRegisterModule("bb.platform", 1, 3);
         type<bb::platform::Notification>("Notification", "bb.platform");
         type<bb::platform::PlatformInfo>("PlatformInfo", "bb.platform");
 
-        qmlRegisterModule("bb.device", 1, 0);
+        qmlRegisterModule("bb.device", 1, 4);
         type<bb::device::DisplayInfo>("DisplayInfo", "bb.device");
         type<bb::device::HardwareInfo>("HardwareInfo", "bb.device");
         type<bb::device::VibrationController>("VibrationController", "bb.device");

@@ -4,10 +4,6 @@
 #include "scene.h"
 #include "style.h"
 
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
@@ -15,6 +11,7 @@
 #include <QMetaMethod>
 #include <QQuickWindow>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QXmlStreamReader>
 
@@ -178,27 +175,18 @@ namespace bb::cascades {
     void Window::setScreenIdleMode(ScreenIdleMode::Type mode) {
         if (m_idle == mode)
             return;
-        m_idle             = mode;
-        const bool   awake = mode == ScreenIdleMode::KeepAwake;
-        QDBusMessage call  = QDBusMessage::createMethodCall(
-            QStringLiteral("org.freedesktop.ScreenSaver"),
-            QStringLiteral("/org/freedesktop/ScreenSaver"),
-            QStringLiteral("org.freedesktop.ScreenSaver"),
-            awake ? QStringLiteral("Inhibit") : QStringLiteral("UnInhibit"));
-        if (awake)
-            call << bb::ApplicationInfo().id() << tr("The app keeps the screen on");
-        else
-            call << m_inhibit;
-        auto *watcher =
-            new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
-        connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, awake, watcher] {
-            const QDBusPendingReply<uint> reply = *watcher;
-            if (awake && reply.isError())
-                qCWarning(lcCascades) << "cannot keep the screen on:" << reply.error().message();
-            else if (awake)
-                m_inhibit = reply.value();
-            watcher->deleteLater();
-        });
+        m_idle = mode;
+        if (!m_keepAwake) {
+            QQmlComponent component(Runtime::engine());
+            component.setData("import Nemo.KeepAlive 1.2\nDisplayBlanking {}", QUrl());
+            m_keepAwake = component.isReady() ? component.create() : nullptr;
+            if (m_keepAwake)
+                m_keepAwake->setParent(this);
+            else
+                Runtime::unsupported("Window::screenIdleMode without Keel's Nemo.KeepAlive");
+        }
+        if (m_keepAwake)
+            m_keepAwake->setProperty("preventBlanking", mode == ScreenIdleMode::KeepAwake);
         Q_EMIT screenIdleModeChanged(mode);
     }
 
@@ -279,6 +267,9 @@ namespace bb::cascades {
                 link(QStandardPaths::writableLocation(place),
                      QStringLiteral("shared/") + QLatin1String(name));
             QDir::setCurrent(root.path());
+            // With the app's data, as there: a sandbox keeps nothing else.
+            QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope,
+                               root.filePath(QStringLiteral("data/Settings")));
             qputenv("HOME", root.filePath(QStringLiteral("data")).toUtf8());
         }
 

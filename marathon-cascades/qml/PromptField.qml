@@ -7,6 +7,7 @@ FocusScope {
 
     property var field
     property alias text: input.text
+    property bool showable: false
     readonly property real du: Style.du
 
     signal edited
@@ -45,12 +46,12 @@ FocusScope {
         focus: true
         anchors.fill: parent
         anchors.leftMargin: 1.5 * root.du
-        anchors.rightMargin: 1.5 * root.du
+        anchors.rightMargin: show.visible ? show.width : 1.5 * root.du
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         text: root.field ? root.field.defaultText : ""
         maximumLength: root.field && root.field.maximumLength > 0 ? root.field.maximumLength : 32767
-        echoMode: mode === 1 ? TextInput.Password : TextInput.Normal
+        echoMode: mode === 1 && !show.checked ? TextInput.Password : TextInput.Normal
         inputMethodHints: [0, Qt.ImhSensitiveData | Qt.ImhNoPredictiveText, Qt.ImhPreferNumbers, Qt.ImhDialableCharactersOnly, Qt.ImhEmailCharactersOnly][mode]
         color: Style.text
         selectionColor: Style.accent
@@ -62,5 +63,28 @@ FocusScope {
         font.weight: Style.fontWeight
         onTextEdited: root.edited()
         onAccepted: root.accepted()
+    }
+
+    Text {
+        id: show
+
+        property bool checked: false
+
+        anchors.right: parent.right
+        height: parent.height
+        verticalAlignment: Text.AlignVCenter
+        leftPadding: 1.5 * root.du
+        rightPadding: 1.5 * root.du
+        visible: root.showable && input.mode === 1
+        text: checked ? qsTr("Hide") : qsTr("Show")
+        color: Style.accent
+        font.family: Style.fontFamily
+        font.pixelSize: Style.smallText
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+
+        TapHandler {
+            onTapped: show.checked = !show.checked
+        }
     }
 }

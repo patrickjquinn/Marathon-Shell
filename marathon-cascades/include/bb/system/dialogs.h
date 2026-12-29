@@ -15,7 +15,6 @@ namespace bb::system {
     BB_ENUM(SystemUiReturnKeyAction, Default, Connect, Done, Go, Join, Next, Search, Send, Submit);
     BB_ENUM(SystemUiProgressState, Inactive, Active, Error);
     BB_ENUM(SystemUiError, None, InvalidParameter, SystemBusy);
-    BB_ENUM(SystemUiButtonArea, Default, Selected);
     BB_ENUM(ListSelectionMode, None, Single, Multiple);
     BB_ENUM(ListSelectionIndicator, Highlight, CheckBox);
 
@@ -62,6 +61,8 @@ namespace bb::system {
         BB_PROP(bool, rememberMeChecked, RememberMeChecked, false);
         BB_PROP(bb::system::SystemUiModality::Type, modality, Modality, SystemUiModality::Global);
         BB_PROP(int, buttonAreaLimit, ButtonAreaLimit, 0);
+        // A password's field offers to show what is typed.
+        BB_PROP(bool, includeShowPassword, IncludeShowPassword, false);
         Q_PROPERTY(bb::system::SystemUiButton *confirmButton READ confirmButton CONSTANT)
         Q_PROPERTY(bb::system::SystemUiButton *cancelButton READ cancelButton CONSTANT)
         Q_PROPERTY(bb::system::SystemUiButton *customButton READ customButton CONSTANT)

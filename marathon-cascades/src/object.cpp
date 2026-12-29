@@ -51,9 +51,32 @@ namespace bb::cascades {
     }
 
     AccessibilityProperties *UIObject::accessibility() {
-        if (!m_accessibility)
+        if (!m_accessibility) {
             m_accessibility = new AccessibilityProperties(this);
+            accessibilityWanted();
+        }
         return m_accessibility;
+    }
+
+    void UIObject::setAccessibility(AccessibilityProperties *accessibility) {
+        if (!accessibility || m_accessibility == accessibility)
+            return;
+        accessibility->setParent(this);
+        m_accessibility = accessibility;
+        accessibilityWanted();
+        Q_EMIT accessibilityChanged(accessibility);
+    }
+
+    bool AccessibilityProperties::activate() {
+        bool told = false;
+        for (QObject *object : std::as_const(m_specializations))
+            if (auto *specialization = qobject_cast<ComponentA11ySpecialization *>(object)) {
+                ComponentA11yActivationEvent event;
+                QQmlEngine::setObjectOwnership(&event, QQmlEngine::CppOwnership);
+                Q_EMIT specialization->activationRequested(&event);
+                told = true;
+            }
+        return told;
     }
 
     void UIObject::addAttachedObject(QObject *object) {

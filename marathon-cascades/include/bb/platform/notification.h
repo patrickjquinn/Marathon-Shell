@@ -7,7 +7,6 @@
 
 namespace bb::platform {
 
-    BB_ENUM(NotificationPriorityPolicy, Default, AlwaysAllow);
     BB_ENUM(NotificationError, None, Internal, InvalidParameter, Busy);
 
     // One entry in Marathon's Hub, by the desktop's notification service.

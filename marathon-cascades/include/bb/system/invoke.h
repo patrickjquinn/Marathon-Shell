@@ -178,7 +178,7 @@ namespace bb::system {
         void                                       closeChildCard();
 
       Q_SIGNALS:
-        // The app was started, or brought forward, to open something.
+        // The app was started to open something.
         void invoked(const bb::system::InvokeRequest &request);
         void childCardDone(const bb::system::CardDoneMessage &message);
         void cardPooled(const bb::system::CardDoneMessage &message);

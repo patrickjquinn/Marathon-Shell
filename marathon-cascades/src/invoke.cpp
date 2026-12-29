@@ -94,7 +94,21 @@ namespace bb::system {
     }
 
     InvokeManager::InvokeManager(QObject *parent)
-        : QObject(parent) {}
+        : QObject(parent) {
+        // What the app was started to open, told once, to the first manager.
+        static bool told = false;
+        if (startupMode() == ApplicationStartupMode::LaunchApplication || std::exchange(told, true))
+            return;
+        InvokeRequest request;
+        request.setAction(QStringLiteral("bb.action.OPEN"));
+        const QString what = QCoreApplication::arguments().at(1);
+        request.setUri(what.startsWith(u'/') ? QUrl::fromLocalFile(what) : QUrl(what));
+        if (request.uri().isLocalFile())
+            request.setMimeType(
+                QMimeDatabase().mimeTypeForFile(request.uri().toLocalFile()).name());
+        QMetaObject::invokeMethod(
+            this, [this, request] { Q_EMIT invoked(request); }, Qt::QueuedConnection);
+    }
 
     InvokeTargetReply *InvokeManager::invoke(const InvokeRequest &request) {
         auto *reply = new InvokeTargetReply(this);

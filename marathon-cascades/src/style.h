@@ -33,7 +33,7 @@ namespace bb::cascades {
         Q_PROPERTY(QColor pressedFill READ pressedFill NOTIFY changed)
         Q_PROPERTY(QColor accentFill READ accentFill NOTIFY changed)
         Q_PROPERTY(QColor divider READ divider NOTIFY changed)
-        Q_PROPERTY(QColor scrim READ scrim CONSTANT)
+        Q_PROPERTY(QColor scrim READ scrim NOTIFY changed)
         Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
         Q_PROPERTY(int fontWeight READ fontWeight NOTIFY changed)
         Q_PROPERTY(qreal smallText READ smallText NOTIFY changed)
@@ -57,7 +57,6 @@ namespace bb::cascades {
         qreal du() const {
             return m_du;
         }
-        void  setDu(qreal du);
         qreal line() const;
         bool  reduceMotion() const {
             return m_reduceMotion;
@@ -109,9 +108,11 @@ namespace bb::cascades {
       private:
         Style();
         Q_SLOT void followTheme();
+        void        setScale(qreal scale);
 
         QObject    *m_theme          = nullptr;
         bool        m_dark           = true;
+        bool        m_scaleFromTheme = false;
         bool        m_chosen         = false;
         bool        m_reduceMotion   = false;
         bool        m_pagedScrolling = false;

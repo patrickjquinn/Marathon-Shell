@@ -1,4 +1,5 @@
 #include <bb/cascades/container.h>
+#include <bb/cascades/pane.h>
 #include "node.h"
 #include "runtime.h"
 
@@ -369,6 +370,11 @@ namespace bb::cascades {
                 .marginsRemoved({leftPadding(), topPadding(), rightPadding(), bottomPadding()}));
     }
 
+    void Container::accessibilityWanted() {
+        if (!m_spoken)
+            m_spoken = Runtime::createSkin("SpokenSkin", this, item());
+    }
+
     CustomControl::CustomControl(QObject *parent)
         : Control(parent) {
         if (auto *holder = qobject_cast<Container *>(parent))
@@ -398,6 +404,37 @@ namespace bb::cascades {
     void CustomControl::arrange(const QSizeF &size) {
         if (m_root)
             m_root->place({{0, 0}, size});
+    }
+
+    ControlDelegate::ControlDelegate(QObject *parent)
+        : CustomControl(parent) {
+        connect(this, &ControlDelegate::sourceChanged, this, [this] {
+            setRoot(nullptr);
+            load();
+        });
+        connect(this, &ControlDelegate::delegateActiveChanged, this, &ControlDelegate::load);
+        connect(this, &ControlDelegate::rootChanged, this, &ControlDelegate::controlChanged);
+    }
+
+    void ControlDelegate::componentComplete() {
+        m_ready = true;
+        load();
+        CustomControl::componentComplete();
+    }
+
+    void ControlDelegate::load() {
+        if (!m_ready)
+            return;
+        if (!delegateActive()) {
+            setRoot(nullptr);
+            return;
+        }
+        if (root() || (source().isEmpty() && !sourceComponent()))
+            return;
+        ComponentDefinition definition;
+        definition.setContent(sourceComponent());
+        definition.setSource(source().isEmpty() ? source() : Runtime::resolve(source(), this));
+        setRoot(qobject_cast<Control *>(definition.createObject(this)));
     }
 
     LayoutUpdateHandler::Builder LayoutUpdateHandler::create(Control *control) {

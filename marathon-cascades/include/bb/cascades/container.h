@@ -2,6 +2,7 @@
 #define BB_CASCADES_CONTAINER_H
 
 #include <bb/cascades/control.h>
+#include <QQmlComponent>
 
 namespace bb::cascades {
 
@@ -192,6 +193,8 @@ namespace bb::cascades {
         QSizeF contentSize(const QSizeF &available) override;
         void   arrange(const QSizeF &size) override;
 
+        void   accessibilityWanted() override;
+
       private:
         QList<Control *> laidOut() const;
         void             restack();
@@ -200,6 +203,7 @@ namespace bb::cascades {
         QList<Control *> m_controls;
         QPointer<Layout> m_layout;
         Paint            m_background;
+        QQuickItem      *m_spoken = nullptr;
         QVariant         m_backgroundVariant;
 
         BB_BUILDER(Container, Control) {
@@ -239,6 +243,27 @@ namespace bb::cascades {
         BB_BUILDER(CustomControl, Control) { BB_BUILDER_BODY(Control) };
         BB_BUILDER_END(CustomControl);
         BB_CREATE(CustomControl)
+    };
+
+    // A control made from a file while it is wanted.
+    class BB_EXPORT ControlDelegate : public CustomControl {
+        Q_OBJECT
+        BB_PROP(QUrl, source, Source, {});
+        BB_PROP(QQmlComponent *, sourceComponent, SourceComponent, nullptr);
+        BB_PROP(bool, delegateActive, DelegateActive, true);
+        Q_PROPERTY(bb::cascades::Control *control READ root NOTIFY controlChanged)
+        Q_CLASSINFO("DefaultProperty", "sourceComponent")
+
+      public:
+        explicit ControlDelegate(QObject *parent = nullptr);
+        void componentComplete() override;
+
+      Q_SIGNALS:
+        void controlChanged(bb::cascades::Control *control);
+
+      private:
+        void load();
+        bool m_ready = false;
     };
 
     // Reports the frame its control is laid out in.

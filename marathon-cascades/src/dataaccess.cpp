@@ -323,6 +323,8 @@ namespace bb::data {
         QMetaObject::invokeMethod(
             this,
             [this, id, run] {
+                if (!m_running)
+                    return;
                 const QVariant result = run();
                 Q_EMIT reply({id, result, m_access->error()});
             },

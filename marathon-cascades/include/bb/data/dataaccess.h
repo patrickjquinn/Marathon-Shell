@@ -144,9 +144,12 @@ namespace bb::data {
                       QObject *parent = nullptr);
         ~SqlConnection() override;
         bool isRunning() const {
-            return true;
+            return m_running;
         }
-        void            stop() {}
+        // Queries not yet answered are dropped.
+        void stop() {
+            m_running = false;
+        }
         DataAccessReply executeAndWait(const QString &query, int id = 0);
         DataAccessReply executeAndWait(const QString &query, const QVariantList &values,
                                        int id = 0);
@@ -165,6 +168,7 @@ namespace bb::data {
         template <typename Run>
         void           later(int id, Run run);
         SqlDataAccess *m_access;
+        bool           m_running = true;
     };
 
     // Loads JSON, XML or a query's rows, for QML.

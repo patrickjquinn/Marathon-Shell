@@ -33,13 +33,16 @@ namespace bb::cascades {
         AbstractTextControl *m_control;
     };
 
+    BB_ENUM(KeyLayout, Default, Text, Alphanumeric, EmailAddress, NumbersAndPunctuation,
+            PhoneNumber, Pin, Url);
+
     class BB_EXPORT TextInputProperties : public BaseObject {
         Q_OBJECT
         BB_PROP(bb::cascades::TextInputFlag::Types, flags, Flags, {});
         BB_PROP(bb::cascades::SubmitKey::Type, submitKey, SubmitKey, SubmitKey::Default);
         BB_PROP(bb::cascades::SubmitKeyFocusBehavior::Type, submitKeyFocusBehavior,
                 SubmitKeyFocusBehavior, SubmitKeyFocusBehavior::Default);
-        BB_PROP(QChar, masking, Masking, {});
+        BB_PROP(bb::cascades::KeyLayout::Type, keyLayout, KeyLayout, KeyLayout::Default);
 
       public:
         explicit TextInputProperties(QObject *parent)

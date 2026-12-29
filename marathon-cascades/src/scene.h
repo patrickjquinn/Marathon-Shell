@@ -65,7 +65,7 @@ namespace bb::cascades {
 
         void openDrawer(Drawer *drawer);
         void openContextMenu(Control *control);
-        // Brings the item with the focus back after an overlay.
+        // One step back: an overlay, a page, a sheet. False when there is none.
         bool goBack();
         bool handleKey(QKeyEvent *event);
 

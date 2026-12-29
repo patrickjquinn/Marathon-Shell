@@ -25,7 +25,6 @@ namespace bb::cascades::pickers {
     BB_ENUM(FilePickerViewMode, Default, ListView, GridView);
     BB_ENUM(FilePickerSortFlag, Default, Name, Date, Suffix, Size);
     BB_ENUM(FilePickerSortOrder, Default, Ascending, Descending);
-    BB_ENUM(FilePickerError, None, InvalidParameter, CanceledByUser);
 
     // Finds files in the user's folders, those the app may read, over the
     // app's own window.

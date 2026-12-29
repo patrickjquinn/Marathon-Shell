@@ -65,6 +65,8 @@ namespace bb::cascades {
         connect(Style::instance(), &Style::changed, this, &AbstractTextControl::fontChanged);
         connect(m_input, &TextInputProperties::flagsChanged, this,
                 &AbstractTextControl::inputHintsChanged);
+        connect(m_input, &TextInputProperties::keyLayoutChanged, this,
+                &AbstractTextControl::inputHintsChanged);
         connect(this, &AbstractTextControl::focusedChanged, this, [this](bool focused) {
             if (!focused)
                 commit();
@@ -151,7 +153,15 @@ namespace bb::cascades {
             hints |= Qt::ImhNoAutoUppercase;
         if (flags & TextInputFlag::LatinOnly)
             hints |= Qt::ImhLatinOnly;
-        return hints;
+        switch (m_input->keyLayout()) {
+            case KeyLayout::EmailAddress:
+                return hints | Qt::ImhEmailCharactersOnly | Qt::ImhNoAutoUppercase;
+            case KeyLayout::NumbersAndPunctuation: return hints | Qt::ImhPreferNumbers;
+            case KeyLayout::PhoneNumber: return hints | Qt::ImhDialableCharactersOnly;
+            case KeyLayout::Pin: return hints | Qt::ImhDigitsOnly;
+            case KeyLayout::Url: return hints | Qt::ImhUrlCharactersOnly | Qt::ImhNoAutoUppercase;
+            default: return hints;
+        }
     }
 
     QSizeF AbstractTextControl::contentSize(const QSizeF &available) {

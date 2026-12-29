@@ -55,8 +55,6 @@ namespace bb::cascades {
     BB_ENUM(ListViewStickToEdgePolicy, Default, Never, Beginning, End, BeginningIfAtEdge,
             EndIfAtEdge);
     BB_ENUM(SnapMode, Default, None, LeadingEdge);
-    BB_ENUM(SelectionChangeResult, Accepted, Rejected);
-    BB_ENUM(SheetPeekResult, Accepted, Denied);
     BB_ENUM(DataModelChangeType, Init, AddRemove, Update);
     BB_ENUM(ScreenIdleMode, Normal, KeepAwake);
     BB_ENUM(UIOrientation, Portrait, Landscape);

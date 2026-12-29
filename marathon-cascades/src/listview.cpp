@@ -836,6 +836,7 @@ namespace bb::cascades {
                                     }
                             });
                 });
+        setMultiSelectHandler(new MultiSelectHandler(this));
         connect(this, &ListView::multiSelectActionChanged, this,
                 [this](MultiSelectActionItem *action) {
                     if (action && !action->multiSelectHandler())

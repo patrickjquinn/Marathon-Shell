@@ -5,6 +5,7 @@
 #include "style.h"
 #include "textitem.h"
 
+#include <QAccessible>
 #include <QDesktopServices>
 
 namespace bb::cascades {
@@ -27,6 +28,8 @@ namespace bb::cascades {
         connect(this, &Label::enabledChanged, this, restyled);
         connect(Style::instance(), &Style::changed, this, restyled);
         restyle();
+        if (QAccessible::isActive())
+            Runtime::createSkin("SpokenSkin", this, item());
     }
 
     void Label::restyle() {

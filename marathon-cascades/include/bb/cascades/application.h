@@ -95,8 +95,8 @@ namespace bb::cascades {
 
       private:
         QQuickWindow        *m_window;
-        ScreenIdleMode::Type m_idle    = ScreenIdleMode::Normal;
-        uint                 m_inhibit = 0;
+        ScreenIdleMode::Type m_idle      = ScreenIdleMode::Normal;
+        QObject             *m_keepAwake = nullptr;
     };
 
     class BB_EXPORT AbstractCover : public UIObject {

@@ -63,24 +63,56 @@ namespace bb::cascades {
         void creationCompleted();
     };
 
+    BB_ENUM(A11yComponentActivationType, Tap, Release);
+
+    class BB_EXPORT ComponentA11yActivationEvent : public QObject {
+        Q_OBJECT
+        Q_PROPERTY(bb::cascades::A11yComponentActivationType::Type type READ type CONSTANT)
+      public:
+        A11yComponentActivationType::Type type() const {
+            return A11yComponentActivationType::Release;
+        }
+    };
+
+    // What a control made of others does when an accessibility tool uses it.
+    class BB_EXPORT ComponentA11ySpecialization : public BaseObject {
+        Q_OBJECT
+      public:
+        explicit ComponentA11ySpecialization(QObject *parent = nullptr)
+            : BaseObject(parent) {}
+      Q_SIGNALS:
+        void activationRequested(bb::cascades::ComponentA11yActivationEvent *event);
+    };
+
+    // What an accessibility tool says of a control.
     class BB_EXPORT AccessibilityProperties : public BaseObject {
         Q_OBJECT
         BB_PROP(QString, name, Name, {});
         BB_PROP(QString, description, Description, {});
         BB_PROP(QObject *, labelledBy, LabelledBy, nullptr);
         BB_PROP(bb::cascades::A11yRole::Type, role, Role, A11yRole::Default);
-        Q_PROPERTY(QQmlListProperty<QObject> objects READ objects CONSTANT)
-        Q_CLASSINFO("DefaultProperty", "objects")
+        Q_PROPERTY(QQmlListProperty<QObject> specializations READ specializationsList CONSTANT)
+        Q_CLASSINFO("DefaultProperty", "specializations")
 
       public:
         explicit AccessibilityProperties(QObject *parent = nullptr)
             : BaseObject(parent) {}
-        QQmlListProperty<QObject> objects() {
-            return {this, &m_objects};
+        QQmlListProperty<QObject> specializationsList() {
+            return {this, &m_specializations};
         }
+        // Tells the specializations; false when there are none.
+        Q_INVOKABLE bool activate();
 
       private:
-        QList<QObject *> m_objects;
+        QList<QObject *> m_specializations;
+    };
+
+    // The same, written as an object of its own.
+    class BB_EXPORT CustomA11yObject : public AccessibilityProperties {
+        Q_OBJECT
+      public:
+        explicit CustomA11yObject(QObject *parent = nullptr)
+            : AccessibilityProperties(parent) {}
     };
 
     class BB_EXPORT UIObject : public BaseObject {
@@ -88,16 +120,15 @@ namespace bb::cascades {
         Q_PROPERTY(QObject *parent READ parent CONSTANT)
         Q_PROPERTY(QQmlListProperty<QObject> attachedObjects READ attachedObjectsList CONSTANT)
         Q_PROPERTY(bb::cascades::UIConfig *ui READ ui CONSTANT)
-        Q_PROPERTY(bb::cascades::AccessibilityProperties *accessibility READ accessibility CONSTANT)
+        Q_PROPERTY(bb::cascades::AccessibilityProperties *accessibility READ accessibility WRITE
+                       setAccessibility NOTIFY accessibilityChanged)
 
       public:
         explicit UIObject(QObject *parent = nullptr);
 
         UIConfig                *ui() const;
         AccessibilityProperties *accessibility();
-        bool                     hasAccessibility() const {
-            return m_accessibility;
-        }
+        void             setAccessibility(bb::cascades::AccessibilityProperties *accessibility);
 
         QList<QObject *> attachedObjects() const {
             return m_attachedObjects;
@@ -107,6 +138,11 @@ namespace bb::cascades {
 
       Q_SIGNALS:
         void attachedObjectAdded(QObject *object);
+        void accessibilityChanged(bb::cascades::AccessibilityProperties *accessibility);
+
+      protected:
+        // The app has something to say of this object to accessibility tools.
+        virtual void accessibilityWanted() {}
 
       private:
         AccessibilityProperties *m_accessibility = nullptr;

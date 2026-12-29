@@ -19,8 +19,9 @@ QtObject {
     property string fontFamily: Theme.fontFamily
     property bool reduceMotion: Theme.reduceMotion
     property bool pagedScrolling: Theme.pagedScrolling
+    property real pixelRatio: Theme.pixelRatio
     readonly property size cover: Theme.coverSizeLarge
-    readonly property var all: [dark, accent, fontFamily, reduceMotion, pagedScrolling]
+    readonly property var all: [dark, accent, fontFamily, reduceMotion, pagedScrolling, pixelRatio]
 })";
 
         qreal          channel(qreal c) {
@@ -48,17 +49,16 @@ QtObject {
     Style::Style()
         : QObject(qApp)
         , m_accent(QStringLiteral("#1de9b6")) {
-        // The shell gives its own apps physical pixels and the screen's
-        // density; a scaled window has logical pixels of 1/160 inch already.
-        bool  known = false;
-        qreal dpi   = qEnvironmentVariable("MARATHON_DPI", qEnvironmentVariable("KEEL_SHELL_DPI"))
-                          .toDouble(&known);
         const auto *screen = QGuiApplication::primaryScreen();
-        if (qgetenv("MARATHON_FORCE_DPI").toDouble() > 0)
-            dpi = qgetenv("MARATHON_FORCE_DPI").toDouble();
-        else if (!known)
+        qreal       dpi    = qgetenv("MARATHON_FORCE_DPI").toDouble();
+        if (dpi <= 0)
+            dpi = qgetenv("MARATHON_DPI").toDouble();
+        // Under the shell the ambience has the scale, the person's interface
+        // size in it. A scaled window has pixels of 1/160 inch already.
+        m_scaleFromTheme = dpi <= 0 && qEnvironmentVariableIsSet("KEEL_SHELL");
+        if (dpi <= 0)
             dpi = screen->devicePixelRatio() > 1 ? 160 : qMax(160., screen->physicalDotsPerInch());
-        m_du         = qMax(3., qRound(dpi / 160 * 4 * 2) / 2.);
+        setScale(dpi / 160);
         m_fontFamily = QFontDatabase::hasFamily(QStringLiteral("Source Sans 3")) ?
             QStringLiteral("Source Sans 3") :
             QGuiApplication::font().family();
@@ -77,7 +77,15 @@ QtObject {
             chooseDark(theme == u"dark");
     }
 
+    void Style::setScale(qreal scale) {
+        // A design unit is a fortieth of an inch, four of Marathon's own.
+        m_du = qMax(3., qRound(scale * 4 * 2) / 2.);
+    }
+
     void Style::followTheme() {
+        // The shell writes half its scale: Silica's base is a denser screen.
+        if (m_scaleFromTheme)
+            setScale(m_theme->property("pixelRatio").toReal() * 2);
         if (!m_chosen)
             m_dark = m_theme->property("dark").toBool();
         m_accent         = m_theme->property("accent").value<QColor>();
@@ -97,11 +105,6 @@ QtObject {
 
     void Style::choosePrimary(const QColor &primary) {
         m_primary = primary;
-        Q_EMIT changed();
-    }
-
-    void Style::setDu(qreal du) {
-        m_du = du;
         Q_EMIT changed();
     }
 
@@ -125,6 +128,9 @@ QtObject {
     }
 
     QColor Style::background() const {
+        // Paper is white; a tint would be dithered.
+        if (!m_dark && m_pagedScrolling)
+            return Qt::white;
         return m_dark ? QColor(0x04, 0x04, 0x04) : QColor(0xf5, 0xf5, 0xf6);
     }
 
@@ -186,7 +192,7 @@ QtObject {
     }
 
     QColor Style::scrim() const {
-        return withAlpha(Qt::black, 0.6);
+        return withAlpha(Qt::black, m_pagedScrolling ? 0 : 0.6);
     }
 
 }

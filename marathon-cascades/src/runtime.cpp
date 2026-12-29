@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlComponent>
+#include <QRegularExpression>
 #include <QScreen>
 
 #include "style.h"
@@ -32,6 +33,24 @@ namespace bb::cascades {
             const QString     theme =
                 Style::instance()->dark() ? QStringLiteral("dark") : QStringLiteral("bright");
             QStringList out;
+            // "mindw80h120du": for screens of at least so many design units.
+            static const QStringList sized = [] {
+                const QRegularExpression name(QStringLiteral("^mindw([0-9]+)h([0-9]+)du$"));
+                const QSizeF             units =
+                    QGuiApplication::primaryScreen()->size() / Style::instance()->du();
+                QMap<int, QString> fits;
+                for (const QString &dir :
+                     QDir(Runtime::appDir() + QStringLiteral("/assets")).entryList(QDir::Dirs))
+                    if (const auto match = name.match(dir); match.hasMatch()) {
+                        const int width  = match.captured(1).toInt(),
+                                  height = match.captured(2).toInt();
+                        if (width <= units.width() && height <= units.height())
+                            fits.insert(-width * height, dir);
+                    }
+                return fits.values();
+            }();
+            for (const QString &size : sized)
+                out << size + u'/' + theme << size;
             for (const QString &size : sizes)
                 out << size + u'/' + theme << size;
             return out << theme;

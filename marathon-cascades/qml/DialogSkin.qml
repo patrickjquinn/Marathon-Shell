@@ -44,6 +44,8 @@ FocusScope {
         anchors.centerIn: parent
         radius: root.du
         color: Style.raised
+        border.width: Style.pagedScrolling ? 2 * Style.line : 0
+        border.color: Style.text
         Accessible.role: Accessible.Dialog
         Accessible.name: root.control.title
 
@@ -118,6 +120,7 @@ FocusScope {
                     width: parent.width
                     visible: root.asksText
                     field: root.asksText ? root.control.inputField : null
+                    showable: root.control.includeShowPassword
                     onEdited: root.control.enter(text)
                     onAccepted: root.confirm()
                 }
@@ -138,6 +141,7 @@ FocusScope {
                     width: parent.width
                     visible: root.asksLogin
                     field: root.asksLogin ? root.control.passwordField : null
+                    showable: root.control.includeShowPassword
                     onEdited: root.control.enter(user.text, text)
                     onAccepted: root.confirm()
                 }

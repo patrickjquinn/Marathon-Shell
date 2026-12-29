@@ -39,6 +39,8 @@ FocusScope {
         height: parent.height
         x: root.control.left ? (root.shown - 1) * width : parent.width - root.shown * width
         color: Style.raised
+        border.width: Style.pagedScrolling ? 2 * Style.line : 0
+        border.color: Style.text
 
         MouseArea {
             anchors.fill: parent
