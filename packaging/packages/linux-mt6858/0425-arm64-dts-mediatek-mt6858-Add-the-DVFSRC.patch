@@ -1,0 +1,32 @@
+From a966a65ec2ace628044a9a06f20d959b98892d21 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 16:55:17 +0000
+Subject: [PATCH 425/426] arm64: dts: mediatek: mt6858: Add the DVFSRC
+
+Describe the block that scales DRAM and VCORE with demand.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+index b5372bc..db493f3 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1272,6 +1272,12 @@
+ 			reg = <0 0x1c00c000 0 0x1000>;
+ 		};
+ 
++		dvfsrc: system-controller@1c00f000 {
++			compatible = "mediatek,mt6858-dvfsrc";
++			reg = <0 0x1c00f000 0 0x1000>;
++			clocks = <&vlpckgen CLK_VLP_DVFSRC_SEL>;
++		};
++
+ 		vlpckgen: syscon@1c012000 {
+ 			compatible = "mediatek,mt6858-vlpckgen", "syscon";
+ 			reg = <0 0x1c012000 0 0x1000>;
+-- 
+2.55.0
+
