@@ -48,6 +48,7 @@ QtObject {
     property int screenTimeout: 0
     property bool showNotificationsOnLockScreen: true
     property bool nightshadeEnabled: false
+    property bool doubleTapToWake: true
     property int nightshadeFrom: 1320
     property int nightshadeTo: 420
     property var nightshadeItems: ["clock", "battery", "weather", "notifications"]

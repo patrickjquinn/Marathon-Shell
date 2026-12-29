@@ -49,6 +49,7 @@ TestCase {
         HapticManager.played = [];
         Security.fingerprintTouching = false;
         lockScreen.fingerprintMatched = false;
+        lockScreen.keyDown = false;
         lockScreen.fingerprintReading = false;
         lockScreen.fingerprintNote = "";
         lockScreen.fingerprintMissed = false;
@@ -236,6 +237,14 @@ TestCase {
         verify(print.touching, "a lift holds the reading for a moment");
         tryCompare(print, "touching", false, 2000);
         compare(print.coverage, 0);
+        compare(HapticManager.played, ["light"], "one tick as the sensor feels the finger");
+    }
+
+    // The sensor is the power key: its press has buzzed already.
+    function test_aPressedSensorDoesNotTickToo() {
+        Security.fingerprintAvailable = true;
+        lockScreen.keyDown = true;
+        Security.fingerprintTouching = true;
         compare(HapticManager.played, []);
     }
 

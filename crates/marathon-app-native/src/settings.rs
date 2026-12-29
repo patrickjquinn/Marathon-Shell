@@ -66,6 +66,7 @@ pub mod qobject {
         #[qproperty(i32, screen_timeout, cxx_name = "screenTimeout", READ, WRITE = set_screen_timeout, NOTIFY)]
         #[qproperty(bool, auto_brightness, cxx_name = "autoBrightness", READ, WRITE = set_auto_brightness, NOTIFY)]
         #[qproperty(bool, nightshade_enabled, cxx_name = "nightshadeEnabled", READ, WRITE = set_nightshade_enabled, NOTIFY)]
+        #[qproperty(bool, double_tap_to_wake, cxx_name = "doubleTapToWake", READ, WRITE = set_double_tap_to_wake, NOTIFY)]
         #[qproperty(i32, nightshade_from, cxx_name = "nightshadeFrom", READ, WRITE = set_nightshade_from, NOTIFY)]
         #[qproperty(i32, nightshade_to, cxx_name = "nightshadeTo", READ, WRITE = set_nightshade_to, NOTIFY)]
         #[qproperty(QStringList, nightshade_items, cxx_name = "nightshadeItems", READ, WRITE = set_nightshade_items, NOTIFY)]
@@ -175,6 +176,7 @@ pub mod qobject {
         fn set_auto_brightness(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setNightshadeEnabled"]
         fn set_nightshade_enabled(self: Pin<&mut Settings>, value: bool);
+        fn set_double_tap_to_wake(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setNightshadeFrom"]
         fn set_nightshade_from(self: Pin<&mut Settings>, value: i32);
         #[cxx_name = "setNightshadeTo"]
@@ -372,6 +374,7 @@ properties! {
     screen_timeout: i32, "screenTimeout", screen_timeout_changed, set_screen_timeout(i32);
     auto_brightness: bool, "autoBrightness", auto_brightness_changed, set_auto_brightness(bool);
     nightshade_enabled: bool, "nightshadeEnabled", nightshade_enabled_changed, set_nightshade_enabled(bool);
+    double_tap_to_wake: bool, "doubleTapToWake", double_tap_to_wake_changed, set_double_tap_to_wake(bool);
     nightshade_from: i32 = 22 * 60, "nightshadeFrom", nightshade_from_changed, set_nightshade_from(i32);
     nightshade_to: i32 = 7 * 60, "nightshadeTo", nightshade_to_changed, set_nightshade_to(i32);
     nightshade_items: QStringList, "nightshadeItems", nightshade_items_changed, set_nightshade_items(&QStringList);

@@ -233,6 +233,18 @@ TestCase {
         verify(child(s.page, "nightLightSwitch").description.indexOf("front light") >= 0);
     }
 
+    function test_doubleTapToWake() {
+        const s = open("display");
+        const tap = child(s.page, "doubleTapSwitch");
+        verify(tap.visible);
+        verify(tap.checked);
+        tap.clicked(null);
+        verify(!Settings.doubleTapToWake);
+        Power.hasTapToWake = false;
+        verify(!tap.visible);
+        Power.hasTapToWake = true;
+    }
+
     function test_nightshade() {
         const s = open("display");
         const from = child(s.page, "nightshadeFrom");
