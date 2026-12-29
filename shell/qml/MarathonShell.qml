@@ -1528,6 +1528,7 @@ Item {
 
         function onPowerKeyReleased(device) {
             shell.powerButtonPressed = false;
+            fingerprintKey.keyUp();
             if (powerButtonTimer.running) {
                 powerButtonTimer.stop();
                 if (!fingerprintKey.shortPressLocks())
@@ -3690,7 +3691,6 @@ Item {
         locked: SessionStore.isLocked
         screenOn: Display.screenOn && !Display.proximityBlanked
         available: Security.fingerprintAvailable && Security.fingerprintBlocked === "" && !Security.isLockedOut
-        reading: lockScreen.fingerprintReading
         onListen: Security.authenticateBiometric(0)
         onBlankRequested: lockScreen.cancelUnlock()
         onStop: Security.cancelAuthentication()

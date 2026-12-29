@@ -276,7 +276,7 @@ TestCase {
         compare(print.mapToItem(lockScreen, 0, 0).y, at, "the note leaves the print where it is");
         verify(print.error);
         compare(print.coverage, 0);
-        compare(HapticManager.played, ["heavy"]);
+        compare(HapticManager.played, ["light", "heavy"]);
         tryCompare(HapticManager, "played", ["heavy", "heavy"], 1000);
         // Lifting and touching again reads afresh.
         Security.fingerprintTouching = false;
