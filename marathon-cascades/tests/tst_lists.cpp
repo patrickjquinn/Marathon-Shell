@@ -209,6 +209,26 @@ class TestLists : public QObject {
         QCOMPARE(page->property("items").toInt(), 0);
     }
 
+    void theModelMayChangeUnderTheList() {
+        auto *page =
+            load<Page>(R"(Page { ListView { objectName: "list"; dataModel: ArrayDataModel { id: m }
+            onCreationCompleted: { for (var i = 0; i < 50; ++i) m.append({ n: i }) }
+            listItemComponents: ListItemComponent { type: ""; Container { id: root; objectName: "item"; preferredHeight: 60
+                onCreationCompleted: if (ListItemData.n == 3) root.ListItem.view.dataModel.clear() } } } })");
+        auto *list = page->findChild<ListView *>("list");
+        QTRY_COMPARE(list->liveItems(), 0);
+        static_cast<ArrayDataModel *>(list->dataModel())
+            ->append(QVariantList{QVariantMap{{"n", 9}}});
+        QTRY_COMPARE(list->liveItems(), 1);
+        delete page->findChild<Control *>("item");
+        list->scroll(1, ScrollAnimation::None);
+        list->invalidateLayout();
+        QTest::qWait(30);
+        delete list->dataModel();
+        list->invalidateLayout();
+        QTRY_COMPARE(list->liveItems(), 0);
+    }
+
     void providerInCpp() {
         class Provider : public ListItemProvider {
           public:

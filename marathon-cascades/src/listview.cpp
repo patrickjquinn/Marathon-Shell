@@ -235,6 +235,8 @@ namespace bb::cascades {
                     if (row.size >= 0)
                         known.insert({row.top, row.child}, row.size);
             rows.clear();
+            ++m_generation;
+            m_active = -1;
             if (DataModel *model = m_view->dataModel()) {
                 const int tops = model->childCount({});
                 for (int top = 0; top < tops; ++top) {
@@ -378,6 +380,9 @@ namespace bb::cascades {
             if (m_filling || m_view->frame().isEmpty())
                 return;
             m_filling = true;
+            // Making an item may run code of the app that changes the model;
+            // the rows are others then, and the next pass starts over.
+            const int generation = m_generation;
             position();
             const qreal height = viewLength();
             const qreal margin = m_view->bufferedScrollingEnabled() ? height / 2 : 0;
@@ -394,8 +399,17 @@ namespace bb::cascades {
                 int   last    = first;
                 for (; last < rows.size() && rows[last].at < top + height + margin; ++last) {
                     Cell *cell = live.value(last);
+                    if (cell && !cell->root) {
+                        // The app has destroyed it.
+                        delete live.take(last);
+                        cell = nullptr;
+                    }
                     if (!cell)
                         cell = take(last);
+                    if (generation != m_generation) {
+                        m_filling = false;
+                        return;
+                    }
                     if (!cell ||
                         (qobject_cast<GridListLayout *>(m_view->layout()) && !rows[last].header))
                         continue;
@@ -562,12 +576,17 @@ namespace bb::cascades {
                     cell = nullptr;
                 }
             }
-            m_making         = index;
-            const bool fresh = !cell;
+            const int  generation = m_generation;
+            const bool fresh      = !cell;
+            m_making              = index;
             if (!cell)
                 cell = make(type);
             if (!cell)
                 return nullptr;
+            if (generation != m_generation) {
+                park(cell);
+                return nullptr;
+            }
             cell->row = index;
             live.insert(index, cell);
             if (!fresh || !cell->context)
@@ -771,7 +790,8 @@ namespace bb::cascades {
         ListView                     *m_view;
         QHash<QString, QList<Cell *>> m_free;
         QTimer                        m_pressDelay;
-        int                           m_making = -1;
+        int                           m_making     = -1;
+        int                           m_generation = 0;
         int                           m_first = 0, m_last = 0;
         int                           m_pressedRow = -1, m_active = -1;
         qreal                         m_length     = 0;
@@ -870,6 +890,7 @@ namespace bb::cascades {
                     Q_EMIT selectionChanged(path, false);
                 m_engine->reset(true);
             });
+            connect(model, &QObject::destroyed, this, [this] { m_engine->reset(false); });
             connect(model, &DataModel::itemUpdated, this,
                     [this](const QVariantList &path) { m_engine->updated(path); });
         }
