@@ -23,6 +23,7 @@ TARGET="marathon-base-config-${PKGVER}-r${PKGREL}.apk"
 echo "+-- building $TARGET --+"
 
 podman run --rm -i \
+    --net=host \
     -e PKGVER="$PKGVER" \
     -e PKGREL="$PKGREL" \
     -e TARGET="$TARGET" \

@@ -28,6 +28,7 @@ TARGET="postmarketos-ui-marathon-${PKGVER}-r${PKGREL}.apk"
 echo "+-- building $TARGET --+"
 
 podman run --rm -i \
+    --net=host \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$MKOSI_PKG_DIR:/out:z" \
     alpine:edge sh -s <<'CSCRIPT'

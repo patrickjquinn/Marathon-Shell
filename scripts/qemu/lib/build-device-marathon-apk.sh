@@ -41,6 +41,7 @@ fi
 
 podman run --rm -i \
     -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
+    --net=host \
     -e DEVICE="$DEVICE" \
     -v "$APORTS_SRC:/aports-src:z,ro" \
     -v "$GENERATED:/generated:z,ro" \

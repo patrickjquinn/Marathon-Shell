@@ -39,6 +39,7 @@ fi
 
 podman run --rm -i \
     -e ALPINE_MIRROR="${ALPINE_MIRROR:-}" \
+    --net=host \
     "${WORK_MOUNT_ARGS[@]}" \
     -e PKG="$PKG" \
     -e DEPS_FLAG="$([ "${NO_DEPS:-0}" = 1 ] && echo -d || echo -r)" \
