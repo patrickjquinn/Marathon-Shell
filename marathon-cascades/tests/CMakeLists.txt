@@ -15,3 +15,15 @@ foreach(_test layout lists controls panes data)
     set_tests_properties(Cascades_${_test} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
 endforeach()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# How much of real apps' QML works. The projects are not ours to ship:
+# CASCADES_SAMPLES names a directory of checkouts when CMake is run.
+add_executable(cascades-loader coverage/loader.cpp)
+set_target_properties(cascades-loader PROPERTIES CXX_STANDARD 20)
+target_link_libraries(cascades-loader PRIVATE marathon-cascades Qt6::Test)
+if(DEFINED ENV{CASCADES_SAMPLES})
+    add_test(NAME Cascades_Coverage COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/coverage/coverage.py $<TARGET_FILE:cascades-loader> $ENV{CASCADES_SAMPLES} --floor 65)
+endif()

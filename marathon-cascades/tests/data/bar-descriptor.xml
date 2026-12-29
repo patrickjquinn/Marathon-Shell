@@ -4,4 +4,8 @@
     <name><text xml:lang="en">Test app</text></name>
     <versionNumber>1.2.3</versionNumber>
     <buildId>4</buildId>
+    <permission>access_internet</permission>
+    <permission>access_shared</permission>
+    <permission>bbm_connect</permission>
+    <env var="CASCADES_THEME" value="bright"/>
 </qnx>
