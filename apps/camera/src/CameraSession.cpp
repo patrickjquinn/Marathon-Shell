@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "CameraSession.h"
 
+#include "FrameMerge.h"
 #include "Recorder.h"
 
 #include <QDebug>
@@ -24,10 +25,15 @@ namespace {
     const PixelFormat  kFormat           = formats::XBGR8888;
     constexpr uint64_t kViewfinderCookie = 0;
     constexpr uint64_t kStillCookie      = 1;
-    // The software ISP keeps its exposure across the photo's format; the first
-    // frame after a restart can be torn.
-    constexpr int    kStillFrames = 2;
-    constexpr size_t kPoolSize    = 6;
+    // The ISPs keep their exposure across the photo's format; the first frame
+    // after a restart can be torn.
+    constexpr int kStillFrames = 2;
+    // Frames merged into a photo from the hardware ISP, by exposure time times
+    // gain (µs): grain grows as the light goes.
+    constexpr int burstFor(double exposure) {
+        return exposure < 10000 ? 4 : exposure < 33000 ? 6 : 8;
+    }
+    constexpr size_t kPoolSize = 6;
     // A new camera's frames show once the exposure and colour gains change
     // less than this from one frame to the next, or after this many frames.
     constexpr double kSettleChange = 0.04;
@@ -178,13 +184,97 @@ namespace {
             list.set(controls::FrameDurationLimits, {kFrameDuration, kFrameDuration});
     }
 
-    // A photo's buffer, mapped, and the allocator that owns it.
-    struct StillHold {
-        std::shared_ptr<FrameBufferAllocator> allocator;
-        void                                 *data;
-        size_t                                length;
-        int                                   fd;
+    // Buffers of a photo, mapped, and the allocator that owns them.
+    class StillFrames {
+      public:
+        StillFrames(std::shared_ptr<FrameBufferAllocator>   allocator,
+                    const std::vector<const FrameBuffer *> &buffers)
+            : m_allocator(std::move(allocator)) {
+            for (const FrameBuffer *buffer : buffers) {
+                const FrameBuffer::Plane &plane  = buffer->planes().front();
+                const size_t              length = mappedLength(buffer);
+                void *data = mmap(nullptr, length, PROT_READ, MAP_SHARED, plane.fd.get(), 0);
+                if (data == MAP_FAILED)
+                    continue;
+                syncForCpu(plane.fd.get(), true);
+                m_mapped.push_back({data, length, plane.fd.get(), plane.offset});
+            }
+        }
+        ~StillFrames() {
+            for (const Mapped &frame : m_mapped) {
+                syncForCpu(frame.fd, false);
+                munmap(frame.data, frame.length);
+            }
+        }
+        Q_DISABLE_COPY_MOVE(StillFrames)
+
+        size_t count() const {
+            return m_mapped.size();
+        }
+        const uchar *pixels(size_t frame) const {
+            return static_cast<const uchar *>(m_mapped[frame].data) + m_mapped[frame].offset;
+        }
+
+      private:
+        struct Mapped {
+            void  *data;
+            size_t length;
+            int    fd;
+            size_t offset;
+        };
+        std::shared_ptr<FrameBufferAllocator> m_allocator;
+        std::vector<Mapped>                   m_mapped;
     };
+
+    // The hardware ISP's NV12 frames merged; the software ISP's one RGB frame.
+    StillPhoto photoOf(std::shared_ptr<FrameBufferAllocator>   allocator,
+                       const std::vector<const FrameBuffer *> &buffers,
+                       const StreamConfiguration              &stream) {
+        auto       frames = std::make_shared<StillFrames>(std::move(allocator), buffers);
+        const int  width = int(stream.size.width), height = int(stream.size.height),
+                   stride = int(stream.stride);
+        if (stream.pixelFormat != formats::NV12) {
+            return [frames, width, height, stride]() -> QImage {
+                if (frames->count() == 0)
+                    return {};
+                return {
+                    frames->pixels(0),
+                    width,
+                    height,
+                    stride,
+                    QImage::Format_RGBX8888,
+                    [](void *held) { delete static_cast<std::shared_ptr<StillFrames> *>(held); },
+                    new std::shared_ptr<StillFrames>(frames)};
+            };
+        }
+        return [frames, width, height, stride]() mutable -> QImage {
+            if (frames->count() == 0)
+                return {};
+            QImage image(width, height, QImage::Format_RGBX8888);
+            if (frames->count() == 1) {
+                nv12ToRgbx(frames->pixels(0), unsigned(stride), height, 1, image);
+                return image;
+            }
+            QElapsedTimer clock;
+            clock.start();
+            const auto planes = [&](size_t frame) {
+                const uchar *y = frames->pixels(frame);
+                return Nv12Frame{y, y + size_t(stride) * size_t(height), stride, width, height};
+            };
+            FrameMerge merge(planes(0));
+            for (size_t frame = 1; frame < frames->count(); ++frame)
+                merge.add(planes(frame));
+            std::vector<uint8_t> merged;
+            merge.finish(merged);
+            qWarning().noquote() << "[CameraSession] Merged" << frames->count()
+                                 << "frames, as good as"
+                                 << QString::number(merge.averaged(), 'f', 1) << "still ones, in"
+                                 << clock.elapsed() << "ms";
+            frames.reset();
+            nv12ToRgbx(merged.data(), unsigned(width), height, 1, image);
+            return image;
+        };
+    }
 
 } // namespace
 
@@ -598,39 +688,14 @@ void CameraSession::requestCompleted(Request *request) {
 
     FrameBuffer *buffer = request->buffers().begin()->second;
     if (request->cookie() == kStillCookie) {
+        // The first after a restart can be torn.
+        if (!std::exchange(m_stillFirst, false) &&
+            buffer->metadata().status == FrameMetadata::FrameSuccess)
+            m_stillBuffers.push_back(buffer);
         if (--m_stillFrames != 0)
             return;
         const StreamConfiguration &stream = request->buffers().begin()->first->configuration();
-        auto *hold = new StillHold{m_stillAllocator, nullptr, mappedLength(buffer),
-                                   buffer->planes().front().fd.get()};
-        hold->data = mmap(nullptr, hold->length, PROT_READ, MAP_SHARED, hold->fd, 0);
-        QImage image;
-        if (hold->data != MAP_FAILED && stream.pixelFormat == formats::NV12) {
-            syncForCpu(hold->fd, true);
-            image =
-                QImage(int(stream.size.width), int(stream.size.height), QImage::Format_RGBX8888);
-            nv12ToRgbx(static_cast<const uchar *>(hold->data) + buffer->planes().front().offset,
-                       stream.stride, int(stream.size.height), 1, image);
-            syncForCpu(hold->fd, false);
-            munmap(hold->data, hold->length);
-            delete hold;
-        } else if (hold->data != MAP_FAILED) {
-            syncForCpu(hold->fd, true);
-            image = QImage(
-                static_cast<const uchar *>(hold->data) + buffer->planes().front().offset,
-                int(stream.size.width), int(stream.size.height), int(stream.stride),
-                QImage::Format_RGBX8888,
-                [](void *info) {
-                    auto *held = static_cast<StillHold *>(info);
-                    syncForCpu(held->fd, false);
-                    munmap(held->data, held->length);
-                    delete held;
-                },
-                hold);
-        } else {
-            delete hold;
-        }
-        emit stillCaptured(image);
+        emit stillCaptured(photoOf(m_stillAllocator, std::exchange(m_stillBuffers, {}), stream));
         QMetaObject::invokeMethod(this, &CameraSession::finishStill, Qt::QueuedConnection);
         return;
     }
@@ -726,8 +791,8 @@ QImage CameraSession::copyFrame(const FrameBuffer *buffer) {
     return *frame;
 }
 
-// The camera restarts in the photo's format, gives its second frame, and
-// goes back to the viewfinder.
+// The camera restarts in the photo's format, gives its second frame, or from
+// the hardware ISP a burst, and goes back to the viewfinder.
 void CameraSession::takeStill(const QSize &size) {
     if (!m_streaming || m_stillActive) {
         emit error(QStringLiteral("Camera not ready"));
@@ -741,7 +806,7 @@ void CameraSession::takeStill(const QSize &size) {
     StreamConfiguration &stream = config->at(0);
     stream.pixelFormat          = kFormat;
     stream.size                 = Size(size.width(), size.height());
-    stream.bufferCount          = kStillFrames;
+    stream.bufferCount          = unsigned(m_nv12 ? 1 + burstFor(m_exposure) : kStillFrames);
     auto allocator              = std::make_shared<FrameBufferAllocator>(m_camera);
     if (config->validate() == CameraConfiguration::Invalid ||
         (stream.pixelFormat != kFormat && stream.pixelFormat != formats::NV12) ||
@@ -776,6 +841,8 @@ void CameraSession::takeStill(const QSize &size) {
         }
     }
     m_stillFrames = int(m_stillRequests.size());
+    m_stillFirst  = true;
+    m_stillBuffers.clear();
     if (const int ret = m_camera->start(); ret < 0) {
         emit error(QStringLiteral("Could not start the camera: %1").arg(strerror(-ret)));
         finishStill();

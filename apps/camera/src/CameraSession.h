@@ -12,6 +12,7 @@
 #include <QString>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -58,6 +59,10 @@ struct StreamInfo {
     bool exposureValue = false;
     bool exposureLock  = false;
 };
+
+// Makes a photo's picture from what the camera gave, upright or not, null on
+// failure. Slow: a burst is merged. Any thread, once.
+using StillPhoto = std::function<QImage()>;
 
 // libcamera, driven from the thread this object lives on: everything that
 // waits for the camera (start, stop, configure) runs there. Frames arrive on
@@ -108,8 +113,8 @@ class CameraSession : public QObject {
     void viewfinderStarted(int stream, const StreamInfo &info);
     void streamingChanged(bool streaming);
     void frameReady();
-    // The photo's frame, mapped; the image holds its buffer.
-    void stillCaptured(const QImage &image);
+    // The photo is exposed; it holds its buffers.
+    void stillCaptured(const StillPhoto &photo);
     // The viewfinder runs again, or will not.
     void stillFinished();
     // The scan a focusOn() started has ended.
@@ -182,7 +187,10 @@ class CameraSession : public QObject {
     std::shared_ptr<libcamera::FrameBufferAllocator> m_stillAllocator;
     std::vector<std::unique_ptr<libcamera::Request>> m_stillRequests;
     std::atomic<int>                                 m_stillFrames{0};
-    bool                                             m_stillActive = false;
+    bool                                             m_stillFirst = false;
+    // The burst's frames, less its first.
+    std::vector<const libcamera::FrameBuffer *> m_stillBuffers;
+    bool                                        m_stillActive = false;
 
     // Controls for the next request; the sticky ones also follow a reconfigure.
     QMutex                 m_controlLock;
