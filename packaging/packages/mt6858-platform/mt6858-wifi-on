@@ -8,8 +8,15 @@ buf=/run/mt6858-wifi-nvram
 { printf 'WR-BUF:NVRAM'; cat /var/lib/mt6858-connsys/WIFI; } > "$buf"
 dd if="$buf" of=/dev/wmtWifi bs=16k count=1 2>/dev/null
 rm -f "$buf"
+on=
 for _ in 1 2 3; do
-	echo 1 > /dev/wmtWifi 2>/dev/null && exit 0
+	echo 1 > /dev/wmtWifi 2>/dev/null && on=1 && break
 	sleep 1
 done
-echo 1 > /dev/wmtWifi
+[ -n "$on" ] || echo 1 > /dev/wmtWifi
+# wlan0 appears before it can be brought up. NetworkManager has tried by now,
+# and would leave it for 10 s before the next try.
+nm=org.freedesktop.NetworkManager
+dev=$(busctl call $nm /org/freedesktop/NetworkManager $nm GetDeviceByIpIface s wlan0 | cut -d'"' -f2) || exit 0
+busctl set-property $nm "$dev" $nm.Device Managed b false || exit 0
+busctl set-property $nm "$dev" $nm.Device Managed b true || :

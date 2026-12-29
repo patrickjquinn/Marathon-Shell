@@ -1,9 +1,9 @@
 [Unit]
 Description=MT6858 Wi-Fi (gen4m over conninfra)
 Wants=mt6858-connsys-nvram.service
-# After the boot proper: a CONNSYS power-up that never returns must not
-# hold multi-user.target. NetworkManager takes wlan0 when it appears.
-After=multi-user.target mt6858-connsys-nvram.service
+# Not ordered with multi-user.target: a CONNSYS power-up that never returns
+# must not hold it, and it waits for the PIN.
+After=mt6858-connsys-nvram.service
 
 [Service]
 Type=oneshot
