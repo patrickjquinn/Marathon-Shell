@@ -64,11 +64,12 @@
 # draws at scale 2), then 0412-0418 (DIS0 powers off at screen-off again:
 # it powers on in the vendor's order, opening its SMI gates before its
 # SRAM, and mmsys puts back its boot settings and routes; MMSYS is a
-# post-init provider of the power controller, so mmsys still waits for it)
+# post-init provider of the power controller, so mmsys still waits for it),
+# then 0419-0421 (a double tap on the dark screen wakes the phone)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=78
+pkgrel=79
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -525,6 +526,9 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
 	0417-pmdomain-mediatek-mt6858-Power-the-display-do.patch
 	0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
+	0419-dt-bindings-input-touchscreen-hynitron-cst66xx-Allow.patch
+	0420-Input-hynitron-cst66xx-Wake-the-system-on-a-double-t.patch
+	0421-arm64-dts-mediatek-mt6858-jolla-jp2601-Wake-on-a-dou.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -1037,5 +1041,8 @@ ae7e48c3bf230490f46efadb4027bbd02372a446eb47a9c27156fd05425f72a70a9367a605e0a836
 642f7a1c49f89e02e616adf37932750e646cb38017bb691c7b91d4131c07376b3660f693dd5e6a9b89f940e948bcea6c0a9b29f4da5711f028a9de1112be132b  0416-dt-bindings-power-mediatek-Add-MMSYS-and-MDPS.patch
 82bdb35596a0280e54e6f2f772f8e97fdbe7656752881848cbaf23410cd525c68ebe8642f6e815184adc30d8577eed0cddf1c7438cd9511d42fd2ab8623d552b  0417-pmdomain-mediatek-mt6858-Power-the-display-do.patch
 667869196c363c5406f3cff101d363ff93330fb12ec3b2e8a5f11a559561f6b2eb121a21413d537f3cf9a69d05fb8fe394458e2a39aa7dacecce7331dbb1c762  0418-arm64-dts-mediatek-mt6858-Give-the-power-cont.patch
+48cc2d7339d2a668d7b11e6c932210e07d0b6b27e983dd75b4c37c758cdecac981a21ce08e16a626769a82fb3fce3de1b4ec5b22b94c0bcf6b00d63b8cebb886  0419-dt-bindings-input-touchscreen-hynitron-cst66xx-Allow.patch
+053b3ef50cd0ccbc554d90021b1629cbc84fcd6b0740b9e344f6155616d708578e65ae73b73fd2d363759f8ea7ac052d532e58854ce9ad96a04d75e747562a35  0420-Input-hynitron-cst66xx-Wake-the-system-on-a-double-t.patch
+b939c755aed7725323d3cd474c5845c935e6d7280ea119e2a2d3e4057189e8a8701537f9c64c02cee6c6b40faab62368fba72f0b37cc196622a787a6c96946c9  0421-arm64-dts-mediatek-mt6858-jolla-jp2601-Wake-on-a-dou.patch
 b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "

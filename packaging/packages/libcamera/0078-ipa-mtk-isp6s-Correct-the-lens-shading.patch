@@ -1,0 +1,867 @@
+From 5cffbb430547e398bd8049d14fc7f310592080b4 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 12:02:46 +0000
+Subject: [PATCH 78/78] ipa: mtk-isp6s: Correct the lens shading
+
+The three lenses of the Jolla Phone leave the corners of the frame at 28
+to 60 % of the middle's light. Correct it in the pipe, from each sensor's
+factory calibration, resampled for the mode's crop and flips.
+
+How much red and blue a lens loses towards its edge also depends on the
+light: under LED lamps the front camera's table left the middle of a white
+ceiling 20 % redder than its edge. Measure what is left from the AWB
+statistics and correct it too; the ceiling is then even within 3 %.
+---
+ include/libcamera/ipa/mtk-isp6s.mojom         |   3 +
+ src/ipa/mtk-isp6s/algorithms/lsc.cpp          | 415 ++++++++++++++++++
+ src/ipa/mtk-isp6s/algorithms/lsc.h            |  65 +++
+ src/ipa/mtk-isp6s/algorithms/meson.build      |   1 +
+ src/ipa/mtk-isp6s/data/imx214.yaml            |  72 +++
+ src/ipa/mtk-isp6s/data/imx616.yaml            |  72 +++
+ src/ipa/mtk-isp6s/data/imx766.yaml            |  72 +++
+ src/ipa/mtk-isp6s/ipa_context.h               |   3 +
+ src/ipa/mtk-isp6s/mtk-isp6s.cpp               |   2 +
+ src/ipa/mtk-isp6s/params.h                    |   2 +
+ .../pipeline/mtk-isp6s/mtk-isp6s.cpp          |   7 +-
+ 11 files changed, 712 insertions(+), 2 deletions(-)
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/lsc.cpp
+ create mode 100644 src/ipa/mtk-isp6s/algorithms/lsc.h
+
+diff --git a/include/libcamera/ipa/mtk-isp6s.mojom b/include/libcamera/ipa/mtk-isp6s.mojom
+index fb67ecc..2f39bd6 100644
+--- a/include/libcamera/ipa/mtk-isp6s.mojom
++++ b/include/libcamera/ipa/mtk-isp6s.mojom
+@@ -12,6 +12,9 @@ struct IPAConfigInfo {
+ 	libcamera.IPACameraSensorInfo sensorInfo;
+ 	libcamera.ControlInfoMap sensorControls;
+ 	libcamera.ControlInfoMap lensControls;
++	/* The sensor's flips: the frame is mirrored across or down */
++	bool hflip;
++	bool vflip;
+ };
+ 
+ /*
+diff --git a/src/ipa/mtk-isp6s/algorithms/lsc.cpp b/src/ipa/mtk-isp6s/algorithms/lsc.cpp
+new file mode 100644
+index 0000000..8a13a55
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/lsc.cpp
+@@ -0,0 +1,415 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 lens shading correction
++ */
++
++#include "lsc.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++
++#include <libcamera/base/log.h>
++
++#include "libcamera/internal/value_node.h"
++
++/**
++ * \file lsc.h
++ *
++ * The tuning data has the gains over the sensor's whole field of view, on a
++ * grid of 17 by 17 evenly spaced nodes. Each sensor mode sees a part of that
++ * field: the gains are resampled for it, on the corners of the hardware's
++ * blocks. The hardware takes a polynomial per block, here from the natural
++ * cubic splines through the nodes, so gains and slopes meet at the edges.
++ */
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++LOG_DEFINE_CATEGORY(MtkIsp6sLsc)
++
++namespace {
++
++constexpr unsigned int kNodes = LensShadingCorrection::kNodes;
++constexpr unsigned int kBlocks = MTK_ISP6S_LSC_BLOCKS;
++using Line = LensShadingCorrection::Line;
++using Grid = LensShadingCorrection::Grid;
++using Shading = LensShadingCorrection::Shading;
++
++/* A smaller change of light than this doesn't move the gains visibly. */
++constexpr unsigned int kCtStep = 100;
++
++/* The second derivatives at the nodes of the natural cubic spline */
++Line spline(const Line &x, const Line &y)
++{
++	Line y2 = {}, w = {};
++
++	for (unsigned int i = 1; i < kNodes - 1; i++) {
++		double s = (x[i] - x[i - 1]) / (x[i + 1] - x[i - 1]);
++		double p = s * y2[i - 1] + 2;
++		double d = (y[i + 1] - y[i]) / (x[i + 1] - x[i]) -
++			   (y[i] - y[i - 1]) / (x[i] - x[i - 1]);
++
++		y2[i] = (s - 1) / p;
++		w[i] = (6 * d / (x[i + 1] - x[i - 1]) - s * w[i - 1]) / p;
++	}
++	y2[kNodes - 1] = 0;
++	for (int i = kNodes - 2; i >= 0; i--)
++		y2[i] = y2[i] * y2[i + 1] + w[i];
++
++	return y2;
++}
++
++/* The value at \a at, from 0 to 1, of the line over evenly spaced nodes */
++double sample(const Line &x, const Line &y, const Line &y2, double at)
++{
++	unsigned int i = std::min<unsigned int>(at * kBlocks, kBlocks - 1);
++	double h = x[i + 1] - x[i];
++	double b = (at - x[i]) / h, a = 1 - b;
++
++	return a * y[i] + b * y[i + 1] +
++	       ((a * a * a - a) * y2[i] + (b * b * b - b) * y2[i + 1]) * h * h / 6;
++}
++
++Grid transpose(const Grid &g)
++{
++	Grid t;
++
++	for (unsigned int i = 0; i < kNodes; i++)
++		for (unsigned int j = 0; j < kNodes; j++)
++			t[j][i] = g[i][j];
++
++	return t;
++}
++
++/* The grid at the positions \a x and \a y, from 0 to 1 */
++Grid resample(const Grid &grid, const Line &x, const Line &y)
++{
++	Line even;
++	for (unsigned int i = 0; i < kNodes; i++)
++		even[i] = static_cast<double>(i) / kBlocks;
++
++	auto rows = [&](const Grid &g, const Line &at) {
++		Grid out;
++		for (unsigned int i = 0; i < kNodes; i++) {
++			const Line y2 = spline(even, g[i]);
++			for (unsigned int j = 0; j < kNodes; j++)
++				out[i][j] = sample(even, g[i], y2, at[j]);
++		}
++		return out;
++	};
++
++	return transpose(rows(transpose(rows(grid, x)), y));
++}
++
++/* Sign and magnitude */
++uint16_t fixedPoint(double value, unsigned int one)
++{
++	uint16_t m = std::min<long>(std::lround(std::abs(value) * one), 0x7fff);
++
++	return m | (value < 0 && m ? 0x8000 : 0);
++}
++
++/*
++ * The polynomials of a channel's blocks. In each, the second derivatives along
++ * a row and a column, scaled by the block's size, bend the bilinear surface
++ * between its corners into the splines' curves.
++ */
++void polynomials(const Grid &g, const Line &x, const Line &y, unsigned int channel,
++		 mtk_isp6s_params_lsc *block)
++{
++	Grid dx, dy;
++	const Grid t = transpose(g);
++
++	for (unsigned int i = 0; i < kNodes; i++) {
++		dx[i] = spline(x, g[i]);
++		dy[i] = spline(y, t[i]);
++	}
++	dy = transpose(dy);
++
++	for (unsigned int i = 0; i < kBlocks; i++) {
++		for (unsigned int j = 0; j < kBlocks; j++) {
++			const double hx = (x[j + 1] - x[j]) * (x[j + 1] - x[j]) / 6;
++			const double hy = (y[i + 1] - y[i]) * (y[i + 1] - y[i]) / 6;
++			const double z = g[i][j];
++			/* Left and right on the top edge, then the bottom one */
++			const double a = hx * dx[i][j], b = hx * dx[i][j + 1];
++			const double a1 = hx * dx[i + 1][j], b1 = hx * dx[i + 1][j + 1];
++			/* Top and bottom on the left edge, then the right one */
++			const double p = hy * dy[i][j], q = hy * dy[i + 1][j];
++			const double p1 = hy * dy[i][j + 1], q1 = hy * dy[i + 1][j + 1];
++
++			std::array<double, 11> c;
++			c[0] = (b1 - a1) - (b - a);
++			c[1] = (q1 - p1) - (q - p);
++			c[2] = b - a;
++			c[3] = 3 * (a1 - a);
++			c[4] = 3 * (p1 - p);
++			c[5] = q - p;
++			c[6] = 3 * a;
++			c[8] = 3 * p;
++			c[9] = (g[i][j + 1] - z) - (2 * a + b);
++			c[10] = (g[i + 1][j] - z) - (2 * p + q);
++			c[7] = 0;
++			double sum = 0;
++			for (double v : c)
++				sum += v;
++			c[7] = (g[i + 1][j + 1] - z) - sum;
++
++			__u16 *out = block->coeff[i][j][channel];
++			for (unsigned int k = 0; k < c.size(); k++)
++				out[k] = fixedPoint(c[k], 2048);
++			out[11] = fixedPoint(z, 4096);
++		}
++	}
++}
++
++} /* namespace */
++
++int LensShadingCorrection::init([[maybe_unused]] IPAContext &context,
++				const ValueNode &tuningData)
++{
++	static constexpr std::array<const char *, 4> kChannels = { "b", "gb", "gr", "r" };
++
++	for (const auto &set : tuningData["sets"].asList()) {
++		const auto ct = set["ct"].get<uint32_t>();
++		if (!ct)
++			return -EINVAL;
++
++		Shading &shading = field_[*ct];
++		for (unsigned int c = 0; c < kChannels.size(); c++) {
++			const auto gains = set[kChannels[c]].get<std::vector<double>>();
++			if (!gains || gains->size() != kNodes * kNodes ||
++			    std::any_of(gains->begin(), gains->end(),
++					[](double g) { return g < 0.5 || g > 7.0; })) {
++				LOG(MtkIsp6sLsc, Error)
++					<< "Bad shading gains for " << kChannels[c]
++					<< " at " << *ct << " K";
++				return -EINVAL;
++			}
++			for (unsigned int i = 0; i < gains->size(); i++)
++				shading[c][i / kNodes][i % kNodes] = (*gains)[i];
++		}
++	}
++
++	return field_.empty() ? -EINVAL : 0;
++}
++
++int LensShadingCorrection::configure(IPAContext &context,
++				     const IPACameraSensorInfo &configInfo)
++{
++	const Size &out = configInfo.outputSize;
++	const Rectangle &full = configInfo.activeArea;
++	const Rectangle &crop = configInfo.analogCrop;
++	/* The driver's blocks: whole Bayer quads, the rest in the last one */
++	const unsigned int w = out.width / 2 / kBlocks, h = out.height / 2 / kBlocks;
++	Line &x = fieldX_, &y = fieldY_;
++
++	for (unsigned int i = 0; i < kNodes; i++) {
++		x_[i] = i < kBlocks ? 2.0 * w * i / out.width : 1.0;
++		y_[i] = i < kBlocks ? 2.0 * h * i / out.height : 1.0;
++
++		/* Where the node lies on the sensor: flips read it backwards. */
++		const double u = context.configuration.hflip ? 1 - x_[i] : x_[i];
++		const double v = context.configuration.vflip ? 1 - y_[i] : y_[i];
++		x[i] = std::clamp((crop.x - full.x + u * crop.width) / full.width, 0.0, 1.0);
++		y[i] = std::clamp((crop.y - full.y + v * crop.height) / full.height, 0.0, 1.0);
++	}
++
++	mode_.clear();
++	for (const auto &[ct, shading] : field_)
++		for (unsigned int c = 0; c < shading.size(); c++)
++			mode_[ct][c] = resample(shading[c], x, y);
++	ct_ = 0;
++	send_ = true;
++
++	LOG(MtkIsp6sLsc, Debug)
++		<< "Shading for " << crop << " of " << full << ": green corners "
++		<< mode_.begin()->second[2][0][0] << " and "
++		<< mode_.begin()->second[2][kBlocks][kBlocks];
++
++	return 0;
++}
++
++double LensShadingCorrection::radius2(double x, double y) const
++{
++	return 2 * ((x - 0.5) * (x - 0.5) + (y - 0.5) * (y - 0.5));
++}
++
++/* The gains for the light \a ct, with the falloff of colour found so far */
++Shading LensShadingCorrection::current(unsigned int ct) const
++{
++	/* The two sets around the light, and its place between them in mireds */
++	auto hi = mode_.lower_bound(ct);
++	if (hi == mode_.end())
++		hi = std::prev(hi);
++	auto lo = hi == mode_.begin() || hi->first <= ct ? hi : std::prev(hi);
++	const double t = lo == hi ? 0.0
++				  : (1.0 / lo->first - 1.0 / ct) /
++					    (1.0 / lo->first - 1.0 / hi->first);
++
++	Shading shading;
++	for (unsigned int c = 0; c < shading.size(); c++) {
++		const Falloff *falloff = c == 0 ? &blue_ : c == 3 ? &red_ : nullptr;
++
++		for (unsigned int i = 0; i < kNodes; i++) {
++			for (unsigned int j = 0; j < kNodes; j++) {
++				const double from = lo->second[c][i][j], to = hi->second[c][i][j];
++				double gain = from + t * (to - from);
++
++				if (falloff)
++					gain *= std::exp(falloff->at(radius2(fieldX_[j], fieldY_[i])));
++				shading[c][i][j] = std::min(gain, 7.9);
++			}
++		}
++	}
++
++	return shading;
++}
++
++void LensShadingCorrection::prepare(IPAContext &context, const uint32_t frame,
++				    [[maybe_unused]] IPAFrameContext &frameContext,
++				    MtkIsp6sParams *params)
++{
++	const unsigned int ct = context.activeState.awb.automatic.colourTemperature;
++	if (mode_.size() > 1 &&
++	    std::abs(static_cast<int>(ct) - static_cast<int>(ct_)) >= static_cast<int>(kCtStep))
++		send_ = true;
++
++	/* The pipe keeps a table until a later buffer brings another. */
++	if (frame > 0 && !send_)
++		return;
++	send_ = false;
++	ct_ = ct;
++	sentRed_ = red_;
++	sentBlue_ = blue_;
++
++	const Shading shading = current(ct);
++	auto block = params->block<BlockType::Lsc>();
++	for (unsigned int c = 0; c < shading.size(); c++)
++		polynomials(shading[c], x_, y_, c, &*block);
++}
++
++/*
++ * How much red and blue the lens loses towards its edge depends on the light's
++ * spectrum, more than the colour temperature tells: a table made under one light
++ * leaves a pink middle or a green rim under another. What is left is round. Find
++ * it from the picture: neighbouring cells mostly show the same surface, so what
++ * their colours differ by on average, along the radius, is the lens's. Where
++ * they differ by more than that, they show an edge, and count for nothing.
++ * The statistics are taken after the correction: a loop closes the rest.
++ */
++void LensShadingCorrection::process([[maybe_unused]] IPAContext &context,
++				    [[maybe_unused]] const uint32_t frame,
++				    [[maybe_unused]] IPAFrameContext &frameContext,
++				    const AaStats *stats,
++				    [[maybe_unused]] ControlList &metadata)
++{
++	constexpr unsigned int kCell = 6;
++	constexpr unsigned int kW = AaStats::kWindowsH / kCell;
++	constexpr unsigned int kH = AaStats::kWindowsV / kCell;
++	constexpr double kEdge = 0.03;
++	constexpr double kSpeed = 0.15;
++	constexpr double kMost = 0.4;
++
++	if (!stats || stats->windows.size() != AaStats::kWindowsH * AaStats::kWindowsV)
++		return;
++
++	struct Cell {
++		double r2;
++		double red;
++		double blue;
++		bool usable;
++	};
++	std::array<Cell, kW * kH> cells;
++	for (unsigned int i = 0; i < cells.size(); i++) {
++		const unsigned int cx = i % kW, cy = i / kW;
++		RGB<double> sum{ 0.0 };
++		unsigned int count = 0;
++
++		for (unsigned int y = cy * kCell; y < (cy + 1) * kCell; y++) {
++			for (unsigned int x = cx * kCell; x < (cx + 1) * kCell; x++) {
++				const size_t n = y * AaStats::kWindowsH + x;
++				const RGB<double> &m = stats->windows[n].mean;
++
++				if (std::max({ m.r(), m.g(), m.b() }) > 0.9)
++					continue;
++				sum += m;
++				count++;
++			}
++		}
++
++		const double u = (cx + 0.5) / kW * kBlocks, v = (cy + 0.5) / kH * kBlocks;
++		const unsigned int m = u, n = v;
++		Cell &cell = cells[i];
++		cell.r2 = radius2(fieldX_[m] + (u - m) * (fieldX_[m + 1] - fieldX_[m]),
++				  fieldY_[n] + (v - n) * (fieldY_[n + 1] - fieldY_[n]));
++		cell.usable = count > kCell * kCell / 2 &&
++			      std::min({ sum.r(), sum.g(), sum.b() }) > 0.004 * count;
++		cell.red = cell.usable ? std::log(sum.r() / sum.g()) : 0;
++		cell.blue = cell.usable ? std::log(sum.b() / sum.g()) : 0;
++	}
++
++	/* Weighted least squares, reweighted by how far each pair is off the fit */
++	auto fit = [&](double Cell::*colour, Falloff *falloff) {
++		Falloff step;
++
++		for (unsigned int round = 0; round < 4; round++) {
++			/* A pull to no change, for scenes that say nothing */
++			double aa = 0.02, ab = 0, bb = 0.02, ad = 0, bd = 0;
++
++			for (unsigned int i = 0; i < cells.size(); i++) {
++				for (unsigned int next : { i + 2, i + 2 * kW }) {
++					if (next >= cells.size() ||
++					    (next == i + 2 && i % kW + 2 >= kW))
++						continue;
++					const Cell &p = cells[i], &q = cells[next];
++					if (!p.usable || !q.usable)
++						continue;
++					const double da = q.r2 - p.r2;
++					const double db = q.r2 * q.r2 - p.r2 * p.r2;
++					const double d = p.*colour - q.*colour;
++					const double off = (d - step.a * da - step.b * db) / kEdge;
++					double w = 1 / (1 + off * off);
++					w *= w;
++					aa += w * da * da;
++					ab += w * da * db;
++					bb += w * db * db;
++					ad += w * da * d;
++					bd += w * db * d;
++				}
++			}
++			const double det = aa * bb - ab * ab;
++			step.a = (ad * bb - bd * ab) / det;
++			step.b = (bd * aa - ad * ab) / det;
++		}
++
++		Falloff wanted{ falloff->a + kSpeed * step.a, falloff->b + kSpeed * step.b };
++		const double corner = std::abs(wanted.at(1.0));
++		if (corner > kMost) {
++			wanted.a *= kMost / corner;
++			wanted.b *= kMost / corner;
++		}
++		*falloff = wanted;
++	};
++	fit(&Cell::red, &red_);
++	fit(&Cell::blue, &blue_);
++
++	auto moved = [](const Falloff &now, const Falloff &sent) {
++		return std::max(std::abs(now.at(0.5) - sent.at(0.5)),
++				std::abs(now.at(1.0) - sent.at(1.0))) > 0.01;
++	};
++	if (moved(red_, sentRed_) || moved(blue_, sentBlue_))
++		send_ = true;
++
++	LOG(MtkIsp6sLsc, Debug)
++		<< "Colour falloff at half and full radius: red " << red_.at(0.25) << " "
++		<< red_.at(1.0) << ", blue " << blue_.at(0.25) << " " << blue_.at(1.0);
++}
++
++REGISTER_IPA_ALGORITHM(LensShadingCorrection, "LensShadingCorrection")
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/lsc.h b/src/ipa/mtk-isp6s/algorithms/lsc.h
+new file mode 100644
+index 0000000..1cd3daf
+--- /dev/null
++++ b/src/ipa/mtk-isp6s/algorithms/lsc.h
+@@ -0,0 +1,65 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/*
++ * MediaTek ISP 6s P1 lens shading correction
++ */
++
++#pragma once
++
++#include <array>
++#include <map>
++
++#include "algorithm.h"
++
++namespace libcamera {
++
++namespace ipa::mtk_isp6s::algorithms {
++
++class LensShadingCorrection : public Algorithm
++{
++public:
++	/* Gains at the corners of the blocks, by row and column */
++	static constexpr unsigned int kNodes = MTK_ISP6S_LSC_BLOCKS + 1;
++	using Line = std::array<double, kNodes>;
++	using Grid = std::array<Line, kNodes>;
++	/* In the hardware's order: B, Gb, Gr, R */
++	using Shading = std::array<Grid, 4>;
++
++	int init(IPAContext &context, const ValueNode &tuningData) override;
++	int configure(IPAContext &context, const IPACameraSensorInfo &configInfo) override;
++	void prepare(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext, MtkIsp6sParams *params) override;
++	void process(IPAContext &context, const uint32_t frame,
++		     IPAFrameContext &frameContext, const AaStats *stats,
++		     ControlList &metadata) override;
++
++private:
++	/* Per colour temperature: over the sensor's whole field, then the mode's */
++	std::map<unsigned int, Shading> field_;
++	std::map<unsigned int, Shading> mode_;
++	/* The colour the lens still loses towards the edge, in log gains by radius */
++	struct Falloff {
++		double a = 0;
++		double b = 0;
++
++		double at(double r2) const { return (a + b * r2) * r2; }
++	};
++	/* Squared distance from the sensor's middle, its corner being 1 */
++	double radius2(double x, double y) const;
++	Shading current(unsigned int ct) const;
++
++	Line x_;
++	Line y_;
++	/* The nodes on the sensor */
++	Line fieldX_;
++	Line fieldY_;
++	unsigned int ct_ = 0;
++	Falloff red_;
++	Falloff blue_;
++	Falloff sentRed_;
++	Falloff sentBlue_;
++	bool send_ = true;
++};
++
++} /* namespace ipa::mtk_isp6s::algorithms */
++
++} /* namespace libcamera */
+diff --git a/src/ipa/mtk-isp6s/algorithms/meson.build b/src/ipa/mtk-isp6s/algorithms/meson.build
+index 1b1ee12..5824da4 100644
+--- a/src/ipa/mtk-isp6s/algorithms/meson.build
++++ b/src/ipa/mtk-isp6s/algorithms/meson.build
+@@ -6,4 +6,5 @@ mtk_isp6s_ipa_algorithms = files([
+     'awb.cpp',
+     'blc.cpp',
+     'ccm.cpp',
++    'lsc.cpp',
+ ])
+diff --git a/src/ipa/mtk-isp6s/data/imx214.yaml b/src/ipa/mtk-isp6s/data/imx214.yaml
+index 5cdbc77..4b4d172 100644
+--- a/src/ipa/mtk-isp6s/data/imx214.yaml
++++ b/src/ipa/mtk-isp6s/data/imx214.yaml
+@@ -39,6 +39,78 @@ algorithms:
+                  -0.0488,  1.2188, -0.1699,
+                   0.1895, -1.0039,  1.8145 ]
+   - BlackLevelCorrection:
++  - LensShadingCorrection:
++      # Gains over the whole field of view, 17 rows of 17, at the light in K
++      sets:
++        - ct: 5000
++          b: [ 1.683, 1.524, 1.411, 1.347, 1.295, 1.250, 1.219, 1.200, 1.198, 1.196, 1.219, 1.258, 1.310, 1.373, 1.455, 1.560, 1.869,
++                1.617, 1.483, 1.397, 1.323, 1.271, 1.222, 1.184, 1.155, 1.145, 1.154, 1.176, 1.226, 1.272, 1.337, 1.426, 1.508, 1.678,
++                1.546, 1.452, 1.352, 1.292, 1.221, 1.169, 1.129, 1.101, 1.090, 1.103, 1.131, 1.173, 1.231, 1.299, 1.369, 1.459, 1.547,
++                1.500, 1.403, 1.316, 1.251, 1.176, 1.116, 1.073, 1.045, 1.037, 1.049, 1.078, 1.120, 1.177, 1.261, 1.316, 1.405, 1.508,
++                1.453, 1.358, 1.290, 1.211, 1.136, 1.073, 1.030, 1.012, 1.006, 1.020, 1.039, 1.078, 1.134, 1.213, 1.285, 1.374, 1.478,
++                1.428, 1.349, 1.260, 1.177, 1.104, 1.046, 1.012, 1.000, 1.008, 1.008, 1.020, 1.058, 1.112, 1.194, 1.262, 1.364, 1.449,
++                1.418, 1.336, 1.253, 1.164, 1.084, 1.031, 1.007, 1.000, 1.004, 1.011, 1.022, 1.043, 1.101, 1.181, 1.254, 1.341, 1.445,
++                1.408, 1.326, 1.236, 1.150, 1.070, 1.022, 1.005, 0.996, 1.000, 1.005, 1.009, 1.036, 1.077, 1.164, 1.240, 1.341, 1.429,
++                1.397, 1.320, 1.230, 1.139, 1.064, 1.017, 1.001, 1.003, 1.007, 1.001, 1.010, 1.029, 1.072, 1.154, 1.231, 1.321, 1.417,
++                1.399, 1.330, 1.233, 1.151, 1.073, 1.021, 1.010, 1.003, 1.009, 1.007, 1.015, 1.030, 1.078, 1.164, 1.238, 1.322, 1.432,
++                1.422, 1.341, 1.256, 1.175, 1.092, 1.044, 1.017, 1.014, 1.016, 1.020, 1.023, 1.042, 1.097, 1.182, 1.262, 1.340, 1.443,
++                1.446, 1.358, 1.279, 1.196, 1.123, 1.061, 1.032, 1.025, 1.023, 1.025, 1.033, 1.067, 1.123, 1.209, 1.277, 1.361, 1.450,
++                1.463, 1.391, 1.297, 1.225, 1.147, 1.089, 1.049, 1.030, 1.029, 1.033, 1.059, 1.094, 1.157, 1.231, 1.304, 1.388, 1.465,
++                1.509, 1.417, 1.334, 1.268, 1.195, 1.136, 1.088, 1.069, 1.064, 1.071, 1.102, 1.143, 1.210, 1.268, 1.334, 1.428, 1.512,
++                1.550, 1.476, 1.385, 1.305, 1.252, 1.196, 1.153, 1.123, 1.120, 1.127, 1.157, 1.197, 1.259, 1.312, 1.391, 1.476, 1.562,
++                1.629, 1.524, 1.427, 1.358, 1.302, 1.248, 1.202, 1.187, 1.185, 1.191, 1.222, 1.257, 1.308, 1.363, 1.446, 1.533, 1.615,
++                1.776, 1.547, 1.468, 1.388, 1.338, 1.297, 1.260, 1.240, 1.233, 1.245, 1.268, 1.302, 1.352, 1.411, 1.488, 1.591, 1.768 ]
++          gb: [ 1.708, 1.542, 1.435, 1.368, 1.309, 1.265, 1.236, 1.215, 1.205, 1.210, 1.237, 1.272, 1.321, 1.388, 1.471, 1.584, 1.909,
++                1.628, 1.489, 1.393, 1.329, 1.268, 1.222, 1.190, 1.157, 1.151, 1.159, 1.187, 1.229, 1.275, 1.340, 1.428, 1.527, 1.713,
++                1.557, 1.450, 1.354, 1.287, 1.222, 1.169, 1.128, 1.102, 1.095, 1.106, 1.133, 1.174, 1.226, 1.300, 1.371, 1.475, 1.590,
++                1.504, 1.408, 1.312, 1.243, 1.176, 1.112, 1.070, 1.046, 1.039, 1.052, 1.079, 1.122, 1.175, 1.257, 1.320, 1.417, 1.546,
++                1.461, 1.367, 1.282, 1.201, 1.129, 1.069, 1.030, 1.004, 1.006, 1.019, 1.039, 1.077, 1.136, 1.216, 1.290, 1.388, 1.517,
++                1.447, 1.353, 1.263, 1.177, 1.099, 1.044, 1.012, 1.002, 1.004, 1.010, 1.021, 1.058, 1.113, 1.196, 1.268, 1.368, 1.496,
++                1.435, 1.339, 1.247, 1.158, 1.081, 1.030, 1.010, 1.002, 1.008, 1.010, 1.018, 1.044, 1.096, 1.180, 1.257, 1.363, 1.488,
++                1.421, 1.334, 1.233, 1.148, 1.071, 1.021, 1.004, 1.003, 1.004, 1.008, 1.012, 1.033, 1.082, 1.165, 1.243, 1.348, 1.471,
++                1.415, 1.319, 1.227, 1.139, 1.061, 1.016, 1.003, 1.001, 1.005, 1.007, 1.008, 1.029, 1.075, 1.156, 1.234, 1.338, 1.460,
++                1.423, 1.336, 1.235, 1.150, 1.072, 1.024, 1.010, 1.002, 1.011, 1.012, 1.016, 1.032, 1.080, 1.167, 1.244, 1.341, 1.469,
++                1.441, 1.350, 1.258, 1.177, 1.094, 1.038, 1.017, 1.016, 1.012, 1.019, 1.024, 1.044, 1.094, 1.182, 1.262, 1.352, 1.485,
++                1.463, 1.364, 1.281, 1.199, 1.118, 1.060, 1.033, 1.022, 1.024, 1.026, 1.032, 1.064, 1.127, 1.210, 1.280, 1.372, 1.492,
++                1.481, 1.387, 1.304, 1.220, 1.144, 1.087, 1.054, 1.031, 1.032, 1.038, 1.063, 1.100, 1.159, 1.230, 1.304, 1.401, 1.508,
++                1.519, 1.422, 1.339, 1.261, 1.190, 1.133, 1.092, 1.069, 1.063, 1.075, 1.099, 1.147, 1.205, 1.270, 1.342, 1.443, 1.557,
++                1.566, 1.476, 1.385, 1.314, 1.250, 1.195, 1.157, 1.127, 1.119, 1.130, 1.156, 1.203, 1.257, 1.319, 1.390, 1.496, 1.611,
++                1.654, 1.536, 1.433, 1.363, 1.306, 1.251, 1.216, 1.192, 1.192, 1.196, 1.227, 1.262, 1.315, 1.365, 1.453, 1.552, 1.662,
++                1.810, 1.570, 1.485, 1.409, 1.351, 1.311, 1.272, 1.258, 1.248, 1.257, 1.286, 1.317, 1.359, 1.429, 1.508, 1.613, 1.810 ]
++          gr: [ 1.708, 1.542, 1.435, 1.368, 1.309, 1.265, 1.236, 1.215, 1.205, 1.210, 1.237, 1.272, 1.321, 1.388, 1.471, 1.584, 1.909,
++                1.628, 1.489, 1.393, 1.329, 1.268, 1.222, 1.190, 1.157, 1.151, 1.159, 1.187, 1.229, 1.275, 1.340, 1.428, 1.527, 1.713,
++                1.557, 1.450, 1.354, 1.287, 1.222, 1.169, 1.128, 1.102, 1.095, 1.106, 1.133, 1.174, 1.226, 1.300, 1.371, 1.475, 1.590,
++                1.504, 1.408, 1.312, 1.243, 1.176, 1.112, 1.070, 1.046, 1.039, 1.052, 1.079, 1.122, 1.175, 1.257, 1.320, 1.417, 1.546,
++                1.461, 1.367, 1.282, 1.201, 1.129, 1.069, 1.030, 1.004, 1.006, 1.019, 1.039, 1.077, 1.136, 1.216, 1.290, 1.388, 1.517,
++                1.447, 1.353, 1.263, 1.177, 1.099, 1.044, 1.012, 1.002, 1.004, 1.010, 1.021, 1.058, 1.113, 1.196, 1.268, 1.368, 1.496,
++                1.435, 1.339, 1.247, 1.158, 1.081, 1.030, 1.010, 1.002, 1.008, 1.010, 1.018, 1.044, 1.096, 1.180, 1.257, 1.363, 1.488,
++                1.421, 1.334, 1.233, 1.148, 1.071, 1.021, 1.004, 1.003, 1.004, 1.008, 1.012, 1.033, 1.082, 1.165, 1.243, 1.348, 1.471,
++                1.415, 1.319, 1.227, 1.139, 1.061, 1.016, 1.003, 1.001, 1.005, 1.007, 1.008, 1.029, 1.075, 1.156, 1.234, 1.338, 1.460,
++                1.423, 1.336, 1.235, 1.150, 1.072, 1.024, 1.010, 1.002, 1.011, 1.012, 1.016, 1.032, 1.080, 1.167, 1.244, 1.341, 1.469,
++                1.441, 1.350, 1.258, 1.177, 1.094, 1.038, 1.017, 1.016, 1.012, 1.019, 1.024, 1.044, 1.094, 1.182, 1.262, 1.352, 1.485,
++                1.463, 1.364, 1.281, 1.199, 1.118, 1.060, 1.033, 1.022, 1.024, 1.026, 1.032, 1.064, 1.127, 1.210, 1.280, 1.372, 1.492,
++                1.481, 1.387, 1.304, 1.220, 1.144, 1.087, 1.054, 1.031, 1.032, 1.038, 1.063, 1.100, 1.159, 1.230, 1.304, 1.401, 1.508,
++                1.519, 1.422, 1.339, 1.261, 1.190, 1.133, 1.092, 1.069, 1.063, 1.075, 1.099, 1.147, 1.205, 1.270, 1.342, 1.443, 1.557,
++                1.566, 1.476, 1.385, 1.314, 1.250, 1.195, 1.157, 1.127, 1.119, 1.130, 1.156, 1.203, 1.257, 1.319, 1.390, 1.496, 1.611,
++                1.654, 1.536, 1.433, 1.363, 1.306, 1.251, 1.216, 1.192, 1.192, 1.196, 1.227, 1.262, 1.315, 1.365, 1.453, 1.552, 1.662,
++                1.810, 1.570, 1.485, 1.409, 1.351, 1.311, 1.272, 1.258, 1.248, 1.257, 1.286, 1.317, 1.359, 1.429, 1.508, 1.613, 1.810 ]
++          r: [ 1.855, 1.649, 1.522, 1.444, 1.363, 1.323, 1.285, 1.265, 1.247, 1.253, 1.277, 1.322, 1.377, 1.462, 1.560, 1.695, 2.079,
++                1.744, 1.586, 1.479, 1.382, 1.323, 1.260, 1.229, 1.188, 1.179, 1.184, 1.215, 1.260, 1.313, 1.390, 1.492, 1.606, 1.837,
++                1.671, 1.533, 1.420, 1.341, 1.266, 1.209, 1.159, 1.128, 1.118, 1.130, 1.157, 1.211, 1.268, 1.343, 1.429, 1.540, 1.703,
++                1.603, 1.477, 1.371, 1.290, 1.212, 1.140, 1.093, 1.058, 1.055, 1.065, 1.098, 1.148, 1.200, 1.293, 1.367, 1.478, 1.645,
++                1.550, 1.436, 1.333, 1.243, 1.163, 1.094, 1.045, 1.015, 1.019, 1.031, 1.050, 1.095, 1.156, 1.247, 1.330, 1.437, 1.606,
++                1.534, 1.413, 1.306, 1.213, 1.128, 1.065, 1.024, 1.009, 1.012, 1.016, 1.026, 1.067, 1.133, 1.221, 1.298, 1.424, 1.572,
++                1.515, 1.395, 1.299, 1.192, 1.108, 1.046, 1.014, 1.009, 1.008, 1.012, 1.023, 1.057, 1.103, 1.206, 1.292, 1.411, 1.573,
++                1.503, 1.391, 1.281, 1.179, 1.093, 1.038, 1.013, 1.007, 1.005, 1.010, 1.012, 1.041, 1.095, 1.185, 1.282, 1.392, 1.549,
++                1.488, 1.379, 1.272, 1.173, 1.085, 1.032, 1.007, 1.005, 1.007, 1.007, 1.016, 1.040, 1.089, 1.185, 1.266, 1.383, 1.537,
++                1.507, 1.386, 1.277, 1.185, 1.092, 1.034, 1.011, 1.010, 1.010, 1.013, 1.012, 1.037, 1.095, 1.191, 1.276, 1.386, 1.548,
++                1.520, 1.413, 1.304, 1.201, 1.117, 1.050, 1.026, 1.021, 1.011, 1.020, 1.030, 1.051, 1.105, 1.204, 1.294, 1.395, 1.564,
++                1.548, 1.429, 1.321, 1.235, 1.139, 1.084, 1.045, 1.030, 1.029, 1.033, 1.042, 1.073, 1.142, 1.235, 1.314, 1.423, 1.575,
++                1.565, 1.446, 1.357, 1.263, 1.177, 1.112, 1.066, 1.043, 1.040, 1.048, 1.066, 1.110, 1.182, 1.256, 1.347, 1.450, 1.597,
++                1.614, 1.500, 1.393, 1.311, 1.224, 1.161, 1.112, 1.086, 1.083, 1.083, 1.116, 1.169, 1.228, 1.306, 1.385, 1.501, 1.643,
++                1.665, 1.555, 1.448, 1.364, 1.294, 1.231, 1.182, 1.154, 1.140, 1.155, 1.177, 1.234, 1.289, 1.359, 1.450, 1.558, 1.721,
++                1.771, 1.627, 1.506, 1.424, 1.349, 1.294, 1.243, 1.228, 1.224, 1.218, 1.262, 1.295, 1.358, 1.419, 1.523, 1.631, 1.788,
++                1.960, 1.694, 1.585, 1.488, 1.435, 1.374, 1.332, 1.308, 1.304, 1.315, 1.337, 1.375, 1.429, 1.507, 1.599, 1.720, 1.976 ]
+   - Af:
+       coarse-step: 58
+       fine-step: 16
+diff --git a/src/ipa/mtk-isp6s/data/imx616.yaml b/src/ipa/mtk-isp6s/data/imx616.yaml
+index c2189f9..056ff16 100644
+--- a/src/ipa/mtk-isp6s/data/imx616.yaml
++++ b/src/ipa/mtk-isp6s/data/imx616.yaml
+@@ -39,4 +39,76 @@ algorithms:
+                  -0.0488,  1.2188, -0.1699,
+                   0.1895, -1.0039,  1.8145 ]
+   - BlackLevelCorrection:
++  - LensShadingCorrection:
++      # Gains over the whole field of view, 17 rows of 17, at the light in K
++      sets:
++        - ct: 5000
++          b: [ 3.605, 2.936, 2.433, 2.128, 1.946, 1.814, 1.710, 1.644, 1.623, 1.633, 1.678, 1.774, 1.901, 2.064, 2.321, 2.768, 3.440,
++                3.223, 2.642, 2.229, 1.985, 1.813, 1.674, 1.575, 1.511, 1.488, 1.501, 1.548, 1.636, 1.765, 1.927, 2.142, 2.506, 3.072,
++                2.882, 2.388, 2.064, 1.850, 1.674, 1.534, 1.435, 1.377, 1.354, 1.364, 1.411, 1.497, 1.625, 1.788, 1.979, 2.269, 2.750,
++                2.631, 2.214, 1.943, 1.732, 1.550, 1.415, 1.322, 1.268, 1.245, 1.257, 1.300, 1.381, 1.505, 1.670, 1.860, 2.113, 2.515,
++                2.455, 2.096, 1.843, 1.632, 1.451, 1.323, 1.237, 1.183, 1.162, 1.173, 1.217, 1.294, 1.408, 1.570, 1.769, 2.014, 2.350,
++                2.326, 2.015, 1.768, 1.553, 1.377, 1.256, 1.169, 1.112, 1.091, 1.102, 1.151, 1.228, 1.338, 1.494, 1.695, 1.938, 2.237,
++                2.243, 1.967, 1.717, 1.499, 1.330, 1.209, 1.119, 1.060, 1.038, 1.053, 1.101, 1.181, 1.293, 1.445, 1.643, 1.886, 2.167,
++                2.202, 1.935, 1.679, 1.465, 1.303, 1.178, 1.084, 1.028, 1.010, 1.022, 1.072, 1.155, 1.264, 1.412, 1.611, 1.851, 2.122,
++                2.187, 1.924, 1.673, 1.456, 1.290, 1.168, 1.075, 1.017, 1.000, 1.012, 1.062, 1.144, 1.254, 1.402, 1.595, 1.833, 2.106,
++                2.202, 1.936, 1.685, 1.468, 1.303, 1.180, 1.085, 1.028, 1.010, 1.023, 1.070, 1.152, 1.263, 1.409, 1.604, 1.849, 2.123,
++                2.246, 1.968, 1.718, 1.501, 1.333, 1.210, 1.116, 1.057, 1.038, 1.051, 1.097, 1.176, 1.287, 1.435, 1.635, 1.883, 2.152,
++                2.318, 2.024, 1.770, 1.556, 1.384, 1.257, 1.166, 1.108, 1.087, 1.100, 1.145, 1.224, 1.332, 1.485, 1.688, 1.931, 2.217,
++                2.436, 2.101, 1.846, 1.637, 1.460, 1.327, 1.236, 1.181, 1.160, 1.169, 1.212, 1.291, 1.402, 1.558, 1.758, 2.004, 2.327,
++                2.612, 2.208, 1.944, 1.739, 1.557, 1.419, 1.324, 1.269, 1.250, 1.254, 1.296, 1.376, 1.493, 1.656, 1.850, 2.102, 2.488,
++                2.865, 2.380, 2.066, 1.858, 1.680, 1.537, 1.439, 1.379, 1.357, 1.363, 1.407, 1.490, 1.614, 1.779, 1.971, 2.248, 2.715,
++                3.198, 2.622, 2.224, 1.989, 1.819, 1.676, 1.574, 1.512, 1.485, 1.493, 1.544, 1.628, 1.754, 1.912, 2.114, 2.461, 3.005,
++                3.559, 2.876, 2.394, 2.109, 1.931, 1.798, 1.696, 1.632, 1.607, 1.616, 1.666, 1.753, 1.869, 2.027, 2.266, 2.686, 3.338 ]
++          gb: [ 3.601, 2.954, 2.458, 2.158, 1.982, 1.850, 1.740, 1.672, 1.646, 1.664, 1.719, 1.821, 1.956, 2.127, 2.395, 2.864, 3.571,
++                3.230, 2.666, 2.252, 2.008, 1.840, 1.700, 1.595, 1.528, 1.503, 1.521, 1.576, 1.673, 1.811, 1.980, 2.199, 2.582, 3.199,
++                2.886, 2.404, 2.084, 1.868, 1.691, 1.551, 1.449, 1.387, 1.364, 1.379, 1.432, 1.525, 1.662, 1.837, 2.036, 2.336, 2.851,
++                2.632, 2.224, 1.956, 1.743, 1.562, 1.427, 1.331, 1.273, 1.251, 1.268, 1.316, 1.403, 1.534, 1.710, 1.911, 2.173, 2.594,
++                2.454, 2.110, 1.855, 1.639, 1.459, 1.331, 1.241, 1.185, 1.163, 1.177, 1.227, 1.311, 1.431, 1.601, 1.811, 2.069, 2.422,
++                2.324, 2.025, 1.775, 1.556, 1.381, 1.258, 1.170, 1.112, 1.089, 1.103, 1.155, 1.239, 1.355, 1.520, 1.733, 1.989, 2.300,
++                2.241, 1.966, 1.718, 1.499, 1.329, 1.208, 1.117, 1.058, 1.036, 1.053, 1.104, 1.187, 1.305, 1.468, 1.677, 1.929, 2.222,
++                2.197, 1.935, 1.683, 1.465, 1.298, 1.175, 1.084, 1.026, 1.009, 1.023, 1.073, 1.157, 1.273, 1.431, 1.637, 1.891, 2.180,
++                2.185, 1.921, 1.673, 1.453, 1.286, 1.166, 1.074, 1.016, 1.000, 1.013, 1.063, 1.146, 1.261, 1.416, 1.624, 1.881, 2.162,
++                2.203, 1.933, 1.684, 1.466, 1.301, 1.178, 1.084, 1.027, 1.009, 1.023, 1.073, 1.157, 1.273, 1.429, 1.635, 1.892, 2.178,
++                2.244, 1.973, 1.722, 1.505, 1.335, 1.211, 1.118, 1.057, 1.037, 1.053, 1.103, 1.186, 1.303, 1.461, 1.671, 1.929, 2.216,
++                2.331, 2.031, 1.784, 1.568, 1.391, 1.263, 1.170, 1.110, 1.088, 1.103, 1.153, 1.236, 1.352, 1.515, 1.727, 1.983, 2.285,
++                2.460, 2.120, 1.867, 1.653, 1.473, 1.339, 1.243, 1.185, 1.164, 1.177, 1.225, 1.307, 1.427, 1.596, 1.807, 2.063, 2.405,
++                2.638, 2.240, 1.971, 1.760, 1.577, 1.437, 1.337, 1.277, 1.256, 1.268, 1.313, 1.399, 1.525, 1.702, 1.907, 2.166, 2.575,
++                2.898, 2.418, 2.102, 1.887, 1.708, 1.562, 1.458, 1.394, 1.368, 1.381, 1.429, 1.521, 1.653, 1.828, 2.029, 2.314, 2.811,
++                3.243, 2.670, 2.264, 2.027, 1.854, 1.707, 1.603, 1.535, 1.504, 1.518, 1.573, 1.667, 1.799, 1.967, 2.179, 2.536, 3.130,
++                3.612, 2.936, 2.449, 2.158, 1.978, 1.842, 1.733, 1.667, 1.636, 1.650, 1.706, 1.800, 1.926, 2.091, 2.340, 2.786, 3.484 ]
++          gr: [ 3.623, 2.969, 2.468, 2.163, 1.986, 1.849, 1.737, 1.670, 1.643, 1.658, 1.715, 1.820, 1.955, 2.130, 2.403, 2.878, 3.600,
++                3.248, 2.678, 2.259, 2.011, 1.843, 1.703, 1.596, 1.528, 1.504, 1.518, 1.577, 1.672, 1.812, 1.987, 2.209, 2.597, 3.221,
++                2.902, 2.419, 2.090, 1.872, 1.694, 1.550, 1.451, 1.387, 1.363, 1.378, 1.432, 1.526, 1.664, 1.841, 2.046, 2.352, 2.873,
++                2.644, 2.241, 1.964, 1.748, 1.565, 1.427, 1.332, 1.275, 1.251, 1.267, 1.316, 1.406, 1.538, 1.718, 1.924, 2.189, 2.617,
++                2.463, 2.120, 1.863, 1.644, 1.462, 1.332, 1.243, 1.188, 1.165, 1.179, 1.230, 1.314, 1.437, 1.613, 1.826, 2.083, 2.438,
++                2.335, 2.033, 1.782, 1.563, 1.385, 1.260, 1.172, 1.114, 1.092, 1.106, 1.158, 1.243, 1.361, 1.529, 1.744, 2.002, 2.317,
++                2.257, 1.977, 1.723, 1.504, 1.335, 1.212, 1.119, 1.059, 1.038, 1.055, 1.106, 1.192, 1.310, 1.472, 1.686, 1.944, 2.243,
++                2.211, 1.942, 1.688, 1.470, 1.303, 1.178, 1.085, 1.027, 1.010, 1.025, 1.074, 1.161, 1.278, 1.436, 1.648, 1.907, 2.193,
++                2.190, 1.930, 1.677, 1.457, 1.290, 1.166, 1.073, 1.017, 1.000, 1.013, 1.064, 1.149, 1.267, 1.424, 1.633, 1.891, 2.178,
++                2.208, 1.946, 1.691, 1.471, 1.304, 1.180, 1.085, 1.027, 1.009, 1.025, 1.074, 1.158, 1.277, 1.435, 1.643, 1.900, 2.188,
++                2.257, 1.984, 1.732, 1.511, 1.339, 1.213, 1.118, 1.058, 1.038, 1.053, 1.104, 1.188, 1.306, 1.467, 1.678, 1.939, 2.229,
++                2.336, 2.042, 1.792, 1.572, 1.394, 1.264, 1.171, 1.112, 1.088, 1.103, 1.154, 1.237, 1.356, 1.522, 1.735, 1.993, 2.301,
++                2.464, 2.129, 1.874, 1.657, 1.474, 1.338, 1.243, 1.185, 1.163, 1.176, 1.224, 1.307, 1.431, 1.604, 1.814, 2.073, 2.415,
++                2.653, 2.249, 1.977, 1.764, 1.579, 1.436, 1.335, 1.276, 1.255, 1.265, 1.311, 1.398, 1.526, 1.707, 1.916, 2.175, 2.581,
++                2.912, 2.428, 2.106, 1.891, 1.710, 1.561, 1.456, 1.393, 1.366, 1.376, 1.427, 1.518, 1.650, 1.831, 2.036, 2.322, 2.822,
++                3.242, 2.674, 2.270, 2.030, 1.853, 1.704, 1.599, 1.531, 1.501, 1.511, 1.569, 1.663, 1.798, 1.965, 2.178, 2.546, 3.144,
++                3.611, 2.935, 2.449, 2.157, 1.976, 1.836, 1.724, 1.657, 1.629, 1.640, 1.696, 1.793, 1.924, 2.089, 2.341, 2.798, 3.500 ]
++          r: [ 3.945, 3.200, 2.642, 2.310, 2.114, 1.963, 1.839, 1.764, 1.733, 1.754, 1.827, 1.944, 2.099, 2.301, 2.613, 3.171, 4.035,
++                3.515, 2.870, 2.405, 2.139, 1.959, 1.803, 1.683, 1.606, 1.576, 1.598, 1.667, 1.777, 1.941, 2.139, 2.389, 2.839, 3.570,
++                3.117, 2.575, 2.214, 1.985, 1.794, 1.633, 1.520, 1.448, 1.420, 1.438, 1.501, 1.610, 1.769, 1.974, 2.204, 2.549, 3.159,
++                2.817, 2.369, 2.077, 1.848, 1.647, 1.493, 1.383, 1.318, 1.290, 1.308, 1.368, 1.471, 1.622, 1.832, 2.065, 2.362, 2.856,
++                2.615, 2.240, 1.969, 1.734, 1.532, 1.384, 1.280, 1.217, 1.190, 1.208, 1.268, 1.364, 1.507, 1.711, 1.951, 2.241, 2.645,
++                2.470, 2.147, 1.878, 1.641, 1.444, 1.301, 1.200, 1.134, 1.108, 1.125, 1.186, 1.283, 1.419, 1.615, 1.862, 2.148, 2.500,
++                2.374, 2.080, 1.808, 1.569, 1.381, 1.243, 1.140, 1.071, 1.046, 1.063, 1.125, 1.224, 1.359, 1.549, 1.795, 2.079, 2.409,
++                2.324, 2.042, 1.767, 1.529, 1.343, 1.203, 1.099, 1.032, 1.010, 1.028, 1.086, 1.185, 1.321, 1.505, 1.743, 2.032, 2.355,
++                2.305, 2.030, 1.755, 1.513, 1.329, 1.191, 1.084, 1.019, 1.000, 1.015, 1.074, 1.171, 1.305, 1.486, 1.725, 2.017, 2.334,
++                2.328, 2.049, 1.772, 1.530, 1.345, 1.206, 1.099, 1.031, 1.012, 1.028, 1.087, 1.185, 1.319, 1.499, 1.738, 2.033, 2.352,
++                2.382, 2.093, 1.820, 1.579, 1.387, 1.246, 1.141, 1.069, 1.045, 1.064, 1.122, 1.221, 1.356, 1.539, 1.783, 2.076, 2.400,
++                2.472, 2.158, 1.891, 1.654, 1.454, 1.306, 1.200, 1.132, 1.105, 1.123, 1.182, 1.280, 1.417, 1.606, 1.848, 2.139, 2.489,
++                2.629, 2.259, 1.985, 1.754, 1.549, 1.393, 1.284, 1.217, 1.189, 1.205, 1.266, 1.363, 1.501, 1.700, 1.943, 2.234, 2.621,
++                2.856, 2.397, 2.107, 1.878, 1.669, 1.508, 1.392, 1.320, 1.293, 1.308, 1.365, 1.467, 1.612, 1.818, 2.059, 2.356, 2.820,
++                3.159, 2.605, 2.259, 2.023, 1.819, 1.653, 1.529, 1.451, 1.421, 1.437, 1.495, 1.602, 1.758, 1.962, 2.194, 2.531, 3.115,
++                3.558, 2.905, 2.442, 2.180, 1.986, 1.815, 1.693, 1.610, 1.572, 1.589, 1.656, 1.765, 1.922, 2.118, 2.364, 2.790, 3.486,
++                4.012, 3.213, 2.650, 2.326, 2.128, 1.967, 1.835, 1.756, 1.719, 1.733, 1.801, 1.916, 2.066, 2.259, 2.551, 3.076, 3.901 ]
+ ...
+diff --git a/src/ipa/mtk-isp6s/data/imx766.yaml b/src/ipa/mtk-isp6s/data/imx766.yaml
+index 8dd1596..1b2ea57 100644
+--- a/src/ipa/mtk-isp6s/data/imx766.yaml
++++ b/src/ipa/mtk-isp6s/data/imx766.yaml
+@@ -39,6 +39,78 @@ algorithms:
+                  -0.0488,  1.2188, -0.1699,
+                   0.1895, -1.0039,  1.8145 ]
+   - BlackLevelCorrection:
++  - LensShadingCorrection:
++      # Gains over the whole field of view, 17 rows of 17, at the light in K
++      sets:
++        - ct: 5000
++          b: [ 2.131, 1.992, 1.905, 1.799, 1.705, 1.632, 1.588, 1.562, 1.572, 1.586, 1.614, 1.673, 1.747, 1.855, 1.972, 2.057, 2.269,
++                2.022, 1.846, 1.733, 1.630, 1.539, 1.478, 1.437, 1.411, 1.407, 1.418, 1.458, 1.506, 1.579, 1.685, 1.806, 1.922, 2.130,
++                1.944, 1.778, 1.665, 1.569, 1.489, 1.419, 1.372, 1.337, 1.334, 1.348, 1.388, 1.451, 1.519, 1.616, 1.729, 1.867, 2.059,
++                1.903, 1.721, 1.608, 1.508, 1.433, 1.350, 1.289, 1.245, 1.232, 1.264, 1.313, 1.392, 1.469, 1.547, 1.666, 1.802, 2.020,
++                1.868, 1.665, 1.548, 1.456, 1.378, 1.283, 1.202, 1.150, 1.139, 1.165, 1.231, 1.323, 1.414, 1.496, 1.610, 1.744, 1.970,
++                1.836, 1.631, 1.512, 1.423, 1.334, 1.230, 1.139, 1.089, 1.074, 1.101, 1.164, 1.264, 1.375, 1.465, 1.572, 1.708, 1.936,
++                1.798, 1.605, 1.494, 1.402, 1.306, 1.191, 1.090, 1.043, 1.029, 1.054, 1.120, 1.222, 1.338, 1.439, 1.544, 1.683, 1.915,
++                1.780, 1.583, 1.473, 1.385, 1.276, 1.157, 1.065, 1.014, 1.001, 1.020, 1.084, 1.184, 1.306, 1.417, 1.520, 1.663, 1.885,
++                1.782, 1.570, 1.467, 1.377, 1.270, 1.151, 1.060, 1.008, 1.000, 1.010, 1.073, 1.170, 1.292, 1.409, 1.519, 1.662, 1.895,
++                1.800, 1.583, 1.480, 1.390, 1.287, 1.166, 1.081, 1.029, 1.019, 1.035, 1.092, 1.195, 1.314, 1.428, 1.528, 1.675, 1.919,
++                1.828, 1.597, 1.500, 1.408, 1.307, 1.205, 1.109, 1.060, 1.046, 1.066, 1.133, 1.230, 1.344, 1.446, 1.549, 1.699, 1.934,
++                1.830, 1.629, 1.515, 1.423, 1.336, 1.243, 1.155, 1.106, 1.094, 1.118, 1.182, 1.273, 1.376, 1.464, 1.574, 1.717, 1.948,
++                1.868, 1.673, 1.551, 1.452, 1.379, 1.297, 1.228, 1.180, 1.175, 1.197, 1.253, 1.333, 1.413, 1.502, 1.614, 1.756, 1.992,
++                1.904, 1.725, 1.602, 1.507, 1.437, 1.364, 1.312, 1.278, 1.262, 1.286, 1.332, 1.398, 1.462, 1.552, 1.674, 1.823, 2.028,
++                1.934, 1.779, 1.666, 1.570, 1.488, 1.423, 1.380, 1.356, 1.345, 1.360, 1.395, 1.446, 1.515, 1.613, 1.743, 1.884, 2.075,
++                1.972, 1.834, 1.737, 1.632, 1.539, 1.470, 1.425, 1.405, 1.400, 1.415, 1.444, 1.501, 1.566, 1.672, 1.802, 1.925, 2.092,
++                2.117, 1.964, 1.900, 1.789, 1.687, 1.615, 1.578, 1.552, 1.550, 1.560, 1.600, 1.646, 1.723, 1.833, 1.953, 2.034, 2.223 ]
++          gb: [ 2.571, 2.330, 2.180, 2.024, 1.897, 1.798, 1.742, 1.707, 1.695, 1.709, 1.748, 1.815, 1.909, 2.047, 2.203, 2.340, 2.711,
++                2.350, 2.114, 1.937, 1.793, 1.681, 1.592, 1.532, 1.498, 1.492, 1.503, 1.538, 1.597, 1.682, 1.808, 1.966, 2.143, 2.430,
++                2.240, 2.024, 1.848, 1.711, 1.610, 1.522, 1.458, 1.412, 1.399, 1.416, 1.461, 1.522, 1.603, 1.725, 1.870, 2.070, 2.335,
++                2.184, 1.935, 1.769, 1.637, 1.534, 1.442, 1.362, 1.306, 1.284, 1.305, 1.367, 1.445, 1.534, 1.646, 1.792, 1.980, 2.278,
++                2.117, 1.855, 1.695, 1.566, 1.468, 1.357, 1.259, 1.194, 1.177, 1.198, 1.270, 1.364, 1.467, 1.575, 1.717, 1.892, 2.211,
++                2.075, 1.804, 1.648, 1.532, 1.415, 1.292, 1.188, 1.118, 1.097, 1.120, 1.194, 1.299, 1.419, 1.532, 1.667, 1.850, 2.166,
++                2.040, 1.773, 1.615, 1.502, 1.379, 1.241, 1.133, 1.066, 1.042, 1.068, 1.138, 1.246, 1.377, 1.500, 1.633, 1.816, 2.135,
++                2.005, 1.748, 1.597, 1.478, 1.347, 1.208, 1.096, 1.031, 1.006, 1.027, 1.097, 1.210, 1.348, 1.478, 1.606, 1.786, 2.098,
++                1.998, 1.738, 1.587, 1.470, 1.335, 1.198, 1.084, 1.020, 1.000, 1.017, 1.083, 1.192, 1.330, 1.464, 1.596, 1.779, 2.101,
++                2.017, 1.749, 1.603, 1.482, 1.349, 1.216, 1.107, 1.041, 1.022, 1.038, 1.105, 1.216, 1.351, 1.480, 1.611, 1.798, 2.115,
++                2.043, 1.772, 1.621, 1.502, 1.380, 1.254, 1.143, 1.080, 1.059, 1.080, 1.149, 1.256, 1.377, 1.503, 1.640, 1.824, 2.141,
++                2.063, 1.799, 1.647, 1.522, 1.407, 1.302, 1.200, 1.135, 1.119, 1.140, 1.206, 1.307, 1.417, 1.529, 1.665, 1.858, 2.181,
++                2.115, 1.847, 1.687, 1.558, 1.456, 1.365, 1.280, 1.220, 1.203, 1.224, 1.283, 1.375, 1.467, 1.571, 1.717, 1.907, 2.223,
++                2.163, 1.926, 1.753, 1.627, 1.525, 1.445, 1.375, 1.321, 1.304, 1.326, 1.379, 1.452, 1.527, 1.637, 1.792, 1.990, 2.292,
++                2.215, 2.002, 1.838, 1.705, 1.593, 1.507, 1.456, 1.413, 1.402, 1.416, 1.457, 1.509, 1.594, 1.713, 1.867, 2.077, 2.362,
++                2.276, 2.090, 1.931, 1.791, 1.667, 1.570, 1.518, 1.493, 1.479, 1.493, 1.523, 1.582, 1.667, 1.795, 1.961, 2.138, 2.397,
++                2.494, 2.248, 2.118, 1.963, 1.830, 1.736, 1.679, 1.641, 1.631, 1.647, 1.688, 1.746, 1.843, 1.974, 2.141, 2.294, 2.620 ]
++          gr: [ 2.571, 2.330, 2.180, 2.024, 1.897, 1.798, 1.742, 1.707, 1.695, 1.709, 1.748, 1.815, 1.909, 2.047, 2.203, 2.340, 2.711,
++                2.350, 2.114, 1.937, 1.793, 1.681, 1.592, 1.532, 1.498, 1.492, 1.503, 1.538, 1.597, 1.682, 1.808, 1.966, 2.143, 2.430,
++                2.240, 2.024, 1.848, 1.711, 1.610, 1.522, 1.458, 1.412, 1.399, 1.416, 1.461, 1.522, 1.603, 1.725, 1.870, 2.070, 2.335,
++                2.184, 1.935, 1.769, 1.637, 1.534, 1.442, 1.362, 1.306, 1.284, 1.305, 1.367, 1.445, 1.534, 1.646, 1.792, 1.980, 2.278,
++                2.117, 1.855, 1.695, 1.566, 1.468, 1.357, 1.259, 1.194, 1.177, 1.198, 1.270, 1.364, 1.467, 1.575, 1.717, 1.892, 2.211,
++                2.075, 1.804, 1.648, 1.532, 1.415, 1.292, 1.188, 1.118, 1.097, 1.120, 1.194, 1.299, 1.419, 1.532, 1.667, 1.850, 2.166,
++                2.040, 1.773, 1.615, 1.502, 1.379, 1.241, 1.133, 1.066, 1.042, 1.068, 1.138, 1.246, 1.377, 1.500, 1.633, 1.816, 2.135,
++                2.005, 1.748, 1.597, 1.478, 1.347, 1.208, 1.096, 1.031, 1.006, 1.027, 1.097, 1.210, 1.348, 1.478, 1.606, 1.786, 2.098,
++                1.998, 1.738, 1.587, 1.470, 1.335, 1.198, 1.084, 1.020, 1.000, 1.017, 1.083, 1.192, 1.330, 1.464, 1.596, 1.779, 2.101,
++                2.017, 1.749, 1.603, 1.482, 1.349, 1.216, 1.107, 1.041, 1.022, 1.038, 1.105, 1.216, 1.351, 1.480, 1.611, 1.798, 2.115,
++                2.043, 1.772, 1.621, 1.502, 1.380, 1.254, 1.143, 1.080, 1.059, 1.080, 1.149, 1.256, 1.377, 1.503, 1.640, 1.824, 2.141,
++                2.063, 1.799, 1.647, 1.522, 1.407, 1.302, 1.200, 1.135, 1.119, 1.140, 1.206, 1.307, 1.417, 1.529, 1.665, 1.858, 2.181,
++                2.115, 1.847, 1.687, 1.558, 1.456, 1.365, 1.280, 1.220, 1.203, 1.224, 1.283, 1.375, 1.467, 1.571, 1.717, 1.907, 2.223,
++                2.163, 1.926, 1.753, 1.627, 1.525, 1.445, 1.375, 1.321, 1.304, 1.326, 1.379, 1.452, 1.527, 1.637, 1.792, 1.990, 2.292,
++                2.215, 2.002, 1.838, 1.705, 1.593, 1.507, 1.456, 1.413, 1.402, 1.416, 1.457, 1.509, 1.594, 1.713, 1.867, 2.077, 2.362,
++                2.276, 2.090, 1.931, 1.791, 1.667, 1.570, 1.518, 1.493, 1.479, 1.493, 1.523, 1.582, 1.667, 1.795, 1.961, 2.138, 2.397,
++                2.494, 2.248, 2.118, 1.963, 1.830, 1.736, 1.679, 1.641, 1.631, 1.647, 1.688, 1.746, 1.843, 1.974, 2.141, 2.294, 2.620 ]
++          r: [ 2.064, 1.910, 1.825, 1.735, 1.653, 1.585, 1.548, 1.526, 1.520, 1.536, 1.556, 1.608, 1.677, 1.778, 1.882, 1.955, 2.216,
++                1.919, 1.769, 1.668, 1.563, 1.490, 1.436, 1.399, 1.381, 1.385, 1.391, 1.411, 1.458, 1.513, 1.606, 1.707, 1.827, 2.025,
++                1.856, 1.721, 1.606, 1.510, 1.446, 1.393, 1.351, 1.320, 1.313, 1.327, 1.365, 1.405, 1.464, 1.550, 1.652, 1.783, 1.966,
++                1.812, 1.664, 1.549, 1.458, 1.404, 1.343, 1.284, 1.245, 1.234, 1.250, 1.298, 1.362, 1.417, 1.498, 1.601, 1.736, 1.927,
++                1.781, 1.610, 1.500, 1.419, 1.349, 1.276, 1.205, 1.162, 1.147, 1.166, 1.225, 1.297, 1.379, 1.450, 1.554, 1.677, 1.888,
++                1.750, 1.577, 1.477, 1.391, 1.323, 1.230, 1.147, 1.097, 1.083, 1.103, 1.167, 1.252, 1.344, 1.424, 1.522, 1.645, 1.863,
++                1.730, 1.550, 1.448, 1.376, 1.298, 1.192, 1.108, 1.053, 1.035, 1.055, 1.122, 1.212, 1.310, 1.401, 1.498, 1.619, 1.836,
++                1.710, 1.539, 1.445, 1.362, 1.273, 1.163, 1.080, 1.026, 1.006, 1.029, 1.088, 1.184, 1.292, 1.385, 1.477, 1.604, 1.822,
++                1.705, 1.535, 1.430, 1.361, 1.268, 1.160, 1.071, 1.017, 1.001, 1.020, 1.076, 1.173, 1.279, 1.381, 1.468, 1.596, 1.823,
++                1.719, 1.536, 1.442, 1.372, 1.272, 1.173, 1.088, 1.035, 1.022, 1.041, 1.095, 1.189, 1.300, 1.395, 1.478, 1.613, 1.838,
++                1.730, 1.558, 1.455, 1.380, 1.304, 1.207, 1.120, 1.070, 1.063, 1.078, 1.134, 1.222, 1.318, 1.411, 1.500, 1.632, 1.863,
++                1.749, 1.575, 1.470, 1.392, 1.324, 1.246, 1.167, 1.117, 1.107, 1.127, 1.184, 1.258, 1.347, 1.427, 1.518, 1.656, 1.881,
++                1.779, 1.622, 1.509, 1.423, 1.359, 1.295, 1.231, 1.182, 1.173, 1.197, 1.245, 1.316, 1.385, 1.455, 1.559, 1.695, 1.913,
++                1.815, 1.667, 1.557, 1.466, 1.403, 1.353, 1.307, 1.273, 1.262, 1.274, 1.321, 1.374, 1.424, 1.498, 1.613, 1.759, 1.949,
++                1.853, 1.715, 1.613, 1.525, 1.450, 1.401, 1.362, 1.336, 1.327, 1.344, 1.372, 1.417, 1.469, 1.553, 1.669, 1.811, 1.998,
++                1.894, 1.778, 1.683, 1.590, 1.502, 1.435, 1.408, 1.391, 1.391, 1.396, 1.422, 1.459, 1.528, 1.611, 1.735, 1.860, 2.028,
++                2.013, 1.880, 1.808, 1.710, 1.618, 1.558, 1.526, 1.499, 1.496, 1.508, 1.542, 1.585, 1.648, 1.745, 1.856, 1.946, 2.151 ]
+   - Af:
+       coarse-step: 70
+       fine-step: 16
+diff --git a/src/ipa/mtk-isp6s/ipa_context.h b/src/ipa/mtk-isp6s/ipa_context.h
+index 9b24ba7..da8e09e 100644
+--- a/src/ipa/mtk-isp6s/ipa_context.h
++++ b/src/ipa/mtk-isp6s/ipa_context.h
+@@ -25,6 +25,9 @@ namespace ipa::mtk_isp6s {
+ 
+ struct IPASessionConfiguration {
+ 	agc::Session agc;
++	/* The frame is mirrored across or down */
++	bool hflip = false;
++	bool vflip = false;
+ };
+ 
+ struct IPAActiveState {
+diff --git a/src/ipa/mtk-isp6s/mtk-isp6s.cpp b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+index 2367e8e..c13d620 100644
+--- a/src/ipa/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+@@ -178,6 +178,8 @@ int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
+ 	context_.lensControls = ipaConfig.lensControls;
+ 
+ 	context_.configuration = {};
++	context_.configuration.hflip = ipaConfig.hflip;
++	context_.configuration.vflip = ipaConfig.vflip;
+ 	context_.activeState = {};
+ 	context_.frameContexts.clear();
+ 	converging_ = false;
+diff --git a/src/ipa/mtk-isp6s/params.h b/src/ipa/mtk-isp6s/params.h
+index 0e3f082..1b18671 100644
+--- a/src/ipa/mtk-isp6s/params.h
++++ b/src/ipa/mtk-isp6s/params.h
+@@ -19,6 +19,7 @@ enum class BlockType : uint16_t {
+ 	Blc,
+ 	Wb,
+ 	Ccm,
++	Lsc,
+ };
+ 
+ namespace details {
+@@ -38,6 +39,7 @@ struct block_type<BlockType::id> {					\
+ MTK_ISP6S_DEFINE_BLOCK_TYPE(Blc, blc, BLC);
+ MTK_ISP6S_DEFINE_BLOCK_TYPE(Wb, wb, WB);
+ MTK_ISP6S_DEFINE_BLOCK_TYPE(Ccm, ccm, CCM);
++MTK_ISP6S_DEFINE_BLOCK_TYPE(Lsc, lsc, LSC);
+ 
+ struct params_traits {
+ 	using id_type = BlockType;
+diff --git a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+index 55623e3..2efa59d 100644
+--- a/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/libcamera/pipeline/mtk-isp6s/mtk-isp6s.cpp
+@@ -464,7 +464,9 @@ int PipelineHandlerMtkIsp6s::configure(Camera *camera, CameraConfiguration *c)
+ 	data->scalerCrop_ = sensorInfo.analogCrop;
+ 
+ 	ControlInfoMap ipaControls;
+-	ret = data->ipa_->configure({ sensorInfo, data->sensor_->controls(), lensControls(data) },
++	ret = data->ipa_->configure({ sensorInfo, data->sensor_->controls(), lensControls(data),
++				      !!(config->combinedTransform_ & Transform::HFlip),
++				      !!(config->combinedTransform_ & Transform::VFlip) },
+ 				    &ipaControls);
+ 	if (ret) {
+ 		LOG(MtkIsp6s, Error) << "Failed to configure the IPA: " << ret;
+@@ -917,7 +919,8 @@ int PipelineHandlerMtkIsp6s::loadIPA(MtkIsp6sCameraData *data)
+ 							       "uncalibrated.yaml");
+ 	ControlInfoMap ipaControls;
+ 	ret = data->ipa_->init({ tuningFile, data->sensor_->model() },
+-			       { sensorInfo, data->sensor_->controls(), lensControls(data) },
++			       { sensorInfo, data->sensor_->controls(), lensControls(data),
++				 false, false },
+ 			       &ipaControls);
+ 	if (ret) {
+ 		LOG(MtkIsp6s, Error) << "Failed to initialise the IPA: " << ret;
+-- 
+2.55.0
+

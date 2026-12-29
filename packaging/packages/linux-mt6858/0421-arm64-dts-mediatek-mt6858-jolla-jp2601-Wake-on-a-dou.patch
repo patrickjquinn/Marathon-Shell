@@ -1,0 +1,25 @@
+From 83f5d307d55af70a49a5b0811cbbc20586ee6b25 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 12:03:09 +0000
+Subject: [PATCH 421/421] arm64: dts: mediatek: mt6858-jolla-jp2601: Wake on a
+ double tap
+
+---
+ arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+index 94a5d51..f89d337 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6858-jolla-jp2601.dts
+@@ -1601,6 +1601,7 @@
+ 		vdd-supply = <&reg_ts_vdd>;
+ 		vddio-supply = <&reg_ts_vddio>;
+ 		panel = <&panel>;
++		wakeup-source;
+ 		touchscreen-size-x = <1032>;
+ 		touchscreen-size-y = <2272>;
+ 	};
+-- 
+2.55.0
+
