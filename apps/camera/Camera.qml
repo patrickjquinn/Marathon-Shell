@@ -86,6 +86,8 @@ QtObject {
         required property CameraController controller
         // Clockwise degrees that stand the photo upright.
         property int orientation
+        // A front camera's photo keeps the viewfinder's mirror image.
+        property bool mirrored
         property size resolution
         readonly property bool ready: controller.active && !_pending
         property bool _pending
@@ -96,7 +98,7 @@ QtObject {
 
         function captureToLocation(path) {
             _pending = true;
-            controller.capturePhoto(path, orientation);
+            controller.capturePhoto(path, orientation, mirrored);
         }
 
         onResolutionChanged: controller.photoResolution = resolution.width > 0 ? resolution : Qt.size(-1, -1)
@@ -192,6 +194,7 @@ QtObject {
     readonly property ImageCaptureControl imageCapture: ImageCaptureControl {
         controller: root.controller
         orientation: root.metaData.orientation
+        mirrored: root.position === Camera.FrontFace
     }
     readonly property CameraRecorder videoRecorder: CameraRecorder {
         controller: root.controller
