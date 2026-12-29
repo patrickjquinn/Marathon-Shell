@@ -2,10 +2,10 @@ import QtQuick
 
 // When the fingerprint sensor listens on the lock screen, and the power key
 // where it is also the sensor (the JP2601). A wake opens the sensor at once;
-// a PIN or a finger that unlocks closes it. A press that began while a
-// finger was being read is a touch and never locks, nor does a lone press
-// just after a match; with no finger on the sensor a press locks as ever,
-// and two in a row do too. When the screen blanks by itself, the sensor is
+// a PIN or a finger that unlocks closes it. A press locks and blanks, on the
+// lock screen too: every press touches the sensor, so a touch says nothing
+// about what it is for. Only the press whose finger matched does not, nor a
+// lone one just after a match. When the screen blanks by itself, the sensor is
 // let go only after grace, so a finger already on it can still match. A
 // blank the user asks for lets it go at once, and a match before the next
 // wake doesn't unlock. Every state here ends by itself.
@@ -18,8 +18,6 @@ Item {
     property bool available: false
     // A PIN or a finger has unlocked; the session is opening.
     property bool unlocking: false
-    // A finger is on the sensor, being read.
-    property bool reading: false
     property int doubleTap: 400
     // After a match, how long a lone press is still taken as its touch.
     property int afterMatch: 600
@@ -30,8 +28,9 @@ Item {
     // Until the next wake, at most grace + doubleTap.
     readonly property bool shut: heldShut.running
     property bool asked: false
-    // The press now down began on a finger being read.
-    property bool pressOnRead: false
+    // The key is down, and the finger on it has matched.
+    property bool keyIsDown: false
+    property bool pressMatched: false
 
     signal listen
     signal stop
@@ -46,31 +45,31 @@ Item {
         blankRequested();
     }
 
-    // Only on the lock screen: once unlocked, a press locks at once.
     function keyDown() {
-        pressOnRead = reading && locked;
+        keyIsDown = true;
+        pressMatched = false;
+    }
+
+    function keyUp() {
+        keyIsDown = false;
     }
 
     // A finger matched: the press that touched it may lift just after.
     function matched() {
+        pressMatched = keyIsDown;
         sinceMatch.restart();
     }
 
     // A short power-key press: true when it should lock and blank.
     function shortPressLocks(): bool {
-        const onRead = pressOnRead;
-        pressOnRead = false;
-        if (onRead || (locked && sinceMatch.running && !pressGap.running)) {
+        if (pressMatched || (locked && sinceMatch.running && !pressGap.running)) {
+            pressMatched = false;
             pressGap.start();
             return false;
         }
-        if (!listening || !reading || pressGap.running) {
-            pressGap.stop();
-            blankAsked();
-            return true;
-        }
-        pressGap.start();
-        return false;
+        pressGap.stop();
+        blankAsked();
+        return true;
     }
 
     function open() {
