@@ -1,0 +1,25 @@
+From fd4d4e5ea29c54db8dc25bad5101f67a22397f46 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 16:55:17 +0000
+Subject: [PATCH 426/426] arm64: configs: mt6858: Build in the DVFSRC driver
+
+So that DRAM and VCORE scale from the start of boot.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/configs/mt6858.config | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/configs/mt6858.config b/arch/arm64/configs/mt6858.config
+index fd42837..02c8a44 100644
+--- a/arch/arm64/configs/mt6858.config
++++ b/arch/arm64/configs/mt6858.config
+@@ -124,3 +124,5 @@ CONFIG_VIDEO_DW9719=m
+ CONFIG_MTK_VCP_MBOX=m
+ CONFIG_MTK_VCP=m
+ CONFIG_VIDEO_MEDIATEK_VCODEC=m
++# DRAM and VCORE scaling, from the start of boot.
++CONFIG_MTK_DVFSRC=y
+-- 
+2.55.0
+

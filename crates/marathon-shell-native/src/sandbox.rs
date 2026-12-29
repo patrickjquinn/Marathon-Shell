@@ -624,6 +624,8 @@ fn sandbox(runner: &Runner, app: Option<&App>) -> Vec<String> {
             },
         ),
         ("DBUS_SYSTEM_BUS_ADDRESS", format!("unix:path={system_bus}")),
+        // For the proxy WebKit starts, whose bus is ours (packaging/packages/xdg-dbus-proxy).
+        ("XDG_DBUS_PROXY_NESTED", "1".to_owned()),
         (
             "MARATHON_SANDBOX_WRITABLE",
             env::join_paths(writable)

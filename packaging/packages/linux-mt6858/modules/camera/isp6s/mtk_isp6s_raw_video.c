@@ -279,6 +279,9 @@ static const struct v4l2_isp_params_block_type_info mtk_raw_params_blocks[] = {
 	[MTK_ISP6S_PARAMS_CCM] = {
 		sizeof(struct mtk_isp6s_params_ccm), mtk_raw_params_ccm_validate,
 	},
+	[MTK_ISP6S_PARAMS_LSC] = {
+		sizeof(struct mtk_isp6s_params_lsc), NULL,
+	},
 };
 
 /* Validate a params buffer and parse a kernel copy of it into buf->params. */
@@ -305,6 +308,8 @@ static int mtk_raw_params_prepare(struct mtk_raw *raw, struct mtk_raw_buffer *bu
 	if (ret)
 		goto out;
 
+	mtk_raw_lsc_put(raw, buf->lsc);
+	buf->lsc = NULL;
 	buf->params_set = 0;
 	buf->params.enabled = 0;
 	while (off < cfg->data_size) {
@@ -312,6 +317,20 @@ static int mtk_raw_params_prepare(struct mtk_raw *raw, struct mtk_raw_buffer *bu
 		u32 bit = BIT(h->type);
 
 		off += h->size;
+		if (h->type == MTK_ISP6S_PARAMS_LSC) {
+			struct mtk_raw_lsc_table *table = buf->lsc ?: mtk_raw_lsc_get(raw);
+
+			/* Eight tables in flight already: keep the current one. */
+			if (!table)
+				continue;
+			buf->lsc = table;
+			if (h->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE)
+				mtk_raw_lsc_identity(table);
+			else
+				memcpy(table->vaddr, ((const struct mtk_isp6s_params_lsc *)h)->coeff,
+				       sizeof(((const struct mtk_isp6s_params_lsc *)h)->coeff));
+			continue;
+		}
 		buf->params_set |= bit;
 		if (h->flags & V4L2_ISP_PARAMS_FL_BLOCK_DISABLE)
 			continue;
@@ -348,6 +367,16 @@ static int mtk_raw_buf_prepare(struct vb2_buffer *vb)
 	buf->daddr = vb2_dma_contig_plane_dma_addr(vb, 0);
 
 	return 0;
+}
+
+static void mtk_raw_buf_cleanup(struct vb2_buffer *vb)
+{
+	struct mtk_raw_video *node = vb2_get_drv_priv(vb->vb2_queue);
+	struct mtk_raw_buffer *buf = container_of(to_vb2_v4l2_buffer(vb),
+						  struct mtk_raw_buffer, vb);
+
+	mtk_raw_lsc_put(node->raw, buf->lsc);
+	buf->lsc = NULL;
 }
 
 static void mtk_raw_buf_queue(struct vb2_buffer *vb)
@@ -405,6 +434,7 @@ static const struct vb2_ops mtk_raw_vb2_ops = {
 	.queue_setup = mtk_raw_queue_setup,
 	.buf_prepare = mtk_raw_buf_prepare,
 	.buf_queue = mtk_raw_buf_queue,
+	.buf_cleanup = mtk_raw_buf_cleanup,
 	.start_streaming = mtk_raw_start_streaming,
 	.stop_streaming = mtk_raw_stop_streaming,
 };

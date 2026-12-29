@@ -1,0 +1,217 @@
+From 372f1727733a54f6a0cb8bb3be2792f1692867b0 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 12:03:09 +0000
+Subject: [PATCH 420/421] Input: hynitron-cst66xx - Wake the system on a double
+ tap
+
+With the panel off, a controller that is a wakeup source goes into its
+gesture mode instead of losing its power, and a double tap reports
+KEY_WAKEUP, from an input device of its own so that whoever waits for the
+key need not read every touch.
+
+Coming back with the panel, also check that the controller took its
+commands, as probing does, and take off any contact the panel went off
+under.
+---
+ drivers/input/touchscreen/hynitron-cst66xx.c | 107 ++++++++++++++++---
+ 1 file changed, 91 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/input/touchscreen/hynitron-cst66xx.c b/drivers/input/touchscreen/hynitron-cst66xx.c
+index f5f06d1..1c914de 100644
+--- a/drivers/input/touchscreen/hynitron-cst66xx.c
++++ b/drivers/input/touchscreen/hynitron-cst66xx.c
+@@ -19,6 +19,8 @@
+ #include <linux/interrupt.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/pm_wakeup.h>
++#include <linux/property.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/spi/spi.h>
+ #include <linux/unaligned.h>
+@@ -30,6 +32,7 @@
+ #define CST66XX_CMD_MODE_REPORT		0xd0000100
+ #define CST66XX_CMD_STOP_LP		0xd0000400
+ #define CST66XX_CMD_MODE_GESTURE_OFF	0xd0000c00
++#define CST66XX_CMD_MODE_GESTURE	0xd0000c01
+ #define CST66XX_CMD_REPORT_DONE		0xd00002ab
+ #define CST66XX_CMD_INFO		0xd0030000
+ #define CST66XX_CMD_REPORT		0xd0070000
+@@ -39,17 +42,21 @@
+ #define CST66XX_REPORT_HDR		4
+ #define CST66XX_POINT_LEN		5
+ #define CST66XX_REPORT_POS		0xff
++#define CST66XX_REPORT_GESTURE		0xf0
++#define CST66XX_GESTURE_DOUBLE_TAP	1
+ #define CST66XX_MAX_CONTACTS		10
+ #define CST66XX_BUF_LEN			64
+ 
+ struct cst66xx {
+ 	struct spi_device *spi;
+ 	struct input_dev *input;
++	struct input_dev *gestures;	/* set if a double tap can wake the system */
+ 	struct gpio_desc *reset;
+ 	struct touchscreen_properties prop;
+ 	struct regulator_bulk_data supplies[2];
+ 	struct drm_panel_follower follower;
+ 	bool powered;
++	bool gesture_mode;
+ 	u8 cmd[4];
+ 	u8 zero[CST66XX_BUF_LEN] __aligned(ARCH_DMA_MINALIGN);
+ 	u8 buf[CST66XX_BUF_LEN] __aligned(ARCH_DMA_MINALIGN);
+@@ -119,9 +126,12 @@ static int cst66xx_start(struct cst66xx *ts)
+ 	return ret ?: cst66xx_cmd(ts, CST66XX_CMD_MODE_REPORT, NULL, 0);
+ }
+ 
+-static int cst66xx_read_info(struct cst66xx *ts, u32 *res_x, u32 *res_y)
++/*
++ * Set the controller reporting and read its information, which shows that it
++ * took the commands: it can miss them for a while after a reset.
++ */
++static int cst66xx_start_checked(struct cst66xx *ts)
+ {
+-	struct device *dev = &ts->spi->dev;
+ 	u8 *info = ts->buf;
+ 	int ret, retry;
+ 
+@@ -129,14 +139,23 @@ static int cst66xx_read_info(struct cst66xx *ts, u32 *res_x, u32 *res_y)
+ 		ret = cst66xx_start(ts);
+ 		ret = ret ?: cst66xx_cmd(ts, CST66XX_CMD_INFO, info, CST66XX_INFO_LEN);
+ 		if (!ret && get_unaligned_le16(info + 2) == CST66XX_INFO_SIG)
+-			break;
++			return 0;
+ 		msleep(10);
+ 		cst66xx_cmd(ts, CST66XX_CMD_STOP_LP, NULL, 0);
+ 	}
+-	if (retry == 5) {
+-		dev_err(dev, "no CST66xx answers (%d): %*ph\n", ret, 16, info);
+-		return ret ?: -ENODEV;
+-	}
++	dev_err(&ts->spi->dev, "no CST66xx answers (%d): %*ph\n", ret, 16, info);
++	return ret ?: -ENODEV;
++}
++
++static int cst66xx_read_info(struct cst66xx *ts, u32 *res_x, u32 *res_y)
++{
++	struct device *dev = &ts->spi->dev;
++	u8 *info = ts->buf;
++	int ret;
++
++	ret = cst66xx_start_checked(ts);
++	if (ret)
++		return ret;
+ 
+ 	*res_x = get_unaligned_le16(info + 28);
+ 	*res_y = get_unaligned_le16(info + 30);
+@@ -175,7 +194,15 @@ static void cst66xx_report(struct cst66xx *ts)
+ 		dev_dbg(dev, "report checksum mismatch\n");
+ 		goto done;
+ 	}
+-	if (buf[2] != CST66XX_REPORT_POS)
++	if (buf[2] == CST66XX_REPORT_GESTURE && ts->gesture_mode &&
++	    buf[8] == CST66XX_GESTURE_DOUBLE_TAP) {
++		pm_wakeup_event(dev, 0);
++		input_report_key(ts->gestures, KEY_WAKEUP, 1);
++		input_sync(ts->gestures);
++		input_report_key(ts->gestures, KEY_WAKEUP, 0);
++		input_sync(ts->gestures);
++	}
++	if (buf[2] != CST66XX_REPORT_POS || ts->gesture_mode)
+ 		goto done;
+ 
+ 	for (i = keys; i < keys + fingers; i++) {
+@@ -233,21 +260,48 @@ static void cst66xx_power_off(void *data)
+ 	ts->powered = false;
+ }
+ 
++/* A finger on the panel as it goes off is not seen lifting. */
++static void cst66xx_release_contacts(struct cst66xx *ts)
++{
++	unsigned int i;
++
++	for (i = 0; i < CST66XX_MAX_CONTACTS; i++) {
++		input_mt_slot(ts->input, i);
++		input_mt_report_slot_inactive(ts->input);
++	}
++	input_mt_sync_frame(ts->input);
++	input_sync(ts->input);
++}
++
++static int cst66xx_watch_gestures(struct cst66xx *ts)
++{
++	int ret;
++
++	ret = cst66xx_cmd_len(ts, CST66XX_CMD_WAKE, 2, NULL, 0);
++	usleep_range(1200, 1500);
++	return ret ?: cst66xx_cmd(ts, CST66XX_CMD_MODE_GESTURE, NULL, 0);
++}
++
+ /*
+- * Nothing can be touched while the panel is off: the controller is
+- * powered down with it and comes back, reset and reporting, with it.
++ * While the panel is off, the controller watches for a double tap if it may
++ * wake the system, and is powered down if not. It comes back, reset and
++ * reporting, with the panel.
+  */
+ static int cst66xx_panel_prepared(struct drm_panel_follower *follower)
+ {
+ 	struct cst66xx *ts = container_of(follower, struct cst66xx, follower);
+ 	int ret;
+ 
+-	ret = cst66xx_power_on(ts);
+-	if (ret)
+-		return ret;
+-	ret = cst66xx_start(ts);
+-	if (ret)
+-		dev_warn(&ts->spi->dev, "no answer after power-up: %d\n", ret);
++	if (ts->powered) {
++		disable_irq(ts->spi->irq);
++		ts->gesture_mode = false;
++		cst66xx_reset(ts);
++	} else {
++		ret = cst66xx_power_on(ts);
++		if (ret)
++			return ret;
++	}
++	cst66xx_start_checked(ts);
+ 	enable_irq(ts->spi->irq);
+ 	return 0;
+ }
+@@ -257,6 +311,12 @@ static int cst66xx_panel_unpreparing(struct drm_panel_follower *follower)
+ 	struct cst66xx *ts = container_of(follower, struct cst66xx, follower);
+ 
+ 	disable_irq(ts->spi->irq);
++	cst66xx_release_contacts(ts);
++	if (device_may_wakeup(&ts->spi->dev) && !cst66xx_watch_gestures(ts)) {
++		ts->gesture_mode = true;
++		enable_irq(ts->spi->irq);
++		return 0;
++	}
+ 	cst66xx_power_off(ts);
+ 	return 0;
+ }
+@@ -325,6 +385,21 @@ static int cst66xx_probe(struct spi_device *spi)
+ 	if (ret)
+ 		return ret;
+ 
++	if (device_property_read_bool(dev, "wakeup-source")) {
++		ts->gestures = devm_input_allocate_device(dev);
++		if (!ts->gestures)
++			return -ENOMEM;
++		ts->gestures->name = "Hynitron CST66xx gestures";
++		ts->gestures->id.bustype = BUS_SPI;
++		input_set_capability(ts->gestures, EV_KEY, KEY_WAKEUP);
++		ret = input_register_device(ts->gestures);
++		if (ret)
++			return ret;
++		ret = devm_device_init_wakeup(dev);
++		if (ret)
++			return ret;
++	}
++
+ 	ret = devm_request_threaded_irq(dev, spi->irq, NULL, cst66xx_irq,
+ 					IRQF_ONESHOT | IRQF_NO_AUTOEN, dev_name(dev), ts);
+ 	if (ret)
+-- 
+2.55.0
+

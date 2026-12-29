@@ -81,6 +81,8 @@
 #define RAW_DMA_FLKO			BIT(12)
 #define RAW_DMA_CRZO			BIT(19)
 #define RAW_DMA_CRZBO			BIT(20)
+/* CAMCTL_DMA2_EN bits */
+#define RAW_DMA2_LSCI			BIT(3)
 
 /* SEL: CRP_R3 (IMGO crop) source in [13:12], front-end source in [11:9] */
 #define SEL_CRP_R3_SRC			GENMASK(13, 12)
@@ -158,6 +160,23 @@
 #define CRP_R3_Y_POS			0x0c84
 #define CRP_R6_X_POS			0x2640
 #define CRP_R6_Y_POS			0x2644
+/*
+ * LSC: lens shading, 16 x 16 blocks sized in Bayer quads. Its table, read by
+ * LSCI, has 12 coefficients of 16 bits for each of 4 channels in each block.
+ */
+#define LSC_CTL1			0x05c0
+#define LSC_CTL2			0x05c4	/* blocks across - 1 in [17:13], width */
+#define LSC_CTL3			0x05c8	/* blocks down - 1 in [17:13], height */
+#define LSC_LBLOCK			0x05cc	/* the last block's width and height */
+#define LSC_RATIO_0			0x05d0	/* strength by corner, 32 is whole */
+#define LSC_GAIN_TH			0x05dc
+#define LSC_RATIO_1			0x05e0
+#define LSC_UPB_B_GB			0x05e4
+#define LSC_UPB_GR_R			0x05e8
+#define LSC_CTL1_BASE			0x30400000
+#define LSC_NUM				GENMASK(17, 13)
+#define LSC_RATIO_FULL			0x20202020
+#define LSC_ROW_BYTES			(16 * 4 * 12 * 2)
 /* AA: AWB and AE statistics, written out by AAO */
 #define AA_AWB_STAT_EN			0x0a00
 #define AA_AWB_WIN_ORG			0x0a04
@@ -256,6 +275,7 @@
 #define DMA_CRZBO			0x4ba0
 #define DMA_AAHO			0x4430
 #define DMA_AAO				0x44a0
+#define DMA_LSCI			0x4390
 #define DMA_AFO				0x4510
 #define DMA_FLKO			0x4580
 #define DMA_BASE_ADDR			0x00
@@ -272,5 +292,6 @@
 #define DMA_ERR_IMGO			0x4068
 #define DMA_ERR_YUVO			0x4078
 #define DMA_ERR_AAO			0x4048
+#define DMA_ERR_LSCI			0x403c
 
 #endif /* __MTK_ISP6S_RAW_REGS_H__ */

@@ -414,6 +414,7 @@ static int mtk_raw_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct mtk_raw *raw;
+	unsigned int i;
 	int ret;
 
 	raw = devm_kzalloc(dev, sizeof(*raw), GFP_KERNEL);
@@ -452,6 +453,14 @@ static int mtk_raw_probe(struct platform_device *pdev)
 	ret = devm_request_irq(dev, raw->irq, mtk_raw_irq, IRQF_NO_AUTOEN, dev_name(dev), raw);
 	if (ret)
 		return ret;
+
+	/* A row to spare: whether LSCI reads one past its size is not known. */
+	for (i = 0; i < MTK_RAW_LSC_TABLES; i++) {
+		raw->lsc[i].vaddr = dmam_alloc_coherent(dev, PAGE_ALIGN(LSC_ROW_BYTES * 17),
+							&raw->lsc[i].daddr, GFP_KERNEL);
+		if (!raw->lsc[i].vaddr)
+			return -ENOMEM;
+	}
 
 	pm_runtime_set_autosuspend_delay(dev, MTK_RAW_AUTOSUSPEND_MS);
 	pm_runtime_use_autosuspend(dev);

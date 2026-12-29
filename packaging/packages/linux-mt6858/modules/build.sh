@@ -76,6 +76,7 @@ cp "$eccci/include/mt-plat/mtk_ccci_common.h" "$eccci/include/mt-plat/sync_write
 cp "$eccci/conn_md/include/conn_md_exp.h" "$m/include/"
 find "$m" -name BUILD.bazel -delete
 (cd "$m" && patch -p1 -s < "$here/modem/eccci.patch")
+(cd "$m" && patch -p1 -s < "$here/modem/no-vendor-dvfsrc.patch")
 kmake "$m" "$o/modem"
 mkdir -p "$out/modem"
 find "$o/modem" -name '*.ko' -exec sh -c \

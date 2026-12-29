@@ -194,10 +194,10 @@ class CameraController : public QObject {
     void    sendExposure();
     void    setTorch(bool on);
     void    followTorch();
-    void    onStillCaptured(const QImage &image);
+    void    onStillCaptured(const StillPhoto &photo);
     void    onStillFinished();
     void    onRecordingFinished(const QString &path, bool saved);
-    void    savePhoto(const QImage &image, const QString &fileName, int rotation);
+    void    savePhoto(const StillPhoto &photo, const QString &fileName, int rotation);
     void    setFocusState(FocusState state);
     void    fail(const QString &message);
 

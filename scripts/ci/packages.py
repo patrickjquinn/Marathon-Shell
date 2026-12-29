@@ -60,6 +60,7 @@ GROUPS = {
     "modemmanager": (["modemmanager-mtk-ccci"], [], [], False),
     "mmsd-tng": (["mmsd-tng"], [], [], False),
     "geoclue": (["geoclue"], [], [], False),
+    "xdg-dbus-proxy": (["xdg-dbus-proxy"], [], [], False),
     "shoal-pilotd": (["shoal-pilotd"], PILOT_SRC, [], False),
     "keel-mcp": (["keel-mcp"], PILOT_SRC, [], False),
     "marathon-gnssd": (["marathon-gnssd"], PILOT_SRC, [], False),
