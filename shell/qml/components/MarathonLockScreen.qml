@@ -853,7 +853,8 @@ Item {
                 // Only a fingerprint's outcome: the glyph alone says how to unlock.
                 // Above it, so the glyph stays put.
                 visible: text !== ""
-                text: lockScreen.fingerprintNote
+                // Without a word the sensor would only seem dead.
+                text: lockScreen.fingerprintNote || (Security.fingerprintAvailable && Security.fingerprintBlocked === "attempts" ? qsTr("PIN needed to use fingerprint") : "")
                 color: hintTone.glyph
                 style: Text.Outline
                 styleColor: hintTone.halo

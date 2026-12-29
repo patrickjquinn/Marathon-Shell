@@ -248,6 +248,18 @@ TestCase {
         compare(HapticManager.played, []);
     }
 
+    function test_tooManyMissesSayThatThePinIsNeeded() {
+        Security.fingerprintAvailable = true;
+        const label = findChild(lockScreen, "unlockLabel");
+        verify(!label.visible);
+        Security.fingerprintBlocked = "attempts";
+        verify(label.visible);
+        compare(label.text, "PIN needed to use fingerprint");
+        verify(label.width < lockScreen.width, "on one line");
+        Security.fingerprintBlocked = "";
+        verify(!label.visible);
+    }
+
     // The driver drops finger-present while it scores a held frame and
     // retakes: the reading stays lit through the gap.
     function test_theReadingHoldsThroughARetake() {
