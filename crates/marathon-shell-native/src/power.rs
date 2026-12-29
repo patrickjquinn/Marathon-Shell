@@ -773,6 +773,13 @@ fn watch_power_keys(qt: Qt) {
     }
 }
 
+/// A touchscreen that knows gestures, not a keyboard with a wake key.
+fn taps_to_wake(device: &evdev::Device) -> bool {
+    device
+        .supported_keys()
+        .is_some_and(|k| k.contains(KeyCode::KEY_WAKEUP) && k.iter().count() == 1)
+}
+
 /// Reads `device` at `path` on a thread of its own if it has a key the shell
 /// reads and no thread reads it yet; whether one now does.
 fn read_keys(qt: &Qt, path: &Path, mut device: evdev::Device) -> bool {
@@ -790,11 +797,7 @@ fn read_keys(qt: &Qt, path: &Path, mut device: evdev::Device) -> bool {
         HAS_ASSIST_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
         state_changed();
     }
-    // A touchscreen that knows gestures, not a keyboard with a wake key.
-    if device
-        .supported_keys()
-        .is_some_and(|k| k.contains(KeyCode::KEY_WAKEUP) && k.iter().count() == 1)
-    {
+    if taps_to_wake(&device) {
         HAS_TAP_TO_WAKE.store(true, std::sync::atomic::Ordering::Relaxed);
         state_changed();
     }
@@ -846,10 +849,8 @@ fn read_keys(qt: &Qt, path: &Path, mut device: evdev::Device) -> bool {
                     }
                 })
                 .ok();
-            } else if code == KeyCode::KEY_WAKEUP {
-                if value == 1 {
-                    qt.queue(|obj| obj.wake_tapped()).ok();
-                }
+            } else if (code, value) == (KeyCode::KEY_WAKEUP, 1) {
+                qt.queue(Power::wake_tapped).ok();
             } else if let Some(key) = side_key(code) {
                 qt.queue(move |obj| {
                     let key = QString::from(key);
