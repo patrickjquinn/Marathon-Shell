@@ -1,0 +1,59 @@
+From d4a874786e9d80cb2c2c7ab39e03e71c652b7643 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 13:49:39 +0000
+Subject: [PATCH] pmdomain: mediatek: Give up on a busy bus sooner, and say so
+
+A domain whose bus protection is not acknowledged cannot power off. The
+driver waited a second for that, and a device that needs the domain back
+waits for the power-off to end: on the Jolla Phone (MT6858) both the
+display's and the VCP's domain fail this way at screen-off, one after the
+other, so a wake within two seconds of it left the panel dark until 2.2 s
+after the screen had gone off, with the compositor blocked in its modeset.
+
+The acknowledge takes microseconds. Wait 10 ms, and report the domain and
+the bits that are missing.
+---
+ drivers/pmdomain/mediatek/mtk-pm-domains.c | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/pmdomain/mediatek/mtk-pm-domains.c b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+index a6e4e9a..510e13b 100644
+--- a/drivers/pmdomain/mediatek/mtk-pm-domains.c
++++ b/drivers/pmdomain/mediatek/mtk-pm-domains.c
+@@ -35,6 +35,8 @@
+ 
+ #define MTK_POLL_DELAY_US		10
+ #define MTK_POLL_TIMEOUT		USEC_PER_SEC
++/* The bus answers in microseconds, or not at all while something keeps it busy */
++#define MTK_BUS_PROT_POLL_TIMEOUT	(10 * USEC_PER_MSEC)
+ 
+ #define MTK_HWV_POLL_DELAY_US		5
+ #define MTK_HWV_POLL_TIMEOUT		(300 * USEC_PER_MSEC)
+@@ -246,15 +248,21 @@ static int scpsys_bus_protect_set(struct scpsys_domain *pd,
+ 	struct regmap *regmap = scpsys_bus_protect_get_regmap(pd, bpd);
+ 	u32 sta_mask = bpd->bus_prot_sta_mask;
+ 	u32 val;
++	int ret;
+ 
+ 	if (bpd->flags & BUS_PROT_REG_UPDATE)
+ 		regmap_set_bits(regmap, bpd->bus_prot_set, bpd->bus_prot_set_clr_mask);
+ 	else
+ 		regmap_write(regmap, bpd->bus_prot_set, bpd->bus_prot_set_clr_mask);
+ 
+-	return regmap_read_poll_timeout(sta_regmap, bpd->bus_prot_sta,
+-					val, (val & sta_mask) == sta_mask,
+-					MTK_POLL_DELAY_US, MTK_POLL_TIMEOUT);
++	ret = regmap_read_poll_timeout(sta_regmap, bpd->bus_prot_sta,
++				       val, (val & sta_mask) == sta_mask,
++				       MTK_POLL_DELAY_US, MTK_BUS_PROT_POLL_TIMEOUT);
++	if (ret)
++		dev_warn(pd->scpsys->dev, "%s: bus protection %x: %08x of %08x (%d)\n",
++			 pd->data->name, bpd->bus_prot_sta, val & sta_mask, sta_mask, ret);
++
++	return ret;
+ }
+ 
+ static int scpsys_bus_protect_enable(struct scpsys_domain *pd, u8 flags)
+-- 
+2.55.0
+
