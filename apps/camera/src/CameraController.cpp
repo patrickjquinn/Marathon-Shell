@@ -407,16 +407,12 @@ void CameraController::capturePhoto(const QString &path, int rotation, bool mirr
     QTimer::singleShot(kFlashLead, m_session, take);
 }
 
-void CameraController::onStillCaptured(const QImage &image) {
+void CameraController::onStillCaptured(const StillPhoto &photo) {
     const auto [fileName, rotation] = m_still;
     if (fileName.isEmpty())
         return;
     emit photoExposed();
-    if (image.isNull()) {
-        fail("Could not read the photo's frame");
-        return;
-    }
-    savePhoto(image, fileName, rotation);
+    savePhoto(photo, fileName, rotation);
 }
 
 void CameraController::onStillFinished() {
@@ -719,18 +715,22 @@ static QByteArray encodePhoto(const QImage &image, int rotation, bool mirrored, 
     return out;
 }
 
-void CameraController::savePhoto(const QImage &image, const QString &fileName, int rotation) {
+void CameraController::savePhoto(const StillPhoto &photo, const QString &fileName, int rotation) {
     QPointer<CameraController> self(this);
     const qint64               exposedAfter = m_photoClock.elapsed();
     const bool                 mirrored     = m_stillMirrored;
     const bool                 square       = m_squarePhotos;
     const qreal                zoom         = m_stillZoom;
-    QThreadPool::globalInstance()->start([self, image, fileName, rotation, mirrored, square, zoom,
+    QThreadPool::globalInstance()->start([self, photo, fileName, rotation, mirrored, square, zoom,
                                           exposedAfter] {
         QElapsedTimer clock;
         clock.start();
-        QString          error;
-        const QByteArray jpeg = encodePhoto(image, rotation, mirrored, square, zoom, &error);
+        QString    error;
+        QByteArray jpeg;
+        if (const QImage image = photo(); image.isNull())
+            error = QStringLiteral("Could not read the photo's frame");
+        else
+            jpeg = encodePhoto(image, rotation, mirrored, square, zoom, &error);
         // Under another name until whole: the camera roll shows the folder.
         const QString part = fileName + ".part";
         QFile         file(part);
