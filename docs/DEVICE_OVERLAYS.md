@@ -120,7 +120,7 @@ location (for host testing).
 | `PANEL_DPI` | `MARATHON_PANEL_DPI` | `0` | True panel DPI, used for the physical size the compositor advertises on `wl_output` (what Wayland clients such as Pacific scale web content by); 0 = the screen's reported size |
 | `NATIVE_SCALE` | `MARATHON_NATIVE_SCALE` | `0` | Wayland scale for native (GTK/Qt/Flatpak) apps at the default interface size; 0 = DPI/160. See `docs/NATIVE_APP_SCALE.md` |
 | `DOZE_DPMS` | `MARATHON_DOZE_DPMS` | `1` | Doze powers the display pipeline down (CRTC `ACTIVE=0`); `0` blanks the backlight only, for panels that don't recover from a stopped pixel stream (HyperPixel on RP1 DPI) |
-| `WIFI_POWERSAVE` | `MARATHON_WIFI_POWERSAVE` | `1` | Doze turns on Wi-Fi power save (`iw ... power_save on`); `0` leaves it off |
+| `WIFI_POWERSAVE` | `MARATHON_WIFI_POWERSAVE` | `1` | Wi-Fi power save (`iw ... power_save on`), and with the screen off the MediaTek driver's suspend mode; `0` leaves both off |
 | `WIFI_COUNTRY_FROM_TIMEZONE` | — | `0` | `1` = `marathon-wifi-country` sets the Wi-Fi regulatory country from the time zone (`zone.tab`) when a wiphy appears and when the zone changes. Only for a Wi-Fi driver known to take a country change: some vendor drivers hang the kernel on `iw reg set` |
 | `SCREEN_TIMEOUT_MS` | `MARATHON_SCREEN_TIMEOUT_MS` | `30000` | Default idle screen-off timeout until the user picks one; `0` = never (devices whose power key is out of reach, like the HackberryPi) |
 | `UI_SCALE` | `MARATHON_UI_SCALE` | `1` | The interface size a fresh install starts at, until the user picks one in setup or Settings (`userScaleFactor`); it multiplies the DPI's scale. Settings1 publishes it as `defaultUserScaleFactor`, which setup and Settings label "Default" |

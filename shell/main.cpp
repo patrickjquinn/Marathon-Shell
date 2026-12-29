@@ -1362,8 +1362,10 @@ int main(int argc, char *argv[]) {
                              debounceMs = -1;
                          }
                          if (wifiPowerSave)
-                             network->setWifiPowerSave(!on);
+                             network->setWifiIdle(!on);
                      });
+    if (wifiPowerSave)
+        network->setWifiIdle(!display->getScreenOn());
 
     // Proximity reads only during voice calls.
     QObject::connect(power, &Power::hasActiveCallsChanged, display,
