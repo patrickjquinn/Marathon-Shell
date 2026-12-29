@@ -4,7 +4,7 @@
 //   CASCADES_DRIVER=<script> app
 // One command a line; the app ends with status 3 at the first that fails.
 //   tap TEXT | tapat X Y | hold TEXT | swipe X Y X Y | type TEXT | key SEQUENCE
-//   wait MS | shot FILE | see TEXT | gone TEXT | tree
+//   wait MS | shot FILE | cover FILE | see TEXT | gone TEXT | tree
 #include <QAccessible>
 #include <QFile>
 #include <QGenericPlugin>
@@ -17,9 +17,11 @@
 
 namespace {
 
-    QQuickWindow *window() {
+    // The app's window, or its card in the task switcher.
+    QQuickWindow *window(bool cover = false) {
         for (QWindow *top : QGuiApplication::topLevelWindows())
-            if (auto *quick = qobject_cast<QQuickWindow *>(top); quick && quick->isVisible())
+            if (auto *quick = qobject_cast<QQuickWindow *>(top);
+                quick && quick->isVisible() && quick->title().startsWith(u"keel:cover") == cover)
                 return quick;
         return nullptr;
     }
@@ -108,6 +110,9 @@ namespace {
             int           pause   = 60;
             if (!window())
                 fail(QStringLiteral("no window"));
+            // The offscreen platform gives the focus to whatever was shown last.
+            if (!window()->isActive())
+                window()->requestActivate();
             if (line.isEmpty() || line.startsWith(u'#')) {
                 pause = 0;
             } else if (command == u"tap" || command == u"hold") {
@@ -138,8 +143,9 @@ namespace {
                 pause = 450;
             } else if (command == u"wait") {
                 pause = rest.toInt();
-            } else if (command == u"shot") {
-                if (!window()->grabWindow().save(rest))
+            } else if (command == u"shot" || command == u"cover") {
+                QQuickWindow *top = window(command == u"cover");
+                if (!top || !top->grabWindow().save(rest))
                     fail(QStringLiteral("cannot save"));
             } else if (command == u"see") {
                 if (!find(window()->contentItem(), rest))

@@ -370,6 +370,8 @@ namespace bb::cascades {
             return;
         delete m_coverWindow;
         m_coverWindow = new QQuickWindow;
+        // A picture on the card: the keyboard stays with the app.
+        m_coverWindow->setFlags(Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
         m_coverWindow->setTitle(title + u':' + bb::ApplicationInfo().title());
         m_coverWindow->setColor(Style::instance()->background());
         auto *view = new CoverView;
