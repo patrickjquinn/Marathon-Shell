@@ -1,0 +1,95 @@
+From 1a788e5b1e8619544cd654110898fd08ac5e5815 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 17:00:20 +0000
+Subject: [PATCH] Let a proxy run behind another proxy
+
+A proxy numbers its own messages above MAX_CLIENT_SERIAL and disconnects
+a client that does the same. With one proxy's bus being another proxy,
+as when WebKit starts one in an app's sandbox, the inner proxy's first
+message ends the connection.
+
+Told so by XDG_DBUS_PROXY_NESTED, a proxy takes the range below.
+---
+ flatpak-proxy.c | 29 +++++++++++++++++++++--------
+ 1 file changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/flatpak-proxy.c b/flatpak-proxy.c
+index e32c7d3..38b3a69 100644
+--- a/flatpak-proxy.c
++++ b/flatpak-proxy.c
+@@ -125,9 +125,9 @@
+  * This means we trust the bus to do message format validation, etc.
+  * (because we don't parse the body).
+  *
+- * Serial numbers larger than MAX_CLIENT_SERIAL reserved for messages created by the
++ * Serial numbers larger than get_max_client_serial () are reserved for messages created by the
+  * proxy itself (fake messages). This limits the possible values of serials
+- * available to the client to the value of MAX_CLIENT_SERIAL. Versions
++ * available to the client to that value. Versions
+  * older than 0.1.6 required monotonically increasing serials instead. This
+  * mechanism was dropped since it caused regular issues with multiple D-Bus
+  * clients.
+@@ -136,7 +136,7 @@
+  * connection after the initial Hello message, sending AddMatch,
+  * ListNames and GetNameOwner messages to get a proper view of who
+  * owns the names atm. Then we listen to NameOwnerChanged events for
+- * further updates. This causes some serials abow MAX_CLIENT_SERIAL to be
++ * further updates. This causes some serials above it to be
+  * used for "fake messages".
+  *
+  * After that the filter is strictly passive, in that we never
+@@ -194,7 +194,20 @@ typedef struct FlatpakProxyClient FlatpakProxyClient;
+ #define AUTH_BEGIN "BEGIN"
+ 
+ // Use a relatively hight number since there are not a lot of fake requests we need to do
+-#define MAX_CLIENT_SERIAL (G_MAXUINT32 - 65536)
++#define N_FAKE_SERIALS 65536
++
++/* A proxy whose bus is another proxy must keep its fake messages out of that
++ * one's range, or it is disconnected: the sandbox that starts it says so. */
++static guint32
++get_max_client_serial (void)
++{
++  static guint32 max = 0;
++
++  if (max == 0)
++    max = G_MAXUINT32 - N_FAKE_SERIALS * (g_getenv ("XDG_DBUS_PROXY_NESTED") ? 2 : 1);
++
++  return max;
++}
+ 
+ typedef enum {
+   /* The client has not sent BEGIN yet */
+@@ -539,7 +552,7 @@ flatpak_proxy_client_init (FlatpakProxyClient *client)
+   init_side (client, &client->client_side);
+   init_side (client, &client->bus_side);
+ 
+-  client->last_fake_serial = MAX_CLIENT_SERIAL;
++  client->last_fake_serial = get_max_client_serial ();
+   client->auth_buffer = g_byte_array_new ();
+   client->rewrite_reply = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_object_unref);
+   client->get_owner_reply = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL, g_free);
+@@ -2528,7 +2541,7 @@ queue_fake_message (FlatpakProxyClient *client, GDBusMessage *message, ExpectedR
+   Buffer *buffer;
+ 
+   client->last_fake_serial++;
+-  g_assert (client->last_fake_serial > MAX_CLIENT_SERIAL);
++  g_assert (client->last_fake_serial > get_max_client_serial ());
+   g_dbus_message_set_serial (message, client->last_fake_serial);
+   buffer = message_to_buffer (message);
+   g_object_unref (message);
+@@ -2691,9 +2704,9 @@ got_buffer_from_client (FlatpakProxyClient *client, ProxySide *side, Buffer *buf
+       if (!update_socket_messages (&client->client_side, buffer, header))
+         return;
+ 
+-      if (header->serial > MAX_CLIENT_SERIAL)
++      if (header->serial > get_max_client_serial ())
+         {
+-          g_warning ("Invalid client serial: Exceeds maximum value of %u", MAX_CLIENT_SERIAL);
++          g_warning ("Invalid client serial: Exceeds maximum value of %u", get_max_client_serial ());
+           side_closed (&client->client_side);
+           buffer_unref (buffer);
+           return;
+-- 
+2.55.0
+
