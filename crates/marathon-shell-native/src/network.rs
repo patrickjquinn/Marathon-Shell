@@ -114,8 +114,8 @@ pub mod qobject {
         /// The chip's power save: idles between beacons while the
         /// association, and push sockets, stay up.
         #[qinvokable]
-        #[cxx_name = "setWifiPowerSave"]
-        fn set_wifi_power_save(self: &Network, on: bool);
+        #[cxx_name = "setWifiIdle"]
+        fn set_wifi_idle(self: &Network, idle: bool);
         #[qinvokable]
         #[cxx_name = "enableWifi"]
         fn enable_wifi(self: &Network);
@@ -316,21 +316,22 @@ impl cxx_qt::Initialize for Network {
 
 impl Network {
     #[allow(clippy::unused_self, reason = "an invokable")]
-    fn set_wifi_power_save(&self, on: bool) {
+    fn set_wifi_idle(&self, idle: bool) {
         // marathon-iw-setcap.service grants iw cap_net_admin.
         io::spawn(async move {
-            let state = if on { "on" } else { "off" };
-            let iw = ["dev", "wlan0", "set", "power_save", state];
+            // With the screen on too: a radio that never sleeps cost a Jolla
+            // Phone 30 mA. Set again each time, as a driver restart drops it.
+            let iw = ["dev", "wlan0", "set", "power_save", "on"];
             if let Err(e) = blocking::unblock(move || {
                 std::process::Command::new("/usr/sbin/iw").args(iw).status()
             })
             .await
             {
-                log::warn("network", format_args!("iw power_save {state}: {e}"));
+                log::warn("network", format_args!("iw power_save on: {e}"));
             }
             // MediaTek's Android driver: in suspend mode its firmware filters
             // broadcasts and answers ARP, as Android has it with the screen off.
-            let mode = if on {
+            let mode = if idle {
                 "SETSUSPENDMODE 1"
             } else {
                 "SETSUSPENDMODE 0"
