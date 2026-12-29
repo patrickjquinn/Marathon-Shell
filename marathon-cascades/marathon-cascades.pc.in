@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@/marathon-cascades
+
+Name: Marathon Cascades
+Description: The Cascades API of BlackBerry 10 on Qt 6
+Version: @CASCADES_VERSION@
+Requires: Qt6Core Qt6Gui Qt6Network Qt6Qml Qt6Quick Qt6Sql
+Libs: -L${libdir} -lmarathon-cascades
+Cflags: -I${includedir}

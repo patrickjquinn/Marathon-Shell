@@ -1,0 +1,23 @@
+# CONFIG += cascades10, as BlackBerry 10's own projects have it: the app is
+# built on Marathon Cascades and Qt 6. Run as `qmake6 CONFIG+=device app.pro`
+# where the project keeps its sources in device {} scopes.
+
+isEmpty(CASCADES_PREFIX): CASCADES_PREFIX = $$[QT_INSTALL_PREFIX]
+isEmpty(CASCADES_INCLUDE): CASCADES_INCLUDE = $$CASCADES_PREFIX/include/marathon-cascades
+!isEmpty(CASCADES_LIBDIR): LIBS += -L$$CASCADES_LIBDIR -Wl,-rpath-link,$$CASCADES_LIBDIR
+
+INCLUDEPATH += $$CASCADES_INCLUDE $$CASCADES_INCLUDE/qt4
+QMAKE_CXXFLAGS += -include $$CASCADES_INCLUDE/qt4/qt4compat.h
+
+# BlackBerry 10's platform libraries: here all in one.
+CASCADES_PLATFORM_LIBS = bb bbcascades bbsystem bbdata bbdevice bbplatform bbmultimedia \
+    bbcascadesmultimedia bbcascadespickers bbutility bbutilityi18n bbnetwork camapi
+for(lib, CASCADES_PLATFORM_LIBS): LIBS -= -l$$lib
+LIBS += -lmarathon-cascades
+
+# Qt 6 needs C++17; BlackBerry 10's flags name older ones.
+QMAKE_CXXFLAGS -= -std=gnu++11 -std=c++11 -std=gnu++0x -std=c++0x
+QMAKE_CXXFLAGS += -std=gnu++17
+QT -= declarative
+QT += core gui network qml quick sql xml
+qtHaveModule(core5compat): QT += core5compat
