@@ -74,6 +74,8 @@ TestCase {
         verify(answer);
         mouseClick(answer);
         compare(Modem.callState, "active");
+        compare(UIStore.opened, [], "the call is answered first");
+        tryVerify(() => UIStore.opened.length === 1);
         compare(UIStore.opened, ["phone"]);
     }
 
@@ -110,6 +112,7 @@ TestCase {
 
     function test_aCallAnsweredElsewhereOpensThePhone() {
         host.item.connected();
+        tryVerify(() => UIStore.opened.length === 1);
         compare(UIStore.opened, ["phone"]);
         verify(!host.item.isRinging);
     }
