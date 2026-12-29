@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 09:30:00 +0800
+Subject: [PATCH] libipa: camera_sensor_helper: Add IMX134 helper
+
+The IMX134 is the P26's front camera. As the IMX111, its analogue gain
+is the usual Sony 256 / (256 - code) model: the driver's code 232 is
+10.67x as the stock gain table gives, and the black level is Sony's
+usual 64 at 10 bits. The exposure margin is the driver's, 8 lines.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ src/ipa/libipa/camera_sensor_helper.cpp | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -567,6 +567,21 @@
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("imx111", CameraSensorHelperImx111)
+ 
++class CameraSensorHelperImx134 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperImx134()
++	{
++		/* Sony's usual 64 at 10bits, as the IMX111. */
++		blackLevel_ = 4096;
++		/* The driver's control is the 256/(256-code) gain code. */
++		gain_ = AnalogueGainLinear{ 0, 256, -1, 256 };
++		/* The driver's frame length margin, 8 lines. */
++		exposureMargin_ = 8;
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("imx134", CameraSensorHelperImx134)
++
+ class CameraSensorHelperImx214 : public CameraSensorHelper
+ {
+ public:

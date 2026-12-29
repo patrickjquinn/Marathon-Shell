@@ -33,7 +33,7 @@ _pkgver=0.8.0
 _commit=5efdc682e5b54f7b9f793b1fbf99884d522fd9f9
 _gitdate=20261118
 pkgver=99999${_pkgver}_git$_gitdate
-pkgrel=16
+pkgrel=17
 pkgdesc="Linux camera framework"
 url="https://libcamera.org/"
 arch="aarch64 x86_64"
@@ -139,8 +139,11 @@ source="libcamera-$_commit.tar.gz::https://gitlab.freedesktop.org/camera/libcame
 	0074-pipeline-mtk-isp6s-Measure-the-focus-over-runs-of-pi.patch
 	0075-ipa-mtk-isp6s-data-Tune-the-exposure-and-autofocus.patch
 	0076-ipa-mtk-isp6s-Keep-the-AGC-and-AWB-state-across-conf.patch
+	0077-libipa-camera_sensor_helper-Add-IMX134-helper.patch
+	0078-libcamera-camera_sensor-Add-IMX134-sensor-properties.patch
 	s5kjn1.yaml
 	imx111.yaml
+	imx134.yaml
 	imx766.yaml
 	imx616.yaml
 	imx214.yaml
@@ -185,7 +188,7 @@ package() {
 	# The Q25's and the Jolla's cameras: colour and contrast for the software
 	# ISP.
 	install -Dm644 -t "$pkgdir"/usr/share/libcamera/ipa/softisp \
-		"$srcdir"/s5kjn1.yaml "$srcdir"/imx111.yaml \
+		"$srcdir"/s5kjn1.yaml "$srcdir"/imx111.yaml "$srcdir"/imx134.yaml \
 		"$srcdir"/imx766.yaml "$srcdir"/imx616.yaml "$srcdir"/imx214.yaml
 
 	# manual strip first..
@@ -236,6 +239,9 @@ tools() {
 }
 
 sha512sums="
+3e57612cdf5163c4ab1acd637580cc922654cf675dd681ed6bf6260c0b056c84f3e9a79bd41cc551004b33f326791c6f3bba9a30341b29b647dacda2cfead259  0077-libipa-camera_sensor_helper-Add-IMX134-helper.patch
+f0fa547ef2db7e83fd612a7b33bd880fda9cdcf6b7b8239c6f6b378701b94059a62ffcb0f4b48e0d2dee3e41bdf3205aec5bfb0e390d344a3e732dc0fa02f2b5  0078-libcamera-camera_sensor-Add-IMX134-sensor-properties.patch
+18ced0e5af58a0069638833589bf0f5d8f8c44d0131c89d69bfa070a062dc2a278490f2d4ec304928581dacf0e5801662f918f51bc837169b05076c56e1bd14d  imx134.yaml
 919c6b5bef0ef971b4ede67dbf0c5a4b1729fa27b74aacad81feefe3fb6c64d42baa2c1cdf8b2f210fcfa824d09f6e94c740d969f31a297f6ac24a40037c18b3  libcamera-$_commit.tar.gz
 9c7d10ef377c19a8de140ac641a7fa6e7eb06dceaf008462aacdd444ea3962ec9cf804bb4c873e0019eb5dce632c68b632da5725c1789e1935d18473217e7966  0001-libcamera-software_isp-Support-unpacked-14-bit-Bayer.patch
 39b11164f198a115996275698511235e6b172ec40ae9c4ee22c05f6b7b21472d56a54245e7e45f4533d7f67b3202899b654f23f239fe622a2ec28c3f20aa7448  0002-libcamera-shaders-Sample-the-texel-the-Bayer-phase-i.patch
