@@ -90,7 +90,8 @@ Item {
         answeredAt = Date.now();
         elapsed = 0;
         hide();
-        UIStore.openApp("phone", qsTr("Phone"), "");
+        // After the call is answered: starting an app takes a moment.
+        Qt.callLater(UIStore.openApp, "phone", qsTr("Phone"), "");
     }
 
     function decline() {
