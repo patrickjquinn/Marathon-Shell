@@ -22,7 +22,8 @@
 //! The same connection is Pacific's MPRIS player, `org.mpris.MediaPlayer2.pacific`
 //! (a fixed name: WebKit's own player names carry a process id, which the
 //! app's bus proxy cannot grant). It shows the tab that last played sound,
-//! and its play and pause come back to that tab ([`media`]).
+//! and its play and pause come back to that tab ([`media`]). The name is held
+//! only while there is such a tab: the shell shows a player for every name.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -130,6 +131,10 @@ struct MprisPlayer {
 }
 
 impl MprisPlayer {
+    fn has_media(&self) -> bool {
+        self.status != "Stopped"
+    }
+
     fn control(&self, action: &'static str) {
         let _ = self
             .thread
@@ -209,11 +214,11 @@ impl MprisPlayer {
     }
     #[zbus(property)]
     fn can_play(&self) -> bool {
-        self.status != "Stopped"
+        self.has_media()
     }
     #[zbus(property)]
     fn can_pause(&self) -> bool {
-        self.status != "Stopped"
+        self.has_media()
     }
     #[zbus(property)]
     fn can_seek(&self) -> bool {
@@ -238,6 +243,7 @@ pub fn media(status: &str, title: &str, site: &str) {
     if p.status == status && p.title == title && p.site == site {
         return;
     }
+    let was_shown = p.has_media();
     status.clone_into(&mut p.status);
     title.clone_into(&mut p.title);
     site.clone_into(&mut p.site);
@@ -251,29 +257,48 @@ pub fn media(status: &str, title: &str, site: &str) {
     if let Err(e) = sent {
         log::warn!("{MPRIS_NAME}: {e}");
     }
+    let shown = p.has_media();
+    drop(p);
+    if shown && !was_shown {
+        take(c, MPRIS_NAME);
+    } else if was_shown && !shown {
+        let_go(c, MPRIS_NAME);
+    }
+}
+
+fn take(c: &zbus::blocking::Connection, name: &str) {
+    if let Err(e) = c.request_name(name) {
+        log::warn!("cannot take {name}: {e}");
+    }
+}
+
+fn let_go(c: &zbus::blocking::Connection, name: &str) {
+    if let Err(e) = c.release_name(name) {
+        log::warn!("cannot release {name}: {e}");
+    }
 }
 
 static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
 
-/// Lets go of the bus name (the interface stays served on the connection).
+/// Lets go of the bus names (the interfaces stay served on the connection).
 pub fn release() {
     if let Some(c) = CONNECTION.get() {
-        for name in [BUS_NAME, MPRIS_NAME] {
-            if let Err(e) = c.release_name(name) {
-                log::warn!("cannot release {name}: {e}");
-            }
-        }
+        let_go(c, BUS_NAME);
+        let_go(c, MPRIS_NAME);
     }
 }
 
-/// Takes the bus name back after [`release`].
+/// Takes the bus names back after [`release`].
 pub fn reclaim() {
-    if let Some(c) = CONNECTION.get() {
-        for name in [BUS_NAME, MPRIS_NAME] {
-            if let Err(e) = c.request_name(name) {
-                log::warn!("cannot take {name} back: {e}");
-            }
-        }
+    let Some(c) = CONNECTION.get() else {
+        return;
+    };
+    take(c, BUS_NAME);
+    if c.object_server()
+        .interface::<_, MprisPlayer>(MPRIS_PATH)
+        .is_ok_and(|player| player.get().has_media())
+    {
+        take(c, MPRIS_NAME);
     }
 }
 
@@ -285,7 +310,6 @@ pub fn serve(thread: CxxQtThread<Pacific>) {
         .spawn(move || {
             let conn = zbus::blocking::connection::Builder::session()
                 .and_then(|b| b.name(BUS_NAME))
-                .and_then(|b| b.name(MPRIS_NAME))
                 .and_then(|b| {
                     b.serve_at(
                         OBJECT_PATH,

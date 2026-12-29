@@ -120,7 +120,7 @@ class CameraController : public QObject {
     Q_INVOKABLE void release();
     // Paths come from Captures (crates/marathon-app-native/src/camera.rs).
     // rotation: clockwise degrees that stand the photo upright.
-    Q_INVOKABLE void capturePhoto(const QString &path, int rotation);
+    Q_INVOKABLE void capturePhoto(const QString &path, int rotation, bool mirrored);
     // rotation: clockwise degrees that stand the video upright.
     Q_INVOKABLE void startRecording(const QString &path, const QString &posterPath, int rotation);
     Q_INVOKABLE void stopRecording();
@@ -241,9 +241,10 @@ class CameraController : public QObject {
 
     // A photo being taken: its path and rotation.
     std::pair<QString, int> m_still;
-    bool                    m_squarePhotos = false;
-    qreal                   m_stillZoom    = 1.0;
-    bool                    m_hardwareIsp  = false;
+    bool                    m_squarePhotos  = false;
+    bool                    m_stillMirrored = false;
+    qreal                   m_stillZoom     = 1.0;
+    bool                    m_hardwareIsp   = false;
     // From the shutter to the photo's frame.
     QElapsedTimer m_photoClock;
 

@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Tue, 29 Dec 2026 09:39:48 +0000
+Subject: [PATCH] ipa: mtk-isp6s: Keep the AGC and AWB state across
+ configurations
+
+Taking a photo configures the camera again. The IPA then started the AGC
+and AWB from their defaults, and the photo was one of the first frames:
+on the Jolla Phone's front camera, dark and purple where the viewfinder
+was well exposed.
+
+The scene hasn't changed. Keep the automatic AGC and AWB state while the
+bit depth and the Bayer pattern match, with the exposure converted to the
+new mode's line duration, as the software ISP's IPA does.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ src/ipa/mtk-isp6s/mtk-isp6s.cpp | 39 +++++++++++++++++++++++++++++++++
+ 1 file changed, 39 insertions(+)
+
+diff --git a/src/ipa/mtk-isp6s/mtk-isp6s.cpp b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+index ac616d6..2367e8e 100644
+--- a/src/ipa/mtk-isp6s/mtk-isp6s.cpp
++++ b/src/ipa/mtk-isp6s/mtk-isp6s.cpp
+@@ -3,6 +3,7 @@
+  * MediaTek ISP 6s P1 image processing algorithms
+  */
+ 
++#include <cmath>
+ #include <map>
+ #include <string.h>
+ #include <tuple>
+@@ -68,6 +69,9 @@ private:
+ 
+ 	AaStats stats_;
+ 	IPAContext context_;
++
++	/* Whether the AGC and AWB have run on this configuration's frames. */
++	bool converging_ = false;
+ };
+ 
+ IPAMtkIsp6s::IPAMtkIsp6s()
+@@ -140,9 +144,35 @@ void IPAMtkIsp6s::stop()
+ 	context_.frameContexts.clear();
+ }
+ 
++/* Whether both modes give the same pixel values for the same light. */
++static bool sameReadout(const IPACameraSensorInfo &a, const IPACameraSensorInfo &b)
++{
++	return a.bitsPerPixel == b.bitsPerPixel && a.cfaPattern == b.cfaPattern;
++}
++
++static double lineDuration(const IPACameraSensorInfo &info)
++{
++	return static_cast<double>(info.minLineLength) / info.pixelRate;
++}
++
+ int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
+ 			   ControlInfoMap *ipaControls)
+ {
++	/*
++	 * A viewfinder and the photo after it see the same light, in the same
++	 * sensor mode or another: keep what the AGC and AWB found, with the
++	 * exposure in the new mode's lines, instead of starting the photo from
++	 * the defaults.
++	 */
++	const bool keepScene = converging_ &&
++			       sameReadout(context_.sensorInfo, ipaConfig.sensorInfo);
++	auto agcState = context_.activeState.agc.automatic;
++	const auto awbState = context_.activeState.awb.automatic;
++	if (keepScene)
++		agcState.exposure = std::lround(agcState.exposure *
++						lineDuration(context_.sensorInfo) /
++						lineDuration(ipaConfig.sensorInfo));
++
+ 	context_.sensorInfo = ipaConfig.sensorInfo;
+ 	context_.sensorControls = ipaConfig.sensorControls;
+ 	context_.lensControls = ipaConfig.lensControls;
+@@ -150,6 +180,7 @@ int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
+ 	context_.configuration = {};
+ 	context_.activeState = {};
+ 	context_.frameContexts.clear();
++	converging_ = false;
+ 
+ 	for (const auto &a : algorithms()) {
+ 		Algorithm *algo = static_cast<Algorithm *>(a.get());
+@@ -159,6 +190,12 @@ int IPAMtkIsp6s::configure(const IPAConfigInfo &ipaConfig,
+ 			return ret;
+ 	}
+ 
++	if (keepScene) {
++		LOG(IPAMtkIsp6s, Debug) << "Same sensor, keeping the AGC and AWB state";
++		context_.activeState.agc.automatic = agcState;
++		context_.activeState.awb.automatic = awbState;
++	}
++
+ 	updateControls(ipaControls);
+ 
+ 	return 0;
+@@ -228,6 +265,8 @@ void IPAMtkIsp6s::processStats(const uint32_t frame, const uint32_t bufferId,
+ 		algo->process(context_, frame, frameContext, &stats_, metadata);
+ 	}
+ 
++	converging_ = true;
++
+ 	setControls(frame);
+ 
+ 	metadataReady.emit(frame, metadata);
+-- 
+2.55.0
+

@@ -49,6 +49,7 @@ QtObject {
     property bool squarePhotos: false
     property bool hardwareIsp: false
     property var photos: []
+    property bool photoMirrored: false
     readonly property bool focusSupported: false
     property int focusState: CameraController.FocusUnlocked
     readonly property string viewfinderCameraId: active ? cameraId : ""
@@ -80,7 +81,8 @@ QtObject {
     function release() {
         active = false;
     }
-    function capturePhoto(path, rotation) {
+    function capturePhoto(path, rotation, mirrored) {
+        photoMirrored = mirrored;
         photos = photos.concat([path]);
         photoExposed();
         photoSaved("file://" + path);
