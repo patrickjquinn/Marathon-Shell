@@ -256,15 +256,14 @@ Item {
         darkest: AmbienceService.darkest
     }
 
-    // A key low, where the boot PIN pad (MarathonHomeUnlock) puts its own under
-    // the mark, so the hand-over from it holds still.
+    // Centred between the status bar and the footer.
     Column {
         id: pad
 
         anchors.centerIn: parent
         // Rises into place as the pad fades in.
         scale: 0.94 + 0.06 * pinScreen.opacity
-        anchors.verticalCenterOffset: pinScreen.compactLayout ? Math.round((Constants.statusBarHeight - Constants.safeAreaBottom - footer.height) / 2) : Math.round(pinScreen.keyButtonSize * Constants.scaleFactor)
+        anchors.verticalCenterOffset: Math.round((Constants.statusBarHeight - Constants.safeAreaBottom - footer.height) / 2)
         spacing: Math.round(pinScreen.columnSpacing * Constants.scaleFactor)
         z: 100
         // layer.enabled removed — see note at the root pinScreen Item.
