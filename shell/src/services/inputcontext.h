@@ -73,6 +73,8 @@ class InputContext : public QObject {
     // The last `count` words before the cursor and the spaces after them, as
     // deleting them would take them; "" when the field doesn't tell.
     Q_INVOKABLE QString wordsBeforeCursor(int count) const;
+    // Whether `text` is exactly what sits before the cursor.
+    Q_INVOKABLE bool isBeforeCursor(const QString &text) const;
     // Deletes `text` when it is exactly what sits before the cursor.
     Q_INVOKABLE bool deleteBeforeCursor(const QString &text);
     Q_INVOKABLE void detectInputMode();
@@ -81,6 +83,7 @@ class InputContext : public QObject {
     void keyboardChanged();
     void inputModeChanged();
     void hasActiveFocusChanged();
+    void focusFieldChanged();
     void keyboardRectangleChanged();
     void appsGetKeyboardRectangleChanged();
     void textInserted(const QString &text);

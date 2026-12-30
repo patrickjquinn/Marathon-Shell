@@ -72,8 +72,10 @@ InputContext::InputContext(QObject *parent)
 
     auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
     if (app) {
-        connect(app, &QGuiApplication::focusObjectChanged, this,
-                [this](QObject *) { detectInputMode(); });
+        connect(app, &QGuiApplication::focusObjectChanged, this, [this](QObject *) {
+            detectInputMode();
+            emit focusFieldChanged();
+        });
     }
 }
 
@@ -264,6 +266,10 @@ QString InputContext::wordsBeforeCursor(int count) const {
         }
     }
     return before.mid(at);
+}
+
+bool InputContext::isBeforeCursor(const QString &text) const {
+    return textBeforeCursor().endsWith(text);
 }
 
 bool InputContext::deleteBeforeCursor(const QString &text) {
