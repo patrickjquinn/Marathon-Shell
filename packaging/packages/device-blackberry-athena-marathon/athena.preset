@@ -1,0 +1,13 @@
+# The phone's own firmware from its partitions, and the modem's file
+# services, which the Wi-Fi firmware waits for too. rmtfs keeps its writes
+# in memory (-r).
+enable msm-firmware-loader.service
+enable msm-firmware-loader-unpack.service
+enable rmtfs.service
+enable tqftpserv.service
+# No mobile data yet (IPA).
+disable ModemManager.service
+# Nothing on the phone uses mDNS; it would announce the phone on every
+# network it joins. Sorts before 10-marathon.preset, which enables it.
+disable avahi-daemon.service
+disable avahi-daemon.socket

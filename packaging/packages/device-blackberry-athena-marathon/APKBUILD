@@ -1,0 +1,63 @@
+# KEY2 session, UI profile and board policy. The carrier runtime (encrypted
+# /home, root growth, over-the-air root install) is marathon-carrier's; the
+# kernel and image layout are separate. The phone's firmware stays on the
+# phone: msm-firmware-loader links it from the modem, bluetooth, dsp and
+# vendor partitions, and firmware-blackberry-key2-generic brings only the
+# Wi-Fi board data no partition has in ath10k's format.
+pkgname=device-blackberry-athena-marathon
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="BlackBerry KEY2 Marathon session, UI profile and board policy"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0"
+options="!check"
+depends="device-blackberry-athena marathon-phone marathon-carrier
+ firmware-blackberry-key2-generic msm-firmware-loader rmtfs tqftpserv bootmac"
+source="device-profile.conf athena-shell-session greetd-athena.toml 50-athena-session.conf eglfs-kms.json
+ 60-athena-display.rules athena.xkb-symbols athena-keyboard-layout.env athena-vconsole.conf
+ athena-plymouth-keyboard.conf athena-plymouth.files athena.preset athena-hang.sysctl athena-upower.conf
+ athena-sdm660.conf HiFi.conf"
+
+package() {
+	install -Dm644 "$srcdir/device-profile.conf" "$pkgdir/etc/marathon/device-profile.conf"
+	install -Dm755 "$srcdir/athena-shell-session" "$pkgdir/usr/libexec/marathon/athena-shell-session"
+	install -Dm644 "$srcdir/greetd-athena.toml" "$pkgdir/etc/greetd/athena-config.toml"
+	install -Dm644 "$srcdir/50-athena-session.conf" "$pkgdir/usr/lib/systemd/system/greetd.service.d/50-athena-session.conf"
+	install -Dm644 "$srcdir/eglfs-kms.json" "$pkgdir/etc/athena/eglfs-kms.json"
+	install -Dm644 "$srcdir/60-athena-display.rules" "$pkgdir/usr/lib/udev/rules.d/60-athena-display.rules"
+
+	# The keyboard's layout, for the shell and for Plymouth's PIN prompt,
+	# which starts in the initramfs.
+	install -Dm644 "$srcdir/athena.xkb-symbols" "$pkgdir/usr/share/athena-keyboard/xkb/symbols/athena"
+	install -Dm644 "$srcdir/athena-keyboard-layout.env" "$pkgdir/etc/athena/keyboard-layout.env"
+	install -Dm644 "$srcdir/athena-vconsole.conf" "$pkgdir/etc/vconsole.conf"
+	install -Dm644 "$srcdir/athena-plymouth-keyboard.conf" "$pkgdir/usr/lib/systemd/system/plymouth-start.service.d/50-athena-keyboard.conf"
+	install -Dm644 "$srcdir/athena-plymouth.files" "$pkgdir/usr/share/mkinitfs/files/50-athena-plymouth.files"
+
+	install -Dm644 "$srcdir/athena.preset" "$pkgdir/usr/lib/systemd/system-preset/05-athena.preset"
+	install -Dm644 "$srcdir/athena-hang.sysctl" "$pkgdir/usr/lib/sysctl.d/60-athena-hang.conf"
+	install -Dm644 "$srcdir/athena-upower.conf" "$pkgdir/etc/UPower/UPower.conf.d/90-athena.conf"
+
+	install -Dm644 "$srcdir/athena-sdm660.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/sdm660/sdm660.conf"
+	install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/BlackBerry/athena/HiFi.conf"
+}
+
+sha512sums="
+aa856025c22b8221472334ced72b84cc929712e84f790ee1b7bbdb9cc4447765753236c5743436f8f6d643d8487f1c4768829c3df19486fc5b638eeeb1d463bc  device-profile.conf
+8b60d1716c6b7b92eaf910328bdb5afef3c13b5d655d66d73cc0a3ca91f59d10fd8e0b39e637244c0d207910db4d31924fd90309975eb1cae1bc1a40afa266a8  athena-shell-session
+5f6770a719c3c20f08e1e88cce626f1df42218b95bd1ff330b0f778c203dbd88e32894ce1ff8042db226452db996d73a27e2b90929b90720cbdfbff1c150261d  greetd-athena.toml
+c13874fc557593f75fd44447a142358d5a9915021ae45eeb4bb292d336c9859e250e4602f3f9710ffe667158eb93dbef9b614d2fd6b62d4b603579c3d0259be4  50-athena-session.conf
+05370a6adbfe8d5502bd5b3dbf5f1fc17c3b9bec03379cd31f832b9fa6bd767a28ccdb9043fc64a034306f896b74cd4559497d48ae7e1395d791ca83602e794d  eglfs-kms.json
+f1c4eaf04e1cc760f0a711483775932f33162a882048e8dacd56bf6e1b324211af45ad195d32e0841c7e86ddcb53e29359a5a27c16de14dccd3d2b44fa55be51  60-athena-display.rules
+3560f6f2b904c25a5e17364e5a9e083563ae467a18bbd129a263acbcf55dfa5f89865f111d7b4a563c245ce59de9c62afcf25702e385b12253b0c52fdbd0bf06  athena.xkb-symbols
+d7561899a25bb3c7d5308f35ef0e555639ea7992e1c83722e0ce48f685fb2afe4646f2be3a878d934967a11cbc89b5cf68ad488e3b10ccffbb69baba6bc3281f  athena-keyboard-layout.env
+e44b4eca6348fb77cfc69895519689d65d90eee5e8b2feb4f5a4b7614f8d02a77574f7a1366de4877e1b46104266d92a5b137ea3673109b0e2f754dd168849f2  athena-vconsole.conf
+142f8a59b661b731f819a63b6e0cc7470b61b36d93cc0d37dec33802cc01740c96df651a3afd46dd3b4732c75f6d00a1d1e6ac5ae37478dfab6b524140c215af  athena-plymouth-keyboard.conf
+4274d7e6711d0ad4e7a6959bf6313fad9b8de2ddc74baf29768749bfc233cc1993fdded1b6adcc1d7c6a66777ea394686fed86e841d7077420b3bd5ec8157daa  athena-plymouth.files
+7e67a6cac93b4980b9dbe05801dcfedcd07b66cca10ed1e411a2b37555cccf454a29e60d42f3b2cb7d0eb5fdf1cf424e05c2bd061e4807627a53522811954d17  athena.preset
+93b1e7f0e4f00a8cb3add2e6eb08282d8fb5eb4e5c53eb05e075157689ea53cb993e784654dcb5552e92e3d65eea558bdb787635774ae7da85400af4e30b654f  athena-hang.sysctl
+bf793e0aa0bb5b10c8fbbb58895d84fbbd14afbfbdc42a0beb15cfefd93220fa8519c2e812939f329b9cf534657c093b535ec5e59a1b997bb74ced295f61154d  athena-upower.conf
+0dcd6a66078d21ae0995ceb8cae18831ddf6e1c0989f2cf36788067e5d6350b02dc07e89eb01ec247202b34bc8a0c865a04fc82aae22576c70b4b6d4d43be11a  athena-sdm660.conf
+306b323fbbd69c256451ab78207456111c8166d13ae3992ad36ebb133a3d75510e4df8cce73adb3832a8f1cb07067a9e49687d82295e3ea2969ecd54d81900f0  HiFi.conf
+"

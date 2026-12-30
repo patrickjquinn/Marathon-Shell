@@ -1,0 +1,3 @@
+# The KMS device the shell draws on, whatever its number: msm, once it has
+# taken the panel over from simpledrm.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="msm*", SYMLINK+="dri/athena-display"
