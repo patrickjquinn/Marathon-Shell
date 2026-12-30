@@ -1,0 +1,39 @@
+# Snapdragon 660 traits shared by its boards; no kernel policy is installed here.
+schema = 1
+id = "sdm660"
+name = "Qualcomm Snapdragon 660"
+arch = "aarch64"
+cpu = "4x Kryo 260 Gold @ 2.2 GHz + 4x Kryo 260 Silver @ 1.84 GHz"
+display_controller = "MDSS DPU + MIPI DSI"
+
+[gpu]
+name = "Adreno 512"
+render_node = "/dev/dri/renderD128"
+
+# Never measured on Marathon: MSAA stays off until it is.
+[gpu.stacks.mesa-freedreno]
+driver = "msm (freedreno)"
+gles_max = "3.1"
+msaa = false
+
+# The control while sdm660-mainline issue 96 (GPU hangs) is open.
+[gpu.stacks.llvmpipe]
+driver = "Mesa software rendering (bring-up)"
+gles_max = "3.0"
+msaa = false
+
+[profile]
+gpu_stack = "mesa-freedreno"
+# ondemand ramps only past 95% load; schedutil follows the foreground
+# uclamp. No frequency scaling yet: mainline has no CPRh/OSM driver.
+cpu_governor = "schedutil"
+# A fill-rate cost not measured on this GPU.
+live_blur = false
+# Turnip has no Adreno 5xx support, so the loader finds no Vulkan device and
+# GTK 4 renders with GL instead of on the CPU through lavapipe.
+vulkan_driver = "freedreno"
+
+[capabilities]
+plymouth = true
+splash = "animated"
+eink = false
