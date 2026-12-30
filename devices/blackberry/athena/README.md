@@ -1,7 +1,7 @@
 # BlackBerry KEY2 (athena)
 
-Bring-up, from source only: **none of this has run on a phone.** The
-research behind it is in [docs/research/KEY2_PORT.md](../../../docs/research/KEY2_PORT.md).
+Bring-up: **none of this has run on a phone.** It is written from source and
+from what one phone running LineageOS reported. The research behind it is in [docs/research/KEY2_PORT.md](../../../docs/research/KEY2_PORT.md).
 
 ## What the image is
 
@@ -27,7 +27,7 @@ that file from the root's `/boot/dtbs` (or change `boot.carrier.dtb` in
 | Part | State |
 |---|---|
 | Screen, touch, keys, eMMC, microSD, USB, Wi-Fi, Bluetooth | sdm660-mainline's, as it is; Nura ships it for the KEY2 |
-| Back, home, recents; vibration; flip cover; keyboard touch surface; crash logs | written here, compiles, untried |
+| Back, home, recents; vibration; magnetic cover sensor; keyboard touch surface; crash logs | written here, compiles, untried |
 | Earpiece, jack | sdm660-mainline's routes from a KEY2 LE; microphones untried |
 | Speaker | pins only; the TFA98xx has no driver |
 | Mobile data, calls, GPS, camera, NFC, CPU frequency scaling, fingerprint | not there |
@@ -39,8 +39,16 @@ Check these first, in this order:
    `touch /etc/athena/software-rendering` and a session restart draw with
    llvmpipe instead, as the control. A hang panics and restarts, and its log is in
    `/sys/fs/pstore`.
-2. Charging. Mainline charges at a fixed 1.95 A with no battery temperature
-   limits: never leave it charging unattended.
+2. Charging, watched, until these hold on a phone. The kernel's patches stop it
+   outside 2 to 54 °C or without a temperature, and lower it below 10 and above
+   43 °C ([how](../../../docs/research/KEY2_PORT.md#charging)). In
+   `/sys/class/power_supply`:
+   - `qcom-battery/temp` agrees with the room, in tenths of a degree, and
+     `temp_min`, `temp_alert_min`, `temp_alert_max` and `temp_max` read 20, 100,
+     430 and 540. The kernel log says `battery temperature: charging allowed`.
+   - `pm660-charger/health` is `Cool` below 10 °C, and `qcom-battery/current_now`
+     then stays under 1 A.
+   - `smb1351-charger/status` is never `Charging`.
 3. `modemst1` and `modemst2`. `rmtfs` runs with `-r` and writes nothing to
    them; keep it so.
 

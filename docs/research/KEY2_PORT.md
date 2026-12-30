@@ -155,23 +155,69 @@ sdm660-mainline source at the pinned commit.
   `ak4375.c` binds only `asahi-kasei,ak4375`, not the node's `akm,ak4376`.
   Left for bring-up; the headset path through the PMIC codec may still work.
 - **Haptics — covered.** PM660 QPNP LRA (`qcom,pmi8998-haptics`, driver
-  `qcom-pmi8998-haptics.c`). pm660.dtsi ships it **disabled**; patch 0007
-  enables it and sets the downstream LRA period (4255 µs) and sine shape.
-- **Charger — single path only.** Main charging is the PMI660 SMB in the
-  PMIC. A separate **SMB1351** external *parallel* charger sits at i2c
-  2-0x1d (the handover misses it); this tree does track a `qcom_smb1351`
-  driver, but the parallel charger is left **disabled** for first bring-up —
-  prove single-path charging before adding it.
-- **JEITA — required before unattended charging.** Downstream sets
-  `qcom,sw-jeita-enable` and `qcom,fg-jeita-thresholds = 2, 10, 45, 54 °C`
-  (2 °C hysteresis). A unit read here was 9–10 °C, "Cool", charging ~168 mA.
-  Until the mainline charger path enforces these limits, charge the phone
-  **watched**, not overnight unattended.
+  `qcom-pmi8998-haptics.c`), which `sdm660-bbry-common.dtsi` enables as an
+  ERM. Patch 0007 sets the downstream LRA type, period (4255 µs) and sine
+  shape.
+- **Chargers — see [Charging](#charging).**
 - **Hall — GPIO 75**, magnetic cover/holster, reported as SW_LID; polarity
   unverified (downstream reports both edges). Patch 0006.
 - **Nav keys — GPIO-free overlay.** gen-vkeys reports back (158), home
   (172), recents (580) below the panel (disp-maxy 1620, panel-maxy 1700, so
   ~y1660); patch 0009 maps them as a touch overlay with the same codes.
-- **Untouched:** SMB1351 (above), and no BlackBerry/Qualcomm blobs,
+- No BlackBerry/Qualcomm blobs,
   identifiers or raw captures are in git — firmware is pulled at image build
   by msm-firmware-loader, never vendored.
+
+## Charging
+
+Unpatched, sdm660-mainline charges at 1.95 A to 4.35 V and leaves the
+temperature limits as it finds them. Patches 0012 to 0015 set them.
+
+**What the vendor does.** The device tree of the phone holds only the four
+limits, 2, 10, 45 and 54 °C with 2 °C of hysteresis, and the maximum, 3 A and
+4.4025 V for its BYD battery of 3500 mAh. The steps are in the driver of
+[BlackBerry's kernel release](https://github.com/BlackberryOpenSource/android_kernel_blackberry_sdm660/blob/ACW142/drivers/power/supply/qcom/step-chg-jeita.c),
+under `CONFIG_TCT_SDM660_ATHENA`:
+
+| Battery | Current | Float voltage |
+|---|---|---|
+| up to 10 °C | 2.25 A | 4.4025 V |
+| 10 to 43 °C | 3 A, 2.25 A above 4.1 V | 4.4025 V |
+| above 43 °C | 2.25 A | 4.1 V |
+
+It steps at 43 °C, not at the fuel gauge's 45. The current is for the PM660 and
+the SMB1351 together. Below 2 and above 54 °C it relies on the hardware.
+The LineageOS 4.19 source reads the steps from the battery's device tree node,
+which on the phone has none, so by its source it steps neither. (The 150 to
+350 mA in the phone's log at 9 to 13 °C were a full battery tapering, 94 to
+100 % at 4.4 V, not a limit.)
+
+**What Marathon does**
+
+| Battery | Current | Float voltage | Held by |
+|---|---|---|---|
+| 2 °C and below, 54 °C and above | none | | hardware, and the driver |
+| 2 to 10 °C | 0.975 A | 4.35 V | hardware |
+| 10 to 43 °C | 1.95 A | 4.35 V | hardware |
+| 43 to 54 °C | 0.975 A | 4.1 V | current: hardware; voltage: driver |
+| no temperature, no thermistor, or no fuel gauge driver | none | | driver |
+
+- The fuel gauge compares and the charger obeys without the CPU, so what the
+  hardware holds should also hold asleep or hung. The hardware can lower the
+  voltage too, but no source gives the scale of that register
+  (`JEITA_FVCOMP_CFG`), so the driver does it, on an interrupt that can wake
+  the phone and every 30 seconds while plugged in.
+- The limits come from the battery's node (`operating-range-celsius`,
+  `alert-celsius`). The charger starts only after it has read the same four
+  back from the fuel gauge.
+- The driver cannot tell a fuel gauge that repeats an old temperature.
+- Before the driver loads, the PM660 is as the bootloader left it.
+- Halving the current is our choice; the vendor takes a quarter off.
+
+The **SMB1351** at I2C 2-0x1d charges the same battery and knows none of these
+limits. The mainline driver only turns it off, again each time USB power
+returns and resets it, so the device tree lists it. Left out, it would run on
+its factory settings, and nothing says those are off.
+
+**Not proven:** all of this on a phone. The registers are those of the vendor's
+driver for the same PMIC. The thermistor coefficients are the live device tree's.

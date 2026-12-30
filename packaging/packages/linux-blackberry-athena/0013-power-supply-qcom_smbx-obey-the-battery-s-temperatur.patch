@@ -1,0 +1,427 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 21:25:35 +0000
+Subject: [PATCH 13/15] power: supply: qcom_smbx: obey the battery's
+ temperature limits
+
+For a battery that declares limits, enable the hardware's stop outside them
+and its lower current in the cool and warm ranges, which hold while the CPU
+sleeps or hangs. Lower the float voltage when warm in software, from the
+temperature interrupt: the scale of the hardware's register is not known.
+
+Do not charge until the fuel gauge reports a temperature and exactly the
+battery's limits, and stop when it no longer does.
+
+The warm float voltage is the vendor's for the KEY2 (4.1 V). Its currents
+are 3 A and 2.25 A over two chargers; this one stays at 1.95 A and halves it.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../power/supply/qcom,pmi8998-charger.yaml    |   3 +-
+ drivers/power/supply/qcom_smbx.c              | 237 ++++++++++++++++--
+ 2 files changed, 217 insertions(+), 23 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+index 7dfb0823..c6e6e1c1 100644
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+@@ -20,7 +20,7 @@ properties:
+ 
+   interrupts:
+     minItems: 4
+-    maxItems: 5
++    maxItems: 6
+ 
+   interrupt-names:
+     minItems: 4
+@@ -30,6 +30,7 @@ properties:
+       - const: wdog-bark
+       - const: usbin-icl-change
+       - const: chg-state-change
++      - const: bat-temp
+ 
+   io-channels:
+     items:
+diff --git a/drivers/power/supply/qcom_smbx.c b/drivers/power/supply/qcom_smbx.c
+index f1fe699f..d428ca28 100644
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -15,6 +15,7 @@
+ #include <linux/kernel.h>
+ #include <linux/minmax.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_wakeirq.h>
+ #include <linux/of.h>
+@@ -91,6 +92,12 @@
+ #define JEITA_EN_HOT_SL_CCC_BIT				BIT(1)
+ #define JEITA_EN_COLD_SL_CCC_BIT			BIT(0)
+ 
++#define JEITA_CCCOMP_CFG				0x92
++
++#define BATIF_INT_RT_STS				0x210
++#define BAT_TERMINAL_MISSING_RT_STS_BIT			BIT(5)
++#define BAT_THERM_OR_ID_MISSING_RT_STS_BIT		BIT(4)
++
+ #define INT_RT_STS					0x310
+ #define TYPE_C_CHANGE_RT_STS_BIT			BIT(7)
+ #define USBIN_ICL_CHANGE_RT_STS_BIT			BIT(6)
+@@ -355,6 +362,12 @@
+ #define SMB2_FLOAT_VOLTAGE_MIN_UV			3487500
+ #define SMB2_FLOAT_VOLTAGE_MAX_UV			4920000
+ #define SMB2_FLOAT_VOLTAGE_STEP_UV			7500
++
++/* For batteries that declare temperature limits, between alert and limit */
++#define JEITA_CURRENT_REDUCTION_UA			975000
++#define JEITA_WARM_FLOAT_VOLTAGE_UV			4100000
++#define JEITA_CHECK_MS					30000
++#define JEITA_RETRY_MS					5000
+ /* clang-format on */
+ 
+ enum charger_status {
+@@ -383,6 +396,12 @@ struct smb_init_register {
+  * @batt_info:		Battery data from DT
+  * @initial_charge_enable: Charging enable state before hardware setup
+  * @status_change_work: Worker to handle plug/unplug events
++ * @temp_work:		Worker to check the battery temperature while plugged in
++ * @charge_lock:	Serialises the decision whether to charge
++ * @float_voltage_uv:	Float voltage when the battery is not warm
++ * @temp_limits:	The battery declares temperature limits
++ * @temp_blocked:	The temperature is unknown or outside the limits
++ * @user_blocked:	Charging was turned off through charge_behaviour
+  * @cable_irq:		USB plugin IRQ
+  * @wakeup_enabled:	If the cable IRQ will cause a wakeup
+  * @usb_in_i_chan:	USB_IN current measurement channel
+@@ -398,6 +417,12 @@ struct smb_chip {
+ 	u8 initial_charge_enable;
+ 
+ 	struct delayed_work status_change_work;
++	struct delayed_work temp_work;
++	struct mutex charge_lock;
++	int float_voltage_uv;
++	bool temp_limits;
++	bool temp_blocked;
++	bool user_blocked;
+ 	int cable_irq;
+ 	bool wakeup_enabled;
+ 
+@@ -438,7 +463,7 @@ static int smb_get_prop_usb_online(struct smb_chip *chip, int *val)
+ 
+ static int smb_get_prop_charge_behaviour(struct smb_chip *chip, int *val)
+ {
+-	unsigned int chg_en, usb_susp;
++	unsigned int usb_susp;
+ 	int rc;
+ 
+ 	rc = regmap_read(chip->regmap, chip->base + USBIN_CMD_IL, &usb_susp);
+@@ -450,14 +475,9 @@ static int smb_get_prop_charge_behaviour(struct smb_chip *chip, int *val)
+ 		return 0;
+ 	}
+ 
+-	rc = regmap_read(chip->regmap, chip->base + CHARGING_ENABLE_CMD,
+-			 &chg_en);
+-	if (rc < 0)
+-		return rc;
+-
+-	*val = (chg_en & CHARGING_ENABLE_CMD_BIT) ?
+-		POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO :
+-		POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
++	*val = chip->user_blocked ?
++		POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE :
++		POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
+ 
+ 	return 0;
+ }
+@@ -579,6 +599,114 @@ static int smb_set_current_limit(struct smb_chip *chip, unsigned int val)
+ 			    val_raw);
+ }
+ 
++/* Call with charge_lock held */
++static int smb_update_charge_enable(struct smb_chip *chip)
++{
++	bool enable = !chip->user_blocked && !chip->temp_blocked;
++
++	return regmap_update_bits(chip->regmap,
++				  chip->base + CHARGING_ENABLE_CMD,
++				  CHARGING_ENABLE_CMD_BIT,
++				  enable ? CHARGING_ENABLE_CMD_BIT : 0);
++}
++
++static int smb_set_float_voltage(struct smb_chip *chip, int uv)
++{
++	return regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
++				  FLOAT_VOLTAGE_SETTING_MASK,
++				  (uv - SMB2_FLOAT_VOLTAGE_MIN_UV) /
++				  SMB2_FLOAT_VOLTAGE_STEP_UV);
++}
++
++/*
++ * The fuel gauge compares the temperature with the limits and the charger
++ * obeys, without the CPU. This makes sure that the limits in use are the
++ * battery's and that there is a temperature, before charging is allowed.
++ */
++static bool smb_temp_allows_charge(struct smb_chip *chip, bool *warm)
++{
++	struct power_supply_battery_info *info = chip->batt_info;
++	union power_supply_propval temp, cold, cool, hot, warm_limit;
++	unsigned int stat, batif;
++	struct power_supply *fg;
++	int rc;
++
++	if (regmap_read(chip->regmap, chip->base + BATTERY_CHARGER_STATUS_2, &stat) ||
++	    regmap_read(chip->regmap, chip->base + BATIF_INT_RT_STS, &batif))
++		return false;
++
++	if (stat & (BAT_TEMP_STATUS_TOO_HOT_BIT | BAT_TEMP_STATUS_TOO_COLD_BIT) ||
++	    batif & (BAT_TERMINAL_MISSING_RT_STS_BIT | BAT_THERM_OR_ID_MISSING_RT_STS_BIT))
++		return false;
++
++	/* It names this charger as its supply, so it probes later */
++	fg = power_supply_get_by_name("qcom-battery");
++	if (!fg)
++		return false;
++
++	rc = power_supply_get_property(fg, POWER_SUPPLY_PROP_TEMP, &temp) ?:
++	     power_supply_get_property(fg, POWER_SUPPLY_PROP_TEMP_MIN, &cold) ?:
++	     power_supply_get_property(fg, POWER_SUPPLY_PROP_TEMP_ALERT_MIN, &cool) ?:
++	     power_supply_get_property(fg, POWER_SUPPLY_PROP_TEMP_ALERT_MAX, &warm_limit) ?:
++	     power_supply_get_property(fg, POWER_SUPPLY_PROP_TEMP_MAX, &hot);
++	power_supply_put(fg);
++	if (rc)
++		return false;
++
++	if (cold.intval != info->temp_min * 10 ||
++	    cool.intval != info->temp_alert_min * 10 ||
++	    warm_limit.intval != info->temp_alert_max * 10 ||
++	    hot.intval != info->temp_max * 10)
++		return false;
++
++	*warm = stat & BAT_TEMP_STATUS_HOT_SOFT_LIMIT_BIT ||
++		temp.intval >= warm_limit.intval;
++
++	return temp.intval > cold.intval && temp.intval < hot.intval;
++}
++
++static void smb_check_temp(struct smb_chip *chip)
++{
++	bool warm = true;
++	bool blocked, changed;
++	int rc;
++
++	mutex_lock(&chip->charge_lock);
++	blocked = !smb_temp_allows_charge(chip, &warm);
++	rc = smb_set_float_voltage(chip, warm ?
++				   min(chip->float_voltage_uv, JEITA_WARM_FLOAT_VOLTAGE_UV) :
++				   chip->float_voltage_uv);
++	if (rc < 0)
++		blocked = true;
++
++	changed = blocked != chip->temp_blocked;
++	chip->temp_blocked = blocked;
++	rc = smb_update_charge_enable(chip);
++	mutex_unlock(&chip->charge_lock);
++
++	if (rc < 0)
++		dev_err_ratelimited(chip->dev, "Couldn't update charging: %d\n", rc);
++	if (changed) {
++		dev_info(chip->dev, "battery temperature: charging %s\n",
++			 blocked ? "stopped" : "allowed");
++		power_supply_changed(chip->chg_psy);
++	}
++}
++
++static void smb_temp_work(struct work_struct *work)
++{
++	struct smb_chip *chip = container_of(work, struct smb_chip, temp_work.work);
++	int usb_online = 0;
++
++	smb_check_temp(chip);
++
++	smb_get_prop_usb_online(chip, &usb_online);
++	if (usb_online)
++		schedule_delayed_work(&chip->temp_work,
++				      msecs_to_jiffies(chip->temp_blocked ?
++						       JEITA_RETRY_MS : JEITA_CHECK_MS));
++}
++
+ static void smb_status_change_work(struct work_struct *work)
+ {
+ 	unsigned int charger_type, current_ua;
+@@ -588,6 +716,9 @@ static void smb_status_change_work(struct work_struct *work)
+ 
+ 	chip = container_of(work, struct smb_chip, status_change_work.work);
+ 
++	if (chip->temp_limits)
++		mod_delayed_work(system_percpu_wq, &chip->temp_work, 0);
++
+ 	smb_get_prop_usb_online(chip, &usb_online);
+ 	if (!usb_online)
+ 		return;
+@@ -731,29 +862,27 @@ static int smb_get_property(struct power_supply *psy,
+  */
+ static int smb_set_charge_behaviour(struct smb_chip *chip, int behaviour)
+ {
+-	unsigned int chg_en, usb_susp;
++	unsigned int usb_susp;
+ 	int rc;
+ 
+ 	switch (behaviour) {
+ 	case POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO:
+-		chg_en = CHARGING_ENABLE_CMD_BIT;
+ 		usb_susp = 0;
+ 		break;
+ 	case POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE:
+-		chg_en = 0;
+ 		usb_susp = 0;
+ 		break;
+ 	case POWER_SUPPLY_CHARGE_BEHAVIOUR_FORCE_DISCHARGE:
+-		chg_en = 0;
+ 		usb_susp = USBIN_SUSPEND_BIT;
+ 		break;
+ 	default:
+ 		return -EINVAL;
+ 	}
+ 
+-	rc = regmap_update_bits(chip->regmap,
+-				chip->base + CHARGING_ENABLE_CMD,
+-				CHARGING_ENABLE_CMD_BIT, chg_en);
++	mutex_lock(&chip->charge_lock);
++	chip->user_blocked = behaviour != POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
++	rc = smb_update_charge_enable(chip);
++	mutex_unlock(&chip->charge_lock);
+ 	if (rc < 0)
+ 		return rc;
+ 
+@@ -847,6 +976,13 @@ static irqreturn_t smb_handle_chg_state_change(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
++static irqreturn_t smb_handle_bat_temp(int irq, void *data)
++{
++	smb_check_temp(data);
++
++	return IRQ_HANDLED;
++}
++
+ static irqreturn_t smb_handle_wdog_bark(int irq, void *data)
+ {
+ 	struct smb_chip *chip = data;
+@@ -1010,6 +1146,37 @@ static void smb_restore_charge_enable(void *data)
+ 		dev_err(chip->dev, "Couldn't restore charging state: %d\n", rc);
+ }
+ 
++/* Stop charging until the fuel gauge vouches for the temperature */
++static int smb_init_temp_limits(struct smb_chip *chip)
++{
++	int rc;
++
++	mutex_lock(&chip->charge_lock);
++	chip->temp_blocked = true;
++	chip->initial_charge_enable = 0;
++	rc = smb_update_charge_enable(chip);
++	mutex_unlock(&chip->charge_lock);
++	if (rc < 0)
++		return rc;
++
++	/* The cool and the warm range share this reduction */
++	rc = regmap_write(chip->regmap, chip->base + JEITA_CCCOMP_CFG,
++			  JEITA_CURRENT_REDUCTION_UA / CURRENT_SCALE_FACTOR);
++	if (rc < 0)
++		return rc;
++
++	/*
++	 * No float voltage reduction in hardware: the scale of its register is
++	 * not known. smb_check_temp() lowers it, woken by the interrupt.
++	 */
++	return regmap_update_bits(chip->regmap, chip->base + JEITA_EN_CFG,
++				  JEITA_EN_HARDLIMIT_BIT |
++				  JEITA_EN_HOT_SL_FCV_BIT | JEITA_EN_COLD_SL_FCV_BIT |
++				  JEITA_EN_HOT_SL_CCC_BIT | JEITA_EN_COLD_SL_CCC_BIT,
++				  JEITA_EN_HARDLIMIT_BIT |
++				  JEITA_EN_HOT_SL_CCC_BIT | JEITA_EN_COLD_SL_CCC_BIT);
++}
++
+ static int smb_init_irq(struct smb_chip *chip, int *irq, const char *name,
+ 			 irqreturn_t (*handler)(int irq, void *data))
+ {
+@@ -1037,7 +1204,6 @@ static int smb_probe(struct platform_device *pdev)
+ 	struct power_supply_desc *desc;
+ 	struct smb_chip *chip;
+ 	unsigned int charge_enable;
+-	unsigned int float_voltage_sel;
+ 	int float_voltage_uv;
+ 	int rc, irq;
+ 
+@@ -1048,6 +1214,10 @@ static int smb_probe(struct platform_device *pdev)
+ 	chip->dev = &pdev->dev;
+ 	chip->name = pdev->name;
+ 
++	rc = devm_mutex_init(chip->dev, &chip->charge_lock);
++	if (rc)
++		return rc;
++
+ 	chip->regmap = dev_get_regmap(pdev->dev.parent, NULL);
+ 	if (!chip->regmap)
+ 		return dev_err_probe(chip->dev, -ENODEV,
+@@ -1111,6 +1281,21 @@ static int smb_probe(struct platform_device *pdev)
+ 	if (chip->batt_info->constant_charge_current_max_ua == -EINVAL)
+ 		chip->batt_info->constant_charge_current_max_ua = DCP_CURRENT_UA;
+ 
++	chip->temp_limits =
++		power_supply_battery_info_has_prop(chip->batt_info, POWER_SUPPLY_PROP_TEMP_MIN) &&
++		power_supply_battery_info_has_prop(chip->batt_info, POWER_SUPPLY_PROP_TEMP_ALERT_MIN);
++	if (chip->temp_limits) {
++		rc = smb_init_temp_limits(chip);
++		if (rc < 0)
++			return dev_err_probe(chip->dev, rc,
++					     "Couldn't set temperature limits\n");
++	}
++
++	rc = devm_delayed_work_autocancel(chip->dev, &chip->temp_work, smb_temp_work);
++	if (rc)
++		return dev_err_probe(chip->dev, rc,
++				     "Failed to init temperature work\n");
++
+ 	rc = devm_delayed_work_autocancel(chip->dev, &chip->status_change_work,
+ 					  smb_status_change_work);
+ 	if (rc)
+@@ -1124,6 +1309,8 @@ static int smb_probe(struct platform_device *pdev)
+ 	} else if (power_supply_battery_info_has_prop(chip->batt_info,
+ 					      POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN)) {
+ 		float_voltage_uv = chip->batt_info->voltage_max_design_uv;
++	} else if (chip->temp_limits) {
++		return dev_err_probe(chip->dev, -EINVAL, "No battery float voltage\n");
+ 	} else {
+ 		dev_warn(chip->dev, "No battery float voltage; preserving hardware setting\n");
+ 		goto skip_float_voltage;
+@@ -1137,11 +1324,8 @@ static int smb_probe(struct platform_device *pdev)
+ 				     SMB2_FLOAT_VOLTAGE_MIN_UV,
+ 				     SMB2_FLOAT_VOLTAGE_MAX_UV);
+ 
+-	float_voltage_sel =
+-		(float_voltage_uv - SMB2_FLOAT_VOLTAGE_MIN_UV) /
+-		SMB2_FLOAT_VOLTAGE_STEP_UV;
+-	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+-				FLOAT_VOLTAGE_SETTING_MASK, float_voltage_sel);
++	chip->float_voltage_uv = float_voltage_uv;
++	rc = smb_set_float_voltage(chip, float_voltage_uv);
+ 	if (rc < 0)
+ 		return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
+ 
+@@ -1202,6 +1386,15 @@ static int smb_probe(struct platform_device *pdev)
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Couldn't write fast charge current cfg");
+ 
++	/* Last, because it may start charging */
++	if (chip->temp_limits) {
++		rc = smb_init_irq(chip, &irq, "bat-temp", smb_handle_bat_temp);
++		if (rc < 0)
++			return dev_err_probe(chip->dev, rc,
++					     "Couldn't request irq bat-temp\n");
++		enable_irq_wake(irq);
++	}
++
+ 	/* Initialise charger state */
+ 	schedule_delayed_work(&chip->status_change_work, 0);
+ 

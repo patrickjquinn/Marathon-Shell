@@ -52,6 +52,10 @@ source="linux-$_commit.tar.gz::https://github.com/sdm660-mainline/linux/archive/
 	0009-arm64-dts-qcom-sdm660-bbry-athena-Add-back-home-and-.patch
 	0010-arm64-dts-qcom-sdm660-bbry-athena-Add-the-PMIC-codec.patch
 	0011-arm64-dts-qcom-sdm660-bbry-Report-and-0-as-KEY_GRAVE.patch
+	0012-power-supply-pmi8998_fg-program-the-battery-s-temper.patch
+	0013-power-supply-qcom_smbx-obey-the-battery-s-temperatur.patch
+	0014-arm64-dts-qcom-sdm660-bbry-athena-Set-the-battery-s-.patch
+	0015-arm64-dts-qcom-sdm660-bbry-athena-Keep-the-parallel-.patch
 "
 builddir="$srcdir/linux-$_commit"
 
@@ -93,7 +97,7 @@ package() {
 
 sha512sums="
 7cb55131a3ce8d269ad6d10eebfe5278818a65a9e6aaae314230d3f5fa0bb71c94fa71a9220a5d83bbcf6c136b3137de021687c01c6c709a2baf8abeee91e21b  linux-cc8cf8e9a6921ab1c7e51d4d061225efb786742a.tar.gz
-48979321f2ce148dcdad61f66f65bc9f7ec54af43187ea8f6b56be153c8df6695719d3a5ccee1652ff14df29ede40583eaed03c1f29c06d9e9781e9313e6054b  marathon.config
+8b9f7cb50777c53d08df6a5d1203c14b8ef546800c69e795eaeb24ba8f44448777f4f846c95cff9b0283c96ed524d72de02122d09031ec468c42a9352407a605  marathon.config
 4ce63bcc4cc2480d500342728ff480a11d859910b6a23c8dba7e346c8fd958bdac36447a5a7fc88d9812fdf32b0030d9348ff2860ebe9b6dc5a356d683a1c01d  0001-Input-synaptics-rmi4-support-reset-gpios-on-I2C.patch
 f6d9efe3c75fef4f1febdd9511ff378b86e13f450a928348c9331acd89b745e870ec4821f362f82c9a8207f8491e8f1408b710d4d5beb81fb3e84df4aa0de2b6  0002-Input-edt-ft5x06-support-touch-overlay-keys.patch
 b033f1400b6a969482ea1e28f6050aa294fb6760809c648bf9920d5eee95a98cdf3a978b28b679efef9dd496fbfaa834988fcd0edd7a667951acb8b2af511cf4  0003-pinctrl-qcom-sdm660-lpass-lpi-Add-the-tertiary-MI2S-.patch
@@ -105,4 +109,8 @@ b033f1400b6a969482ea1e28f6050aa294fb6760809c648bf9920d5eee95a98cdf3a978b28b679ef
 b463d0071b9e55b1d91c7c402e333f68ec44c9ff8e2651d8efcc89d307000f41e53b8483f2e2af1e1f0ab5e55b28a31e54f72dc96c9ebaedf6a70d51f1bf4e79  0009-arm64-dts-qcom-sdm660-bbry-athena-Add-back-home-and-.patch
 22a1d72d015d6afa3bfa5397f1d132e112d9cef606ee94688d14e408634c1c9f220e31af8d0d8aaef5ff98ed9d0d082dfac0fa11199ad4a8e3d59a2c05b09d3c  0010-arm64-dts-qcom-sdm660-bbry-athena-Add-the-PMIC-codec.patch
 1a603719b755da4cd5a4abb7a1ed6228d4fe67d27483ad2c8ac01f8d8019c40c1170130e784250597a49fb531fa4090057719ea5e964dbde7e55f5a1c7ca8d8d  0011-arm64-dts-qcom-sdm660-bbry-Report-and-0-as-KEY_GRAVE.patch
+6f6eb881427613eb2173816d48c8758ecd6b35f5639660f5313684f83ee8341580b56730eaf8f242e8c8450e81445ef0eb303824c58aa0fae5803fe91de48281  0012-power-supply-pmi8998_fg-program-the-battery-s-temper.patch
+4e869fd595a1e6b12327ff98bb32e98ba20bc2f5385606be04d46f2ea898cc76e9cb3dd1bf1da05770cf3d8104db9cc606f5f7c1e084f9de7c78315f1d8896bf  0013-power-supply-qcom_smbx-obey-the-battery-s-temperatur.patch
+645bb6a77a37da5a214c01f8f72c6409613689358a002c2ba753e8aa1c95c81d9f792d480d05b757e2b7af6090668e923f2f42bc8341de727c2a7b566f48ea2a  0014-arm64-dts-qcom-sdm660-bbry-athena-Set-the-battery-s-.patch
+0715cd416a5b57e61ebbc8be103da1219deb4ee396b012f91a0e7efe9d280e48efb575df31160d254b737b0c7cd8f0f6f78bf7c11215200b81c705ec37456b47  0015-arm64-dts-qcom-sdm660-bbry-athena-Keep-the-parallel-.patch
 "

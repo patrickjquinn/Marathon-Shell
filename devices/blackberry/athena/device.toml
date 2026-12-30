@@ -86,7 +86,7 @@ nfc = "NXP NQ on i2c6 0x28, enable GPIO29"
 sensors = []
 battery = "3500 mAh; PM660 charger and fuel gauge"
 quirks = [
-  "charging: mainline charges at a fixed 1.95 A and sets no battery temperature limits, so never unattended",
+  "charging: the battery temperature limits are untried on a phone, so watched until they are checked",
   "the speaker is behind an NXP TFA98xx on i2c6 0x34 with no driver yet",
   "fingerprint: a Goodix GF5216 that only TrustZone reads",
 ]

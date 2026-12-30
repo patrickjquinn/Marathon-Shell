@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 21:25:35 +0000
+Subject: [PATCH 15/15] arm64: dts: qcom: sdm660-bbry-athena: Keep the parallel
+ charger off
+
+The SMB1351 shares the battery with the PM660 but knows none of its
+temperature limits. Its driver disables it and keeps it so each time USB
+power returns and resets the chip.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/qcom/sdm660-bbry-athena-common.dtsi     | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index 75e86c6e..93df9476 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -67,6 +67,18 @@ rmi4-f12@12 {
+ 	};
+ };
+ 
++&blsp_i2c2 {
++	status = "okay";
++
++	/* The parallel charger; its driver only keeps it from charging */
++	charger@1d {
++		compatible = "qcom,smb1351";
++		reg = <0x1d>;
++		monitored-battery = <&battery>;
++		power-supplies = <&pm660_charger>;
++	};
++};
++
+ &lpass_codec {
+ 	status = "okay";
+ };

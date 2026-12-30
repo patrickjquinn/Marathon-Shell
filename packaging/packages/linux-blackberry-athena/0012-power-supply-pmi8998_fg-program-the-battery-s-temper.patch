@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 21:25:35 +0000
+Subject: [PATCH 12/15] power: supply: pmi8998_fg: program the battery's
+ temperature limits
+
+The fuel gauge compares the battery temperature with four limits, which the
+charger obeys in hardware, but nothing set them. Take them from the
+battery's operating-range-celsius and alert-celsius, with the vendor's 2 C
+of hysteresis, and the thermistor's coefficients from the device tree.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../power/supply/qcom,pmi8998-fg.yaml         |  8 +++
+ drivers/power/supply/pmi8998_fg.c             | 56 +++++++++++++++++++
+ 2 files changed, 64 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-fg.yaml b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-fg.yaml
+index 7514d6c0..1c82e097 100644
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-fg.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-fg.yaml
+@@ -34,6 +34,14 @@ properties:
+ 
+   power-supplies: true
+ 
++  qcom,battery-thermal-coefficients:
++    $ref: /schemas/types.yaml#/definitions/uint8-array
++    minItems: 3
++    maxItems: 3
++    description:
++      Coefficients the fuel gauge converts the battery thermistor's reading
++      with. They depend on the battery.
++
+ required:
+   - compatible
+   - reg
+diff --git a/drivers/power/supply/pmi8998_fg.c b/drivers/power/supply/pmi8998_fg.c
+index 2faae81b..ef52cc20 100644
+--- a/drivers/power/supply/pmi8998_fg.c
++++ b/drivers/power/supply/pmi8998_fg.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /* Copyright (c) 2020, The Linux Foundation. All rights reserved. */
+ 
++#include <linux/bitfield.h>
+ #include <linux/device.h>
+ #include <linux/interrupt.h>
+ #include <linux/kernel.h>
+@@ -11,6 +12,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/platform_device.h>
+ #include <linux/power_supply.h>
++#include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/types.h>
+ #include <linux/workqueue.h>
+@@ -20,6 +22,10 @@
+ 
+ /* BATT */
+ #define PARAM_ADDR_BATT_TEMP		0x150
++#define BATT_INFO_BATT_TEMP_CFG		0x156
++#define JEITA_TEMP_HYST_MASK		GENMASK(5, 4)
++#define BATT_INFO_THERM_C1		0x15c
++#define BATT_THERM_NUM_COEFFS		3
+ #define BATT_INFO_JEITA_COLD		0x162
+ #define BATT_INFO_JEITA_COOL		0x163
+ #define BATT_INFO_JEITA_WARM		0x164
+@@ -561,6 +567,52 @@ static void pmi8998_fg_unregister_notifier(void *data)
+ 	cancel_delayed_work_sync(&chip->status_changed_work);
+ }
+ 
++/*
++ * Program the battery's temperature limits. The charger acts on them by
++ * itself, and its driver charges only once it has read them back.
++ */
++static int pmi8998_fg_set_temp_limits(struct pmi8998_fg_chip *chip)
++{
++	struct power_supply_battery_info *info;
++	u8 coeffs[BATT_THERM_NUM_COEFFS];
++	u8 limits[4];
++	int temps[4];
++	int i, ret;
++
++	ret = power_supply_get_battery_info(chip->batt_psy, &info);
++	if (ret || !power_supply_battery_info_has_prop(info, POWER_SUPPLY_PROP_TEMP_MIN) ||
++	    !power_supply_battery_info_has_prop(info, POWER_SUPPLY_PROP_TEMP_ALERT_MIN))
++		return 0;
++
++	if (!device_property_read_u8_array(chip->dev, "qcom,battery-thermal-coefficients",
++					   coeffs, ARRAY_SIZE(coeffs))) {
++		ret = pmi8998_fg_write(chip, coeffs, BATT_INFO_THERM_C1, ARRAY_SIZE(coeffs));
++		if (ret)
++			return ret;
++	}
++
++	/* In the order of the registers: cold, cool, warm, hot */
++	temps[0] = info->temp_min;
++	temps[1] = info->temp_alert_min;
++	temps[2] = info->temp_alert_max;
++	temps[3] = info->temp_max;
++
++	for (i = 0; i < ARRAY_SIZE(temps); i++) {
++		if (temps[i] < -30 || temps[i] > 97)
++			return -EINVAL;
++		/* Resolution is 0.5C. Base is -30C. */
++		limits[i] = (temps[i] + 30) * 2;
++	}
++
++	ret = pmi8998_fg_write(chip, limits, BATT_INFO_JEITA_COLD, ARRAY_SIZE(limits));
++	if (ret)
++		return ret;
++
++	/* 2C of hysteresis, in units of 1C */
++	return pmi8998_fg_masked_write(chip, BATT_INFO_BATT_TEMP_CFG, JEITA_TEMP_HYST_MASK,
++				       FIELD_PREP(JEITA_TEMP_HYST_MASK, 2));
++}
++
+ static int pmi8998_fg_probe(struct platform_device *pdev)
+ {
+ 	struct power_supply_config supply_config = {};
+@@ -649,6 +701,10 @@ static int pmi8998_fg_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, chip);
+ 
++	ret = pmi8998_fg_set_temp_limits(chip);
++	if (ret)
++		return dev_err_probe(chip->dev, ret, "Failed to set temperature limits\n");
++
+ 	/* Get soc-delta IRQ */
+ 	irq = of_irq_get_byname(pdev->dev.of_node, "soc-delta");
+ 	if (irq < 0) {

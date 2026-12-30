@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 21:25:35 +0000
+Subject: [PATCH 14/15] arm64: dts: qcom: sdm660-bbry-athena: Set the battery's
+ temperature limits
+
+2 and 54 C from the vendor's qcom,fg-jeita-thresholds. 10 and 43 C are where
+its driver steps the current and the voltage; the fuel gauge's own warm limit
+was 45 C.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/qcom/pm660.dtsi                     | 6 ++++--
+ arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi | 6 ++++++
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/pm660.dtsi b/arch/arm64/boot/dts/qcom/pm660.dtsi
+index 54fc272a..0d10419a 100644
+--- a/arch/arm64/boot/dts/qcom/pm660.dtsi
++++ b/arch/arm64/boot/dts/qcom/pm660.dtsi
+@@ -82,12 +82,14 @@ pm660_charger: charger@1000 {
+ 				     <0x0 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
+ 				     <0x0 0x16 0x1 IRQ_TYPE_EDGE_RISING>,
+ 				     <0x0 0x13 0x6 IRQ_TYPE_EDGE_RISING>,
+-				     <0x0 0x10 0x1 IRQ_TYPE_EDGE_RISING>;
++				     <0x0 0x10 0x1 IRQ_TYPE_EDGE_RISING>,
++				     <0x0 0x12 0x0 IRQ_TYPE_EDGE_RISING>;
+ 			interrupt-names = "usb-plugin",
+ 					  "bat-ov",
+ 					  "wdog-bark",
+ 					  "usbin-icl-change",
+-					  "chg-state-change";
++					  "chg-state-change",
++					  "bat-temp";
+ 
+ 			io-channels = <&pm660_rradc 3>,
+ 				      <&pm660_rradc 4>;
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index a7c8ba87..75e86c6e 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -207,6 +207,12 @@ hall-sensor {
+ 
+ &battery {
+ 	charge-full-design-microamp-hours = <3500000>;
++	operating-range-celsius = <2 54>;
++	alert-celsius = <10 43>;
++};
++
++&pm660_fg {
++	qcom,battery-thermal-coefficients = /bits/ 8 <0xa1 0x50 0xff>;
+ };
+ 
+ &tlmm {
