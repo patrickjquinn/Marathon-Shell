@@ -1,0 +1,70 @@
+From 2b360e126662138186464aa781dc768269e24427 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:55 +0000
+Subject: [PATCH 03/11] pinctrl: qcom: sdm660-lpass-lpi: Add the tertiary MI2S
+ function
+
+Function 4 of GPIOs 4 to 7, from the BlackBerry KEY2's downstream device
+tree, where it carries the speaker amplifier's audio.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../pinctrl/qcom,sdm660-lpass-lpi-pinctrl.yaml        |  2 +-
+ drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c       | 11 +++++++----
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/pinctrl/qcom,sdm660-lpass-lpi-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/qcom,sdm660-lpass-lpi-pinctrl.yaml
+index 409e5a4d..d67ba58e 100644
+--- a/Documentation/devicetree/bindings/pinctrl/qcom,sdm660-lpass-lpi-pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/qcom,sdm660-lpass-lpi-pinctrl.yaml
+@@ -49,7 +49,7 @@ $defs:
+ 
+       function:
+         enum: [ gpio, comp_rx, dmic1_clk, dmic1_data, dmic2_clk, dmic2_data,
+-                mclk0, pdm_tx, pdm_clk, pdm_rx, pdm_sync ]
++                mclk0, pdm_tx, pdm_clk, pdm_rx, pdm_sync, ter_mi2s ]
+         description:
+           Specify the alternative function to be configured for the specified
+           pins.
+diff --git a/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c b/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
+index 7b5aacaa..ece0a09c 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
++++ b/drivers/pinctrl/qcom/pinctrl-sdm660-lpass-lpi.c
+@@ -27,6 +27,7 @@ enum lpass_lpi_functions {
+ 	LPI_MUX_pdm_clk,
+ 	LPI_MUX_pdm_rx,
+ 	LPI_MUX_pdm_sync,
++	LPI_MUX_ter_mi2s,
+ 
+ 	LPI_MUX_gpio,
+ 	LPI_MUX__,
+@@ -77,16 +78,17 @@ static const char * const pdm_tx_groups[] = { "gpio20" };
+ static const char * const pdm_clk_groups[] = { "gpio18" };
+ static const char * const pdm_rx_groups[] = { "gpio21", "gpio23", "gpio25" };
+ static const char * const pdm_sync_groups[] = { "gpio19" };
++static const char * const ter_mi2s_groups[] = { "gpio4", "gpio5", "gpio6", "gpio7" };
+ 
+ static const struct lpi_pingroup sdm660_lpi_pinctrl_groups[] = {
+ 	LPI_PINGROUP_OFFSET(0, LPI_NO_SLEW, _, _, _, _, 0x0000),
+ 	LPI_PINGROUP_OFFSET(1, LPI_NO_SLEW, _, _, _, _, 0x1000),
+ 	LPI_PINGROUP_OFFSET(2, LPI_NO_SLEW, _, _, _, _, 0x2000),
+ 	LPI_PINGROUP_OFFSET(3, LPI_NO_SLEW, _, _, _, _, 0x2010),
+-	LPI_PINGROUP_OFFSET(4, LPI_NO_SLEW, _, _, _, _, 0x3000),
+-	LPI_PINGROUP_OFFSET(5, LPI_NO_SLEW, _, _, _, _, 0x3010),
+-	LPI_PINGROUP_OFFSET(6, LPI_NO_SLEW, _, _, _, _, 0x4000),
+-	LPI_PINGROUP_OFFSET(7, LPI_NO_SLEW, _, _, _, _, 0x4010),
++	LPI_PINGROUP_OFFSET(4, LPI_NO_SLEW, _, _, _, ter_mi2s, 0x3000),
++	LPI_PINGROUP_OFFSET(5, LPI_NO_SLEW, _, _, _, ter_mi2s, 0x3010),
++	LPI_PINGROUP_OFFSET(6, LPI_NO_SLEW, _, _, _, ter_mi2s, 0x4000),
++	LPI_PINGROUP_OFFSET(7, LPI_NO_SLEW, _, _, _, ter_mi2s, 0x4010),
+ 	LPI_PINGROUP_OFFSET(8, LPI_NO_SLEW, _, _, _, _, 0x5000),
+ 	LPI_PINGROUP_OFFSET(9, LPI_NO_SLEW, _, _, _, _, 0x5010),
+ 	LPI_PINGROUP_OFFSET(10, LPI_NO_SLEW, _, _, _, _, 0x5020),
+@@ -126,6 +128,7 @@ static const struct lpi_function sdm660_lpi_pinctrl_functions[] = {
+ 	LPI_FUNCTION(pdm_clk),
+ 	LPI_FUNCTION(pdm_rx),
+ 	LPI_FUNCTION(pdm_sync),
++	LPI_FUNCTION(ter_mi2s),
+ };
+ 
+ static const struct lpi_pinctrl_variant_data sdm660_lpi_pinctrl_data = {

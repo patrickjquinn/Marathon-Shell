@@ -1,0 +1,162 @@
+From e22221c11ce6938fdaa8cc4fc37314e4ca3e8da1 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:13:16 +0000
+Subject: [PATCH 10/11] arm64: dts: qcom: sdm660-bbry-athena: Add the PMIC
+ codec's sound card
+
+The earpiece, the three microphones and the headset jack, after
+xiaomi-jasmine and sdm660-mainline's pull request 179, which played the
+earpiece and headphones of a KEY2 LE with GPIO 77 high. The bias voltage
+and AMIC3's route are downstream's.
+---
+ .../dts/qcom/sdm660-bbry-athena-common.dtsi   | 123 ++++++++++++++++++
+ 1 file changed, 123 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index 62f8153f..7afb580a 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -11,6 +11,8 @@
+ 
+ #include "sdm660.dtsi"
+ #include "sdm660-bbry-common.dtsi"
++#include <dt-bindings/sound/qcom,q6afe.h>
++#include <dt-bindings/sound/qcom,q6asm.h>
+ 
+ / {
+ 	model = "BlackBerry KEY2";
+@@ -65,6 +67,118 @@ rmi4-f12@12 {
+ 	};
+ };
+ 
++&lpass_codec {
++	status = "okay";
++};
++
++&pm660l_codec {
++	vdd-cdc-io-supply = <&vreg_s4a_2p04>;
++	vdd-cdc-tx-rx-cx-supply = <&vreg_s4a_2p04>;
++	vdd-micbias-supply = <&vreg_l7b_3p125>;
++
++	qcom,micbias-lvl = <2700>;
++	qcom,micbias1-ext-cap;
++	qcom,micbias2-ext-cap;
++
++	status = "okay";
++};
++
++&q6afedai {
++	dai@81 {
++		reg = <LPI_MI2S_RX_0>;
++		qcom,sd-lines = <0 1>;
++	};
++
++	dai@88 {
++		reg = <LPI_MI2S_TX_3>;
++		qcom,sd-lines = <0 1>;
++	};
++};
++
++&q6asmdai {
++	dai@0 {
++		reg = <0>;
++	};
++
++	dai@1 {
++		reg = <1>;
++	};
++};
++
++/* The earpiece, microphones and headset jack; not the speaker's TFA98xx. */
++&sound {
++	compatible = "qcom,sdm660-sndcard";
++	model = "BlackBerry KEY2";
++
++	pinctrl-0 = <&cdc_pdm_default>, <&headphone_switch_default>;
++	pinctrl-names = "default";
++
++	audio-routing = "RX_BIAS", "Digital MCLK",
++			"INT_LDO_H", "Digital MCLK",
++			"Digital RX_I2S_CLK", "Digital MCLK",
++			"Digital TX_I2S_CLK", "Digital MCLK",
++			"Digital ADC1", "ADC1",
++			"Digital ADC2", "ADC2",
++			"Digital ADC3", "ADC3",
++			"PDM_RX1", "Digital PDM_RX1",
++			"PDM_RX2", "Digital PDM_RX2",
++			"PDM_RX3", "Digital PDM_RX3",
++			"Digital LPASS_PDM_TX", "PDM_TX",
++			"AMIC1", "MIC BIAS External1",
++			"AMIC2", "MIC BIAS External2",
++			"AMIC3", "MIC BIAS External1";
++
++	mm1-dai-link {
++		link-name = "MultiMedia1";
++
++		cpu {
++			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
++		};
++	};
++
++	mm2-dai-link {
++		link-name = "MultiMedia2";
++
++		cpu {
++			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++		};
++	};
++
++	int0-mi2s-dai-link {
++		link-name = "Internal MI2S Playback";
++
++		cpu {
++			sound-dai = <&q6afedai LPI_MI2S_RX_0>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++
++		codec {
++			sound-dai = <&pm660l_codec 0>,
++					<&lpass_codec 0>;
++		};
++	};
++
++	int3-mi2s-dai-link {
++		link-name = "Internal MI2S Capture";
++
++		cpu {
++			sound-dai = <&q6afedai LPI_MI2S_TX_3>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++
++		codec {
++			sound-dai = <&pm660l_codec 1>,
++					<&lpass_codec 1>;
++		};
++	};
++};
++
+ &remoteproc_mss {
+ 	firmware-name = "qcom/sdm660/athena/mba.mbn", "qcom/sdm660/athena/modem.mbn";
+ };
+@@ -103,6 +217,15 @@ hall_default: hall-default-state {
+ 		bias-disable;
+ 	};
+ 
++	/* High puts the jack on the PMIC codec rather than the AK4376. */
++	headphone_switch_default: headphone-switch-default-state {
++		pins = "gpio77";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		output-high;
++	};
++
+ 	keypad_touch_int: keypad-touch-int-state {
+ 		pins = "gpio31";
+ 		function = "gpio";

@@ -1,0 +1,26 @@
+From 3b1553fabfabe28da264c75d5b941315db6819bc Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:56 +0000
+Subject: [PATCH 05/11] arm64: dts: qcom: sdm660-bbry: Report the convenience
+ key as KEY_ASSISTANT
+
+Marathon's speed key; KEY_MEDIA is a playback key to everything else.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+index 49503a10..5d9ec652 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+@@ -85,7 +85,7 @@ key-vol-up {
+ 		conven-key {
+ 			label = "conven-key";
+ 			gpios = <&tlmm 0x71 0x01>;
+-			linux,code = <KEY_MEDIA>;
++			linux,code = <KEY_ASSISTANT>;
+ 			debounce-interval = <15>;
+ 		};
+ 	};

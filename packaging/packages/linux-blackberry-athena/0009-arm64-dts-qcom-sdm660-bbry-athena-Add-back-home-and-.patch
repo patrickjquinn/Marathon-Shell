@@ -1,0 +1,70 @@
+From 3c7ba9096aec025aef5679f33224e3338a0505a8 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:56 +0000
+Subject: [PATCH 09/11] arm64: dts: qcom: sdm660-bbry-athena: Add back, home
+ and recents
+
+The BOE panel's controller reports them as contacts at y = 1660, x = 180,
+360 and 540; the Synaptics one as RMI4 F1A buttons.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/qcom/sdm660-bbry-athena-boe.dts  | 30 +++++++++++++++++++
+ .../boot/dts/qcom/sdm660-bbry-athena-syna.dts |  6 ++++
+ 2 files changed, 36 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-boe.dts b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-boe.dts
+index ad2c10ca..df4d8757 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-boe.dts
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-boe.dts
+@@ -17,4 +17,34 @@ &panel {
+ 
+ &focaltech_touchscreen {
+ 	status = "okay";
++
++	/* The firmware reports each key at one fixed point below the screen. */
++	touch-overlay {
++		segment-0 {
++			label = "Back";
++			x-origin = <120>;
++			x-size = <120>;
++			y-origin = <1640>;
++			y-size = <40>;
++			linux,code = <KEY_BACK>;
++		};
++
++		segment-1 {
++			label = "Home";
++			x-origin = <300>;
++			x-size = <120>;
++			y-origin = <1640>;
++			y-size = <40>;
++			linux,code = <KEY_HOMEPAGE>;
++		};
++
++		segment-2 {
++			label = "Recents";
++			x-origin = <480>;
++			x-size = <120>;
++			y-origin = <1640>;
++			y-size = <40>;
++			linux,code = <KEY_APPSELECT>;
++		};
++	};
+ };
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-syna.dts b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-syna.dts
+index da7cfab0..354860f5 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-syna.dts
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-syna.dts
+@@ -17,5 +17,11 @@ &panel {
+ 
+ &synaptics_touchscreen {
+ 	status = "okay";
++
++	rmi4-f1a@1a {
++		reg = <0x1a>;
++		/* Right to left */
++		linux,keycodes = <KEY_APPSELECT KEY_HOMEPAGE KEY_BACK>;
++	};
+ };
+ 

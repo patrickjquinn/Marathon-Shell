@@ -1,0 +1,28 @@
+From 2cdb042436117f0682ec20667f99957849e9d544 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:56 +0000
+Subject: [PATCH 07/11] arm64: dts: qcom: sdm660-bbry-athena: The vibration
+ motor is an LRA
+
+pm660.dtsi leaves pm660_haptics disabled, so enable it. Type, period
+and shape are from downstream, which also caps it at 1.74 V; the mainline
+qcom-pmi8998-haptics driver has no property for that.
+---
+ arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index 28293bfc..02f9e3b4 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -68,3 +68,10 @@ hall_default: hall-default-state {
+ &vreg_l14a_1p8 {
+ 	regulator-always-on;
+ };
++
++&pm660_haptics {
++	status = "okay";
++	qcom,actuator-type = <HAP_TYPE_LRA>;
++	qcom,wave-play-rate-us = <4255>;
++	qcom,wave-shape = <HAP_WAVE_SINE>;
++};

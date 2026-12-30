@@ -1,0 +1,136 @@
+From 017568fc37b9a42fa8b6ba7c24fbb9f604637c38 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:55 +0000
+Subject: [PATCH 01/11] Input: synaptics-rmi4 - support reset-gpios on I2C
+
+The binding documents reset-gpios, but the I2C transport never drives the
+line, so a sensor the bootloader left in reset does not answer. Request
+it asserted, hold it for 20 ms across power-up, release it before the
+startup delay and assert it whenever the sensor is unpowered.
+
+The BlackBerry KEY2's Synaptics touchscreen named GPIO 53, the panel's
+reset: two drivers cannot both request it, so leave it to the panel.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../boot/dts/qcom/sdm660-bbry-common.dtsi     |  2 +-
+ drivers/input/rmi4/rmi_i2c.c                  | 31 ++++++++++++++++---
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+index 151ee5b5..9894bebc 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+@@ -377,7 +377,7 @@ synaptics_touchscreen: touchscreen@70 {
+ 		interrupts-extended = <&tlmm 67 IRQ_TYPE_EDGE_FALLING>;
+ 		vio-supply = <&vreg_l11a_1p8>;
+ 		vdd-supply = <&lcdb_fixed>;
+-		reset-gpios = <&tlmm 53 GPIO_ACTIVE_LOW>;
++		/* GPIO 53 resets both; the panel driver owns it. */
+ 		syna,reset-delay-ms = <220>;
+ 		syna,startup-delay-ms = <2000>;
+ 
+diff --git a/drivers/input/rmi4/rmi_i2c.c b/drivers/input/rmi4/rmi_i2c.c
+index 2d395158..5fd582c6 100644
+--- a/drivers/input/rmi4/rmi_i2c.c
++++ b/drivers/input/rmi4/rmi_i2c.c
+@@ -8,6 +8,7 @@
+ #include <linux/rmi.h>
+ #include <linux/of.h>
+ #include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/regulator/consumer.h>
+ #include <drm/drm_panel.h>
+ #include "rmi_driver.h"
+@@ -27,7 +28,8 @@
+  * @tx_buf_size: Size of the buffer
+  *
+  * @supplies: Array of voltage regulators
+- * @startup_delay: Milliseconds to pause after powering up the regulators
++ * @startup_delay: Milliseconds to pause after power-up and reset release
++ * @reset_gpio: Optional reset line, asserted while the sensor is powered off
+  */
+ struct rmi_i2c_xport {
+ 	struct rmi_transport_dev xport;
+@@ -41,6 +43,7 @@ struct rmi_i2c_xport {
+ 
+ 	struct regulator_bulk_data supplies[2];
+ 	u32 startup_delay;
++	struct gpio_desc *reset_gpio;
+ 	struct drm_panel_follower panel_follower;
+ 	bool powered;
+ 	bool transport_registered;
+@@ -196,12 +199,24 @@ static void rmi_i2c_regulator_bulk_disable(void *data)
+ 	if (!rmi_i2c->powered)
+ 		return;
+ 
++	gpiod_set_value_cansleep(rmi_i2c->reset_gpio, 1);
+ 	regulator_bulk_disable(ARRAY_SIZE(rmi_i2c->supplies),
+ 			       rmi_i2c->supplies);
+ 	rmi_i2c->page = -1;
+ 	rmi_i2c->powered = false;
+ }
+ 
++static void rmi_i2c_release_reset(struct rmi_i2c_xport *rmi_i2c)
++{
++	if (rmi_i2c->reset_gpio) {
++		/* Keep reset asserted across power-up, including always-on rails. */
++		usleep_range(20000, 21000);
++		gpiod_set_value_cansleep(rmi_i2c->reset_gpio, 0);
++	}
++
++	msleep(rmi_i2c->startup_delay);
++}
++
+ static void rmi_i2c_unregister_transport(void *data)
+ {
+ 	struct rmi_i2c_xport *rmi_i2c = data;
+@@ -226,7 +241,7 @@ static int rmi_i2c_panel_prepared(struct drm_panel_follower *follower)
+ 		return error;
+ 	rmi_i2c->powered = true;
+ 
+-	msleep(rmi_i2c->startup_delay);
++	rmi_i2c_release_reset(rmi_i2c);
+ 
+ 	/* The page-select register is reset when the sensor loses power. */
+ 	mutex_lock(&rmi_i2c->page_mutex);
+@@ -320,6 +335,12 @@ static int rmi_i2c_probe(struct i2c_client *client)
+ 	if (error < 0)
+ 		return error;
+ 
++	rmi_i2c->reset_gpio = devm_gpiod_get_optional(&client->dev, "reset",
++						      GPIOD_OUT_HIGH);
++	if (IS_ERR(rmi_i2c->reset_gpio))
++		return dev_err_probe(&client->dev, PTR_ERR(rmi_i2c->reset_gpio),
++				     "Failed to get reset GPIO\n");
++
+ 	of_property_read_u32(client->dev.of_node, "syna,startup-delay-ms",
+ 			     &rmi_i2c->startup_delay);
+ 
+@@ -368,7 +389,7 @@ static int rmi_i2c_probe(struct i2c_client *client)
+ 		return error;
+ 	rmi_i2c->powered = true;
+ 
+-	msleep(rmi_i2c->startup_delay);
++	rmi_i2c_release_reset(rmi_i2c);
+ 
+ 	/*
+ 	 * Setting the page to zero will (a) make sure the PSR is in a
+@@ -429,7 +450,7 @@ static int rmi_i2c_resume(struct device *dev)
+ 		return ret;
+ 	rmi_i2c->powered = true;
+ 
+-	msleep(rmi_i2c->startup_delay);
++	rmi_i2c_release_reset(rmi_i2c);
+ 
+ 	ret = rmi_driver_resume(rmi_i2c->xport.rmi_dev, true);
+ 	if (ret)
+@@ -471,7 +492,7 @@ static int rmi_i2c_runtime_resume(struct device *dev)
+ 		return ret;
+ 	rmi_i2c->powered = true;
+ 
+-	msleep(rmi_i2c->startup_delay);
++	rmi_i2c_release_reset(rmi_i2c);
+ 
+ 	ret = rmi_driver_resume(rmi_i2c->xport.rmi_dev, false);
+ 	if (ret)

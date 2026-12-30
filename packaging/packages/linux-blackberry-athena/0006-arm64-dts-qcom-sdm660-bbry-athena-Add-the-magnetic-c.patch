@@ -1,0 +1,78 @@
+From ad0e41aa5a445d2a98f4b270d383535780676f16 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:56 +0000
+Subject: [PATCH 06/11] arm64: dts: qcom: sdm660-bbry-athena: Add the
+ magnetic-cover hall sensor
+
+GPIO 75, confirmed against the live device tree. The KEY2 has no
+built-in flip; this hall detects a magnetic case or holster, reported as
+SW_LID. The polarity is a guess: downstream only reports both edges.
+---
+ .../dts/qcom/sdm660-bbry-athena-common.dtsi   | 28 +++++++++++++++++++
+ .../boot/dts/qcom/sdm660-bbry-common.dtsi     |  7 ++++-
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index 2f33b2a8..28293bfc 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -37,6 +37,34 @@ &wifi {
+ 	qcom,ath10k-calibration-variant = "bbry_athena";
+ };
+ 
++&gpio_keys {
++	pinctrl-0 = <&hall_default>;
++	pinctrl-names = "default";
++
++	hall-sensor {
++		label = "Magnetic cover";
++		gpios = <&tlmm 75 GPIO_ACTIVE_LOW>;
++		linux,input-type = <EV_SW>;
++		linux,code = <SW_LID>;
++		linux,can-disable;
++		wakeup-source;
++	};
++};
++
+ &battery {
+ 	charge-full-design-microamp-hours = <3500000>;
+ };
++
++&tlmm {
++	hall_default: hall-default-state {
++		pins = "gpio75";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
++/* Powers the hall sensor, which has no consumer of its own. */
++&vreg_l14a_1p8 {
++	regulator-always-on;
++};
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+index 5d9ec652..ef1f686c 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+@@ -72,7 +72,7 @@ framebuffer0: framebuffer@9d400000 {
+ 		};
+ 	};
+ 
+-	gpio_keys {
++	gpio_keys: gpio_keys {
+ 		compatible = "gpio-keys";
+ 
+ 		key-vol-up {
+@@ -643,6 +643,11 @@ vreg_l11a_1p8: l11 {
+ 			regulator-allow-set-load;
+ 		};
+ 
++		vreg_l14a_1p8: l14 {
++			regulator-min-microvolt = <1710000>;
++			regulator-max-microvolt = <1900000>;
++			regulator-enable-ramp-delay = <250>;
++		};
+ 	};
+ 
+ 	regulators-1 {

@@ -1,0 +1,80 @@
+From 85cf98dedf47929e007ffcbcfe3910da8b4f82e4 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:55 +0000
+Subject: [PATCH 02/11] Input: edt-ft5x06 - support touch-overlay keys
+
+Report the segments of the generic touch-overlay node as keys. The
+FT8707 of the BlackBerry KEY2 reports its back, home and recents keys as
+contacts below the screen.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ drivers/input/touchscreen/edt-ft5x06.c | 25 ++++++++++++++++++++++---
+ 1 file changed, 22 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/touchscreen/edt-ft5x06.c b/drivers/input/touchscreen/edt-ft5x06.c
+index 32eed64e..f1351c85 100644
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -21,6 +21,7 @@
+ #include <linux/interrupt.h>
+ #include <linux/input.h>
+ #include <linux/input/mt.h>
++#include <linux/input/touch-overlay.h>
+ #include <linux/input/touchscreen.h>
+ #include <linux/irq.h>
+ #include <linux/kernel.h>
+@@ -109,6 +110,7 @@ struct edt_ft5x06_ts_data {
+ 	struct i2c_client *client;
+ 	struct input_dev *input;
+ 	struct touchscreen_properties prop;
++	struct list_head touch_overlay_list;
+ 	u16 num_x;
+ 	u16 num_y;
+ 	struct regulator *vcc;
+@@ -299,6 +301,7 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
+ {
+ 	struct edt_ft5x06_ts_data *tsdata = dev_id;
+ 	struct device *dev = &tsdata->client->dev;
++	struct input_mt_pos pos;
+ 	u8 rdbuf[63];
+ 	int i, type, x, y, id;
+ 	int error;
+@@ -334,11 +337,21 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
+ 		if (id >= tsdata->max_support_points)
+ 			continue;
+ 
++		/* A lifted contact is outside every segment: that releases its key. */
++		if (type == TOUCH_EVENT_UP)
++			pos.x = pos.y = -1;
++		else
++			touchscreen_set_mt_pos(&pos, &tsdata->prop, x, y);
++		if (touch_overlay_process_contact(&tsdata->touch_overlay_list,
++						  tsdata->input, &pos, id))
++			type = TOUCH_EVENT_UP;
++
+ 		input_mt_slot(tsdata->input, id);
+ 		if (input_mt_report_slot_state(tsdata->input, MT_TOOL_FINGER,
+-					       type != TOUCH_EVENT_UP))
+-			touchscreen_report_pos(tsdata->input, &tsdata->prop,
+-					       x, y, true);
++					       type != TOUCH_EVENT_UP)) {
++			input_report_abs(tsdata->input, ABS_MT_POSITION_X, pos.x);
++			input_report_abs(tsdata->input, ABS_MT_POSITION_Y, pos.y);
++		}
+ 	}
+ 
+ 	input_mt_report_pointer_emulation(tsdata->input, true);
+@@ -1300,6 +1313,12 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ 
+ 	touchscreen_parse_properties(input, true, &tsdata->prop);
+ 
++	INIT_LIST_HEAD(&tsdata->touch_overlay_list);
++	error = touch_overlay_map(&tsdata->touch_overlay_list, input);
++	if (error)
++		return dev_err_probe(&client->dev, error,
++				     "failed to map the touch overlay\n");
++
+ 	error = input_mt_init_slots(input, tsdata->max_support_points,
+ 				    INPUT_MT_DIRECT);
+ 	if (error) {

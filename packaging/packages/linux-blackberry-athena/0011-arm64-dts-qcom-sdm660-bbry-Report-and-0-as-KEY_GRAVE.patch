@@ -1,0 +1,31 @@
+From 7d3760f9140739e66c517d187fde93da42a0e7c8 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:15:53 +0000
+Subject: [PATCH 11/11] arm64: dts: qcom: sdm660-bbry: Report $ and 0 as
+ KEY_GRAVE and KEY_0
+
+KEY_DOLLAR and KEY_DICTATE are above 255, past the keycodes X11 and
+Android's keyboards know. Marathon's layout maps these two, as on the
+Zinwa Q25.
+---
+ arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+index ef1f686c..0de4dcc6 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-common.dtsi
+@@ -339,11 +339,11 @@ MATRIX_KEY(5, 6, KEY_V)
+ 				MATRIX_KEY(6, 6, KEY_B)
+ 				MATRIX_KEY(6, 0, KEY_N)
+ 				MATRIX_KEY(7, 0, KEY_M)
+-				MATRIX_KEY(7, 6, KEY_DOLLAR)
++				MATRIX_KEY(7, 6, KEY_GRAVE)
+ 				MATRIX_KEY(6, 2, KEY_ENTER)
+ 				/* Row 4 */
+ 				MATRIX_KEY(4, 5, KEY_LEFTSHIFT)
+-				MATRIX_KEY(3, 5, KEY_DICTATE)
++				MATRIX_KEY(3, 5, KEY_0)
+ 				MATRIX_KEY(3, 0, KEY_SPACE)
+ 				MATRIX_KEY(3, 2, KEY_RIGHTALT)
+ 				MATRIX_KEY(5, 2, KEY_LEFTCTRL)

@@ -1,0 +1,97 @@
+From 77334c4b0003279328619c93df2e0f4fe5144a08 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Wed, 30 Dec 2026 20:12:56 +0000
+Subject: [PATCH 08/11] arm64: dts: qcom: sdm660-bbry-athena: Add the
+ keyboard's touch surface
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../dts/qcom/sdm660-bbry-athena-common.dtsi   | 61 +++++++++++++++++++
+ 1 file changed, 61 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+index 02f9e3b4..62f8153f 100755
+--- a/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm660-bbry-athena-common.dtsi
+@@ -17,6 +17,19 @@ / {
+ 	chassis-type = "handset";
+ };
+ 
++/ {
++	keypad_touch_vdd: keypad-touch-vdd-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "keypad_touch_vdd";
++		gpio = <&tlmm 70 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&vreg_bob>;
++
++		pinctrl-0 = <&keypad_touch_pwr_en>;
++		pinctrl-names = "default";
++	};
++};
++
+ &adreno_gpu_zap {
+ 	firmware-name = "qcom/sdm660/athena/a512_zap.mbn";
+ };
+@@ -25,6 +38,33 @@ &adsp_pil {
+ 	firmware-name = "qcom/sdm660/athena/adsp.mbn";
+ };
+ 
++&blsp_i2c1 {
++	/* Synaptics 63022 under the keycaps, a 1080x525 touchpad */
++	touchpad@20 {
++		compatible = "syna,rmi4-i2c";
++		reg = <0x20>;
++		interrupts-extended = <&tlmm 31 IRQ_TYPE_LEVEL_LOW>;
++		reset-gpios = <&tlmm 45 GPIO_ACTIVE_LOW>;
++		vdd-supply = <&keypad_touch_vdd>;
++		vio-supply = <&keypad_vdd_vreg>;
++		syna,startup-delay-ms = <100>;
++		pinctrl-0 = <&keypad_touch_int &keypad_touch_reset>;
++		pinctrl-names = "default";
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		rmi4-f01@1 {
++			reg = <0x01>;
++			syna,nosleep-mode = <2>;
++		};
++
++		rmi4-f12@12 {
++			reg = <0x12>;
++			syna,sensor-type = <2>;
++		};
++	};
++};
++
+ &remoteproc_mss {
+ 	firmware-name = "qcom/sdm660/athena/mba.mbn", "qcom/sdm660/athena/modem.mbn";
+ };
+@@ -62,6 +102,27 @@ hall_default: hall-default-state {
+ 		drive-strength = <2>;
+ 		bias-disable;
+ 	};
++
++	keypad_touch_int: keypad-touch-int-state {
++		pins = "gpio31";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++
++	keypad_touch_reset: keypad-touch-reset-state {
++		pins = "gpio45";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	keypad_touch_pwr_en: keypad-touch-pwr-en-state {
++		pins = "gpio70";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ };
+ 
+ /* Powers the hall sensor, which has no consumer of its own. */

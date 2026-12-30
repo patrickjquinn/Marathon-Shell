@@ -1,0 +1,108 @@
+# BlackBerry KEY2 kernel: sdm660-mainline's sdm660-7.4.0 at $_commit with
+# the KEY2 series below, built from its sdm660_defconfig and
+# marathon.config. The board's two panels each have their own DTB.
+#
+# 0001-0003 are driver changes: reset-gpios for RMI4 on I2C (the Q25's
+# 0030-0031 on 7.4), touch-overlay keys for the FocalTech controller, and
+# the speaker's pins. 0004-0011 are the device tree. None of it has run on
+# a KEY2 (devices/blackberry/athena/README.md).
+pkgname=linux-blackberry-athena
+pkgver=7.4.0_git20261229
+pkgrel=0
+_commit=cc8cf8e9a6921ab1c7e51d4d061225efb786742a
+_release=7.4.0-athena
+pkgdesc="BlackBerry KEY2 (Snapdragon 660) kernel"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps"
+# LLVM=1: the Rust binder Deckard needs (marathon.config).
+makedepends="
+	bash
+	bc
+	bison
+	clang
+	coreutils
+	elfutils-dev
+	findutils
+	flex
+	kmod
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	patch
+	perl
+	python3
+	rust
+	rust-bindgen
+	rust-src
+	zstd
+"
+source="linux-$_commit.tar.gz::https://github.com/sdm660-mainline/linux/archive/$_commit.tar.gz
+	marathon.config
+	0001-Input-synaptics-rmi4-support-reset-gpios-on-I2C.patch
+	0002-Input-edt-ft5x06-support-touch-overlay-keys.patch
+	0003-pinctrl-qcom-sdm660-lpass-lpi-Add-the-tertiary-MI2S-.patch
+	0004-arm64-dts-qcom-sdm660-bbry-Keep-crash-logs-in-ramoop.patch
+	0005-arm64-dts-qcom-sdm660-bbry-Report-the-convenience-ke.patch
+	0006-arm64-dts-qcom-sdm660-bbry-athena-Add-the-magnetic-c.patch
+	0007-arm64-dts-qcom-sdm660-bbry-athena-The-vibration-moto.patch
+	0008-arm64-dts-qcom-sdm660-bbry-athena-Add-the-keyboard-s.patch
+	0009-arm64-dts-qcom-sdm660-bbry-athena-Add-back-home-and-.patch
+	0010-arm64-dts-qcom-sdm660-bbry-athena-Add-the-PMIC-codec.patch
+	0011-arm64-dts-qcom-sdm660-bbry-Report-and-0-as-KEY_GRAVE.patch
+"
+builddir="$srcdir/linux-$_commit"
+
+prepare() {
+	default_prepare
+	cp "$srcdir/marathon.config" arch/arm64/configs/marathon.config
+	make ARCH=arm64 LLVM=1 sdm660_defconfig marathon.config
+	# A fragment line the config dropped is a dependency it lacks.
+	local line missing=
+	while read -r line; do
+		case $line in CONFIG_*=*) ;; *) continue ;; esac
+		grep -qxF "$line" .config || missing="$missing $line"
+	done < "$srcdir/marathon.config"
+	[ -z "$missing" ] || { error "not in .config:$missing"; return 1; }
+}
+
+_dtbs="qcom/sdm660-bbry-athena-boe.dtb qcom/sdm660-bbry-athena-syna.dtb"
+
+build() {
+	unset LDFLAGS
+	export KBUILD_BUILD_TIMESTAMP="$(date -u -d "@$SOURCE_DATE_EPOCH")"
+	make ARCH=arm64 LLVM=1 DTC_FLAGS=-@ Image vmlinuz.efi modules $_dtbs
+	[ "$(cat include/config/kernel.release)" = "$_release" ]
+}
+
+package() {
+	make ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 modules_install
+	rm -f "$pkgdir"/usr/lib/modules/$_release/build
+	install -Dm644 arch/arm64/boot/vmlinuz.efi "$pkgdir"/boot/linux.efi
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/boot/vmlinuz
+	install -Dm644 arch/arm64/boot/Image "$pkgdir"/usr/lib/modules/$_release/vmlinuz
+	local dtb
+	for dtb in $_dtbs; do
+		install -Dm644 "arch/arm64/boot/dts/$dtb" "$pkgdir/boot/dtbs/$dtb"
+	done
+	install -Dm644 include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/blackberry-athena/kernel.release
+}
+
+sha512sums="
+7cb55131a3ce8d269ad6d10eebfe5278818a65a9e6aaae314230d3f5fa0bb71c94fa71a9220a5d83bbcf6c136b3137de021687c01c6c709a2baf8abeee91e21b  linux-cc8cf8e9a6921ab1c7e51d4d061225efb786742a.tar.gz
+48979321f2ce148dcdad61f66f65bc9f7ec54af43187ea8f6b56be153c8df6695719d3a5ccee1652ff14df29ede40583eaed03c1f29c06d9e9781e9313e6054b  marathon.config
+4ce63bcc4cc2480d500342728ff480a11d859910b6a23c8dba7e346c8fd958bdac36447a5a7fc88d9812fdf32b0030d9348ff2860ebe9b6dc5a356d683a1c01d  0001-Input-synaptics-rmi4-support-reset-gpios-on-I2C.patch
+f6d9efe3c75fef4f1febdd9511ff378b86e13f450a928348c9331acd89b745e870ec4821f362f82c9a8207f8491e8f1408b710d4d5beb81fb3e84df4aa0de2b6  0002-Input-edt-ft5x06-support-touch-overlay-keys.patch
+b033f1400b6a969482ea1e28f6050aa294fb6760809c648bf9920d5eee95a98cdf3a978b28b679efef9dd496fbfaa834988fcd0edd7a667951acb8b2af511cf4  0003-pinctrl-qcom-sdm660-lpass-lpi-Add-the-tertiary-MI2S-.patch
+3084fa4ea09fd49e217e208fa8e5e9e310a29e5d2e2b18b2c8cd1f5234a495c650a5ce38107430539ea0a25e43ede42e50571ae92ffdbaf51291a072e8a4d189  0004-arm64-dts-qcom-sdm660-bbry-Keep-crash-logs-in-ramoop.patch
+35e6b6dbc08549fad682ee6a8e581b8cee5e8658a54884763bfaf15cc272775af6455ac6a139f4b02a15e6c64781b427977db427ed9092cd4f6be617b11c4ea5  0005-arm64-dts-qcom-sdm660-bbry-Report-the-convenience-ke.patch
+2008269716dc0abc868ba73eb10d3a0483b0a277011458a860bdbdc47df55da3439f72d1ad1794e61d3126b7e04b05862211321137f7fbffaf1748b3126f7413  0006-arm64-dts-qcom-sdm660-bbry-athena-Add-the-magnetic-c.patch
+1e0b8eca5a0d8c4010fb55ebd3cb0a171f27d3431bccb7a5c57bbf13b3d933d2fe6f91ef78f526b7cea53ddfa5987385a2ff595e5b164dec2707505d9ea8ac66  0007-arm64-dts-qcom-sdm660-bbry-athena-The-vibration-moto.patch
+690c4bcccea9f2ef187936423284f04dfaf813cb87e40c483ad08be7b13ead284da00c66abb3932b6db2331f1f94647bcc29a1545d6783e5d7030a1b6c7ea5ef  0008-arm64-dts-qcom-sdm660-bbry-athena-Add-the-keyboard-s.patch
+b463d0071b9e55b1d91c7c402e333f68ec44c9ff8e2651d8efcc89d307000f41e53b8483f2e2af1e1f0ab5e55b28a31e54f72dc96c9ebaedf6a70d51f1bf4e79  0009-arm64-dts-qcom-sdm660-bbry-athena-Add-back-home-and-.patch
+22a1d72d015d6afa3bfa5397f1d132e112d9cef606ee94688d14e408634c1c9f220e31af8d0d8aaef5ff98ed9d0d082dfac0fa11199ad4a8e3d59a2c05b09d3c  0010-arm64-dts-qcom-sdm660-bbry-athena-Add-the-PMIC-codec.patch
+1a603719b755da4cd5a4abb7a1ed6228d4fe67d27483ad2c8ac01f8d8019c40c1170130e784250597a49fb531fa4090057719ea5e964dbde7e55f5a1c7ca8d8d  0011-arm64-dts-qcom-sdm660-bbry-Report-and-0-as-KEY_GRAVE.patch
+"
