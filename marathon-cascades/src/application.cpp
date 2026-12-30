@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QMetaMethod>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QSettings>
@@ -380,7 +381,12 @@ namespace bb::cascades {
         view->content->item()->setParentItem(view->item());
         view->item()->setParentItem(m_coverWindow->contentItem());
         m_coverWindow->resize(Style::instance()->coverSize());
-        view->item()->setSize(m_coverWindow->size());
+        // The shell sizes the window to its card.
+        QQuickItem *root = m_coverWindow->contentItem();
+        const auto  fill = [view, root] { view->item()->setSize(root->size()); };
+        connect(root, &QQuickItem::widthChanged, view, fill);
+        connect(root, &QQuickItem::heightChanged, view, fill);
+        fill();
         m_coverWindow->show();
     }
 
