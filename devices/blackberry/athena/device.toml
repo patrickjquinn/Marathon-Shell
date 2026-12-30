@@ -1,0 +1,102 @@
+# BlackBerry KEY2, bring-up policy. Nothing of it has run on a phone yet:
+# README.md says what is known from source and what a phone must confirm.
+schema = 1
+vendor = "blackberry"
+codename = "athena"
+id = "blackberry-athena"
+name = "BlackBerry KEY2"
+manufacturer = "BlackBerry"
+soc = "sdm660"
+status = "bring-up"
+class = "phone"
+package = "device-blackberry-athena-marathon"
+
+[capabilities]
+carrier = true
+luks = true
+boot_counting = true
+ota = "carrier"
+# Not yet: Android's images have no freedreno, and the GPU hangs under load
+# (README.md).
+deckard = false
+# Not yet: no IPA (mobile data) and no q6voice (call audio) in the kernel.
+modem = false
+# Not yet: it comes with the modem.
+gnss = false
+# Not yet: no mainline driver for the three Samsung sensors.
+camera = false
+# Not yet: the NXP controller has no device tree node.
+nfc = false
+keyboard = true
+# Not yet: the keyboard's touch surface reports absolute contacts, and the
+# shell takes only a trackpad that reports REL_X.
+trackpad = false
+
+# mkosi builds the root alone; the wrapper puts it on a carrier disk beside
+# an ESP made from the root's /boot, for userdata or a microSD card.
+[build]
+target = "blackberry-athena"
+wrapper = "scripts/build-blackberry-athena-image.sh"
+bootloader = "none"
+
+# The stock bootloader starts sdm660-mainline's U-Boot from boot; U-Boot
+# looks for systemd-boot on the eMMC, on the disk nested in userdata
+# (blkmap) and on the microSD card.
+[boot]
+method = "android-u-boot"
+partition_table = "gpt"
+
+# The BOE panel's DTB. sdm660-bbry-athena-syna.dtb is in /boot/dtbs too, but
+# U-Boot has no device tree for that panel yet.
+[boot.carrier]
+name = "athena"
+dtb = "qcom/sdm660-bbry-athena-boe.dtb"
+# eMMC and microSD; the MediaTek phones' UFS has 4096.
+sector_size = 512
+
+[kernel]
+package = "linux-blackberry-athena"
+version = "7.4.0_git20261229"
+
+[display]
+panel = "BOE BV045FHM-L00 (FocalTech FT8707) or Synaptics TD4310"
+interface = "dsi"
+width = 1080
+height = 1620
+diagonal_in = 4.5
+# UI policy: the Q25's 0.129 mm a unit (1.5x at 295 ppi) at this 433 ppi.
+scale_dpi = 352
+
+[input]
+touch = "FocalTech FT8707 on i2c4 0x38 (BOE), Synaptics RMI4 on i2c4 0x70"
+keyboard = "STMPE1801 key matrix on i2c1 0x40"
+quirks = [
+  "back, home and recents are the touchscreen's: contacts at y = 1660 (BOE), RMI4 F1A buttons (Synaptics)",
+  "the keyboard is a Synaptics 63022 touch surface on i2c1 0x20, 1080x525 units",
+  "QWERTY, AZERTY and QWERTZ models exist; only QWERTY has a layout",
+]
+
+[hardware]
+ram_mb = 6144
+modem = "Snapdragon X12, on the SoC"
+gps = "SoC GNSS"
+wifi = "Qualcomm WCN3990"
+bluetooth = "Qualcomm WCN3990"
+nfc = "NXP NQ on i2c6 0x28, enable GPIO29"
+sensors = []
+battery = "3500 mAh; PM660 charger and fuel gauge"
+quirks = [
+  "charging: mainline charges at a fixed 1.95 A and sets no battery temperature limits, so never unattended",
+  "the speaker is behind an NXP TFA98xx on i2c6 0x34 with no driver yet",
+  "fingerprint: a Goodix GF5216 that only TrustZone reads",
+]
+
+[profile]
+# Constants.scaleFactor = DPI / 160. Do not use QT_SCALE_FACTOR.
+force_dpi = 352
+# 1080 px over 63 mm, the size mainline's panel node gives.
+panel_dpi = 435
+# Back, home and recents below the screen.
+navigation_keys = true
+# Hold the convenience key and press a letter: its speed key, anywhere.
+speed_key = "assist"
