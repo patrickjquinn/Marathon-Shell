@@ -1,7 +1,7 @@
 # BlackBerry KEY2: what the port rests on
 
-30 December 2026, from source and public pages; no phone was used. The
-developer handover this started from is right except where noted.
+30 December 2026, from source, public pages and a phone read over USB. Marathon
+has not run on one yet. The developer handover this started from is right except where noted.
 
 ## U-Boot
 
@@ -98,95 +98,46 @@ From a public capture of a BBF100-6: 77 partitions, 512-byte sectors; `boot`
 - [LineageOS 4.19 kernel](https://github.com/tim-ecoder/android_kernel_blackberry_sdm660-4p19), `lineage23.2-athena`
 - [KEY2 research notes](https://github.com/stanw47/Blackberry-Key2-Research)
 
-## The bootloader, and flashing signed images (added after an ADB read)
+## The bootloader
 
-A KEY2 read over ADB on 30 December 2026 was a BBF100 dual-SIM
-(`bbf100dsglobal`) on LineageOS 22.2, `ro.boot.flash.locked=1`,
-`ro.boot.verifiedbootstate=green`, `ro.oem_unlock_supported=true`. That it
-already runs LineageOS means its bootloader accepts unsigned images; but the
-stock `flash.locked` / `unlocked` flags are left unflipped and are not the
-reason why (see "What the live phone settled" below — it is FACTORY mode).
+Read on one BBF100 dual SIM with the BOE panel, running a community LineageOS
+22.2, on 30 December 2026.
 
-The KEY2's ABL is a UEFI application. BlackBerry hardened fastboot: the
-normal `flashing unlock` path answers "Flashing unlock is not allowed", and
-`getvarp`, `oem securewipe`, `oem debugtokens` sit behind an RTAS
-challenge-response (BTAS). The community opens it with **CVE-2021-1931**, an
-ABL fastboot-parser overflow (Christopher Wade, QPSS 2022); the tool is
-**kibo** (Linux) or krab-ubica's Windows tool. It overwrites ABL in RAM with
-the stock ACQ160 ABL plus nine patched instructions that defuse the wipe
-library, set the factory-mode expiry counter to `0xffff`, and flip boot mode
-to **1 (FACTORY)**, which it writes to RPMB so it survives reboots. The
-bootloader then shows `MODE: FACTORY` and takes `fastboot flash`.
+**Proven on that phone**
 
-- **Signatures:** `boot` and `recovery` are signed separately, in `bootsig`
-  (p25) and `recoverysig` (p58). The sig files are BlackBerry's "BBRYBlob",
-  a plaintext header and a 64-byte signature, consistent with ECDSA P-256;
-  the factory script flashes the sig first, then the image. **A U-Boot image
-  with no matching `bootsig` fails verification.** This is why Nura puts
-  U-Boot in `recovery`/`cache` rather than `boot`: a FACTORY-mode phone
-  boots an unsigned image from those (or reaches it through U-Boot's own
-  USB mass storage), leaving `boot` and its signature alone, so Android
-  still starts. Marathon follows this: the installer never touches `boot`,
-  `bootsig`, `xbl`, `abl`, `tz`, `rpm`, `hyp`, `pmic`, `devcfg` or
-  `keymaster`.
-- **Wipe:** `oem securewipe` erases userdata; the CVE unlock itself can
-  trigger a factory wipe if the wipe library is not defused. Either way, the
-  first unlock loses the phone's data. Back up `persist`, `modem`,
-  `modemst1`, `modemst2`, `fsg`, `fsc` first: they hold the IMEI and the
-  radio calibration and cannot be downloaded again. Keep them out of git.
-- **Anti-rollback:** the KEY2 is A/B with anti-rollback; flashing an ACQ160
-  autoloader older than the installed build can trip it. Marathon writes no
-  BlackBerry images, so this only matters to someone restoring stock.
-- **This port needs no unlock tool of its own.** On an already-unlocked
-  phone (LineageOS or stock-with-FACTORY), `fastboot flash cache <u-boot>`
-  and writing the Marathon disk to `userdata` or a microSD card is enough.
-  The exact command sequence is BlackBerry's and the community's, not
-  Marathon's, so it is not scripted here.
-- **JEITA:** mainline's PM660 charger sets a fixed 1.95 A and no battery
-  temperature trips; downstream acts at 2, 10, 45 and 54 °C
-  (`fg-jeita-thresholds`). A phone read here was charging at 9 °C. Battery
-  temperature limits are **required** before this charges unattended; until
-  the driver has them, charge it watched.
+- A community `boot` image runs, so something there accepts unsigned images.
+- `fastboot getvar`: `bootmode:FACTORY_MODE`, `unlocked:no`, `secure:yes`,
+  `hlos_unsigned.tkn:disabled`, `hlos_signature.tkn:NONE`, `bootchain-slots:ba`.
+  `devinfo` has the unlocked and unlock-critical bytes set, `vbmeta` is zero,
+  and `oem device-info` fails.
+- **`fastboot boot` does not exist**: the image downloads, then `unknown
+  command`. Nothing can be tried without writing it.
+- `boot` and `recovery` are one partition each. `bootchain-slots` is about the
+  firmware (`xbl`, `abl`, `tz` and the rest); there is no spare boot slot.
+- `adb reboot bootloader` and `fastboot reboot` go there and back unaided.
 
-Panel: the phone read here is BOE (`fts_input_device_B`,
-`ABS_MT_POSITION_X` max 1080, Y max 1620), so
-`sdm660-bbry-athena-boe.dtb` is the default. Its downstream kernel carries a
-separate `nav_key` input device for back/home/recents rather than reporting
-them through the touchscreen; mainline has no such driver, so Marathon reads
-them from the touch overlay below the screen (`y = 1660`). If they do not
-register, the overlay's coordinates are the first thing to check with
-`evtest`.
+**Likely, not proven**
 
-## What the live phone settled (read over ADB and fastboot, 30 Dec)
+- Factory mode, which the community's unlock leaves behind, is what lets
+  unsigned `boot` and `recovery` images run; the unlocked flag is not.
+- `fastboot flash` takes `recovery` in that state. Not tried.
 
-A unit was read directly. `fastboot getvar` on it:
-`bootmode:FACTORY_MODE`, `hlos_unsigned.tkn:disabled`, `hlos_signature.tkn:NONE`,
-`unlocked:no`, `secure:yes`, `bb_bc_version:ACQ160`, `authboot_api_ver:2.0`,
-`kernel:uefi`, `gpt_version:0x0003`, `bootchain-slots:ba`, `device:bbf100`,
-`product:bbf100global`. `oem device-info` fails with "Initialization
-failure". `devinfo` carries the CAF unlocked + unlock_critical bytes, yet
-`unlocked:no`; `bootsig`/`recoverysig` hold only a 163-byte ec_agent/APBI
-record and `vbmeta` is all zero; and a community LineageOS boot image runs.
+**Where Marathon goes**
 
-**This resolves the lock-state question.** It is **FACTORY_MODE**, not the
-unlock flag, that accepts an unsigned boot/recovery image here.
-`hlos_unsigned.tkn:disabled` means the ABL's HLOS-signature token is off, so
-abl does not check boot/recovery against `bootsig`/`recoverysig` in this
-mode — which is exactly the state the CVE-2021-1931 kibo/krab unlock leaves
-the phone in (it writes bootmode=FACTORY to RPMB). The `unlocked:no` /
-`secure:yes` pair is the stock flag left unflipped; it does not gate HLOS
-loading in FACTORY mode. So:
+- U-Boot in `recovery`, as Nura does. `boot` is untouched, so the phone still
+  starts Android. The recovery that was there must be saved first: it is the
+  way back.
+- Marathon's disk in `userdata`, which erases Android's data, or on a microSD
+  card, which does not.
+- Never write `boot`, `bootsig`, `recoverysig`, `xbl`, `abl`, `tz`, `rpm`,
+  `hyp`, `pmic`, `devcfg`, `cmnlib` or `keymaster`.
+- The first start needs somebody at the phone: a U-Boot that finds nothing to
+  boot can only be left with its keys. Check too that `misc` does not keep
+  sending the phone back to `recovery`.
 
-- `fastboot boot <image>` works and **writes nothing** — the safe way to
-  try a Marathon boot image.
-- `fastboot flash <part> <image>` works for HLOS partitions in this mode.
-  The phone is A/B (`bootchain-slots:ba`): write the **inactive** boot slot,
-  or `cache` as Nura does, so the running slot and `recovery` stay as a way
-  back. Never write `boot`(active), `bootsig`, `recovery`, `recoverysig`,
-  `xbl`, `abl`, `tz`, `rpm`, `hyp`, `pmic`, `devcfg`, `keymaster`.
-- Boot image geometry (confirmed): header **v0**, page **4096**, base **0**;
-  stock kernel 24.7 MB, ramdisk 1.8 MB. `mkbootimg --header_version 0
-  --pagesize 4096 --base 0`.
+Save `persist`, `modem`, `modemst1`, `modemst2`, `fsg` and `fsc` before writing
+anything: they hold the IMEI and radio calibration, and cannot be downloaded
+again. Keep them out of git.
 
 ## Hardware the drivers do and do not cover
 
