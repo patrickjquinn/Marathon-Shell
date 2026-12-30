@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""carrier-userdata-image.sh on small synthetic roots carrying the Q25's and
-the MP01's and the Jolla Phone's carrier.conf, checked by reading the sparse image
+"""carrier-userdata-image.sh on small synthetic roots carrying the Q25's, the
+MP01's, the Jolla Phone's and the KEY2's carrier.conf, checked by reading the sparse image
 back. Where the
 host's mke2fs is 1.47.3 the script runs itself in an Alpine container."""
 import os
@@ -17,9 +17,9 @@ SCRIPT = HERE / 'carrier-userdata-image.sh'
 PACKAGES = HERE.parents[1] / 'packaging/packages'
 TOOLS = ('debugfs', 'mke2fs', 'e2fsck', 'mkfs.vfat', 'mmd', 'mcopy', 'mtype', 'sfdisk', 'img2simg',
          'simg2img', 'blkid')
-SECTOR = 4096
-ESP = 2048 * SECTOR
-CARRIER = 62464 * SECTOR
+BLOCK = 4096
+ESP = 2048 * BLOCK
+CARRIER = 62464 * BLOCK
 CARRIER_OPTIONS = ('pmos_rootfsopts=defaults', 'systemd.gpt_auto=0', 'systemd.confext=0', 'systemd.sysext=0')
 FILES = {
     'boot/linux.efi': b'zboot kernel',
@@ -41,6 +41,7 @@ def run(*cmd, **kw):
                      'android-tools')
 class UserdataImage:
     NAME = DEVICE = DTB = ''
+    SECTOR = 4096
 
     @classmethod
     def setUpClass(cls):
@@ -48,7 +49,7 @@ class UserdataImage:
         cls.tmp = Path(tempfile.mkdtemp())
         tree = cls.tmp / 'tree'
         files = {**FILES, f'boot/dtbs/{cls.DTB}': b'board dtb',
-                 'usr/share/marathon/carrier.conf': carrier_conf(cls.NAME, cls.DTB, cls.DEVICE)}
+                 'usr/share/marathon/carrier.conf': cls.conf()}
         for rel, data in files.items():
             (tree / rel).parent.mkdir(parents=True, exist_ok=True)
             (tree / rel).write_bytes(data)
@@ -62,6 +63,10 @@ class UserdataImage:
         cls.log = run('bash', str(SCRIPT), str(cls.root), str(cls.out))
         cls.raw = cls.tmp / 'userdata.raw'
         run('simg2img', str(cls.out), str(cls.raw))
+
+    @classmethod
+    def conf(cls):
+        return carrier_conf(cls.NAME, cls.DTB, cls.DEVICE)
 
     @classmethod
     def tearDownClass(cls):
@@ -80,19 +85,20 @@ class UserdataImage:
     def test_is_a_sparse_image(self):
         self.assertEqual(self.out.read_bytes()[:4], b'\x3a\xff\x26\xed')
 
-    def test_nested_gpt_with_4k_sectors(self):
-        table = run('sfdisk', '--sector-size', str(SECTOR), '-d', str(self.raw))
-        self.assertIn('sector-size: 4096', table)
+    def test_nested_gpt_with_the_storages_sectors(self):
+        table = run('sfdisk', '--sector-size', str(self.SECTOR), '-d', str(self.raw))
+        self.assertIn(f'sector-size: {self.SECTOR}', table)
+        n = BLOCK // self.SECTOR
         parts = re.findall(r'start=\s*(\d+), size=\s*(\d+), type=([0-9A-F-]+)', table)
-        self.assertEqual(parts[0], ('2048', '60416', 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'))
-        self.assertEqual(parts[1][0], '62464')
+        self.assertEqual(parts[0], (str(2048 * n), str(60416 * n), 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'))
+        self.assertEqual(parts[1][0], str(62464 * n))
         self.assertEqual(parts[1][2], 'B921B045-1DF0-41C3-AF44-4C6F280D3FAE')
         self.assertEqual(len(parts), 2)
 
     def test_filesystems(self):
         self.assertEqual(self.blkid(ESP, 'TYPE'), 'vfat')
         self.assertEqual(self.blkid(ESP, 'LABEL'), 'pmOS_boot')
-        self.assertEqual(self.blkid(ESP, 'FSBLOCKSIZE'), '4096')
+        self.assertEqual(self.blkid(ESP, 'FSBLOCKSIZE'), str(self.SECTOR))
         self.assertEqual(self.blkid(CARRIER, 'TYPE'), 'ext4')
         self.assertEqual(self.blkid(CARRIER, 'LABEL'), 'pmOS_root')
 
@@ -151,6 +157,15 @@ class MP01(UserdataImage, unittest.TestCase):
 
 class JP2601(UserdataImage, unittest.TestCase):
     NAME, DEVICE, DTB = 'jp2601', 'jolla-jp2601', 'mediatek/mt6858-jolla-jp2601.dtb'
+
+
+class KEY2(UserdataImage, unittest.TestCase):
+    NAME, DEVICE, DTB = 'athena', 'blackberry-athena', 'qcom/sdm660-bbry-athena-boe.dtb'
+    SECTOR = 512
+
+    @classmethod
+    def conf(cls):
+        return super().conf() + b'CARRIER_SECTOR_SIZE=512\n'
 
 
 @unittest.skipUnless(all(shutil.which(t) for t in TOOLS), 'needs the image tools')

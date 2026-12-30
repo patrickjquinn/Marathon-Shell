@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Make a userdata carrier image from a root image: a nested GPT with 4 KiB
-# sectors, as the phone's chain-loaded U-Boot and initramfs expect.
+# Make a userdata carrier image from a root image: a nested GPT with the
+# storage's sector size, as the phone's chain-loaded U-Boot and initramfs
+# expect: 4 KiB on UFS, 512 bytes on eMMC (carrier.conf's CARRIER_SECTOR_SIZE).
 #
 #   carrier-userdata-image.sh ROOT.ext4 OUT.img
 #   carrier-userdata-image.sh SYSTEM.erofs DEVICE.erofs OUT.img
@@ -74,10 +75,11 @@ fi
 for f in "${FILES[@]}"; do
     case $(basename "$f") in *[!A-Za-z0-9._-]* | .*) echo "error: $f: name must be [A-Za-z0-9._-]" >&2; exit 1 ;; esac
 done
-SECTOR=4096
+# In 4 KiB blocks, whatever the sector size.
+BLOCK=4096
 ESP_START=2048
-ESP_SECTORS=60416
-CARRIER_START=$((ESP_START + ESP_SECTORS))
+ESP_BLOCKS=60416
+CARRIER_START=$((ESP_START + ESP_BLOCKS))
 GPT_TAIL=256
 
 WORK=$(mktemp -d -p "$(dirname "$ROOT")" .carrier-userdata.XXXXXX)
@@ -105,8 +107,11 @@ conf() { sed -n "s/^$1=//p" "$WORK/carrier.conf" | tail -n 1; }
 CARRIER=$(conf CARRIER_NAME)
 DTB=$(conf CARRIER_DTB)
 CMDLINE_FILE=$(conf CARRIER_CMDLINE)
+SECTOR=$(conf CARRIER_SECTOR_SIZE)
+SECTOR=${SECTOR:-$BLOCK}
 case $CARRIER in *[!a-z0-9]* | '') echo "error: carrier.conf: CARRIER_NAME must be [a-z0-9]+" >&2; exit 1 ;; esac
 case $DTB in *..* | /* | *[!A-Za-z0-9._/-]* | '') echo "error: carrier.conf: bad CARRIER_DTB '$DTB'" >&2; exit 1 ;; esac
+case $SECTOR in 512 | 4096) ;; *) echo "error: carrier.conf: bad CARRIER_SECTOR_SIZE '$SECTOR'" >&2; exit 1 ;; esac
 case $CMDLINE_FILE in /usr/lib/kernel-cmdline.d/*.conf) ;; *) echo "error: carrier.conf: bad CARRIER_CMDLINE '$CMDLINE_FILE'" >&2; exit 1 ;; esac
 take /boot/linux.efi linux.efi
 take /boot/initramfs initramfs
@@ -125,10 +130,10 @@ BOOT_ID=$(od -An -N4 -tx4 /dev/urandom | tr -d ' ' | tr a-f A-F)
 BOOT_UUID=${BOOT_ID%????}-${BOOT_ID#????}
 
 ESP=$WORK/esp.img
-truncate -s $((ESP_SECTORS * SECTOR)) "$ESP"
+truncate -s $((ESP_BLOCKS * BLOCK)) "$ESP"
 # FAT32 with 4 KiB sectors has fewer clusters than mkfs.fat suggests; it
 # is what the phone was installed with.
-mkfs.vfat -F 32 -S $SECTOR -n pmOS_boot -i "$BOOT_ID" "$ESP" > /dev/null 2>&1
+mkfs.vfat -F 32 -S "$SECTOR" -n pmOS_boot -i "$BOOT_ID" "$ESP" > /dev/null 2>&1
 ENTRY=marathon-$CARRIER-$NAME.conf
 ROOT_ARGS="$CARRIER.rootfs_file=$IMAGES/$NAME.ext4"
 if [ -n "$DEVICE" ]; then
@@ -180,19 +185,20 @@ for f in "${FILES[@]}"; do
     OWNED+=("$(dest "$f")")
     BYTES=$((BYTES + $(stat -c %s "$f")))
 done
-CARRIER_SECTORS=$(((BYTES + (256 << 20)) / SECTOR))
+CARRIER_BLOCKS=$(((BYTES + (256 << 20)) / BLOCK))
 
 DISK=$WORK/userdata.img
-truncate -s $(((CARRIER_START + CARRIER_SECTORS + GPT_TAIL) * SECTOR)) "$DISK"
-sfdisk -q --sector-size $SECTOR "$DISK" << EOF
+truncate -s $(((CARRIER_START + CARRIER_BLOCKS + GPT_TAIL) * BLOCK)) "$DISK"
+N=$((BLOCK / SECTOR))
+sfdisk -q --sector-size "$SECTOR" "$DISK" << EOF
 label: gpt
-start=$ESP_START, size=$ESP_SECTORS, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=primary
-start=$CARRIER_START, size=$CARRIER_SECTORS, type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name=primary
+start=$((ESP_START * N)), size=$((ESP_BLOCKS * N)), type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=primary
+start=$((CARRIER_START * N)), size=$((CARRIER_BLOCKS * N)), type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name=primary
 EOF
-dd if="$ESP" of="$DISK" bs=$SECTOR seek=$ESP_START conv=notrunc,sparse status=none
-OFFSET=$((CARRIER_START * SECTOR))
-mke2fs -q -t ext4 -b $SECTOR -L pmOS_root -U "$ROOT_UUID" -E offset=$OFFSET,root_owner=0:0 \
-    -d "$TREE" "$DISK" $CARRIER_SECTORS
+dd if="$ESP" of="$DISK" bs=$BLOCK seek=$ESP_START conv=notrunc,sparse status=none
+OFFSET=$((CARRIER_START * BLOCK))
+mke2fs -q -t ext4 -b $BLOCK -L pmOS_root -U "$ROOT_UUID" -E offset=$OFFSET,root_owner=0:0 \
+    -d "$TREE" "$DISK" $CARRIER_BLOCKS
 # mke2fs -d keeps the builder's ownership, and the root file may be a
 # hard link to ROOT.
 for p in "${OWNED[@]}"; do
@@ -208,5 +214,5 @@ for f in "${FILES[@]}"; do
     debugfs -R "cat $(dest "$f")" "$DISK?offset=$OFFSET" 2> /dev/null | cmp -s - "$f" ||
         { echo "error: $(dest "$f") on the carrier differs from $f" >&2; exit 1; }
 done
-img2simg "$DISK" "$OUT" $SECTOR
+img2simg "$DISK" "$OUT" $BLOCK
 echo "==> $OUT ($NAME, pmos_boot_uuid=$BOOT_UUID pmos_root_uuid=$ROOT_UUID)"
