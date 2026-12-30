@@ -1,0 +1,43 @@
+# KEY2 deviceinfo, initramfs modules and kernel command line. The kernel is
+# its own aport; scripts/build-image.sh builds the one named here.
+#
+# The command line: splash comes first (the initramfs takes the first splash
+# word it finds); Plymouth keeps to simpledrm on U-Boot's framebuffer, as
+# msm loads after the root is up; fbcon leaves VT1. Errors only on the
+# console (loglevel 3). On a microSD card the initramfs grows the carrier
+# only when told to (pmos.force-partition-resize); in userdata it always does.
+pkgname=device-blackberry-athena
+pkgdesc="BlackBerry KEY2"
+pkgver=1
+pkgrel=0
+url="https://github.com/patrickjquinn/Marathon-Shell"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+_kernel=linux-blackberry-athena
+depends="
+	$_kernel
+	postmarketos-base
+	systemd-boot
+	python3
+"
+makedepends="devicepkg-dev"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="
+ec4bd8944570ea4ce3531ef72a3d5c46b06c705f4e98a2c1d819a51e9227131e799125f101ea0e3a3d6df13a11ca44d47d37b4a3a960475ccbc44d36b4f6569f  deviceinfo
+62f1960d995e34ab2ab6a732f2dbdecb89127181d9cb2afa30ac9df4ddcd8b666eb706043a251e7c47c189482cc2e56775631f45bd57fd77dacab1e517094c06  kernel-cmdline.conf
+5e7c5db73f25f5ce5b4ed8ff4c6c631e8063fb23ca0416f96d5110e885b54aeb05308a385d9090133acc5f2dc1c499d879010efb60c3a205ec17c45f4776852f  modules-initfs
+"
