@@ -91,13 +91,19 @@ GROUPS = {
     "linux-minimal-mp01": (["linux-minimal-mp01"], ["packaging/packages/linux-zinwa-q25"], [], True),
     "mp01": (["device-minimal-mp01", "device-minimal-mp01-marathon"], device_inputs("minimal/mp01", "mt6789"),
              [], False),
+    "linux-blackberry-athena": (["linux-blackberry-athena"], [], [], True),
+    "athena": (["device-blackberry-athena", "device-blackberry-athena-marathon"],
+               device_inputs("blackberry/athena", "sdm660"), [], False),
 }
 JOLLA, Q25, MP01 = RELEASE = ("jolla-jp2601", "zinwa-q25", "minimal-mp01")
-WHERE = {JOLLA: "jolla/jp2601", Q25: "zinwa/q25", MP01: "minimal/mp01"}
+# Built only when asked for by name: "all" leaves it out.
+ATHENA, = BRINGUP = ("blackberry-athena",)
+WHERE = {JOLLA: "jolla/jp2601", Q25: "zinwa/q25", MP01: "minimal/mp01", ATHENA: "blackberry/athena"}
 ONLY = {"linux-mt6858": (JOLLA,), "libfprint": (JOLLA,), "tensorflow-lite": (JOLLA,), "jolla": (JOLLA,),
         "marathon-tohd": (JOLLA,),
         "linux-zinwa-q25": (Q25,), "mesa": (Q25, MP01), "mt6789": (Q25, MP01), "q25": (Q25,),
-        "linux-minimal-mp01": (MP01,), "mp01": (MP01,)}
+        "linux-minimal-mp01": (MP01,), "mp01": (MP01,),
+        "linux-blackberry-athena": (ATHENA,), "athena": (ATHENA,)}
 # The shell builds from the checkout but these: Markdown goes only to
 # marathon-shell-doc, which no image installs, tests/ only with
 # BUILD_TESTING, and the rest is image and device tooling and media.
@@ -217,7 +223,7 @@ def drift(tag, base):
 
 
 def devices_of(name):
-    return ONLY.get(name, RELEASE)
+    return ONLY.get(name, RELEASE + BRINGUP)
 
 
 def wave(name):

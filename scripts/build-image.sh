@@ -326,6 +326,16 @@ if [ "$DEVICE" = jolla-jp2601 ]; then
     APORT=tensorflow-lite NO_DEPS=1 build_if_missing "tensorflow-lite" 'tensorflow-lite-[0-9]*.apk' \
         "$LIB/build-aport-apk.sh" "$APORTS_DIR/tensorflow-lite/APKBUILD"
 fi
+# BlackBerry KEY2: the kernel device-blackberry-athena names, and that
+# package.
+if [ "$DEVICE" = blackberry-athena ]; then
+    # shellcheck source=/dev/null disable=SC2154 # _kernel comes from the APKBUILD
+    kernel=$(set +u; . "$APORTS_DIR/device-blackberry-athena/APKBUILD"; echo "$_kernel")
+    for name in "$kernel" device-blackberry-athena; do
+        APORT="$name" NO_DEPS=1 build_if_missing "$name" "$name-[0-9]*.apk" \
+            "$LIB/build-aport-apk.sh" "$APORTS_DIR/$name/APKBUILD"
+    done
+fi
 # marathon-shell's camera app builds against it (build-marathon-shell-apk.sh
 # installs it from mkosi.packages), on every device; the Q25's cameras also
 # need its software ISP patches, which postmarketOS's lacks.

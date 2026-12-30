@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: Device to build, or all release devices
+        description: Device to build, or all release devices (not the KEY2, which is bring-up)
         type: choice
-        options: [all, jolla-jp2601, zinwa-q25, minimal-mp01]
+        options: [all, jolla-jp2601, zinwa-q25, minimal-mp01, blackberry-athena]
         default: all
       skip_unchanged:
         description: With all, skip a device nothing of whose image changed since its last published one
@@ -261,7 +261,7 @@ jobs:
         env:
           CI_APKS_DIR: ${{ runner.temp }}/apks
           AFTER: ${{ inputs.after }}
-          MARATHON_LAYERS: ${{ inputs.layers && env.DEVICE != 'jolla-jp2601' && '1' || '0' }}
+          MARATHON_LAYERS: ${{ inputs.layers && env.DEVICE != 'jolla-jp2601' && env.DEVICE != 'blackberry-athena' && '1' || '0' }}
         run: |
           start=$(date +%s)
           case $AFTER in ''|[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "after: want YYMMDDNN" >&2; exit 1 ;; esac
@@ -294,8 +294,13 @@ jobs:
               out="$RUNNER_TEMP/mb/mp01"
               aports="linux-minimal-mp01 device-minimal-mp01-marathon device-minimal-mp01
                 q25-connsys-firmware mt6789-platform marathon-carrier marathon-phone marathon-android" ;;
+            blackberry-athena)
+              out="$RUNNER_TEMP/mb/athena"
+              aports="linux-blackberry-athena device-blackberry-athena-marathon device-blackberry-athena
+                marathon-carrier marathon-phone" ;;
           esac
-          aports="$aports deckard marathon-base-config"
+          [ "$DEVICE" = blackberry-athena ] || aports="$aports deckard"
+          aports="$aports marathon-base-config"
           sums=$(ls "$out"/*.SHA256SUMS)
           name=$(basename "$sums" .SHA256SUMS)
           version=$(cat "$RUNNER_TEMP/mb/duranium/mkosi.version")
@@ -374,10 +379,18 @@ jobs:
         with:
           name: ${{ env.NAME }}${{ env.DEV }}.boot-uboot-mp01.img
           path: ${{ env.OUT }}/boot-uboot-mp01.img
+      # The KEY2's carrier disk raw, for a microSD card
+      # (devices/blackberry/athena/README.md).
+      - if: env.DEVICE == 'blackberry-athena'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.NAME }}${{ env.DEV }}.sdcard.img.zst
+          path: ${{ env.OUT }}/${{ env.NAME }}.sdcard.img.zst
+          compression-level: 0
       # The split: this device's system image and device layer, and a
       # userdata image that boots them. The layers job checks the MP01's
       # against the Q25's system image, the one both ship.
-      - if: inputs.layers && env.DEVICE != 'jolla-jp2601'
+      - if: inputs.layers && env.DEVICE != 'jolla-jp2601' && env.DEVICE != 'blackberry-athena'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ env.NAME }}${{ env.DEV }}.layers
