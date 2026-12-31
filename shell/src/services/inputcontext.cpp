@@ -122,10 +122,7 @@ QString InputContext::recommendedLayout() const {
     if (m_inputMode == "url") {
         return "url";
     }
-    if (m_inputMode == "number") {
-        return "number";
-    }
-    if (m_inputMode == "phone") {
+    if (m_inputMode == "number" || m_inputMode == "phone") {
         return "phone";
     }
     if (m_inputMode == "terminal") {
@@ -355,7 +352,7 @@ void InputContext::detectInputMode() {
         // Only the explicit hint: GTK's plain entries arrive over
         // text-input-v3 as no-autocaps + no-prediction, which isn't a URL.
         setInputModeInternal("url");
-    } else if (hints & Qt::ImhDigitsOnly) {
+    } else if (hints & (Qt::ImhDigitsOnly | Qt::ImhFormattedNumbersOnly)) {
         setInputModeInternal("number");
     } else if (hints & Qt::ImhDialableCharactersOnly) {
         setInputModeInternal("phone");

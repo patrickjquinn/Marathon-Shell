@@ -70,7 +70,6 @@ QwertyLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/QwertyLayout.qml
 SymbolLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/SymbolLayout.qml
 EmailLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/EmailLayout.qml
 UrlLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/UrlLayout.qml
-NumberLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/NumberLayout.qml
 PhoneLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/PhoneLayout.qml
 EmojiLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/EmojiLayout.qml
 TerminalLayout 1.0 ../../../../../shell/qml/keyboard/Layouts/TerminalLayout.qml

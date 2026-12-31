@@ -225,6 +225,11 @@ TestCase {
         keyboard.inputContext.detectInputMode();
         compare(keyboard.inputContext.inputMode, "phone");
         verify(!keyboard.inputContext.shouldShowPredictions);
+        field.inputMethodHints = Qt.ImhFormattedNumbersOnly;
+        keyboard.inputContext.detectInputMode();
+        compare(keyboard.inputContext.inputMode, "number");
+        compare(keyboard.inputContext.recommendedLayout, "phone");
+        verify(!keyboard.inputContext.shouldAutoCorrect);
         field.inputMethodHints = Qt.ImhNone;
         keyboard.inputContext.detectInputMode();
         compare(keyboard.inputContext.inputMode, "text");

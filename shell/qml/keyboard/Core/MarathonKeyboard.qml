@@ -509,7 +509,6 @@ Rectangle {
                 "symbols": symbolLayout,
                 "email": emailLayout,
                 "url": urlLayout,
-                "number": numberLayout,
                 "phone": phoneLayout,
                 "emoji": emojiLayout,
                 "terminal": terminalLayout
@@ -625,32 +624,6 @@ Rectangle {
                 }
                 onShiftClicked: {
                     keyboard.handleShift();
-                }
-                onSpaceClicked: {
-                    keyboard.handleSpace();
-                }
-                onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
-                }
-                onDismissClicked: {
-                    keyboard.dismissRequested();
-                }
-            }
-
-            NumberLayout {
-                id: numberLayout
-
-                anchors.fill: parent
-                anchors.margins: 0
-                visible: keyboard.currentLayout === "number"
-                onKeyClicked: function (text) {
-                    keyboard.handleKeyPress(text);
-                }
-                onBackspaceClicked: {
-                    keyboard.handleBackspace();
-                }
-                onEnterClicked: {
-                    keyboard.handleEnter();
                 }
                 onSpaceClicked: {
                     keyboard.handleSpace();
