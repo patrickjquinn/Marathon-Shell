@@ -62,6 +62,7 @@ QtObject {
     property var unlitApps: []
     property bool followCover: true
     property string coverName: ""
+    property bool coverLit: false
 
     signal dateTimeChangeFailed(string reason)
     signal keyCaptured(int code)
@@ -117,6 +118,7 @@ QtObject {
         unlitApps = [];
         followCover = true;
         coverName = "";
+        coverLit = false;
     }
     function availableRingtones() {
         return ["/sounds/ring_classic.wav", "/sounds/ring_bright.wav"];

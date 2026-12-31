@@ -31,7 +31,7 @@ Page {
             TextSwitch {
                 objectName: "lightSwitch"
                 text: qsTr("Notification light")
-                description: qsTr("Lights while the screen is off, and stays dark in Do not disturb")
+                description: qsTr("Lights while the screen is off, and stays dark in Do not disturb") + (Settings.coverLit ? "\n" + qsTr("The logo on your cover pulses with it when something is waiting") : "")
                 automaticCheck: false
                 checked: Settings.notificationLight
                 onClicked: Settings.notificationLight = !checked

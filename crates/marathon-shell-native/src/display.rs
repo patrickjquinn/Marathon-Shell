@@ -1271,12 +1271,17 @@ fn find_sensors(root: &Path) -> Option<Channels> {
     })
 }
 
-/// The light around the phone now, with the screen off too.
+/// The light around the phone now, with the screen off too; `None` without
+/// a sensor, or with the phone on its face or in a pocket.
 pub fn lux() -> Option<f64> {
     static SENSORS: OnceLock<Option<Channels>> = OnceLock::new();
     let channels = SENSORS
         .get_or_init(|| find_sensors(Path::new("/sys/bus/iio/devices")))
         .as_ref()?;
+    let near = channels.proximity.as_ref().and_then(read);
+    if near.unwrap_or(0) >= channels.near_level {
+        return None;
+    }
     read(&channels.light).map(|raw: f64| raw * channels.lux_scale)
 }
 

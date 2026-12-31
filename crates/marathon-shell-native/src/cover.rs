@@ -1,10 +1,11 @@
-//! The back cover's ambience: marathon-tohd reads which of The Other Half's
-//! covers is on, and one that Marathon has an ambience for brings it, until
-//! it comes off again or the person picks another.
+//! The back cover: marathon-tohd reads which of The Other Half's covers is
+//! on. One that Marathon has an ambience for brings it, until it comes off
+//! again or the person picks another; one with a light behind its logo
+//! pulses it along with the status LED.
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_io::Timer;
@@ -18,7 +19,7 @@ use crate::settings::{self, asset_url, qobject::Settings};
 use crate::{io, log};
 
 /// The covers with an ambience: vendor, product, wallpaper.
-const COVERS: [(u16, u16, &str); 1] = [(1, 4, "inari-blue.svg")];
+const COVERS: [(u16, u16, &str); 1] = [(1, 4, "inari-blue.png")];
 
 /// The ambience of the cover that is on, and the cover's name; both empty
 /// with no cover, or one Marathon has no ambience for.
@@ -125,11 +126,70 @@ fn cover_of(all: &HashMap<String, OwnedValue>) -> Option<Cover> {
     )
 }
 
+/// The logo's light: the level wanted, and the one the cover shows, once
+/// told. None is told while no cover has one.
+#[derive(Default)]
+struct Logo {
+    present: bool,
+    want: u8,
+    shown: Option<u8>,
+}
+
+static LOGO: Mutex<Logo> = Mutex::new(Logo {
+    present: false,
+    want: 0,
+    shown: None,
+});
+
+fn logo() -> MutexGuard<'static, Logo> {
+    LOGO.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn has_light() -> bool {
+    logo().present
+}
+
+/// Pulses the cover's logo at `level`; 0 is out.
+pub fn light(level: u8) {
+    logo().want = level;
+    tell();
+}
+
+/// Tells the cover, one call at a time, so that the last one wins.
+fn tell() {
+    static CALLING: async_lock::Mutex<()> = async_lock::Mutex::new(());
+    io::spawn(async {
+        let _one = CALLING.lock().await;
+        let level = {
+            let mut logo = logo();
+            if !logo.present || logo.shown == Some(logo.want) {
+                return;
+            }
+            logo.shown = Some(logo.want);
+            logo.want
+        };
+        let told = async {
+            io::system_bus()
+                .await?
+                .call_method(Some(TOH), TOH_PATH, Some(TOH_INTERFACE), "Light", &(level,))
+                .await
+        };
+        if let Err(e) = told.await {
+            log::warn("cover", format_args!("the logo's light: {e}"));
+            logo().shown = None;
+        }
+    });
+}
+
+const TOH: &str = "org.marathonos.Toh";
+const TOH_PATH: &str = "/org/marathonos/Toh";
+const TOH_INTERFACE: &str = "org.marathonos.Toh1";
+
 async fn follow(bus: zbus::Connection) -> zbus::Result<()> {
-    let interface = InterfaceName::from_static_str_unchecked("org.marathonos.Toh1");
+    let interface = InterfaceName::from_static_str_unchecked(TOH_INTERFACE);
     let toh = PropertiesProxy::builder(&bus)
-        .destination("org.marathonos.Toh")
-        .path("/org/marathonos/Toh")
+        .destination(TOH)
+        .path(TOH_PATH)
         .build()
         .await?;
     let mut changes = toh.receive_properties_changed().await?;
@@ -146,6 +206,20 @@ async fn follow(bus: zbus::Connection) -> zbus::Result<()> {
             *ON.lock().unwrap_or_else(PoisonError::into_inner) = Some(on);
             settings::with(settle);
         }
+        // The one shown is not known of a cover just put on, nor of a shell
+        // or a daemon just started.
+        let present = all
+            .as_ref()
+            .is_some_and(|a| a.get("HasLight").and_then(|v| bool::try_from(v).ok()) == Some(true));
+        {
+            let mut logo = logo();
+            if !present || !logo.present {
+                logo.shown = None;
+            }
+            logo.present = present;
+        }
+        settings::with(move |s| s.set_cover_lit(present));
+        tell();
         if changes.next().await.is_none() {
             return Ok(());
         }
@@ -183,24 +257,24 @@ mod tests {
 
     #[test]
     fn a_cover_brings_its_ambience_and_takes_it_along() {
-        let on = change(own(), "inari-blue.svg", url);
-        assert_eq!(on.wallpaper, url("inari-blue.svg"));
-        assert_eq!(change(on.clone(), "inari-blue.svg", url), on, "a restart");
+        let on = change(own(), "inari-blue.png", url);
+        assert_eq!(on.wallpaper, url("inari-blue.png"));
+        assert_eq!(change(on.clone(), "inari-blue.png", url), on, "a restart");
         assert_eq!(change(on, "", url), own());
         assert_eq!(change(own(), "", url), own());
     }
 
     #[test]
     fn a_pick_made_with_the_cover_on_stays() {
-        let mut on = change(own(), "inari-blue.svg", url);
+        let mut on = change(own(), "inari-blue.png", url);
         on.wallpaper = url("dawn.svg");
-        assert_eq!(change(on.clone(), "inari-blue.svg", url), on);
+        assert_eq!(change(on.clone(), "inari-blue.png", url), on);
         assert_eq!(change(on, "", url).wallpaper, url("dawn.svg"));
     }
 
     #[test]
     fn one_cover_after_another_keeps_the_first_look() {
-        let on = change(own(), "inari-blue.svg", url);
+        let on = change(own(), "inari-blue.png", url);
         let other = change(on, "other.svg", url);
         assert_eq!(other.wallpaper, url("other.svg"));
         assert_eq!(change(other, "", url), own());
@@ -220,7 +294,7 @@ mod tests {
             cover_of(&all)
         };
         let inari = Some(Cover {
-            wallpaper: "inari-blue.svg",
+            wallpaper: "inari-blue.png",
             name: "Inari Blue".into(),
         });
         let none = Some(Cover::default());

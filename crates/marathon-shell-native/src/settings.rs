@@ -140,6 +140,7 @@ pub mod qobject {
         #[qproperty(QStringList, unlit_apps, cxx_name = "unlitApps", READ, WRITE = set_unlit_apps, NOTIFY)]
         #[qproperty(bool, follow_cover, cxx_name = "followCover", READ, WRITE = set_follow_cover, NOTIFY)]
         #[qproperty(QString, cover_name, cxx_name = "coverName", READ, WRITE = set_cover_name, NOTIFY)]
+        #[qproperty(bool, cover_lit, cxx_name = "coverLit", READ, WRITE = set_cover_lit, NOTIFY)]
         type Settings = super::SettingsRust;
 
         /// timedated refused a time zone, automatic time or clock change.
@@ -308,6 +309,8 @@ pub mod qobject {
         fn set_follow_cover(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setCoverName"]
         fn set_cover_name(self: Pin<&mut Settings>, value: &QString);
+        #[cxx_name = "setCoverLit"]
+        fn set_cover_lit(self: Pin<&mut Settings>, value: bool);
 
         /// Reads the file; `screen_timeout` and `user_scale` are the device's defaults.
         fn load(self: Pin<&mut Settings>, screen_timeout: i32, user_scale: f64);
@@ -651,6 +654,8 @@ properties! {
     // the cover's name then.
     follow_cover: bool = true, "cover/follow", "followCover", follow_cover_changed, on_follow_cover_changed, set_follow_cover(bool);
     cover_name: QString = QString::default(), "", "coverName", cover_name_changed, on_cover_name_changed, set_cover_name(&QString);
+    // It has a light behind its logo.
+    cover_lit: bool = false, "", "coverLit", cover_lit_changed, on_cover_lit_changed, set_cover_lit(bool);
 }
 
 impl Settings {

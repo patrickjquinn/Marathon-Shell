@@ -3,7 +3,8 @@
 //! came from, until the phone is unlocked; a quick red flash is a low
 //! battery; a steady light is the charger, amber while it charges and green
 //! when it is full. Do not disturb keeps it dark, and in a dark room it is
-//! dim. Where the LED controller breathes it (`hw_pattern`, on the pattern
+//! dim. A back cover with a light behind its logo pulses along with what is
+//! waiting, for a phone on its face. Where the LED controller breathes it (`hw_pattern`, on the pattern
 //! trigger udev sets) the CPU sleeps through that; elsewhere it blinks.
 //! udev/70-marathon-shell.rules lets the session write it.
 
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use crate::{ambience, apps, clock, display, io, log};
+use crate::{ambience, apps, clock, cover, display, io, log};
 
 type Rgb = [u8; 3];
 
@@ -246,6 +247,15 @@ fn write(led: &Led, look: &Look, dim: bool) -> std::io::Result<()> {
 
 /// Below this many lux a full light is a nuisance.
 const DARK: f64 = 3.0;
+/// Whether the room is dark: by the light sensor, and with that covered, by
+/// the hour.
+fn dark() -> bool {
+    display::lux().map_or_else(
+        || clock::local(clock::now()).is_some_and(|t| !(7..22).contains(&t.tm_hour)),
+        |lux| lux < DARK,
+    )
+}
+
 /// How often a light that stays on looks at the room again.
 const LOOK_AGAIN: Duration = Duration::from_secs(300);
 /// A pulse where the controller has none.
@@ -263,6 +273,12 @@ fn draw(led: &Led, turn: u64, lit: bool) -> std::io::Result<Option<Duration>> {
         s.shown.clone().unwrap_or(Show::Off)
     };
     let mut look = look(&show);
+    let dark = show != Show::Off && (led.dims() || cover::has_light()) && dark();
+    let level = if dark { look.level.1 } else { look.level.0 };
+    cover::light(match show {
+        Show::Waiting(_) => u8::try_from(level).unwrap_or(u8::MAX),
+        _ => 0,
+    });
     if look.pulse.is_some() && !led.breathes {
         if !lit {
             look.level = (0, 0);
@@ -272,7 +288,7 @@ fn draw(led: &Led, turn: u64, lit: bool) -> std::io::Result<Option<Duration>> {
         return Ok(Some(BLINK[usize::from(!lit)]));
     }
     let dims = show != Show::Off && led.dims();
-    let dim = dims && display::lux().is_some_and(|lux| lux < DARK);
+    let dim = dims && dark;
     let want = Some((show, dim));
     if *written != want {
         write(led, &look, dim)?;

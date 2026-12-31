@@ -120,6 +120,7 @@ pub mod qobject {
         #[qproperty(QStringList, unlit_apps, cxx_name = "unlitApps", READ, WRITE = set_unlit_apps, NOTIFY)]
         #[qproperty(bool, follow_cover, cxx_name = "followCover", READ, WRITE = set_follow_cover, NOTIFY)]
         #[qproperty(QString, cover_name, cxx_name = "coverName", READ, NOTIFY)]
+        #[qproperty(bool, cover_lit, cxx_name = "coverLit", READ, NOTIFY)]
         type Settings = super::SettingsRust;
 
         #[qsignal]
@@ -438,6 +439,7 @@ properties! {
     unlit_apps: QStringList, "unlitApps", unlit_apps_changed, set_unlit_apps(&QStringList);
     follow_cover: bool = true, "followCover", follow_cover_changed, set_follow_cover(bool);
     cover_name: QString, "coverName", cover_name_changed;
+    cover_lit: bool, "coverLit", cover_lit_changed;
 }
 
 /// Writes a system setting; the shell answers with `PropertyChanged`.
