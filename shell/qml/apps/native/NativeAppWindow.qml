@@ -36,6 +36,27 @@ MApp {
     revealReady: surfaceItemRef && surfaceItemRef.hasSentInitialSize && surfaceItemRef.hasFirstFrame
 
     signal requestClose(bool skipNative)
+    // Back took the app's window away: go, with its last picture shown.
+    signal leftByBack
+
+    // An Android app's window goes the moment back leaves the app: its
+    // picture from before is kept, to go home with.
+    property bool holdsPicture: false
+    property bool leaving: false
+    function backGoing() {
+        if (!nativeAppId.startsWith("deckard.") || !revealReady || isMinimized || leaving)
+            return;
+        holdsPicture = true;
+        lastPicture.scheduleUpdate();
+        pictureKept.restart();
+    }
+    Timer {
+        id: pictureKept
+
+        interval: 1500
+        onTriggered: if (!nativeAppWindow.leaving)
+            nativeAppWindow.holdsPicture = false
+    }
     signal surfaceSwitched
 
     appId: nativeAppId
@@ -79,6 +100,7 @@ MApp {
                 const task = found.appId ? found : null;
                 if (task && task.surfaceId > 0 && task.surfaceId !== nativeAppWindow.surfaceId) {
                     stop();
+                    nativeAppWindow.leaving = false;
                     Logger.info("NativeAppWindow", "Surface destroyed - showing surfaceId " + task.surfaceId);
                     nativeAppWindow.waylandSurface = WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId);
                     nativeAppWindow.surfaceId = task.surfaceId;
@@ -86,6 +108,11 @@ MApp {
                 } else if (task && task.surfaceId === nativeAppWindow.surfaceId && WaylandCompositorManager.compositor.shellSurfaceById(task.surfaceId)) {
                     // Already given the new window (a relaunch rebinds it).
                     stop();
+                    nativeAppWindow.leaving = false;
+                } else if (nativeAppWindow.leaving) {
+                    stop();
+                    Logger.info("NativeAppWindow", "Back closed the window of " + nativeAppWindow.nativeAppId);
+                    nativeAppWindow.leftByBack();
                 } else if (!task || (++tries > 12 && !(nativeAppWindow.nativeAppId.startsWith("deckard.") && Tasks.isAppLaunching(nativeAppWindow.nativeAppId)))) {
                     stop();
                     Logger.info("NativeAppWindow", "Surface destroyed (user closed app) - requesting close");
@@ -106,6 +133,7 @@ MApp {
                 if (nativeAppWindow.isMinimized) {
                     Logger.info("NativeAppWindow", "Surface destroyed while minimized - keeping app alive");
                 } else {
+                    nativeAppWindow.leaving = nativeAppWindow.holdsPicture;
                     followTask.tries = 0;
                     followTask.start();
                 }
@@ -118,6 +146,22 @@ MApp {
             }
         }
 
+        // Drawn, so that it takes the picture, but under the app until it goes.
+        ShaderEffectSource {
+            id: lastPicture
+
+            x: surfaceItem.x
+            y: surfaceItem.y
+            width: surfaceItem.width
+            height: surfaceItem.height
+            scale: surfaceItem.scale
+            transformOrigin: surfaceItem.transformOrigin
+            z: nativeAppWindow.leaving ? 11 : -1
+            visible: nativeAppWindow.holdsPicture
+            sourceItem: nativeAppWindow.holdsPicture ? surfaceItem : null
+            live: false
+        }
+
         // The outer MarathonAppWindow splash remains above this item until
         // revealReady. Hide this fallback on the same edge: delaying it after
         // the first buffer draws the launch cover over live app content.
@@ -128,7 +172,7 @@ MApp {
             color: MColors.background
             z: 10
 
-            visible: !nativeAppWindow.revealReady
+            visible: !nativeAppWindow.revealReady && !nativeAppWindow.leaving
 
             // Laid out as MarathonAppWindow's splash, so the icon stays launcher-size through the hand-off.
             Column {

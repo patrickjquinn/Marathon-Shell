@@ -36,6 +36,7 @@ Rectangle {
     signal closed
     signal retryRequested(string appId)
     signal minimized
+    signal leftByBack(string appId)
 
     function _finishNativeCreation(component, id, name, icon, surface, sid) {
         if (!component || appWindow.appId !== id || appWindow.surfaceId !== sid)
@@ -60,6 +61,10 @@ Rectangle {
                         appWindow.closeApp(skipNative === true, capturedId);
                     });
                 }
+                nativeInstance.leftByBack.connect(function () {
+                    if (appWindow.appId === id)
+                        appWindow.leftByBack(id);
+                });
                 nativeInstance.surfaceSwitched.connect(function () {
                     if (appWindow.appId === id) {
                         appWindow.waylandSurface = nativeInstance.waylandSurface;

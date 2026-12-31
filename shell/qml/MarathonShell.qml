@@ -151,6 +151,9 @@ Item {
 
     // An app out of process answers itself; an in-shell one here.
     function systemBack() {
+        const window = appWindow.appContainer ? appWindow.appContainer["appInstance"] : null;
+        if (window && window.backGoing !== undefined)
+            window.backGoing();
         if (Tasks.handleSystemBack())
             return true;
         const instance = AppInstances.get(UIStore.currentAppId);
@@ -2018,7 +2021,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
+        z: shell.promptActive ? permissionDialog.z + 1 : filePicker.visible ? filePicker.z + 1 : Constants.zIndexNavBarApp
         isAppOpen: UIStore.appWindowOpen || UIStore.settingsOpen
         shadeOnly: SessionStore.isLocked && shell.state !== "pinEntry" && lockScreen.swipeProgress === 0
         keyboardVisible: virtualKeyboard.active
@@ -2402,6 +2405,14 @@ Item {
                 id: appWindow
 
                 onRetryRequested: id => Qt.callLater(() => Tasks.launchApp(id))
+                onLeftByBack: id => {
+                    if (!UIStore.appWindowOpen || UIStore.currentAppId !== id || backExit.running) {
+                        Tasks.closeApp(id, true);
+                        return;
+                    }
+                    backExit.gone = id;
+                    shell.backOutOfApp();
+                }
 
                 x: -cardBorder.x
                 y: Constants.safeAreaTop - cardBorder.y
@@ -3154,6 +3165,8 @@ Item {
     ShareSheet {
         id: shareSheet
 
+        onShownChanged: if (shown)
+            virtualKeyboard.active = false
         onChosen: id => ShareService.choose(id)
         onDismissed: ShareService.cancel()
         onPairRequested: Tasks.launchAppWithRoute("settings", "bluetooth", "{}")
@@ -3807,6 +3820,8 @@ Item {
         id: backExit
 
         property string returnTo: ""
+        // The app whose window is gone already: its task goes too.
+        property string gone: ""
 
         NumberAnimation {
             target: appWindow
@@ -3823,8 +3838,12 @@ Item {
             easing.type: Easing.OutCubic
         }
         onFinished: {
-            Tasks.minimizeForegroundApp();
+            if (!gone)
+                Tasks.minimizeForegroundApp();
             UIStore.closeApp();
+            if (gone)
+                Tasks.closeApp(gone, true);
+            gone = "";
             appWindow.opacity = 1;
             appWindow.scale = 1;
             if (returnTo)
