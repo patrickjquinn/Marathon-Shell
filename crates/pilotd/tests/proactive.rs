@@ -168,6 +168,22 @@ impl Notifications {
     }
 }
 
+/// Starts triage and returns once `monitor` sees the bus's messages: the bus
+/// takes a connection's name away as it becomes a monitor.
+async fn start_watching(
+    d: &Arc<pilotd::daemon::Daemon>,
+    monitor: zbus::Connection,
+    server: &zbus::Connection,
+    client: &zbus::Connection,
+) {
+    let name = monitor.unique_name().unwrap().to_owned();
+    d.start_triage(Some(monitor), Some(server.clone()));
+    let dbus = zbus::fdo::DBusProxy::new(client).await.unwrap();
+    while dbus.name_has_owner((&*name).into()).await.unwrap() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test]
 async fn notifications_on_the_bus_reach_the_events_list() {
     let Some(bus) = PrivateBus::start() else {
@@ -192,9 +208,8 @@ async fn notifications_on_the_bus_reach_the_events_list() {
         .request_name("org.freedesktop.Notifications")
         .await
         .unwrap();
-    d.start_triage(Some(bus.connect().await.unwrap()), Some(server.clone()));
-
     let client = bus.connect().await.unwrap();
+    start_watching(&d, bus.connect().await.unwrap(), &server, &client).await;
     let pilot = zbus::Proxy::new(
         &client,
         "org.shipwright.Pilot",

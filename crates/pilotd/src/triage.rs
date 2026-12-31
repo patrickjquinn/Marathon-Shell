@@ -371,11 +371,12 @@ pub async fn watch_notifications(
         .interface("org.freedesktop.Notifications")
         .member("Notify")
         .build();
+    // Before the bus starts sending, or the first messages are lost.
+    let mut stream = zbus::MessageStream::from(&conn);
     zbus::fdo::MonitoringProxy::new(&conn)
         .await?
         .become_monitor(&[rule?], 0)
         .await?;
-    let mut stream = zbus::MessageStream::from(conn);
     while let Some(msg) = stream.next().await {
         let Ok(msg) = msg else { continue };
         let h = msg.header();
