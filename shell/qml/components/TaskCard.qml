@@ -425,6 +425,7 @@ Item {
                         readonly property real ceiling: 0.25
                         readonly property real halfway: 0.1
                         readonly property color tint: Theme.highlightDimmerColor
+                        readonly property vector2d texel: Qt.vector2d(1 / Math.max(1, frostUp8.textureSize.width), 1 / Math.max(1, frostUp8.textureSize.height))
 
                         anchors.fill: parent
                         fragmentShader: "qrc:/marathon/shaders/cardfrost.frag.qsb"

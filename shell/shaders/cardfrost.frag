@@ -16,6 +16,8 @@ layout(std140, binding = 0) uniform buf {
     // The luma that comes out at half the ceiling: lower lifts dark apps more.
     float halfway;
     vec4 tint;
+    // One texel of the frost.
+    vec2 texel;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -28,7 +30,20 @@ float noise(vec2 p)
 void main()
 {
     const vec3 rec709 = vec3(0.2126, 0.7152, 0.0722);
-    vec3 c = texture(source, qt_TexCoord0).rgb;
+    // A round reach over the texels: drawn straight up, the blur kept the
+    // square edges of its smallest step.
+    vec2 uv = qt_TexCoord0;
+    vec2 h = texel * 0.75;
+    vec3 c = texture(source, uv).rgb * 2.0;
+    c += texture(source, uv + vec2(h.x, h.y)).rgb;
+    c += texture(source, uv + vec2(-h.x, h.y)).rgb;
+    c += texture(source, uv + vec2(h.x, -h.y)).rgb;
+    c += texture(source, uv + vec2(-h.x, -h.y)).rgb;
+    c += texture(source, uv + vec2(texel.x * 1.5, 0.0)).rgb * 0.5;
+    c += texture(source, uv - vec2(texel.x * 1.5, 0.0)).rgb * 0.5;
+    c += texture(source, uv + vec2(0.0, texel.y * 1.5)).rgb * 0.5;
+    c += texture(source, uv - vec2(0.0, texel.y * 1.5)).rgb * 0.5;
+    c /= 8.0;
     c = clamp(mix(vec3(dot(c, rec709)), c, saturation), 0.0, 1.0);
 
     // Worked as darkness on a light ambience: the same curve then lightens.
