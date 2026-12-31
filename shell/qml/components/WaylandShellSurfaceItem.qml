@@ -249,6 +249,9 @@ NativeSurfaceItem {
             if (autoResize)
                 scheduleSizeUpdate();
             _later("primary");
+            // A card's view, given its surface back.
+            if (isPreview)
+                _later("nudgePreview");
             // A window switched to another surface keeps the keyboard on it:
             // Waydroid moves Android's resumed task to the window with focus.
             if (hasSentInitialSize)

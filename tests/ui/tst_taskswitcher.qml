@@ -77,6 +77,29 @@ TestCase {
         compare(firstShown(), viewed);
     }
 
+    // Opening one app must not rebuild the others' cards.
+    function test_aChangeKeepsTheOtherCards() {
+        open(540, 5);
+        const cards = [0, 1, 2, 3, 4].map(i => grid.itemAtIndex(i));
+        Tasks.insert(0, {
+            taskId: "new",
+            appId: "new",
+            title: "New",
+            icon: "",
+            type: "marathon",
+            surfaceId: -1
+        });
+        tryCompare(grid, "count", 6);
+        waitForRendering(switcher);
+        for (let i = 0; i < 5; ++i)
+            compare(grid.itemAtIndex(i + 1), cards[i]);
+        Tasks.move(3, 0, 1);
+        waitForRendering(switcher);
+        compare(grid.itemAtIndex(0), cards[2]);
+        tryCompare(grid.itemAtIndex(0), "opacity", 1);
+        compare(firstShown(), 0);
+    }
+
     function test_arrowsMoveAcrossTheRow() {
         open(1600, 10);
         switcher.selected = 0;

@@ -168,6 +168,8 @@ Item {
             SessionStore.isOnLockScreen = true;
             Logger.info("PinScreen", "PIN screen visible - showing lock icon in status bar");
         } else {
+            // The dots stay full while the pad fades; only then are they cleared.
+            reset();
             SessionStore.isOnLockScreen = false;
             Logger.info("PinScreen", "PIN screen hidden - showing clock in status bar");
         }
@@ -206,11 +208,8 @@ Item {
             Logger.info("PinScreen", " Authentication successful, hiding spinner");
             pinScreen.authenticating = false;
             HapticManager.medium();
-            pinScreen.pin = "";
-            pinScreen.password = "";
-            passwordTextInput.text = "";
             SessionStore.triggerUnlockAnimation();
-            unlockDelayTimer.start();
+            pinScreen.pinCorrect();
         }
 
         function onAuthenticationFailed(reason) {
@@ -705,10 +704,11 @@ Item {
         }
     }
 
+    // The last dot is drawn before the check starts.
     Timer {
         id: verifyTimer
 
-        interval: 100
+        interval: 16
         onTriggered: pinScreen.verifyPin()
     }
 
@@ -717,14 +717,5 @@ Item {
 
         interval: 2500
         onTriggered: pinScreen.sensorPrompt = ""
-    }
-
-    Timer {
-        id: unlockDelayTimer
-
-        interval: 350
-        onTriggered: {
-            pinScreen.pinCorrect();
-        }
     }
 }

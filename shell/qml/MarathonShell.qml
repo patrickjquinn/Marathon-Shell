@@ -2545,12 +2545,19 @@ Item {
 
         anchors.left: parent.left
         anchors.right: parent.right
+        // Drawn once off to the side after the shell starts: the first pull
+        // laid the whole shade out under the finger, a quarter of a second.
+        property bool warming: false
+
         y: Constants.statusBarHeight
-        height: drawnHeight
+        height: warming ? maxHeight : drawnHeight
         maxHeight: shell.maxQuickSettingsHeight
         availableHeight: shell.quickSettingsSpace
         surfaceTop: Constants.statusBarHeight
-        visible: drawnHeight > 0
+        visible: drawnHeight > 0 || warming
+        transform: Translate {
+            x: quickSettings.warming ? shell.width : 0
+        }
         z: Constants.zIndexQuickSettings
         // Over the lock screen it frosts the lock screen, not the home behind it.
         backdrops: SessionStore.isLocked ? [lockScreen] : UIStore.appWindowOpen ? [appWindowContainer] : [wallpaperImage, mainContent]
@@ -2567,6 +2574,18 @@ Item {
         // The screen changed size while open (rotation).
         onMaxHeightChanged: if (UIStore.quickSettingsOpen && !UIStore.quickSettingsDragging)
             UIStore.quickSettingsHeight = maxHeight
+    }
+
+    Timer {
+        property bool warmed: false
+
+        interval: quickSettings.warming ? 100 : 1000
+        repeat: true
+        running: !warmed && Display.screenOn && !MMotion.instant
+        onTriggered: {
+            warmed = quickSettings.warming || quickSettings.drawnHeight > 0;
+            quickSettings.warming = !warmed;
+        }
     }
 
     Connections {
@@ -2767,8 +2786,7 @@ Item {
     // SecurityManager emits authenticationSuccess regardless of which
     // surface initiated auth (PinScreen tap OR DBus AuthenticateQuickPIN).
     // PinScreen.qml has its own Connections, but its handler chains
-    // through a 350 ms unlockDelayTimer → pinCorrect → SessionStore.unlock
-    // — fine when the user is actively entering a PIN, but a finger or a
+    // through pinCorrect → SessionStore.unlock, but a finger or a
     // scripted unlock via the DBus dismisses the lock surface here, with
     // the dissolve a swipe ends in. The pad's handler only runs while the
     // pad is up.
@@ -2819,7 +2837,6 @@ Item {
             // Unlocked first: the pad goes straight to home, not back through the lock screen.
             SessionStore.unlock();
             shell.showPinScreen = false;
-            pinScreen.reset();
             if (shell.pendingLaunch) {
                 Logger.info("Shell", "Executing pending launch: " + shell.pendingLaunch.appName);
                 UIStore.openApp(shell.pendingLaunch.appId, shell.pendingLaunch.appName, "");

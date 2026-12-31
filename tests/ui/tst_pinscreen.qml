@@ -157,6 +157,21 @@ TestCase {
         tryCompare(correctSpy, "count", 1, 1000);
     }
 
+    // Home follows at once, and the dots stay full until the pad is gone:
+    // empty, they looked like a PIN refused.
+    function test_anAcceptedPinUnlocksAtOnceWithItsDotsFull() {
+        correctSpy.clear();
+        type("123456");
+        tryCompare(Security, "attempts", ["123456"]);
+        Security.authenticationSuccess();
+        compare(correctSpy.count, 1);
+        compare(pinScreen.pin.length, 6);
+        pinScreen.visible = false;
+        compare(pinScreen.pin, "");
+        pinScreen.visible = true;
+        pinScreen.show();
+    }
+
     function test_whatTheSensorAsksForPasses() {
         Security.fingerprintAvailable = true;
         const message = findChild(pinScreen, "pinMessage");

@@ -28,6 +28,11 @@ Item {
     property bool selected: false
     property Item nativeSurfaceItem: null
     property bool nativeSurfaceActive: false
+    // Built the first time the card is seen, then kept: building every card's
+    // view as the page came in held the gesture up.
+    property bool nativeViewBuilt: false
+    // On screen and at rest: apps wake to redraw their covers only then.
+    property bool settled: false
     property Item registeredSurfaceItem: null
     // The grab of a window drawn in subsurfaces (Android, Pacific) as it
     // docks; its url lives as long as it.
@@ -81,6 +86,8 @@ Item {
         nativeSurfaceActive = false;
         Qt.callLater(function () {
             nativeSurfaceActive = taskCard.wantsNativeSurface();
+            if (nativeSurfaceActive)
+                nativeViewBuilt = true;
         });
     }
 
@@ -149,6 +156,8 @@ Item {
     onWaylandSurfaceChanged: refreshNativeSurface()
     onSurfaceIdChanged: updateRegisteredSurface()
     onTaskSwitcherVisibleChanged: {
+        settled = false;
+        settleTimer.running = taskSwitcherVisible;
         refreshNativeSurface();
         updateRegisteredSurface();
     }
@@ -176,8 +185,16 @@ Item {
     }
     GridView.onReused: reset()
     Component.onCompleted: {
+        settleTimer.running = taskSwitcherVisible;
         refreshNativeSurface();
         updateRegisteredSurface();
+    }
+
+    Timer {
+        id: settleTimer
+
+        interval: 2 * MMotion.durationFor("panel")
+        onTriggered: taskCard.settled = true
     }
 
     Timer {
@@ -187,6 +204,30 @@ Item {
         onTriggered: taskCard.reset()
     }
 
+    // Outside the card's layer, which ends at the card's edge.
+    Rectangle {
+        objectName: "selection"
+
+        anchors.fill: cardRoot
+        anchors.margins: -Theme.paddingSmall
+        z: 1
+        scale: cardRoot.scale
+        radius: Theme.paddingMedium + Theme.paddingSmall
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.highlightColor
+        opacity: taskCard.selected ? 1 : 0
+
+        Behavior on opacity {
+            enabled: Constants.enableAnimations
+
+            NumberAnimation {
+                duration: MMotion.durationFor("microPress")
+                easing.type: Easing.OutCubic
+            }
+        }
+    }
+
     Item {
         id: cardRoot
 
@@ -194,35 +235,17 @@ Item {
 
         anchors.centerIn: parent
         width: glass.width
-        height: glass.height + bannerRect.height
+        height: Math.ceil(glass.height + bannerRect.height)
+        // One picture, redrawn when something in it changes: a card is a dozen
+        // draws, and a page of them took longer than a frame while it moved.
+        layer.enabled: !MColors.eink && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.smooth: true
         readonly property bool pressed: (previewTapArea.pressed || handleTapArea.pressed) && !taskCard.suppressTapOpen
 
         property real closeFade: closing ? 0 : 1
 
         scale: closing ? 0.7 : (pressed ? 0.97 : 1)
         opacity: closeFade
-
-        Rectangle {
-            objectName: "selection"
-
-            anchors.fill: parent
-            anchors.margins: -Theme.paddingSmall
-            z: 10
-            radius: Theme.paddingMedium + Theme.paddingSmall
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.highlightColor
-            opacity: taskCard.selected ? 1 : 0
-
-            Behavior on opacity {
-                enabled: Constants.enableAnimations
-
-                NumberAnimation {
-                    duration: MMotion.durationFor("microPress")
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
 
         SequentialAnimation {
             id: closeAnimation
@@ -312,7 +335,7 @@ Item {
                     z: 2
                     appId: taskCard.appId
                     compositor: taskCard.compositor
-                    shown: taskCard.taskSwitcherVisible
+                    shown: taskCard.taskSwitcherVisible && taskCard.settled
                     radius: glass.radius
                 }
 
@@ -568,7 +591,7 @@ Item {
                                     height: parentAspect >= appAspect ? parent.height : parent.width * appAspect
                                     visible: taskCard.hasWaylandSurface
                                     opacity: liveTexture.ready ? 0 : 1
-                                    active: taskCard.nativeSurfaceActive
+                                    active: taskCard.nativeViewBuilt && taskCard.hasWaylandSurface
                                     source: taskCard.haveWayland ? "qrc:/qt/qml/MarathonOS/Shell/qml/components/WaylandShellSurfaceItem.qml" : ""
                                     onItemChanged: {
                                         if (item) {
@@ -590,7 +613,7 @@ Item {
                                     Binding {
                                         target: taskCard.nativeSurfaceItem
                                         property: "surfaceObj"
-                                        value: taskCard.waylandSurface
+                                        value: taskCard.nativeSurfaceActive ? taskCard.waylandSurface : null
                                         when: taskCard.nativeSurfaceItem !== null
                                     }
 
