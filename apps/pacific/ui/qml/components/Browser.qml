@@ -214,6 +214,38 @@ Item {
             normalModel.addTab("", "", false);
         if (restoring && Pacific.crashed)
             Notices.show(qsTr("Pacific closed unexpectedly. Your tabs are back."));
+        _restored = true;
+        // After the restored tabs, whose last one in front would cover it.
+        const waiting = _waitingUrls;
+        _waitingUrls = [];
+        Qt.callLater(() => waiting.forEach(url => browser._openForApp(url)));
+    }
+
+    property bool _restored: false
+    property var _waitingUrls: []
+
+    function _openForApp(url: var): void {
+        // A link from another app opens in a new tab, unless the tab in
+        // front is an untouched new tab (as after starting the browser
+        // for the link): that one is used, not left behind empty.
+        var cur = privateMode ? null : view(normalTabs.activeId);
+        var blank = cur !== null && cur.newTabPage && !cur.webView.canGoBack;
+        // Started for this link, the restored tab in front began loading
+        // too (osnews.com loaded twice); it waits until it is shown.
+        if (cur !== null && !blank)
+            cur.unwake();
+        var t = view(open(url, {
+            newTab: !blank,
+            private: false
+        }));
+        // Back from its first page closes it and returns to the caller.
+        if (t)
+            t.openedByApp = true;
+        if (pageStack)
+            pageStack.pop(pageStack.find(function (p) {
+                return p.objectName === "browserPage";
+            }), PageStackAction.Immediate);
+        bringToFront();
     }
 
     function saveSession(): void {
@@ -371,27 +403,10 @@ Item {
             Notices.show(qsTr("Browsing data cleared"));
         }
         function onOpenUrlRequested(url) {
-            // A link from another app opens in a new tab, unless the tab in
-            // front is an untouched new tab (as after starting the browser
-            // for the link): that one is used, not left behind empty.
-            var cur = browser.privateMode ? null : browser.view(browser.normalTabs.activeId);
-            var blank = cur !== null && cur.newTabPage && !cur.webView.canGoBack;
-            // Started for this link, the restored tab in front began loading
-            // too (osnews.com loaded twice); it waits until it is shown.
-            if (cur !== null && !blank)
-                cur.unwake();
-            var t = browser.view(browser.open(url, {
-                newTab: !blank,
-                private: false
-            }));
-            // Back from its first page closes it and returns to the caller.
-            if (t)
-                t.openedByApp = true;
-            if (browser.pageStack)
-                browser.pageStack.pop(browser.pageStack.find(function (p) {
-                    return p.objectName === "browserPage";
-                }), PageStackAction.Immediate);
-            browser.bringToFront();
+            if (browser._restored)
+                browser._openForApp(url);
+            else
+                browser._waitingUrls = browser._waitingUrls.concat([url]);
         }
         function onRaiseRequested() {
             browser.bringToFront();

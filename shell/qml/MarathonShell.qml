@@ -172,6 +172,16 @@ Item {
             PermissionManager.dismissAll();
         if (accessDialog.shown)
             accessDialog.dismiss();
+        dismissSheets();
+    }
+
+    // What an app asked for and nobody can come back to. (A file picker of a
+    // Marathon app waits with its window; one Android asked for has none.)
+    function dismissSheets() {
+        shareSheet.close(true);
+        appChooser.close(true);
+        if (filePicker.shown && filePicker.ownerAppId === "")
+            filePicker.cancel();
     }
 
     // Back on a permission prompt is Deny; on Android's, Android's back.
@@ -405,7 +415,7 @@ Item {
     property bool backDragging: false
     property bool backLeavesApp: false
     function dragBack(progress) {
-        if (!UIStore.appWindowOpen || backExit.running || MMotion.reduceMotion || virtualKeyboard.active || promptActive || powerMenu.showing || keelDialogs.front())
+        if (!UIStore.appWindowOpen || backExit.running || MMotion.reduceMotion || virtualKeyboard.active || promptActive || powerMenu.showing || shareSheet.shown || appChooser.shown || filePicker.visible || keelDialogs.front())
             return;
         if (!backDragging) {
             backDragging = true;
@@ -1089,7 +1099,6 @@ Item {
 
             PropertyChanges {
                 navBar.visible: Constants.navBarShown
-                navBar.z: shell.promptActive ? permissionDialog.z + 1 : Constants.zIndexNavBarApp
                 navBar.pinScreenMode: false
             }
         }
@@ -2029,7 +2038,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        z: shell.promptActive ? permissionDialog.z + 1 : filePicker.visible ? filePicker.z + 1 : Constants.zIndexNavBarApp
+        z: shell.promptActive ? permissionDialog.z + 1 : filePicker.visible ? filePicker.z + 1 : shareSheet.visible || appChooser.visible ? shareSheet.z + 1 : Constants.zIndexNavBarApp
         isAppOpen: UIStore.appWindowOpen || UIStore.settingsOpen
         shadeOnly: SessionStore.isLocked && shell.state !== "pinEntry" && lockScreen.swipeProgress === 0
         keyboardVisible: virtualKeyboard.active
@@ -2048,6 +2057,7 @@ Item {
         }
         onToggleSearch: {
             Logger.info("Shell", "Search button clicked from nav bar");
+            shell.dismissSheets();
             UIStore.toggleSearch();
             HapticManager.light();
         }
@@ -2173,6 +2183,7 @@ Item {
         onStartPageTransition: {
             // The keyboard goes down as the app shrinks, as on iOS and Android.
             virtualKeyboard.active = false;
+            shell.dismissSheets();
             if ((UIStore.appWindowOpen || UIStore.settingsOpen) && pageView.currentIndex !== 1) {
                 pageView.currentIndex = 1;
             }
