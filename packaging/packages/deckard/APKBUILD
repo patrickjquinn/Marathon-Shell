@@ -8,8 +8,8 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=72
-_commit=7052326c119346cb499f4f134cc5c83a12297f2d
+pkgrel=73
+_commit=2289674566d52d2917dde1f8d4526c015708fa72
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
@@ -33,9 +33,9 @@ makedepends="cargo unzip libxkbcommon-dev gstreamer-dev gst-plugins-base-dev pyt
 checkdepends="dbus"
 install="$pkgname.post-install $pkgname.post-upgrade"
 # microG's signed releases, unchanged (Marathon-Deckard docs/microg.md).
-_microg=v0.3.18.252432
-_gms=com.google.android.gms-252432036.apk
-_vending=com.android.vending-84022636.apk
+_microg=v0.3.19.252432
+_gms=com.google.android.gms-252432038.apk
+_vending=com.android.vending-85222538.apk
 # F-Droid, its Privileged Extension and Aurora Store from f-droid.org, unchanged
 # (Marathon-Deckard docs/fdroid.md).
 _fdroid=org.fdroid.fdroid_1023052.apk
@@ -212,8 +212,8 @@ package() {
 
 sha512sums="
 SKIP  deckard-$_commit.tar.gz
-2bf298482faedf77c7310dcc51fea62d152fa706d376b4c9f7405a4231e0e96085cf2da058d3c4bb9ee2bd430344cfe441563b534547cd6a707ee11f87123944  com.google.android.gms-252432036.apk
-2b87c6688725ea8ed2e4d1bf6bac097b3ce1aa5adb843221a02df7b64a3d8b3b0a9fc076629625f053b59136a9c2950b2d7344204ad755459df8659863659978  com.android.vending-84022636.apk
+d772d173688783f32b199cc28089dce3f17d94b106bf98113a0eac0a92e1e22364a04b3be4642bdb83b2885d12e52e17bf59163e086d9c61ec9f15f379e27df8  com.google.android.gms-252432036.apk
+7cf32be41e17bbc200a56ff7e9d448cf055148a78cd3a87c39cd7339775dd6bf3d406288ac4c5182166e3de0e88e5ddd7f05c5a261eaa8d528c12cea314a1e8a  com.android.vending-84022636.apk
 a57b0952c4a3a1573bd9837998c5941d1a820ae9bae5fe4e0e6f24ff2f95c91e083a08b5b26619329f6099ad796a1e06692fad1d3b73bb534da0f71eafe88792  org.fdroid.fdroid_1023052.apk
 1d57c4927f5e88f9480f51132dc29ca366a06021c805c30e85fb53d7c577e2e4f3ceb507e3dabecf9ed4360eea02d1b9dcd8f83ad199b11aec7d06e0411c4929  org.fdroid.fdroid.privileged_2140.apk
 0511962ae1474c804805c06b78a614d5aa62a977625f178a06aedcb651ff8162e62c2ec4715e70303836be7e6b4dc048d541e9511804f1b4272171b8e5b24b4b  com.aurora.store_76.apk

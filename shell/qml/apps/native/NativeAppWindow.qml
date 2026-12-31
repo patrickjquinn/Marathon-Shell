@@ -16,6 +16,7 @@ MApp {
     property bool isNative: true
     property var surfaceItemRef: null
     property Item ambienceItem: null
+    property ShaderEffectSource pictureRef: null
     readonly property Item backdropItem: ambienceBackdrop ? ambienceItem : null
     // The shell draws the backdrop and surface itself (rounded, while the
     // window lands on its card); the originals only keep their textures.
@@ -47,7 +48,7 @@ MApp {
         if (!nativeAppId.startsWith("deckard.") || !revealReady || isMinimized || leaving)
             return;
         holdsPicture = true;
-        lastPicture.scheduleUpdate();
+        pictureRef.scheduleUpdate();
         pictureKept.restart();
     }
     Timer {
@@ -160,6 +161,7 @@ MApp {
             visible: nativeAppWindow.holdsPicture
             sourceItem: nativeAppWindow.holdsPicture ? surfaceItem : null
             live: false
+            Component.onCompleted: nativeAppWindow.pictureRef = lastPicture
         }
 
         // The outer MarathonAppWindow splash remains above this item until
