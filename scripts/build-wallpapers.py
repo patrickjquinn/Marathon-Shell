@@ -287,7 +287,7 @@ def inari_blue():
         half = 34 + i * 11.5
         near.append(
             f'    <line x1="{250 - half:.2f}" y1="{y:.2f}" x2="{250 + half:.2f}" '
-            f'y2="{y:.2f}" opacity="{0.5 * (1 - i / 17) ** 1.3 + 0.03:.3f}"/>\n'
+            f'y2="{y:.2f}" opacity="{0.34 * (1 - i / 17) ** 1.3 + 0.03:.3f}"/>\n'
         )
     shore = f"{H_Y / 844:.4f}"
     body = (
@@ -295,13 +295,13 @@ def inari_blue():
         '    <linearGradient id="inari-sky" x1="0" y1="0" x2="0" y2="1">\n'
         '      <stop offset="0" stop-color="#050b1c"/>\n'
         '      <stop offset="0.38" stop-color="#0b2350"/>\n'
-        f'      <stop offset="{shore}" stop-color="#2a63b8"/>\n'
+        f'      <stop offset="{shore}" stop-color="#1f4f99"/>\n'
         f'      <stop offset="{shore}" stop-color="#103066"/>\n'
         '      <stop offset="1" stop-color="#040a18"/>\n'
         '    </linearGradient>\n'
         f'    <radialGradient id="inari-glow" cx="0.64" cy="{shore}" r="0.5">\n'
-        '      <stop offset="0" stop-color="#9fc9ff" stop-opacity="0.42"/>\n'
-        '      <stop offset="1" stop-color="#2a63b8" stop-opacity="0"/>\n'
+        '      <stop offset="0" stop-color="#9fc9ff" stop-opacity="0.26"/>\n'
+        '      <stop offset="1" stop-color="#1f4f99" stop-opacity="0"/>\n'
         '    </radialGradient>\n'
         '  </defs>\n'
         '  <rect width="390" height="844" fill="url(#inari-sky)"/>\n'

@@ -116,6 +116,8 @@ Page {
 
             objectName: "light-" + modelData.id
             text: modelData.name
+            // Android has a Files, a Music and a Notes of its own.
+            description: modelData.pkg ? qsTr("Android") : ""
             automaticCheck: false
             checked: Settings.unlitApps.indexOf(modelData.id) < 0
             onClicked: Settings.unlitApps = Logic.setMember(Settings.unlitApps, modelData.id, checked)
