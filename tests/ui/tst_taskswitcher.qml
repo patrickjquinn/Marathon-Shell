@@ -100,6 +100,13 @@ TestCase {
         compare(firstShown(), 0);
     }
 
+    // The list's own fades leave a card unseen, or a closed one behind, when
+    // another change comes while one runs: the cards do their own.
+    function test_theListFadesNoCard() {
+        open(540, 2);
+        verify(!grid.add && !grid.remove);
+    }
+
     function test_arrowsMoveAcrossTheRow() {
         open(1600, 10);
         switcher.selected = 0;

@@ -294,48 +294,11 @@ Item {
             onClosed: taskSwitcher.closed()
         }
 
-        add: Transition {
-            NumberAnimation {
-                property: "opacity"
-                from: 0
-                to: 1
-                duration: MMotion.durationFor("entrance")
-                easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-                property: "scale"
-                from: 0.9
-                to: 1
-                duration: MMotion.durationFor("entrance")
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        remove: Transition {
-            NumberAnimation {
-                property: "opacity"
-                to: 0
-                duration: MMotion.ms(MMotion.quick)
-                easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-                property: "scale"
-                to: 0.9
-                duration: MMotion.ms(MMotion.quick)
-                easing.type: Easing.OutCubic
-            }
-        }
-
-        // Neighbours close the gap; an interrupted add still ends opaque.
+        // Neighbours close the gap. No add or remove: a change that comes
+        // while one runs leaves the card as it then was, unseen or a ghost.
         displaced: Transition {
             NumberAnimation {
                 properties: "x,y"
-                duration: MMotion.ms(MMotion.moderate)
-                easing.type: Easing.OutCubic
-            }
-            NumberAnimation {
-                properties: "opacity,scale"
-                to: 1
                 duration: MMotion.ms(MMotion.moderate)
                 easing.type: Easing.OutCubic
             }
