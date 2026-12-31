@@ -45,6 +45,12 @@ Item {
         return out;
     }
 
+    // The curve's points, closed along the bottom.
+    function fillOutline(pts) {
+        const base = labelHeight + curveHeight;
+        return [Qt.point(0, base)].concat(pts, [Qt.point(width, base), Qt.point(0, base)]);
+    }
+
     implicitHeight: labelHeight + curveHeight + Silica.Theme.paddingMedium + columns.height
 
     // Rain: 4 mm in an hour fills half the curve's height.
@@ -85,15 +91,10 @@ Item {
                     color: Silica.Theme.rgba(Silica.Theme.highlightColor, 0)
                 }
             }
-            startX: 0
-            startY: chart.labelHeight + chart.curveHeight
-
+            // The whole outline as one polyline: started and closed with other
+            // elements, it lost its bottom corners.
             PathPolyline {
-                path: chart.curve(chart.points)
-            }
-            PathLine {
-                x: chart.width
-                y: chart.labelHeight + chart.curveHeight
+                path: chart.fillOutline(chart.curve(chart.points))
             }
         }
         ShapePath {

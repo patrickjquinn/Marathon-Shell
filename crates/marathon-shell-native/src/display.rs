@@ -2127,8 +2127,8 @@ async fn measure(path: PathBuf) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_duty, collapse, front_light, kelvin, needs_power_down, nudge, start_brightness, warmth,
-        Command, Curve, Panel, Relight,
+        boot_duty, collapse, front_light, kelvin, needs_power_down, nudge, start_brightness,
+        warmth, Command, Curve, Panel, Relight,
     };
 
     #[test]
