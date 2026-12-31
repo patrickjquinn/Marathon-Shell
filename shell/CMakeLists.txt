@@ -383,6 +383,7 @@ qt_add_resources(marathon-shell "shell_shaders"
         shaders/frostup.frag.qsb
         shaders/frost.vert.qsb
         shaders/frost.frag.qsb
+        shaders/cardfrost.frag.qsb
 )
 qt_add_resources(marathon-shell "shell_wallpapers"
     PREFIX "/wallpapers"

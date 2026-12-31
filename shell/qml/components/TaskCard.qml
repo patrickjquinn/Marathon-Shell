@@ -350,10 +350,8 @@ Item {
                     radius: glass.radius
                 }
 
-                // The QS shade's frost, made the same way: the preview reduced
-                // to a 64th (keelambience's blur, 7.5% of the width) and
-                // smoothly scaled back, under the ambience's tone. The steps
-                // redraw only when the preview does.
+                // The paused app, frosted: the preview reduced to a 32nd and
+                // smoothly scaled back. The steps redraw only when it does.
                 Item {
                     id: frost
 
@@ -392,22 +390,10 @@ Item {
                         sourceItem: frost16
                     }
                     FrostStep {
-                        id: frost64
-
-                        fraction: 1 / 64
-                        sourceItem: frost32
-                    }
-                    FrostStep {
-                        id: frostUp32
-
-                        fraction: 1 / 32
-                        sourceItem: frost64
-                    }
-                    FrostStep {
                         id: frostUp16
 
                         fraction: 1 / 16
-                        sourceItem: frostUp32
+                        sourceItem: frost32
                     }
                     FrostStep {
                         id: frostUp8
@@ -416,36 +402,18 @@ Item {
                         sourceItem: frostUp16
                     }
 
-                    WindowTextureItem {
+                    ShaderEffect {
+                        readonly property Item source: frostUp8
+                        readonly property vector2d size: Qt.vector2d(width, height)
+                        readonly property real radius: glass.radius
+                        readonly property real light: AmbienceService.light ? 1 : 0
+                        readonly property real saturation: 1.35
+                        readonly property real ceiling: 0.3
+                        readonly property real halfway: 0.1
+                        readonly property color tint: Theme.highlightDimmerColor
+
                         anchors.fill: parent
-                        source: frostUp8
-                        radius: glass.radius
-                    }
-
-                    // Its tone for any wallpaper, deeper: an app's frame can be a
-                    // white page, which this brings down to the glass's own level.
-                    KeelAmbienceBackground {
-                        id: frostTone
-
-                        visible: false
-                        light: AmbienceService.light
-                        toneOpacity: 0.85
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: glass.radius
-                        color: frostTone.light ? "white" : "black"
-                        opacity: frostTone.tone
-                    }
-
-                    // The dimmer keelambience lays over a dark ambience.
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: glass.radius
-                        visible: !frostTone.light
-                        color: Theme.highlightDimmerColor
-                        opacity: 0.12
+                        fragmentShader: "qrc:/marathon/shaders/cardfrost.frag.qsb"
                     }
                 }
 

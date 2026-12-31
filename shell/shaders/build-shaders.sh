@@ -16,3 +16,4 @@ qsb=${QSB:-qsb}
 "$qsb" --glsl "100 es,120,150" -o "$here/frostup.frag.qsb" "$here/frostup.frag"
 "$qsb" --glsl "100 es,120,150" -o "$here/frost.vert.qsb" "$here/frost.vert"
 "$qsb" --glsl "100 es,120,150" -o "$here/frost.frag.qsb" "$here/frost.frag"
+"$qsb" --glsl "100 es,120,150" -o "$here/cardfrost.frag.qsb" "$here/cardfrost.frag"
