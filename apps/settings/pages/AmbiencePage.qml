@@ -28,7 +28,7 @@ Page {
                 objectName: "coverSwitch"
                 visible: Settings.coverName !== ""
                 text: qsTr("Match the back cover")
-                description: qsTr("%1 is on. Your own ambience returns when it comes off.").arg(Settings.coverName)
+                description: (checked ? qsTr("%1 is on. Your own ambience returns when it comes off.") : qsTr("%1 is on")).arg(Settings.coverName)
                 automaticCheck: false
                 checked: Settings.followCover
                 onClicked: Settings.followCover = !checked
