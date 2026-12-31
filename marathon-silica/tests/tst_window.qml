@@ -134,6 +134,9 @@ TestCase {
         tryCompare(a.pageStack, "depth", 1);
         tryCompare(a.pageStack, "busy", false);
         compare(a.pageStack.currentPage.__stack_container.dragOffset, 0);
+        // The runner ends the gesture with the back; the next one starts afresh.
+        a.dragBack(-1);
+        compare(a.dragBack(0.5), 0);
     }
 
     function test_dragBackLeavesThePageUnderAMenu() {

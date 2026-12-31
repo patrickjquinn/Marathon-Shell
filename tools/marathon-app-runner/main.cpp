@@ -173,6 +173,16 @@ static bool invokeRoot(QObject *root, const char *method, const char *fallback) 
     return true;
 }
 
+// Shows the app root the back gesture (Marathon.Silica's dragBack), and
+// returns what the back would do; invalid for a root without it.
+static QVariant dragBack(QObject *root, double progress) {
+    QVariant outcome;
+    if (root && root->metaObject()->indexOfMethod("dragBack(QVariant)") >= 0)
+        QMetaObject::invokeMethod(root, "dragBack", Qt::DirectConnection,
+                                  Q_RETURN_ARG(QVariant, outcome), Q_ARG(QVariant, progress));
+    return outcome;
+}
+
 // The app root's handler for a lifecycle step, if it has one: before the
 // freeze it saves what a kill would lose; after the thaw it catches up.
 static void notifyRoot(QObject *root, const char *method) {
@@ -949,15 +959,15 @@ int main(int argc, char *argv[]) {
     marathon::runner::RunnerLifecycle lifecycle;
     QPointer<QObject>                 appRoot;
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::backRequested, &lifecycle,
-                     [&]() { lifecycle.answer(invokeRoot(appRoot, "handleBack", "backPressed")); });
+                     [&]() {
+                         lifecycle.answer(invokeRoot(appRoot, "handleBack", "backPressed"));
+                         // The gesture that drew it is over.
+                         dragBack(appRoot, -1);
+                     });
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::backDragged, &lifecycle,
                      [&](double progress) {
-                         QVariant outcome;
-                         if (appRoot &&
-                             appRoot->metaObject()->indexOfMethod("dragBack(QVariant)") >= 0 &&
-                             QMetaObject::invokeMethod(appRoot, "dragBack", Qt::DirectConnection,
-                                                       Q_RETURN_ARG(QVariant, outcome),
-                                                       Q_ARG(QVariant, progress)))
+                         const QVariant outcome = dragBack(appRoot, progress);
+                         if (outcome.isValid())
                              lifecycle.answerBackDrag(outcome.toInt());
                      });
     QObject::connect(
