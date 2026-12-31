@@ -1,0 +1,24 @@
+#!/bin/sh
+# Power the Synaptics rmi4 touch devices up and (re)bind them until they
+# really enumerate. The rails are raised by p26-touch-power before this
+# runs; at boot the kernel has usually already probed the two i2c devices
+# with the rails still off, so the driver is bound but the sensor never
+# answered (rmi_set_page -6) and no input device exists. Rebinding resets
+# the sensor and the probe then succeeds after a few tries.
+for d in 0-0067 6-0020; do
+	case $d in
+	0-0067) want=57695-006 ;;
+	6-0020) want=57782-013 ;;
+	esac
+	n=0
+	while [ $n -lt 30 ]; do
+		grep -q "$want" /proc/bus/input/devices 2>/dev/null && break
+		if [ -e "/sys/bus/i2c/devices/$d/driver" ]; then
+			echo "$d" > /sys/bus/i2c/drivers/rmi4_i2c/unbind 2>/dev/null
+			usleep 200000 2>/dev/null || sleep 1
+		fi
+		echo "$d" > /sys/bus/i2c/drivers/rmi4_i2c/bind 2>/dev/null
+		sleep 1
+		n=$((n + 1))
+	done
+done

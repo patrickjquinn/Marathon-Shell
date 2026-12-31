@@ -1,0 +1,12 @@
+[Unit]
+Description=P26 IMS: manager: SIM and PDN for IMS (volte_imsm_93)
+Requires=p26-ims-runtime.service
+Wants=p26-ims-logd.service p26-ims-propd.service p26-ims-imcb.service
+After=p26-ims-logd.service p26-ims-propd.service p26-ims-imcb.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStartPre=/usr/libexec/p26-modem/p26-modem-up wait
+ExecStart=/usr/libexec/p26-modem/p26-ims-runtime run +CAP_NET_RAW +CAP_NET_ADMIN ccci_imsm -- /vendor/bin/volte_imsm_93
+Restart=always
+RestartSec=2

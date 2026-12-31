@@ -1,0 +1,11 @@
+[Unit]
+Description=P26 IMS: SIP stack (volte_stack)
+Requires=p26-ims-runtime.service
+Wants=p26-ims-logd.service p26-ims-propd.service
+After=p26-ims-logd.service p26-ims-propd.service 
+PartOf=p26-modem.target
+
+[Service]
+ExecStart=/usr/libexec/p26-modem/p26-ims-runtime run +CAP_NET_ADMIN -- /p26-ims-exec -s volte_stack:stream:660 -- /vendor/bin/volte_stack
+Restart=always
+RestartSec=2

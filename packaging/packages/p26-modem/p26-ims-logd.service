@@ -1,0 +1,11 @@
+[Unit]
+Description=P26 IMS: the IMS daemons' Android logs into the journal
+Requires=p26-ims-runtime.service
+After=p26-ims-runtime.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStart=/usr/libexec/p26-modem/p26-ims-logd /run/p26-ims/socket/logdw
+Restart=on-failure
+# The IMS stack logs every timer tick; storing them kept an idle phone's storage awake.
+LogLevelMax=notice

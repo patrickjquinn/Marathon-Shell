@@ -1,0 +1,44 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -1857,16 +1857,21 @@
+ 
+ /* ------------------------------------------------------------------ *
+  * Charger / fuel gauge — MediaTek MT6375 SubPMIC on I2C5 @ 0x34
+- * (stock base DTB: mt6375@34 on i2c@11017000). Multi-slave part:
+- * the MFD core creates dummy clients for PMU=0x34, TCPC=0x4e,
+- * BM=0x1a, HK1=0x4a, HK2=0x64, TM=0x3f. INT pin = GPIO4 (stock
+- * DTB pio interrupt <4 8>; vendor type 8 assumed level-low —
+- * TODO: confirm the trigger on the device).
+  *
+- * Charging values from the stock DTB chg node: aicr 500 mA,
+- * mivr 4400 mV, cv 4200 mV, ichg 2000 mA, ieoc 150 mA, wdt 40 s,
+- * vbus_ov 14500 mV, dcdt 600 ms. The OTG boost matches the
+- * mt6895 defaults the driver was written for.
++ * Disabled on the P26: the part does not answer on I2C5. All six of
++ * its slave addresses (PMU 0x34, TCPC 0x4e, BM 0x1a, HK1 0x4a,
++ * HK2 0x64, TM 0x3f) NAK while the UPM7610 (0x60) and UPM6922 (0x6b)
++ * on the same bus respond, and the MFD probe dies reading DEV_INFO:
++ * "mt6375 5-0034: failed to check device id". The node only exists
++ * because the SoC reference DTS (stock mt6789.dts) carries it; the
++ * P26 board wires every job it would do to other parts:
++ *   charging   -> upm6922 @0x6b, driven by the mainline bq256xx driver
++ *   USB-C PD   -> upm7610 @0x60 (tcpci_upm7610), charge pump upm6722
++ *   fuel gauge -> mt6358/mt6366 gauge (BATADC on the main PMIC)
++ *   OTG VBUS   -> bq256xx usb_otg_vbus boost (REG01/02/06)
++ * The vendor board DT (q30_v1_factory.dts) likewise points &charger,
++ * &mtk_gauge, &mtk_ctd and &extcon_usb at the UPM parts and gives the
++ * MT6375 no role. Kept for reference only.
+  * ------------------------------------------------------------------ */
+ &i2c5 {
+ 	status = "okay";
+@@ -1874,7 +1879,8 @@
+ 	mt6375: mt6375@34 {
+ 		compatible = "mediatek,mt6375";
+ 		reg = <0x34>;
+-		status = "okay";
++		/* no answer on I2C5; the board does not use it (see above) */
++		status = "disabled";
+ 		interrupt-parent = <&pio>;
+ 		interrupts = <4 IRQ_TYPE_LEVEL_LOW>;
+ 		interrupt-controller;

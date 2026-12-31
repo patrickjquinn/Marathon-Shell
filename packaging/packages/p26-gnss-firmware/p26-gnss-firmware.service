@@ -1,0 +1,9 @@
+[Unit]
+Description=P26 GNSS: cut the DSP image out of the carrier's copy of libmnl.so
+ConditionPathExists=!/var/lib/p26-gnss/gnss-l1-dsp.bin
+Wants=p26-stock-copy.service
+After=p26-stock-copy.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/p26-gnss/p26-gnss-firmware

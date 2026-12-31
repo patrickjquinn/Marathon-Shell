@@ -1,0 +1,10 @@
+[Unit]
+Description=P26 MD1: NVRAM overlays over the read-only partitions
+After=local-fs.target
+PartOf=p26-modem.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/p26-modem/p26-modem-nv mount
+ExecStop=/usr/libexec/p26-modem/p26-modem-nv umount

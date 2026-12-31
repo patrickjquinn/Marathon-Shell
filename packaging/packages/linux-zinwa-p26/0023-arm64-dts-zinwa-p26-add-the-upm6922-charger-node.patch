@@ -1,0 +1,105 @@
+From: zealotq <zealotq@smu.edu.cn>
+Subject: [PATCH] arm64: dts: zinwa-p26: add the UPM6922 charger node
+Date: Mon, 28 Dec 2026 05:35:00 +0800
+
+The P26's main charger is the Unisemipower UPM6922 on I2C5 @ 0x6B, a
+register-compatible BQ25601 clone (the vendor DT and Q25's charger@6b
+both describe the same chip) that the mainline bq256xx driver can drive.
+
+Add the charger@6b node under &i2c5: INT = GPIO37 (vendor q30
+up,intr_gpio = <&pio 37 0>), VINDPM 4.6 V, IINDPM 3 A ceiling, and the
+battery node for ichg/iprechg/iterm/vreg.  ti,no-battery-psy keeps the
+MT6358 fuel gauge as the battery power supply (bq256xx patch).  The
+fuel-gauge node now back-references the charger through power-supplies,
+and the charging policy comment describes the upm6922 as the main
+charger (the MT6375 SubPMIC does not answer on I2C5).
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 30 +++++++++++++++++++++++-------
+ 1 file changed, 27 insertions(+), 3 deletions(-)
+
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -750,16 +750,17 @@
+ 			compatible = "mediatek,mt6358-clk";
+ 			#clock-cells = <1>;
+ 		};
+ 
+ 		fuel-gauge {
+ 			compatible = "mediatek,mt6358-gauge";
+ 			io-channels = <&pmic_adc MT6358_AUXADC_BATADC>;
+ 			monitored-battery = <&battery>;
++			power-supplies = <&charger>;
+ 			/* 1 mOhm, with the vendor's 1.01 counter tuning folded in */
+ 			shunt-resistor-micro-ohms = <990>;
+ 		};
+ 	};
+ };
+ 
+ /* ------------------------------------------------------------------ *
+  * Touchscreen — Synaptics DSX on I2C0 @ 0x67 (CONFIRMED vs P26 vendor DT:
+@@ -1106,20 +1107,23 @@
+ 
+ 	imu@0 {
+ 		compatible = "invensense,icm42607p";
+ 		reg = <0>;
+ 		spi-max-frequency = <10000000>;
+ 	};
+ };
+ 
+-/* Charger: P26 uses the MT6375 PMIC (chg+tcpc+adc, no mainline driver).
+- * Phase-1 policy: the hardware charges autonomously while booted; fuel gauge
+- * reads the mt6358 BATADC below. MT6375 driver + fuel-gauge power-supplies
+- * back-reference are phase 2. */
++/* Charger: P26's main charger is the Unisemipower UPM6922 on I2C5 @ 0x6B, a
++ * BQ25601 clone driven by the mainline bq256xx driver (the charger@6b node
++ * under &i2c5). The MT6375 SubPMIC chg/tcpc/adc are a secondary path that
++ * does not probe on current board bring-up: the MT6375 does not answer on
++ * I2C5 (not powered — all 6 of its slaves NAK while the upm chips respond).
++ * The fuel gauge reads the mt6358 BATADC and back-references the charger
++ * power-supply. UPM7610 tcpc / PD negotiation is a later phase. */
+ 
+ /* ================================================================== *
+  * Native GPU-accelerated display (mtk-drm), replacing simpledrm.
+  *
+  * The MT6789 display IP is an mt8186-generation clone: the mtk-drm main DDP
+  * path OVL0 -> RDMA0 -> COLOR0 -> CCORR -> AAL0 -> GAMMA -> POSTMASK0 ->
+  * DITHER0 -> DSI0 is identical. mt6789 SoC support is added by the companion
+  * kernel patch (0001-drm-mediatek-add-mt6789-display-support.patch): it wires
+@@ -1726,16 +1730,36 @@
+ 				regulator-name = "usb-otg-vbus";
+ 				regulator-min-microvolt = <4850000>;
+ 				regulator-max-microvolt = <5500000>;
+ 				regulator-min-microamp = <500000>;
+ 				regulator-max-microamp = <2400000>;
+ 			};
+ 		};
+ 	};
++
++	/*
++	 * Charger — Unisemipower UPM6922 on I2C5 @ 0x6B. Register-compatible
++	 * BQ25601 clone driven by the mainline bq256xx driver. INT = GPIO37
++	 * (vendor q30 up,intr_gpio = <&pio 37 0>). vindpm 4.6 V from the vendor
++	 * DT; iindpm 3 A ceiling, DPPM throttles to the actual input until
++	 * BC1.2/Type-C negotiation is wired. ichg/iprechg/iterm/vreg come from
++	 * the battery node via monitored-battery. The MT6358 gauge owns the
++	 * battery power supply, so the charger does not register its own
++	 * (ti,no-battery-psy).
++	 */
++	charger: charger@6b {
++		compatible = "ti,bq25601";
++		reg = <0x6b>;
++		ti,no-battery-psy;
++		interrupts-extended = <&pio 37 IRQ_TYPE_EDGE_FALLING>;
++		input-voltage-limit-microvolt = <4600000>;
++		input-current-limit-microamp = <3000000>;
++		monitored-battery = <&battery>;
++	};
+ };
+ 
+ /* MT6375 charger OTG boost: mtu3 enables it when the role switch
+  * flips to host so OTG devices get VBUS (mt6895-mainline parity).
+  * NOTE: vbus-supply = <&otg_vbus> is deliberately NOT set: otg_vbus comes
+  * from the mt6375 charger (a module that is not in the initramfs), so
+  * fw_devlink would keep usb2 deferred and the gadget (enx 172.16.42.2 /
+  * sshd) would never come up. Q25 only has power-supplies here. */

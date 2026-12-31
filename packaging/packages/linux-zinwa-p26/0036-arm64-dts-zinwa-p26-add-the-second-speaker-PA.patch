@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 11:40:00 +0800
+Subject: [PATCH] arm64: dts: zinwa-p26: add the second speaker PA
+
+The P26 carries two OCA72390 speaker amplifiers on I2C3: the one at 0x58
+(the stock board's dev_index 1) and a second one at 0x5b (dev_index 0).
+Both are fed from LINEOUT L and the stock machine driver switches both to
+the same profile when the speaker path powers up; only the first was
+described, so the second speaker channel never got its amp enabled.
+
+Describe the second amp (sound-name-prefix "Speaker2") and hand it to the
+machine driver with mediatek,speaker-amp2.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+--- a/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
++++ b/arch/arm64/boot/dts/mediatek/mt8781-zinwa-p26.dts
+@@ -316,6 +316,7 @@
+ 		model = "Zinwa Passport";
+ 		mediatek,platform = <&afe_pcm>;
+ 		mediatek,speaker-amp = <&speaker_amp>;
++		mediatek,speaker-amp2 = <&speaker_amp2>;
+ 	};
+ };
+ 
+@@ -839,6 +840,18 @@
+ 		#sound-dai-cells = <0>;
+ 		sound-name-prefix = "Speaker";
+ 	};
++
++	/*
++	 * Second OCA72390 speaker PA (the stock board's dev_index 0, next to
++	 * the one above at 0x58 with dev_index 1): the P26 has two of them,
++	 * both fed from LINEOUT L and switched together by the speaker path.
++	 */
++	speaker_amp2: amplifier@5b {
++		compatible = "ocs,oca72390";
++		reg = <0x5b>;
++		#sound-dai-cells = <0>;
++		sound-name-prefix = "Speaker2";
++	};
+ };
+ 
+ /* Keyboard-face touchpad: Synaptics DSX keypad on I2C6 @ 0x20 (CONFIRMED vs

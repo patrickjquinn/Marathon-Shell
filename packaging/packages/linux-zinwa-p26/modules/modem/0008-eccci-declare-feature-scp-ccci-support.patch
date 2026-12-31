@@ -1,0 +1,18 @@
+--- a/ccci_ccif/ccci_common_config.h
++++ b/ccci_ccif/ccci_common_config.h
+@@ -36,6 +36,15 @@
+ #if IS_ENABLED(CONFIG_MTK_TINYSYS_SCP_SUPPORT)
+ #define FEATURE_SCP_CCCI_SUPPORT
+ #endif
++/*
++ * P26 mainline: the vendor kernel enables CONFIG_MTK_TINYSYS_SCP_SUPPORT
++ * (mgk.config), so its AP declares CCISM_SHARE_MEMORY (runtime feature 14,
++ * the CCISM_SCP smem region the LK tags describe).  This tree has no MTK
++ * TINYSYS SCP Kconfig, so state the same effect directly.
++ */
++#ifndef FEATURE_SCP_CCCI_SUPPORT
++#define FEATURE_SCP_CCCI_SUPPORT
++#endif
+ /*#define ENABLE_EMI_PROTECTION*/
+ 
+ #define HW_CHECK_SUM_ENABLE

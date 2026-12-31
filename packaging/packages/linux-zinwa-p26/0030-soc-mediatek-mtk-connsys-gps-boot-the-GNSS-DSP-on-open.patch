@@ -1,0 +1,478 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: marathon-shell <marathon@localhost>
+Date: Sun, 28 Dec 2026 10:00:00 +0800
+Subject: [PATCH] soc: mediatek: mtk-connsys-gps: boot the GNSS DSP on open
+
+The MT6789 CONNSYS GNSS receiver is host-based: the L1 DSP image has to be
+downloaded from the host after the GPS function is powered on, before the
+DSP can track anything. So far mtk-connsys-gps only powered the function
+on and passed the STP stream through, so /dev/stpgps stayed silent and no
+GNSS engine could use it.
+
+Add the same boot sequence that the Q25's mtk-connsys-gnss driver runs in
+its open path (protocol in docs/hardware/mt6789-gnss.md): request the DSP
+image (mediatek/mt6789/gnss-l1-dsp.bin, cut from the phone's own stock
+libmnl_mtk.so), send the boot parameters (0xfe08, ack 0xfe31), then the
+fragments (0xfe0c, ack 0xfe32), intercepting the acknowledgements in the
+STP receive callback while booting. The firmware is only needed for the
+L1 link; the L5 link of the MT6635 A-die is unchanged.
+
+Signed-off-by: marathon-shell <marathon@localhost>
+---
+ drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c | 447 +++++++++++++++++++++
+ 1 file changed, 447 insertions(+)
+
+--- a/drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c
++++ b/drivers/soc/mediatek/mtk_connsys/mtk_connsys_gps.c
+@@ -16,7 +16,10 @@
+ 
+ #include <linux/atomic.h>
+ #include <linux/compat.h>
++#include <linux/completion.h>
++#include <linux/delay.h>
+ #include <linux/device.h>
++#include <linux/firmware.h>
+ #include <linux/fs.h>
+ #include <linux/ioctl.h>
+ #include <linux/kfifo.h>
+@@ -48,6 +51,52 @@
+ #define MTK_GPS_STP_TX_CHUNK		1984
+ #define MTK_GPS_WAIT_READY_MS		35000
+ 
++/*
++ * DSP boot: the GNSS receiver is host-based and its L1 image is downloaded
++ * from userspace/host at every power-on. The protocol (MediaTek binary
++ * framing, boot parameters, code fragments and their acknowledgements) is
++ * the one in docs/hardware/mt6789-gnss.md of Marathon-Shell and matches the
++ * Q25 mtk-connsys-gnss driver.
++ */
++#define MTK_GPS_FW_NAME			"mediatek/mt6789/gnss-l1-dsp.bin"
++#define MTK_GPS_MSG_HOST_CTRL		0xfe05
++#define MTK_GPS_MSG_BOOT_PARAMS		0xfe08
++#define MTK_GPS_MSG_BOOT_CODE		0xfe0c
++#define MTK_GPS_MSG_BOOT_PARAMS_ACK	0xfe31
++#define MTK_GPS_MSG_BOOT_CODE_ACK	0xfe32
++#define MTK_GPS_FR_SYNC			0xaa
++#define MTK_GPS_FR_START		0xf0
++#define MTK_GPS_FR_END			0x0f
++#define MTK_GPS_FR_ESC			0xde
++#define MTK_GPS_BOOT_IMG_HDR		8
++#define MTK_GPS_BOOT_CHUNK		1400
++#define MTK_GPS_BOOT_HALF		700
++#define MTK_GPS_BOOT_MAX_FRAGS		255
++#define MTK_GPS_BOOT_TRIES		5
++
++/* Boot parameters the stock engine sends for MT6789 with its 26 MHz co-clock,
++ * GPS+GLONASS+Galileo+BeiDou and no host-driven LNA pin. Bytes 14-23 are
++ * filled from the image header. */
++static const u8 mtk_gps_boot_params_data[106] = {
++	0x1a, 0x00, 0x00, 0x00, 0x00, 0x01, 0xc3, 0x01, 0xa5, 0x02, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x9d, 0x00, 0x6f, 0x3c, 0x88, 0x89,
++	0xa2, 0x04, 0x02, 0x00, 0xdc, 0x00, 0xc1, 0x00, 0x28, 0x00, 0x5c, 0x4a,
++	0x1e, 0x00, 0xc5, 0x37, 0x28, 0x00, 0x5c, 0x4a, 0x8f, 0x65, 0x07, 0x00,
++	0x01, 0x00, 0x28, 0x00, 0xff, 0x00, 0x80, 0x00, 0x47, 0x00, 0x64, 0x00,
++	0x50, 0x00, 0xd8, 0x00, 0x50, 0x00, 0xbb, 0x00, 0x03, 0x00, 0x3c, 0x00,
++	0x6f, 0x00, 0x89, 0x00, 0x88, 0x00, 0x02, 0x00, 0xfb, 0x00, 0x01, 0x00,
++	0x89, 0x67, 0xff, 0x0a, 0x00, 0x00, 0x01, 0x00, 0x4e, 0x4f,
++};
++
++enum mtk_gps_boot_rx_state {
++	BOOT_RX_HUNT = 0,
++	BOOT_RX_START,
++	BOOT_RX_BODY,
++	BOOT_RX_ESC,
++	BOOT_RX_END,
++};
++
+ #define MTK_GPS_DEFAULT_EMI_OFFSET	0x400000U
+ #define MTK_GPS_DEFAULT_EMI_SIZE	0x100000U
+ #define MTK_GPS_EMI_MAX_READ		0x050000U
+@@ -156,6 +205,17 @@
+ 	struct pinctrl_state *lna_states[MTK_GPS_LNA_MAX];
+ 	enum mtk_gps_lna_state lna_cur;
+ 
++	/* DSP boot (L1) */
++	bool booting;
++	struct completion boot_ack;
++	u16 boot_ack_id;
++	u16 boot_ack_seq;
++	u16 boot_last_seq;
++	enum mtk_gps_boot_rx_state boot_rx_state;
++	u8 boot_rx_frame[16];
++	unsigned int boot_rx_len;
++	bool boot_rx_overflow;
++
+ 	atomic64_t rx_bytes;
+ 	atomic64_t tx_bytes;
+ 	atomic64_t rx_pkts;
+@@ -287,6 +347,80 @@
+ /*
+  * STP RX Callback & WMT Reset Notifier
+  */
++/* Boot acknowledgements: only the short 0xfe31/0xfe32 frames matter. */
++static void mtk_gps_boot_rx_frame(struct mtk_gps_link *link)
++{
++	const u8 *f = link->boot_rx_frame;
++	u16 len, sum = 0;
++	unsigned int i;
++
++	if (link->boot_rx_overflow || link->boot_rx_len < 8)
++		return;
++	len = get_unaligned_le16(f) & 0xfff;
++	if (len + 2 != link->boot_rx_len)
++		return;
++	for (i = 0; i < link->boot_rx_len - 2; i++)
++		sum += f[i];
++	if (sum != get_unaligned_le16(f + link->boot_rx_len - 2))
++		return;
++
++	link->boot_ack_id = get_unaligned_le16(f + 2);
++	link->boot_ack_seq = get_unaligned_le16(f + 4);
++	if (link->boot_ack_id == MTK_GPS_MSG_BOOT_CODE_ACK &&
++	    link->boot_ack_seq == link->boot_last_seq)
++		WRITE_ONCE(link->booting, false);
++	complete(&link->boot_ack);
++}
++
++static void mtk_gps_boot_rx_byte(struct mtk_gps_link *link, u8 b)
++{
++	switch (link->boot_rx_state) {
++	case BOOT_RX_HUNT:
++		if (b == MTK_GPS_FR_SYNC)
++			link->boot_rx_state = BOOT_RX_START;
++		return;
++	case BOOT_RX_START:
++		link->boot_rx_state = b == MTK_GPS_FR_START ? BOOT_RX_BODY :
++				      b == MTK_GPS_FR_SYNC ? BOOT_RX_START :
++				      BOOT_RX_HUNT;
++		link->boot_rx_len = 0;
++		link->boot_rx_overflow = false;
++		return;
++	case BOOT_RX_BODY:
++		if (b == MTK_GPS_FR_SYNC) {
++			link->boot_rx_state = BOOT_RX_END;
++			return;
++		}
++		if (b == MTK_GPS_FR_ESC) {
++			link->boot_rx_state = BOOT_RX_ESC;
++			return;
++		}
++		break;
++	case BOOT_RX_ESC:
++		link->boot_rx_state = BOOT_RX_BODY;
++		if (b != 0xdf && b != 0xe0) {
++			link->boot_rx_state = BOOT_RX_HUNT;
++			return;
++		}
++		b = b == 0xdf ? MTK_GPS_FR_SYNC : MTK_GPS_FR_ESC;
++		break;
++	case BOOT_RX_END:
++		link->boot_rx_state = BOOT_RX_HUNT;
++		if (b == MTK_GPS_FR_END) {
++			mtk_gps_boot_rx_frame(link);
++		} else if (b == MTK_GPS_FR_START) {
++			/* AA F0 inside a frame: the previous one was cut short. */
++			link->boot_rx_state = BOOT_RX_START;
++			mtk_gps_boot_rx_byte(link, b);
++		}
++		return;
++	}
++	if (link->boot_rx_len < sizeof(link->boot_rx_frame))
++		link->boot_rx_frame[link->boot_rx_len++] = b;
++	else
++		link->boot_rx_overflow = true;
++}
++
+ static void mtk_gps_stp_rx_cb(void *ctx, const u8 *buf, size_t len)
+ {
+ 	struct mtk_gps_link *link = ctx;
+@@ -296,6 +430,14 @@
+ 	if (!buf || !len)
+ 		return;
+ 
++	if (READ_ONCE(link->booting)) {
++		size_t i;
++
++		for (i = 0; i < len; i++)
++			mtk_gps_boot_rx_byte(link, buf[i]);
++		return;
++	}
++
+ 	spin_lock_irqsave(&link->rx_lock, flags);
+ 	pushed = kfifo_in(&link->rx_fifo, buf, len);
+ 	spin_unlock_irqrestore(&link->rx_lock, flags);
+@@ -482,6 +624,251 @@
+ 	return container_of(mdev, struct mtk_gps_link, miscdev);
+ }
+ 
++/* DSP boot */
++
++static size_t mtk_gps_frame(u8 *p, u16 id, const u8 *payload, size_t len)
++{
++	u8 hdr[4], sum[2];
++	u16 ck = 0;
++	size_t i, n = 0;
++
++	put_unaligned_le16(len + 4, hdr);
++	put_unaligned_le16(id, hdr + 2);
++	for (i = 0; i < sizeof(hdr); i++)
++		ck += hdr[i];
++	for (i = 0; i < len; i++)
++		ck += payload[i];
++	put_unaligned_le16(ck, sum);
++
++	p[n++] = MTK_GPS_FR_SYNC;
++	p[n++] = MTK_GPS_FR_START;
++	for (i = 0; i < sizeof(hdr); i++) {
++		u8 b = hdr[i];
++
++		if (b == MTK_GPS_FR_SYNC || b == MTK_GPS_FR_ESC) {
++			p[n++] = MTK_GPS_FR_ESC;
++			b = b == MTK_GPS_FR_SYNC ? 0xdf : 0xe0;
++		}
++		p[n++] = b;
++	}
++	for (i = 0; i < len; i++) {
++		u8 b = payload[i];
++
++		if (b == MTK_GPS_FR_SYNC || b == MTK_GPS_FR_ESC) {
++			p[n++] = MTK_GPS_FR_ESC;
++			b = b == MTK_GPS_FR_SYNC ? 0xdf : 0xe0;
++		}
++		p[n++] = b;
++	}
++	for (i = 0; i < sizeof(sum); i++) {
++		u8 b = sum[i];
++
++		if (b == MTK_GPS_FR_SYNC || b == MTK_GPS_FR_ESC) {
++			p[n++] = MTK_GPS_FR_ESC;
++			b = b == MTK_GPS_FR_SYNC ? 0xdf : 0xe0;
++		}
++		p[n++] = b;
++	}
++	p[n++] = MTK_GPS_FR_SYNC;
++	p[n++] = MTK_GPS_FR_END;
++	return n;
++}
++
++static int mtk_gps_boot_send(struct mtk_gps_link *link, u8 *tx, u16 id,
++			     const u8 *payload, size_t len)
++{
++	size_t total = mtk_gps_frame(tx, id, payload, len);
++	size_t sent = 0;
++
++	while (sent < total) {
++		size_t chunk = min_t(size_t, total - sent, MTK_GPS_STP_TX_CHUNK);
++		int ret;
++
++		ret = mtk_connsys_stp_send(link->gps->connsys, link->stp_ch,
++					   tx + sent, chunk);
++		if (ret < 0)
++			return ret;
++		sent += chunk;
++	}
++	return 0;
++}
++
++static bool mtk_gps_boot_split(const u8 *p, size_t len, bool last)
++{
++	size_t i, esc = 0;
++
++	for (i = 0; i < len; i++)
++		esc += p[i] == MTK_GPS_FR_SYNC || p[i] == MTK_GPS_FR_ESC;
++	if (esc < 14)
++		return false;
++	return !last || esc + len >= 0x586;
++}
++
++static unsigned int mtk_gps_boot_plan(const u8 *code, size_t len, u16 *sizes)
++{
++	size_t chunks = (len + MTK_GPS_BOOT_IMG_HDR + MTK_GPS_BOOT_CHUNK - 1) /
++			MTK_GPS_BOOT_CHUNK;
++	unsigned int n = 0;
++	size_t c;
++
++	for (c = 0; c < chunks; c++) {
++		bool last = c == chunks - 1;
++		size_t sz = last ? len - c * MTK_GPS_BOOT_CHUNK :
++			   MTK_GPS_BOOT_CHUNK;
++
++		if (n + 2 > MTK_GPS_BOOT_MAX_FRAGS || c * MTK_GPS_BOOT_CHUNK > len)
++			return 0;
++		if (sz && mtk_gps_boot_split(code + c * MTK_GPS_BOOT_CHUNK, sz,
++					     last)) {
++			sizes[n++] = MTK_GPS_BOOT_HALF;
++			sizes[n++] = sz - MTK_GPS_BOOT_HALF;
++		} else {
++			sizes[n++] = sz;
++		}
++	}
++	return n;
++}
++
++static int mtk_gps_boot_wait_ack(struct mtk_gps_link *link, u16 id, u16 seq,
++				 unsigned int ms)
++{
++	unsigned long left = msecs_to_jiffies(ms);
++
++	while ((left = wait_for_completion_timeout(&link->boot_ack, left)))
++		if (link->boot_ack_id == id && link->boot_ack_seq == seq)
++			return 0;
++	return -ETIMEDOUT;
++}
++
++static int mtk_gps_boot_params(struct mtk_gps_link *link, u8 *tx,
++			       const u8 *hdr, unsigned int frags)
++{
++	static const u8 reset[2] = { 0x04, 0x00 };
++	u8 params[sizeof(mtk_gps_boot_params_data)];
++	int r, i, ret;
++
++	memcpy(params, mtk_gps_boot_params_data, sizeof(params));
++	memcpy(params + 14, hdr, MTK_GPS_BOOT_IMG_HDR);
++	put_unaligned_le16(frags, params + 22);
++
++	for (r = 0; r < MTK_GPS_BOOT_TRIES; r++) {
++		reinit_completion(&link->boot_ack);
++		ret = mtk_gps_boot_send(link, tx, MTK_GPS_MSG_BOOT_PARAMS,
++					params, sizeof(params));
++		if (ret)
++			return ret;
++		if (!mtk_gps_boot_wait_ack(link, MTK_GPS_MSG_BOOT_PARAMS_ACK,
++					   0, 200 << r))
++			return 0;
++		/* Kick the boot ROM as the stock engine does, then retry. */
++		for (i = 0; i < 3; i++) {
++			ret = mtk_gps_boot_send(link, tx, MTK_GPS_MSG_HOST_CTRL,
++						reset, sizeof(reset));
++			if (ret)
++				return ret;
++		}
++		msleep(500 * (r + 1));
++	}
++	return -ETIMEDOUT;
++}
++
++static int mtk_gps_boot_code(struct mtk_gps_link *link, u8 *tx, u8 *buf,
++			     const u8 *code, const u16 *sizes, unsigned int frags)
++{
++	unsigned int seq;
++	int r, ret;
++
++	for (seq = 1; seq <= frags; seq++) {
++		size_t sz = sizes[seq - 1];
++
++		put_unaligned_le16(seq, buf);
++		memcpy(buf + 2, code, sz);
++		code += sz;
++		for (r = 0; r < MTK_GPS_BOOT_TRIES; r++) {
++			reinit_completion(&link->boot_ack);
++			ret = mtk_gps_boot_send(link, tx, MTK_GPS_MSG_BOOT_CODE,
++						buf, sz + 2);
++			if (ret)
++				return ret;
++			if (!mtk_gps_boot_wait_ack(link, MTK_GPS_MSG_BOOT_CODE_ACK,
++						   seq, 200 << r))
++				break;
++		}
++		if (r == MTK_GPS_BOOT_TRIES) {
++			dev_err(link->gps->dev,
++				"%s: DSP did not take fragment %u of %u\n",
++				link->name, seq, frags);
++			return -ETIMEDOUT;
++		}
++	}
++	return 0;
++}
++
++static int mtk_gps_boot(struct mtk_gps_link *link)
++{
++	struct device *dev = link->gps->dev;
++	const struct firmware *fw;
++	unsigned int frags;
++	u16 *sizes;
++	u8 *tx, *buf;
++	size_t len;
++	int ret;
++
++	ret = request_firmware(&fw, MTK_GPS_FW_NAME, dev);
++	if (ret) {
++		dev_err(dev, "%s: no DSP image %s: %d\n", link->name,
++			MTK_GPS_FW_NAME, ret);
++		return ret;
++	}
++	if (fw->size < MTK_GPS_BOOT_IMG_HDR ||
++	    2 * get_unaligned_le16(fw->data) + MTK_GPS_BOOT_IMG_HDR != fw->size) {
++		dev_err(dev, "%s: bad image header in %s\n", link->name,
++			MTK_GPS_FW_NAME);
++		ret = -EINVAL;
++		goto out_fw;
++	}
++	len = fw->size - MTK_GPS_BOOT_IMG_HDR;
++
++	sizes = kcalloc(MTK_GPS_BOOT_MAX_FRAGS, sizeof(*sizes), GFP_KERNEL);
++	tx = kmalloc(2 * (6 + 2 + MTK_GPS_BOOT_CHUNK) + 4, GFP_KERNEL);
++	buf = kmalloc(2 + MTK_GPS_BOOT_CHUNK, GFP_KERNEL);
++	if (!sizes || !tx || !buf) {
++		ret = -ENOMEM;
++		goto out_alloc;
++	}
++	frags = mtk_gps_boot_plan(fw->data + MTK_GPS_BOOT_IMG_HDR, len, sizes);
++	if (!frags) {
++		ret = -EINVAL;
++		goto out_alloc;
++	}
++
++	link->boot_rx_state = BOOT_RX_HUNT;
++	link->boot_rx_len = 0;
++	link->boot_rx_overflow = false;
++	link->boot_last_seq = frags;
++	link->booting = true;
++	ret = mtk_gps_boot_params(link, tx, fw->data, frags);
++	if (ret)
++		dev_err(dev, "%s: DSP boot ROM did not answer\n", link->name);
++	else
++		ret = mtk_gps_boot_code(link, tx, buf,
++					fw->data + MTK_GPS_BOOT_IMG_HDR,
++					sizes, frags);
++	if (ret)
++		WRITE_ONCE(link->booting, false);
++	else
++		dev_info(dev, "%s: DSP running (%u fragments)\n", link->name,
++			 frags);
++
++out_alloc:
++	kfree(buf);
++	kfree(tx);
++	kfree(sizes);
++out_fw:
++	release_firmware(fw);
++	return ret;
++}
++
+ static int mtk_gps_open(struct inode *inode, struct file *file)
+ {
+ 	struct mtk_gps_link *link = file_to_gps_link(file);
+@@ -545,6 +932,21 @@
+ 		return ret;
+ 	}
+ 
++	if (link->id == MTK_GPS_LINK_L1) {
++		init_completion(&link->boot_ack);
++		ret = mtk_gps_boot(link);
++		if (ret) {
++			dev_err(gps->dev, "%s: DSP boot failed: %d\n",
++				link->name, ret);
++			mtk_connsys_func_off(gps->connsys, link->func);
++			mtk_connsys_stp_unregister_rx(gps->connsys,
++						      link->stp_ch);
++			mtk_gps_lna_ctrl(link, false, false);
++			mutex_unlock(&link->lock);
++			return ret;
++		}
++	}
++
+ 	atomic_set(&link->rst_status, MTK_GPS_RST_NONE);
+ 	WRITE_ONCE(link->rst_evt_pending, false);
+ 	WRITE_ONCE(link->status, MTK_GPS_OPENED);

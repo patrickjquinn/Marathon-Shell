@@ -1,0 +1,31 @@
+# The MT6789 GNSS DSP image is MediaTek's and not redistributable. This
+# package carries no firmware: p26-gnss-firmware.service cuts the image out
+# of the phone's own stock libmnl.so, which p26-stock-copy keeps on the
+# carrier, on each root's first boot, and the kernel finds it through the
+# symlink below.
+pkgname=p26-gnss-firmware
+pkgver=1.0.0
+pkgrel=0
+pkgdesc="P26 GNSS DSP image, cut from the phone's own stock libmnl.so"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="noarch"
+license="Apache-2.0"
+depends="python3 p26-modem>=1.0.0-r7"
+options="!check"
+source="p26-gnss-firmware p26-gnss-firmware.service"
+
+package() {
+	install -Dm755 "$srcdir/p26-gnss-firmware" "$pkgdir/usr/libexec/p26-gnss/p26-gnss-firmware"
+	install -Dm644 "$srcdir/p26-gnss-firmware.service" \
+		"$pkgdir/usr/lib/systemd/system/p26-gnss-firmware.service"
+	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+	ln -s ../p26-gnss-firmware.service \
+		"$pkgdir/usr/lib/systemd/system/multi-user.target.wants/p26-gnss-firmware.service"
+	install -d "$pkgdir/usr/lib/firmware/mediatek/mt6789"
+	ln -s /var/lib/p26-gnss/gnss-l1-dsp.bin \
+		"$pkgdir/usr/lib/firmware/mediatek/mt6789/gnss-l1-dsp.bin"
+}
+sha512sums="
+ad48f1bd63ae7b19ed59dc8502465e777c0a9e91e6eb26d621dbe03acf680109a4201c5934fa44cf5b2c8124c3f4eaaa3a42b7fd43e7fc78d9ee1251b263686c  p26-gnss-firmware
+6b31960527ebfb394ea29affc261b3d313ad9b3f267f375044687a571602d28fa3d6305ed1cc4a0afa1a98db66ddcd1590fa22ecf570a40d8e9640ecde733e9c  p26-gnss-firmware.service
+"

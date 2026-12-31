@@ -1,0 +1,107 @@
+#!/bin/sh
+# p26-call-audio: keeps the modem's audio peer up, and its speech path on
+# while a voice call is up, as the stock HAL does. p26-speech answers the
+# modem on ccci_aud throughout (without that the modem turns incoming calls
+# away as busy); WirePlumber picks the UCM Voice Call verb (the routes).
+# Nothing here plays sound.
+#
+# With a Bluetooth HFP headset connected the call goes over SCO: the bluez
+# card is put in its headset-head-unit profile, the ALSA card in the
+# "Voice Call BT" profile (modem <-> AFE DL2/UL2) and p26-bt-bridge loops
+# those two together in PipeWire. /run/p26-call-bt tells both WirePlumber
+# (which call profile to pick) and p26-speech (no Hostless_Speech clock).
+/usr/libexec/p26-modem/p26-speech serve 16 &
+speech=$!
+
+FLAG=/run/p26-call-bt
+BTSAVE=/run/p26-call-btcard
+ALSASAVE=/run/p26-call-btalsa
+
+asuser() {
+	su user -s /bin/sh -c "XDG_RUNTIME_DIR=/run/user/1000 $*"
+}
+
+# Active profile of the ALSA card (saved before switching it for a BT call).
+alsa_profile() {
+	asuser "pactl list cards 2>/dev/null" | awk '
+		$1 == "Name:" { name = $2 }
+		$1 == "Active" && $2 == "Profile:" && name == "alsa_card.platform-sound" {
+			sub (/^[ \t]*Active Profile: /, ""); print; exit
+		}
+	'
+}
+
+# A connected bluez card that offers the HFP profile.
+bt_card() {
+	asuser "pactl list cards 2>/dev/null" | awk '
+		$1 == "Name:" && $2 ~ /^bluez_card\./ { name = $2 }
+		/headset-head-unit/ && /available: yes/ && name { print name; exit }
+	'
+}
+
+start_bt_call() {
+	card=$1
+	printf '%s\n' "$card" > "$BTSAVE"
+	alsa_profile > "$ALSASAVE"
+	: > "$FLAG"
+	asuser "pactl set-card-profile '$card' headset-head-unit-cvsd" >/dev/null 2>&1
+	(
+		# WirePlumber switches the ALSA card once the call holds still
+		# (call-routing.lua, 500ms), then the front ends exist.
+		sleep 2
+		if ! asuser "pactl list cards 2>/dev/null" | grep -q 'Active Profile: Voice Call BT'; then
+			asuser "pactl set-card-profile alsa_card.platform-sound 'Voice Call BT'" >/dev/null 2>&1
+			sleep 1
+		fi
+		i=0
+		while [ $i -lt 8 ]; do
+			asuser "/usr/libexec/p26-modem/p26-bt-bridge start" >/dev/null 2>&1 && break
+			i=$((i + 1))
+			sleep 1
+		done
+	) &
+}
+
+stop_bt_call() {
+	asuser "/usr/libexec/p26-modem/p26-bt-bridge stop" >/dev/null 2>&1
+	rm -f "$FLAG"
+	if [ -f "$BTSAVE" ]; then
+		card=$(cat "$BTSAVE")
+		asuser "pactl set-card-profile '$card' a2dp-sink" >/dev/null 2>&1
+		rm -f "$BTSAVE"
+	fi
+	if [ -f "$ALSASAVE" ]; then
+		if asuser "pactl list cards 2>/dev/null" | grep -q 'Active Profile: Voice Call BT'; then
+			alsa=$(cat "$ALSASAVE")
+			[ -n "$alsa" ] && asuser "pactl set-card-profile alsa_card.platform-sound '$alsa'" >/dev/null 2>&1
+		fi
+		rm -f "$ALSASAVE"
+	fi
+}
+
+# MMCallState: 1 dialing, 2 ringing out, 4 active, 7 terminated. Speech goes
+# on as an outgoing call is dialled, as Android's in-call audio mode does:
+# the modem plays the ringback on it and will not complete a hangup while
+# it waits for it.
+busctl --system monitor --json=short \
+	--match "type='signal',sender='org.freedesktop.ModemManager1',interface='org.freedesktop.ModemManager1.Call',member='StateChanged'" |
+	while read -r line; do
+		state=$(printf '%s\n' "$line" |
+			sed -n 's/.*"data":\[ *-\{0,1\}[0-9]* *, *\(-\{0,1\}[0-9]*\).*/\1/p')
+		case "$state" in
+		1 | 2 | 4)
+			if card=$(bt_card) && [ -n "$card" ]; then
+				[ -f "$BTSAVE" ] || start_bt_call "$card"
+			fi
+			kill -USR1 "$speech"
+			;;
+		7)
+			kill -USR2 "$speech"
+			stop_bt_call
+			;;
+		esac
+	done &
+
+# Without its audio peer the modem turns calls away: let systemd restart all.
+wait "$speech"
+exit 1

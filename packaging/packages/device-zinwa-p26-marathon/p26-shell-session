@@ -1,0 +1,7 @@
+#!/bin/sh
+# P26: the mediatek-drm card is /dev/dri/card0; card1 is panfrost with no
+# DRM_MODESET, which Qt's eglfs libudev probe picks first (drmModeGetResources
+# failed → SEGV → greetd start-limit-hit). Point eglfs at card0 before the
+# generic session script runs.
+export QT_QPA_EGLFS_KMS_CONFIG=/etc/zinwa-p26/eglfs-kms.json
+exec /usr/bin/marathon-shell-session "$@"

@@ -1,0 +1,9 @@
+[Unit]
+Description=P26 IMS: Android's property service for the IMS daemons
+Requires=p26-ims-runtime.service
+After=p26-ims-runtime.service
+PartOf=p26-modem.target
+
+[Service]
+ExecStart=/usr/libexec/p26-modem/p26-ims-props serve /run/p26-ims/properties /run/p26-ims/socket/property_service
+Restart=on-failure

@@ -1,0 +1,43 @@
+From cb4bb84bbad29f5a7755d542536d13c1a790e027 Mon Sep 17 00:00:00 2001
+From: P26 port team <port@zinwa.invalid>
+Date: Thu, 24 Dec 2026 17:00:00 +0800
+Subject: [PATCH] drm/mediatek: mtk_dsi: give MT6789 its own DSI register data
+
+MT6789 was matching mt8186_dsi_driver_data, whose shadow-debug register
+sits at 0xc00 - an MT8186 placement. On MT6789 the shadow control lives
+at 0x190, the classic MTK offset shared by mt8173/mt2701/mt8183, so the
+shadow writes of the cold-boot display handover went to the wrong
+register.
+
+Ported from the Coolpad CPDAY11 MT6789 mainline-7.4 port
+(cpday11-dev/linux @ d933f4ea, mahoshojoHCG, 2026-12-23), verified on
+CPDAY11 hardware. cmdq/vm_cmd offsets and the two ctl flags are unchanged
+from the MT8186 data they replace.
+
+---
+--- a/drivers/gpu/drm/mediatek/mtk_dsi.c
++++ b/drivers/gpu/drm/mediatek/mtk_dsi.c
+@@ -1326,6 +1326,14 @@
+ 	.has_size_ctl = true,
+ };
+ 
++static const struct mtk_dsi_driver_data mt6789_dsi_driver_data = {
++	.reg_cmdq_off = 0xd00,
++	.reg_vm_cmd_off = 0x200,
++	.reg_shadow_dbg_off = 0x190,
++	.has_shadow_ctl = true,
++	.has_size_ctl = true,
++};
++
+ static const struct mtk_dsi_driver_data mt8186_dsi_driver_data = {
+ 	.reg_cmdq_off = 0xd00,
+ 	.reg_vm_cmd_off = 0x200,
+@@ -1349,7 +1357,7 @@
+ 	{ .compatible = "mediatek,mt8173-dsi", .data = &mt8173_dsi_driver_data },
+ 	{ .compatible = "mediatek,mt8183-dsi", .data = &mt8183_dsi_driver_data },
+ 	{ .compatible = "mediatek,mt8186-dsi", .data = &mt8186_dsi_driver_data },
+-	{ .compatible = "mediatek,mt6789-dsi", .data = &mt8186_dsi_driver_data },
++	{ .compatible = "mediatek,mt6789-dsi", .data = &mt6789_dsi_driver_data },
+ 	{ .compatible = "mediatek,mt8188-dsi", .data = &mt8188_dsi_driver_data },
+ 	{ /* sentinel */ }
+ };

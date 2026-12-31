@@ -1,0 +1,23 @@
+ASoC: codecs: aw87390: add the ocs,oca72390 DT compatible for the P26
+
+The Zinwa Passport (P26) declares its OCA72390 speaker PA with the Orient
+Chip native compatibles ("ocs,oca72xxx-pa", "ocs,oca72390") instead of the
+Q25's board-specific "zinwa,q25-amp".  aw87390_i2c_probe() already handles
+OCA72390_CHIP_ID via of_device_get_match_data(), but the of_match table had
+no ocs,oca72390 entry, so the i2c driver never bound to amplifier@58, the
+amp ASoC component never registered, and the machine driver's aux device
+made devm_snd_soc_register_card() return -EPROBE_DEFER forever (no card).
+Map it to the same soc_codec_dev_zinwa_q25_amp the Q25 uses: identical
+chip, identical machine driver.
+
+--- a/sound/soc/codecs/aw87390.c
++++ b/sound/soc/codecs/aw87390.c
+@@ -651,6 +651,8 @@
+ 	{ .compatible = "awinic,aw87390" },
+ 	{ .compatible = "anbernic,rgds-amp", .data = &soc_codec_dev_anbernic_rgds },
+ 	{ .compatible = "zinwa,q25-amp", .data = &soc_codec_dev_zinwa_q25_amp },
++	/* Zinwa Passport (P26) names its PA with the Orient Chip compatible. */
++	{ .compatible = "ocs,oca72390", .data = &soc_codec_dev_zinwa_q25_amp },
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(of, aw87390_of_match);
