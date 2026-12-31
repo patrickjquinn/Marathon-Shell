@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Thu, 31 Dec 2026 15:40:00 +0000
+Subject: [PATCH] power: supply: bq256xx: Run the safety timer again when a
+ full battery is recharged
+
+The timer is turned off when a charge terminates, as an expired one stops
+all charging until power is unplugged. It stayed off until then, so a
+battery that sagged on its charger and was charged again by the chip was
+charged without the timer.
+
+Turn it on again as soon as the chip is seen charging.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+--- a/drivers/power/supply/bq256xx_charger.c
++++ b/drivers/power/supply/bq256xx_charger.c
+@@ -234,7 +234,7 @@ enum bq256xx_id {
+  * @init_data: initialization data
+  * @chip_info: device variant information
+  * @state: device status and faults
+- * @charged: the charge reached termination since power was applied, and the
++ * @charged: the charge reached termination and has not started again, and the
+  *	safety timer is off
+  * @watchdog_timer: watchdog timer value in milliseconds
+  */
+@@ -963,7 +963,8 @@ static int bq256xx_get_battery_property(struct power_supply *psy,
+  * The fast charge safety timer guards against a battery that never fills. It
+  * runs on after a full charge, and once it has expired only the loss of input
+  * power lets the chip charge again: neither CHG_CONFIG, EN_TIMER, EN_HIZ nor
+- * a register reset does. So it is off from termination until power goes.
++ * a register reset does. So it is off from termination until power goes, or
++ * the battery has sagged and the chip charges it again.
+  * The interrupt can miss a termination that follows the start of a charge at
+  * once, so every reading of the state is looked at. Called with the lock held.
+  */
+@@ -974,7 +975,7 @@ static void bq256xx_follow_charge(struct bq256xx_device *bq,
+ 
+ 	if (state->chrg_stat == BQ256XX_CHRG_STAT_CHRG_TERM)
+ 		charged = true;
+-	else if (!state->online)
++	else if (!state->online || state->chrg_stat != BQ256XX_CHRG_STAT_NOT_CHRGING)
+ 		charged = false;
+ 
+ 	if (charged == bq->charged)
