@@ -565,8 +565,60 @@ pub(super) fn cover_visible(app_id: &str, visible: bool) {
     }
 }
 
+/// The back gesture's latest progress, for the one call at a time that
+/// carries it: a finger moves faster than an app may answer.
+#[derive(Default)]
+struct BackDrag {
+    waiting: Option<f64>,
+    calling: bool,
+}
+
+static BACK_DRAG: Mutex<BackDrag> = Mutex::new(BackDrag {
+    waiting: None,
+    calling: false,
+});
+
+fn back_drag() -> MutexGuard<'static, BackDrag> {
+    BACK_DRAG.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Shows the app the back gesture as it is drawn: 0 to 1, below 0 when it is
+/// let go of. The app says what the back would do (`backDragAnswered`).
+pub(super) fn runner_back_drag(qt: Qt, app_id: String, progress: f64) {
+    {
+        let mut drag = back_drag();
+        drag.waiting = Some(progress);
+        if std::mem::replace(&mut drag.calling, true) {
+            return;
+        }
+    }
+    io::spawn(async move {
+        loop {
+            let progress = {
+                let mut drag = back_drag();
+                let Some(progress) = drag.waiting.take() else {
+                    drag.calling = false;
+                    return;
+                };
+                progress
+            };
+            let outcome = call_runner(&app_id, "BackDrag", &(progress,))
+                .await
+                .ok()
+                .and_then(|m| m.body().deserialize::<i32>().ok());
+            if let Some(outcome) = outcome.filter(|_| progress >= 0.0) {
+                let id = app_id.clone();
+                qt.queue(move |obj| obj.back_drag_answered_by(&id, outcome))
+                    .ok();
+            }
+        }
+    });
+}
+
 /// The runner pops its own stack, or says it has nothing to pop.
 pub(super) fn runner_back(qt: Qt, app_id: String) {
+    // A move still waiting would start a new gesture on the page below.
+    back_drag().waiting = None;
     io::spawn(async move {
         let handled = call_runner(&app_id, "Back", &())
             .await

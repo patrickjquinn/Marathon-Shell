@@ -55,6 +55,8 @@ ApplicationWindow {
     property bool linkHasTarget: false
 
     // As Marathon.Silica's ApplicationWindow, plus the way back to a linking app.
+    backLeaves: pageStack.depth <= 1 || (linkPage !== null && (pageStack.currentPage === linkPage || linkHasTarget))
+
     function handleBack() {
         const page = pageStack.currentPage;
         const menu = page ? _openMenu(page) : null;

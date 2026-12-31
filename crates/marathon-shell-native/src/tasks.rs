@@ -52,6 +52,8 @@ pub mod qobject {
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qlist.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
     }
 
     unsafe extern "RustQt" {
@@ -66,11 +68,40 @@ pub mod qobject {
         type Tasks = super::TasksRust;
 
         #[inherit]
-        #[cxx_name = "beginResetModel"]
-        fn begin_reset_model(self: Pin<&mut Tasks>);
+        #[cxx_name = "beginInsertRows"]
+        fn begin_insert_rows(self: Pin<&mut Tasks>, parent: &QModelIndex, first: i32, last: i32);
         #[inherit]
-        #[cxx_name = "endResetModel"]
-        fn end_reset_model(self: Pin<&mut Tasks>);
+        #[cxx_name = "endInsertRows"]
+        fn end_insert_rows(self: Pin<&mut Tasks>);
+        #[inherit]
+        #[cxx_name = "beginRemoveRows"]
+        fn begin_remove_rows(self: Pin<&mut Tasks>, parent: &QModelIndex, first: i32, last: i32);
+        #[inherit]
+        #[cxx_name = "endRemoveRows"]
+        fn end_remove_rows(self: Pin<&mut Tasks>);
+        #[inherit]
+        #[cxx_name = "beginMoveRows"]
+        fn begin_move_rows(
+            self: Pin<&mut Tasks>,
+            from_parent: &QModelIndex,
+            first: i32,
+            last: i32,
+            to_parent: &QModelIndex,
+            to: i32,
+        ) -> bool;
+        #[inherit]
+        #[cxx_name = "endMoveRows"]
+        fn end_move_rows(self: Pin<&mut Tasks>);
+        #[inherit]
+        #[cxx_name = "dataChanged"]
+        fn data_changed(
+            self: Pin<&mut Tasks>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
+        #[inherit]
+        fn index(self: &Tasks, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
         #[cxx_override]
         #[cxx_name = "rowCount"]
         fn row_count(self: &Tasks, parent: &QModelIndex) -> i32;
@@ -355,6 +386,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "wakeApp"]
         fn wake_app(self: Pin<&mut Tasks>, app_id: &QString);
+        /// The back gesture as the finger draws it, 0 to 1, for the app in
+        /// front to follow; below 0 it was let go of without going back.
+        #[qinvokable]
+        #[cxx_name = "dragBack"]
+        fn drag_back(self: Pin<&mut Tasks>, progress: f64);
+        /// What the back being drawn would do: 1 the app's page gives way,
+        /// 0 it leaves the app, 2 neither.
+        #[qsignal]
+        #[cxx_name = "backDragAnswered"]
+        fn back_drag_answered(self: Pin<&mut Tasks>, outcome: i32);
         /// False when QML's own app instance must decide.
         #[qinvokable]
         #[cxx_name = "handleSystemBack"]
@@ -597,7 +638,7 @@ impl Tasks {
         if parent.is_valid() {
             0
         } else {
-            self.task_count
+            row(self.tasks.len())
         }
     }
 
@@ -656,14 +697,9 @@ impl Tasks {
         Self::task_map(self.tasks.iter().find(|t| t.surface_id == surface_id))
     }
 
-    /// The list changes as a whole: a switcher has a handful of cards.
-    fn set_tasks(mut self: Pin<&mut Self>, tasks: Vec<Task>) {
-        let count = i32::try_from(tasks.len()).unwrap_or(i32::MAX);
-        self.as_mut().begin_reset_model();
-        let mut rust = self.as_mut().rust_mut();
-        rust.tasks = tasks;
-        rust.task_count = count;
-        self.as_mut().end_reset_model();
+    /// The count and what follows from it, once a row has come or gone.
+    fn rows_changed(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().task_count = row(self.tasks.len());
         self.as_mut().task_count_changed();
         self.refresh_secure();
     }
@@ -710,9 +746,11 @@ impl Tasks {
             surface_id,
             timestamp: now_ms(),
         };
-        let mut tasks = self.tasks.clone();
-        tasks.insert(0, task);
-        self.as_mut().set_tasks(tasks);
+        self.as_mut()
+            .begin_insert_rows(&QModelIndex::default(), 0, 0);
+        self.as_mut().rust_mut().tasks.insert(0, task);
+        self.as_mut().end_insert_rows();
+        self.as_mut().rows_changed();
         self.task_launched(&QString::from(&id));
     }
 
@@ -726,16 +764,14 @@ impl Tasks {
     }
 
     fn remove_task(mut self: Pin<&mut Self>, which: impl Fn(&Task) -> bool) {
-        let Some(task) = self.tasks.iter().find(|t| which(t)).cloned() else {
+        let Some(at) = self.tasks.iter().position(which) else {
             return;
         };
-        let tasks = self
-            .tasks
-            .iter()
-            .filter(|t| t.id != task.id)
-            .cloned()
-            .collect();
-        self.as_mut().set_tasks(tasks);
+        self.as_mut()
+            .begin_remove_rows(&QModelIndex::default(), row(at), row(at));
+        let task = self.as_mut().rust_mut().tasks.remove(at);
+        self.as_mut().end_remove_rows();
+        self.as_mut().rows_changed();
         self.task_closed(&QString::from(&task.id));
     }
 
@@ -750,23 +786,27 @@ impl Tasks {
         let Some(at) = self.tasks.iter().position(|t| t.app_id == app_id) else {
             return;
         };
-        if at > 0 {
-            let mut tasks = self.tasks.clone();
-            let task = tasks.remove(at);
-            tasks.insert(0, task);
-            self.as_mut().set_tasks(tasks);
+        let root = QModelIndex::default();
+        if self
+            .as_mut()
+            .begin_move_rows(&root, row(at), row(at), &root, 0)
+        {
+            self.as_mut().rust_mut().tasks[..=at].rotate_right(1);
+            self.end_move_rows();
         }
     }
 
     /// The task shows the window; a native one, whatever it started as.
     fn update_task_window(mut self: Pin<&mut Self>, app_id: &str, surface_id: i32) {
-        let mut tasks = self.tasks.clone();
-        let Some(task) = tasks.iter_mut().find(|t| t.app_id == app_id) else {
+        let Some(at) = self.tasks.iter().position(|t| t.app_id == app_id) else {
             return;
         };
+        let mut rust = self.as_mut().rust_mut();
+        let task = &mut rust.tasks[at];
         "native".clone_into(&mut task.kind);
         task.surface_id = surface_id;
-        self.as_mut().set_tasks(tasks);
+        let index = self.index(row(at), 0, &QModelIndex::default());
+        self.data_changed(&index, &index, &QList::default());
     }
 
     /// A secure app stays secure until its card goes.
@@ -907,6 +947,10 @@ impl Tasks {
             self.as_mut().rust_mut().switcher_app = id;
         }
     }
+}
+
+fn row(at: usize) -> i32 {
+    i32::try_from(at).unwrap_or(i32::MAX)
 }
 
 fn q(s: &str) -> QString {

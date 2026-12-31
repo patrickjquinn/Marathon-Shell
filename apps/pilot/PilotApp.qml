@@ -67,6 +67,8 @@ ApplicationWindow {
     }
 
     // The system back: the overlay, then an open menu, then the page.
+    backStays: overlay.shown
+
     function handleBack() {
         if (overlay.shown) {
             overlay.hide();

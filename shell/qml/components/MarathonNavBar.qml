@@ -14,6 +14,8 @@ Rectangle {
     property bool isAppOpen: false
     // Swipe up on an app: 0..1 over a quarter screen, the minimise path's input.
     readonly property real gestureProgress: minimizeDrag.progress
+    // A finger is on the bar.
+    readonly property bool touched: navMouseArea.pressed
     readonly property GestureTracker minimizeTracker: minimizeDrag
     // The finger's sideways travel (px) during a swipe up on an app.
     property real minimizeThumbX: 0

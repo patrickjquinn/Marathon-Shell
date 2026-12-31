@@ -135,6 +135,9 @@ Item {
     // How far the content is uncovered, 0..1; drives its reveal so it
     // follows the finger.
     readonly property real openProgress: Math.min(1, height / contentFit)
+    // Drawn out of sight, as open, after the shell starts: laid out at the
+    // first pull it held the finger up for a quarter of a second.
+    property bool warming: false
     // Shut, the shade follows nothing: a binding that returns itself while
     // not live holds its last value until the shade opens. Built live.
     property bool live: true
@@ -434,14 +437,16 @@ Item {
     readonly property int tilesPerPage: roomy ? Math.max(1, gridTiles.length) : 2 * tileColumns
     readonly property var tileIds: gridTiles.map(t => t.id)
     property var tilePages: []
-    onTileIdsChanged: repage()
+    // Later, once: a new switch changes the count and the page size together,
+    // and each rebuilt every tile.
+    onTileIdsChanged: Qt.callLater(repage)
     // Turned, the shade changes between one page and pages of two rows.
-    onTilesPerPageChanged: repage()
+    onTilesPerPageChanged: Qt.callLater(repage)
     Component.onCompleted: {
         repage();
         refreshAgenda();
         followPlayer();
-        live = Qt.binding(() => drawnHeight > 0);
+        live = Qt.binding(() => drawnHeight > 0 || warming);
     }
     function repage() {
         const ids = tileIds;

@@ -20,6 +20,9 @@ ApplicationWindow {
 
     property bool _started: false
 
+    // Back on the web page goes through its overlays and history first.
+    backStays: pageStack.depth <= 1
+
     // The system back gesture (marathon-app-runner), Escape and Alt+Left:
     // what is open over the page, DOM fullscreen, reader mode, the page
     // stack, the tab's history, then a tab another app opened goes back to

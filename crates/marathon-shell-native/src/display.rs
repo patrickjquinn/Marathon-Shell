@@ -1505,6 +1505,15 @@ async fn backlight(dir: PathBuf, commands: Receiver<Command>) {
     }
 }
 
+/// A level next to `level`, and not dark.
+fn nudge(level: i32) -> i32 {
+    if level > 1 {
+        level - 1
+    } else {
+        level + 1
+    }
+}
+
 /// Whether waking the LED takes it down first: only when it isn't on.
 fn needs_power_down(bl_power: Option<i32>) -> bool {
     bl_power != Some(0)
@@ -1619,8 +1628,9 @@ impl Led {
             self.write("bl_power", "0");
         }
         // Two stores, so pwm_backlight_update_status re-applies the duty:
-        // one idempotent write can be skipped.
-        self.write("brightness", "1");
+        // one idempotent write can be skipped. The first is a step away, as
+        // the screen is already lit: writing 1 blinked at every wake.
+        self.write("brightness", &nudge(level).to_string());
         self.written = None;
         self.level(level).await;
         true
@@ -2117,9 +2127,14 @@ async fn measure(path: PathBuf) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        boot_duty, collapse, front_light, kelvin, needs_power_down, start_brightness, warmth,
-        Command, Curve, Panel, Relight,
+        boot_duty, collapse, front_light, kelvin, needs_power_down, nudge, start_brightness,
+        warmth, Command, Curve, Panel, Relight,
     };
+
+    #[test]
+    fn the_wake_nudge_is_never_dark() {
+        assert_eq!([nudge(3564), nudge(2), nudge(1), nudge(0)], [3563, 1, 2, 1]);
+    }
 
     #[test]
     fn a_blank_after_a_wake_is_not_lit_again() {

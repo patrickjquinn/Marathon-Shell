@@ -79,6 +79,11 @@ pub mod ffi {
         #[qsignal]
         #[cxx_name = "backRequested"]
         fn back_requested(self: Pin<&mut Self>);
+        /// The back gesture as the finger draws it, 0 to 1; below 0 it was
+        /// let go of without going back.
+        #[qsignal]
+        #[cxx_name = "backDragged"]
+        fn back_dragged(self: Pin<&mut Self>, progress: f64);
         #[qsignal]
         #[cxx_name = "forwardRequested"]
         fn forward_requested(self: Pin<&mut Self>);
@@ -103,6 +108,9 @@ pub mod ffi {
 
         fn serve(self: Pin<&mut RunnerLifecycle>, app_id: &QString);
         fn answer(self: Pin<&mut RunnerLifecycle>, handled: bool);
+        /// What the back being drawn would do (`dragBack`).
+        #[cxx_name = "answerBackDrag"]
+        fn answer_back_drag(self: Pin<&mut RunnerLifecycle>, outcome: i32);
         /// The root's `minimizeRequested`: an app with nothing to go back
         /// to, which the shell then sends home.
         #[qinvokable]
@@ -401,11 +409,15 @@ fn touch_resident_pages() {
     flush(&mut remote);
 }
 
+/// `back_drag`'s answer for an app that neither gives way nor is left.
+const BACK_STAYS: i32 = 2;
+
 #[derive(Default)]
 pub struct RunnerLifecycleRust {
     selecting: bool,
     handled: bool,
     minimized: bool,
+    back_outcome: i32,
 }
 
 impl RunnerLifecycle {
@@ -431,6 +443,10 @@ impl RunnerLifecycle {
 
     fn answer(mut self: Pin<&mut Self>, handled: bool) {
         self.as_mut().rust_mut().handled = handled;
+    }
+
+    fn answer_back_drag(mut self: Pin<&mut Self>, outcome: i32) {
+        self.as_mut().rust_mut().back_outcome = outcome;
     }
 
     fn minimize_requested(mut self: Pin<&mut Self>) {
@@ -470,6 +486,18 @@ impl Lifecycle1 {
             rust.minimized = false;
             obj.as_mut().back_requested();
             obj.handled && !obj.minimized
+        })
+        .await
+    }
+
+    /// 1 if a page gives way to the gesture, 0 if the back would leave the
+    /// app, 2 if it does neither.
+    async fn back_drag(&self, progress: f64, #[zbus(header)] h: Header<'_>) -> fdo::Result<i32> {
+        caller_is_shell(&h).await?;
+        self.gui(move |mut obj| {
+            obj.as_mut().rust_mut().back_outcome = BACK_STAYS;
+            obj.as_mut().back_dragged(progress);
+            obj.back_outcome
         })
         .await
     }

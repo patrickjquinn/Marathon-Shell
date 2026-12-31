@@ -435,6 +435,20 @@ Item {
             height: Theme.coverSizeLarge.height
             color: "transparent"
             visible: _prepared
+            // Marathon: the frame drawn as the shell resizes the cover can
+            // still go into a buffer of the old size, and nothing in a cover
+            // at rest draws another: the card showed it cropped for good.
+            onWidthChanged: repaint.restart()
+            onHeightChanged: repaint.restart()
+            Timer {
+                id: repaint
+                interval: 100
+                onTriggered: coverWindow.update()
+            }
+            Connections {
+                target: Shell
+                function onCoverStatusChanged() { repaint.restart() }
+            }
             Component.onCompleted: {
                 Shell.prepareCoverWindow(coverWindow)
                 var item = window._loadCover()
