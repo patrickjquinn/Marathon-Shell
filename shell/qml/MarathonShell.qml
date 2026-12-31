@@ -412,7 +412,15 @@ Item {
             backLeavesApp = false;
             backReturn.stop();
         }
-        Tasks.dragBack(progress);
+        // An Android app does not say what back will do: its window gives way
+        // either way, and comes back with the screen before.
+        if (UIStore.currentAppId.startsWith("deckard.")) {
+            if (!backLeavesApp)
+                revealHomeUnderApp();
+            backLeavesApp = true;
+        } else {
+            Tasks.dragBack(progress);
+        }
         if (backLeavesApp)
             appWindow.scale = 1 - (1 - MMotion.backExitScaleEnd) * 0.6 * progress;
     }
@@ -2109,7 +2117,10 @@ Item {
             // The app goes on from where the gesture left it.
             if (shell.backDragging) {
                 shell.backDragging = false;
-                backSettle.restart();
+                if (UIStore.currentAppId.startsWith("deckard."))
+                    backReturn.start();
+                else
+                    backSettle.restart();
             }
             var handled = shell.systemBack();
             if (!handled) {
