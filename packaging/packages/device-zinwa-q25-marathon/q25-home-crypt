@@ -137,11 +137,13 @@ unlock() {
 }
 
 # On the phone, so each one gets its own volume key. The file is sparse and
-# leaves the carrier room for two root images.
+# leaves 32 GiB of free blocks on the carrier for the root image and its OTA
+# copies (each is sparse: ~4 GiB of blocks for a 32 GiB file); the 72 GiB
+# this used to keep left most of a large carrier unused by /home.
 create() {
 	umask 077
 	free=$(($(stat -f -c %a "$dir") * $(stat -f -c %S "$dir")))
-	size=$((free - (72 << 30)))
+	size=$((free - (32 << 30)))
 	[ "$size" -ge $((8 << 30)) ] || size=$((8 << 30))
 	[ "$free" -gt "$size" ] || return 1
 	log "making $container, $((size >> 30)) GiB"
