@@ -127,7 +127,7 @@ const BUILT_IN: [BuiltIn; 19] = [
     ("Halftone", "halftone.svg", (0x7d, 0xf0, 0xd4), 0.01),
     ("Pulse", "pulse.svg", (0x7d, 0xf0, 0xd4), 0.02),
     ("Dawn", "dawn.svg", (0xa3, 0xee, 0xc9), 0.06),
-    ("Inari Blue", "inari-blue.svg", (0x9f, 0xc9, 0xff), 0.12),
+    ("Inari Blue", "inari-blue.png", (0xa9, 0xc8, 0xf5), 0.07),
 ];
 
 /// One of Marathon's own (dark) wallpapers, by file name.
