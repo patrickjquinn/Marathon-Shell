@@ -18,6 +18,7 @@ QtObject {
     signal backspacePressed
     signal enterPressed
     signal cursorKeyPressed(int key)
+    signal focusFieldChanged
 
     function insertText(t) {
         text += t;
@@ -41,6 +42,9 @@ QtObject {
     }
     function insertDoubleSpacePeriod() {
         return false;
+    }
+    function isBeforeCursor(t) {
+        return text.endsWith(t);
     }
     function atSentenceStart() {
         return text.length === 0;

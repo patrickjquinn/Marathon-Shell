@@ -37,6 +37,8 @@ Rectangle {
     // The word a swipe just typed, with its space: backspace takes it whole,
     // and a suggestion replaces it.
     property string swipedWord: ""
+    // The field has shown currentWord before its cursor, so it reports its text.
+    property bool wordSeen: false
     // What a slide off backspace would delete.
     property string pendingDelete: ""
 
@@ -356,6 +358,7 @@ Rectangle {
     // App fields commit their hints after the keyboard opens, and switching fields keeps it open.
     // Qt's text-input v2 reports the hints as changed on every commit, so only a real change counts.
     function refreshFieldHints() {
+        wordTimer.restart();
         var hints = typeof InputMethodEngine !== "undefined" ? InputMethodEngine.focusHints() : 0;
         if (hints === keyboard.fieldHints)
             return;
@@ -416,8 +419,33 @@ Rectangle {
             shifted = false;
     }
     onCurrentWordChanged: {
-        if (currentWord.length === 0)
+        wordTimer.restart();
+        if (currentWord.length === 0) {
             currentTaps = [];
+            wordSeen = false;
+        }
+    }
+
+    // A word the field no longer shows before its cursor is over: typing moved
+    // to another field or another place in it. Waits out an app's report, which
+    // lags behind fast typing.
+    Timer {
+        id: wordTimer
+
+        objectName: "wordTimer"
+        interval: 300
+        onTriggered: {
+            if (keyboard.currentWord === "")
+                return;
+            if (inputContextInstance.isBeforeCursor(keyboard.currentWord)) {
+                keyboard.wordSeen = true;
+            } else if (keyboard.wordSeen) {
+                keyboard.clear();
+                keyboard.recentContext = "";
+                keyboard.lastTyped = "";
+                keyboard.updateAutoShift();
+            }
+        }
     }
 
     Timer {
@@ -803,6 +831,7 @@ Rectangle {
             if (text === " " || text === "\n")
                 keyboard.currentWord = "";
         }
+        onFocusFieldChanged: wordTimer.restart()
         onBackspacePressed: {
             keyboard.updateCurrentWord();
         }

@@ -63,6 +63,27 @@ TestCase {
         compare(field.text, "hi");
     }
 
+    function test_wordEndsWithItsField() {
+        type("Tesco");
+        tryVerify(() => keyboard.wordSeen);
+        lagging.reset("");
+        lagging.forceActiveFocus();
+        tryCompare(keyboard, "currentWord", "");
+        verify(!keyboard.wordSeen);
+        type("12");
+        compare(keyboard.currentWord, "12");
+        compare(lagging.text, "12");
+        compare(field.text, "Tesco");
+    }
+
+    function test_wordEndsWhenTheCursorLeavesIt() {
+        type("one");
+        tryVerify(() => keyboard.wordSeen);
+        field.cursorPosition = 0;
+        keyboard.refreshFieldHints();
+        tryCompare(keyboard, "currentWord", "");
+    }
+
     function test_backspaceDeletesLastCharacter() {
         type("hit");
         keyboard.handleBackspace();
