@@ -9,6 +9,7 @@
 #include <QOpenGLExtraFunctions>
 #include <QQuickWindow>
 #include <QRunnable>
+#include <QSet>
 #include <QTimer>
 #include <algorithm>
 #include <cstdint>
@@ -19,7 +20,10 @@ namespace {
     constexpr int    kCollectMs  = 32;
     // A frame this recent means more are coming, and one of them will read.
     constexpr qint64 kLiveMs = 100;
-    const bool       kStats  = qEnvironmentVariableIntValue("MARATHON_BACKDROP_STATS") != 0;
+    // What a reading may take out of a frame while things move. A page of
+    // app cards took 20 ms, as the finger set it going.
+    constexpr qint64 kMovingNs = 4'000'000;
+    const bool       kStats    = qEnvironmentVariableIntValue("MARATHON_BACKDROP_STATS") != 0;
 } // namespace
 
 // sync() runs on the render thread with the GUI thread blocked; the GL half
@@ -123,6 +127,15 @@ class BackdropSampler : public QObject {
                 schedule(m_fence ? kCollectMs : int(kIntervalMs - m_last.elapsed()));
             return;
         }
+        // Too much to read while things move: once they rest, a frame of its
+        // own is asked for (followUp), and that one reads.
+        if (!m_resting && m_rowNs * qint64(rows()) > kMovingNs) {
+            m_dirty = true;
+            if (!m_scheduled)
+                schedule(kLiveMs);
+            return;
+        }
+        m_resting = false;
         // Runs the frame's recorded commands, so the reads see this frame.
         m_window->beginExternalCommands();
         issue(gl);
@@ -143,6 +156,7 @@ class BackdropSampler : public QObject {
         else if (m_dirty && !m_targets.empty() && m_last.elapsed() >= kIntervalMs) {
             if (kStats)
                 qWarning() << "[Backdrop] trailing frame";
+            m_resting = true;
             emit frameWanted();
         } else if (m_dirty && !m_targets.empty())
             schedule(int(kIntervalMs - m_last.elapsed()));
@@ -192,6 +206,14 @@ class BackdropSampler : public QObject {
     const Row &rowAt(int y) const {
         return *std::find_if(m_rows.cbegin(), m_rows.cend(),
                              [y](const Row &r) { return r.y == y; });
+    }
+
+    // Rows the targets lie on, two each unless they share one.
+    int rows() const {
+        QSet<int> seen;
+        for (const Target &t : m_targets)
+            seen << t.rect.top() << t.rect.bottom();
+        return int(seen.size());
     }
 
     int glY(int y) const {
@@ -275,6 +297,7 @@ class BackdropSampler : public QObject {
         m_last.start();
         m_dirty   = false;
         m_issueNs = cost.nsecsElapsed();
+        m_rowNs   = m_issueNs / std::max<qint64>(1, qint64(m_rows.size()));
     }
 
     void collect(QOpenGLExtraFunctions *gl) {
@@ -339,11 +362,15 @@ class BackdropSampler : public QObject {
     GLsync                    m_fence = nullptr;
     QElapsedTimer             m_last;
     QElapsedTimer             m_lastFrame;
-    qint64                    m_issueNs     = 0;
-    bool                      m_dirty       = false;
-    bool                      m_scheduled   = false;
-    bool                      m_checked     = false;
-    bool                      m_unsupported = false;
+    qint64                    m_issueNs = 0;
+    // The last reading's cost per row.
+    qint64 m_rowNs = 0;
+    // The frame coming is the one asked for once things rested.
+    bool m_resting     = false;
+    bool m_dirty       = false;
+    bool m_scheduled   = false;
+    bool m_checked     = false;
+    bool m_unsupported = false;
 };
 
 BackdropProbe::BackdropProbe(QQuickItem *parent)

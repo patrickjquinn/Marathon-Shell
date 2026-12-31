@@ -88,13 +88,15 @@ Item {
         opacity: 0
 
         Repeater {
-            model: root.sources
+            // The count, not the items: Qt builds a type for a model of
+            // objects, some 15 ms, and this changes at every app switch.
+            model: root.sources.length
 
             ShaderEffectSource {
-                required property Item modelData
+                required property int index
 
                 anchors.fill: parent
-                sourceItem: root.running ? modelData : null
+                sourceItem: root.running ? root.sources[index] ?? null : null
                 sourceRect: root.region
                 textureSize: stack.size
                 format: root.format
