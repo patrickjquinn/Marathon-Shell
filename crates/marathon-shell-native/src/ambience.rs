@@ -93,7 +93,7 @@ pub struct AmbienceRust {
 /// dawn too: their bright skies are half the picture at most.
 type BuiltIn = (&'static str, &'static str, (u8, u8, u8), f64);
 
-const BUILT_IN: [BuiltIn; 18] = [
+const BUILT_IN: [BuiltIn; 19] = [
     ("Meridian", "meridian.jpg", (0x7d, 0xf0, 0xd4), 0.21),
     (
         "Mývatn Aurora",
@@ -127,6 +127,7 @@ const BUILT_IN: [BuiltIn; 18] = [
     ("Halftone", "halftone.svg", (0x7d, 0xf0, 0xd4), 0.01),
     ("Pulse", "pulse.svg", (0x7d, 0xf0, 0xd4), 0.02),
     ("Dawn", "dawn.svg", (0xa3, 0xee, 0xc9), 0.06),
+    ("Inari Blue", "inari-blue.png", (0xa9, 0xc8, 0xf5), 0.07),
 ];
 
 /// One of Marathon's own (dark) wallpapers, by file name.
@@ -263,6 +264,30 @@ fn pixels(path: &Path) -> Option<Vec<[u8; 3]>> {
             .map(|(x, y)| px(x, y))
             .collect(),
     )
+}
+
+/// What an app's icon lights the status LED: its hue, as strong as it goes,
+/// in the linear light an LED mixes. White for a grey icon.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a channel in 0..=1"
+)]
+pub fn icon_light(icon: &str) -> [u8; 3] {
+    let url = QUrl::from(&QString::from(icon));
+    let path = if url.is_local_file() {
+        url.to_local_file_or_default().to_string()
+    } else {
+        icon.to_owned()
+    };
+    let Some(seed) = pixels(Path::new(&path))
+        .and_then(|px| seed(&px))
+        .filter(|s| !s.greyed)
+    else {
+        return [255; 3];
+    };
+    let c = QColor::from_hsv_f(seed.hue as f32, 1.0, 1.0);
+    [c.red_f(), c.green_f(), c.blue_f()].map(|c| (c.powf(2.2) * 255.0).round() as u8)
 }
 
 /// A light pastel on a dark ambience, a deep quiet tone on a light one; a
@@ -540,6 +565,19 @@ mod tests {
         assert!(built_in("qrc:/wallpapers/aurora-myvatn.jpg").is_some());
         assert_eq!(built_in("/home/user/Pictures/beach.jpg"), None);
         assert_eq!(built_in("/home/user/Pictures/dawn.svg"), None);
+    }
+
+    #[test]
+    fn an_icon_lights_the_led_in_its_own_colour() {
+        let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps");
+        let light = |app: &str| {
+            super::icon_light(&apps.join(app).join("assets/icon.svg").to_string_lossy())
+        };
+        let [r, g, b] = light("messages");
+        assert!(g == 255 && r < 100 && b < 200, "{:?}", [r, g, b]);
+        let [r, g, b] = light("settings");
+        assert!(r == 255 && g < 120 && b < 60, "{:?}", [r, g, b]);
+        assert_eq!(super::icon_light("/nowhere.png"), [255; 3]);
     }
 
     #[test]

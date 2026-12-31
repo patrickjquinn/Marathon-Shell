@@ -71,7 +71,7 @@
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=83
+pkgrel=84
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -972,7 +972,7 @@ c287f4fe65f42ed714058bdb19ba8c9d1e1a7c6e2f8c94dcdce0984604edd52ad84beb23f85682b8
 7e046518db3a2f5904ca40902f87030c2be08b687ce1e80db0d8ac7ea0a7bf7755228bcc07e09dac9fc3a3f2ed8c2dc633e0efb37e50609bc7e4c99b63d49415  0339-scsi-ufs-mediatek-Power-the-M-PHY-through-its-guarde.patch
 e25bfa515800aac09dce4b8ca22403cecbfa7f97e7d556812483e05d9398847355200f7fc8ca2239b688fa05056daca18c5c4fb06516d15e58369e0657ee6e1c  0340-pmdomain-mediatek-mtk-mfg-Check-that-MT6858-s-EB-is-.patch
 4c3372d272748d6849a349bd167a1606d5fd110c4bdc355dd0e3c1a57ddb50ebc90d514c98b7c4d1b6f23b2c00ba4b4dcf4b025778a4b977c8eb1d6e495be940  0341-drm-panthor-Power-the-cores-off-before-the-L2-on-a-f.patch
-cdd1c31c5392b183da28f5688610e9d5c78e0cfb7483eae55267c8b150fc36bf0002ab1398a4ebb3670faea9ab7d7039821a45eb8cbf7166055a4c3140cd8f20  0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
+357c0bd29d68f3eca07d6c088ba7a6508849595726918edea2979ef22226f50adcb39f48f5d9841e858df81fdfab5748ead0b00ee1c53bbfba6018ed55cbc2a0  0342-leds-aw2013-Breathe-the-AW2023-through-hw_pattern.patch
 e80cb05192fe3d7d8b1beabb1403cbd42a8bfebb6a5373550b2748b21c6f718edc06a0adbd501ee416b0088ef09d6e502f775cca81a5a79990c812342a802b03  0343-arm64-configs-mt6858-Add-the-LED-pattern-trigger.patch
 a0d5b78dba138b43a6a5ebe82e3dc5dd5ee90cb6ea902c49a36426339179f013f74a5652554424bb04c72008db174dcf0c7ef67010f1b6107641b8847456f93c  0344-dt-bindings-input-touchscreen-hynitron-cst66xx-Add-t.patch
 3751e54feaa04b0f5251151e62f0d6ffc7cd5012218f7f5723c8e36544c01fb3689b2c5026c82e4146980b0ce5a751a2e35aafd4ae809cae039cee8b62f980bb  0345-Input-hynitron-cst66xx-Power-down-with-the-panel.patch

@@ -38,6 +38,7 @@ const pages = {
     hiddenapps: "HiddenAppsPage.qml",
     appsort: "AppLayoutPage.qml",
     themedapps: "ThemedAppsPage.qml",
+    notificationlight: "NotificationLightPage.qml",
     pilot: "PilotPage.qml",
     store: "StorePage.qml",
     erase: "ErasePage.qml",

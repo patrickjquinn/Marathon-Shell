@@ -268,6 +268,36 @@ def tundra():
     write("tundra", body)
 
 
+def inari_blue():
+    # The Other Half of that name, a slate blue: one wide, soft fade with no
+    # edge in it. A PNG rather than an SVG gradient or a JPEG, whose three
+    # channels step at different places in the dark and leave faint coloured
+    # bands: drawn in floating point and dithered.
+    import numpy as np
+    from PIL import Image
+
+    def linear(rgb):
+        c = np.array(rgb) / 255
+        return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+    w, h = 1080, 2340
+    y, x = np.mgrid[0:h, 0:w] / w
+    im = np.ones((h, w, 3)) * linear((8, 12, 20))
+    for cx, cy, sx, sy, rgb, most in (
+        (0.5, -0.15, 0.95, 0.85, (58, 86, 130), 0.72),
+        (1.1, 1.5, 0.6, 0.7, (34, 60, 102), 0.45),
+    ):
+        a = np.exp(-((x - cx) ** 2 / (2 * sx**2) + (y - cy) ** 2 / (2 * sy**2)))
+        a = a[..., None] * most
+        im = im * (1 - a) + linear(rgb) * a
+    im = np.where(im <= 0.0031308, im * 12.92, 1.055 * im ** (1 / 2.4) - 0.055)
+    grain = np.random.default_rng(4).random((h, w, 1)) - 0.5
+    path = OUT / "inari-blue.png"
+    out = np.clip(np.round(im * 255 + grain), 0, 255).astype(np.uint8)
+    Image.fromarray(out).save(path, optimize=True)
+    print(f"  {path}")
+
+
 def striae():
     lines = []
     for i in range(140):
@@ -386,6 +416,7 @@ if __name__ == "__main__":
     topographic()
     drift()
     tundra()
+    inari_blue()
     striae()
     halftone()
     pulse()

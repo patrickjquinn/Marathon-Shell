@@ -353,6 +353,43 @@ TestCase {
         verify(dawn.current);
     }
 
+    function test_theBackCoverBringsAnAmbience() {
+        const sw = child(open("ambience").page, "coverSwitch");
+        verify(!sw.visible);
+        Settings.coverName = "Inari Blue";
+        verify(sw.visible && sw.checked);
+        verify(sw.description.startsWith("Inari Blue"));
+        sw.clicked(null);
+        verify(!Settings.followCover && !sw.checked);
+    }
+
+    function test_notificationLight() {
+        const button = child(open("notifications").page, "lightButton");
+        verify(button.visible);
+        Settings.hasNotificationLight = false;
+        verify(!button.visible);
+        AndroidApps.apps = [
+            {
+                "id": "deckard.com.example.chat",
+                "name": "Aardvark chat"
+            }
+        ];
+        const page = open("notificationlight").page;
+        const list = child(page, "appList");
+        const count = list.count;
+        verify(count > 1);
+        const chat = child(page, "light-deckard.com.example.chat");
+        verify(chat.checked);
+        chat.clicked(null);
+        compare(Settings.unlitApps, ["deckard.com.example.chat"]);
+        verify(!chat.checked);
+        chat.clicked(null);
+        compare(Settings.unlitApps, []);
+        child(page, "lightSwitch").clicked(null);
+        verify(!Settings.notificationLight);
+        compare(list.count, 0);
+    }
+
     function test_sounds() {
         const s = open("sound");
         const volume = child(s.page, "volumeSlider");

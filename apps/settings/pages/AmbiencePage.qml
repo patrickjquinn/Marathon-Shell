@@ -18,8 +18,21 @@ Page {
         cellWidth: width / 2
         cellHeight: Math.round(cellWidth * 1.6)
         model: page.store ? page.store.wallpapers : []
-        header: PageHeader {
-            title: qsTr("Ambience")
+        header: Column {
+            width: grid.width
+
+            PageHeader {
+                title: qsTr("Ambience")
+            }
+            TextSwitch {
+                objectName: "coverSwitch"
+                visible: Settings.coverName !== ""
+                text: qsTr("Match the back cover")
+                description: (checked ? qsTr("%1 is on. Your own ambience returns when it comes off.") : qsTr("%1 is on")).arg(Settings.coverName)
+                automaticCheck: false
+                checked: Settings.followCover
+                onClicked: Settings.followCover = !checked
+            }
         }
 
         delegate: GridItem {

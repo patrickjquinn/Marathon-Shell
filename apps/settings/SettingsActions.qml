@@ -339,6 +339,12 @@ Item {
         onShow: root.open(name)
     }
     KeelPage {
+        name: "notificationlight"
+        title: qsTr("Notification light")
+        description: "What the status light means, whether it lights, and which apps pulse it."
+        onShow: root.open(name)
+    }
+    KeelPage {
         name: "store"
         title: qsTr("App Store")
         description: "Phone-only apps, the Flathub and F-Droid sources, anti-features, and automatic app updates."

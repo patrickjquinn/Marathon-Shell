@@ -3,7 +3,8 @@
 # (2026). It identifies a back cover on the pogo connector by its ID
 # resistor and JTOH descriptor, publishes it on D-Bus (org.marathonos.Toh)
 # and starts the cover's handler from /usr/share/marathon/tohs/<vendor>/
-# <product>/handler.toml, lending it the bus. Ships the handler for The
+# <product>/handler.toml, lending it the bus. It lights the logo of a cover
+# that has a light behind it, for the shell. Ships the handler for The
 # Other Half devkit's template cover. Needs linux-mt6858's TOH_INT line,
 # I2C0, the MT6363's VIN6 and the toh-5v-output regulator.
 # scripts/qemu/lib/build-pilot-apk.sh stages this repository's tree as the
@@ -11,7 +12,7 @@
 # and it follows a branch.
 pkgname=marathon-tohd
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="The Other Half back-cover service for the Jolla Phone (2026)"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"

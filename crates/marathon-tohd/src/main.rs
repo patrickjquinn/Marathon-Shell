@@ -22,7 +22,7 @@ use gpiocdev::line::{EdgeDetection, Value};
 use gpiocdev::Request;
 use marathon_tohd::bus::{Bus, I2c};
 use marathon_tohd::descriptor::{self, Descriptor};
-use marathon_tohd::{BUS_NAME, PATH};
+use marathon_tohd::{light, BUS_NAME, PATH};
 use zbus::message::Header;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
 use zbus::{fdo, interface, proxy, OwnedFd, OwnedObjectPath};
@@ -361,6 +361,33 @@ impl Toh {
         self.get(|d| d.power_input)
     }
 
+    /// The cover has a light behind its logo.
+    #[zbus(property)]
+    fn has_light(&self) -> bool {
+        self.get(|d| light::has_light(d.vendor_id, d.product_id))
+    }
+
+    /// Breathes the logo's light at `level`; at 0 it goes out, and the
+    /// cover's power with it.
+    async fn light(&mut self, level: u8) -> fdo::Result<()> {
+        if !self.has_light() {
+            return Err(fdo::Error::NotSupported("no light in this cover".into()));
+        }
+        let lit = async {
+            if level == 0 {
+                return Ok(());
+            }
+            power(true)?;
+            Timer::after(Duration::from_millis(50)).await;
+            light::breathe(&mut I2c::new(open_bus()?), level)
+        }
+        .await;
+        if (level == 0 || lit.is_err()) && !self.get(|d| d.leave_power_on) {
+            power(false).map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        }
+        lit.map_err(|e| fdo::Error::Failed(e.to_string()))
+    }
+
     /// The bus, as an i2c-dev descriptor, for the attached cover's handler
     /// only.
     async fn borrow_bus(
@@ -409,7 +436,8 @@ async fn publish(
     toh.vendor_name_changed(e).await?;
     toh.product_name_changed(e).await?;
     toh.serial_number_changed(e).await?;
-    toh.power_input_changed(e).await
+    toh.power_input_changed(e).await?;
+    toh.has_light_changed(e).await
 }
 
 async fn run(conn: &zbus::Connection, c: &Connector) -> Res<()> {

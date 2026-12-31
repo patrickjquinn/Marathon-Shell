@@ -31,6 +31,7 @@ pub mod clipboard;
 mod clock;
 mod compass;
 pub mod contacts;
+mod cover;
 mod data_backoff;
 mod desktop;
 pub mod device;
