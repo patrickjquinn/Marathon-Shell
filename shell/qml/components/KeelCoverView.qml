@@ -32,15 +32,33 @@ Item {
         return visible && actionStrip > 0 && actionStripArea.contains(actionStripArea.mapFromItem(item, x, y));
     }
 
+    // Its place among the covers shown: they are woken one after another.
+    property int order: 0
+
     function _report() {
         if (appId !== "")
             Tasks.setCoverVisible(appId, shown && available);
+        if (shown && available)
+            wake.restart();
+        else
+            wake.stop();
+    }
+
+    // A frozen app's cover is as it was when the app went to sleep: old, and
+    // of the wrong size if it never got to draw the right one. Awake a
+    // moment, it draws itself anew.
+    Timer {
+        id: wake
+
+        interval: 200 + 150 * root.order
+        onTriggered: Tasks.wakeApp(root.appId)
     }
 
     objectName: "keelCoverView"
     visible: available
     onShownChanged: _report()
     onAvailableChanged: _report()
+    onAppIdChanged: _report()
     Component.onDestruction: if (shown && available)
         Tasks.setCoverVisible(appId, false)
 

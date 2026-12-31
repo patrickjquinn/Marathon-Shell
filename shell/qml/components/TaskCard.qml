@@ -347,6 +347,7 @@ Item {
                     appId: taskCard.appId
                     compositor: taskCard.compositor
                     shown: taskCard.taskSwitcherVisible && taskCard.settled
+                    order: taskCard.index
                     radius: glass.radius
                 }
 
