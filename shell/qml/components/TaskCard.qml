@@ -350,8 +350,9 @@ Item {
                     radius: glass.radius
                 }
 
-                // The paused app, frosted: the preview reduced to a 32nd and
-                // smoothly scaled back. The steps redraw only when it does.
+                // The paused app, frosted: the preview reduced to a 64th and
+                // smoothly scaled back, so no line of it is left to run into
+                // the cover's text. The steps redraw only when it does.
                 Item {
                     id: frost
 
@@ -390,10 +391,22 @@ Item {
                         sourceItem: frost16
                     }
                     FrostStep {
+                        id: frost64
+
+                        fraction: 1 / 64
+                        sourceItem: frost32
+                    }
+                    FrostStep {
+                        id: frostUp32
+
+                        fraction: 1 / 32
+                        sourceItem: frost64
+                    }
+                    FrostStep {
                         id: frostUp16
 
                         fraction: 1 / 16
-                        sourceItem: frost32
+                        sourceItem: frostUp32
                     }
                     FrostStep {
                         id: frostUp8
@@ -408,7 +421,8 @@ Item {
                         readonly property real radius: glass.radius
                         readonly property real light: AmbienceService.light ? 1 : 0
                         readonly property real saturation: 1.35
-                        readonly property real ceiling: 0.3
+                        // Secondary text keeps 4.5:1 over a white page.
+                        readonly property real ceiling: 0.25
                         readonly property real halfway: 0.1
                         readonly property color tint: Theme.highlightDimmerColor
 
