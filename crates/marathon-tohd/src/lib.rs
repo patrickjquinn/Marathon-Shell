@@ -3,6 +3,7 @@
 
 pub mod bus;
 pub mod descriptor;
+pub mod light;
 pub mod mailbox;
 
 /// The D-Bus name, path and interface of `marathon-tohd`.
