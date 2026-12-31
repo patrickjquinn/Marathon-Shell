@@ -110,7 +110,7 @@ the Q25's (`0xdc000000`); it is now `0xde000000` +128 MiB.
 
 The `mblock-13` framebuffer is `0xffa23000` +`0x5dc000`, the buffer U-Boot
 draws in; the DT keeps it no-map (LK maps it for its vendor kernel), as
-arm64 will not ioremap RAM it has mapped for a `simple-framebuffer`. U-Boot 0018 also copies every LK region into
+arm64 will not ioremap RAM it has mapped for a `simple-framebuffer`. U-Boot 0018 also copies every LK region the DT does not hold (0021) into
 the OS's tree and stops the boot if it can't; the DT no longer depends on
 it.
 
