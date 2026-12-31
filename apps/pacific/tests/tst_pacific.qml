@@ -135,6 +135,23 @@ TestCase {
         tryCompare(browser.normalTabs, "count", tabs - 1);
     }
 
+    // Started for a link: it comes before the last session's tabs do, and
+    // is still the one in front once they are back.
+    function test_aLinkThatStartsPacificIsInFront() {
+        const component = Qt.createComponent(Qt.resolvedUrl("../ui/qml/components/Browser.qml"));
+        verify(component.status === Component.Ready, component.errorString());
+        const browser = createTemporaryObject(component, testCase, {});
+        tryVerify(() => Pacific.ready, 10000);
+        Pacific.openUrlRequested("https://news.example/a");
+        Pacific.openUrlRequested("https://shop.example/basket");
+        const early = browser.normalTabs.count;
+        browser.restore();
+        const restored = browser.normalTabs.count;
+        tryCompare(browser.normalTabs, "count", restored + 2);
+        compare(early, 0);
+        compare(browser.normalTabs.activeId, browser.normalTabs.idAt(restored + 1));
+    }
+
     function test_keys() {
         const app = makeApp(windows()[0]);
         const page = browserPage(app);

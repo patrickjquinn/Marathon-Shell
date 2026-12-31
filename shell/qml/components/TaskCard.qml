@@ -547,7 +547,7 @@ Item {
                                     anchors.top: parent.top
                                     width: parentAspect >= appAspect ? parent.height / appAspect : parent.width
                                     height: parentAspect >= appAspect ? parent.height : parent.width * appAspect
-                                    sourceItem: previewContainer.liveApp
+                                    sourceItem: previewContainer.liveApp || null
                                     live: false
                                     recursive: true
                                     visible: previewContainer.liveApp !== null

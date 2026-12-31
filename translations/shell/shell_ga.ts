@@ -1060,21 +1060,6 @@
     </message>
 </context>
 <context>
-    <name>NumberLayout</name>
-    <message>
-        <location filename="../../shell/qml/keyboard/Layouts/NumberLayout.qml" line="+119"/>
-        <source>ABC</source>
-        <extracomment>Keyboard key that returns to the letter layout; use your script&apos;s first letters</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+9"/>
-        <source>space</source>
-        <extracomment>space bar key label</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>OobeAccessibilitySheet</name>
     <message>
         <location filename="../../shell/qml/components/oobe/OobeAccessibilitySheet.qml" line="+10"/>

@@ -203,7 +203,6 @@ set(QML_FILES
     qml/keyboard/Layouts/EmojiLayout.qml
     qml/keyboard/Layouts/EmailLayout.qml
     qml/keyboard/Layouts/UrlLayout.qml
-    qml/keyboard/Layouts/NumberLayout.qml
     qml/keyboard/Layouts/PhoneLayout.qml
     qml/keyboard/Layouts/TerminalLayout.qml
     qml/components/PowerMenu.qml

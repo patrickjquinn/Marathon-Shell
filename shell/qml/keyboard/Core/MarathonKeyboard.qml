@@ -486,7 +486,8 @@ Rectangle {
                 pendingDelete: keyboard.pendingDelete
                 // The first word is what a space will leave: lit while it corrects.
                 correcting: keyboard.currentWord !== "" && Dictionary.suggestedFor === keyboard.currentWord && Dictionary.correction !== keyboard.currentWord
-                predictions: keyboard.currentPredictions
+                // Moving on to a number field leaves the last field's behind.
+                predictions: keyboard.fieldWantsPlainInput ? [] : keyboard.currentPredictions
                 onDismissRequested: {
                     keyboard.dismissRequested();
                 }
@@ -508,7 +509,6 @@ Rectangle {
                 "symbols": symbolLayout,
                 "email": emailLayout,
                 "url": urlLayout,
-                "number": numberLayout,
                 "phone": phoneLayout,
                 "emoji": emojiLayout,
                 "terminal": terminalLayout
@@ -624,32 +624,6 @@ Rectangle {
                 }
                 onShiftClicked: {
                     keyboard.handleShift();
-                }
-                onSpaceClicked: {
-                    keyboard.handleSpace();
-                }
-                onLayoutSwitchClicked: function (layout) {
-                    keyboard.currentLayout = layout;
-                }
-                onDismissClicked: {
-                    keyboard.dismissRequested();
-                }
-            }
-
-            NumberLayout {
-                id: numberLayout
-
-                anchors.fill: parent
-                anchors.margins: 0
-                visible: keyboard.currentLayout === "number"
-                onKeyClicked: function (text) {
-                    keyboard.handleKeyPress(text);
-                }
-                onBackspaceClicked: {
-                    keyboard.handleBackspace();
-                }
-                onEnterClicked: {
-                    keyboard.handleEnter();
                 }
                 onSpaceClicked: {
                     keyboard.handleSpace();
