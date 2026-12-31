@@ -74,16 +74,24 @@ Item {
     // its source: this is called from onTaskSwitcherVisibleChanged, and Qt
     // does not guarantee a binding has been re-evaluated by the time a change
     // handler for one of its dependencies runs.
+    // A card's view stays on an app in the background once it has it: taking
+    // every card's away and back at each gesture held the gesture up. The app
+    // in front keeps its buffers to itself while the switcher is off screen.
     function wantsNativeSurface() {
-        return taskCard.taskSwitcherVisible && taskCard.haveWayland && taskCard.surfaceId > 0 && typeof taskCard.waylandSurface !== 'undefined' && taskCard.waylandSurface !== null;
+        return (taskCard.taskSwitcherVisible || (taskCard.nativeSurfaceActive && !taskCard.inFront)) && taskCard.haveWayland && taskCard.surfaceId > 0 && typeof taskCard.waylandSurface !== 'undefined' && taskCard.waylandSurface !== null;
     }
+
+    property var _attachedSurface: null
 
     function refreshNativeSurface() {
         if (!wantsNativeSurface()) {
             nativeSurfaceActive = false;
             return;
         }
+        if (nativeSurfaceActive && _attachedSurface === waylandSurface)
+            return;
         nativeSurfaceActive = false;
+        _attachedSurface = waylandSurface;
         Qt.callLater(function () {
             nativeSurfaceActive = taskCard.wantsNativeSurface();
             if (nativeSurfaceActive)
@@ -175,8 +183,11 @@ Item {
         const scale = Math.max(coverSize.width / window.width, coverSize.height / window.height);
         window.grabToImage(result => taskCard.lastFrameGrab = result, Qt.size(Math.ceil(window.width * scale), Math.ceil(window.height * scale)));
     }
-    onInFrontChanged: if (inFront)
-        lastFrameGrab = null
+    onInFrontChanged: {
+        if (inFront)
+            lastFrameGrab = null;
+        refreshNativeSurface();
+    }
     // The app can exit before its card has animated out; the card keeps its last face.
     // Gone with its task, it stays closed.
     GridView.onRemove: {

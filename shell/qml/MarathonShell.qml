@@ -1009,7 +1009,8 @@ Item {
 
             PropertyChanges {
                 // Home and the switcher stay drawn while a window grows out of them or shrinks onto a card.
-                mainContent.visible: backExit.running || appWindow.zooming || appWindowContainer.dock > 0 || (navBar.backProgress > 0 && !MMotion.instant)
+                // They come up as the finger lands on the bar, before it moves the window.
+                mainContent.visible: backExit.running || appWindow.zooming || appWindowContainer.dock > 0 || ((navBar.touched || navBar.backProgress > 0) && !MMotion.instant)
                 mainContent.enabled: false
             }
 
@@ -2088,7 +2089,6 @@ Item {
                 var result = Tasks.minimizeForegroundApp();
                 Logger.info("NavBar", "   Tasks.minimizeForegroundApp() returned: " + result);
                 Logger.info("NavBar", "   Triggering snapIntoGridAnimation for smooth transition");
-                shell.isTransitioningToActiveFrames = true;
                 snapIntoGridAnimation.startWithVelocity(-1500);
             } else {
                 Logger.info("NavBar", "No app open - just navigating to task switcher");
@@ -2107,7 +2107,6 @@ Item {
         onMinimizeApp: {
             Logger.info("Shell", "NavBar minimize gesture detected");
             Tasks.minimizeForegroundApp();
-            shell.isTransitioningToActiveFrames = true;
             var initialVelocity = -1000;
             snapIntoGridAnimation.startWithVelocity(initialVelocity);
         }
@@ -2326,10 +2325,18 @@ Item {
         Item {
             id: cardBorder
 
-            x: (parent.width - appWindowContainer.dockWidth) / 2 * appWindowContainer.dock
-            width: parent.width - 2 * x
-            y: Constants.safeAreaTop * appWindowContainer.dock
-            height: parent.height + (Constants.safeAreaTop + appWindowContainer.dockHeight - parent.height) * appWindowContainer.dock - y
+            // One value, so what is drawn through the crop is worked out once
+            // a frame and not again for each side that moves.
+            readonly property rect box: {
+                const side = (parent.width - appWindowContainer.dockWidth) / 2 * appWindowContainer.dock;
+                const top = Constants.safeAreaTop * appWindowContainer.dock;
+                return Qt.rect(side, top, parent.width - 2 * side, parent.height + (Constants.safeAreaTop + appWindowContainer.dockHeight - parent.height) * appWindowContainer.dock - top);
+            }
+
+            x: box.x
+            y: box.y
+            width: box.width
+            height: box.height
             clip: appWindowContainer.dock > 0
             MarathonAppWindow {
                 id: appWindow
@@ -2374,22 +2381,28 @@ Item {
                 // The cover's radius in the shrinking container's pixels.
                 readonly property real radius: WindowOrigins.cardRadius * appWindowContainer.dock / (1 + (appWindowContainer.dockScale - 1) * appWindowContainer.dock)
 
-                // The part of item inside the crop, in the crop's pixels.
-                function part(item) {
-                    if (!item || item.width <= 0 || item.height <= 0)
-                        return Qt.rect(0, 0, cardBorder.width, cardBorder.height);
-                    void (appWindow.x + appWindow.y); // mapToItem tracks no geometry
-                    var r = item.mapToItem(cardBorder, 0, 0, item.width, item.height);
-                    var x = Math.max(0, r.x), y = Math.max(0, r.y);
-                    return Qt.rect(x, y, Math.max(0, Math.min(cardBorder.width, r.x + r.width) - x), Math.max(0, Math.min(cardBorder.height, r.y + r.height) - y));
+                // item in the crop's pixels. The window is offset by the
+                // crop's own place, so it stands still in appWindow.
+                function placed(item, box) {
+                    const r = item.mapToItem(appWindow, 0, 0, item.width, item.height);
+                    return Qt.rect(r.x - box.x, r.y + Constants.safeAreaTop - box.y, r.width, r.height);
                 }
 
-                // That part, normalized to item.
-                function crop(item, p) {
+                // The part of item inside the crop, and that part normalized to item.
+                function cut(item, box) {
                     if (!item || item.width <= 0 || item.height <= 0)
-                        return Qt.rect(0, 0, 1, 1);
-                    var r = item.mapToItem(cardBorder, 0, 0, item.width, item.height);
-                    return Qt.rect((p.x - r.x) / r.width, (p.y - r.y) / r.height, p.width / r.width, p.height / r.height);
+                        return {
+                            "part": Qt.rect(0, 0, box.width, box.height),
+                            "crop": Qt.rect(0, 0, 1, 1)
+                        };
+                    const r = placed(item, box);
+                    const x = Math.max(0, r.x), y = Math.max(0, r.y);
+                    const w = Math.max(0, Math.min(box.width, r.x + r.width) - x);
+                    const h = Math.max(0, Math.min(box.height, r.y + r.height) - y);
+                    return {
+                        "part": Qt.rect(x, y, w, h),
+                        "crop": Qt.rect((x - r.x) / r.width, (y - r.y) / r.height, w / r.width, h / r.height)
+                    };
                 }
 
                 anchors.fill: parent
@@ -2398,29 +2411,29 @@ Item {
                 WindowTextureItem {
                     id: backdropCorners
 
-                    readonly property rect part: dockCorners.part(source)
+                    readonly property var cut: dockCorners.cut(source, cardBorder.box)
 
-                    x: part.x
-                    y: part.y
-                    width: part.width
-                    height: part.height
+                    x: cut.part.x
+                    y: cut.part.y
+                    width: cut.part.width
+                    height: cut.part.height
                     source: dockCorners.active && dockCorners.app.backdropItem ? dockCorners.app.backdropItem : null
                     radius: dockCorners.radius
-                    sourceRect: dockCorners.crop(source, part)
+                    sourceRect: cut.crop
                 }
 
                 WindowTextureItem {
                     id: surfaceCorners
 
-                    readonly property rect part: dockCorners.part(source)
+                    readonly property var cut: dockCorners.cut(source, cardBorder.box)
 
-                    x: part.x
-                    y: part.y
-                    width: part.width
-                    height: part.height
+                    x: cut.part.x
+                    y: cut.part.y
+                    width: cut.part.width
+                    height: cut.part.height
                     source: dockCorners.active ? dockCorners.surface : null
                     radius: dockCorners.radius
-                    sourceRect: dockCorners.crop(source, part)
+                    sourceRect: cut.crop
                 }
 
                 // A pill gesture takes the app's fingers (a second finger
@@ -2484,8 +2497,12 @@ Item {
 
         // velocity: px/s, negative upward.
         function startWithVelocity(velocity) {
+            // From where the finger left it, and only then does the animation
+            // take over: the other way round the window was undocked for an
+            // instant, and home and every card were hidden and shown again.
             appWindowContainer.dockAnimated = appWindowContainer.gestureDock;
             appWindowContainer.landed = false;
+            shell.isTransitioningToActiveFrames = true;
             pageView.currentIndex = 1;
             var remaining = (1 - appWindowContainer.dockAnimated) * shell.height * 0.6;
             dockStep.duration = MMotion.reduceMotion ? MMotion.micro : Math.max(MMotion.quick, Math.min(MMotion.slow, 1000 * remaining / Math.max(1, Math.abs(velocity))));
@@ -2545,10 +2562,6 @@ Item {
 
         anchors.left: parent.left
         anchors.right: parent.right
-        // Drawn once off to the side after the shell starts: the first pull
-        // laid the whole shade out under the finger, a quarter of a second.
-        property bool warming: false
-
         y: Constants.statusBarHeight
         height: warming ? maxHeight : drawnHeight
         maxHeight: shell.maxQuickSettingsHeight
@@ -2579,7 +2592,7 @@ Item {
     Timer {
         property bool warmed: false
 
-        interval: quickSettings.warming ? 100 : 1000
+        interval: quickSettings.warming ? 200 : 2000
         repeat: true
         running: !warmed && Display.screenOn && !MMotion.instant
         onTriggered: {
