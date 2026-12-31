@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>org.example.test</id>
+    <name><text xml:lang="en">Test app</text></name>
+    <versionNumber>1.2.3</versionNumber>
+    <buildId>4</buildId>
+    <permission>access_internet</permission>
+    <permission>access_shared</permission>
+    <permission>bbm_connect</permission>
+    <env var="CASCADES_THEME" value="bright"/>
+</qnx>

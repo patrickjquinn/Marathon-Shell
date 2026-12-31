@@ -1,0 +1,42 @@
+# Maintainer: Patrick Quinn <patrick.jm.quinn@gmail.com>
+pkgname=marathon-cascades
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="BlackBerry 10's Cascades API on Qt 6, for apps rebuilt for Marathon"
+url="https://github.com/patrickjquinn/Marathon-Shell"
+arch="aarch64"
+license="Apache-2.0"
+depends="qt6-qtbase-sqlite"
+subpackages="$pkgname-dev"
+depends_dev="qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qt5compat-dev qt6-qttools"
+makedepends="
+	cmake
+	samurai
+	qt6-qtbase-dev
+	qt6-qtdeclarative-dev
+	"
+# marathon-cascades/ in this repo. The URL tracks a moving branch and exists
+# only for a standalone `abuild`; a release build stages the committed tree as
+# this tarball and re-runs `abuild checksum`, as keel-silica's does.
+source="$pkgname-$pkgver.tar.gz::https://github.com/patrickjquinn/Marathon-Shell/archive/main.tar.gz"
+builddir="$srcdir/Marathon-Shell-main/marathon-cascades"
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DBUILD_TESTING="$(want_check && echo ON || echo OFF)"
+	cmake --build build
+}
+
+check() {
+	QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+}
+
+sha512sums="
+SKIP  marathon-cascades-0.1.0.tar.gz
+"

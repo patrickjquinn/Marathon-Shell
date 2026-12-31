@@ -1,0 +1,7 @@
+<root>
+  <header title="Fruit">
+    <item title="Apple" status="3"/>
+    <item title="Pear"/>
+  </header>
+  <item title="Alone"/>
+</root>

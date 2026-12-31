@@ -202,6 +202,13 @@ add_subdirectory(tools/marathon-touch-hints)
 add_subdirectory(tools/sailfish-qml)
 add_subdirectory(tools/sailfish-install)
 
+# BlackBerry 10's Cascades API for apps, packaged by itself
+# (packaging/packages/marathon-cascades); part of this build for its tests.
+option(MARATHON_BUILD_CASCADES "Build marathon-cascades/" ${BUILD_TESTING})
+if(MARATHON_BUILD_CASCADES AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
+    add_subdirectory(marathon-cascades)
+endif()
+
 message(STATUS "=== Marathon OS ===")
 message(STATUS "Qt version: ${Qt6_VERSION}")
 message(STATUS "Build type: ${CMAKE_BUILD_TYPE}")

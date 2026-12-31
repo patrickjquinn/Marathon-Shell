@@ -1,0 +1,4 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(Qt6 COMPONENTS Core Gui Network Qml Quick Sql)
+include(${CMAKE_CURRENT_LIST_DIR}/MarathonCascadesTargets.cmake)
