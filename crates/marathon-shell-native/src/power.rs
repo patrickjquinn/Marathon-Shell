@@ -23,6 +23,7 @@ use zbus::names::InterfaceName;
 use zbus::{OwnedFd, OwnedVariant as OwnedValue, Variant as Value};
 
 use crate::ipc::{self, value, State};
+use crate::status_led::Battery as Light;
 use crate::wake_timer::WakeTimer;
 use crate::{display, io, log};
 
@@ -543,7 +544,12 @@ impl Power {
         }
         // Low as the warnings have it: UPower's level 3, or 10 % without one.
         let low = battery.warning >= 3 || (0..=10).contains(&level);
-        crate::status_led::battery(charging, low);
+        crate::status_led::battery(match (charging, plugged_in, low) {
+            (true, ..) => Light::Charging,
+            (_, true, _) => Light::Full,
+            (_, _, true) => Light::Low,
+            _ => Light::Fine,
+        });
         if state(&self) != before {
             state_changed();
         }

@@ -57,6 +57,11 @@ QtObject {
     property bool kdeTheming: true
     property bool androidTheming: true
     property var unthemedApps: []
+    property bool notificationLight: true
+    property bool hasNotificationLight: true
+    property var unlitApps: []
+    property bool followCover: true
+    property string coverName: ""
 
     signal dateTimeChangeFailed(string reason)
     signal keyCaptured(int code)
@@ -107,6 +112,11 @@ QtObject {
         kdeTheming = true;
         androidTheming = true;
         unthemedApps = [];
+        notificationLight = true;
+        hasNotificationLight = true;
+        unlitApps = [];
+        followCover = true;
+        coverName = "";
     }
     function availableRingtones() {
         return ["/sounds/ring_classic.wav", "/sounds/ring_bright.wav"];

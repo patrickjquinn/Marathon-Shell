@@ -12,6 +12,7 @@ Slate Aurora (the DS default) is already vendored at slate-aurora.svg —
 we don't regenerate it here.
 """
 
+import math
 from pathlib import Path
 
 OUT = Path("shell/resources/wallpapers")
@@ -268,6 +269,53 @@ def tundra():
     write("tundra", body)
 
 
+def inari_blue():
+    # Lake Inari in the blue hour, for The Other Half of that name: the last
+    # light on the far shore, and the lake under it.
+    far, near = [], []
+    for i, (top, op) in enumerate([(26, 0.34), (17, 0.5), (9, 0.75)]):
+        pts = " ".join(
+            f"{x},{H_Y - top * abs(math.sin(x / (61 - 13 * i) + 2.1 * i)) ** 1.6 - 2:.2f}"
+            for x in range(0, 391, 6)
+        )
+        far.append(
+            f'    <polygon points="0,{H_Y} {pts} 390,{H_Y}" fill="#0a1c38" '
+            f'opacity="{op}"/>\n'
+        )
+    for i in range(17):
+        y = H_Y + 5 + i * i * 0.92
+        half = 34 + i * 11.5
+        near.append(
+            f'    <line x1="{250 - half:.2f}" y1="{y:.2f}" x2="{250 + half:.2f}" '
+            f'y2="{y:.2f}" opacity="{0.5 * (1 - i / 17) ** 1.3 + 0.03:.3f}"/>\n'
+        )
+    shore = f"{H_Y / 844:.4f}"
+    body = (
+        '  <defs>\n'
+        '    <linearGradient id="inari-sky" x1="0" y1="0" x2="0" y2="1">\n'
+        '      <stop offset="0" stop-color="#050b1c"/>\n'
+        '      <stop offset="0.38" stop-color="#0b2350"/>\n'
+        f'      <stop offset="{shore}" stop-color="#2a63b8"/>\n'
+        f'      <stop offset="{shore}" stop-color="#103066"/>\n'
+        '      <stop offset="1" stop-color="#040a18"/>\n'
+        '    </linearGradient>\n'
+        f'    <radialGradient id="inari-glow" cx="0.64" cy="{shore}" r="0.5">\n'
+        '      <stop offset="0" stop-color="#9fc9ff" stop-opacity="0.42"/>\n'
+        '      <stop offset="1" stop-color="#2a63b8" stop-opacity="0"/>\n'
+        '    </radialGradient>\n'
+        '  </defs>\n'
+        '  <rect width="390" height="844" fill="url(#inari-sky)"/>\n'
+        '  <rect width="390" height="844" fill="url(#inari-glow)"/>\n'
+        '  <g>\n' + "".join(far) + '  </g>\n'
+        '  <g stroke="#9fc9ff" stroke-width="0.8" stroke-linecap="round">\n'
+        + "".join(near)
+        + '  </g>\n'
+        f'  <line x1="0" y1="{H_Y}" x2="390" y2="{H_Y}" stroke="#9fc9ff" '
+        'stroke-width="0.6" opacity="0.45"/>\n'
+    )
+    write("inari-blue", body)
+
+
 def striae():
     lines = []
     for i in range(140):
@@ -386,6 +434,7 @@ if __name__ == "__main__":
     topographic()
     drift()
     tundra()
+    inari_blue()
     striae()
     halftone()
     pulse()

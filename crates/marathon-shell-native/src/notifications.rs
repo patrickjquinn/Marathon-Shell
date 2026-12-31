@@ -373,21 +373,27 @@ impl Row {
         !self.read && !self.hint("resident").as_bool().unwrap_or(false)
     }
 
-    /// What it lights on the status LED while unread: not a state, nor a
-    /// low-urgency or system notice (the LED shows the battery its own way).
-    fn light(&self) -> Option<status_led::Kind> {
+    /// What it lights on the status LED while unread: not a state, nor what
+    /// waits for nobody, as a finished download, an app's own status or a
+    /// low-urgency or system notice.
+    fn light(&self) -> Option<status_led::Waiting> {
         let category = self.hint("category").as_str().unwrap_or_default();
+        let kind = category.split('.').next().unwrap_or_default();
         if self.read
             || self.stays_on_clear()
             || self.hint("urgency").as_i64() == Some(0)
-            || category == "system"
+            || matches!(kind, "system" | "transfer" | "device" | "network")
+            || matches!(
+                category,
+                "x-android.service" | "x-android.status" | "x-android.recommendation"
+            )
         {
             return None;
         }
-        Some(if category == "call" || category.starts_with("call.") {
-            status_led::Kind::Call
-        } else {
-            status_led::Kind::Notification
+        Some(status_led::Waiting {
+            at: self.timestamp_ms / 1000,
+            call: kind == "call",
+            app: self.app_id.clone(),
         })
     }
 
@@ -782,10 +788,7 @@ impl Notifications {
     fn set_rows(mut self: Pin<&mut Self>, mut rows: Vec<Row>) {
         rows.truncate(usize::try_from(KEEP).unwrap_or_default());
         let unread = i32::try_from(rows.iter().filter(|r| !r.read).count()).unwrap_or(i32::MAX);
-        status_led::notifications(
-            rows.iter()
-                .filter_map(|r| Some((r.timestamp_ms / 1000, r.light()?))),
-        );
+        status_led::notifications(rows.iter().filter_map(Row::light));
         let count = i32::try_from(rows.len()).unwrap_or(i32::MAX);
         let mut list = QList::<QVariant>::default();
         for row in &rows {
@@ -2096,20 +2099,25 @@ mod tests {
     }
 
     #[test]
-    fn a_missed_call_lights_the_status_led_blue_and_a_state_lights_nothing() {
-        use crate::status_led::Kind;
+    fn what_waits_for_someone_lights_the_status_led() {
         let row = |hints: serde_json::Value| Row {
+            app_id: "phone".into(),
+            timestamp_ms: 5_000,
             hints: hints.as_object().unwrap().clone(),
             ..Row::default()
         };
-        assert_eq!(row(json!({"category": "call"})).light(), Some(Kind::Call));
+        let light = |hints| row(hints).light().map(|w| (w.at, w.call, w.app));
         assert_eq!(
-            row(json!({"category": "message"})).light(),
-            Some(Kind::Notification)
+            light(json!({"category": "call"})),
+            Some((5, true, "phone".into()))
         );
-        assert_eq!(row(json!({})).light(), Some(Kind::Notification));
+        for hints in [json!({"category": "message"}), json!({})] {
+            assert_eq!(light(hints), Some((5, false, "phone".into())));
+        }
         for quiet in [
             json!({"category": "system"}),
+            json!({"category": "transfer.complete"}),
+            json!({"category": "x-android.status"}),
             json!({"urgency": 0}),
             json!({"value": 40}),
             json!({"resident": true}),

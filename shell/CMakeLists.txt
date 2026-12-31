@@ -399,6 +399,7 @@ qt_add_resources(marathon-shell "shell_wallpapers"
         resources/wallpapers/contour.svg
         resources/wallpapers/dawn.svg
         resources/wallpapers/halftone.svg
+        resources/wallpapers/inari-blue.svg
         resources/wallpapers/indigo-dusk.svg
         resources/wallpapers/long-run.svg
         resources/wallpapers/mesh.svg

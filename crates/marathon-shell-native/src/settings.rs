@@ -135,6 +135,11 @@ pub mod qobject {
         #[qproperty(bool, kde_theming, cxx_name = "kdeTheming", READ, WRITE = set_kde_theming, NOTIFY)]
         #[qproperty(bool, android_theming, cxx_name = "androidTheming", READ, WRITE = set_android_theming, NOTIFY)]
         #[qproperty(QStringList, unthemed_apps, cxx_name = "unthemedApps", READ, WRITE = set_unthemed_apps, NOTIFY)]
+        #[qproperty(bool, notification_light, cxx_name = "notificationLight", READ, WRITE = set_notification_light, NOTIFY)]
+        #[qproperty(bool, has_notification_light, cxx_name = "hasNotificationLight", READ, WRITE = set_has_notification_light, NOTIFY)]
+        #[qproperty(QStringList, unlit_apps, cxx_name = "unlitApps", READ, WRITE = set_unlit_apps, NOTIFY)]
+        #[qproperty(bool, follow_cover, cxx_name = "followCover", READ, WRITE = set_follow_cover, NOTIFY)]
+        #[qproperty(QString, cover_name, cxx_name = "coverName", READ, WRITE = set_cover_name, NOTIFY)]
         type Settings = super::SettingsRust;
 
         /// timedated refused a time zone, automatic time or clock change.
@@ -293,6 +298,16 @@ pub mod qobject {
         fn set_android_theming(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setUnthemedApps"]
         fn set_unthemed_apps(self: Pin<&mut Settings>, value: &QStringList);
+        #[cxx_name = "setNotificationLight"]
+        fn set_notification_light(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setHasNotificationLight"]
+        fn set_has_notification_light(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setUnlitApps"]
+        fn set_unlit_apps(self: Pin<&mut Settings>, value: &QStringList);
+        #[cxx_name = "setFollowCover"]
+        fn set_follow_cover(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setCoverName"]
+        fn set_cover_name(self: Pin<&mut Settings>, value: &QString);
 
         /// Reads the file; `screen_timeout` and `user_scale` are the device's defaults.
         fn load(self: Pin<&mut Settings>, screen_timeout: i32, user_scale: f64);
@@ -628,6 +643,14 @@ properties! {
     kde_theming: bool = true, "theming/kde", "kdeTheming", kde_theming_changed, on_kde_theming_changed, set_kde_theming(bool);
     android_theming: bool = true, "theming/android", "androidTheming", android_theming_changed, on_android_theming_changed, set_android_theming(bool);
     unthemed_apps: QStringList = string_list(&[]), "theming/unthemedApps", "unthemedApps", unthemed_apps_changed, on_unthemed_apps_changed, set_unthemed_apps(&QStringList);
+    notification_light: bool = true, "notifications/light", "notificationLight", notification_light_changed, on_notification_light_changed, set_notification_light(bool);
+    has_notification_light: bool = crate::status_led::present(), "", "hasNotificationLight", has_notification_light_changed, on_has_notification_light_changed, set_has_notification_light(bool);
+    // The apps that do not light it.
+    unlit_apps: QStringList = string_list(&[]), "notifications/unlitApps", "unlitApps", unlit_apps_changed, on_unlit_apps_changed, set_unlit_apps(&QStringList);
+    // A back cover that brings an ambience: worn while the cover is on, and
+    // the cover's name then.
+    follow_cover: bool = true, "cover/follow", "followCover", follow_cover_changed, on_follow_cover_changed, set_follow_cover(bool);
+    cover_name: QString = QString::default(), "", "coverName", cover_name_changed, on_cover_name_changed, set_cover_name(&QString);
 }
 
 impl Settings {
@@ -975,10 +998,14 @@ pub(crate) fn thread() -> Option<&'static Qt> {
 static UNTHEMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn set_unthemed(apps: &QStringList) {
-    *UNTHEMED.lock().unwrap_or_else(|_| std::process::abort()) = QList::<QString>::from(apps)
+    *UNTHEMED.lock().unwrap_or_else(|_| std::process::abort()) = strings(apps);
+}
+
+fn strings(list: &QStringList) -> Vec<String> {
+    QList::<QString>::from(list)
         .iter()
         .map(ToString::to_string)
-        .collect();
+        .collect()
 }
 
 /// Whether `app_id` launches with the ambience's colours.
@@ -1205,6 +1232,11 @@ impl Settings {
         }
     }
 
+    fn allow_light(&self) {
+        let on = self.notification_light && !self.dnd_enabled;
+        crate::status_led::allow(on, strings(&self.unlit_apps));
+    }
+
     fn load(mut self: Pin<&mut Self>, screen_timeout: i32, user_scale: f64) {
         let mut ini = fs::read_to_string(file()).map_or_default(|t| Ini::parse(&t));
         let migrated = migrate(&mut ini);
@@ -1219,6 +1251,8 @@ impl Settings {
         crate::nfc::enable(self.nfc_enabled);
         crate::portal::set_theming(self.gtk_theming, self.kde_theming);
         set_unthemed(&self.unthemed_apps);
+        self.allow_light();
+        crate::cover::watch();
         // Every "open in default..." resolves to one of Marathon's own apps
         // until the user picks another; an empty saved choice is none.
         let mut apps = Map::default();
@@ -1277,6 +1311,12 @@ impl Settings {
         }
         if name == "unthemedApps" {
             set_unthemed(&self.unthemed_apps);
+        }
+        if matches!(name, "dndEnabled" | "notificationLight" | "unlitApps") {
+            self.allow_light();
+        }
+        if name == "followCover" {
+            crate::cover::settle(self.as_mut());
         }
         self.save_soon();
     }

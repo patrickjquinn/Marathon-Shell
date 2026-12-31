@@ -48,6 +48,13 @@ Page {
                     soundType: "notification"
                 })
             }
+            ValueButton {
+                objectName: "lightButton"
+                visible: Settings.hasNotificationLight
+                label: qsTr("Notification light")
+                value: Settings.notificationLight ? qsTr("On") : qsTr("Off")
+                onClicked: pageStack.push(Qt.resolvedUrl("NotificationLightPage.qml"))
+            }
 
             SectionHeader {
                 text: qsTr("Apps")

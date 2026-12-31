@@ -109,6 +109,17 @@ pub mod qobject {
         #[qproperty(bool, kde_theming, cxx_name = "kdeTheming", READ, WRITE = set_kde_theming, NOTIFY)]
         #[qproperty(bool, android_theming, cxx_name = "androidTheming", READ, WRITE = set_android_theming, NOTIFY)]
         #[qproperty(QStringList, unthemed_apps, cxx_name = "unthemedApps", READ, WRITE = set_unthemed_apps, NOTIFY)]
+        #[qproperty(bool, notification_light, cxx_name = "notificationLight", READ, WRITE = set_notification_light, NOTIFY)]
+        #[qproperty(
+            bool,
+            has_notification_light,
+            cxx_name = "hasNotificationLight",
+            READ,
+            NOTIFY
+        )]
+        #[qproperty(QStringList, unlit_apps, cxx_name = "unlitApps", READ, WRITE = set_unlit_apps, NOTIFY)]
+        #[qproperty(bool, follow_cover, cxx_name = "followCover", READ, WRITE = set_follow_cover, NOTIFY)]
+        #[qproperty(QString, cover_name, cxx_name = "coverName", READ, NOTIFY)]
         type Settings = super::SettingsRust;
 
         #[qsignal]
@@ -259,6 +270,12 @@ pub mod qobject {
         fn set_android_theming(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "setUnthemedApps"]
         fn set_unthemed_apps(self: Pin<&mut Settings>, value: &QStringList);
+        #[cxx_name = "setNotificationLight"]
+        fn set_notification_light(self: Pin<&mut Settings>, value: bool);
+        #[cxx_name = "setUnlitApps"]
+        fn set_unlit_apps(self: Pin<&mut Settings>, value: &QStringList);
+        #[cxx_name = "setFollowCover"]
+        fn set_follow_cover(self: Pin<&mut Settings>, value: bool);
         #[cxx_name = "availableLanguages"]
         fn available_languages(self: &Settings) -> QList_QVariant;
 
@@ -416,6 +433,11 @@ properties! {
     kde_theming: bool = true, "kdeTheming", kde_theming_changed, set_kde_theming(bool);
     android_theming: bool = true, "androidTheming", android_theming_changed, set_android_theming(bool);
     unthemed_apps: QStringList, "unthemedApps", unthemed_apps_changed, set_unthemed_apps(&QStringList);
+    notification_light: bool = true, "notificationLight", notification_light_changed, set_notification_light(bool);
+    has_notification_light: bool, "hasNotificationLight", has_notification_light_changed;
+    unlit_apps: QStringList, "unlitApps", unlit_apps_changed, set_unlit_apps(&QStringList);
+    follow_cover: bool = true, "followCover", follow_cover_changed, set_follow_cover(bool);
+    cover_name: QString, "coverName", cover_name_changed;
 }
 
 /// Writes a system setting; the shell answers with `PropertyChanged`.

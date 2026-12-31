@@ -1271,6 +1271,15 @@ fn find_sensors(root: &Path) -> Option<Channels> {
     })
 }
 
+/// The light around the phone now, with the screen off too.
+pub fn lux() -> Option<f64> {
+    static SENSORS: OnceLock<Option<Channels>> = OnceLock::new();
+    let channels = SENSORS
+        .get_or_init(|| find_sensors(Path::new("/sys/bus/iio/devices")))
+        .as_ref()?;
+    read(&channels.light).map(|raw: f64| raw * channels.lux_scale)
+}
+
 const ANCHORS: usize = 9;
 
 /// Lux to brightness: a perceptual log curve plus what the user taught it.

@@ -216,6 +216,11 @@
       "description": "Ambience colours in GTK, KDE, Android and Flatpak apps",
       "keywords": ["themed apps", "theme", "accent", "colour", "color", "gtk", "gnome", "libadwaita", "kde", "qt", "android", "flatpak"]
     },
+    "notificationlight": {
+      "title": "Notification light",
+      "description": "What the light means, and which apps pulse it",
+      "keywords": ["notification light", "led", "light", "blink", "pulse", "status light", "charging light"]
+    },
     "store": {
       "title": "App Store",
       "description": "Sources, phone-only apps and automatic app updates",
