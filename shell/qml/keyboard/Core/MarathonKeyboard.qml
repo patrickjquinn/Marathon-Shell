@@ -486,7 +486,8 @@ Rectangle {
                 pendingDelete: keyboard.pendingDelete
                 // The first word is what a space will leave: lit while it corrects.
                 correcting: keyboard.currentWord !== "" && Dictionary.suggestedFor === keyboard.currentWord && Dictionary.correction !== keyboard.currentWord
-                predictions: keyboard.currentPredictions
+                // Moving on to a number field leaves the last field's behind.
+                predictions: keyboard.fieldWantsPlainInput ? [] : keyboard.currentPredictions
                 onDismissRequested: {
                     keyboard.dismissRequested();
                 }
