@@ -26,6 +26,11 @@ set(_cargo_flags --locked)
 if(MARATHON_CARGO_OFFLINE)
     list(APPEND _cargo_flags --offline)
 endif()
+# A cross build sets CARGO_BUILD_TARGET; cargo then writes
+# target/<triple>/<profile>/, so the artefact paths follow it.
+if(DEFINED ENV{CARGO_BUILD_TARGET} AND NOT "$ENV{CARGO_BUILD_TARGET}" STREQUAL "")
+    set(_cargo_profile_dir "$ENV{CARGO_BUILD_TARGET}/${_cargo_profile_dir}")
+endif()
 # CXX-Qt's build script finds Qt through the same qmake as CMake.
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 set(_cxxqt_export "${CMAKE_CURRENT_BINARY_DIR}/cxxqt-export")
