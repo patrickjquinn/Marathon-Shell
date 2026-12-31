@@ -397,12 +397,65 @@ Item {
         }
     }
 
-    // Back on an app's root page: fade it to the home grid. During the
-    // gesture the app stays fixed; only app-owned predictive-back content
-    // follows the finger.
+    // The back gesture as it is drawn: the app's page gives way, or, where
+    // the back would leave the app, the window draws in towards home.
+    property bool backDragging: false
+    property bool backLeavesApp: false
+    function dragBack(progress) {
+        if (!UIStore.appWindowOpen || backExit.running || MMotion.reduceMotion || virtualKeyboard.active || promptActive || powerMenu.showing || keelDialogs.front())
+            return;
+        if (!backDragging) {
+            backDragging = true;
+            backLeavesApp = false;
+            backReturn.stop();
+        }
+        Tasks.dragBack(progress);
+        if (backLeavesApp)
+            appWindow.scale = 1 - (1 - MMotion.backExitScaleEnd) * 0.6 * progress;
+    }
+    // Let go of without going back.
+    function releaseBack() {
+        if (!backDragging)
+            return;
+        backDragging = false;
+        Tasks.dragBack(-1);
+        if (appWindow.scale !== 1 && !backExit.running)
+            backReturn.start();
+    }
+    Connections {
+        function onBackDragAnswered(outcome) {
+            if (!shell.backDragging || shell.backLeavesApp || outcome !== 0)
+                return;
+            shell.revealHomeUnderApp();
+            shell.backLeavesApp = true;
+        }
+
+        target: Tasks
+    }
+    // An app that said it would be left, and stayed after all.
+    Timer {
+        id: backSettle
+
+        interval: 400
+        onTriggered: if (appWindow.scale !== 1 && !backExit.running && !shell.backDragging)
+            backReturn.start()
+    }
+    NumberAnimation {
+        id: backReturn
+
+        target: appWindow
+        property: "scale"
+        to: 1
+        duration: MMotion.durationFor("predictiveBack")
+        easing.type: Easing.OutCubic
+    }
+
+    // Back on an app's root page: fade it to the home grid, from wherever
+    // the gesture left it.
     function backOutOfApp() {
         if (!UIStore.appWindowOpen || backExit.running)
             return;
+        backReturn.stop();
         // An app another one opened (its permission page, a link) goes back
         // to that app, as on Android; otherwise home.
         backExit.returnTo = Tasks.takeCaller(UIStore.currentAppId);
@@ -2025,11 +2078,13 @@ Item {
             const dialog = keelDialogs.front();
             if (shell.compositor)
                 shell.compositor.sendBackProgress(dialog ? dialog.surfaceId : appWindow.surfaceId, progress, position);
+            shell.dragBack(progress);
         }
         onBackGestureEnded: {
             const dialog = keelDialogs.front();
             if (shell.compositor)
                 shell.compositor.endBackGesture(dialog ? dialog.surfaceId : appWindow.surfaceId);
+            shell.releaseBack();
         }
         onSwipeBack: {
             Logger.info("NavBar", "Back gesture detected");
@@ -2048,6 +2103,11 @@ Item {
             }
             if (shell.closeOverlay())
                 return;
+            // The app goes on from where the gesture left it.
+            if (shell.backDragging) {
+                shell.backDragging = false;
+                backSettle.restart();
+            }
             var handled = shell.systemBack();
             if (!handled) {
                 Logger.info("NavBar", "App didn't handle back, closing");

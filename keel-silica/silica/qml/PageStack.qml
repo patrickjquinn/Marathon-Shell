@@ -249,6 +249,43 @@ PageStackBase {
         return pop(undefined, operationType)
     }
 
+    // Marathon: the shell's back gesture, drawn on its bar: `progress` 0..1
+    // while the finger moves. The page gives way by a share of its width and
+    // shows the one under it; popping it goes on from there, and endPeekBack
+    // lets it back.
+    property bool _peekingBack: false
+    readonly property real _peekShare: 0.25
+    function peekBack(progress: real): void {
+        if (!_peekingBack) {
+            if (busy || pressed || !backNavigation || !horizontalNavigationStyle || Theme.reduceMotion
+                    || !_currentContainer || _currentContainer.attached)
+                return
+            const below = PageStack.containerBelow(_currentContainer)
+            if (!below)
+                return
+            if (snapBackAnimation.running) {
+                snapBackAnimation.stop()
+                snapBackAnimation.clearTarget(false)
+            }
+            dragDirection = PageNavigation.Left
+            snapBackAnimation.setTarget(_currentContainer, below)
+            below.opacity = 1.0
+            _peekingBack = true
+        }
+        _currentContainer.dragOffset = Math.max(0, Math.min(1, progress)) * _peekShare * _currentWidth
+    }
+    function endPeekBack(): void {
+        if (!_peekingBack)
+            return
+        _peekingBack = false
+        dragDirection = PageNavigation.NoDirection
+        if (_currentContainer && _currentContainer === snapBackAnimation.target) {
+            snapBackAnimation.duration = _calculateDuration(0, _currentContainer.dragOffset,
+                                                            _currentContainer.transitionLength)
+            snapBackAnimation.restart()
+        }
+    }
+
     // Navigate forward one page by popping the page stack.
     function navigateForward(operationType: var): var { // Modified by Shipwright for Qt 6: typed
         if (!forwardNavigation) {
@@ -344,6 +381,11 @@ PageStackBase {
     }
 
     function _reset(): void { // Modified by Shipwright for Qt 6: typed
+        if (_peekingBack) { // Marathon: the page goes on from where the gesture left it
+            _peekingBack = false
+            dragDirection = PageNavigation.NoDirection
+            snapBackAnimation.clearTarget(false)
+        }
         if (snapBackAnimation.running) {
             snapBackAnimation.complete()
         }

@@ -270,6 +270,48 @@ TestCase {
         tryCompare(win.pageStack, "busy", false)
     }
 
+    // Marathon: the shell's back gesture (peekBack, endPeekBack).
+    function test_peekBackFollowsAndReturns() {
+        var first = win.pageStack.currentPage
+        var p = win.pageStack.push(pageComponent, { objectName: "top" }, PageStackAction.Immediate)
+        var top = p.__stack_container
+        win.pageStack.peekBack(0.5)
+        compare(top.dragOffset, win.width / 8)
+        verify(first.__stack_container.visible)
+        win.pageStack.peekBack(1)
+        compare(top.dragOffset, win.width / 4)
+        win.pageStack.endPeekBack()
+        tryCompare(top, "dragOffset", 0)
+        tryCompare(first.__stack_container, "visible", false)
+        compare(win.pageStack.depth, 2)
+        compare(win.pageStack.currentPage, p)
+        verify(!win.pageStack.busy)
+        verify(!win.pageStack.dragInProgress)
+        // And again, for a second try.
+        win.pageStack.peekBack(1)
+        compare(top.dragOffset, win.width / 4)
+        win.pageStack.pop()
+        // It goes on from there, rather than from the start.
+        verify(top.dragOffset >= win.width / 4, "went back to " + top.dragOffset)
+        tryCompare(win.pageStack, "busy", false)
+        compare(win.pageStack.depth, 1)
+        compare(win.pageStack.currentPage, first)
+        compare(first.__stack_container.dragOffset, 0)
+        compare(first.status, PageStatus.Active)
+        verify(!win.pageStack.dragInProgress)
+    }
+
+    function test_peekBackStaysOnTheFirstPage() {
+        win.pageStack.peekBack(1)
+        compare(win.pageStack.currentPage.__stack_container.dragOffset, 0)
+        win.pageStack.endPeekBack()
+        // Nor off a page that does not go back.
+        var p = win.pageStack.push(pageComponent, { objectName: "held", backNavigation: false }, PageStackAction.Immediate)
+        win.pageStack.peekBack(1)
+        compare(p.__stack_container.dragOffset, 0)
+        win.pageStack.endPeekBack()
+    }
+
     function test_clear() {
         win.pageStack.push(pageComponent, { label: "x" }, PageStackAction.Immediate)
         win.pageStack.clear()

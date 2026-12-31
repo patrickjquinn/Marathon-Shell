@@ -66,6 +66,11 @@ ApplicationWindow {
         minimizeRequested();
     }
 
+    backStays: {
+        const overlay = cameraPage ? cameraPage.captureView.captureOverlay : null;
+        return pageStack.depth <= 1 && ((overlay && (overlay.topMenuOpen || overlay.inButtonLayout)) || (cameraPage && !cameraPage.captureModeActive));
+    }
+
     function handleBack() {
         if (capturing && !recording)
             cancelCapture(qsTr("the person left the camera"));

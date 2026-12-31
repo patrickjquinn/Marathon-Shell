@@ -117,6 +117,37 @@ TestCase {
         tryCompare(a.pageStack, "depth", 1);
     }
 
+    // The shell's back gesture as it is drawn (marathon-app-runner).
+    function test_dragBack() {
+        const a = createTemporaryObject(app, testCase);
+        // On the first page the app would be left: the shell shows that.
+        compare(a.dragBack(0.5), 0);
+        a.dragBack(-1);
+        const p = a.pageStack.push(page, {}, PageStackAction.Immediate);
+        compare(a.dragBack(0.5), 1);
+        verify(p.__stack_container.dragOffset > 0);
+        a.dragBack(-1);
+        tryCompare(p.__stack_container, "dragOffset", 0);
+        compare(a.pageStack.depth, 2);
+        compare(a.dragBack(1), 1);
+        verify(a.handleBack());
+        tryCompare(a.pageStack, "depth", 1);
+        tryCompare(a.pageStack, "busy", false);
+        compare(a.pageStack.currentPage.__stack_container.dragOffset, 0);
+    }
+
+    function test_dragBackLeavesThePageUnderAMenu() {
+        const a = createTemporaryObject(app, testCase);
+        const p = a.pageStack.push(comboPage, {}, PageStackAction.Immediate);
+        p.combo.forceActiveFocus();
+        keyClick(Qt.Key_Return);
+        tryVerify(function () {
+            return p.combo.menu.active;
+        });
+        compare(a.dragBack(1), 2);
+        compare(p.__stack_container.dragOffset, 0);
+    }
+
     function test_backClosesAnOpenMenuFirst() {
         const a = createTemporaryObject(app, testCase);
         const p = a.pageStack.push(comboPage, {}, PageStackAction.Immediate);

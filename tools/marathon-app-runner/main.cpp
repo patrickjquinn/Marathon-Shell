@@ -950,6 +950,16 @@ int main(int argc, char *argv[]) {
     QPointer<QObject>                 appRoot;
     QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::backRequested, &lifecycle,
                      [&]() { lifecycle.answer(invokeRoot(appRoot, "handleBack", "backPressed")); });
+    QObject::connect(&lifecycle, &marathon::runner::RunnerLifecycle::backDragged, &lifecycle,
+                     [&](double progress) {
+                         QVariant outcome;
+                         if (appRoot &&
+                             appRoot->metaObject()->indexOfMethod("dragBack(QVariant)") >= 0 &&
+                             QMetaObject::invokeMethod(appRoot, "dragBack", Qt::DirectConnection,
+                                                       Q_RETURN_ARG(QVariant, outcome),
+                                                       Q_ARG(QVariant, progress)))
+                             lifecycle.answerBackDrag(outcome.toInt());
+                     });
     QObject::connect(
         &lifecycle, &marathon::runner::RunnerLifecycle::forwardRequested, &lifecycle,
         [&]() { lifecycle.answer(invokeRoot(appRoot, "handleForward", "forwardPressed")); });

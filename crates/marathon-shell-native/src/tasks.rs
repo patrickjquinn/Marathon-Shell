@@ -386,6 +386,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "wakeApp"]
         fn wake_app(self: Pin<&mut Tasks>, app_id: &QString);
+        /// The back gesture as the finger draws it, 0 to 1, for the app in
+        /// front to follow; below 0 it was let go of without going back.
+        #[qinvokable]
+        #[cxx_name = "dragBack"]
+        fn drag_back(self: Pin<&mut Tasks>, progress: f64);
+        /// What the back being drawn would do: 1 the app's page gives way,
+        /// 0 it leaves the app, 2 neither.
+        #[qsignal]
+        #[cxx_name = "backDragAnswered"]
+        fn back_drag_answered(self: Pin<&mut Tasks>, outcome: i32);
         /// False when QML's own app instance must decide.
         #[qinvokable]
         #[cxx_name = "handleSystemBack"]

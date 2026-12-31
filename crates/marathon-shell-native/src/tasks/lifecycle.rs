@@ -366,6 +366,21 @@ impl Tasks {
         self.start_freeze_debounce(app_id, true);
     }
 
+    /// A native window has its own way to follow the gesture
+    /// (`marathon_surface_v1`), or none.
+    pub(super) fn drag_back(self: Pin<&mut Self>, progress: f64) {
+        let front = self.lifecycle.foreground.clone();
+        if Self::is_marathon_app(&front) {
+            dbus::runner_back_drag(self.qt_thread(), front, progress);
+        }
+    }
+
+    pub(super) fn back_drag_answered_by(self: Pin<&mut Self>, app_id: &str, outcome: i32) {
+        if self.lifecycle.foreground == app_id {
+            self.back_drag_answered(outcome);
+        }
+    }
+
     /// A Marathon app's back goes to its runner, a native window's to the
     /// compositor; both answer later (systemBackUnhandled).
     pub(super) fn handle_system_back(mut self: Pin<&mut Self>) -> bool {

@@ -366,6 +366,8 @@ ApplicationWindow {
     }
 
     // Unlike the default, back first steps out of the map's own states.
+    backStays: pageStack.depth <= 1 && (awaitingStartPoint || routingMode === "preview" || (routingMode === "idle" && selectedPlace !== null))
+
     function handleBack() {
         if (pageStack.depth > 1)
             pageStack.pop();
