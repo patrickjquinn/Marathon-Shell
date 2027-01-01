@@ -8,8 +8,8 @@
 # scripts/qemu/lib/build-deckard-apk.sh stages a local checkout.
 pkgname=deckard
 pkgver=0.1.0
-pkgrel=78
-_commit=0340ada7d1025c877abcc9dbc63671e4d0814f3c
+pkgrel=79
+_commit=4b7077913f7c06ef2821c7430c5d94a7cca96c4b
 pkgdesc="Android notifications, media and system integration for Marathon"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64 x86_64"
@@ -23,7 +23,7 @@ license="GPL-3.0-or-later AND GPL-3.0-only AND custom"
 # deckard-camera links GStreamer; a camera device's package brings libcamerasrc.
 # From Marathon-Deckard 0e012082, DeckardSystem and DeckardHome are signed with
 # Marathon's platform key: they need the release-key images.
-depends="!deckard-images<23.2.20261101-r2 lxc dnsmasq iptables kmod iproute2 util-linux-misc libgcc libxkbcommon gstreamer gst-plugins-base marathon-shell>=1.0.0-r492"
+depends="!deckard-images<23.2.20270101 lxc dnsmasq iptables kmod iproute2 util-linux-misc libgcc libxkbcommon gstreamer gst-plugins-base marathon-shell>=1.0.0-r492"
 # The overlay carries Android ELF files (the patched composer HAL) that link
 # Android's libc++, so the Rust binaries' libgcc_s is listed above instead.
 # Cargo strips the binaries; abuild's strip would rewrite them after package()
