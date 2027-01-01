@@ -1,0 +1,102 @@
+From e95f05c4df03f75ff7bebe9d61058e8d0ad118c0 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 1 Jan 2027 14:14:41 +0000
+Subject: [PATCH 427/428] media: mediatek: vcodec: Decode VP9 on the VCP
+
+The codec numbers of the MT6858's VCP firmware have H.266 as 4, so every
+codec from VP8 on is one higher than the table we took from an older
+driver: VP9 is 6, which was our MPEG-4. An instance for VP9 confirmed no
+number and each frame came back unsupported.
+
+Use the firmware's own numbers, and confirm VP9.
+
+A VP9 packet can be a superframe: a hidden frame, then a shown one. The
+firmware decodes one frame per command and asks for another frame buffer
+(VDEC_CHG_NEED_MORE_OUTPUT) while the packet holds more. Keep the packet
+queued then, and send it again with the next buffer. Without this the
+decoder lost its references at the first superframe.
+
+300 frames of 1080p VP9, superframes included, match libvpx's output.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c |  5 ++++-
+ .../platform/mediatek/vcodec/decoder/vdec_vcp_if.c    |  9 +++++----
+ .../platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h   | 11 ++++++-----
+ 3 files changed, 15 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+index f84a898..ce6e8eb 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/mtk_vcodec_dec_stateful.c
+@@ -367,7 +367,10 @@ static void mtk_vdec_worker(struct work_struct *work)
+ 
+ 	ret = vdec_if_decode(ctx, &buf, pfb, &res_chg);
+ 
+-	if (ret) {
++	if (ret == -EAGAIN) {
++		/* The source holds another frame: decode it again, into the next buffer */
++		ret = 0;
++	} else if (ret) {
+ 		mtk_v4l2_vdec_err(ctx,
+ 				  "[%d] decode src[%d] sz=0x%zx pts=%llu dst[%d] ret=%d res_chg=%d",
+ 				  ctx->id, src_buf->vb2_buf.index, buf.size,
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+index 65d5ebf..eb8c426 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+@@ -153,10 +153,6 @@ static void vdec_vcp_mem_free(struct vdec_vcp_inst *inst, struct vdec_vcp_mem_op
+ 	}
+ }
+ 
+-/*
+- * VP9 is left out: the firmware lists it, but never asks for its number
+- * while it sets an instance up, and then finds every VP9 frame unsupported.
+- */
+ static int vdec_vcp_codec(u32 fourcc)
+ {
+ 	switch (fourcc) {
+@@ -166,6 +162,8 @@ static int vdec_vcp_codec(u32 fourcc)
+ 		return VDEC_CODEC_HEVC;
+ 	case V4L2_PIX_FMT_VP8:
+ 		return VDEC_CODEC_VP8;
++	case V4L2_PIX_FMT_VP9:
++		return VDEC_CODEC_VP9;
+ 	case V4L2_PIX_FMT_MPEG4:
+ 		return VDEC_CODEC_MPEG4;
+ 	case V4L2_PIX_FMT_H263:
+@@ -412,6 +410,9 @@ static int vdec_vcp_decode(void *h_vdec, struct mtk_vcodec_mem *bs,
+ 		return -EINVAL;
+ 	if (dec->vdec_changed_info & VDEC_CHG_RES)
+ 		*res_chg = true;
++	/* A VP9 superframe: the same bitstream again, with another frame buffer */
++	if (!ret && dec->vdec_changed_info & VDEC_CHG_NEED_MORE_OUTPUT)
++		return -EAGAIN;
+ 	return ret;
+ }
+ 
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+index ed8d4e2..8f16d00 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+@@ -57,11 +57,12 @@ enum vdec_vcp_msg {
+ enum vdec_vcp_codec {
+ 	VDEC_CODEC_H264			= 1,
+ 	VDEC_CODEC_HEVC			= 2,
+-	VDEC_CODEC_VP8			= 4,
+-	VDEC_CODEC_MPEG4		= 6,
+-	VDEC_CODEC_H263			= 7,
+-	VDEC_CODEC_MPEG12		= 8,
+-	VDEC_CODEC_AV1			= 12,
++	VDEC_CODEC_VP8			= 5,
++	VDEC_CODEC_VP9			= 6,
++	VDEC_CODEC_MPEG4		= 7,
++	VDEC_CODEC_H263			= 8,
++	VDEC_CODEC_MPEG12		= 9,
++	VDEC_CODEC_AV1			= 13,
+ };
+ 
+ enum vdec_vcp_mem_type {
+-- 
+2.55.0
+

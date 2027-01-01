@@ -5,25 +5,26 @@
 # deckard-containerd's Init takes them from /usr/share/deckard/images, with
 # the build dates from images.cfg.
 pkgname=deckard-images
-pkgver=23.2.20261208
+pkgver=23.2.20270101
 pkgrel=0
 _date=1793529300
-_vdate=1796688000
+_vdate=1798761600
 pkgdesc="Android system and vendor images for Deckard"
 url="https://github.com/patrickjquinn/Marathon-Deckard"
 arch="aarch64"
 # The release-key images and Deckard's Marathon-signed platform apps
 # (Marathon-Deckard 0e012082) ship together; the vendor image carries
-# Marathon-Deckard #55's hardware video decode (deckard r66).
+# Marathon-Deckard #55's hardware video decode (deckard r66) and #77's second
+# queued packet, without which VP9 drops frames.
 depends="deckard>=0.1.0-r66"
 license="Apache-2.0"
 makedepends="zstd"
 options="!check !strip !tracedeps"
 _rel=https://github.com/patrickjquinn/Marathon-Shell/releases/download
 _sys=deckard-23.2-20261101-rk1-system.img.zst
-_ven=deckard-23.2-20261208-vendor.img.zst
+_ven=deckard-23.2-20270101-vendor.img.zst
 source="$_rel/deckard-images-23.2-20261101-rk1/$_sys
-	$_rel/deckard-images-23.2-20261208/$_ven
+	$_rel/deckard-images-23.2-20270101/$_ven
 	"
 
 package() {
@@ -39,5 +40,5 @@ package() {
 
 sha512sums="
 1b2a8442486e4028b0bc492384bdc440909cd7f1a02f0eb8af96bda83b97428243cdeb920ad1bc158ddb81d586ca67d0f32a2eaf3f0bbe65260cf779d7e2811a  deckard-23.2-20261101-rk1-system.img.zst
-a08fa2c0ff2f93ef98d714f3779b5ca5c9a07634a1df30c53dc660fd07b3bb754fbad19d1514d4a0cb2370ec655731e7c1aa61c45c8ea83108c6f12a2aa861f2  deckard-23.2-20261208-vendor.img.zst
+acde30e4eed6a21381c4aa27a2ed83d6aaf20cb4b1fb92a68b34a016e0d8f639d0e2a49a09a548fe6a699f9579e233cadfd6b4ac639afba6e9bc4b3dd25af7e1  deckard-23.2-20270101-vendor.img.zst
 "

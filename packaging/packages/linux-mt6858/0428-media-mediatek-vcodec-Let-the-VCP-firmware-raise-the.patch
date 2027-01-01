@@ -1,0 +1,127 @@
+From 7fe6237f27c3b05bc173d03429706598ba5be13f Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 1 Jan 2027 14:14:41 +0000
+Subject: [PATCH 428/428] media: mediatek: vcodec: Let the VCP firmware raise
+ the decoder's clock
+
+The firmware picks the decoder's clock from the size, the format and the
+rate of each stream it has been told of with SET_PARAM_MMDVFS. We never
+sent it, so every stream decoded at the lowest clock, 218 MHz.
+
+Tell it when a stream's size is first known or changes, and when the
+instance goes. It now decodes 1080p at 546 MHz and drops the clock
+between frames, as before:
+
+           before     after
+  VP9      46 fps     70 fps
+  H.264   105 fps    171 fps
+  HEVC    131 fps    198 fps
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+ .../mediatek/vcodec/decoder/vdec_vcp_if.c     | 25 +++++++++++++++++++
+ .../mediatek/vcodec/decoder/vdec_vcp_ipi.h    | 18 +++++++++++++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+index eb8c426..29b586a 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_if.c
+@@ -37,6 +37,7 @@ struct vdec_vcp_inst {
+ 	struct completion done;
+ 	s32 status;
+ 	struct list_head bufs;
++	u32 pixels;	/* per frame, as last told to the firmware */
+ };
+ 
+ /* One per decoder: the firmware serves every instance on one IPI */
+@@ -303,6 +304,23 @@ static int vdec_vcp_simple_cmd(struct vdec_vcp_inst *inst, u32 msg_id, u32 data0
+ 	return vdec_vcp_cmd(inst, &cmd, sizeof(cmd));
+ }
+ 
++/* The firmware runs the decoder at its lowest clock until it hears of a stream */
++static void vdec_vcp_mmdvfs(struct vdec_vcp_inst *inst, bool start)
++{
++	struct vdec_vcp_vsi *vsi = inst->vsi;
++	struct vdec_vcp_cmd cmd = {
++		.msg_id = VDEC_MSG_SET_PARAM,
++		.ctx_id = inst->ctx->id,
++		.vcu_inst = inst->vcu_inst,
++		.data = { VDEC_PARAM_MMDVFS, 0, start ? VDEC_MMDVFS_START : VDEC_MMDVFS_END },
++	};
++
++	vsi->ctx_id = inst->ctx->id;
++	vsi->codec_fmt = inst->ctx->current_codec;
++	vsi->is_active = start;
++	vdec_vcp_cmd(inst, &cmd, sizeof(cmd));
++}
++
+ static int vdec_vcp_init(struct mtk_vcodec_dec_ctx *ctx)
+ {
+ 	struct vdec_vcp_dev *vd = ctx->dev->vcp_dec;
+@@ -356,6 +374,8 @@ static void vdec_vcp_deinit(void *h_vdec)
+ 	struct vdec_vcp_dev *vd = inst->ctx->dev->vcp_dec;
+ 	struct vdec_vcp_buf *buf, *tmp;
+ 
++	if (inst->pixels)
++		vdec_vcp_mmdvfs(inst, false);
+ 	vdec_vcp_simple_cmd(inst, VDEC_MSG_DEINIT, 0);
+ 	flush_workqueue(vd->wq);
+ 	mutex_lock(&vd->lock);
+@@ -405,6 +425,11 @@ static int vdec_vcp_decode(void *h_vdec, struct mtk_vcodec_mem *bs,
+ 	cmd.data[0] = bs->size;
+ 	cmd.data[1] = bs->size;
+ 
++	if (fb && inst->pixels != inst->vsi->pic.pic_w * inst->vsi->pic.pic_h) {
++		inst->pixels = inst->vsi->pic.pic_w * inst->vsi->pic.pic_h;
++		vdec_vcp_mmdvfs(inst, true);
++	}
++
+ 	ret = vdec_vcp_cmd(inst, &cmd, sizeof(cmd));
+ 	if (dec->vdec_changed_info & VDEC_CHG_NOT_SUPPORTED)
+ 		return -EINVAL;
+diff --git a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+index 8f16d00..2a6195a 100644
+--- a/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
++++ b/drivers/media/platform/mediatek/vcodec/decoder/vdec_vcp_ipi.h
+@@ -255,6 +255,11 @@ struct vdec_vcp_dec_info {
+ 	u64 timestamp;
+ };
+ 
++/* VDEC_MSG_SET_PARAM's parameter for the clock, and what becomes of the stream */
++#define VDEC_PARAM_MMDVFS		21
++#define VDEC_MMDVFS_START		0
++#define VDEC_MMDVFS_END			4
++
+ struct vdec_vcp_pic_info {
+ 	u32 pic_w;
+ 	u32 pic_h;
+@@ -300,6 +305,16 @@ struct vdec_vcp_vsi {
+ 	u64 general_buf_dma;
+ 	s32 general_buf_fd;
+ 	u32 general_buf_size;
++	u8 unused[200];
++	u32 ctx_id;
++	u32 hw_proc[8];
++	/* What the firmware picks the decoder's clock from */
++	s32 op_rate;
++	s32 op_rate_adaptive;
++	s32 priority;
++	u32 codec_fmt;
++	s32 target_freq;
++	u32 is_active;
+ };
+ 
+ /* Checked against the stock mtk-vcodec-dec.ko */
+@@ -310,5 +325,8 @@ static_assert(offsetof(struct vdec_vcp_vsi, dec.fb_dma) == 0xe98);
+ static_assert(offsetof(struct vdec_vcp_vsi, dec.vdec_bs_va) == 0xf18);
+ static_assert(offsetof(struct vdec_vcp_vsi, dec.fb_num_planes) == 0xf28);
+ static_assert(offsetof(struct vdec_vcp_vsi, general_buf_fd) == 0x1210);
++static_assert(offsetof(struct vdec_vcp_vsi, ctx_id) == 0x12e0);
++static_assert(offsetof(struct vdec_vcp_vsi, op_rate) == 0x1304);
++static_assert(offsetof(struct vdec_vcp_vsi, is_active) == 0x1318);
+ 
+ #endif
+-- 
+2.55.0
+
