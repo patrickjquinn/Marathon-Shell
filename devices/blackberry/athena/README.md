@@ -35,9 +35,9 @@ that file from the root's `/boot/dtbs` (or change `boot.carrier.dtb` in
 Check these first, in this order:
 
 1. The GPU. [sdm660-mainline issue 96](https://github.com/sdm660-mainline/linux/issues/96)
-   hangs the kernel. The session sets `FD_MESA_DEBUG=noblit`;
-   `touch /etc/athena/software-rendering` and a session restart draw with
-   llvmpipe instead, as the control. A hang panics and restarts, and its log is in
+   hangs the kernel, so the session draws with llvmpipe, as Nura's port does.
+   `touch /etc/athena/gpu-rendering` and a session restart try the GPU, with
+   `FD_MESA_DEBUG=noblit`. A hang panics and restarts, and its log is in
    `/sys/fs/pstore`.
 2. Charging, watched, until these hold on a phone. The kernel's patches stop it
    outside 2 to 54 °C or without a temperature, and lower it below 10 and above

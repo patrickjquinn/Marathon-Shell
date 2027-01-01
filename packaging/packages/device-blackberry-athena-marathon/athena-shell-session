@@ -1,5 +1,5 @@
 #!/bin/sh
-# The shell on the Adreno 512 through msm's KMS; without it, Qt Quick's
+# The shell through msm's KMS, drawn by llvmpipe; without msm, Qt Quick's
 # software renderer into the framebuffer.
 set -eu
 unset QT_SCALE_FACTOR QT_SCREEN_SCALE_FACTORS QT_FONT_DPI QT_SCALE_FACTOR_ROUNDING_POLICY
@@ -12,12 +12,14 @@ if udevadm wait --timeout=15 /dev/dri/athena-display 2>/dev/null; then
 	export QT_QPA_EGLFS_KMS_CONFIG=/etc/athena/eglfs-kms.json
 	export QSG_RHI_BACKEND=opengl
 	export GBM_BACKENDS_PATH=/usr/lib/gbm
-	# Mesa issue 8442: the small Adreno 5xx GPUs fault on the 2D blitter.
-	export FD_MESA_DEBUG=noblit
-	# The control for sdm660-mainline issue 96: the same shell with llvmpipe,
-	# while this file exists.
-	if [ -e /etc/athena/software-rendering ]; then
+	# The Adreno hangs the kernel (sdm660-mainline issue 96). To try it,
+	# create this file.
+	if [ -e /etc/athena/gpu-rendering ]; then
+		# Mesa issue 8442: the small Adreno 5xx GPUs fault on the 2D blitter.
+		export FD_MESA_DEBUG=noblit
+	else
 		export LIBGL_ALWAYS_SOFTWARE=1
+		export MESA_LOADER_DRIVER_OVERRIDE=kms_swrast
 		export MARATHON_GPU_STACK=llvmpipe
 	fi
 	unset QT_QUICK_BACKEND

@@ -6,7 +6,7 @@
 # Wi-Fi board data no partition has in ath10k's format.
 pkgname=device-blackberry-athena-marathon
 pkgver=1.0.0
-pkgrel=0
+pkgrel=1
 pkgdesc="BlackBerry KEY2 Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -45,7 +45,7 @@ package() {
 
 sha512sums="
 aa856025c22b8221472334ced72b84cc929712e84f790ee1b7bbdb9cc4447765753236c5743436f8f6d643d8487f1c4768829c3df19486fc5b638eeeb1d463bc  device-profile.conf
-8b60d1716c6b7b92eaf910328bdb5afef3c13b5d655d66d73cc0a3ca91f59d10fd8e0b39e637244c0d207910db4d31924fd90309975eb1cae1bc1a40afa266a8  athena-shell-session
+1caf36e326cb2059d7ace313092f5b66039a93c6f72fb01f93665c5957ca0e9697e5d165b909a379d57980e8f22e683f990e89ca257cf1d9121f71978cd603e6  athena-shell-session
 5f6770a719c3c20f08e1e88cce626f1df42218b95bd1ff330b0f778c203dbd88e32894ce1ff8042db226452db996d73a27e2b90929b90720cbdfbff1c150261d  greetd-athena.toml
 c13874fc557593f75fd44447a142358d5a9915021ae45eeb4bb292d336c9859e250e4602f3f9710ffe667158eb93dbef9b614d2fd6b62d4b603579c3d0259be4  50-athena-session.conf
 05370a6adbfe8d5502bd5b3dbf5f1fc17c3b9bec03379cd31f832b9fa6bd767a28ccdb9043fc64a034306f896b74cd4559497d48ae7e1395d791ca83602e794d  eglfs-kms.json
