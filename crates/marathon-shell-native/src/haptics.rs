@@ -15,7 +15,7 @@ use evdev::{BusType, FFEffect, FFEffectCode, FFEffectData, FFEffectKind, FFRepla
 use zbus::fdo;
 use zbus::OwnedVariant as OwnedValue;
 
-use crate::{io, ipc, log, variant};
+use crate::{io, ipc, log, settings, variant};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -141,8 +141,12 @@ pub(crate) fn vibrate(pattern: &[OwnedValue]) {
             .filter_map(|v| variant::number(v))
             .filter_map(|n| i32::try_from(n).ok()),
     );
+    with(move |obj| obj.play(steps));
+}
+
+fn with(f: impl FnOnce(Pin<&mut Haptics>) + Send + 'static) {
     if let Some(qt) = HAPTICS.get() {
-        qt.queue(move |obj| obj.play(steps)).ok();
+        qt.queue(f).ok();
     }
 }
 
@@ -230,6 +234,17 @@ impl Haptic1 {
         vibrate(&pattern);
     }
 
+    /// Android's vibrations: (ms, strength 0 to 255) one after another, in
+    /// place of what is playing, when vibration is on; none stop it.
+    #[allow(clippy::unused_self, reason = "a D-Bus method")]
+    fn play(&self, steps: Vec<(u16, u8)>) {
+        settings::with(move |s| {
+            if *s.vibration_enabled() {
+                with(move |obj| obj.play(strength_steps(&steps)));
+            }
+        });
+    }
+
     async fn stop(&self) -> fdo::Result<()> {
         ipc::on_gui(&self.qt, |obj| obj.cancel_vibration()).await
     }
@@ -276,6 +291,22 @@ fn pattern_steps(pattern: impl Iterator<Item = i32>) -> Vec<Step> {
             ms: 0,
             wait: 50,
         });
+    }
+    steps
+}
+
+/// As `pattern_steps`, each at its own strength; none stop the motor.
+fn strength_steps(steps: &[(u16, u8)]) -> Vec<Step> {
+    let mut steps: Vec<Step> = steps
+        .iter()
+        .map(|&(ms, strength)| Step {
+            magnitude: (strength > 0).then(|| u16::from(strength) * 257),
+            ms: if strength > 0 { ms } else { 0 },
+            wait: ms,
+        })
+        .collect();
+    if let Some(last) = steps.last_mut() {
+        last.wait = last.wait.saturating_add(100);
     }
     steps
 }
@@ -399,7 +430,7 @@ async fn run(mut motor: Motor, requests: Receiver<Vec<Step>>) {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
-    use super::{on_board, pattern_steps, rumble, run, scaled, Motor, Step, FULL};
+    use super::{on_board, pattern_steps, rumble, run, scaled, strength_steps, Motor, Step, FULL};
     use evdev::BusType;
     use std::time::{Duration, Instant};
 
@@ -428,6 +459,25 @@ mod tests {
                 wait: 125
             }]
         );
+    }
+
+    #[test]
+    fn steps_play_at_their_own_strength() {
+        let step = |magnitude, ms, wait| Step {
+            magnitude,
+            ms,
+            wait,
+        };
+        assert_eq!(
+            strength_steps(&[(20, 255), (100, 0), (20, 1)]),
+            [
+                step(Some(FULL), 20, 20),
+                step(None, 0, 100),
+                step(Some(257), 20, 120)
+            ]
+        );
+        assert_eq!(strength_steps(&[(u16::MAX, 2)])[0].wait, u16::MAX);
+        assert_eq!(strength_steps(&[]), []);
     }
 
     #[test]

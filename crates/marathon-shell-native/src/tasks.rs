@@ -62,6 +62,7 @@ pub mod qobject {
         #[qproperty(i32, task_count, cxx_name = "taskCount", READ, NOTIFY)]
         /// Apps whose windows stay off cards and screenshots.
         #[qproperty(QStringList, secure_apps, cxx_name = "secureApps", READ, NOTIFY)]
+        #[qproperty(QString, fullscreen_app, cxx_name = "fullscreenApp", READ, NOTIFY)]
         /// An Android launch is waiting for Android to boot.
         #[qproperty(bool, android_starting, cxx_name = "androidStarting", READ, NOTIFY)]
         #[qproperty(QString, foreground_app_id, cxx_name = "foregroundAppId", READ, NOTIFY)]
@@ -197,6 +198,8 @@ pub mod qobject {
         fn expect_window(self: Pin<&mut Tasks>, app_id: &QString) -> bool;
         #[cxx_name = "setAppSecure"]
         fn set_app_secure(self: Pin<&mut Tasks>, app_id: &QString, secure: bool);
+        #[cxx_name = "setAppFullscreen"]
+        fn set_app_fullscreen(self: Pin<&mut Tasks>, app_id: &QString, fullscreen: bool);
 
         #[qsignal]
         #[cxx_name = "coverActionStripChanged"]
@@ -581,6 +584,8 @@ struct Device {
 pub struct TasksRust {
     task_count: i32,
     secure_apps: QStringList,
+    /// The app that wants the whole screen while it is in front.
+    fullscreen_app: QString,
     android_starting: bool,
     foreground_app_id: QString,
     tasks: Vec<Task>,
@@ -831,6 +836,18 @@ impl Tasks {
         }
         self.as_mut().rust_mut().secure_apps = QStringList::from(&list);
         self.secure_apps_changed();
+    }
+
+    fn set_app_fullscreen(mut self: Pin<&mut Self>, app_id: &QString, fullscreen: bool) {
+        if fullscreen == (self.fullscreen_app == *app_id) {
+            return;
+        }
+        self.as_mut().rust_mut().fullscreen_app = if fullscreen {
+            app_id.clone()
+        } else {
+            QString::default()
+        };
+        self.fullscreen_app_changed();
     }
 
     fn set_app_secure(mut self: Pin<&mut Self>, app_id: &QString, secure: bool) {

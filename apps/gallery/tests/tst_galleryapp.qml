@@ -31,7 +31,7 @@ TestCase {
             album: album,
             width: 48,
             height: 36,
-            timestamp: new Date(2026, 0, id).getTime()
+            timestamp: new Date(new Date().getFullYear(), 0, id).getTime()
         };
     }
 
@@ -40,7 +40,7 @@ TestCase {
             id: id,
             path: "file:///videos/VID_" + id + ".mp4",
             thumbnailPath: "",
-            timestamp: new Date(2026, 0, id).getTime()
+            timestamp: new Date(new Date().getFullYear(), 0, id).getTime()
         };
     }
 
