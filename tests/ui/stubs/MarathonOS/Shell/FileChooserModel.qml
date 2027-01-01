@@ -80,14 +80,19 @@ ListModel {
 
     function reload() {
         clear();
-        for (const e of tree[folder] || []) {
+        const shown = recent ? [].concat(...Object.keys(tree).map(f => tree[f].map(e => Object.assign({
+                            "in": f
+                        }, e)))) : tree[folder] || [];
+        for (const e of shown) {
+            if (recent && e.isDir)
+                continue;
             if (directoriesOnly && !e.isDir)
                 continue;
             if (!e.isDir && mimeFilters.length > 0 && !e.isImage)
                 continue;
             append({
                 "name": e.name,
-                "path": folder + "/" + e.name,
+                "path": (e.in || folder) + "/" + e.name,
                 "isDir": !!e.isDir,
                 "isImage": !!e.isImage,
                 "size": 1024,
@@ -98,5 +103,6 @@ ListModel {
 
     onFolderChanged: reload()
     onDirectoriesOnlyChanged: reload()
+    onRecentChanged: reload()
     onMimeFiltersChanged: reload()
 }

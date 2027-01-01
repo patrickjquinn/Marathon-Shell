@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{
@@ -97,7 +97,6 @@ use qobject::FileChooserModel;
 
 const MAX_SEARCH: usize = 500;
 const MAX_RECENT: usize = 100;
-const RECENT: Duration = Duration::from_hours(30 * 24);
 const VISITED: usize = 20_000;
 const ROLES: [&str; 6] = ["name", "path", "isDir", "size", "isImage", "url"];
 const USER_ROLE: i32 = 0x0100;
@@ -222,9 +221,8 @@ fn media() -> Vec<(&'static str, PathBuf)> {
     out
 }
 
-/// The files touched lately: GTK's recently-used list and the media folders.
+/// The files touched last: GTK's recently-used list and the media folders.
 fn recent(accepts: &Accepts) -> Vec<Entry> {
-    let since = SystemTime::now() - RECENT;
     let mut paths: Vec<PathBuf> = Vec::new();
     if let Ok(xbel) = std::fs::read_to_string(marathon_rt::dirs::data().join("recently-used.xbel"))
     {
@@ -270,7 +268,7 @@ fn recent(accepts: &Accepts) -> Vec<Entry> {
         .filter_map(|p| {
             std::fs::metadata(&p)
                 .ok()
-                .filter(|m| m.is_file() && m.modified().is_ok_and(|t| t >= since))
+                .filter(std::fs::Metadata::is_file)
                 .map(|m| entry(p, &m))
         })
         .collect();

@@ -153,6 +153,48 @@ TestCase {
         compare(answers[0].filterIndex, 0);
     }
 
+    function test_picturesStartWithTheNewest_data() {
+        return [
+            {
+                "tag": "picture",
+                "mimes": ["image/*"],
+                "multiple": false,
+                "title": "Choose a picture"
+            },
+            {
+                "tag": "pictures and videos",
+                "mimes": ["image/*", "video/*"],
+                "multiple": true,
+                "title": "Choose pictures or videos"
+            }
+        ];
+    }
+
+    function test_picturesStartWithTheNewest(data) {
+        picker.open(request({
+            "multiple": data.multiple,
+            "filters": [
+                {
+                    "name": "Files",
+                    "globs": [],
+                    "mimes": data.mimes
+                }
+            ],
+            "filterIndex": 0
+        }));
+        compare(findChild(picker, "filePickerTitle").text, data.title);
+        verify(!findChild(picker, "filePickerUp").visible);
+        tryVerify(() => findChild(picker, "filePickerGrid") !== null);
+        mouseClick(findChild(picker, "filePlace-Documents"));
+        verify(findChild(picker, "filePickerUp").visible);
+    }
+
+    function test_anyFileStartsAtHome() {
+        picker.open(request({}));
+        compare(findChild(picker, "filePickerTitle").text, "Choose a file");
+        compare(findChild(picker, "filePickerFolder").text, "u");
+    }
+
     function test_choicesComeBack() {
         picker.open(request({
             "folder": "/home/u/Pictures",
