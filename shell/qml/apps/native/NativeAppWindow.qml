@@ -24,6 +24,10 @@ MApp {
     // Android windows carry alpha too (a platform-themed app draws a clear
     // window background), so they sit on the ambience as Keel apps do.
     readonly property bool ambienceBackdrop: keelApp || nativeAppId.startsWith("deckard.")
+    // A see-through Android window (an install prompt, "open with") stands over
+    // the app that opened it.
+    readonly property int underId: Tasks.overApp === nativeAppId && Tasks.underApp !== "" ? Tasks.getTaskByAppId(Tasks.underApp).surfaceId || -1 : -1
+    readonly property var underSurface: underId > 0 ? WaylandCompositorManager.compositor.shellSurfaceById(underId) : null
     readonly property bool keelApp: {
         return AppModel.hasApp(nativeAppId) || Tasks.isKeelHostApp(nativeAppId);
     }
@@ -84,6 +88,29 @@ MApp {
             light: AmbienceService.light
             brightest: AmbienceService.brightest
             darkest: AmbienceService.darkest
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: nativeAppWindow.underSurface !== null
+            visible: !nativeAppWindow.drawnByTexture
+            sourceComponent: Item {
+                ShellComponents.WaylandShellSurfaceItem {
+                    isPreview: true
+                    isMinimized: true
+                    autoResize: false
+                    hasSentInitialSize: true
+                    touchEventsEnabled: false
+                    inputEventsEnabled: false
+                    surfaceObj: nativeAppWindow.underSurface
+                    surfaceId: nativeAppWindow.underId
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: Silica.Theme.rgba("black", Silica.Theme.opacityHigh)
+                }
+            }
         }
 
         // The window went: show the app's other window, or the one that

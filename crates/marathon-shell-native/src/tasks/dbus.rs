@@ -311,6 +311,21 @@ impl Navigation1 {
         Ok(())
     }
 
+    /// Services only: the app's window is see-through and stands over
+    /// `under_id`'s, "" for none.
+    async fn set_app_window_over(
+        &self,
+        app_id: String,
+        under_id: String,
+        #[zbus(header)] h: Header<'_>,
+    ) -> fdo::Result<()> {
+        service(&h).await?;
+        ipc::on_gui(&self.qt, move |obj| {
+            obj.set_app_over(&q(&app_id), &q(&under_id));
+        })
+        .await
+    }
+
     // The shade has only toggles the lock screen gates already, and QML
     // keeps it shut while locked.
     async fn show_quick_settings(&self) -> fdo::Result<bool> {

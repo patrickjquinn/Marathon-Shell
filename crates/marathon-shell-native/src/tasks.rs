@@ -63,6 +63,9 @@ pub mod qobject {
         /// Apps whose windows stay off cards and screenshots.
         #[qproperty(QStringList, secure_apps, cxx_name = "secureApps", READ, NOTIFY)]
         #[qproperty(QString, fullscreen_app, cxx_name = "fullscreenApp", READ, NOTIFY)]
+        /// An app whose window is see-through, and the app it shows over.
+        #[qproperty(QString, over_app, cxx_name = "overApp", READ, NOTIFY = app_over_changed)]
+        #[qproperty(QString, under_app, cxx_name = "underApp", READ, NOTIFY = app_over_changed)]
         /// An Android launch is waiting for Android to boot.
         #[qproperty(bool, android_starting, cxx_name = "androidStarting", READ, NOTIFY)]
         #[qproperty(QString, foreground_app_id, cxx_name = "foregroundAppId", READ, NOTIFY)]
@@ -200,6 +203,11 @@ pub mod qobject {
         fn set_app_secure(self: Pin<&mut Tasks>, app_id: &QString, secure: bool);
         #[cxx_name = "setAppFullscreen"]
         fn set_app_fullscreen(self: Pin<&mut Tasks>, app_id: &QString, fullscreen: bool);
+        #[cxx_name = "setAppOver"]
+        fn set_app_over(self: Pin<&mut Tasks>, over: &QString, under: &QString);
+        #[qsignal]
+        #[cxx_name = "appOverChanged"]
+        fn app_over_changed(self: Pin<&mut Tasks>);
 
         #[qsignal]
         #[cxx_name = "coverActionStripChanged"]
@@ -586,6 +594,8 @@ pub struct TasksRust {
     secure_apps: QStringList,
     /// The app that wants the whole screen while it is in front.
     fullscreen_app: QString,
+    over_app: QString,
+    under_app: QString,
     android_starting: bool,
     foreground_app_id: QString,
     tasks: Vec<Task>,
@@ -848,6 +858,16 @@ impl Tasks {
             QString::default()
         };
         self.fullscreen_app_changed();
+    }
+
+    fn set_app_over(mut self: Pin<&mut Self>, over: &QString, under: &QString) {
+        if self.over_app == *over && self.under_app == *under {
+            return;
+        }
+        let mut rust = self.as_mut().rust_mut();
+        rust.over_app = over.clone();
+        rust.under_app = under.clone();
+        self.app_over_changed();
     }
 
     fn set_app_secure(mut self: Pin<&mut Self>, app_id: &QString, secure: bool) {
