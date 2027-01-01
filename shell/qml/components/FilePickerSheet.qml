@@ -26,10 +26,8 @@ Item {
     property string name: ""
     property bool confirmReplace: false
     readonly property string savePath: name === "" ? "" : files.join(files.folder, name)
-    readonly property bool imagesOnly: {
-        const filter = filters[filterIndex];
-        return !!filter && filter.globs.length === 0 && filter.mimes.length > 0 && filter.mimes.every(m => m.startsWith("image/"));
-    }
+    readonly property bool imagesOnly: onlyTypes(/^image\//)
+    readonly property bool mediaOnly: onlyTypes(/^(image|video)\//)
     readonly property bool canAccept: folderPick || (saving ? name.trim() !== "" : selection.length > 0)
     readonly property real gutter: Silica.Theme.paddingSmall
     readonly property var placeGlyphs: ({
@@ -58,12 +56,32 @@ Item {
         searchField.text = "";
         files.recent = false;
         files.folder = next.folder && files.exists(next.folder) ? next.folder : defaultFolder();
+        files.recent = mediaOnly && !saving && !next.folder;
         shown = true;
+    }
+
+    function onlyTypes(pattern) {
+        const filter = filters[filterIndex];
+        return !!filter && filter.globs.length === 0 && filter.mimes.length > 0 && filter.mimes.every(m => pattern.test(m));
+    }
+
+    function title() {
+        if (request && request.title)
+            return request.title;
+        if (folderPick)
+            return qsTr("Choose a folder");
+        if (saving)
+            return qsTr("Save");
+        if (imagesOnly)
+            return multiple ? qsTr("Choose pictures") : qsTr("Choose a picture");
+        if (mediaOnly)
+            return multiple ? qsTr("Choose pictures or videos") : qsTr("Choose a picture or video");
+        return multiple ? qsTr("Choose files") : qsTr("Choose a file");
     }
 
     function defaultFolder() {
         const places = files.places();
-        const wanted = imagesOnly ? "Pictures" : saving || folderPick ? "Documents" : "";
+        const wanted = mediaOnly ? "Pictures" : saving || folderPick ? "Documents" : "";
         const place = places.find(p => p.path.endsWith("/" + wanted));
         return place ? place.path : places[0].path;
     }
@@ -238,7 +256,7 @@ Item {
             width: parent.width - 2 * x
             topPadding: Silica.Theme.paddingMedium
             bottomPadding: Silica.Theme.paddingMedium
-            text: picker.request && picker.request.title ? picker.request.title : picker.folderPick ? qsTr("Choose a folder") : picker.saving ? qsTr("Save") : qsTr("Open")
+            text: picker.title()
             color: Silica.Theme.highlightColor
             font.pixelSize: Silica.Theme.fontSizeExtraLarge
             wrapMode: Text.Wrap
@@ -610,7 +628,7 @@ Item {
         anchors.bottom: saveBar.visible ? saveBar.top : parent.bottom
         anchors.bottomMargin: saveBar.visible ? 0 : Constants.navBarHeight
         width: parent.width
-        sourceComponent: picker.imagesOnly ? gridView : listView
+        sourceComponent: picker.mediaOnly ? gridView : listView
     }
 
     Component {

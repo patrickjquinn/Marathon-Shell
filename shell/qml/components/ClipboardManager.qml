@@ -71,7 +71,9 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
 
                     Silica.Label {
-                        text: clipItem.modelData.text
+                        objectName: "clipPreview"
+                        // Two lines are shown; laying a long clip out whole holds up the shell.
+                        text: clipItem.modelData.text.substring(0, 300)
                         color: clipItem.highlighted ? Silica.Theme.highlightColor : Silica.Theme.primaryColor
                         elide: Text.ElideRight
                         maximumLineCount: 2
