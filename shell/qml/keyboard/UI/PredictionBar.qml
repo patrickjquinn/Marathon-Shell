@@ -176,13 +176,4 @@ Rectangle {
         font.family: Silica.Theme.fontFamily
         font.pixelSize: Silica.Theme.fontSizeMedium
     }
-
-    Text {
-        anchors.centerIn: parent
-        text: predictionBar.currentWord ? "..." : ""
-        color: Silica.Theme.secondaryColor
-        font.pixelSize: Silica.Theme.fontSizeSmall
-        visible: predictionBar.predictions.length === 0 && predictionBar.pendingDelete === ""
-        opacity: 0.5
-    }
 }
