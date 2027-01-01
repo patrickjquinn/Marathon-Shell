@@ -3,7 +3,7 @@
 # marathon-carrier's; the kernel and image layout are separate.
 pkgname=device-jolla-jp2601-marathon
 pkgver=1.0.0
-pkgrel=50
+pkgrel=51
 pkgdesc="Jolla Phone (2026) Marathon session, UI profile and board policy"
 url="https://github.com/patrickjquinn/Marathon-Shell"
 arch="aarch64"
@@ -12,10 +12,10 @@ options="!check"
 makedepends="dconf"
 depends="device-jolla-jp2601>=1-r7 marathon-android marathon-phone marathon-carrier mesa-vulkan-panfrost
  linux-firmware-arm jp2601-modem mt6858-platform jp2601-connsys-firmware neard neard-systemd
- mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer marathon-tohd"
+ pipewire-filter-graph pipewire-filter-graph-builtin mt6858-camera-modules libcamera>=999990.8.0 libcamera-gstreamer marathon-tohd"
 source="device-profile.conf jp2601-shell-session greetd-jp2601.toml 50-jp2601-session.conf jp2601.preset deckard.cfg
  eglfs-kms.json 60-jp2601-display.rules 61-jp2601-gpu.rules 61-jp2601-sensors.rules jp2601-gpu.files jp2601-power.sysctl
- jp2601-power.tmpfiles jp2601-mt6369.conf HiFi.conf VoiceCall.conf jp2601-upower.conf jp2601-user-sessions.service
+ jp2601-power.tmpfiles jp2601-mt6369.conf HiFi.conf VoiceCall.conf 56-jp2601-speaker.conf jp2601-upower.conf jp2601-user-sessions.service
  jp2601-modules-match jp2601-modules-match.service 99-jp2601-partitions.rules
  jp2601-camera.modules-load.conf jp2601-camera.modprobe.conf 60-jp2601-camera.rules jp2601-camera.dconf dconf-profile-user
  jp2601-usb.modules-load.conf jp2601-fprint.modules-load.conf fprintd-gpio.conf fprintd-resident.conf fprintd-trace.conf fprintd-home.conf
@@ -51,6 +51,7 @@ package() {
 	install -Dm644 "$srcdir/jp2601-mt6369.conf" "$pkgdir/usr/share/alsa/ucm2/conf.d/mt6858-mt6369/mt6858-mt6369.conf"
 	install -Dm644 "$srcdir/HiFi.conf" "$pkgdir/usr/share/alsa/ucm2/Jolla/JP2601/HiFi.conf"
 	install -Dm644 "$srcdir/VoiceCall.conf" "$pkgdir/usr/share/alsa/ucm2/Jolla/JP2601/VoiceCall.conf"
+	install -Dm644 "$srcdir/56-jp2601-speaker.conf" "$pkgdir/usr/share/wireplumber/wireplumber.conf.d/56-jp2601-speaker.conf"
 
 	# Test kernels share r18's release name; boot with the module tree whose
 	# stamp matches the running kernel, so a fallback never loads another's.
@@ -112,6 +113,7 @@ bae7133a920b911ce476628d07d97e161e99ac1a34b3436d5a9565119517209cdc21e66c4ecf2e1e
 b7afbdcb79d26c7f5a7d07287629b57c449c2232539254d035a35a8a7e56f3517d890b204de1836958fbcb4dfa5ed19f645838221e61020b537a68383e595989  jp2601-mt6369.conf
 d65f3cce98c0522e2174f108f282f3d2dcded438ebfe7bf6d154b55ff9efb95d2ba4c630afbcdf0cf9a670f04db238021e74614a7a71bb1393a134cdff12657c  HiFi.conf
 322450ae113f3dfe39405a24792ff996e76cdaa20286814c0d782fa6e6a86282506ac057565af36be9c98c46a6d4270ec5e59bd1a39d5dae7efaec5e3e850784  VoiceCall.conf
+0a2615ea05f1c46643e01ac2cd56b319c33de0df51a029d74558e4fe8786f8c4c37f475b16f43f3a99283629f68e72b777c32bb3846845138ef33a9bd52c0384  56-jp2601-speaker.conf
 03c47767af679ce30238d5eeb70be9f7b68d48aeede5df96c89ccb4ddc83e9e0a40633cbf643821d626596351481bff4bada6f5016ebecdc2d8594035af53806  jp2601-upower.conf
 9d5b420c0011dd7509d8547d86beeafe385baf69a66cdde397998535a059fa4fbd5941dcd6c2555bb9e64d2b83d6f6933d626b7cf029ff3499736f4067c91592  jp2601-user-sessions.service
 673768845394376e381079b7bff0f410343f4ef5f8938dc11b9a529d1074d262a9593a5c73be196d3426fc2ed07b1cadcaf170f3d281fe0a788906d285516866  jp2601-modules-match
