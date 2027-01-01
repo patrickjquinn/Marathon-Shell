@@ -294,6 +294,23 @@ impl Navigation1 {
         Ok(())
     }
 
+    /// Services only: no bars while the app is in front.
+    async fn set_app_window_fullscreen(
+        &self,
+        app_id: String,
+        fullscreen: bool,
+        #[zbus(header)] h: Header<'_>,
+    ) -> fdo::Result<()> {
+        service(&h).await?;
+        if !app_id.is_empty() {
+            ipc::on_gui(&self.qt, move |obj| {
+                obj.set_app_fullscreen(&q(&app_id), fullscreen);
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     // The shade has only toggles the lock screen gates already, and QML
     // keeps it shut while locked.
     async fn show_quick_settings(&self) -> fdo::Result<bool> {

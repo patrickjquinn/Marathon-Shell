@@ -69,6 +69,9 @@ Item {
     // How far the shade covers: the status bar's band gives way to it as the dim comes in.
     readonly property real quickSettingsCover: Math.min(1, quickSettings.drawnHeight / Math.max(1, quickSettingsThreshold))
     // Over the shade, which reaches under it.
+    // The app in front has the whole screen (a video, a game): the bars step
+    // aside until something of Marathon's, or a finger on the pill, needs them.
+    readonly property bool appFullscreen: UIStore.appWindowOpen && Tasks.fullscreenApp !== "" && Tasks.fullscreenApp === UIStore.currentAppId && !SessionStore.isLocked && !backExit.running && !navBar.touched && appWindowContainer.dock === 0 && !quickSettings.visible && !virtualKeyboard.active && !promptActive && !shareSheet.visible && !appChooser.visible && !filePicker.visible
     readonly property int statusBarZ: quickSettings.visible ? Constants.zIndexQuickSettings + 1 : Constants.zIndexStatusBarApp
     readonly property real quickSettingsThreshold: maxQuickSettingsHeight * Constants.quickSettingsDismissThreshold
     property var pendingLaunch: null
@@ -1752,7 +1755,7 @@ Item {
             asynchronous: true
             retainWhileLoading: true
             fillMode: Image.PreserveAspectCrop
-            opacity: shell.wallpaperCovered ? 0 : 1
+            opacity: shell.wallpaperCovered || shell.appFullscreen ? 0 : 1
         }
     }
 
@@ -1928,6 +1931,19 @@ Item {
         anchors.right: parent.right
         z: shell.statusBarZ
         underlay: shell.quickSettingsCover
+        // Never without the mark of a microphone, camera or location in use.
+        opacity: shell.appFullscreen && statusBar.privacyColors.length === 0 ? 0 : 1
+
+        Behavior on opacity {
+            enabled: shell.state === "app"
+
+            BarFade {}
+        }
+    }
+
+    component BarFade: NumberAnimation {
+        duration: MMotion.durationFor("hover")
+        easing.type: MMotion.easingFor("hover")
     }
 
     // Who is using the microphone, camera or location: the privacy dot's tap.
@@ -2039,11 +2055,19 @@ Item {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         z: shell.promptActive ? permissionDialog.z + 1 : filePicker.visible ? filePicker.z + 1 : shareSheet.visible || appChooser.visible ? shareSheet.z + 1 : Constants.zIndexNavBarApp
+        opacity: shell.appFullscreen ? 0 : 1
         isAppOpen: UIStore.appWindowOpen || UIStore.settingsOpen
         shadeOnly: SessionStore.isLocked && shell.state !== "pinEntry" && lockScreen.swipeProgress === 0
         keyboardVisible: virtualKeyboard.active
         searchActive: UIStore.searchOpen
         pilotEnabled: PilotClient.available && SettingsManagerCpp.firstRunComplete && !SessionStore.isLocked && !navBar.pinScreenMode && !virtualKeyboard.active && !UIStore.quickSettingsOpen && !UIStore.searchOpen
+
+        Behavior on opacity {
+            enabled: shell.state === "app"
+
+            BarFade {}
+        }
+
         onPilotRequested: {
             pilotGlow.light();
             // The Wayland client is the app itself, not its sandbox or Keel host.
