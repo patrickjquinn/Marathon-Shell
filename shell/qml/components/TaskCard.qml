@@ -37,6 +37,8 @@ Item {
     // The grab of a window drawn in subsurfaces (Android, Pacific) as it
     // docks; its url lives as long as it.
     property var lastFrameGrab: null
+    // Docked as a pop-up over another app: mostly clear, so its icon stands in.
+    property bool seeThrough: false
     // Back in front, the app moves on from that picture.
     readonly property bool inFront: Tasks.foregroundAppId === appId
     // Which preview path this card takes. Not `type === "native"`: a task
@@ -176,6 +178,8 @@ Item {
     // At the card's size: a full-size grab is a whole-window render and
     // read-back on the render thread, a long frame mid-animation.
     onDockingChanged: {
+        if (docking)
+            seeThrough = Tasks.overApp === appId;
         updateRegisteredSurface();
         const window = taskCard.registeredSurfaceItem;
         if (!docking || !window || window.width <= 0 || !window.children.some(child => child.surface)) // qmllint disable missing-property
@@ -184,8 +188,10 @@ Item {
         window.grabToImage(result => taskCard.lastFrameGrab = result, Qt.size(Math.ceil(window.width * scale), Math.ceil(window.height * scale)));
     }
     onInFrontChanged: {
-        if (inFront)
+        if (inFront) {
             lastFrameGrab = null;
+            seeThrough = false;
+        }
         refreshNativeSurface();
     }
     // The app can exit before its card has animated out; the card keeps its last face.
@@ -684,7 +690,7 @@ Item {
                                 // Android leaves a letterboxed window's bars undrawn: black, as there.
                                 Rectangle {
                                     anchors.fill: parent
-                                    visible: surfaceTree.drawsInSubsurfaces
+                                    visible: surfaceTree.drawsInSubsurfaces && !taskCard.seeThrough
                                     color: "black"
                                     radius: glass.radius
                                 }
@@ -699,6 +705,7 @@ Item {
                                     readonly property real cardAspect: liveSnapshot.parentAspect
 
                                     anchors.fill: parent
+                                    visible: !taskCard.seeThrough
                                     source: surfaceTree.drawsInSubsurfaces ? (lastFrame.status === Image.Ready ? lastFrame : surfaceTree) : taskCard.nativeSurfaceActive ? taskCard.nativeSurfaceItem : taskCard.taskSwitcherVisible && taskCard.useRegisteredSurface ? taskCard.registeredSurfaceItem : previewContainer.liveApp !== null ? liveSnapshot : null
                                     radius: glass.radius
                                     sourceRect: cardAspect >= appAspect ? Qt.rect((1 - appAspect / cardAspect) / 2, 0, appAspect / cardAspect, 1) : Qt.rect(0, 0, 1, cardAspect / appAspect)
@@ -706,7 +713,7 @@ Item {
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    visible: previewContainer.liveApp === null && !taskCard.hasWaylandSurface && !coverView.available
+                                    visible: taskCard.seeThrough || previewContainer.liveApp === null && !taskCard.hasWaylandSurface && !coverView.available
                                     color: "transparent"
 
                                     Column {
@@ -729,6 +736,7 @@ Item {
 
                                         Label {
                                             text: qsTr("Preview unavailable")
+                                            visible: !taskCard.seeThrough
                                             color: MColors.eink ? Theme.secondaryColor : Theme.lightSecondaryColor
                                             font.pixelSize: Theme.fontSizeExtraSmall
                                             anchors.horizontalCenter: parent.horizontalCenter
