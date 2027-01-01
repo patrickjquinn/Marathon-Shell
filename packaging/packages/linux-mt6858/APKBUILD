@@ -68,11 +68,12 @@
 # then 0419-0421 (a double tap on the dark screen wakes the phone), then 0422
 # (a domain that cannot power off no longer holds up the next wake), then
 # 0423-0426 (DRAM and VCORE scale with demand), then 0427-0428 (the VCP
-# decodes VP9, and raises its clock for the stream)
+# decodes VP9, and raises its clock for the stream), then 0429 (the power
+# controller no longer waits 10 s at every start)
 # (devices/jolla/jp2601/BRINGUP.md says what each one is).
 pkgname=linux-mt6858
 pkgver=7.4.0_rc4_git20261124
-pkgrel=85
+pkgrel=86
 _commit=4dce97c6c265544342e716e62fd24bbb232590c5
 _release=7.4.0-rc4-mt6858
 # MediaTek's CONNSYS (Wi-Fi, Bluetooth, GNSS) drivers that modules/ builds:
@@ -539,6 +540,7 @@ source="linux-$_commit.tar.gz::https://github.com/torvalds/linux/archive/$_commi
 	0426-arm64-configs-mt6858-Build-in-the-DVFSRC-driver.patch
 	0427-media-mediatek-vcodec-Decode-VP9-on-the-VCP.patch
 	0428-media-mediatek-vcodec-Let-the-VCP-firmware-raise-the.patch
+	0429-arm64-dts-mediatek-mt6858-Don-t-make-the-power-cont.patch
 	marathon.config
 "
 builddir="$srcdir/linux-$_commit"
@@ -1061,5 +1063,6 @@ e26eed606472effe8cc88f4affe645a2b4b8315952d7817bad41377020a4d6a06c841e18d61f8dd8
 cb1e28801b0dfb161596db575c828c4fe7fac11b685cdb8cd3eafbfbba2315b1438bcc60642f3c37e5b4a45896085e3b92e46145528f2cf0621711216c40379e  0426-arm64-configs-mt6858-Build-in-the-DVFSRC-driver.patch
 f637b0a8942ded9c90a489c0c16ecca37cb7882a88f36e85cf6d516b04f575f64129f91654da8f5ed9fadf25a7aa2b558071e733e4ede86b40f94b5ee0115873  0427-media-mediatek-vcodec-Decode-VP9-on-the-VCP.patch
 4dbbe032084e159e0142959e4164804b8a5c36b320657c1e055f2b7cdaf252024a640d44f42a4713d0cc0f3d63742dfdc9be8d507db3d9f8d779694d59e1f88e  0428-media-mediatek-vcodec-Let-the-VCP-firmware-raise-the.patch
+8bb0d388a13e5fc69551bddb3f15c61288caa003d789392b23a9fe670148f549ad9fa39953a6b4efe2763764669c6bcc6eebdc21eb93c14a09d66b2afcff336d  0429-arm64-dts-mediatek-mt6858-Don-t-make-the-power-cont.patch
 b76dfb9a045072934f5913d42ea4a359ab22c933b8de1aef5615e3542d993b4b20deba8a76132b0fd2316b9676bfe59a0a9b338a0c77c41a1f8cef42e2cfb22b  marathon.config
 "

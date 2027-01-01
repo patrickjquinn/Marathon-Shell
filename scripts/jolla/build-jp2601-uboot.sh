@@ -49,14 +49,21 @@ for p in "$REPO"/devices/jolla/jp2601/u-boot/*.patch; do
     git -C "$SRC" apply "$p"
 done
 
+# The boot splash as Plymouth draws it on this 1032x2272 panel, cropped to
+# what U-Boot centres: the mark, and the wordmark 390 below the mark's top.
+cp "$REPO"/packaging/packages/marathon-plymouth-theme/marathon-{logo,wordmark}@2x.png "$OUT/"
+
 # shellcheck disable=SC2016
 "$PODMAN" run --rm --network=host --security-opt label=disable -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" \
     -v "$OUT:/out" "$IMAGE" sh -euc '
 dnf -y -q install /out/toolchain/*.rpm make bison flex bc python3 openssl-devel \
     gnutls-devel libuuid-devel perl diffutils findutils which xxd git-core gcc lz4 dtc \
-    android-tools >/dev/null
+    android-tools ImageMagick >/dev/null
 git config --global --add safe.directory /out/src
 cd /out/src
+magick -size 400x496 xc:black /out/marathon-logo@2x.png -composite \
+    /out/marathon-wordmark@2x.png -geometry +71+390 -composite \
+    -type TrueColor -depth 8 BMP3:drivers/video/u_boot_logo.bmp
 make mrproper >/dev/null
 make CROSS_COMPILE=aarch64-linux-gnu- mt6858_jp2601_chainload_defconfig >/dev/null
 # Host signing tools need the OpenSSL ENGINE API, which Fedora dropped;

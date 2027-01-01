@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 1 Jan 2027 18:45:53 +0000
+Subject: [PATCH] board: mediatek: jp2601: draw Marathon's splash from the
+ start
+
+U-Boot filled the panel with white when its video driver probed, and
+that stayed until the OS drew its splash, some 15 s later.
+
+Probe the panel as soon as the board is up, clear it to black, and
+centre the logo. build-jp2601-uboot.sh puts Marathon's in the tree,
+from the boot splash's own images, at the pixels Plymouth draws it:
+it stays put until the OS takes over. Failures are white on black too.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm/mach-mediatek/lk-chainload.c     | 4 ++++
+ arch/arm/mach-mediatek/lk-earlyfb.c       | 6 +++---
+ configs/mt6858_jp2601_chainload_defconfig | 3 ++-
+ drivers/video/video-uclass.c              | 4 +++-
+ 4 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/arch/arm/mach-mediatek/lk-chainload.c b/arch/arm/mach-mediatek/lk-chainload.c
+index 9e77a387..24dfea83 100644
+--- a/arch/arm/mach-mediatek/lk-chainload.c
++++ b/arch/arm/mach-mediatek/lk-chainload.c
+@@ -453,6 +453,10 @@ static void lk_boot_reason(const void *fdt)
+ int board_late_init(void)
+ {
+ 	const void *fdt = lk_tree();
++	struct udevice *dev;
++
++	/* The splash, over LK's screen, before the OS is looked for */
++	uclass_first_device_err(UCLASS_VIDEO, &dev);
+ 
+ 	if (!fdt)
+ 		return -ENODATA;
+diff --git a/arch/arm/mach-mediatek/lk-earlyfb.c b/arch/arm/mach-mediatek/lk-earlyfb.c
+index 03d8fb6e..1ff9189e 100644
+--- a/arch/arm/mach-mediatek/lk-earlyfb.c
++++ b/arch/arm/mach-mediatek/lk-earlyfb.c
+@@ -26,9 +26,9 @@ DECLARE_GLOBAL_DATA_PTR;
+ 
+ #define GLYPH_W		16
+ #define GLYPH_H		32
+-/* Black on white reads the same whichever channel order the panel uses */
+-#define INK		0xff000000
+-#define PAPER		0xffffffff
++/* White on black reads the same whichever channel order the panel uses */
++#define INK		0xffffffff
++#define PAPER		0xff000000
+ 
+ static struct {
+ 	ulong base;
+diff --git a/configs/mt6858_jp2601_chainload_defconfig b/configs/mt6858_jp2601_chainload_defconfig
+index 7ebaed18..943c89d5 100644
+--- a/configs/mt6858_jp2601_chainload_defconfig
++++ b/configs/mt6858_jp2601_chainload_defconfig
+@@ -44,8 +44,9 @@ CONFIG_UFS_MEDIATEK=y
+ CONFIG_VIDEO=y
+ # CONFIG_VIDEO_FONT_8X16 is not set
+ CONFIG_VIDEO_FONT_16X32=y
+-# CONFIG_VIDEO_LOGO is not set
++CONFIG_SYS_WHITE_ON_BLACK=y
+ CONFIG_VIDEO_SIMPLE=y
++CONFIG_BMP_24BPP=y
+ CONFIG_WATCHDOG_TIMEOUT_MSECS=15000
+ CONFIG_WDT=y
+ CONFIG_WDT_MTK=y
+diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
+index b7163469..a5f34ae7 100644
+--- a/drivers/video/video-uclass.c
++++ b/drivers/video/video-uclass.c
+@@ -14,6 +14,7 @@
+ #include <malloc.h>
+ #include <mapmem.h>
+ #include <spl.h>
++#include <splash.h>
+ #include <stdio_dev.h>
+ #include <video.h>
+ #include <video_console.h>
+@@ -602,7 +603,8 @@ static int show_splash(struct udevice *dev)
+ 	u8 *data = SPLASH_START(u_boot_logo);
+ 	int ret;
+ 
+-	ret = video_bmp_display(dev, map_to_sysmem(data), -4, 4, true);
++	ret = video_bmp_display(dev, map_to_sysmem(data), BMP_ALIGN_CENTER,
++				BMP_ALIGN_CENTER, true);
+ 
+ 	return 0;
+ }
+-- 
+2.55.0
+

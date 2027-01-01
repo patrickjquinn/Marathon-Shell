@@ -914,6 +914,9 @@ differently:
     -ETIMEDOUT at that timeout; the panel supplies were cut at 31.7 s.
     r77 marks MMSYS a post-init provider of the power controller (0416,
     0418), so mmsys waits for it again.
+    r86 (0429) marks the driverless syscons the same way: the power
+    controller, and with it the display, touch and USB, no longer waits
+    those 10 s at every start.
 - **What the decoder needed on hardware (r32, 2026-12-01):**
   - The firmware runs the MM DVFS (mmdvfs v3) itself and lowers every MM
     mux it owns, display included, when nothing votes for them: the first
