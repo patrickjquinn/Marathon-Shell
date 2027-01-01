@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Patrick Quinn <patrick.jm.quinn@gmail.com>
+Date: Fri, 1 Jan 2027 18:55:00 +0000
+Subject: [PATCH] arm64: dts: mediatek: mt6858: Don't make the power
+ controller wait for plain syscons
+
+Six of the power controller's access controllers are register blocks
+that no driver binds to. fw_devlink holds the power controller back
+until they have one, which is never, so it only probed when the
+deferred probe timeout ran out 10 s later. The IOMMU, the boot
+framebuffer, the display, touch, USB and the charger all waited for it.
+
+The power controller only uses their registers. Mark them as post-init
+providers, as MMSYS is already.
+
+Signed-off-by: Patrick Quinn <patrick.jm.quinn@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6858.dtsi | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6858.dtsi b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+--- a/arch/arm64/boot/dts/mediatek/mt6858.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6858.dtsi
+@@ -1169,7 +1169,10 @@
+ 						     <&cam_sub1_bus>, <&cam_sub0_bus>,
+ 						     <&ipe_sub0_bus>, <&vlpcfg>,
+ 						     <&mmsys>, <&mdpsys>;
+-				post-init-providers = <&mmsys>;
++				post-init-providers = <&img_sub0_bus>, <&cam_sub1_bus>,
++						      <&cam_sub0_bus>, <&ipe_sub0_bus>,
++						      <&vlpcfg>, <&mmsys>,
++						      <&mdpsys>;
+ 
+ 				power-domain@MT6858_POWER_DOMAIN_CONN {
+ 					reg = <MT6858_POWER_DOMAIN_CONN>;
