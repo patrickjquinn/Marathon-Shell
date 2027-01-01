@@ -1190,6 +1190,11 @@ impl Tasks {
         if self.task(&id).is_none_or(|t| t.surface_id < 0) {
             return false;
         }
+        // Android opened the window itself: a launch would put the app's
+        // first screen over it.
+        if is_android_app_id(&id) {
+            return self.show_android_app(&id);
+        }
         self.launch(&id);
         true
     }
