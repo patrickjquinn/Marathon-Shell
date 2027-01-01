@@ -81,8 +81,8 @@ ListModel {
     function reload() {
         clear();
         const shown = recent ? [].concat(...Object.keys(tree).map(f => tree[f].map(e => Object.assign({
-                            "in": f
-                        }, e)))) : tree[folder] || [];
+                    "in": f
+                }, e)))) : tree[folder] || [];
         for (const e of shown) {
             if (recent && e.isDir)
                 continue;
