@@ -96,6 +96,10 @@ MApp {
             visible: !nativeAppWindow.drawnByTexture
             sourceComponent: Item {
                 ShellComponents.WaylandShellSurfaceItem {
+                    // Scaled, not sized: Android's layers are subsurfaces.
+                    width: implicitWidth
+                    height: implicitHeight
+                    scale: launchCompositor ? launchCompositor.clientScale(surface) : 1
                     isPreview: true
                     isMinimized: true
                     autoResize: false
