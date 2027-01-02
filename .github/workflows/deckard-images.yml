@@ -1,30 +1,30 @@
-name: Deckard vendor image
+name: Deckard user images
 
-# Puts rebuilt vendor files into a released Deckard vendor.img, without the
-# Lineage tree: contents only for files the image has, so owner, mode and
-# SELinux label stay; new files take their directory neighbour's. Only ELF
-# and XML files change, so no APK needs re-signing. The files come as a
-# tarball (vendor/<path>) on the target release, built off Soong with
-# Marathon-Deckard's image/build/scripts/hw-decode/build.py; the new
-# vendor.img goes to that release too.
+# Makes released Deckard images into the user build phones get, without the
+# Lineage tree: Marathon-Deckard's image/user/repack.py puts in the rebuilt
+# programs and policy, takes out what only debug builds have and labels
+# Marathon's files. Contents only for files the image has, so owner and mode
+# stay; no APK changes, so none needs re-signing. The input is a tarball on
+# the target release (repack.py, its lists, system/ and vendor/); the new
+# images go to that release too.
 
 on:
   workflow_dispatch:
     inputs:
-      base:
-        description: Release holding the vendor image to start from
-        default: deckard-images-23.2-20261101-rk1
+      system:
+        description: System image to start from, as release/asset
+        default: deckard-images-23.2-20261101-rk1/deckard-23.2-20261101-rk1-system.img.zst
       vendor:
-        description: Its vendor image asset
-        default: deckard-23.2-20261101-rk1-vendor.img.zst
+        description: Vendor image to start from, as release/asset
+        default: deckard-images-23.2-20270101/deckard-23.2-20270101-vendor.img.zst
       target:
-        description: Release holding the files tarball, to receive the image
+        description: Release holding the files tarball, to receive the images
         required: true
       files:
         description: The files tarball on the target release
         required: true
-      out:
-        description: Name of the new vendor image asset
+      name:
+        description: Name of the new images (NAME-system.img.zst, NAME-vendor.img.zst)
         required: true
 
 permissions:
@@ -35,60 +35,67 @@ defaults:
     shell: bash
 
 jobs:
-  vendor:
+  repack:
     runs-on: ubuntu-24.04-arm
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      SYSTEM: ${{ inputs.system }}
+      VENDOR: ${{ inputs.vendor }}
+      TARGET: ${{ inputs.target }}
+      FILES: ${{ inputs.files }}
+      NAME: ${{ inputs.name }}
     steps:
       - name: Fetch
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq attr >/dev/null
-          mkdir -p w/files && cd w
-          gh release download "${{ inputs.base }}" -p "${{ inputs.vendor }}"
-          gh release download "${{ inputs.target }}" -p "${{ inputs.files }}"
-          zstd -dq "${{ inputs.vendor }}" -o vendor.img
-          tar --zstd -xf "${{ inputs.files }}" -C files
-          sha256sum vendor.img
-          (cd files && find . -type f | sort | xargs sha256sum)
-      - name: Patch
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq attr erofs-utils >/dev/null
+          modinfo -n erofs || sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null
+          mkdir -p w/files w/m && cd w
+          for image in system vendor; do
+            from=$SYSTEM
+            [ $image = system ] || from=$VENDOR
+            gh release download "${from%%/*}" -p "${from#*/}" -O "$image.zst"
+            zstd -dq --rm "$image.zst" -o "$image.in"
+          done
+          gh release download "$TARGET" -p "$FILES" -O files.zst
+          tar --zstd -xf files.zst -C files
+          sha256sum ./*.in
+      - name: System
         run: |
           set -euo pipefail
           cd w
+          sudo modprobe erofs
+          sudo mount -o loop,ro system.in m
+          sudo cp -a --preserve=all m system
+          # A file's capabilities and labels must survive the copy.
+          attrs() { (cd "$1" && sudo find . -print0 | sort -z | sudo xargs -0 getfattr -hd -m '^security' | sha256sum); }
+          [ "$(attrs m)" = "$(attrs system)" ]
+          sudo umount m
+          sudo python3 files/repack.py system system files
+          sudo mkfs.erofs -zlz4hc -C65536 -U00000000-0000-0000-0000-000000000000 system.img system >/dev/null
+          sudo fsck.erofs system.img
+          sudo rm -rf system system.in
+      - name: Vendor
+        run: |
+          set -euo pipefail
+          cd w
+          cp vendor.in vendor.img
           truncate -s +64M vendor.img
           e2fsck -fy vendor.img >/dev/null || true
           resize2fs vendor.img >/dev/null
-          mkdir m
           sudo mount -o loop vendor.img m
-          (cd files/vendor && find . -type f | sort) | while read -r f; do
-            if [ -e "m/$f" ]; then
-              echo "replace $f (was $(sudo sha256sum "m/$f" | cut -c1-16))"
-              sudo sh -c "cat 'files/vendor/$f' > 'm/$f'"
-            else
-              ref=$(ls -d "m/$(dirname "$f")"/* | head -1)
-              echo "add $f (owner, mode and label of $ref)"
-              sudo cp "files/vendor/$f" "m/$f"
-              sudo chown --reference="$ref" "m/$f"
-              sudo chmod --reference="$ref" "m/$f"
-              label=$(sudo getfattr -n security.selinux --only-values "$ref")
-              sudo setfattr -n security.selinux -v "$label" "m/$f"
-            fi
-          done
-          echo "== contents"
-          (cd files/vendor && find . -type f | sort) | while read -r f; do
-            cmp "files/vendor/$f" "m/$f"
-            sudo stat -c '%A %U:%G %s %n' "m/$f"
-            sudo getfattr -n security.selinux --only-values "m/$f"; echo
-            sudo sha256sum "m/$f"
-          done
-          echo "== init and service files"
-          sudo grep -l -r -E 'c2-ffmpeg-service|deckard-init' m/etc/init | xargs -r sudo grep -h -E '^service|^ *exec|seclabel' || true
-          ls -la m/lib64/libdrm.so m/etc/seccomp_policy 2>&1 | head -3
+          sudo python3 files/repack.py m vendor files
           sudo umount m
           e2fsck -fn vendor.img >/dev/null
-          zstd -19 -T0 -q vendor.img -o "${{ inputs.out }}"
-          sha256sum vendor.img
-          sha512sum "${{ inputs.out }}"
       - name: Upload
-        run: gh release upload "${{ inputs.target }}" "w/${{ inputs.out }}" --clobber
+        run: |
+          set -euo pipefail
+          cd w
+          for image in system vendor; do
+            zstd -19 -T0 -q "$image.img" -o "$NAME-$image.img.zst"
+          done
+          sha256sum ./*.img
+          sha512sum ./*.img.zst
+          gh release upload "$TARGET" "$NAME"-*.img.zst --clobber
