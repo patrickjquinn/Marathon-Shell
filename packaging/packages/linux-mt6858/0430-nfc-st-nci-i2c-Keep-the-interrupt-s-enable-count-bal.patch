@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 2 Jan 2027 08:30:00 +0000
+Subject: [PATCH] nfc: st-nci: i2c: Keep the interrupt's enable count balanced
+
+The interrupt thread turned the interrupt off itself when it ran with the
+controller closed. If the controller spoke while ndlc_close() was turning it
+off too, it was disabled twice and the next open enabled it once: the
+interrupt stayed off, and the controller looked dead until the driver was
+loaded again.
+
+Only open and close turn it on and off now, and it starts off.
+---
+--- a/drivers/nfc/st-nci/i2c.c
++++ b/drivers/nfc/st-nci/i2c.c
+@@ -65,9 +65,9 @@
+ 	gpiod_set_value(phy->gpiod_reset, 1);
+ 	usleep_range(80000, 85000);
+ 
+-	if (phy->ndlc->powered == 0 && phy->irq_active == 0) {
+-		enable_irq(phy->i2c_dev->irq);
++	if (!phy->irq_active) {
+ 		phy->irq_active = true;
++		enable_irq(phy->i2c_dev->irq);
+ 	}
+ 
+ 	return 0;
+@@ -77,8 +77,10 @@
+ {
+ 	struct st_nci_i2c_phy *phy = phy_id;
+ 
+-	disable_irq_nosync(phy->i2c_dev->irq);
+-	phy->irq_active = false;
++	if (phy->irq_active) {
++		phy->irq_active = false;
++		disable_irq(phy->i2c_dev->irq);
++	}
+ 
+ 	if (phy->clk_on) {
+ 		clk_disable_unprepare(phy->clk);
+@@ -242,10 +244,9 @@
+ 	if (phy->ndlc->hard_fault)
+ 		return IRQ_HANDLED;
+ 
+-	if (!phy->ndlc->powered) {
+-		st_nci_i2c_disable(phy);
++	/* Opening or closing, which alone turn the interrupt on and off. */
++	if (!phy->ndlc->powered)
+ 		return IRQ_HANDLED;
+-	}
+ 
+ 	if (phy->ndlc->raw)
+ 		r = st_nci_i2c_read_nci(phy, &skb);
+@@ -322,10 +323,9 @@
+ 		return r;
+ 	}
+ 
+-	phy->irq_active = true;
+ 	r = devm_request_threaded_irq(&client->dev, client->irq, NULL,
+ 				st_nci_irq_thread_fn,
+-				IRQF_ONESHOT,
++				IRQF_ONESHOT | IRQF_NO_AUTOEN,
+ 				ST_NCI_DRIVER_NAME, phy);
+ 	if (r < 0)
+ 		nfc_err(&client->dev, "Unable to register IRQ handler\n");
+-- 
+2.47.0
