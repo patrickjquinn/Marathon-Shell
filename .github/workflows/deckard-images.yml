@@ -70,10 +70,11 @@ jobs:
           sudo mount -o loop,ro system.in m
           sudo cp -a --preserve=all m system
           # A file's capabilities and labels must survive the copy.
-          for d in m system; do (cd $d && sudo getfattr -Rhd -m '^security' --absolute-names . | sha256sum); done
+          attrs() { (cd "$1" && sudo find . -print0 | sort -z | sudo xargs -0 getfattr -hd -m '^security' | sha256sum); }
+          [ "$(attrs m)" = "$(attrs system)" ]
           sudo umount m
           sudo python3 files/repack.py system system files
-          sudo mkfs.erofs -zlz4hc -C65536 -Uclear system.img system >/dev/null
+          sudo mkfs.erofs -zlz4hc -C65536 -U00000000-0000-0000-0000-000000000000 system.img system >/dev/null
           sudo fsck.erofs system.img
           sudo rm -rf system system.in
       - name: Vendor
