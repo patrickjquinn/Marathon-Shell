@@ -7,7 +7,7 @@
 # README.md says what is shared, what is board, and what is untested.
 pkgname=linux-minimal-mp01
 pkgver=7.0.0
-pkgrel=23
+pkgrel=24
 _commit=978b8b672d68e43b08c891132b974255489889aa
 _mindone=9cd73c15f312cfd1e40a22d871de65a2fb2c5791
 _sound=996ec48145f6746ecc664e92c6e5892b6978e3ae
@@ -206,6 +206,7 @@ _board="
 	mp01-0059-dt-bindings-watchdog-mediatek-mtk-wdt-Add-the-MT6789.patch
 	mp01-0060-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-syscon.patch
 	mp01-0061-arm64-dts-mediatek-mp01-Reboot-into-the-bootloader-o.patch
+	mp01-0062-nfc-nxp-nci-Ignore-the-interrupt-of-a-powered-off-ch.patch
 "
 _release=7.0.0-mp01
 pkgdesc="Minimal Phone MP01 kernel"
@@ -543,4 +544,5 @@ f605f3ee3583f63f63a2693887e22013dc7bcba3e49333b12671d574546677dbe4e4f180e612bc1a
 d818f9fe58a9937db310458377eaaddbb012e0b9b38474c07f4e5abfc0bb20774e9f052bc4faaf117f75009f24d81754057d6b384d3514953a7e6352be3a3c03  mp01-0059-dt-bindings-watchdog-mediatek-mtk-wdt-Add-the-MT6789.patch
 b0ef06ddeac6b4686dd5ef240944ea2751988d6fa67be3a20514f562ad68a2ef00876426cda2e687d82aa896099ef88e29ac670da25e917bd270587812210f43  mp01-0060-arm64-dts-mediatek-mt6789-Make-the-TOPRGU-a-syscon.patch
 53fef26980a213f89349603ae20a89fa15f35549046d2478dbaef1e5c4aa6c6287b3d5db8805c625c91ecd9163dc7cdeb3675ce13ad3327e50b8fed2cf5e49df  mp01-0061-arm64-dts-mediatek-mp01-Reboot-into-the-bootloader-o.patch
+5b971641701de632e9cea67d43a9a1024b0df86ae347683be57827e0f8eef0c19f5d71b73f81dcae71634319d2d2692dba77e6a02c7f330e1e56cd6ca949a556  mp01-0062-nfc-nxp-nci-Ignore-the-interrupt-of-a-powered-off-ch.patch
 "

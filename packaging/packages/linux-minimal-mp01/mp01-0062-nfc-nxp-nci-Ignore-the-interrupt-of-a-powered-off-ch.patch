@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: patrickjquinn <patrick.jm.quinn@gmail.com>
+Date: Sat, 2 Jan 2027 14:30:00 +0000
+Subject: [PATCH] nfc: nxp-nci: Ignore the interrupt of a powered-off chip
+
+Powering the controller off lets its interrupt line float, which the MP01
+sees as a rising edge. The handler recorded that as a hard fault after
+set_mode() had cleared the last one, so every write after the next power-on
+failed with -EREMOTEIO: NFC worked once per boot.
+
+There is nothing to read in cold mode, and nothing wrong with the chip.
+
+Signed-off-by: patrickjquinn <patrick.jm.quinn@gmail.com>
+---
+--- a/drivers/nfc/nxp-nci/i2c.c
++++ b/drivers/nfc/nxp-nci/i2c.c
+@@ -221,8 +221,8 @@
+ 		r = nxp_nci_i2c_fw_read(phy, &skb);
+ 		break;
+ 	case NXP_NCI_MODE_COLD:
+-		r = -EREMOTEIO;
+-		break;
++		/* The chip is off and its interrupt line floats */
++		goto exit_irq_handled;
+ 	}
+ 
+ 	if (r == -EREMOTEIO) {
